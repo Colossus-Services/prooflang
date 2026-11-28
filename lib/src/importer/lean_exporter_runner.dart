@@ -36,9 +36,10 @@ Future<LeanExport> runLeanExporter({
   }
   final ProcessResult r;
   try {
+    // Run *inside* the workspace: elan picks the Lean version from the
+    // `lean-toolchain` file in the working directory, so running from
+    // anywhere else would depend on (or fail without) a default toolchain.
     r = await Process.run('lake', [
-      '--dir',
-      workspace,
       'env',
       'lean',
       '--run',
@@ -46,7 +47,7 @@ Future<LeanExport> runLeanExporter({
       if (values) '--values',
       module,
       ...declarations,
-    ]);
+    ], workingDirectory: workspace);
   } on ProcessException {
     throw LeanExportError(
       "'lake' was not found on PATH; install Lean with elan "

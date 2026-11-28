@@ -14,6 +14,7 @@ import 'package:prooflang/src/cli/cli.dart';
 import 'package:prooflang/src/cli/lean_commands.dart';
 import 'package:prooflang/src/lean/lean_messages.dart';
 import 'package:prooflang/src/lean/lean_project.dart';
+import 'package:prooflang/src/lean/toolchain.dart';
 import 'package:test/test.dart';
 
 /// The Euclid example end to end, against real Lean and Mathlib
@@ -62,30 +63,38 @@ void main() {
     test('the Lean baseline compiles and uses only standard axioms', () async {
       final tmp = Directory.systemTemp.createTempSync('prooflang_baseline_');
       addTearDown(() => tmp.deleteSync(recursive: true));
+      // Every Lean process runs in a directory with a `lean-toolchain`
+      // file: elan picks the toolchain from it, so this works without an
+      // elan default (as on CI). `lake` runs in the Mathlib workspace; the
+      // baseline is compiled in its own folder, because `lean -o` needs the
+      // input inside the working directory (it names the module from it).
       final env = await Process.run('lake', [
-        '--dir',
-        workspace!,
         'env',
         'printenv',
         'LEAN_PATH',
-      ]);
+      ], workingDirectory: workspace);
+      expect(env.exitCode, 0, reason: '${env.stdout}${env.stderr}');
       final leanPath = '${(env.stdout as String).trim()}:${tmp.path}';
+      File(p.join(tmp.path, 'lean-toolchain'))
+          .writeAsStringSync('${LeanToolchain.lean}\n');
+      File('$dir/Baseline.lean').copySync(p.join(tmp.path, 'Baseline.lean'));
       final compile = await Process.run(
         'lean',
-        ['-o', p.join(tmp.path, 'Baseline.olean'), '$dir/Baseline.lean'],
+        ['-o', 'Baseline.olean', 'Baseline.lean'],
         environment: {'LEAN_PATH': leanPath},
+        workingDirectory: tmp.path,
       );
       expect(compile.exitCode, 0, reason: '${compile.stdout}${compile.stderr}');
-      final check = File(p.join(tmp.path, 'Check.lean'))
-        ..writeAsStringSync(
-          'import Baseline\n'
-          '#print axioms Baseline.euclid\n'
-          '#print axioms Baseline.exists_prime_factor\n',
-        );
+      File(p.join(tmp.path, 'Check.lean')).writeAsStringSync(
+        'import Baseline\n'
+        '#print axioms Baseline.euclid\n'
+        '#print axioms Baseline.exists_prime_factor\n',
+      );
       final audit = await Process.run(
         'lean',
-        ['--json', check.path],
+        ['--json', 'Check.lean'],
         environment: {'LEAN_PATH': leanPath},
+        workingDirectory: tmp.path,
       );
       expect(audit.exitCode, 0, reason: '${audit.stdout}${audit.stderr}');
       final reports = [
