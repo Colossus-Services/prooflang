@@ -941,11 +941,35 @@ final class _ModuleElaborator {
   /// Validates and converts a proof step; reports and returns null if the
   /// strategy or its arguments are invalid. [theorem] is the theorem being
   /// proved (absent for instance laws), which a structured proof needs.
-  IrProofSpec? _proofSpec(ProofStep step, {IrTheorem? theorem}) {
+  /// Inside a structured proof, [context] (the theorem's context and the
+  /// earlier claims, as locals) and [goal] (under it) are what a nested
+  /// calculation elaborates against.
+  IrProofSpec? _proofSpec(
+    ProofStep step, {
+    IrTheorem? theorem,
+    List<_Local>? context,
+    IrTerm? goal,
+  }) {
     switch (step) {
       case TacticStep(:final text, :final textSpan):
         // The text's own span, so Lean errors map to the tactic's lines.
         return IrTacticProof(text, span: textSpan);
+      case CalcStep():
+        if (context != null && goal != null) {
+          return _calcProof(step, context, goal);
+        }
+        if (theorem == null) {
+          sink.add(
+            Diagnostic(
+              SemanticCodes.unsupportedConstruct,
+              step.span,
+              'calculations are for theorems; prove a law with a strategy or '
+              '`by:`',
+            ),
+          );
+          return null;
+        }
+        return _calcProof(step, _reopenContext(theorem), theorem.statement);
       case StructuredProof():
         if (theorem == null) {
           sink.add(
@@ -1116,17 +1140,8 @@ final class _ModuleElaborator {
   /// so they are type-checked ProofLang statements, not opaque text.
   /// Reports and returns null if a claim or a step is invalid.
   IrStructuredProof? _structuredProof(StructuredProof p, IrTheorem theorem) {
-    _begin(theorem.ref.name);
-    final locals = <_Local>[];
-    for (final e in theorem.context) {
-      locals.add(
-        _push(
-          e.binder.name,
-          instantiateTelescope(e.binder.type, [for (final l in locals) l.fvar]),
-          e.kind,
-        )..implicit = e.binder.info == BinderInfo.implicit,
-      );
-    }
+    final locals = _reopenContext(theorem);
+    final contextLength = locals.length;
     final haves = <IrHave>[];
     var ok = true;
     for (final s in p.steps) {
@@ -1140,7 +1155,7 @@ final class _ModuleElaborator {
         );
         final proof = s.justification == null
             ? IrStrategyProof('automatic', const {}, span: s.span)
-            : _proofSpec(s.justification!);
+            : _proofSpec(s.justification!, context: locals, goal: statement);
         if (proof == null) {
           ok = false;
         } else {
@@ -1168,11 +1183,153 @@ final class _ModuleElaborator {
         return null;
       }
     }
+    // The goal under the context and every claim: shifted past the claims'
+    // binders.
     final conclusion = p.conclusion == null
         ? IrStrategyProof('automatic', const {}, span: p.span)
-        : _proofSpec(p.conclusion!);
+        : _proofSpec(
+            p.conclusion!,
+            context: locals,
+            goal: shiftLooseBVars(
+              theorem.statement,
+              locals.length - contextLength,
+            ),
+          );
     if (!ok || conclusion == null) return null;
     return IrStructuredProof(haves, conclusion, span: p.span);
+  }
+
+  /// [theorem]'s context reopened as locals (a fresh elaboration state),
+  /// for steps that elaborate terms in it.
+  List<_Local> _reopenContext(IrTheorem theorem) {
+    _begin(theorem.ref.name);
+    final locals = <_Local>[];
+    for (final e in theorem.context) {
+      locals.add(
+        _push(
+          e.binder.name,
+          instantiateTelescope(e.binder.type, [for (final l in locals) l.fvar]),
+          e.kind,
+        )..implicit = e.binder.info == BinderInfo.implicit,
+      );
+    }
+    return locals;
+  }
+
+  /// A calculation proving [goal] (under [context]'s telescope): each link
+  /// is elaborated as the proposition `tᵢ opᵢ tᵢ₊₁`, the relations must
+  /// compose, and the composite must be exactly the goal. Reports and
+  /// returns null otherwise.
+  IrCalcProof? _calcProof(CalcStep c, List<_Local> context, IrTerm goal) {
+    final ids = [for (final l in context) l.fvar.id];
+    final telescope = _finishTelescope(context);
+    // Each term is elaborated once, all in one session, each expected to
+    // have the previous term's type: `1 * 1` after `x * x` is real, as it
+    // is in the chain (elaborating each link apart would default it to ℕ).
+    final terms = <IrTerm>[];
+    final ops = <IrBinaryOp>[];
+    try {
+      var previous = _elab(c.first);
+      final elaborated = [previous.term];
+      for (final link in c.links) {
+        final op = _calcOp(link.op);
+        final next = _elab(
+          link.term,
+          expected: op == IrBinaryOp.iff ? IrSort.prop : previous.type,
+        );
+        if (!_unifier.unify(next.type, previous.type)) {
+          _fail(
+            TypeCodes.typeMismatch,
+            link.term.span,
+            "'${link.term.span.text}' has type ${_pp(next.type)}, but the "
+            'previous term has type ${_pp(previous.type)}',
+          );
+        }
+        elaborated.add(next.term);
+        ops.add(op);
+        previous = next;
+      }
+      _defaultLiterals();
+      for (final t in elaborated) {
+        terms.add(_finish(_abstractAll(t, ids), c.span));
+      }
+    } on _ElabError {
+      return null;
+    }
+    final proofs = <IrProofSpec>[];
+    final linkIds = <String>[];
+    for (var i = 0; i < ops.length; i++) {
+      final link = c.links[i];
+      final closed = IrBinary(ops[i], terms[i], terms[i + 1]);
+      linkIds.add(_hasher.hashSequent(telescope, closed));
+      final proof = link.justification == null
+          ? IrStrategyProof('automatic', const {}, span: link.span)
+          : _proofSpec(link.justification!, context: context, goal: closed);
+      if (proof == null) return null;
+      proofs.add(proof);
+    }
+    final composite = _composeRelations(ops);
+    if (composite == null) {
+      sink.report(
+        SemanticCodes.unsupportedConstruct,
+        c.span,
+        'the calculation mixes relations that do not compose '
+        '(${ops.map((o) => o.symbol).join(', ')})',
+        hints: [
+          'chain `=` with any one relation, `<`/`≤` together, `>`/`≥` '
+              'together, or `⊆`, `∣`, `↔` with themselves',
+        ],
+      );
+      return null;
+    }
+    final proved = IrBinary(composite, terms.first, terms.last);
+    if (proved != goal) {
+      sink.report(
+        TypeCodes.typeMismatch,
+        c.span,
+        'the calculation proves ${_printer.sequent(telescope, proved)}, '
+        'but the goal is ${_printer.sequent(telescope, goal)}',
+        hints: ['start at the goal\'s left side and end at its right side'],
+      );
+      return null;
+    }
+    return IrCalcProof(terms, ops, proofs, linkIds, span: c.span);
+  }
+
+  /// The IR relation of a calculation line (the parser admits only these).
+  static IrBinaryOp _calcOp(BinaryOperator op) => switch (op) {
+    BinaryOperator.eq => IrBinaryOp.eq,
+    BinaryOperator.lt => IrBinaryOp.lt,
+    BinaryOperator.le => IrBinaryOp.le,
+    BinaryOperator.gt => IrBinaryOp.gt,
+    BinaryOperator.ge => IrBinaryOp.ge,
+    BinaryOperator.subset => IrBinaryOp.subset,
+    BinaryOperator.divides => IrBinaryOp.dvd,
+    BinaryOperator.iff => IrBinaryOp.iff,
+    _ => throw StateError('not a calculation relation: $op'),
+  };
+
+  /// The relation a chain of [ops] proves, or null if they do not compose:
+  /// `=` is neutral; `<`/`≤` give `<` if any link is strict, else `≤` (and
+  /// dually `>`/`≥`); `⊆`, `∣` and `↔` compose with themselves.
+  static IrBinaryOp? _composeRelations(List<IrBinaryOp> ops) {
+    IrBinaryOp result = IrBinaryOp.eq;
+    for (final op in ops) {
+      if (op == IrBinaryOp.eq) continue;
+      if (result == IrBinaryOp.eq) {
+        result = op;
+        continue;
+      }
+      final pair = {result, op};
+      if (pair.every((o) => o == IrBinaryOp.lt || o == IrBinaryOp.le)) {
+        result = pair.contains(IrBinaryOp.lt) ? IrBinaryOp.lt : IrBinaryOp.le;
+      } else if (pair.every((o) => o == IrBinaryOp.gt || o == IrBinaryOp.ge)) {
+        result = pair.contains(IrBinaryOp.gt) ? IrBinaryOp.gt : IrBinaryOp.ge;
+      } else if (result != op) {
+        return null;
+      }
+    }
+    return result;
   }
 
   static Duration _duration(BigInt amount, DurationUnit unit) {

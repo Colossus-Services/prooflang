@@ -153,6 +153,16 @@ final class AstPrinter {
     TacticStep(:final text, inline: true) => 'by: $text',
     TacticStep(:final text) =>
       'by:\n${text.split('\n').map((l) => l.isEmpty ? '' : '$lineIndent$_step$l').join('\n')}',
+    // `calc:`, then the first term and each link one level deeper, each
+    // justification one level deeper still.
+    CalcStep(:final first, :final links) => [
+      'calc:',
+      '$lineIndent$_step${printExpr(first, indent: '$lineIndent$_step')}',
+      for (final l in links)
+        '$lineIndent$_step${l.op.symbol} '
+            '${_expr(l.term, BinaryOperator.relationPower + 1, tail: true, indent: '$lineIndent$_step')}'
+            '${l.justification == null ? '' : '\n$lineIndent$_step$_step${_proofStep(l.justification!, '$lineIndent$_step$_step')}'}',
+    ].join('\n'),
     // One claim per line, each justification indented under its claim;
     // the caller has already written [lineIndent] before the first line.
     StructuredProof(:final steps, :final conclusion) => [

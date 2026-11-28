@@ -72,6 +72,29 @@ final class IrStructuredProof extends IrProofSpec {
     : haves = List.unmodifiable(haves);
 }
 
+/// A calculation: `terms[0] ops[0] terms[1] ops[1] … terms[n]`, each link
+/// proved by [proofs] (its obligation id in [ids]). Terms are under the
+/// context the calculation proves its goal in.
+final class IrCalcProof extends IrProofSpec {
+  final List<IrTerm> terms;
+  final List<IrBinaryOp> ops;
+  final List<IrProofSpec> proofs;
+  final List<String> ids;
+
+  IrCalcProof(
+    List<IrTerm> terms,
+    List<IrBinaryOp> ops,
+    List<IrProofSpec> proofs,
+    List<String> ids, {
+    super.span,
+  }) : terms = List.unmodifiable(terms),
+       ops = List.unmodifiable(ops),
+       proofs = List.unmodifiable(proofs),
+       ids = List.unmodifiable(ids),
+       assert(terms.length == ops.length + 1),
+       assert(ops.length == proofs.length && ops.length == ids.length);
+}
+
 /// `have name: statement`, proved by [proof].
 @immutable
 final class IrHave {

@@ -117,6 +117,51 @@ final class HaveStep extends AstNode {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitHaveStep(this);
 }
 
+/// A calculation (language spec §6.2): a starting term, then links
+/// `op term`, each justified on its own; it proves `first R last` where R
+/// composes the links' relations (`=` with anything, `<`/`≤` together, …).
+///
+/// ```
+/// calc:
+///     (a + b) ^ 2
+///     = a ^ 2 + 2 * a * b + b ^ 2
+///     ≤ 2 * (a ^ 2 + b ^ 2)
+///         by: nlinarith [sq_nonneg (a - b)]
+/// ```
+final class CalcStep extends ProofStep {
+  final Expr first;
+  final List<CalcLink> links;
+
+  CalcStep(super.span, this.first, List<CalcLink> links)
+    : links = _frozen(links);
+
+  @override
+  Map<String, Object?> get fields => {'first': first, 'links': links};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitCalcStep(this);
+}
+
+/// One link of a [CalcStep]: `op term`, proved by [justification]
+/// (`null` means `strategy automatic`).
+final class CalcLink extends AstNode {
+  final BinaryOperator op;
+  final Expr term;
+  final ProofStep? justification;
+
+  const CalcLink(super.span, this.op, this.term, this.justification);
+
+  @override
+  Map<String, Object?> get fields => {
+    'op': op,
+    'term': term,
+    'justification': justification,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitCalcLink(this);
+}
+
 /// How a binder's domain was written (language spec §4.1).
 enum BinderKind {
   /// `x ∈ D` — D may be a type or a set; semantic analysis decides.

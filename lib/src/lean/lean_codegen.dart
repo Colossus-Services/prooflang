@@ -612,7 +612,22 @@ final class _ModuleWriter {
         for (final a in alternatives) {
           _line('$pad  | (intros; $a; done)');
         }
-      case StepsPlan(:final haves, :final conclusion):
+      case CalcPlan(:final terms, :final ops, :final links):
+        // Lean's `calc`: the first link written out, the rest as `_ op t`,
+        // each `:= by` its own plan.
+        _line('${pad}calc');
+        for (var i = 0; i < ops.length; i++) {
+          final step = i == 0
+              ? _term(IrBinary(ops[0], terms[0], terms[1]), scope)
+              : '_ ${_leanOp(ops[i])} ${_operand(terms[i + 1], scope)}';
+          _line('$pad    $step := by');
+          _emitPlan(links[i], scope, plan.context, indent + 6, leanName);
+        }
+      case StepsPlan(
+        :final haves,
+        :final conclusion,
+        :final conclusionUnderClaims,
+      ):
         // `have name : P := by …` per claim (each name joins the scope for
         // the later claims), then the closing step in the same block.
         var inner = scope;
@@ -625,7 +640,12 @@ final class _ModuleWriter {
           _line('${pad}have $name : $statement := by');
           _emitPlan(h.plan, before, h.context, indent + 2, leanName);
         }
-        _emitPlan(conclusion, scope, context, indent, leanName);
+        // A closing calculation's terms mention the claims' scope.
+        if (conclusionUnderClaims && conclusion is CalcPlan) {
+          _emitPlan(conclusion, inner, conclusion.context, indent, leanName);
+        } else {
+          _emitPlan(conclusion, scope, context, indent, leanName);
+        }
     }
   }
 

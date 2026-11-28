@@ -426,6 +426,7 @@ final class ExplainCommand extends _LeanCommand {
           null => 'none (open obligation)',
           IrStrategyProof(:final name) => 'strategy $name',
           IrTacticProof() => 'Lean tactics (by:)',
+          IrCalcProof(:final ops) => 'calculation: ${ops.length} link(s)',
           IrStructuredProof(:final haves) => 'structured: ${haves.length} claim(s) '
               '(${haves.map((h) => h.name).join(', ')}), then the goal',
         }}',

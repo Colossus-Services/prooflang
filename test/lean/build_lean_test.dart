@@ -267,6 +267,35 @@ proof second_copy: strategy automatic
     );
 
     test(
+      'calculations: as a whole proof and closing a structured proof',
+      () async {
+        File('${tmp.path}/Calc.prooflang').writeAsStringSync(
+          'module Calc\n'
+          'theorem sq_sum_le(a ∈ ℝ, b ∈ ℝ): (a + b) ^ 2 ≤ 2 * (a ^ 2 + b ^ 2)\n'
+          'proof sq_sum_le:\n'
+          '    calc:\n'
+          '        (a + b) ^ 2\n'
+          '        = a ^ 2 + 2 * a * b + b ^ 2\n'
+          '        ≤ 2 * (a ^ 2 + b ^ 2)\n'
+          '            by: nlinarith [sq_nonneg (a - b)]\n'
+          'theorem chain(x ∈ ℝ, h: x > 1): x ^ 2 > 1\n'
+          'proof chain:\n'
+          '    have pos: x > 0\n'
+          '    calc:\n'
+          '        x ^ 2\n'
+          '        = x * x\n'
+          '        > 1 * 1\n'
+          '            by: nlinarith\n'
+          '        = 1\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['sq_sum_le']!['status'], 'verified');
+        expect(r['chain']!['status'], 'verified');
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
+    test(
       'induction, simplify (explicit and indexed) and rewrite are verified',
       () async {
         File('${tmp.path}/Strat.prooflang').writeAsStringSync(

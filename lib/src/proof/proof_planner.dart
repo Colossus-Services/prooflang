@@ -113,7 +113,27 @@ final class StepsPlan extends ProofPlan {
   final List<HavePlan> haves;
   final ProofPlan conclusion;
 
-  const StepsPlan(this.haves, this.conclusion);
+  /// Whether [conclusion] is under the context *and the claims* (a
+  /// calculation, whose terms were elaborated with the claims in scope)
+  /// rather than under the theorem's context alone.
+  final bool conclusionUnderClaims;
+
+  const StepsPlan(
+    this.haves,
+    this.conclusion, {
+    this.conclusionUnderClaims = false,
+  });
+}
+
+/// A calculation: each link `terms[i] ops[i] terms[i+1]` proved by its own
+/// plan, all under [context].
+final class CalcPlan extends ProofPlan {
+  final List<IrTerm> terms;
+  final List<IrBinaryOp> ops;
+  final List<ProofPlan> links;
+  final List<IrContextEntry> context;
+
+  const CalcPlan(this.terms, this.ops, this.links, this.context);
 }
 
 /// One claim of a [StepsPlan].
@@ -259,6 +279,26 @@ final class ProofPlanner {
     return const [];
   }
 
+  /// Each link of [c] as an obligation of its own under [context], so
+  /// direct resolution and every strategy apply per link.
+  CalcPlan _calcPlan(
+    IrCalcProof c,
+    List<IrContextEntry> context,
+    IrOrigin origin,
+  ) => CalcPlan(c.terms, c.ops, [
+    for (var i = 0; i < c.ops.length; i++)
+      plan(
+        IrObligation(
+          id: c.ids[i],
+          origin: origin,
+          context: context,
+          goal: IrBinary(c.ops[i], c.terms[i], c.terms[i + 1]),
+          proof: c.proofs[i],
+          span: c.span,
+        ),
+      ),
+  ], List.unmodifiable(context));
+
   ProofPlan plan(IrObligation o) {
     switch (o.proof) {
       case null:
@@ -287,6 +327,15 @@ final class ProofPlanner {
             ),
           );
         }
+        // A closing calculation was elaborated with the claims in scope, so
+        // it is planned there.
+        if (conclusion is IrCalcProof) {
+          return StepsPlan(
+            planned,
+            _calcPlan(conclusion, context, o.origin),
+            conclusionUnderClaims: true,
+          );
+        }
         // The goal itself is the theorem's: resolve it against the
         // original context (a theorem stating it has those parameters).
         final closing = IrObligation(
@@ -298,6 +347,8 @@ final class ProofPlanner {
           span: o.span,
         );
         return StepsPlan(planned, plan(closing));
+      case final IrCalcProof c:
+        return _calcPlan(c, o.context, o.origin);
       case IrStrategyProof(:final name, :final args):
         final self = switch (o.origin) {
           TheoremOrigin(:final theorem) => theorem,

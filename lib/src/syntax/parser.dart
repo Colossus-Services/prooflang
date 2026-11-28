@@ -947,8 +947,71 @@ final class Parser {
     return StructuredProof(_spanFrom(start), steps, conclusion);
   }
 
+  /// The relations a calculation link may use: transitive ones.
+  static const _calcRelations = {
+    BinaryOperator.eq,
+    BinaryOperator.lt,
+    BinaryOperator.le,
+    BinaryOperator.gt,
+    BinaryOperator.ge,
+    BinaryOperator.subset,
+    BinaryOperator.divides,
+    BinaryOperator.iff,
+  };
+
+  /// `calc:` then, indented, the first term and one `op term` line per
+  /// link, each optionally followed by an indented step.
+  CalcStep _parseCalc() {
+    final start = _advance().span.start; // 'calc'
+    _expectColon("after 'calc'");
+    _expectLineEnd("after 'calc:'");
+    _expectIndent('with the calculation');
+    Expr? first;
+    final links = <CalcLink>[];
+    _parseBlockItems('of the calculation', () {
+      if (first == null) {
+        first = _parseExpr();
+        _expectLineEnd('after the first term');
+        return;
+      }
+      final linkStart = _current.span.start;
+      final op = binaryOperatorForToken[_current.kind];
+      if (op == null || !_calcRelations.contains(op)) {
+        _fail(
+          ParseCodes.unexpectedToken,
+          'expected a relation starting a calculation line, found '
+          '${_found()}',
+          hints: ['each line after the first is `= term`, `≤ term`, …'],
+        );
+      }
+      _advance();
+      // Above the relations, so the term is never itself a relation.
+      final term = _parseExpr(BinaryOperator.relationPower + 1);
+      _expectLineEnd('after the calculation line');
+      ProofStep? justification;
+      if (_accept(TokenKind.indent)) {
+        justification = _parseProofStep();
+        _expectLineEnd('after the step proving the line');
+        _expectDedent('after the step proving the line');
+      }
+      links.add(CalcLink(_spanFrom(linkStart), op, term, justification));
+    });
+    if (first == null || links.isEmpty) {
+      _error(
+        ParseCodes.expectedProofStep,
+        _spanFrom(start),
+        'a calculation needs a first term and at least one `op term` line',
+      );
+      throw const _ParseError();
+    }
+    return CalcStep(_spanFrom(start), first!, links);
+  }
+
   ProofStep _parseProofStep() {
     final start = _current.span.start;
+    if (_atWord('calc') && _peek().kind == TokenKind.colon) {
+      return _parseCalc();
+    }
     if (_atWord('strategy')) {
       _advance();
       final name = _expectIdentifier("after 'strategy'");
