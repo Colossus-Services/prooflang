@@ -1121,6 +1121,25 @@ final class Parser {
     final start = _current.span.start;
     var left = _parsePrefix();
     while (true) {
+      // `a ≡ b (mod n)`: a relation, so it binds like `=`.
+      if (_at(TokenKind.congruent) &&
+          BinaryOperator.relationPower >= minPower) {
+        _advance();
+        final right = _parseExpr(BinaryOperator.relationPower + 1);
+        if (!_atModulus()) {
+          _fail(
+            ParseCodes.unexpectedToken,
+            "expected '(mod n)' after the congruence, found ${_found()}",
+            hints: ['write `a ≡ b (mod n)`'],
+          );
+        }
+        _advance(); // '('
+        _advance(); // 'mod'
+        final modulus = _parseExpr();
+        _expect(TokenKind.rParen, 'after the modulus');
+        left = CongruenceExpr(_spanFrom(start), left, right, modulus);
+        continue;
+      }
       final op = binaryOperatorForToken[_current.kind];
       if (op == null || op.bindingPower < minPower) break;
       final opToken = _advance();
@@ -1258,14 +1277,25 @@ final class Parser {
     return BigOperatorExpr(_spanFrom(start), op, binder, body);
   }
 
+  /// `(mod` — the modulus of a congruence `a ≡ b (mod n)`. `mod` is a soft
+  /// keyword only here.
+  bool _atModulus() =>
+      _at(TokenKind.lParen) &&
+      _peek().kind == TokenKind.identifier &&
+      _peek().lexeme == 'mod';
+
   Expr _parsePostfix(Expr atom) {
     final start = atom.span.start;
     var e = atom;
     while (true) {
+      // `b (mod n)` ends a congruence: that `(` is not a call.
+      if (_atModulus()) return e;
       if (_accept(TokenKind.lParen)) {
         final args = _parseExprList(TokenKind.rParen);
         _expect(TokenKind.rParen, 'after the arguments');
         e = CallExpr(_spanFrom(start), e, args);
+      } else if (_accept(TokenKind.bang)) {
+        e = FactorialExpr(_spanFrom(start), e);
       } else if (_accept(TokenKind.lBracket)) {
         final index = _parseExpr();
         _expect(TokenKind.rBracket, 'after the index');

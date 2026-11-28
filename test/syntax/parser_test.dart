@@ -17,6 +17,9 @@ String sx(Expr e) => switch (e) {
     '(${op.symbol} ${sx(left)} ${sx(right)})',
   RelationChainExpr(:final operands, :final ops) =>
     '(chain ${sx(operands.first)}${[for (var i = 0; i < ops.length; i++) ' ${ops[i].symbol} ${sx(operands[i + 1])}'].join()})',
+  CongruenceExpr(:final left, :final right, :final modulus) =>
+    '(≡ ${sx(left)} ${sx(right)} mod ${sx(modulus)})',
+  FactorialExpr(:final operand) => '(! ${sx(operand)})',
   UnaryExpr(:final op, :final operand) => '(${op.symbol} ${sx(operand)})',
   CallExpr(:final callee, :final args) =>
     '(call ${sx(callee)}${args.map((a) => ' ${sx(a)}').join()})',

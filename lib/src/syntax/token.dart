@@ -69,6 +69,12 @@ enum TokenKind {
   subset,
   divides,
 
+  /// `a ≡ b (mod n)` (ASCII `===`).
+  congruent,
+
+  /// Postfix `n!` (factorial).
+  bang,
+
   // Set, arithmetic and function operators.
   union,
   inter,
@@ -144,6 +150,8 @@ const Map<TokenKind, String> canonicalSpelling = {
   TokenKind.notMem: '∉',
   TokenKind.subset: '⊆',
   TokenKind.divides: '∣',
+  TokenKind.congruent: '≡',
+  TokenKind.bang: '!',
   TokenKind.union: '∪',
   TokenKind.inter: '∩',
   TokenKind.setMinus: '\\',

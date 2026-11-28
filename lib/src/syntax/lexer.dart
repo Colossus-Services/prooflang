@@ -94,6 +94,7 @@ const Map<int, TokenKind> _unicodeOperators = {
   0x2228: TokenKind.or, // ∨
   0x00AC: TokenKind.not, // ¬
   0x2192: TokenKind.implies, // →
+  0x2261: TokenKind.congruent, // ≡
   0x2194: TokenKind.iff, // ↔
   0x2260: TokenKind.neq, // ≠
   0x2264: TokenKind.le, // ≤
@@ -349,11 +350,14 @@ final class _RawLexer {
   }
 
   static const List<(String, TokenKind)> _asciiOperators = [
+    ('===', TokenKind.congruent),
     ('<->', TokenKind.iff),
     ('->', TokenKind.implies),
     ('=>', TokenKind.mapsTo),
     (':=', TokenKind.assign),
     ('!=', TokenKind.neq),
+    // After `!=` (longest match): `n!` is factorial, `n != m` is ≠.
+    ('!', TokenKind.bang),
     ('<=', TokenKind.le),
     ('>=', TokenKind.ge),
     ('<', TokenKind.lt),

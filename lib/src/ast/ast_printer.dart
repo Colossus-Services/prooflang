@@ -203,6 +203,7 @@ final class AstPrinter {
   static int _power(Expr e) => switch (e) {
     BinaryExpr(:final op) => op.bindingPower,
     RelationChainExpr(:final ops) => ops.first.bindingPower,
+    CongruenceExpr() => BinaryOperator.relationPower,
     UnaryExpr(:final op) => op.bindingPower,
     QuantifierExpr() ||
     BigOperatorExpr() ||
@@ -263,6 +264,14 @@ final class AstPrinter {
         final l = _expr(left, lp, tail: false, indent: indent);
         final r = _expr(right, rp, tail: tail, indent: indent);
         return '$l ${op.symbol} $r';
+      case CongruenceExpr(:final left, :final right, :final modulus):
+        // Operands bind tighter than the relation, as for `=`.
+        const p = BinaryOperator.relationPower + 1;
+        return '${_expr(left, p, tail: false, indent: indent)} ≡ '
+            '${_expr(right, p, tail: false, indent: indent)} '
+            '(mod ${printExpr(modulus, indent: indent)})';
+      case FactorialExpr(:final operand):
+        return '${_expr(operand, postfixPower, tail: false, indent: indent)}!';
       case RelationChainExpr(:final operands, :final ops):
         // Relations are non-associative, so every operand binds tighter.
         final p = ops.first.bindingPower + 1;

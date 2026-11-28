@@ -218,6 +218,21 @@ final class ImportPrinter {
         final hidden = head is IrConst ? scope.implicitArity(head.ref) : 0;
         final shown = args.skip(hidden).toList();
         if (shown.isEmpty) return _expr(head, scope);
+        // Textbook notation for the prelude's congruence and factorial
+        // (they elaborate back to these very constants).
+        if (head case IrConst(:final ref) when ref.isStd) {
+          if (ref.name == 'ModEq' && shown.length == 3) {
+            return CongruenceExpr(
+              _s,
+              _expr(shown[1], scope),
+              _expr(shown[2], scope),
+              _expr(shown[0], scope),
+            );
+          }
+          if (ref.name == 'factorial' && shown.length == 1) {
+            return FactorialExpr(_s, _expr(shown.single, scope));
+          }
+        }
         return CallExpr(_s, _expr(head, scope), [
           for (final a in shown) _expr(a, scope),
         ]);

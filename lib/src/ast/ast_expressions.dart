@@ -121,6 +121,38 @@ final class RelationChainExpr extends Expr {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitRelationChain(this);
 }
 
+/// `a ≡ b (mod n)`: congruence of naturals, the prelude's `ModEq(n, a, b)`.
+final class CongruenceExpr extends Expr {
+  final Expr left;
+  final Expr right;
+  final Expr modulus;
+
+  const CongruenceExpr(super.span, this.left, this.right, this.modulus);
+
+  @override
+  Map<String, Object?> get fields => {
+    'left': left,
+    'right': right,
+    'modulus': modulus,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitCongruence(this);
+}
+
+/// `n!`: the prelude's `factorial(n)`.
+final class FactorialExpr extends Expr {
+  final Expr operand;
+
+  const FactorialExpr(super.span, this.operand);
+
+  @override
+  Map<String, Object?> get fields => {'operand': operand};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitFactorial(this);
+}
+
 final class UnaryExpr extends Expr {
   final UnaryOperator op;
   final Expr operand;

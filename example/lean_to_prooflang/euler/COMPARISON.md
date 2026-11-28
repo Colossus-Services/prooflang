@@ -47,7 +47,7 @@ prooflang import-lean Mathlib.FieldTheory.Finite.Basic \
 ```
 import lean Mathlib.FieldTheory.Finite.Basic
 
-theorem pow_totient(x ∈ ℕ, n ∈ ℕ, h: Coprime(x, n)): ModEq(n, x ^ totient(n), 1)
+theorem pow_totient(x ∈ ℕ, n ∈ ℕ, h: Coprime(x, n)): x ^ totient(n) ≡ 1 (mod n)
 ```
 
 This is harder than Euclid for the importer in two ways:

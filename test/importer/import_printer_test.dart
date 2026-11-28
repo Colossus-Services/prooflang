@@ -76,7 +76,7 @@ proof exists_infinite_primes:
       printed,
       contains(
         'theorem pow_totient(x ∈ ℕ, n ∈ ℕ, h: Coprime(x, n)): '
-        'ModEq(n, x ^ totient(n), 1)',
+        'x ^ totient(n) ≡ 1 (mod n)',
       ),
     );
     final c = compileSources({'proj/Imported.prooflang': printed});

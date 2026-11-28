@@ -1430,6 +1430,12 @@ final class _ModuleElaborator {
 
   IrTerm _setOf(IrTerm element) => IrApp(Prelude.set.term, element);
 
+  /// The prelude constant [name], as notation elaborates it.
+  static _Typed _stdConst(String name, SourceSpan span) {
+    final e = Prelude.byRef(ConstRef.std(name))!;
+    return (term: IrConst(e.ref, span: span), type: e.type);
+  }
+
   /// `fn a₁ … aₙ`, for the prelude constants behind syntax (`filter`, `∏`,
   /// `∑`) whose implicit arguments the elaborator already knows.
   static IrTerm _apply(IrTerm fn, List<IrTerm> args, {SourceSpan? span}) {
@@ -1720,6 +1726,12 @@ final class _ModuleElaborator {
         );
       case BinaryExpr():
         return _elabBinary(e);
+      // Notation for prelude constants, referenced directly so a module's
+      // own `ModEq` or `factorial` never captures it.
+      case CongruenceExpr(:final left, :final right, :final modulus):
+        return _elabCall(_stdConst('ModEq', s), [modulus, left, right], s);
+      case FactorialExpr(:final operand):
+        return _elabCall(_stdConst('factorial', s), [operand], s);
       case RelationChainExpr(:final operands, :final ops):
         // `a < b ≤ c` means `a < b ∧ b ≤ c` (right-nested, as `∧` is), so it
         // has the same meaning and hash as that spelled-out conjunction.
