@@ -66,7 +66,8 @@ are in `lean_backend.md` §5a.
 Deviations:
 - **3.2:** Lean is driven per module (`lean --json`), not through `lake build`.
   `lake build` of the generated project is tested separately.
-- **3.3:** `search` falls back to the portfolio until Phase 5 (`PL4002`).
+- **3.3:** `search` fell back to the portfolio until Phase 5 (`PL4002`, now
+  retired).
 - **3.8:** none. `explain` shows the declaration's generated Lean, including
   the proof.
 
@@ -96,14 +97,26 @@ must reproduce the converted semantic hashes.
 
 Supporting language additions: `extern`, relation binders and `import lean`.
 
+**Done in 0.4.0:**
+- **Definitions.** A definition whose body converts becomes a ProofLang
+  `definition`. One that uses Lean's compiled recursion or matching
+  (`brecOn`, `match_`, `rec`), or anything unsupported, falls back to an
+  `extern`. A definition the prelude already provides is not redeclared.
+- **Implicit parameters.** Externs and definitions keep implicit parameters
+  as `{α: T}`, and instance parameters of prelude classes.
+- **Whole modules.** `import-lean <Module> --all` imports every theorem and
+  definition the module declares, skipping generated ones: equation lemmas,
+  `match_` auxiliaries, functional-induction principles, instances and
+  notation.
+- **The round-trip suite.** `test/lean/import_roundtrip_test.dart` imports
+  whole Mathlib modules (`Data.Nat.Dist`: 19 theorems, `Data.Nat.Factorial.
+  Basic`: 71), and every theorem kernel-verifies through the generated Lean.
+
 **Remaining:**
-- importing definitions; a definition the converter can't express should fall
-  back to an `extern`
-- universe polymorphism, and externs with implicit or instance parameters
+- universe polymorphism (the main limit on coverage today)
 - `let` and projections in statements
+- instance parameters of classes outside the prelude
 - fidelity levels 1 and 4
-- importing whole files (`import-lean file.lean`)
-- the Lean → PL → Lean round-trip suite
 
 The importer is built in this order:
 1. the Lean-side exporter (`ProofLangExport.lean`)
@@ -112,11 +125,27 @@ The importer is built in this order:
 4. the `import-lean` command
 5. the round-trip suite (`lean_backend.md` §6)
 
-## Phase 5: proof automation (Later)
+## Phase 5: proof automation, done in 0.4.0
 
 The order is: lemma index → `rewrite` and `simplify` → `induction` → `search(depth, timeout)` with a Lean oracle. Each step is gated by a benchmark of obligations it must close, so features are not added speculatively.
 
-## Phase 6: standard library (Later)
+All four are implemented (`proof_engine.md` §3, Phase 5), together with
+structured proofs (`have` claims, `language_spec.md` §6.1). The
+`lean`-tagged build tests close a recursive closed form by
+`induction(on = n)`, an equation through the lemma index, and the same
+closed form by `search`. They also check that `search` fails honestly on a
+false goal.
+
+## Phase 6: standard library, started
+
+Done in 0.4.0:
+- **Finite sets and big operators** (0.3.0)
+- **NumberTheory**: `Prime`, `Coprime`, `ModEq`, `totient`/`φ`, `divisors`,
+  `factorial`
+- **Analysis**: `Filter`, `atTop`, `nhds`, `Tendsto`, the `Preorder` and
+  `TopologicalSpace` classes, and sequence indexing `a[i]`
+
+The rest of the plan:
 
 The std library grows from the v0 prelude in dependency order: Logic, Foundations, Numbers,
 Sets, Functions → Algebra → LinearAlgebra, NumberTheory, Combinatorics →

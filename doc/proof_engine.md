@@ -47,7 +47,7 @@ arguments against the edition-1 table (`automatic`, and `search(depth, timeout)`
 | Strategy | Behaviour |
 |---|---|
 | `by:` (explicit) | `ByTactic(raw)`. Passed through unchanged |
-| `automatic` | a fixed **portfolio**: `first \| rfl \| simp \| omega \| norm_num \| linarith \| positivity \| (simp; ring) \| aesop?`. The exact list is in `lib/src/proof/portfolio.dart`, versioned with the Mathlib pin |
+| `automatic` | a fixed **portfolio**: `first \| rfl \| simp \| omega \| norm_num \| linarith \| positivity \| (simp; ring) \| aesop?`. The exact list is `automaticPortfolio` in `lib/src/proof/proof_planner.dart`, versioned with the Mathlib pin |
 | (none) | obligation **open**. The declaration is emitted with `sorry`, reported as `open`, **never** `verified`, and `prooflang verify` exits non-zero |
 
 *As implemented* (`lib/src/proof/proof_planner.dart`):
@@ -56,9 +56,9 @@ arguments against the edition-1 table (`automatic`, and `search(depth, timeout)`
   positivity, ring, aesop`.
 - Each alternative is emitted as `(intros; tac; done)`, so a tactic that only
   makes progress cannot win and leave goals behind.
-- `strategy search(…)` is accepted and validated. Until Phase 5 it runs the
-  same portfolio, with a `PL4002` info saying so. Benchmark 20
-  (`identity_is_unique`) closes this way.
+- Until 0.4.0, `strategy search(…)` ran the same portfolio, with a `PL4002`
+  info saying so. It is a real search now (Phase 5, below), and `PL4002` is
+  retired.
 - The portfolio is part of the toolchain identity of verification records, so
   changing it invalidates them.
 
@@ -70,16 +70,54 @@ arguments against the edition-1 table (`automatic`, and `search(depth, timeout)`
 Only then does it fall back to the portfolio. This is roadmap items 1 and 2
 (brief §9) at their simplest.
 
-### Phase 5 (later)
+### Phase 5 (0.4.0)
 
-- `rewrite` / `simplify` with user-provided lemma sets
-- `induction(on = n)`: structural induction skeleton, with each case
-  re-submitted to `automatic`
-- `search(depth, timeout)`: best-first search over a tactic alphabet,
-  using the `LeanOracle` to evaluate partial proofs. Each node is a Lean
-  goal state. The heuristic is the number of goals and their size
-- lemma discovery: index queries by head symbol, conclusion shape and
-  hypothesis shapes
+*As implemented* (`lib/src/proof/proof_planner.dart`, emitted by
+`lib/src/lean/lean_codegen.dart`). Every strategy first tries direct
+resolution, as `automatic` does.
+
+| Strategy | Generated Lean |
+|---|---|
+| `induction(on = n)` | `induction n <;> first \| …`. A leading-`∀` variable is introduced by name first (`intro n`). Each case is tried with the user definitions in the goal unfolded (`simp_all [defs]`, then `ring`, `omega` or `nlinarith`), then with the portfolio. That is what lets a recursive definition's equations close the cases |
+| `simplify(using = [l…])` | `intros; simp [l…]`, then `all_goals first \| portfolio` for whatever remains |
+| `simplify` | the same, with the lemmas the **lemma index** offers for the goal |
+| `rewrite(using = [l…])` | `intros; rw [l…]`, then `all_goals first \| portfolio` |
+| `search(depth, timeout)` | `set_option maxHeartbeats 0 in prooflang_search depth ms [lemmas]` |
+
+**The lemma index.** Each theorem whose conclusion, after its leading `∀`s,
+is an `=` or `↔` is indexed by the constant heading its left side. A goal is
+offered the lemmas whose key occurs in it, in recording order. A theorem is
+recorded after it is planned, so it is never its own lemma. An indexed
+lemma that is itself unproved shows up as `sorryAx` in the audit of every
+theorem using it, so it can never make one verified.
+
+**Search** (`lib/src/lean/ProofLangSearch.lean`) is a best-first search
+*inside Lean*. Every candidate step runs on the real goal state, so Lean is
+the oracle with no re-elaboration.
+- **Steps.** A fixed alphabet (`rfl`, `decide`, `omega`, `simp`,
+  `simp_all`, `ring`, `linarith`, `nlinarith`, `positivity`, `constructor`,
+  `aesop`, …). Then `intro` with an accessible name and `induction` on each
+  local ℕ. Then `rw`, `simp only`, `apply` and `simp_all` with the index's
+  lemmas and the goal's definitions.
+- **Ranking.** By remaining goals, then their printed size.
+- **Depth.** It counts the steps that do not close a goal, so a proof that
+  splits into cases is not penalised for finishing each one. The script
+  length is capped at 4 × depth.
+- **Budgets.** Each step has its own heartbeat budget, there is a
+  wall-clock limit, and repeated goal states are skipped.
+- **Outcome.** The first closed state wins: Lean logs the script, ProofLang
+  reports it as `PL4003` with a `by:` hint, and the verification record
+  stores it under `search`. Nothing found is a Lean error, never a `sorry`.
+- **Packaging.** The tactic ships as the support module
+  `ProofLangGenerated.ProofLangSearch`, which is written and compiled only
+  when a module uses `search`.
+
+**Structured proofs** (`language_spec.md` §6.1) plan each `have` claim as an
+obligation of its own (`StepsPlan`), in the theorem's context extended by
+the earlier claims. Every strategy therefore applies per claim.
+
+Still to come: lemma discovery by conclusion and hypothesis shapes, and a
+heuristic that learns from found scripts.
 
 ### Phase 7
 

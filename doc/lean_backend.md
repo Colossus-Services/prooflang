@@ -242,9 +242,21 @@ Instead:
   Expression IR. Known Mathlib constants (`HAdd.hAdd`, `Membership.mem`, …)
   map back onto logic and operator nodes through the std table, read in reverse.
 
-### 6.1a As implemented (minimal importer)
+### 6.1a As implemented
 
-`prooflang import-lean <Module> --decl <name> [-o file] [--module Name]`:
+`prooflang import-lean <Module> (--decl <name>... | --all) [-o file] [--module Name]`.
+`--all` imports every theorem and definition the module itself declares.
+The exporter skips generated declarations (equation lemmas, `match_`
+auxiliaries, functional-induction principles, instances, notation).
+
+Since 0.4.0:
+- Definitions are exported with their bodies (`--values`).
+- A Lean constant the standard library provides maps to it (`Nat.Prime` →
+  `Prime`).
+- A theorem that mentions an imported definition refers to the ProofLang
+  definition.
+
+The steps:
 
 1. **Export.** It runs the exporter with `lake --dir <Mathlib workspace> env
    lean --run ProofLangExport.lean <Module> <decls>`. The workspace is found
@@ -260,8 +272,16 @@ Instead:
      operations, `Membership.mem` (collection first in Lean 4), `OfNat.ofNat`,
      `Exists`, `ExistsUnique`, `Function.comp` and `Set`. The number types map
      to the std ones.
-   - Every other constant becomes an `extern` with its Lean type. This needs
-     explicit parameters only and no universe parameters.
+   - Every other constant becomes an `extern` with its Lean type, provided it
+     has no universe parameters. Implicit parameters stay implicit
+     (`{α: Type}`), and instance parameters of prelude classes stay instance
+     parameters.
+   - A definition whose body converts becomes a ProofLang `definition`, its
+     leading λs (matched with the type's Π) becoming parameters. A body that
+     uses Lean's compiled recursion or matching (`brecOn`, `match_`, `rec`,
+     `casesOn`, well-founded recursion), or anything unsupported, makes the
+     definition an `extern` instead. Externs that the failed attempt had
+     created are rolled back.
    - A theorem's leading named binders become its parameters. Its proof is
      `exact @Original <params>`, and the original's module becomes an
      `import lean` line.
@@ -273,8 +293,9 @@ Instead:
    written and the command fails with an internal error.
 
 Anything unsupported is reported per declaration, never approximated. That
-covers definitions, universe polymorphism, implicit-parameter externs, `let`
-and projections.
+covers universe polymorphism, instance parameters of non-prelude classes,
+Lean names with no ProofLang spelling, `let` and projections. The
+round-trip suite (§6.3) measures coverage on whole Mathlib modules.
 
 ### 6.2 Fidelity levels
 
@@ -297,13 +318,24 @@ term text. In Phase 4 the importer never re-proves anything.
   `example : T_orig = T_new := rfl` for types.
 - `PL → lean → PL(level 3)`: the resulting semantic hash must equal the original.
 
+*As implemented* (`test/lean/import_roundtrip_test.dart`): whole Mathlib
+modules are imported with `--all`. The printed ProofLang must pass the
+self-check (hash equality with Lean's terms). Then `verify` compiles it
+back to Lean, where every theorem's proof cites its original, so the kernel
+checks that the regenerated statement is the original's. The imported
+counts are pinned.
+
 ## 7. Mathlib compatibility requirements
 
 - Generated code depends only on `Mathlib` imports listed in the std modules
   that are actually used. The default `import Mathlib` is used only in the
   standalone probe. Phase 3 computes minimal imports from the std table.
 - There is no `set_option` that weakens checking. `maxHeartbeats` may be *raised*
-  per declaration through a strategy argument.
+  per declaration through a strategy argument. `strategy search` emits
+  `set_option maxHeartbeats 0 in prooflang_search …`. Its time is instead
+  bounded by its own per-step heartbeat budget and wall-clock limit, and the
+  proof it finds is checked by the kernel like any other. Heartbeats bound
+  effort, not soundness.
 - The std mapping table is versioned with the Mathlib pin. A CI job, tagged
   `lean`, checks each table entry with `#check`.
 

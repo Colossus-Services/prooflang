@@ -53,7 +53,7 @@ void main() {
       () async {
         final (code, out) = await run(['verify', dir]);
         expect(code, 0, reason: out);
-        expect(out, contains('9 obligations: 9 verified, 0 failed, 0 open'));
+        expect(out, contains('10 obligations: 10 verified, 0 failed, 0 open'));
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );

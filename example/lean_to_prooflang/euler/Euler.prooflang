@@ -46,22 +46,26 @@ proof mul_mod_injective:
         have hrs : r ≡ s [MOD n] := Nat.ModEq.cancel_left_of_coprime (Nat.Coprime.symm ha) h
         rwa [Nat.ModEq, Nat.mod_eq_of_lt hr.1, Nat.mod_eq_of_lt hs.1] at hrs
 
--- So it permutes the residues: both products are the same.
+-- So it permutes the residues: its image is all of them…
+theorem image_mul_mod(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n)):
+    {a * r % n | r ∈ Residues(n)} = Residues(n)
+
+proof image_mul_mod:
+    by:
+        apply Finset.eq_of_subset_of_card_le
+        · intro x hx
+          obtain ⟨r, hr, rfl⟩ := Finset.mem_image.mp hx
+          exact mul_mod_mem a n ha r hr
+        · rw [Finset.card_image_of_injOn (mul_mod_injective a n ha)]
+
+-- …so both products are the same.
 theorem prod_mul_mod(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n)):
     (∏ r ∈ Residues(n): a * r % n) = ∏ r ∈ Residues(n): r
 
 proof prod_mul_mod:
     by:
-        have inj : Set.InjOn (fun r => a * r % n) (Residues n) :=
-          fun r hr s hs h => mul_mod_injective a n ha r hr s hs h
-        have himage : (Residues n).image (fun r => a * r % n) = Residues n := by
-          apply Finset.eq_of_subset_of_card_le
-          · intro x hx
-            obtain ⟨r, hr, rfl⟩ := Finset.mem_image.mp hx
-            exact mul_mod_mem a n ha r hr
-          · rw [Finset.card_image_of_injOn inj]
-        conv_rhs => rw [← himage]
-        rw [Finset.prod_image inj]
+        conv_rhs => rw [← image_mul_mod a n ha]
+        rw [Finset.prod_image (mul_mod_injective a n ha)]
 
 -- The product of the residues is coprime to n, so it cancels.
 theorem prod_coprime(n ∈ ℕ): Coprime(∏ r ∈ Residues(n): r, n)
@@ -83,9 +87,8 @@ proof euler:
             _ = ∏ r ∈ Residues n, r := prod_mul_mod a n ha
         exact Nat.ModEq.cancel_right_of_coprime (Nat.Coprime.symm (prod_coprime n)) key
 
--- Fermat's little theorem, as a corollary: φ(p) = p - 1 for p prime.
-extern Prime(p ∈ ℕ) → Prop = Nat.Prime from Mathlib.Data.Nat.Prime.Defs
-
+-- Fermat's little theorem, as a corollary: φ(p) = p - 1 for p prime
+-- (`Prime` is the standard library's, i.e. Mathlib's `Nat.Prime`).
 theorem totient_prime(p ∈ ℕ, hp: Prime(p)): Totient(p) = p - 1
 
 proof totient_prime:

@@ -92,13 +92,18 @@ and or not implies iff in notin subset union inter times compose divides
 ```
 
 **Soft keywords** (keywords only where the grammar expects them, ordinary
-identifiers elsewhere): `given prove strategy laws extends extern from`.
-`extern` starts a declaration only at the start of a top-level line followed
-by a name. It was added within edition 1, which §10 allows for soft keywords
-only. `prod` and `sum` (the ASCII spellings of `∏` and `∑`, §5.2) are soft
-in the same way. They start a big operator only when followed by a name and
-`∈`, so `sum(a, b)` remains an ordinary call. Keeping these soft
-avoids taking common mathematical names away from authors.
+identifiers elsewhere): `given prove strategy laws extends extern from class
+inductive have prod sum`.
+- `extern`, `class` and `inductive` start a declaration only at the start of
+  a top-level line, followed by a name. They were added within edition 1,
+  which §10 allows for soft keywords only.
+- `have` starts a claim only at the start of a proof line, followed by a
+  name and `:`.
+- `prod` and `sum`, the ASCII spellings of `∏` and `∑` (§5.2), start a big
+  operator only when followed by a name and `∈`, so `sum(a, b)` remains an
+  ordinary call.
+
+Keeping these soft avoids taking common mathematical names away from authors.
 
 `Type`, `Prop`, `Set`, `ℕ`, `NaturalNumbers` and so on are **not** keywords. They are
 ordinary names that the standard prelude (Phase 2) resolves.
@@ -172,10 +177,15 @@ is Lean's business, and its own indentation is meaningful to Lean.
 ## 4. Declarations
 
 ```
-declaration ::= definition | theorem | proof | structure | instance | law | axiom | extern
+declaration ::= definition | theorem | proof | structure | class | inductive
+              | instance | law | axiom | extern
 
 extern     ::= 'extern' IDENT params? '→' expr⁶¹ '=' qualifiedName ('from' qualifiedName)? NEWLINE
                -- expr⁶¹: parsed above the relations, so '=' ends the type
+class      ::= 'class' IDENT params? ('extends' expr (',' expr)*)? ':'
+               NEWLINE INDENT structureMember+ DEDENT    -- soft keyword
+inductive  ::= 'inductive' IDENT params? ':'
+               NEWLINE INDENT (IDENT params? NEWLINE)+ DEDENT  -- soft keyword
 
 definition ::= 'definition' IDENT params? ('→' expr)? ':' body
 theorem    ::= 'theorem'    IDENT params? ':' (body | givenProve)
@@ -187,7 +197,8 @@ structure  ::= 'structure'  IDENT params? ('extends' expr (',' expr)*)? ':'
 instance   ::= 'instance'   IDENT ':' expr ':'
                NEWLINE INDENT instanceMember+ DEDENT
 
-params     ::= '(' (binder (',' binder)*)? ')'
+params     ::= '(' (param (',' param)*)? ')'
+param      ::= binder | '{' IDENT (',' IDENT)* ':' expr '}'   -- implicit
 body       ::= expr NEWLINE                       -- inline
              | NEWLINE INDENT expr NEWLINE DEDENT -- block
 
@@ -198,9 +209,11 @@ givenProve ::= NEWLINE INDENT
 givenItem  ::= binder NEWLINE | expr NEWLINE
 
 proofBody  ::= proofStep NEWLINE | NEWLINE INDENT proofStep NEWLINE DEDENT
+             | NEWLINE INDENT haveStep+ (proofStep NEWLINE)? DEDENT  -- §6.1
+haveStep   ::= 'have' IDENT ':' expr NEWLINE (INDENT proofStep NEWLINE DEDENT)?
 proofStep  ::= 'strategy' IDENT ('(' (namedArg (',' namedArg)*)? ')')?
              | 'by' ':' RAW_TACTIC
-namedArg   ::= IDENT '=' expr
+namedArg   ::= IDENT '=' (expr | '[' expr (',' expr)* ']')
 
 structureMember ::= IDENT ':' expr NEWLINE                 -- field
                   | 'laws' ':' NEWLINE INDENT lawItem+ DEDENT
@@ -230,7 +243,36 @@ Notes:
   - References are written as the Lean name, and the `from` module is
     imported.
   - The identity of an extern is the Lean constant, not its ProofLang name.
+    An extern naming the same Lean constant, with the same type, as a
+    standard-library entry *is* that entry: `extern NatPrime(p ∈ ℕ) → Prop =
+    Nat.Prime` hashes like the prelude's `Prime`.
   - A function-typed result needs parentheses: `→ (ℕ → ℕ)`.
+- **Implicit parameters.** `{α: Type}` in a parameter list is inferred at
+  each use and never passed: `twice({α: Type}, f: α → α, x ∈ α)` is called
+  as `twice(f, x)`. A **Greek letter** (`α`, `β₁`, `γ'`) that a signature uses
+  but never binds, and that is not a global name, is **auto-bound** as
+  `{α: Type}`, in order of first use. Only Greek letters are auto-bound, so
+  a misspelt ordinary name stays an error (`PL2006`). A definition's body is
+  not part of its signature.
+- **`class Name(params):`** declares a typeclass, written like a structure.
+  - A parameter whose type is the class, like `inst: MyMonoid(α)`, is an
+    instance parameter, and Lean finds it by instance search.
+  - Its fields are global functions. `op(unit, a)` uses the instance in
+    scope, and `MyMonoid.op` names the field explicitly. A field is also
+    exported under its bare name unless the module already declares that
+    name.
+  - `instance NatAdd: MyMonoid(ℕ):` becomes a Lean `instance`.
+- **`inductive Name(params):`** declares a type built only by its
+  constructors, one per line: `leaf` or `node(left: Tree(α), value ∈ α,
+  right: Tree(α))`.
+  - Constructors are functions with the type's parameters implicit, so
+    `node(leaf, 1, leaf)` is a `Tree(ℕ)`.
+  - In `match`, a name or call that resolves to a constructor is a
+    constructor pattern, unless a local variable has that name.
+  - Lean checks strict positivity and the termination of recursive
+    definitions over the type.
+- `class`, `inductive`, `extern`, `have`, `prod` and `sum` are soft keywords
+  (§3.3).
 
 ### 4.1 Binders
 
@@ -358,9 +400,45 @@ proof addition_is_commutative:
         exact Nat.add_comm a b
 ```
 
-The meaning is in `proof_engine.md`. In edition 1 the strategies are
-`automatic` and `search`; any other name is a semantic error (`PL2xxx`), not a
-parse error, so new strategies never need grammar changes.
+The meaning is in `proof_engine.md`. The strategies are:
+
+| Strategy | Arguments |
+|---|---|
+| `automatic` | none |
+| `search` | `depth = <natural>` (default 3), `timeout = <duration>` (default 30s) |
+| `induction` | `on = <variable>` (required): a parameter or a leading-`∀` variable |
+| `simplify` | `using = [lemma, …]` (optional; without it, the lemma index) |
+| `rewrite` | `using = [lemma, …]` (required) |
+
+Any other name is a semantic error (`PL2009`), and so is an invalid
+argument (`PL2016`). Neither is a parse error, so new strategies never need
+grammar changes. A lemma is a ProofLang declaration (`double_eq`,
+`Mod.thm`) or a Lean constant written by its Lean name (`Nat.add_comm`),
+which Lean checks. A list `[…]` is valid only as a strategy argument.
+
+### 6.1 Structured proofs
+
+A proof can state intermediate **claims** in ProofLang, each justified on
+its own, before closing the goal:
+
+```
+proof sq_sum_le:
+    have diff: 2 * (a ^ 2 + b ^ 2) - (a + b) ^ 2 = (a - b) ^ 2
+    have nonneg: (a - b) ^ 2 ≥ 0
+        by: positivity
+    strategy automatic
+```
+
+- A claim is elaborated and type-checked like any statement. It may use the
+  theorem's parameters and the earlier claims, which are hypotheses named
+  after the claims.
+- A claim without an indented step is proved by `strategy automatic`, and
+  so is the goal when there is no closing step.
+- Each claim is its own obligation for the planner. A claim whose sequent
+  equals an earlier theorem's is resolved by citing that theorem.
+- In Lean, each claim becomes `have name : P := by …`. A false claim fails
+  the theorem, even if the goal is true.
+- Structured proofs are for theorems. An instance law takes a single step.
 
 ## 7. Structures and instances
 
