@@ -11,6 +11,7 @@ import '../diagnostics/diagnostic.dart';
 import '../diagnostics/diagnostic_renderer.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_printer.dart';
+import '../lean/certificate_export.dart';
 import '../lean/lean_build.dart';
 import '../lean/lean_codegen.dart';
 import '../lean/lean_names.dart';
@@ -20,6 +21,7 @@ import '../lean/verification.dart';
 import '../proof/proof_planner.dart';
 import '../semantics/compilation.dart';
 import '../source/source_file.dart';
+import '../verify/offline_verify.dart';
 import 'cli.dart';
 
 export '../lean/mathlib_locator.dart' show leanPackagesEnv;
@@ -108,6 +110,8 @@ abstract base class _LeanCommand extends SourceCommand {
     Compilation c, {
     required bool run,
     MathlibLocation? mathlib,
+    bool certify = false,
+    String? searchScriptsFrom,
   }) => buildLean(
     modules: c.elaboration.modules,
     sources: sourcesOf(c),
@@ -122,6 +126,8 @@ abstract base class _LeanCommand extends SourceCommand {
       parallelism: Platform.numberOfProcessors > 2
           ? Platform.numberOfProcessors ~/ 2
           : 1,
+      certify: certify,
+      searchScriptsFrom: searchScriptsFrom,
     ),
   );
 }
@@ -153,7 +159,32 @@ final class BuildCommand extends _LeanCommand {
         'info',
         defaultsTo: false,
         help: 'Also print informational diagnostics.',
+      )
+      ..addFlag(
+        'certify',
+        defaultsTo: false,
+        help:
+            'Also export a proof certificate of the verified obligations '
+            '(generated/certificate/), for `verify --offline`.',
       );
+    if (strict) {
+      argParser
+        ..addFlag(
+          'offline',
+          defaultsTo: false,
+          help:
+              'Verify without Lean: check the certificate of the last '
+              '`build --certify` with ProofLang\'s own kernel.',
+        )
+        ..addFlag(
+          'trust-elaboration',
+          defaultsTo: false,
+          help:
+              'With --offline: also accept obligations whose statement could '
+              'not be fully linked to ProofLang (recorded as `link: source`: '
+              'they hold if Lean elaborated the generated source).',
+        );
+    }
   }
 
   @override
@@ -169,14 +200,52 @@ final class BuildCommand extends _LeanCommand {
     final records = <VerificationRecord>[];
     var hasErrors = false;
     var compiled = 0, reused = 0, modules = 0;
+    final offline = strict && argResults!['offline'] as bool;
+    final certify = argResults!['certify'] as bool;
+    if (offline && certify) {
+      usageException('--offline checks a certificate; it cannot make one');
+    }
     for (final c in compilations) {
+      if (offline) {
+        // No Lean: regenerate the Lean the certified build compiled (with
+        // the search scripts it replayed, shipped in the certificate), to
+        // match the manifest; then check the certificate.
+        final dir = certificateDir(leanOutputDir(c.graph.root));
+        final generated = await lean(
+          c,
+          run: false,
+          searchScriptsFrom: p.join(dir, searchScriptsFile),
+        );
+        printDiagnostics([
+          for (final d in generated.diagnostics)
+            if (d.severity != Severity.info || showInfo) d,
+        ]);
+        hasErrors |= generated.diagnostics.any((d) => d.isError);
+        final v = verifyOffline(
+          modules: c.elaboration.modules,
+          outputs: [
+            for (final o in generated.outputs)
+              if (o.proofLangModule.isNotEmpty) o,
+          ],
+          typeOf: (r) => c.environment[r]?.type,
+          identity: c.environment.identity,
+          dir: dir,
+          trustElaboration: argResults!['trust-elaboration'] as bool,
+        );
+        for (final n in v.notes) {
+          out.writeln('note: $n');
+        }
+        records.addAll(v.records);
+        modules += generated.outputs.length;
+        continue;
+      }
       final LeanBuildResult result;
       try {
         final mathlib = locateMathlib(c);
         out.writeln(
           'Mathlib: ${mathlib.workspace} (${mathlib.source.description})',
         );
-        result = await lean(c, run: true, mathlib: mathlib);
+        result = await lean(c, run: true, mathlib: mathlib, certify: certify);
       } on LeanSetupError catch (e) {
         err.writeln('prooflang: $e');
         return false;
@@ -191,6 +260,17 @@ final class BuildCommand extends _LeanCommand {
       reused += result.reused;
       modules += result.outputs.length;
       _saveRecords(c.graph.root, result.records);
+      if (result.certificateError != null) {
+        err.writeln(
+          'prooflang: no certificate written: ${result.certificateError}',
+        );
+        hasErrors = true;
+      } else if (result.certified != null) {
+        out.writeln(
+          'Certificate: ${result.certified} obligation(s) in '
+          '${certificateDir(leanOutputDir(c.graph.root))}',
+        );
+      }
     }
 
     final counts = {
@@ -208,22 +288,29 @@ final class BuildCommand extends _LeanCommand {
     } else {
       for (final r in records) {
         final assumed = r.assumedAxioms;
+        // Offline, say how the statement was tied to ProofLang when it is
+        // the weaker link (the source's elaboration is trusted).
+        final link = r.link == StatementLink.source
+            ? '  (statement linked by source)'
+            : '';
         out.writeln(switch (r.status) {
           VerificationStatus.verified =>
             '✓ verified  ${r.declaration}'
-                '${assumed.isEmpty ? '' : '  (assuming axioms: ${assumed.join(', ')})'}',
+                '${assumed.isEmpty ? '' : '  (assuming axioms: ${assumed.join(', ')})'}'
+                '$link',
           VerificationStatus.failed =>
             '✗ failed    ${r.declaration} — ${r.reason}',
           VerificationStatus.open => '○ open      ${r.declaration} — no proof',
         });
       }
+      final linked = records.where((r) => r.link == StatementLink.hash).length;
       out.writeln(
         '$modules module${modules == 1 ? '' : 's'}, ${records.length} '
         'obligation${records.length == 1 ? '' : 's'}: '
         '${counts[VerificationStatus.verified]} verified, '
         '${counts[VerificationStatus.failed]} failed, '
         '${counts[VerificationStatus.open]} open '
-        '(Lean: $compiled compiled, $reused cached).',
+        '${offline ? '(ProofLang kernel, no Lean; $linked statement(s) linked by hash).' : '(Lean: $compiled compiled, $reused cached).'}',
       );
     }
     if (hasErrors) return false;

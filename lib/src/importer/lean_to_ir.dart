@@ -148,7 +148,33 @@ final class LeanToIr {
   /// The ProofLang module the declarations are imported into.
   final String module;
 
-  LeanToIr(this.export, {required this.module});
+  /// Lean names of constants that already *are* ProofLang declarations —
+  /// a project's own, when offline verification converts its generated
+  /// theorems back (`lib/src/kernel/statement_link.dart`): they become
+  /// references to those declarations, not externs. [knownHash] gives
+  /// their semantic hashes, [knownInstancePositions] which of their
+  /// parameters are instances.
+  final Map<String, ConstRef> knownConstants;
+  final String? Function(ConstRef ref)? knownHash;
+  final List<bool> Function(ConstRef ref)? knownInstancePositions;
+
+  /// A known constant's full type (parameters as Π), for deciding which
+  /// terms are propositions.
+  final IrTerm? Function(ConstRef ref)? knownType;
+
+  /// For a definition being converted back: how many parameters ProofLang
+  /// declared (null: every leading λ is a parameter, as for imports).
+  final int? Function(String leanName)? definitionArity;
+
+  LeanToIr(
+    this.export, {
+    required this.module,
+    this.knownConstants = const {},
+    this.knownHash,
+    this.knownInstancePositions,
+    this.knownType,
+    this.definitionArity,
+  });
 
   final List<IrExtern> _externs = [];
   final Map<String, ConstRef> _externByLean = {};
@@ -156,7 +182,9 @@ final class LeanToIr {
   final Set<String> _usedNames = {};
 
   late final SemanticHasher _hasher = SemanticHasher(
-    (ref) => ref.isStd ? 'std:${ref.name}' : _hashes[ref]!,
+    (ref) => ref.isStd
+        ? 'std:${ref.name}'
+        : _hashes[ref] ?? knownHash?.call(ref) ?? _hashes[ref]!,
   );
 
   /// Lean name → std entry, for the std constants that take no implicit
@@ -374,7 +402,13 @@ final class LeanToIr {
       final params = <IrContextEntry>[];
       var type = d.type;
       var body = value;
-      while (type is LeanPi && body is LeanLam) {
+      // Lean does not record which leading λs were parameters (`identity
+      // (α) : α → α := fun x => x` is `fun α x => x`); when the arity is
+      // known ([definitionArity]), take exactly that many.
+      final arity = definitionArity?.call(d.name);
+      while (type is LeanPi &&
+          body is LeanLam &&
+          (arity == null || params.length < arity)) {
         final pi = type;
         final domain = _term(pi.type, scope);
         // Classified before the push: [domain] is under the outer scope.
@@ -643,6 +677,15 @@ final class LeanToIr {
     IrTerm bin(IrBinaryOp op, int arity) =>
         need(arity, () => IrBinary(op, arg(arity - 2), arg(arity - 1)));
 
+    // Mathlib elaborates `A ⊆ B`, `A ∪ B`, `A ∩ B` on sets as the lattice
+    // operations `A ≤ B`, `max A B`, `min A B` — at exactly the set
+    // instances (`Set.instLE α`, …), which are those relations. Read back
+    // as the set operators, so a statement written with them (and imported
+    // or certified theorems about sets) keeps its meaning.
+    final setOp = _setLatticeOp(head.name, args);
+    if (setOp != null) {
+      return IrBinary(setOp, arg(args.length - 2), arg(args.length - 1));
+    }
     switch (head.name) {
       case 'And':
         return bin(IrBinaryOp.and, 2);
@@ -722,10 +765,29 @@ final class LeanToIr {
         });
       case 'Set':
         return need(1, () => IrApp(Prelude.set.term, arg(0)));
+      // `{x : α | P}` is stored as `Set.ofPred α (λ x, P)` (`setOf` in
+      // other Mathlib versions): the set builder.
+      case 'Set.ofPred' || 'setOf':
+        return need(2, () {
+          final p = args[1];
+          if (p is! LeanLam) throw const _Unsupported('a non-λ set predicate');
+          final t = arg(0);
+          final inner = s.child(p.name, t);
+          return IrSetOf(
+            IrBinder(inner.innermost, t),
+            null,
+            _term(p.body, inner),
+          );
+        });
     }
+    final known = knownConstants[head.name];
     final std = _stdByLean[head.name];
     final definition = _definitionByLean[head.name];
-    final ref = std?.ref ?? definition ?? _extern(head.name);
+    if (known == null && std == null && definition == null) {
+      final aligned = _stdWithImplicits(head, args, s);
+      if (aligned != null) return aligned;
+    }
+    final ref = known ?? std?.ref ?? definition ?? _extern(head.name);
     IrTerm fn = IrConst(ref);
     // An instance argument is a hole, as the elaborator leaves it for Lean
     // to infer: the Lean term's concrete instance (`instPreorderNat`) is
@@ -738,12 +800,91 @@ final class LeanToIr {
     return fn;
   }
 
+  /// Lean name → std entry, for the entries *with* implicit parameters
+  /// (`Finset.prod {β α} [CommMonoid β] s f` is `∏`), which need their
+  /// arguments aligned ([_stdWithImplicits]).
+  static final Map<String, StdEntry> _stdWithImplicitsByLean = {
+    for (final e in Prelude.entries)
+      if (e.type is IrPi && (e.type as IrPi).binder.info != BinderInfo.explicit)
+        _leanCoreName(e.leanName): e,
+  };
+
+  /// A fully applied std constant with implicit parameters, as its std
+  /// entry: the Lean binders are aligned with the entry's — Lean's
+  /// instance arguments the entry leaves to Lean are dropped, any the entry
+  /// keeps become holes (as the elaborator leaves them). Null unless the
+  /// arities then match exactly (anything else stays an extern).
+  IrTerm? _stdWithImplicits(LeanConst head, List<LeanExpr> args, _Scope s) {
+    final std = _stdWithImplicitsByLean[head.name];
+    final lean = export.constants[head.name];
+    if (std == null || lean == null) return null;
+    final irInfos = <BinderInfo>[];
+    for (var t = std.type; t is IrPi; t = t.body) {
+      irInfos.add(t.binder.info);
+    }
+    final leanInfos = <LeanBinderInfo>[];
+    for (var t = lean.type; t is LeanPi; t = t.body) {
+      leanInfos.add(t.info);
+    }
+    if (args.length != leanInfos.length) return null;
+    final irInstances = irInfos.where((i) => i == BinderInfo.instance).length;
+    final leanInstances = leanInfos
+        .where((i) => i == LeanBinderInfo.instImplicit)
+        .length;
+    // Either one-for-one, or the entry omits all of Lean's instances.
+    final dropInstances = irInstances == 0 && leanInstances > 0;
+    final kept = [
+      for (var i = 0; i < args.length; i++)
+        if (!(dropInstances && leanInfos[i] == LeanBinderInfo.instImplicit)) i,
+    ];
+    if (kept.length != irInfos.length) return null;
+    IrTerm fn = IrConst(std.ref);
+    for (var j = 0; j < kept.length; j++) {
+      fn = IrApp(
+        fn,
+        irInfos[j] == BinderInfo.instance
+            ? const IrHole()
+            : _term(args[kept[j]], s),
+      );
+    }
+    return fn;
+  }
+
+  /// `LE.le` / `Max.max` / `Min.min` applied at `Set α` with exactly
+  /// Mathlib's set instance (`Set.instLE α`, `Set.instMax α`,
+  /// `Set.instMin α`): the set operator it is (see [_app]).
+  static IrBinaryOp? _setLatticeOp(String head, List<LeanExpr> args) {
+    final (op, instance) = switch (head) {
+      'LE.le' => (IrBinaryOp.subset, 'Set.instLE'),
+      'Max.max' => (IrBinaryOp.union, 'Set.instMax'),
+      'Min.min' => (IrBinaryOp.inter, 'Set.instMin'),
+      _ => (null, null),
+    };
+    if (op == null || args.length != 4) return null;
+    (LeanExpr, List<LeanExpr>) spineOf(LeanExpr e) =>
+        e is LeanApp ? e.spine : (e, const <LeanExpr>[]);
+    final (typeHead, typeArgs) = spineOf(args[0]);
+    final (instHead, instArgs) = spineOf(args[1]);
+    if (typeHead is! LeanConst ||
+        typeHead.name != 'Set' ||
+        typeArgs.length != 1 ||
+        instHead is! LeanConst ||
+        instHead.name != instance ||
+        instArgs.length != 1) {
+      return null;
+    }
+    return op;
+  }
+
   /// Imported definitions' parameters, for [_instancePositions].
   final Map<ConstRef, List<IrContextEntry>> _definitionParams = {};
 
   /// For each leading parameter of [ref], whether it is an instance
   /// parameter.
   List<bool> _instancePositions(ConstRef ref) {
+    if (knownConstants.containsValue(ref)) {
+      return knownInstancePositions?.call(ref) ?? const [];
+    }
     if (ref.isStd) {
       final positions = <bool>[];
       var t = Prelude.byRef(ref)?.type;
@@ -781,10 +922,11 @@ final class LeanToIr {
         final (head, args) = appSpine(t);
         IrTerm? type;
         if (head is IrConst) {
-          // A std predicate (`Coprime(x, n)`) is a proposition too.
+          // A std predicate (`Coprime(x, n)`) is a proposition too, and so
+          // is a known (project) one.
           type = head.ref.isStd
               ? Prelude.byRef(head.ref)?.type
-              : _externType(head.ref);
+              : knownType?.call(head.ref) ?? _externType(head.ref);
         }
         if (head is IrBVar) type = s.typeOf(head.index);
         for (var i = 0; i < args.length && type is IrPi; i++) {

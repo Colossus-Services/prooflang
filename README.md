@@ -21,8 +21,13 @@ proof positive_product:
 
 ## Status
 
-Version 0.5.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.6.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
+
+**Since 0.6.0, verification does not need Lean.** `verify --offline`
+re-checks a proof certificate, down to Lean's `Init`, with ProofLang's own
+kernel. Lean is needed only to *make* new proofs
+([`doc/independent_verification.md`](doc/independent_verification.md)).
 
 - **Phases 0–3, done:**
   - Phase 0, the specification.
@@ -82,6 +87,16 @@ dart run bin/prooflang.dart verify example/benchmark
 #   ✓ verified  Benchmark.PositiveProduct.positive_product
 #   …
 #   20 modules, 23 obligations: 23 verified, 0 failed, 0 open
+
+# Verify WITHOUT Lean: certify once (with Lean), then check the
+# certificate anywhere with ProofLang's own kernel (doc/independent_verification.md)
+dart run bin/prooflang.dart verify example/lean_to_prooflang/euler --certify
+dart run bin/prooflang.dart verify example/lean_to_prooflang/euler --offline
+#   note: 9263 declarations checked by the ProofLang kernel in …
+#   4 modules, 18 obligations: 18 verified, 0 failed, 0 open (ProofLang kernel, no Lean; 18 …)
+# Obligations whose meaning cannot be fully linked yet (recursive
+# definitions, structures, instance laws) fail unless explicitly trusted:
+dart run bin/prooflang.dart verify example/benchmark --offline --trust-elaboration
 
 # Look at the Lean that is generated, or explain one declaration
 dart run bin/prooflang.dart compile example/benchmark/05_positive_product.prooflang --target lean

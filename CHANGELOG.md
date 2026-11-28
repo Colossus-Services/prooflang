@@ -1,3 +1,74 @@
+## 0.6.0
+
+Verification without Lean: proof certificates, re-checked down to `Init` by
+ProofLang's own kernel.
+
+- **ProofLang's kernel** (`lib/src/kernel/`). A type checker for Lean's core
+  calculus, in Dart, in a layer that imports nothing else in the package.
+  - **Levels:** exact equivalence and `≥`, by case analysis on `imax`.
+  - **Reduction:** β, ζ and δ (lazy, by definitional height); ι with the K
+    rule and structure η; quotients; and Lean's `Nat` literal arithmetic.
+  - **Definitional equality:** proof irrelevance, η, structure η and
+    unit-like types.
+  - **Inductive types:** positivity and universe checks. The kernel
+    *generates* each recursor and accepts a certificate's only if identical.
+    Nested inductives are eliminated into auxiliary types, as Lean does,
+    and type annotations are stripped from the recursors' locals.
+  - **Fuel:** every reduction is metered, and running out is a rejection.
+  - **Kernel pins:** the 254 declarations the kernel gives a meaning to
+    (`Nat` and its literal arithmetic, `Bool`, `Eq`, the quotients, the
+    standard axioms, and their meaning closure) must be exactly Lean's. A
+    certificate cannot redefine `Nat.add` or declare `propext : False`.
+  - **Strict input:** numbers are unsigned decimal, and the recursive and
+    reflexive flags are computed, never taken from the certificate.
+- **Certificates** (`PLCERT 1`, written by `ProofLangCertify.lean`). A
+  theorem's proof and everything it depends on, down to `Init`,
+  hash-consed and in dependency order.
+  - `prooflang build --certify` writes `generated/certificate/`: the
+    certificate, a manifest (each generated module's text hash, without the
+    header, and each obligation's id), and the search scripts the build
+    replayed.
+  - `prooflang check-certificate <file>` checks a certificate on its own.
+- **`prooflang verify --offline`.** It checks the certificate with the
+  kernel, without Lean, Lake or Mathlib. The certificate's producer is not
+  trusted.
+  - Each obligation must be certified for exactly this generated source.
+  - Its axioms are audited. A project axiom must state the ProofLang axiom.
+  - Its statement must *mean* the ProofLang theorem (`link: hash`):
+    - converted back through the importer, it has the theorem's semantic
+      hash;
+    - every library declaration in its meaning closure matches the
+      **library pins**, which digest all 141,127 non-theorems of the
+      standard library's Mathlib environment (reproducible with
+      `tool/pin_library.dart`);
+    - every project definition converts back to its ProofLang hash.
+  - **Otherwise** (a recursive definition, a structure, an instance law,
+    an unpinned constant) it fails, with `link: source` and an explanation.
+    `--trust-elaboration` accepts it as Lean's elaboration of the source.
+  - Records gain `checker` and `link`.
+  - Strict results:
+    - Euler: 18/18.
+    - Euclid: 10/12 (its recursive `factorial`).
+    - Benchmark: 18/23.
+
+    With `--trust-elaboration`, all three verify in full.
+- **CI:** the Lean job certifies the benchmark and both examples. A new job
+  with *no Lean installed* verifies them with `verify --offline`.
+- **Importer**, found by linking statements back:
+  - Mathlib's set relations `≤`, `max` and `min`, at exactly the `Set`
+    instances, read as `⊆`, `∪` and `∩`.
+  - Standard-library constants with implicit and instance parameters
+    (`Finset.prod`, `Finset.image`) map to their entries, instead of
+    becoming externs.
+  - `Set.ofPred` / `setOf` read as the set builder `{x : α | P}`.
+  - Definitions converted back for linking take ProofLang's parameter
+    count, since Lean does not record which λs were parameters.
+- **Fix:** a project constant applied only to implicit arguments (`leaf` of
+  `Tree(ℕ)`) is generated as `@Tree.leaf ℕ`. Before, Lean could not infer
+  the argument and the theorem failed.
+- **Docs:** `doc/independent_verification.md` (trust model, format, kernel,
+  plan), the README and the roadmap.
+
 ## 0.5.0
 
 Calculations, smarter search, a measured automation benchmark, the rest of

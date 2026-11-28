@@ -190,6 +190,25 @@ Analysis, Topology, Geometry, Probability, Sequences. Each module is a set of
 mapping-table entries plus ProofLang-level `law` and `structure` declarations
 over Mathlib. Nothing in it duplicates Mathlib.
 
+## Independence from Lean (`doc/independent_verification.md`)
+
+**Stage 1, done in 0.6.0: verification without Lean.**
+- `build --certify` exports proof certificates.
+- ProofLang's own kernel (`lib/src/kernel/`) re-checks them, down to
+  `Init`.
+- `verify --offline` links each certified statement back to its ProofLang
+  theorem by semantic hash.
+- CI verifies the benchmark and both examples on a runner with no Lean
+  installed.
+
+**Stage 2, next: building without Lean.** ProofLang produces the proof
+terms itself:
+- elaboration to kernel terms (instances, numerals, casts, `match` and
+  recursion compilation);
+- native strategies (citation, `rfl`, `decide`, induction, rewriting, then
+  linear arithmetic and search);
+- library snapshot certificates to check them against.
+
 ## Phase 7: AI integration (Later)
 
 This phase adds:

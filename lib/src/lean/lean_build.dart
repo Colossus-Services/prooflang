@@ -16,6 +16,7 @@ import '../ir/ir_decl.dart';
 import '../ir/ir_term.dart';
 import '../proof/proof_planner.dart';
 import '../source/source_file.dart';
+import 'certificate_export.dart';
 import 'lean_codegen.dart';
 import 'lean_driver.dart';
 import 'lean_messages.dart';
@@ -40,6 +41,16 @@ final class LeanBuildOptions {
   final int parallelism;
   final List<String> extraImports;
 
+  /// Also export a proof certificate for the verified obligations
+  /// (`generated/certificate/`), which `verify --offline` checks with
+  /// ProofLang's kernel, without Lean.
+  final bool certify;
+
+  /// Read the search scripts from this file instead of the project's own
+  /// store, and never write them: `verify --offline` regenerates with the
+  /// scripts the certified build used.
+  final String? searchScriptsFrom;
+
   const LeanBuildOptions({
     required this.outputDir,
     this.sharedPackages,
@@ -47,6 +58,8 @@ final class LeanBuildOptions {
     this.timeout = const Duration(minutes: 10),
     this.parallelism = 4,
     this.extraImports = const [],
+    this.certify = false,
+    this.searchScriptsFrom,
   });
 }
 
@@ -59,12 +72,19 @@ final class LeanBuildResult {
   final int reused;
   final int compiled;
 
+  /// With [LeanBuildOptions.certify]: how many obligations the exported
+  /// certificate covers, or why exporting failed.
+  final int? certified;
+  final String? certificateError;
+
   LeanBuildResult({
     required this.outputs,
     required this.records,
     required this.diagnostics,
     this.reused = 0,
     this.compiled = 0,
+    this.certified,
+    this.certificateError,
   });
 }
 
@@ -82,7 +102,11 @@ Future<LeanBuildResult> buildLean({
   required LeanBuildOptions options,
 }) async {
   final planner = ProofPlanner();
-  final searchCache = _SearchScriptCache.load(options.outputDir);
+  final searchCache = options.searchScriptsFrom != null
+      ? _SearchScriptCache.loadFile(options.searchScriptsFrom!)
+      : _SearchScriptCache.load(options.outputDir);
+  // What code generation replays (the store grows during the build).
+  final scriptsUsed = Map<String, String>.of(searchCache.scripts);
   final codegen = LeanCodegen(
     typeOf: typeOf,
     structureOf: structureOf,
@@ -228,12 +252,31 @@ Future<LeanBuildResult> buildLean({
   }
   cache.save();
   searchCache.save();
+  int? certified;
+  String? certificateError;
+  if (options.certify) {
+    try {
+      certified = await exportCertificate(
+        projectDir: options.outputDir,
+        leanPath: await driver.leanPath(),
+        outputs: outputs,
+        records: records,
+        scriptsUsed: scriptsUsed,
+      );
+    } on CertificateExportError catch (e) {
+      certificateError = e.message;
+    } on LeanSetupError catch (e) {
+      certificateError = e.message;
+    }
+  }
   return LeanBuildResult(
     outputs: outputs,
     records: records,
     diagnostics: diagnostics,
     reused: reused,
     compiled: compiled,
+    certified: certified,
+    certificateError: certificateError,
   );
 }
 
@@ -270,8 +313,12 @@ final class _SearchScriptCache {
 
   _SearchScriptCache(this.path, this.scripts);
 
-  factory _SearchScriptCache.load(String dir) {
-    final file = File(p.join(dir, '.prooflang-search.json'));
+  factory _SearchScriptCache.load(String dir) =>
+      _SearchScriptCache.loadFile(p.join(dir, '.prooflang-search.json'));
+
+  /// From [path]; a missing or unreadable file is an empty store.
+  factory _SearchScriptCache.loadFile(String path) {
+    final file = File(path);
     try {
       final j = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
       if (j['version'] == _version &&

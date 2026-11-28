@@ -25,9 +25,32 @@ enum VerificationStatus {
   open,
 }
 
-/// The verdict for one obligation (`doc/lean_backend.md` §5). Only this
-/// file creates records, and [VerificationStatus.verified] is produced by
-/// exactly one rule ([verifyModule]) — there is no other way to obtain it.
+/// Who checked a record's proof.
+enum Checker {
+  /// Lean's kernel, during `build` / `verify`.
+  lean,
+
+  /// ProofLang's own kernel (`lib/src/kernel/`), re-checking a certificate
+  /// during `verify --offline`, without Lean.
+  prooflangKernel,
+}
+
+/// How an offline record's certified theorem is tied to the ProofLang
+/// statement it claims to prove.
+enum StatementLink {
+  /// The certificate's statement, converted back to ProofLang, has the
+  /// theorem's semantic hash: checked, nothing trusted.
+  hash,
+
+  /// The statement could not be converted back, so it is trusted to be
+  /// Lean's elaboration of the generated source (whose text hash matches).
+  source,
+}
+
+/// The verdict for one obligation (`doc/lean_backend.md` §5). Records are
+/// created by exactly two rules — [verifyModule] (Lean) and the offline
+/// verifier (`lib/src/verify/offline_verify.dart`, ProofLang's kernel) —
+/// and [VerificationStatus.verified] has no other source.
 @immutable
 final class VerificationRecord {
   final String obligationId;
@@ -49,6 +72,11 @@ final class VerificationRecord {
   /// paste each as `by:` to skip that search next time.
   final List<String> searchScripts;
 
+  final Checker checker;
+
+  /// For [Checker.prooflangKernel]: how the statement was linked.
+  final StatementLink? link;
+
   VerificationRecord({
     required this.obligationId,
     required this.declaration,
@@ -58,6 +86,8 @@ final class VerificationRecord {
     this.reason,
     String? toolchain,
     List<String> searchScripts = const [],
+    this.checker = Checker.lean,
+    this.link,
   }) : searchScripts = List.unmodifiable(searchScripts),
        axioms = List.unmodifiable(axioms),
        toolchain = toolchain ?? LeanToolchain.identity;
@@ -77,6 +107,9 @@ final class VerificationRecord {
     'reason': ?reason,
     if (searchScripts.isNotEmpty) 'search': searchScripts,
     'toolchain': toolchain,
+    // Only when not Lean, so Lean records keep their format.
+    if (checker != Checker.lean) 'checker': checker.name,
+    'link': ?link?.name,
   };
 
   static VerificationRecord fromJson(Map<String, Object?> j) =>
@@ -88,6 +121,14 @@ final class VerificationRecord {
         axioms: [for (final a in j['axioms'] as List) a as String],
         reason: j['reason'] as String?,
         toolchain: j['toolchain'] as String,
+        checker: switch (j['checker']) {
+          final String c => Checker.values.byName(c),
+          _ => Checker.lean,
+        },
+        link: switch (j['link']) {
+          final String l => StatementLink.values.byName(l),
+          _ => null,
+        },
       );
 }
 
