@@ -1,3 +1,12 @@
+## 0.1.1
+
+- **CI no longer runs on the deprecated Node 20.** `actions/checkout` moved
+  from `v4` to `v7`, which runs on Node 24. GitHub was warning on every run
+  that Node 20 actions are being phased out. `dart-lang/setup-dart@v1`
+  already runs on Node 24 and is unchanged. Nothing else changed: the
+  compiler, the generated Lean (apart from the version in its header) and
+  verification results are the same as in 0.1.0.
+
 ## 0.1.0
 
 First release: Phases 0–3. ProofLang sources are parsed, resolved across
