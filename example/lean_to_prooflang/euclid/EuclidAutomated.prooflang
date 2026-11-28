@@ -1,0 +1,62 @@
+-- Euclid's theorem again, proved with ProofLang's automation instead of
+-- tactic scripts: claims (`have`), strategies, and the standard library's
+-- `n!` (Mathlib's factorial, with its lemmas). Compare Euclid.prooflang and
+-- COMPARISON.md.
+module EuclidAutomated
+
+extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime from Mathlib.Data.Nat.Prime.Defs
+
+definition Prime(p ∈ ℕ) → Prop:
+    p ≥ 2 ∧ ∀ d ∈ ℕ: d ∣ p → d = 1 ∨ d = p
+
+-- The textbook definition is Mathlib's notion of prime.
+theorem prime_iff(p ∈ ℕ): Prime(p) ↔ NatPrime(p)
+
+proof prime_iff: strategy simplify(using = [Prime, Nat.prime_def])
+
+theorem exists_prime_factor:
+    given:
+        m ∈ ℕ
+        m ≥ 2
+    prove:
+        ∃ p ∈ ℕ: Prime(p) ∧ p ∣ m
+
+proof exists_prime_factor:
+    have mathlib: ∃ p ∈ ℕ: NatPrime(p) ∧ p ∣ m
+        by: exact Nat.exists_prime_and_dvd (by omega)
+    strategy simplify(using = [prime_iff])
+
+-- The heart of the argument: a prime factor of n! + 1 is at least n.
+theorem prime_factor_large(n, p ∈ ℕ, hp: Prime(p), hd: p ∣ n! + 1): p ≥ n
+
+proof prime_factor_large:
+    have two_le: p ≥ 2
+        by: exact hp.1
+    -- `Nat.dvd_factorial` is an implication, not a rewrite rule: cited.
+    have small: p ≤ n → p ∣ n!
+        by: intro h; exact Nat.dvd_factorial (by omega) h
+    have one: p ∣ n! → p = 1
+        by: intro h; exact Nat.dvd_one.mp ((Nat.dvd_add_right h).mp hd)
+    have chain: p ≤ n → p = 1
+    strategy automatic
+
+-- Euclid: for every n there is a prime p ≥ n (a prime factor of n! + 1).
+theorem euclid(n ∈ ℕ): ∃ p ≥ n: Prime(p)
+
+proof euclid:
+    have pos: n! > 0
+    have big: n! + 1 ≥ 2
+    have factor: ∃ p ∈ ℕ: Prime(p) ∧ p ∣ n! + 1
+        strategy search
+    have large: ∀ p ∈ ℕ: Prime(p) → p ∣ n! + 1 → p ≥ n
+        strategy search
+    strategy automatic
+
+-- Euclid in Mathlib's terms: the same statement — and the same semantic
+-- hash — as Imported.exists_infinite_primes, imported from Mathlib.
+theorem euclid_mathlib(n ∈ ℕ): ∃ p ≥ n: NatPrime(p)
+
+proof euclid_mathlib:
+    -- The claim is `euclid` itself, which the planner cites.
+    have textbook: ∃ p ≥ n: Prime(p)
+    by: simpa [prime_iff] using textbook

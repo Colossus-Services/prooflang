@@ -91,7 +91,16 @@ final class SearchPlan extends ProofPlan {
   final Duration timeout;
   final List<IrLemmaRef> lemmas;
 
-  const SearchPlan(this.depth, this.timeout, this.lemmas);
+  /// The obligation's id (the semantic hash of its sequent): the key under
+  /// which a found script is stored and replayed on later builds.
+  final String obligationId;
+
+  const SearchPlan(
+    this.depth,
+    this.timeout,
+    this.lemmas, {
+    this.obligationId = '',
+  });
 
   static const defaultDepth = 3;
   static const defaultTimeout = Duration(seconds: 30);
@@ -113,7 +122,27 @@ final class StepsPlan extends ProofPlan {
   final List<HavePlan> haves;
   final ProofPlan conclusion;
 
-  const StepsPlan(this.haves, this.conclusion);
+  /// Whether [conclusion] is under the context *and the claims* (a
+  /// calculation, whose terms were elaborated with the claims in scope)
+  /// rather than under the theorem's context alone.
+  final bool conclusionUnderClaims;
+
+  const StepsPlan(
+    this.haves,
+    this.conclusion, {
+    this.conclusionUnderClaims = false,
+  });
+}
+
+/// A calculation: each link `terms[i] ops[i] terms[i+1]` proved by its own
+/// plan, all under [context].
+final class CalcPlan extends ProofPlan {
+  final List<IrTerm> terms;
+  final List<IrBinaryOp> ops;
+  final List<ProofPlan> links;
+  final List<IrContextEntry> context;
+
+  const CalcPlan(this.terms, this.ops, this.links, this.context);
 }
 
 /// One claim of a [StepsPlan].
@@ -167,6 +196,12 @@ final class ProofPlanner {
   /// use when no `using` list is given.
   final Map<ConstRef, List<ConstRef>> _lemmasByHeadCache = {};
 
+  /// The shape index: every earlier theorem with a specific enough
+  /// conclusion, split into hypotheses and conclusion (see [_ShapeLemma]),
+  /// so `search` can be offered the lemmas that *conclude* the goal — the
+  /// ones `apply` can use — and not only rewrite rules.
+  final List<_ShapeLemma> _shapeLemmasCache = [];
+
   /// User definitions generated so far (see [recordDefinition]).
   final Set<ConstRef> _definitions = {};
 
@@ -219,10 +254,15 @@ final class ProofPlanner {
     String obligationId,
     ConstRef theorem, {
     IrTerm? statement,
+    List<IrContextEntry> context = const [],
   }) {
     final stating = _theoremsByObligation.putIfAbsent(obligationId, () => []);
     if (!stating.contains(theorem)) stating.add(theorem);
     if (statement == null) return;
+    final shape = _ShapeLemma.of(theorem, context, statement);
+    if (shape != null && !_shapeLemmasCache.any((l) => l.theorem == theorem)) {
+      _shapeLemmasCache.add(shape);
+    }
     var s = statement;
     while (s is IrQuant && s.kind == IrQuantKind.forall) {
       s = s.body;
@@ -246,6 +286,47 @@ final class ProofPlanner {
     ];
   }
 
+  /// At most this many lemmas are offered by shape: each adds `rw`,
+  /// `simp only` and `apply` steps at every search node.
+  static const maxShapeLemmas = 6;
+
+  /// Lemmas whose conclusion matches [goal]'s (under [context]), best
+  /// first: those whose hypotheses all match one of the goal's (so `apply`
+  /// then `assumption` closes it), then by how many match, then the more
+  /// specific conclusion. Excludes [self] and invisible theorems.
+  List<IrLemmaRef> _shapeLemmasFor(
+    IrTerm goal,
+    List<IrContextEntry> context,
+    ConstRef? self,
+  ) {
+    final target = _ShapeLemma.split(context, goal);
+    final ranked = <(_ShapeLemma, int)>[];
+    for (final l in _shapeLemmasCache) {
+      if (l.theorem == self || !_isVisible(l.theorem)) continue;
+      if (!_ShapeLemma.matches(l.conclusion, target.conclusion)) continue;
+      final matched = l.hypotheses
+          .where((h) => target.hypotheses.any((g) => _ShapeLemma.matches(h, g)))
+          .length;
+      // A variables-only conclusion says nothing by itself.
+      if (l.generalConclusion && matched < l.hypotheses.length) continue;
+      ranked.add((l, matched));
+    }
+    int rank((_ShapeLemma, int) e) =>
+        (e.$2 == e.$1.hypotheses.length ? 1 << 20 : 0) +
+        (e.$2 << 10) +
+        e.$1.specificity;
+    // Stable: equal ranks keep recording order.
+    final indexed = ranked.indexed.toList()
+      ..sort((a, b) {
+        final c = rank(b.$2).compareTo(rank(a.$2));
+        return c != 0 ? c : a.$1.compareTo(b.$1);
+      });
+    return [
+      for (final (_, (l, _)) in indexed.take(maxShapeLemmas))
+        IrLemmaRef.proofLang(l.theorem),
+    ];
+  }
+
   /// The leading `∀` variables of [goal] up to and including [variable]
   /// (empty if it is not among them — then it is a parameter).
   static List<String> _introsUpTo(IrTerm goal, String variable) {
@@ -258,6 +339,26 @@ final class ProofPlanner {
     }
     return const [];
   }
+
+  /// Each link of [c] as an obligation of its own under [context], so
+  /// direct resolution and every strategy apply per link.
+  CalcPlan _calcPlan(
+    IrCalcProof c,
+    List<IrContextEntry> context,
+    IrOrigin origin,
+  ) => CalcPlan(c.terms, c.ops, [
+    for (var i = 0; i < c.ops.length; i++)
+      plan(
+        IrObligation(
+          id: c.ids[i],
+          origin: origin,
+          context: context,
+          goal: IrBinary(c.ops[i], c.terms[i], c.terms[i + 1]),
+          proof: c.proofs[i],
+          span: c.span,
+        ),
+      ),
+  ], List.unmodifiable(context));
 
   ProofPlan plan(IrObligation o) {
     switch (o.proof) {
@@ -287,6 +388,15 @@ final class ProofPlanner {
             ),
           );
         }
+        // A closing calculation was elaborated with the claims in scope, so
+        // it is planned there.
+        if (conclusion is IrCalcProof) {
+          return StepsPlan(
+            planned,
+            _calcPlan(conclusion, context, o.origin),
+            conclusionUnderClaims: true,
+          );
+        }
         // The goal itself is the theorem's: resolve it against the
         // original context (a theorem stating it has those parameters).
         final closing = IrObligation(
@@ -298,6 +408,8 @@ final class ProofPlanner {
           span: o.span,
         );
         return StepsPlan(planned, plan(closing));
+      case final IrCalcProof c:
+        return _calcPlan(c, o.context, o.origin);
       case IrStrategyProof(:final name, :final args):
         final self = switch (o.origin) {
           TheoremOrigin(:final theorem) => theorem,
@@ -344,11 +456,14 @@ final class ProofPlanner {
                 IrDurationArg(:final value) => value,
                 _ => SearchPlan.defaultTimeout,
               },
-              [
+              {
                 ..._indexedLemmasFor(o.goal, self),
+                // Lemmas that conclude the goal's shape, for `apply`.
+                ..._shapeLemmasFor(o.goal, o.context, self),
                 for (final c in _constantsOf(o.goal))
                   if (_definitions.contains(c)) IrLemmaRef.proofLang(c),
-              ],
+              }.toList(),
+              obligationId: o.id,
             );
           case 'automatic':
             return const PortfolioPlan(automaticPortfolio);
@@ -356,5 +471,145 @@ final class ProofPlanner {
         // Strategy names are validated at elaboration, so this is a bug.
         throw StateError('no plan for strategy $name');
     }
+  }
+}
+
+/// A theorem as the shape index sees it: what it concludes, and what it
+/// assumes. Both are patterns in which every *free* bound variable (a
+/// parameter, a stripped `∀`) is a wildcard; only variables bound inside
+/// the pattern (a `λ`, an inner quantifier) must correspond exactly. That
+/// over-approximates (`f(x, x)` matches `f(a, b)`), which is fine: the
+/// lemmas are candidates Lean tries, not facts.
+///
+/// Used by [ProofPlanner._shapeLemmasFor] to offer `search` the lemmas that
+/// `apply` can use on a goal.
+final class _ShapeLemma {
+  final ConstRef theorem;
+  final List<IrTerm> hypotheses;
+  final IrTerm conclusion;
+
+  /// The non-variable structure in [conclusion] (constants, literals,
+  /// operators): a tie-breaker that prefers the more specific of two
+  /// matching lemmas.
+  final int specificity;
+
+  _ShapeLemma(
+    this.theorem,
+    this.hypotheses,
+    this.conclusion, {
+    this.generalConclusion = false,
+  }) : specificity = _specificity(conclusion);
+
+  /// A conclusion of variables only (`a ≥ b`): it matches every goal of its
+  /// relation, so the lemma is offered only when the goal supplies *all*
+  /// its hypotheses (`p ≥ n` from `Prime(p)` and `p ∣ n! + 1`).
+  final bool generalConclusion;
+
+  /// The lemma for [theorem], or null when it is too general to be worth
+  /// offering: a variables-only conclusion (`a = b`, a bare `p`; the root
+  /// relation does not count, only its sides) with no specific hypothesis
+  /// to narrow it down.
+  static _ShapeLemma? of(
+    ConstRef theorem,
+    List<IrContextEntry> context,
+    IrTerm statement,
+  ) {
+    final (:hypotheses, :conclusion) = split(context, statement);
+    int sides(IrTerm t) => switch (t) {
+      IrBinary(:final left, :final right) =>
+        _specificity(left) + _specificity(right),
+      _ => _specificity(t),
+    };
+    final general = sides(conclusion) == 0;
+    if (general && !hypotheses.any((h) => sides(h) > 0)) return null;
+    return _ShapeLemma(
+      theorem,
+      hypotheses,
+      conclusion,
+      generalConclusion: general,
+    );
+  }
+
+  /// [goal]'s hypotheses (the context's, then the premises of its leading
+  /// `∀`s and `→`s, and the bounds of bounded `∀`s) and its conclusion.
+  static ({List<IrTerm> hypotheses, IrTerm conclusion}) split(
+    List<IrContextEntry> context,
+    IrTerm goal,
+  ) {
+    final hypotheses = [
+      for (final e in context)
+        if (e.kind == ContextKind.hypothesis) e.binder.type,
+    ];
+    var s = goal;
+    while (true) {
+      switch (s) {
+        case IrQuant(kind: IrQuantKind.forall, :final bound, :final body):
+          if (bound != null) hypotheses.add(bound);
+          s = body;
+        case IrBinary(op: IrBinaryOp.implies, :final left, :final right):
+          hypotheses.add(left);
+          s = right;
+        default:
+          return (hypotheses: hypotheses, conclusion: s);
+      }
+    }
+  }
+
+  /// Whether [pattern] matches [term]; [depth] counts the binders entered
+  /// inside the pattern (bound variables below it are not wildcards).
+  static bool matches(IrTerm pattern, IrTerm term, [int depth = 0]) {
+    bool binder(IrBinder p, IrBinder t) => matches(p.type, t.type, depth);
+    bool under(IrTerm p, IrTerm t) => matches(p, t, depth + 1);
+    return switch ((pattern, term)) {
+      (IrBVar(:final index), _) when index >= depth => true,
+      (IrBVar(index: final a), IrBVar(index: final b)) => a == b,
+      (IrConst(ref: final a), IrConst(ref: final b)) => a == b,
+      (
+        IrApp(fn: final pf, arg: final pa),
+        IrApp(fn: final tf, arg: final ta),
+      ) =>
+        matches(pf, tf, depth) && matches(pa, ta, depth),
+      (
+        IrBinary(op: final po, left: final pl, right: final pr),
+        IrBinary(op: final to, left: final tl, right: final tr),
+      ) =>
+        po == to && matches(pl, tl, depth) && matches(pr, tr, depth),
+      (
+        IrUnary(op: final po, operand: final p),
+        IrUnary(op: final to, operand: final t),
+      ) =>
+        po == to && matches(p, t, depth),
+      (IrCoe(term: final p), IrCoe(term: final t)) => matches(p, t, depth),
+      (
+        IrLam(binder: final pb, body: final p),
+        IrLam(binder: final tb, body: final t),
+      ) =>
+        binder(pb, tb) && under(p, t),
+      (
+        IrPi(binder: final pb, body: final p),
+        IrPi(binder: final tb, body: final t),
+      ) =>
+        binder(pb, tb) && under(p, t),
+      (
+        IrQuant(kind: final pk, binder: final pb, bound: null, body: final p),
+        IrQuant(kind: final tk, binder: final tb, bound: null, body: final t),
+      ) =>
+        pk == tk && binder(pb, tb) && under(p, t),
+      // Literals, sorts and the rest: exact (an over-strict answer only
+      // offers fewer lemmas).
+      _ => pattern == term,
+    };
+  }
+
+  /// Counts the subterms that are neither variables nor application nodes
+  /// (a call counts once, by its head): `?a ∣ ?b * ?c` has 2 (`∣`, `*`),
+  /// `?a = ?b` has 1, of which [of] discounts the root relation.
+  static int _specificity(IrTerm t) {
+    var n = 0;
+    transformTerm(t, (s, _) {
+      if (s is! IrBVar && s is! IrApp) n++;
+      return null;
+    });
+    return n;
   }
 }

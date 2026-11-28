@@ -21,12 +21,22 @@ final class DefinitionDecl extends Declaration {
   final Expr? resultType;
   final Expr body;
 
+  /// `termination_by measure` (a block body's trailing line): what
+  /// decreases in a recursion Lean cannot see is structural.
+  final Expr? terminationBy;
+
+  /// `decreasing by: tactics`: proves the measure decreases (Lean's
+  /// `decreasing_by`), when Lean's default does not.
+  final TacticStep? decreasingBy;
+
   DefinitionDecl(
     super.span,
     super.name, {
     List<Binder>? params,
     this.resultType,
     required this.body,
+    this.terminationBy,
+    this.decreasingBy,
   }) : params = params == null ? null : _frozen(params);
 
   @override
@@ -35,6 +45,9 @@ final class DefinitionDecl extends Declaration {
     'params': params,
     'resultType': resultType,
     'body': body,
+    // Only present when given, so other definitions' dumps are unchanged.
+    'terminationBy': ?terminationBy,
+    'decreasingBy': ?decreasingBy,
   };
 
   @override
@@ -133,6 +146,10 @@ final class ExternDecl extends Declaration {
   /// The Lean module that defines [leanName], imported by generated code.
   final QualifiedName? leanModule;
 
+  /// `extern class …`: the Lean constant is a typeclass, so a binder of its
+  /// type is an instance binder (found by Lean's instance search).
+  final bool isClass;
+
   ExternDecl(
     super.span,
     super.name, {
@@ -140,6 +157,7 @@ final class ExternDecl extends Declaration {
     required this.type,
     required this.leanName,
     this.leanModule,
+    this.isClass = false,
   }) : params = params == null ? null : _frozen(params);
 
   @override
@@ -149,6 +167,8 @@ final class ExternDecl extends Declaration {
     'type': type,
     'leanName': leanName,
     'leanModule': leanModule,
+    // Only present when set, so other externs' dumps are unchanged.
+    if (isClass) 'class': true,
   };
 
   @override
@@ -222,11 +242,22 @@ final class InductiveDecl extends Declaration {
   final List<Binder>? params;
   final List<ConstructorDecl> constructors;
 
+  /// `→ (ℕ → Type)`: the type after the parameters, for an indexed family
+  /// (its arguments are indices, which constructors may fix). `null` means
+  /// `Type`.
+  final Expr? type;
+
+  /// Declared `mutual inductive`: consecutive mutual declarations form one
+  /// group whose types may refer to each other.
+  final bool mutual;
+
   InductiveDecl(
     super.span,
     super.name, {
     List<Binder>? params,
     required List<ConstructorDecl> constructors,
+    this.type,
+    this.mutual = false,
   }) : params = params == null ? null : _frozen(params),
        constructors = _frozen(constructors);
 
@@ -235,6 +266,9 @@ final class InductiveDecl extends Declaration {
     'name': name,
     'params': params,
     'constructors': constructors,
+    // Only present when set, so plain inductives' dumps are unchanged.
+    'type': ?type,
+    if (mutual) 'mutual': true,
   };
 
   @override
@@ -246,14 +280,38 @@ final class ConstructorDecl extends AstNode {
   final Identifier name;
   final List<Binder>? params;
 
-  ConstructorDecl(super.span, this.name, {List<Binder>? params})
+  /// `→ Vec(α, n + 1)`: the constructor's result, which an indexed family
+  /// needs to say which index it builds. `null` means the type applied to
+  /// its parameters.
+  final Expr? result;
+
+  ConstructorDecl(super.span, this.name, {List<Binder>? params, this.result})
     : params = params == null ? null : _frozen(params);
 
   @override
-  Map<String, Object?> get fields => {'name': name, 'params': params};
+  Map<String, Object?> get fields => {
+    'name': name,
+    'params': params,
+    'result': ?result,
+  };
 
   @override
   R accept<R>(AstVisitor<R> visitor) => visitor.visitConstructor(this);
+}
+
+/// `coercion f`: the one-argument function `f : A → B` is applied
+/// automatically wherever a `B` is expected and an `A` is given (as the
+/// number tower ℕ → ℤ → ℚ → ℝ → ℂ is). [name] is synthesized (`coe_f`).
+final class CoercionDecl extends Declaration {
+  final Expr function;
+
+  const CoercionDecl(super.span, super.name, this.function);
+
+  @override
+  Map<String, Object?> get fields => {'name': name, 'function': function};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitCoercion(this);
 }
 
 /// A structure field `name: type`.

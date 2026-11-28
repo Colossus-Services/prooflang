@@ -314,7 +314,8 @@ final class Parser {
           (_declarationStarts.contains(_current.kind) ||
               _atExternStart() ||
               _atClassStart() ||
-              _atInductiveStart()) &&
+              _atInductiveStart() ||
+              _atCoercionStart()) &&
           _current.firstOnLine) {
         _depth = 0;
         return;
@@ -423,6 +424,9 @@ final class Parser {
           case _ when _atInductiveStart():
             declarations.add(_parseInductive());
             seenAny = true;
+          case _ when _atCoercionStart():
+            declarations.add(_parseCoercion());
+            seenAny = true;
           default:
             _fail(
               ParseCodes.expectedDeclaration,
@@ -512,18 +516,45 @@ final class Parser {
       _current.firstOnLine &&
       _peek().kind == TokenKind.identifier;
 
-  /// `inductive Name(params):` — a soft keyword, like `class`.
-  bool _atInductiveStart() =>
-      _atWord('inductive') &&
+  /// `coercion f` — a soft keyword, like `extern`.
+  bool _atCoercionStart() =>
+      _atWord('coercion') &&
       _current.firstOnLine &&
       _peek().kind == TokenKind.identifier;
 
-  /// `inductive Name(params):` then one constructor per indented line,
-  /// `name` or `name(fields)`.
+  /// `coercion f` (or `coercion Module.f`) through the end of its line.
+  CoercionDecl _parseCoercion() {
+    final start = _advance().span.start; // 'coercion'
+    final fn = _parsePostfix(_parseAtom());
+    _expectLineEnd('after the coercion');
+    final name = Identifier(
+      fn.span,
+      'coe_${fn.span.text.replaceAll('.', '_')}',
+    );
+    return CoercionDecl(_spanFrom(start), name, fn);
+  }
+
+  /// `inductive Name(params):` (or `mutual inductive …`) — soft keywords,
+  /// like `class`.
+  bool _atInductiveStart() =>
+      _current.firstOnLine &&
+      ((_atWord('inductive') && _peek().kind == TokenKind.identifier) ||
+          (_atWord('mutual') &&
+              _peek().kind == TokenKind.identifier &&
+              _peek().lexeme == 'inductive' &&
+              _peek(2).kind == TokenKind.identifier));
+
+  /// `[mutual] inductive Name(params) [→ T]:` then one constructor per
+  /// indented line, `name`, `name(fields)`, optionally `→ result`.
   InductiveDecl _parseInductive() {
-    final start = _advance().span.start; // 'inductive'
+    final start = _current.span.start;
+    final mutual = _atWord('mutual');
+    if (mutual) _advance();
+    _advance(); // 'inductive'
     final name = _expectIdentifier('after inductive');
     final params = _parseOptionalParams();
+    // A full type: the header's `:` ends it (`→ ℕ → Type:`).
+    final type = _accept(TokenKind.implies) ? _parseExpr() : null;
     _expectColon('after the inductive header');
     _expectLineEnd('after the inductive header');
     _expectIndent('with the constructors');
@@ -532,9 +563,15 @@ final class Parser {
       final ctorStart = _current.span.start;
       final ctorName = _expectIdentifier('as a constructor name');
       final fields = _parseOptionalParams();
+      final result = _accept(TokenKind.implies) ? _parseExpr() : null;
       _expectLineEnd('after the constructor');
       constructors.add(
-        ConstructorDecl(_spanFrom(ctorStart), ctorName, params: fields),
+        ConstructorDecl(
+          _spanFrom(ctorStart),
+          ctorName,
+          params: fields,
+          result: result,
+        ),
       );
     });
     return InductiveDecl(
@@ -542,6 +579,8 @@ final class Parser {
       name,
       params: params,
       constructors: constructors,
+      type: type,
+      mutual: mutual,
     );
   }
 
@@ -552,6 +591,9 @@ final class Parser {
   /// a function-typed result therefore needs parentheses.
   ExternDecl _parseExtern() {
     final start = _advance().span.start; // 'extern'
+    // `extern class Name(…)`: `class` followed by a name.
+    final isClass = _atWord('class') && _peek().kind == TokenKind.identifier;
+    if (isClass) _advance();
     final name = _expectIdentifier('after extern');
     final params = _parseOptionalParams();
     _expect(
@@ -582,6 +624,7 @@ final class Parser {
       type: type,
       leanName: leanName,
       leanModule: leanModule,
+      isClass: isClass,
     );
   }
 
@@ -601,6 +644,41 @@ final class Parser {
           "before the definition's body",
           hints: ['write `definition ${name.name}(…) → Type: body`'],
         );
+        // A block body may end with `termination_by` / `decreasing by:`.
+        if (_accept(TokenKind.newline)) {
+          _expectIndent('with the definition body');
+          final body = _parseExpr();
+          _expectLineEnd('after the definition body');
+          Expr? terminationBy;
+          TacticStep? decreasingBy;
+          if (_atWord('termination_by')) {
+            _advance();
+            terminationBy = _parseExpr();
+            _expectLineEnd('after termination_by');
+          }
+          if (_atWord('decreasing') && _peek().kind == TokenKind.kwBy) {
+            _advance(); // 'decreasing'
+            final step = _parseProofStep();
+            if (step is! TacticStep) {
+              _fail(
+                ParseCodes.expectedProofStep,
+                "expected 'by:' after 'decreasing'",
+              );
+            }
+            decreasingBy = step;
+            _expectLineEnd('after decreasing by:');
+          }
+          _expectDedent('after the definition body');
+          return DefinitionDecl(
+            _spanFrom(start),
+            name,
+            params: params,
+            resultType: resultType,
+            body: body,
+            terminationBy: terminationBy,
+            decreasingBy: decreasingBy,
+          );
+        }
         final body = _parseBody('after the definition body');
         return DefinitionDecl(
           _spanFrom(start),
@@ -947,8 +1025,70 @@ final class Parser {
     return StructuredProof(_spanFrom(start), steps, conclusion);
   }
 
+  /// The relations a calculation link may use: transitive ones.
+  static const _calcRelations = {
+    BinaryOperator.eq,
+    BinaryOperator.lt,
+    BinaryOperator.le,
+    BinaryOperator.gt,
+    BinaryOperator.ge,
+    BinaryOperator.subset,
+    BinaryOperator.divides,
+    BinaryOperator.iff,
+  };
+
+  /// `calc:` then, indented, the first term and one `op term` line per
+  /// link, each optionally followed by an indented step.
+  CalcStep _parseCalc() {
+    final start = _advance().span.start; // 'calc'
+    _expectColon("after 'calc'");
+    _expectLineEnd("after 'calc:'");
+    _expectIndent('with the calculation');
+    Expr? first;
+    final links = <CalcLink>[];
+    _parseBlockItems('of the calculation', () {
+      if (first == null) {
+        first = _parseExpr();
+        _expectLineEnd('after the first term');
+        return;
+      }
+      final linkStart = _current.span.start;
+      final op = binaryOperatorForToken[_current.kind];
+      if (op == null || !_calcRelations.contains(op)) {
+        _fail(
+          ParseCodes.unexpectedToken,
+          'expected a relation starting a calculation line, found '
+          '${_found()}',
+          hints: ['each line after the first is `= term`, `≤ term`, …'],
+        );
+      }
+      _advance();
+      final term = _parseExpr(BinaryOperator.calcTermPower(op));
+      _expectLineEnd('after the calculation line');
+      ProofStep? justification;
+      if (_accept(TokenKind.indent)) {
+        justification = _parseProofStep();
+        _expectLineEnd('after the step proving the line');
+        _expectDedent('after the step proving the line');
+      }
+      links.add(CalcLink(_spanFrom(linkStart), op, term, justification));
+    });
+    if (first == null || links.isEmpty) {
+      _error(
+        ParseCodes.expectedProofStep,
+        _spanFrom(start),
+        'a calculation needs a first term and at least one `op term` line',
+      );
+      throw const _ParseError();
+    }
+    return CalcStep(_spanFrom(start), first!, links);
+  }
+
   ProofStep _parseProofStep() {
     final start = _current.span.start;
+    if (_atWord('calc') && _peek().kind == TokenKind.colon) {
+      return _parseCalc();
+    }
     if (_atWord('strategy')) {
       _advance();
       final name = _expectIdentifier("after 'strategy'");
@@ -1022,10 +1162,13 @@ final class Parser {
     while (_accept(TokenKind.comma)) {
       names.add(_expectIdentifier('in the implicit parameter'));
     }
-    _expectColon(
-      'after the implicit parameter names',
-      hints: ['write `{α: Type}`'],
-    );
+    // `{n ∈ ℕ}` is accepted too: over a type, `∈` binds like `:`.
+    if (!_accept(TokenKind.mem)) {
+      _expectColon(
+        'after the implicit parameter names',
+        hints: ['write `{α: Type}` or `{n ∈ ℕ}`'],
+      );
+    }
     final domain = _parseExpr();
     _expect(TokenKind.rBrace, 'to close the implicit parameter');
     return Binder(
@@ -1121,6 +1264,40 @@ final class Parser {
     final start = _current.span.start;
     var left = _parsePrefix();
     while (true) {
+      // `a ≡ b (mod n)`: a relation, so it binds like `=`.
+      if (_at(TokenKind.congruent) &&
+          BinaryOperator.relationPower >= minPower) {
+        _advance();
+        final outer = _inCongruenceRight;
+        _inCongruenceRight = true;
+        final Expr right;
+        try {
+          right = _parseExpr(BinaryOperator.relationPower + 1);
+        } finally {
+          _inCongruenceRight = outer;
+        }
+        if (!_atModulus()) {
+          _fail(
+            ParseCodes.unexpectedToken,
+            "expected '(mod n)' after the congruence, found ${_found()}",
+            hints: ['write `a ≡ b (mod n)`'],
+          );
+        }
+        _advance(); // '('
+        _advance(); // 'mod'
+        // The modulus is a fresh expression, not a congruence's right side.
+        final outerMod = _inCongruenceRight;
+        _inCongruenceRight = false;
+        final Expr modulus;
+        try {
+          modulus = _parseExpr();
+        } finally {
+          _inCongruenceRight = outerMod;
+        }
+        _expect(TokenKind.rParen, 'after the modulus');
+        left = CongruenceExpr(_spanFrom(start), left, right, modulus);
+        continue;
+      }
       final op = binaryOperatorForToken[_current.kind];
       if (op == null || op.bindingPower < minPower) break;
       final opToken = _advance();
@@ -1218,6 +1395,8 @@ final class Parser {
         return _parseBigOperator();
       case TokenKind.identifier when _atBigOperatorWord():
         return _parseBigOperator();
+      case TokenKind.identifier when _atLetStart():
+        return _parseLet();
       default:
         return _parsePostfix(_parseAtom());
     }
@@ -1231,6 +1410,30 @@ final class Parser {
       (_atWord('prod') || _atWord('sum')) &&
       _peek().kind == TokenKind.identifier &&
       _peek(2).kind == TokenKind.mem;
+
+  /// `let x :=` or `let x:` — a soft keyword: a name followed by `:=` or
+  /// `:` never starts an expression otherwise.
+  bool _atLetStart() =>
+      _atWord('let') &&
+      _peek().kind == TokenKind.identifier &&
+      (_peek(2).kind == TokenKind.assign || _peek(2).kind == TokenKind.colon);
+
+  /// `let x := value: body` / `let x: T := value: body`.
+  LetExpr _parseLet() {
+    final start = _advance().span.start; // 'let'
+    final name = _expectIdentifier("after 'let'");
+    Expr? type;
+    if (_accept(TokenKind.colon)) type = _parseExpr();
+    _expect(
+      TokenKind.assign,
+      'after the let name',
+      hints: ['write `let x := value: body`'],
+    );
+    final value = _parseExpr();
+    _expectColon('before the let body');
+    final body = _parseBlockOrInlineExpr('as the let body');
+    return LetExpr(_spanFrom(start), name, type, value, body);
+  }
 
   /// `∏ x ∈ S: body` (body extends as far right as possible, like `∀`).
   Expr _parseBigOperator() {
@@ -1258,14 +1461,42 @@ final class Parser {
     return BigOperatorExpr(_spanFrom(start), op, binder, body);
   }
 
+  /// While parsing the right side of a congruence: only there can `(mod n)`
+  /// end the expression instead of starting a call (`gcd(mod, n)` elsewhere
+  /// is an ordinary call with a variable named `mod`).
+  bool _inCongruenceRight = false;
+
+  /// `(mod n` — the modulus of a congruence `a ≡ b (mod n)`. `mod` is a
+  /// soft keyword only here, and only when a modulus follows it: `(mod, …`,
+  /// `(mod)` or `(mod + 1` are a variable named `mod`.
+  bool _atModulus() {
+    if (!(_at(TokenKind.lParen) &&
+        _peek().kind == TokenKind.identifier &&
+        _peek().lexeme == 'mod')) {
+      return false;
+    }
+    final after = _peek(2).kind;
+    return after != TokenKind.comma &&
+        after != TokenKind.rParen &&
+        binaryOperatorForToken[after] == null;
+  }
+
   Expr _parsePostfix(Expr atom) {
     final start = atom.span.start;
     var e = atom;
     while (true) {
+      // `b (mod n)` ends a congruence: that `(` is not a call.
+      if (_inCongruenceRight && _atModulus()) return e;
       if (_accept(TokenKind.lParen)) {
+        // Arguments are not the congruence's right side.
+        final outer = _inCongruenceRight;
+        _inCongruenceRight = false;
         final args = _parseExprList(TokenKind.rParen);
+        _inCongruenceRight = outer;
         _expect(TokenKind.rParen, 'after the arguments');
         e = CallExpr(_spanFrom(start), e, args);
+      } else if (_accept(TokenKind.bang)) {
+        e = FactorialExpr(_spanFrom(start), e);
       } else if (_accept(TokenKind.lBracket)) {
         final index = _parseExpr();
         _expect(TokenKind.rBracket, 'after the index');

@@ -94,6 +94,7 @@ const Map<int, TokenKind> _unicodeOperators = {
   0x2228: TokenKind.or, // ∨
   0x00AC: TokenKind.not, // ¬
   0x2192: TokenKind.implies, // →
+  0x2261: TokenKind.congruent, // ≡
   0x2194: TokenKind.iff, // ↔
   0x2260: TokenKind.neq, // ≠
   0x2264: TokenKind.le, // ≤
@@ -349,11 +350,14 @@ final class _RawLexer {
   }
 
   static const List<(String, TokenKind)> _asciiOperators = [
+    ('===', TokenKind.congruent),
     ('<->', TokenKind.iff),
     ('->', TokenKind.implies),
     ('=>', TokenKind.mapsTo),
     (':=', TokenKind.assign),
     ('!=', TokenKind.neq),
+    // After `!=` (longest match): `n!` is factorial, `n != m` is ≠.
+    ('!', TokenKind.bang),
     ('<=', TokenKind.le),
     ('>=', TokenKind.ge),
     ('<', TokenKind.lt),
@@ -402,9 +406,14 @@ final class _RawLexer {
     while (_isDigit(peekCode())) {
       pos++;
     }
-    // Decimal: a '.' followed by a digit. `x.1`-style projections never reach
-    // here because they start with an identifier.
-    if (peekCode() == 0x2E && _isDigit(peekCode(1))) {
+    // Decimal: a '.' followed by a digit — unless this number is itself a
+    // projection index (it directly follows a '.'), so `p.1.2` is `p`, `.`,
+    // `1`, `.`, `2` (Lean reads it the same way), not `p . 1.2`.
+    final isProjection =
+        tokens.isNotEmpty &&
+        tokens.last.kind == TokenKind.dot &&
+        tokens.last.span.end == start;
+    if (!isProjection && peekCode() == 0x2E && _isDigit(peekCode(1))) {
       pos++;
       while (_isDigit(peekCode())) {
         pos++;

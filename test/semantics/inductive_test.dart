@@ -108,6 +108,47 @@ void main() {
     );
   });
 
+  group('wildcard `_`', () {
+    String lean(String source) {
+      final c = compileOne(source);
+      expectClean(c);
+      final env = c.environment;
+      return LeanCodegen(
+        typeOf: (r) => env[r]?.type,
+        structureOf: env.structure,
+        externOf: env.extern,
+        planner: ProofPlanner(),
+      ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
+    }
+
+    test('an unused pattern variable `_` stays `_` in Lean', () {
+      final out = lean(
+        '$tree'
+        'definition size(t: Tree(α)) → ℕ:\n'
+        '    match t:\n'
+        '        leaf ↦ 0\n'
+        '        node(l, _, r) ↦ size(l) + 1 + size(r)\n',
+      );
+      expect(out, contains('| M.Tree.node l _ r =>'));
+    });
+
+    test('a λ binder `_` stays `_` in Lean', () {
+      final out = lean('definition k → (ℕ → ℕ): λ _ ∈ ℕ ↦ 0\n');
+      expect(out, contains('fun (_ : ℕ) => 0'));
+    });
+
+    test('`_` cannot be referenced', () {
+      final c = compileOne(
+        '$tree'
+        'definition f(t: Tree(ℕ)) → ℕ:\n'
+        '    match t:\n'
+        '        leaf ↦ 0\n'
+        '        node(l, _, r) ↦ _\n',
+      );
+      expect(errorCodes(c), contains(SemanticCodes.unknownName.id));
+    });
+  });
+
   test('the generated Lean is an inductive with typed constructors', () {
     final c = compileOne('$tree$size');
     expectClean(c);

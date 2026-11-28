@@ -106,11 +106,19 @@ Set<ConstRef> _directDeps(IrDecl d) {
     for (final e in t) ...referencedConstants(e.binder.type),
   };
   return switch (d) {
-    IrDefinition(:final params, :final type, :final value) => {
-      ...ofTelescope(params),
-      ...referencedConstants(type),
-      ...referencedConstants(value),
-    },
+    IrDefinition(
+      :final params,
+      :final type,
+      :final value,
+      :final terminationBy,
+    ) =>
+      {
+        ...ofTelescope(params),
+        ...referencedConstants(type),
+        ...referencedConstants(value),
+        // The measure is part of the generated definition.
+        if (terminationBy != null) ...referencedConstants(terminationBy),
+      },
     IrTheorem(:final context, :final statement) ||
     IrAxiom(
       :final context,
@@ -129,9 +137,20 @@ Set<ConstRef> _directDeps(IrDecl d) {
       for (final p in parents) ...referencedConstants(p),
       for (final f in fields) ...referencedConstants(f.type),
     },
-    IrInductive(:final params, :final constructors) => {
+    IrCoercion(:final function, :final source, :final target) => {
+      function,
+      ...referencedConstants(source),
+      ...referencedConstants(target),
+    },
+    // The index type and the constructors' result types (indexed
+    // families) can mention constants nothing else does.
+    IrInductive(:final params, :final constructors, :final type) => {
       ...ofTelescope(params),
-      for (final c in constructors) ...ofTelescope(c.fields),
+      ...referencedConstants(type),
+      for (final c in constructors) ...{
+        ...ofTelescope(c.fields),
+        if (c.result case final r?) ...referencedConstants(r),
+      },
     },
     IrInstance(:final target, :final fieldValues) => {
       ...referencedConstants(target),

@@ -68,6 +68,70 @@ final class ImportedModule {
        problems = List.unmodifiable(problems),
        origins = Map.unmodifiable(origins),
        leanImports = List.unmodifiable(leanImports);
+
+  /// This module without the declarations named in [drop] and, transitively,
+  /// every declaration that mentions one of them; each removed declaration
+  /// is reported with [reason]. For bulk imports (`--all`), where one
+  /// declaration the self-check rejects should not sink the rest.
+  ImportedModule without(Set<String> drop, String reason) {
+    final removed = <ConstRef>{};
+    Set<ConstRef> mentions(IrDecl d) => switch (d) {
+      IrExtern(:final params, :final type) => {
+        for (final p in params) ...referencedConstants(p.binder.type),
+        ...referencedConstants(type),
+      },
+      IrDefinition(:final params, :final type, :final value) => {
+        for (final p in params) ...referencedConstants(p.binder.type),
+        ...referencedConstants(type),
+        ...referencedConstants(value),
+      },
+      IrTheorem(:final context, :final statement) => {
+        for (final p in context) ...referencedConstants(p.binder.type),
+        ...referencedConstants(statement),
+      },
+      _ => const {},
+    };
+    final all = <IrDecl>[...externs, ...definitions, ...theorems];
+    for (final d in all) {
+      if (drop.contains(d.ref.name)) removed.add(d.ref);
+    }
+    // Propagate to dependents until nothing changes.
+    var changed = true;
+    while (changed) {
+      changed = false;
+      for (final d in all) {
+        if (!removed.contains(d.ref) && mentions(d).any(removed.contains)) {
+          removed.add(d.ref);
+          changed = true;
+        }
+      }
+    }
+    return ImportedModule(
+      module: module,
+      externs: [
+        for (final e in externs)
+          if (!removed.contains(e.ref)) e,
+      ],
+      definitions: [
+        for (final d in definitions)
+          if (!removed.contains(d.ref)) d,
+      ],
+      theorems: [
+        for (final t in theorems)
+          if (!removed.contains(t.ref)) t,
+      ],
+      hashes: hashes,
+      problems: [
+        ...problems,
+        for (final r in removed) ImportProblem(origins[r] ?? r.name, reason),
+      ],
+      origins: {
+        for (final MapEntry(:key, :value) in origins.entries)
+          if (!removed.contains(key)) key: value,
+      },
+      leanImports: leanImports,
+    );
+  }
 }
 
 /// Converts Lean declarations (as exported) to ProofLang IR
@@ -115,6 +179,10 @@ final class LeanToIr {
     _ => leanName,
   };
 
+  /// Externs used as the class of an instance parameter: printed as
+  /// `extern class`, so ProofLang treats their binders as instances.
+  final Set<ConstRef> _classExterns = {};
+
   /// Lean name → the ProofLang definition imported from it, so statements
   /// that mention an imported definition refer to it, not to an extern.
   final Map<String, ConstRef> _definitionByLean = {};
@@ -143,6 +211,7 @@ final class LeanToIr {
         if (def != null) {
           definitions.add(def);
           _definitionParams[def.ref] = def.params;
+          _definitionTypes[def.ref] = def.type;
           origins[def.ref] = d.name;
           _hashes[def.ref] = _hasher.hashDecl(def);
           _definitionByLean[d.name] = def.ref;
@@ -180,7 +249,20 @@ final class LeanToIr {
     }
     return ImportedModule(
       module: module,
-      externs: _externs,
+      externs: [
+        for (final e in _externs)
+          _classExterns.contains(e.ref)
+              ? IrExtern(
+                  e.ref,
+                  params: e.params,
+                  type: e.type,
+                  leanName: e.leanName,
+                  leanModule: e.leanModule,
+                  isClass: true,
+                  span: e.span,
+                )
+              : e,
+      ],
       definitions: definitions,
       theorems: theorems,
       hashes: _hashes,
@@ -220,10 +302,14 @@ final class LeanToIr {
       base = parts.last;
     }
     if (!isProofLangIdentifier(base)) base = 'lean_${_usedNames.length}';
+    // A disambiguating number goes before trailing primes, which must end
+    // an identifier: `of_comp_iff'` → `of_comp_iff_2'`.
+    final stem = base.replaceAll(RegExp(r"'+$"), '');
+    final primes = base.substring(stem.length);
     var name = base;
     var i = 2;
     while (_usedNames.contains(name)) {
-      name = '${base}_${i++}';
+      name = '${stem}_${i++}$primes';
     }
     _usedNames.add(name);
     return name;
@@ -234,9 +320,8 @@ final class LeanToIr {
   // ===================================================================
 
   IrTheorem _theorem(LeanDecl d) {
-    if (d.levelParams.isNotEmpty) {
-      throw const _Unsupported('universe-polymorphic theorems');
-    }
+    // Universe parameters are fine: sorts convert with their levels, and
+    // Lean infers the instantiation of every universe-polymorphic use.
     final scope = _Scope();
     final context = <IrContextEntry>[];
     final args = <String>[];
@@ -263,7 +348,12 @@ final class LeanToIr {
       statement: statement,
       // Citing the original: Lean checks that the ProofLang statement is
       // (definitionally) the Lean theorem's, with no re-proof.
-      proof: IrTacticProof('exact @${d.name}${args.map((a) => ' $a').join()}'),
+      // `_root_.`: the generated theorem lives in the module's namespace and
+      // may share the original's last name segment, which would otherwise
+      // resolve to itself (Lean then reports a non-terminating recursion).
+      proof: IrTacticProof(
+        'exact @_root_.${d.name}${args.map((a) => ' $a').join()}',
+      ),
     );
   }
 
@@ -274,9 +364,6 @@ final class LeanToIr {
   /// i.e. recursion and pattern matching as Lean compiles them) — so the
   /// caller imports it as an extern instead. Nothing is approximated.
   IrDefinition? _definition(LeanDecl d) {
-    if (d.levelParams.isNotEmpty) {
-      throw const _Unsupported('universe-polymorphic definitions');
-    }
     final value = d.value;
     if (value == null) return null;
     if (_usesCompilationMachinery(value, d.name)) return null;
@@ -350,7 +437,11 @@ final class LeanToIr {
           n.endsWith('.below') ||
           n.startsWith('WellFounded.') ||
           n.contains('._private.') ||
-          n.contains('._unsafe_rec'),
+          n.contains('._unsafe_rec') ||
+          // Well-founded and mutual recursion helpers, proof auxiliaries.
+          n.contains('._unary') ||
+          n.contains('._mutual') ||
+          n.contains('._proof_'),
     );
   }
 
@@ -369,13 +460,17 @@ final class LeanToIr {
   ) {
     if (info == LeanBinderInfo.instImplicit) {
       final (head, _) = appSpine(domain);
-      if (head is! IrConst ||
-          Prelude.byRef(head.ref)?.kind != StdKind.typeClass) {
+      final isPreludeClass =
+          head is IrConst && Prelude.byRef(head.ref)?.kind == StdKind.typeClass;
+      // A class outside the prelude is imported as an `extern class`.
+      final isExternClass =
+          head is IrConst && _externs.any((e) => e.ref == head.ref);
+      if (!isPreludeClass && !isExternClass) {
         throw _Unsupported(
-          '$owner has an instance parameter of a class the prelude does '
-          'not provide',
+          '$owner has an instance parameter whose class cannot be named',
         );
       }
+      if (isExternClass) _classExterns.add(head.ref);
       return IrContextEntry(IrBinder(name, domain), ContextKind.instance);
     }
     if (!info.isExplicit) {
@@ -401,9 +496,6 @@ final class LeanToIr {
     // `extern … = Lean.Name` spells the Lean name in ProofLang.
     if (!lean.split('.').every(isProofLangIdentifier)) {
       throw _Unsupported('$lean has no ProofLang spelling');
-    }
-    if (c.levelParams.isNotEmpty) {
-      throw _Unsupported('$lean is universe-polymorphic');
     }
     final scope = _Scope();
     final params = <IrContextEntry>[];
@@ -435,14 +527,23 @@ final class LeanToIr {
   }
 
   /// The type of extern [ref] as a closed Π-type.
-  IrTerm _externType(ConstRef ref) {
-    final e = _externs.firstWhere((x) => x.ref == ref);
-    var t = e.type;
-    for (final p in e.params.reversed) {
+  ///
+  /// Also for an imported definition (its parameters and type); null for
+  /// a constant this import does not know.
+  IrTerm? _externType(ConstRef ref) {
+    final e = _externs.where((x) => x.ref == ref).firstOrNull;
+    final params = e?.params ?? _definitionParams[ref];
+    final type = e?.type ?? _definitionTypes[ref];
+    if (params == null || type == null) return null;
+    var t = type;
+    for (final p in params.reversed) {
       t = IrPi(p.binder, t);
     }
     return t;
   }
+
+  /// Imported definitions' result types, for [_externType].
+  final Map<ConstRef, IrTerm> _definitionTypes = {};
 
   // ===================================================================
   // Terms
@@ -453,9 +554,7 @@ final class LeanToIr {
       case LeanBVar(:final index):
         return IrBVar(index, s.nameOf(index));
       case LeanSort(:final level):
-        final l = level.concrete;
-        if (l == null) throw const _Unsupported('universe variables');
-        return IrSort(LevelNat(l));
+        return IrSort(_level(level));
       case LeanNatLit(:final value):
         return IrNatLit(value, Prelude.nat.term);
       case LeanStrLit(:final value):
@@ -493,14 +592,32 @@ final class LeanToIr {
           );
         }
         return IrPi(IrBinder(inner.innermost, t), b);
-      case LeanLet():
-        throw const _Unsupported('let-expressions in statements');
+      case LeanLet(:final name, :final type, :final value, :final body):
+        // Zeta: the body with the value substituted — exactly how ProofLang
+        // elaborates `let`, so the hashes agree.
+        final t = _term(type, s);
+        return instantiate(_term(body, s.child(name, t)), _term(value, s));
       case LeanProj():
         throw const _Unsupported('structure projections');
       case LeanOpaque(:final kind):
         throw _Unsupported('$kind in an exported term');
     }
   }
+
+  /// A Lean level as an IR level (folded like the elaborator's, so the
+  /// printed `Type(u)` re-elaborates to the same level). `imax` is kept only
+  /// when concrete: ProofLang has no spelling for it.
+  static IrLevel _level(LeanLevel l) => switch (l) {
+    LeanLevelZero() => IrLevel.zero,
+    LeanLevelSucc(:final of) => _level(of).succ(),
+    LeanLevelMax(:final a, :final b) => IrLevel.max(_level(a), _level(b)),
+    LeanLevelIMax(concrete: final int c) => LevelNat(c),
+    LeanLevelIMax() => throw const _Unsupported('imax universe levels'),
+    LeanLevelParam(:final name) =>
+      isProofLangIdentifier(name)
+          ? LevelParam(name)
+          : throw _Unsupported('the universe name $name'),
+  };
 
   /// A constant applied to [args]: the logic, relation, arithmetic and set
   /// constants become IR operators (with their type and instance arguments

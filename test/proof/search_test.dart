@@ -32,9 +32,12 @@ void main() {
       'theorem t(n ∈ ℕ): n + 0 = n\n'
       'proof t: strategy search(depth = 4, timeout = 20s)\n',
     );
+    // The trailing string is the obligation id, the key for script reuse.
     expect(
       out.text,
-      contains('  set_option maxHeartbeats 0 in prooflang_search 4 20000\n'),
+      contains(
+        '  set_option maxHeartbeats 0 in prooflang_search 4 20000 "pl1:',
+      ),
     );
     expect(out.text, contains('import ${LeanNames.searchModule}\n'));
     expect(out.generatedImports, contains(LeanNames.searchModule));
@@ -44,7 +47,7 @@ void main() {
     final out = generate(
       'theorem t(n ∈ ℕ): n + 0 = n\nproof t: strategy search\n',
     );
-    expect(out.text, contains('prooflang_search 3 30000\n'));
+    expect(out.text, contains('prooflang_search 3 30000 "'));
   });
 
   test('the lemma index and the goal\'s definitions feed the search', () {
@@ -55,7 +58,82 @@ void main() {
       'theorem p(n ∈ ℕ): double(n) + n = 3 * n\n'
       'proof p: strategy search\n',
     );
-    expect(out.text, contains('prooflang_search 3 30000 [M.d, M.double]\n'));
+    expect(out.text, contains('prooflang_search 3 30000 [M.d, M.double] "'));
+  });
+
+  group('script reuse', () {
+    const source = 'theorem t(n ∈ ℕ): n + 0 = n\nproof t: strategy search\n';
+
+    /// The obligation id the search is keyed by, read from the call.
+    String keyOf(String lean) =>
+        RegExp(r'prooflang_search 3 30000 "([^"]+)"').firstMatch(lean)![1]!;
+
+    LeanModuleOutput generateWith(Map<String, String> known) {
+      final c = compileOne(source);
+      final env = c.environment;
+      return LeanCodegen(
+        typeOf: (r) => env[r]?.type,
+        structureOf: env.structure,
+        externOf: env.extern,
+        planner: ProofPlanner(),
+        knownSearchScripts: known,
+      ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang');
+    }
+
+    test('the key is the obligation id, stable across builds', () {
+      final key = keyOf(generateWith(const {}).text);
+      expect(key, startsWith('pl1:'));
+      expect(keyOf(generateWith(const {}).text), key);
+    });
+
+    test('a known script is replayed first, the search kept as fallback', () {
+      final key = keyOf(generateWith(const {}).text);
+      final text = generateWith({key: 'intro h; simp'}).text;
+      expect(
+        text,
+        contains(
+          // The heartbeat limit is lifted for the replay too.
+          '  set_option maxHeartbeats 0 in first\n'
+          '    | (intro h; simp; done)\n'
+          '    | (prooflang_search 3 30000 "$key")\n',
+        ),
+      );
+    });
+
+    test('a script for another obligation is not used', () {
+      final text = generateWith({'pl1:other': 'rfl'}).text;
+      expect(text, isNot(contains('(rfl; done)')));
+    });
+
+    test('a keyed found-message feeds the store', () {
+      final c = compileOne(source);
+      final out = generateWith(const {});
+      final key = keyOf(out.text);
+      final line =
+          out.text
+              .split('\n')
+              .indexWhere((l) => l.contains('prooflang_search')) +
+          1;
+      final v = verifyModule(
+        out,
+        ModuleCompileResult(
+          messages: [
+            LeanMessage(
+              severity: 'information',
+              line: line,
+              column: 2,
+              text: 'ProofLang search found ($key): intro h; simp',
+            ),
+          ],
+          exitCode: 0,
+        ),
+        source: c.graph['M']!.parsed.file,
+        declaredAxioms: const {},
+      );
+      expect(v.foundScripts, {key: 'intro h; simp'});
+      // The record and the hint read the script, not the key.
+      expect(v.records.single.searchScripts, ['intro h; simp']);
+    });
   });
 
   test('a claim proved by search also needs the support module', () {
@@ -90,6 +168,28 @@ void main() {
       support.readAsStringSync(),
       contains('syntax (name := prooflangSearch)'),
     );
+  });
+
+  test('a malformed search store is ignored, not a crash', () async {
+    final tmp = Directory.systemTemp.createTempSync('prooflang_search_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    File('${tmp.path}/S.prooflang').writeAsStringSync(
+      'module S\ntheorem t(n ∈ ℕ): n + 0 = n\nproof t: strategy search\n',
+    );
+    final out = StringBuffer();
+    expect(await runCli(['export-lean', tmp.path], out: out, err: out), 0);
+    // The obligation's real key, so codegen actually reads the bad entry
+    // (a lazy `cast` view would only throw then).
+    final lean = File('${leanOutputDir(tmp.path)}/ProofLangGenerated/S.lean')
+        .readAsStringSync();
+    final key = RegExp(r'"(pl1:[0-9a-f]+)"').firstMatch(lean)![1]!;
+    // A non-string script: the store must be rejected as a whole.
+    File('${leanOutputDir(tmp.path)}/.prooflang-search.json').writeAsStringSync(
+      '{"version": 1, "toolchain": "${LeanToolchain.identity}", '
+      '"scripts": {"$key": 1}}',
+    );
+    final code = await runCli(['export-lean', tmp.path], out: out, err: out);
+    expect(code, 0, reason: '$out');
   });
 
   test('several searches in one proof: every script is kept, in order', () {
@@ -184,5 +284,101 @@ void main() {
       (d) => d.code == ProofCodes.searchFound,
     );
     expect(found.hints.single, contains('by: intro h; simp'));
+  });
+
+  group('lemma discovery by shape', () {
+    /// The lemma list of the search call for theorem [name].
+    List<String> offered(String source, String name) {
+      final lines = generate(source).text.split('\n');
+      final start = lines.indexWhere((l) => l.startsWith('theorem $name '));
+      final call = lines
+          .skip(start)
+          .firstWhere((l) => l.contains('prooflang_search'));
+      final list = RegExp(r'\[([^\]]*)\]').firstMatch(call);
+      return list == null ? const [] : list[1]!.split(', ');
+    }
+
+    test('a theorem concluding the goal\'s shape is offered for apply', () {
+      // `le_double` is no rewrite rule (it is a `≤`), so only its shape —
+      // `?n ≤ double(?n)` — makes it a candidate for `m + 1 ≤ double(m + 1)`.
+      final lemmas = offered(
+        'definition double(n ∈ ℕ) → ℕ: n + n\n'
+            'theorem le_double(n ∈ ℕ): n ≤ double(n)\n'
+            'proof le_double: by: unfold double; omega\n'
+            'theorem lt_double(n ∈ ℕ): n < double(n) + 1\n'
+            'proof lt_double: by: unfold double; omega\n'
+            'theorem t(m ∈ ℕ): m + 1 ≤ double(m + 1)\n'
+            'proof t: strategy search\n',
+        't',
+      );
+      expect(lemmas, contains('M.le_double'));
+      // A different relation is a different shape.
+      expect(lemmas, isNot(contains('M.lt_double')));
+    });
+
+    test('a conclusion of variables only is too general to offer', () {
+      final lemmas = offered(
+        'theorem sym(a, b ∈ ℕ, h: b = a): a = b\n'
+            'proof sym: by: exact h.symm\n'
+            'theorem t(x ∈ ℕ): x * 1 = x\n'
+            'proof t: strategy search\n',
+        't',
+      );
+      expect(lemmas, isNot(contains('M.sym')));
+    });
+
+    test('lemmas whose hypotheses the context provides come first', () {
+      // Both conclude `?a ∣ ?b * ?c`-shaped goals; only `dvd_mul_of_left`'s
+      // hypothesis `a ∣ b` is in t's context.
+      final lemmas = offered(
+        'theorem dvd_mul_any(a, b, c ∈ ℕ, h: a = 1): a ∣ b * c\n'
+            'proof dvd_mul_any: by: subst h; exact one_dvd _\n'
+            'theorem dvd_mul_of_left(a, b, c ∈ ℕ, h: a ∣ b): a ∣ b * c\n'
+            'proof dvd_mul_of_left: by: exact Dvd.dvd.mul_right h c\n'
+            // Not `x ∣ y * z`: that would be `dvd_mul_of_left` itself, which
+            // direct resolution cites without any search.
+            'theorem t(x, y, z ∈ ℕ, hxy: x ∣ y): x ∣ y * (z + 1)\n'
+            'proof t: strategy search\n',
+        't',
+      );
+      expect(lemmas.take(2), ['M.dvd_mul_of_left', 'M.dvd_mul_any']);
+    });
+
+    test('a variables-only conclusion needs all its hypotheses matched', () {
+      // `large` concludes just `p ≥ n`: offered where the goal supplies
+      // `Prime(p)` and `p ∣ n! + 1`, not to every `≥` goal.
+      const lemma =
+          'theorem large(n, p ∈ ℕ, hp: Prime(p), hd: p ∣ n! + 1): p ≥ n\n'
+          'proof large: by: sorry\n';
+      expect(
+        offered(
+          // The extra `p > 0` keeps the sequent from being `large`'s own
+          // (which direct resolution would cite without a search).
+          '${lemma}theorem t(n ∈ ℕ): '
+              '∀ p ∈ ℕ: p > 0 → Prime(p) → p ∣ n! + 1 → p ≥ n\n'
+              'proof t: strategy search\n',
+          't',
+        ),
+        contains('M.large'),
+      );
+      expect(
+        offered(
+          '${lemma}theorem u(x, y ∈ ℕ, h: Prime(x)): x + y ≥ y\n'
+              'proof u: strategy search\n',
+          'u',
+        ),
+        isNot(contains('M.large')),
+      );
+    });
+
+    test('a theorem is never offered to its own search', () {
+      final lemmas = offered(
+        'definition double(n ∈ ℕ) → ℕ: n + n\n'
+            'theorem t(m ∈ ℕ): m ≤ double(m)\n'
+            'proof t: strategy search\n',
+        't',
+      );
+      expect(lemmas, isNot(contains('M.t')));
+    });
   });
 }

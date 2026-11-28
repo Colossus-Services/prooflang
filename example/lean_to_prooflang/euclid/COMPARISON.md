@@ -13,6 +13,7 @@ claim below is checked by Lean's kernel or by a test.
 | [`Imported.prooflang`](Imported.prooflang) | produced by `prooflang import-lean` from Lean's elaborated term | `prooflang verify`: kernel-verified |
 | [`Baseline.lean`](Baseline.lean) | the same textbook argument in plain Lean 4, no Mathlib: the like-for-like baseline | compiles, and its axioms are audited by a test |
 | [`Euclid.prooflang`](Euclid.prooflang) | that argument written in ProofLang | `prooflang verify`: 6/6 kernel-verified |
+| [`EuclidAutomated.prooflang`](EuclidAutomated.prooflang) | the same theorems proved with ProofLang's automation (claims, strategies, `search`) and the standard library's `n!` | `prooflang verify`: 5/5 kernel-verified |
 
 ### What Mathlib has
 
@@ -65,7 +66,7 @@ prooflang import-lean Mathlib.Data.Nat.Prime.Infinite \
    - The printed file is elaborated again, and every declaration's semantic hash
      must equal the hash computed from Lean's `Expr`. That proves the file
      means what the Lean declaration states, or nothing is written.
-   - The proof *cites the original*, `exact @Nat.exists_infinite_primes n`, so
+   - The proof *cites the original*, `exact @_root_.Nat.exists_infinite_primes n`, so
      Lean itself confirms the ProofLang statement is Mathlib's theorem when it
      kernel-verifies it.
 
@@ -134,17 +135,18 @@ blanks and comments. Tokens are identifiers, numbers and single symbols.
 this table:
 
 <!-- metrics:begin -->
-| | Lean 4 (`Baseline.lean`) | ProofLang (`Euclid.prooflang`) |
-|---|---|---|
-| Definitions | 5 lines, 54 tokens | 6 lines, 60 tokens |
-| Theorem statements | 6 lines, 92 tokens | 15 lines, 81 tokens |
-| Proofs | 37 lines, 323 tokens | 46 lines, 345 tokens |
-| Other (namespaces, module) | 2 lines, 4 tokens | 1 lines, 2 tokens |
-| **Total** | **50 lines, 473 tokens** | **68 lines, 488 tokens** |
+| | Lean 4 (`Baseline.lean`) | ProofLang (`Euclid.prooflang`) | ProofLang, automated (`EuclidAutomated.prooflang`) |
+|---|---|---|---|
+| Definitions | 5 lines, 54 tokens | 6 lines, 60 tokens | 2 lines, 30 tokens |
+| Theorem statements | 6 lines, 92 tokens | 15 lines, 81 tokens | 8 lines, 71 tokens |
+| Proofs | 37 lines, 323 tokens | 46 lines, 345 tokens | 21 lines, 171 tokens |
+| Other (namespaces, module) | 2 lines, 4 tokens | 1 lines, 2 tokens | 1 lines, 2 tokens |
+| **Total** | **50 lines, 473 tokens** | **68 lines, 488 tokens** | **32 lines, 274 tokens** |
+| Proof steps: strategy / `by:` | — | 0 / 4 | 8 / 4 |
 <!-- metrics:end -->
 
-**On this example, ProofLang is not shorter.** It has about the same tokens
-and more lines:
+**Hand-written, ProofLang is not shorter.** `Euclid.prooflang` has about
+the same tokens as the baseline, and more lines:
 
 - **Statements use fewer tokens but more lines.** `given:`/`prove:` spends a
   line per assumption. The same theorems written with parameters,
@@ -152,11 +154,33 @@ and more lines:
   would be one line each. The block form was chosen for readability.
 - **Proofs are longer.** Each one sits in its own `proof name:` / `by:`
   declaration, which costs 2 lines per proof, and the tactics inside are the
-  same Lean tactics. **Proof automation is the lever for shorter proofs, and
-  it isn't in this release.** All four proofs need induction (`factorial_pos`,
-  `dvd_factorial`), strong induction (`exists_prime_factor`) or an explicit
-  witness (`euclid`). `strategy automatic` (Phase 3) does none of these;
-  induction and search are Phase 5 (`doc/proof_engine.md`).
+  same Lean tactics.
+
+**With automation, it is about a third shorter than the baseline** (32
+lines and 274 tokens, against 50 and 473). `EuclidAutomated.prooflang`
+proves the same theorems: the test checks that `prime_iff`,
+`exists_prime_factor` and `euclid_mathlib` have the same semantic hashes
+in both files. The savings come from three sources, and they should be
+kept apart:
+
+- **The standard library** (about a third of the saving). `n!` is
+  Mathlib's factorial, so `factorial`, `factorial_pos` and `dvd_factorial`
+  disappear. Their facts are Mathlib's (`positivity` knows `n! > 0`). That
+  is reuse, not automation.
+- **Claims plus strategies.** `euclid` is now 4 claims and a closing
+  `strategy automatic`, with no witness written by hand. Two claims are
+  found by `strategy search`. `exists_prime_factor` is applied through the
+  **shape index**: its conclusion `∃ p: Prime(p) ∧ p ∣ ?m` matches the
+  claim. `prime_factor_large` (conclusion `p ≥ n`) is offered because the
+  claim supplies both of its hypotheses.
+- **A Mathlib citation in place of strong induction.**
+  `exists_prime_factor` cites `Nat.exists_prime_and_dvd` in one line and
+  converts with `prime_iff` by `strategy simplify`.
+
+Four `by:` lines remain. Three are citations of an implication
+(`Nat.dvd_factorial`, `Nat.dvd_add_right`, `Nat.exists_prime_and_dvd`),
+which ProofLang's strategies do not apply as Mathlib lemmas: the indexes
+hold ProofLang theorems only. The fourth is the bridge's `simpa`.
 
 ## 4. What ProofLang does improve here
 
@@ -181,6 +205,7 @@ and more lines:
 | ProofLang statements could not name Mathlib constants | **fixed:** `extern` declarations, type-checked by Lean |
 | No `∃ p ≥ n` / `∀ ε > 0` binders | **fixed:** relation binders, same meaning as Lean's binder predicates |
 | A file could not say which Lean module its proofs need | **fixed:** `import lean <Module>` |
-| No Lean → ProofLang importer | **fixed (minimal):** `prooflang import-lean` for theorems. Definitions, universe polymorphism and externs with implicit parameters are reported as unsupported |
+| No Lean → ProofLang importer | **fixed:** `prooflang import-lean` for theorems, definitions, universe-polymorphic declarations and classes (`extern class`) |
 | An error in a non-theorem declaration did not fail verification | **fixed:** an error anywhere outside an audited theorem now fails the whole module |
-| `strategy automatic` cannot do induction or construct witnesses | **open (Phase 5):** this is why the proofs are not shorter |
+| `strategy automatic` cannot do induction or construct witnesses | **fixed (0.4/0.5):** `strategy induction`, `search`, claims, and the shape index (`EuclidAutomated.prooflang`) |
+| Strategies cannot apply Mathlib implications (`Nat.dvd_factorial`) | **open:** the lemma and shape indexes hold ProofLang theorems only |

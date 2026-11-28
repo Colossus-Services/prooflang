@@ -154,6 +154,12 @@ abstract final class IrJson {
 
   static Map<String, Object?>? proof(IrProofSpec? p) => switch (p) {
     null => null,
+    IrCalcProof(:final terms, :final ops, :final proofs) => {
+      'kind': 'calc',
+      'terms': [for (final t in terms) term(t)],
+      'ops': [for (final o in ops) o.name],
+      'proofs': [for (final q in proofs) proof(q)],
+    },
     IrStructuredProof(:final haves, :final conclusion) => {
       'kind': 'structured',
       'haves': [
@@ -217,6 +223,7 @@ abstract final class IrJson {
           'type': term(type),
           'lean': leanName,
           'leanModule': ?leanModule,
+          if (d case IrExtern(isClass: true)) 'class': true,
         },
       IrTheorem(:final context, :final statement, proof: final p) => {
         'kind': 'theorem',
@@ -234,14 +241,32 @@ abstract final class IrJson {
         'params': telescope(params),
         'statement': term(statement),
       },
-      IrInductive(:final params, :final constructors) => {
-        'kind': 'inductive',
-        'params': telescope(params),
-        'constructors': [
-          for (final c in constructors)
-            {'name': c.name, 'fields': telescope(c.fields)},
-        ],
+      IrCoercion(:final function, :final source, :final target) => {
+        'kind': 'coercion',
+        'function': ref(function),
+        'source': term(source),
+        'target': term(target),
       },
+      IrInductive(
+        :final params,
+        :final constructors,
+        :final type,
+        :final mutual,
+      ) =>
+        {
+          'kind': 'inductive',
+          'params': telescope(params),
+          if (type != IrSort.type) 'type': term(type),
+          if (mutual) 'mutual': true,
+          'constructors': [
+            for (final c in constructors)
+              {
+                'name': c.name,
+                'fields': telescope(c.fields),
+                if (c.result case final r?) 'result': term(r),
+              },
+          ],
+        },
       IrStructure(
         :final params,
         :final parents,

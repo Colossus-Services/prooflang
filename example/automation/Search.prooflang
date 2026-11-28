@@ -1,0 +1,34 @@
+module Automation.Search
+
+import Automation.Support
+
+-- `strategy search(depth, timeout)`: best-first search inside Lean, with
+-- the lemma index's and the shape index's lemmas as extra steps.
+
+theorem gauss_search(n ∈ ℕ): 2 * sum_to(n) = n * (n + 1)
+proof gauss_search: strategy search(depth = 3, timeout = 30s)
+
+theorem sum_odd_search(n ∈ ℕ): sum_odd(n) = n ^ 2
+proof sum_odd_search: strategy search(depth = 3, timeout = 30s)
+
+theorem or_left(p, q: Prop, h: p): p ∨ q
+proof or_left: strategy search(depth = 2, timeout = 10s)
+
+-- Found through the shape index: `le_double` concludes `?n ≤ double(?n)`.
+theorem le_double_succ(m ∈ ℕ): m + 1 ≤ double(m + 1)
+proof le_double_succ: strategy search(depth = 2, timeout = 10s)
+
+-- `dvd_mul_of` concludes `?a ∣ ?b * ?c`, and its hypothesis is in context.
+theorem dvd_mul_succ(x, y, z ∈ ℕ, hxy: x ∣ y): x ∣ y * (z + 1)
+proof dvd_mul_succ: strategy search(depth = 2, timeout = 10s)
+
+theorem pow2_pos_search(n ∈ ℕ): pow2(n) > 0
+proof pow2_pos_search: strategy search(depth = 3, timeout = 30s)
+
+-- Out of reach within these limits.
+
+theorem pow2_ge_square_search(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
+proof pow2_ge_square_search: strategy search(depth = 2, timeout = 5s)
+
+theorem exists_gt_three: ∃ n ∈ ℕ: n > 3
+proof exists_gt_three: strategy search(depth = 2, timeout = 5s)

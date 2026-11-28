@@ -22,7 +22,8 @@ sealed class LeanLevel {
       'zero' => const LeanLevelZero(),
       'succ' => LeanLevelSucc(fromJson(m['l'])),
       'max' => LeanLevelMax(fromJson(m['a']), fromJson(m['b'])),
-      'imax' => LeanLevelMax(fromJson(m['a']), fromJson(m['b'])),
+      // Not `max`: `imax u 0` is 0 (a Π into Prop), `max u 0` is u.
+      'imax' => LeanLevelIMax(fromJson(m['a']), fromJson(m['b'])),
       'param' => LeanLevelParam(m['n'] as String),
       _ => const LeanLevelParam('?'),
     };
@@ -54,6 +55,21 @@ final class LeanLevelMax extends LeanLevel {
   @override
   int? get concrete {
     final x = a.concrete, y = b.concrete;
+    return x == null || y == null ? null : (x > y ? x : y);
+  }
+}
+
+/// `imax a b`: 0 when b is 0, else `max a b` (the level of a Π type).
+final class LeanLevelIMax extends LeanLevel {
+  final LeanLevel a;
+  final LeanLevel b;
+
+  const LeanLevelIMax(this.a, this.b);
+
+  @override
+  int? get concrete {
+    final x = a.concrete, y = b.concrete;
+    if (y == 0) return 0;
     return x == null || y == null ? null : (x > y ? x : y);
   }
 }

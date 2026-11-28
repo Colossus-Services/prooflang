@@ -118,12 +118,22 @@ final class ModuleVerification {
   final List<VerificationRecord> records;
   final List<Diagnostic> diagnostics;
 
+  /// Obligation id → the script `prooflang_search` found for it in this
+  /// run (from keyed found-messages), for the build's search cache.
+  final Map<String, String> foundScripts;
+
   ModuleVerification(
     List<VerificationRecord> records,
-    List<Diagnostic> diagnostics,
-  ) : records = List.unmodifiable(records),
-      diagnostics = List.unmodifiable(diagnostics);
+    List<Diagnostic> diagnostics, {
+    Map<String, String> foundScripts = const {},
+  }) : records = List.unmodifiable(records),
+       diagnostics = List.unmodifiable(diagnostics),
+       foundScripts = Map.unmodifiable(foundScripts);
 }
+
+/// `ProofLang search found (<key>): <script>`, the key optional (older
+/// support modules and hand-written calls have none).
+final _searchFound = RegExp(r'^ProofLang search found(?: \(([^)]*)\))?: ');
 
 /// Applies the verification rules to one compiled module:
 ///
@@ -154,6 +164,9 @@ ModuleVerification verifyModule(
   /// Lean name → the scripts `prooflang_search` reported finding, in
   /// message (hence source) order.
   final searchScripts = <String, List<String>>{};
+
+  /// Obligation id → found script, from keyed messages.
+  final foundScripts = <String, String>{};
 
   VerificationRecord record(
     AuditTarget a,
@@ -198,11 +211,14 @@ ModuleVerification verifyModule(
     if (m.isInfo) {
       final report = parseAxiomReport(m.text);
       if (report != null) axiomsOf[report.$1] = report.$2;
-      const found = 'ProofLang search found: ';
       final decl = module.sourceMap.declarationAt(m.line);
-      if (m.text.startsWith(found) && decl != null) {
-        final script = m.text.substring(found.length).trim();
+      final found = _searchFound.firstMatch(m.text);
+      if (found != null && decl != null) {
+        final script = m.text.substring(found.end).trim();
         (searchScripts[decl] ??= []).add(script);
+        if (found.group(1) case final key? when key.isNotEmpty) {
+          foundScripts[key] = script;
+        }
         diagnostics.add(
           Diagnostic(
             ProofCodes.searchFound,
@@ -303,5 +319,5 @@ ModuleVerification verifyModule(
     }
     records.add(record(a, VerificationStatus.verified, axioms: axioms));
   }
-  return ModuleVerification(records, diagnostics);
+  return ModuleVerification(records, diagnostics, foundScripts: foundScripts);
 }

@@ -424,6 +424,289 @@ abstract final class Prelude {
     ),
   ];
 
+  static IrTerm _app(IrTerm f, List<IrTerm> args) {
+    var t = f;
+    for (final a in args) {
+      t = IrApp(t, a);
+    }
+    return t;
+  }
+
+  static const _implicitType = BinderInfo.implicit;
+
+  /// `{α β : Type} → (α → β) → Prop`: under α, β the function's type sees
+  /// α, β as BVar 1, 0 and, inside its own binder, β as BVar 1.
+  static StdEntry _functionProperty(
+    String name,
+    String lean,
+    List<String> imports,
+  ) => StdEntry(
+    ref: ConstRef.std(name),
+    aliases: [name],
+    type: IrPi(
+      const IrBinder('α', _type, info: _implicitType),
+      IrPi(
+        const IrBinder('β', _type, info: _implicitType),
+        const IrPi(
+          IrBinder('f', IrPi(IrBinder('_', IrBVar(1, 'α')), IrBVar(1, 'β'))),
+          IrSort.prop,
+        ),
+      ),
+    ),
+    leanName: lean,
+    kind: StdKind.function,
+    leanImports: imports,
+  );
+
+  /// `{α : Type} → (α → α → α) → Prop`: an algebraic law of an operation.
+  static StdEntry _operationLaw(String name, String lean) => StdEntry(
+    ref: ConstRef.std(name),
+    aliases: [name],
+    type: IrPi(
+      const IrBinder('α', _type, info: _implicitType),
+      const IrPi(
+        IrBinder(
+          'op',
+          IrPi(
+            IrBinder('_', IrBVar(0, 'α')),
+            IrPi(IrBinder('_', IrBVar(1, 'α')), IrBVar(2, 'α')),
+          ),
+        ),
+        IrSort.prop,
+      ),
+    ),
+    leanName: lean,
+    kind: StdKind.function,
+  );
+
+  static final StdEntry fintype = _class(
+    'Fintype',
+    'Mathlib.Data.Fintype.Defs',
+  );
+  static final StdEntry decidableEq = _class(
+    'DecidableEq',
+    'Mathlib.Order.Basic',
+  );
+
+  /// `Matrix(m, n, α)`: m × n matrices over α, indexed by the types m, n.
+  static final StdEntry matrix = StdEntry(
+    ref: const ConstRef.std('Matrix'),
+    aliases: const ['Matrix'],
+    type: const IrPi(
+      IrBinder('m', _type),
+      IrPi(IrBinder('n', _type), IrPi(IrBinder('α', _type), _type)),
+    ),
+    leanName: 'Matrix',
+    kind: StdKind.typeFormer,
+    leanImports: const ['Mathlib.LinearAlgebra.Matrix.Defs'],
+  );
+
+  /// Combinatorics, functions and laws, topology, linear algebra (Phase 6).
+  static final List<StdEntry> moreLibrary = [
+    StdEntry(
+      ref: const ConstRef.std('choose'),
+      aliases: const ['choose'],
+      type: _natFunction(2, nat.term),
+      leanName: 'Nat.choose',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.Data.Nat.Choose.Basic'],
+    ),
+    _functionProperty('Injective', 'Function.Injective', const []),
+    _functionProperty('Surjective', 'Function.Surjective', const []),
+    _functionProperty('Bijective', 'Function.Bijective', const [
+      'Mathlib.Logic.Function.Defs',
+    ]),
+    _operationLaw('Associative', 'Std.Associative'),
+    _operationLaw('Commutative', 'Std.Commutative'),
+    // Continuous : {X Y} [TopologicalSpace X] [TopologicalSpace Y] →
+    // (X → Y) → Prop. Under X(0) Y(1) iX(2) iY(3): f's type sees X as
+    // BVar 3 and, inside its binder, Y as BVar 3; iY's type sees Y as
+    // BVar 1 (under X, Y, iX).
+    StdEntry(
+      ref: const ConstRef.std('Continuous'),
+      aliases: const ['Continuous'],
+      type: IrPi(
+        const IrBinder('X', _type, info: _implicitType),
+        IrPi(
+          const IrBinder('Y', _type, info: _implicitType),
+          IrPi(
+            IrBinder(
+              'iX',
+              IrApp(topologicalSpace.term, const IrBVar(1, 'X')),
+              info: BinderInfo.instance,
+            ),
+            IrPi(
+              IrBinder(
+                'iY',
+                IrApp(topologicalSpace.term, const IrBVar(1, 'Y')),
+                info: BinderInfo.instance,
+              ),
+              const IrPi(
+                IrBinder(
+                  'f',
+                  IrPi(IrBinder('_', IrBVar(3, 'X')), IrBVar(3, 'Y')),
+                ),
+                IrSort.prop,
+              ),
+            ),
+          ),
+        ),
+      ),
+      leanName: 'Continuous',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.Topology.Defs.Basic'],
+    ),
+    // ContinuousAt : … → (X → Y) → X → Prop; the point sees X as BVar 4.
+    StdEntry(
+      ref: const ConstRef.std('ContinuousAt'),
+      aliases: const ['ContinuousAt'],
+      type: IrPi(
+        const IrBinder('X', _type, info: _implicitType),
+        IrPi(
+          const IrBinder('Y', _type, info: _implicitType),
+          IrPi(
+            IrBinder(
+              'iX',
+              IrApp(topologicalSpace.term, const IrBVar(1, 'X')),
+              info: BinderInfo.instance,
+            ),
+            IrPi(
+              IrBinder(
+                'iY',
+                IrApp(topologicalSpace.term, const IrBVar(1, 'Y')),
+                info: BinderInfo.instance,
+              ),
+              const IrPi(
+                IrBinder(
+                  'f',
+                  IrPi(IrBinder('_', IrBVar(3, 'X')), IrBVar(3, 'Y')),
+                ),
+                IrPi(IrBinder('x', IrBVar(4, 'X')), IrSort.prop),
+              ),
+            ),
+          ),
+        ),
+      ),
+      leanName: 'ContinuousAt',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.Topology.Defs.Filter'],
+    ),
+    // transpose : {m n α} → Matrix m n α → Matrix n m α. Under m(0) n(1)
+    // α(2) M(3): M's type is Matrix BVar2 BVar1 BVar0; the result is
+    // Matrix BVar2(n) BVar3(m) BVar1(α).
+    StdEntry(
+      ref: const ConstRef.std('transpose'),
+      aliases: const ['transpose'],
+      type: IrPi(
+        const IrBinder('m', _type, info: _implicitType),
+        IrPi(
+          const IrBinder('n', _type, info: _implicitType),
+          IrPi(
+            const IrBinder('α', _type, info: _implicitType),
+            IrPi(
+              IrBinder(
+                'M',
+                _app(matrix.term, const [
+                  IrBVar(2, 'm'),
+                  IrBVar(1, 'n'),
+                  IrBVar(0, 'α'),
+                ]),
+              ),
+              _app(matrix.term, const [
+                IrBVar(2, 'n'),
+                IrBVar(3, 'm'),
+                IrBVar(1, 'α'),
+              ]),
+            ),
+          ),
+        ),
+      ),
+      leanName: 'Matrix.transpose',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.LinearAlgebra.Matrix.Defs'],
+    ),
+    // det : {n R} [DecidableEq n] [Fintype n] [CommRing R] → Matrix n n R
+    // → R. Binders n(0) R(1) dec(2) fin(3) ring(4) M(5).
+    StdEntry(
+      ref: const ConstRef.std('det'),
+      aliases: const ['det'],
+      type: IrPi(
+        const IrBinder('n', _type, info: _implicitType),
+        IrPi(
+          const IrBinder('R', _type, info: _implicitType),
+          IrPi(
+            IrBinder(
+              'dec',
+              IrApp(decidableEq.term, const IrBVar(1, 'n')),
+              info: BinderInfo.instance,
+            ),
+            IrPi(
+              IrBinder(
+                'fin',
+                IrApp(fintype.term, const IrBVar(2, 'n')),
+                info: BinderInfo.instance,
+              ),
+              IrPi(
+                IrBinder(
+                  'ring',
+                  IrApp(
+                    const IrConst(ConstRef.std('CommRing')),
+                    const IrBVar(2, 'R'),
+                  ),
+                  info: BinderInfo.instance,
+                ),
+                IrPi(
+                  IrBinder(
+                    'M',
+                    _app(matrix.term, const [
+                      IrBVar(4, 'n'),
+                      IrBVar(4, 'n'),
+                      IrBVar(3, 'R'),
+                    ]),
+                  ),
+                  const IrBVar(4, 'R'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      leanName: 'Matrix.det',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.LinearAlgebra.Matrix.Determinant.Basic'],
+    ),
+  ];
+
+  /// `{α β} → α × β → α` (or `β`): the projections behind `p.1` / `p.2`.
+  /// Under α(0) β(1): the pair's type sees α, β as BVar 1, 0; the result
+  /// (under the pair too) sees α as BVar 2, β as BVar 1.
+  static StdEntry _projection(
+    String name,
+    String lean, {
+    required bool first,
+  }) => StdEntry(
+    ref: ConstRef.std(name),
+    aliases: const [],
+    type: IrPi(
+      const IrBinder('α', _type, info: BinderInfo.implicit),
+      IrPi(
+        const IrBinder('β', _type, info: BinderInfo.implicit),
+        IrPi(
+          const IrBinder(
+            'p',
+            IrBinary(IrBinaryOp.prod, IrBVar(1, 'α'), IrBVar(0, 'β')),
+          ),
+          first ? const IrBVar(2, 'α') : const IrBVar(1, 'β'),
+        ),
+      ),
+    ),
+    leanName: lean,
+    kind: StdKind.function,
+  );
+
+  static final StdEntry fst = _projection('fst', 'Prod.fst', first: true);
+  static final StdEntry snd = _projection('snd', 'Prod.snd', first: false);
+
   static final StdEntry string = StdEntry(
     ref: const ConstRef.std('String'),
     aliases: const ['String'],
@@ -452,6 +735,12 @@ abstract final class Prelude {
     topologicalSpace,
     filterType,
     ...analysis,
+    fst,
+    snd,
+    fintype,
+    decidableEq,
+    matrix,
+    ...moreLibrary,
     string,
     StdEntry(
       ref: const ConstRef.std('gcd'),

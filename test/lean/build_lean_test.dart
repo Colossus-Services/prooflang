@@ -266,6 +266,115 @@ proof second_copy: strategy automatic
       timeout: const Timeout(Duration(minutes: 10)),
     );
 
+    test('user coercions: inserted, chained into the number tower', () async {
+      File('${tmp.path}/Coe.prooflang').writeAsStringSync(
+        'module Coe\n'
+        'structure Point2:\n'
+        '    x: ℤ\n'
+        '    y: ℤ\n'
+        'definition taxicab(p: Point2) → ℤ: |p.x| + |p.y|\n'
+        'coercion taxicab\n'
+        'theorem nonneg(p: Point2): (p : ℤ) ≥ 0\n'
+        'proof nonneg: by: simp only [taxicab]; positivity\n'
+        'theorem real_nonneg(p: Point2): (p : ℝ) ≥ 0\n'
+        'proof real_nonneg: by: simp only [taxicab]; positivity\n',
+      );
+      final r = await records(['build', tmp.path]);
+      expect(r['nonneg']!['status'], 'verified');
+      expect(r['real_nonneg']!['status'], 'verified');
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('indexed and mutual inductives, and well-founded recursion', () async {
+      File('${tmp.path}/Fam.prooflang').writeAsStringSync(
+        'module Fam\n'
+        'inductive Vec(α: Type) → ℕ → Type:\n'
+        '    nil → Vec(α, 0)\n'
+        '    cons({n ∈ ℕ}, x ∈ α, xs: Vec(α, n)) → Vec(α, n + 1)\n'
+        'definition head({n ∈ ℕ}, v: Vec(α, n + 1)) → α:\n'
+        '    match v:\n'
+        '        cons(x, _) ↦ x\n'
+        'definition length({n ∈ ℕ}, v: Vec(α, n)) → ℕ:\n'
+        '    match v:\n'
+        '        nil ↦ 0\n'
+        '        cons(_, xs) ↦ length(xs) + 1\n'
+        'theorem head_cons(x ∈ ℕ): head(cons(x, nil)) = x\n'
+        'proof head_cons: by: rfl\n'
+        'theorem length_eq({n ∈ ℕ}, v: Vec(ℕ, n)): length(v) = n\n'
+        'proof length_eq: strategy induction(on = v)\n'
+        'mutual inductive IsEven → ℕ → Prop:\n'
+        '    zero → IsEven(0)\n'
+        '    succ_odd(n ∈ ℕ, h: IsOdd(n)) → IsEven(n + 1)\n'
+        'mutual inductive IsOdd → ℕ → Prop:\n'
+        '    succ_even(n ∈ ℕ, h: IsEven(n)) → IsOdd(n + 1)\n'
+        'theorem two_even: IsEven(2)\n'
+        'proof two_even: by: exact IsEven.succ_odd 1 '
+        '(IsOdd.succ_even 0 IsEven.zero)\n'
+        'definition log2(n ∈ ℕ) → ℕ:\n'
+        '    if n ≤ 1 then 0 else 1 + log2(n / 2)\n'
+        '    termination_by n\n'
+        '    decreasing by: omega\n'
+        'theorem log2_eight: log2(8) = 3\n'
+        'proof log2_eight: by: simp [log2]\n',
+      );
+      final r = await records(['build', tmp.path]);
+      for (final t in ['head_cons', 'length_eq', 'two_even', 'log2_eight']) {
+        expect(r[t]!['status'], 'verified', reason: t);
+      }
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test(
+      'universe polymorphism: one definition used at two universes',
+      () async {
+        File('${tmp.path}/Univ.prooflang').writeAsStringSync(
+          'module Univ\n'
+          'definition identity({α: Sort(u)}, x: α) → α: x\n'
+          'theorem at_nat(n ∈ ℕ): identity(n) = n\n'
+          'proof at_nat: by: rfl\n'
+          'theorem at_type: identity(ℕ) = ℕ\n'
+          'proof at_type: by: rfl\n'
+          'definition comp({α: Type(u)}, {β: Type(v)}, {γ: Type(w)}, '
+          'g: β → γ, f: α → β) → (α → γ): λ x ↦ g(f(x))\n'
+          'theorem comp_apply({α: Type(u)}, {β: Type(v)}, {γ: Type(w)}, '
+          'f: α → β, g: β → γ, x: α): comp(g, f)(x) = g(f(x))\n'
+          'proof comp_apply: by: rfl\n',
+        );
+        final r = await records(['build', tmp.path]);
+        for (final t in ['at_nat', 'at_type', 'comp_apply']) {
+          expect(r[t]!['status'], 'verified', reason: t);
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
+    test(
+      'calculations: as a whole proof and closing a structured proof',
+      () async {
+        File('${tmp.path}/Calc.prooflang').writeAsStringSync(
+          'module Calc\n'
+          'theorem sq_sum_le(a ∈ ℝ, b ∈ ℝ): (a + b) ^ 2 ≤ 2 * (a ^ 2 + b ^ 2)\n'
+          'proof sq_sum_le:\n'
+          '    calc:\n'
+          '        (a + b) ^ 2\n'
+          '        = a ^ 2 + 2 * a * b + b ^ 2\n'
+          '        ≤ 2 * (a ^ 2 + b ^ 2)\n'
+          '            by: nlinarith [sq_nonneg (a - b)]\n'
+          'theorem chain(x ∈ ℝ, h: x > 1): x ^ 2 > 1\n'
+          'proof chain:\n'
+          '    have pos: x > 0\n'
+          '    calc:\n'
+          '        x ^ 2\n'
+          '        = x * x\n'
+          '        > 1 * 1\n'
+          '            by: nlinarith\n'
+          '        = 1\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['sq_sum_le']!['status'], 'verified');
+        expect(r['chain']!['status'], 'verified');
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
     test(
       'induction, simplify (explicit and indexed) and rewrite are verified',
       () async {
@@ -347,6 +456,49 @@ proof second_copy: strategy automatic
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );
+
+    test('a found script is stored and replayed by the next build', () async {
+      const gauss =
+          'module Srch\n'
+          'definition sum_to(n ∈ ℕ) → ℕ:\n'
+          '    match n:\n'
+          '        0 ↦ 0\n'
+          '        k + 1 ↦ sum_to(k) + (k + 1)\n'
+          'theorem gauss(n ∈ ℕ): 2 * sum_to(n) = n * (n + 1)\n'
+          'proof gauss: strategy search(depth = 3, timeout = 60s)\n';
+      final file = File('${tmp.path}/Srch.prooflang')..writeAsStringSync(gauss);
+      final first = await records(['build', tmp.path]);
+      expect(first['gauss']!['status'], 'verified');
+      final script = (first['gauss']!['search'] as List).single as String;
+
+      // Stored under the obligation id.
+      final store = File('${tmp.path}/generated/lean/.prooflang-search.json');
+      final scripts =
+          (jsonDecode(store.readAsStringSync()) as Map)['scripts'] as Map;
+      expect(scripts.values, [script]);
+
+      // Edit the module (so the build cache misses and Lean runs again):
+      // the same goal now replays the script before any search.
+      file.writeAsStringSync(
+        '$gauss'
+        'theorem other: (1 : ℕ) + 1 = 2\n'
+        'proof other: by: rfl\n',
+      );
+      final second = await records(['build', tmp.path]);
+      expect(second['gauss']!['status'], 'verified');
+      // A successful replay runs no search, so reports no found script.
+      expect(second['gauss']!['search'], anyOf(isNull, isEmpty));
+      final lean = File(
+        '${tmp.path}/generated/lean/ProofLangGenerated/Srch.lean',
+      ).readAsStringSync();
+      expect(lean, contains('| ($script; done)'));
+      // The store keeps the entry although this run found nothing new.
+      expect(
+        ((jsonDecode(store.readAsStringSync()) as Map)['scripts'] as Map)
+            .values,
+        [script],
+      );
+    }, timeout: const Timeout(Duration(minutes: 10)));
   });
 
   group('std prelude', skip: skip, () {
@@ -386,6 +538,12 @@ proof number_theory: by: exact ⟨id, id, id, rfl, rfl, rfl⟩
 
 theorem analysis(a: ℕ → ℝ, L ∈ ℝ, P: Type, p: Preorder(P), X: Type, t: TopologicalSpace(X), f: Filter(X)): (Tendsto(a, atTop, nhds(L)) → Tendsto(a, atTop, nhds(L))) ∧ a[0] = a(0)
 proof analysis: by: exact ⟨id, rfl⟩
+
+theorem pairs_and_let(p: ℕ × ℕ, a, n ∈ ℕ): (let s := p.1 + p.2: s = p.2 + p.1) ∧ (a ≡ a (mod n)) ∧ n! ≥ 1
+proof pairs_and_let: by: exact ⟨Nat.add_comm _ _, Nat.ModEq.refl a, Nat.one_le_iff_ne_zero.mpr (Nat.factorial_ne_zero n)⟩
+
+theorem more_library(n, k ∈ ℕ, f: ℕ → ℕ, X: Type, t: TopologicalSpace(X), g: X → X, x: X, M: Matrix(Fin(2), Fin(2), ℤ)): choose(n, k) = choose(n, k) ∧ (Injective(f) → Injective(f)) ∧ (Surjective(f) → Surjective(f)) ∧ (Bijective(f) → Bijective(f)) ∧ (Associative(λ a, b ∈ ℕ ↦ a + b) → true) ∧ (Commutative(λ a, b ∈ ℕ ↦ a + b) → true) ∧ (Continuous(g) → ContinuousAt(g, x)) ∧ det(transpose(M)) = det(transpose(M))
+proof more_library: by: exact ⟨rfl, id, id, id, fun _ => trivial, fun _ => trivial, fun h => h.continuousAt, rfl⟩
 ''');
       final (code, out) = await run(['verify', tmp.path]);
       expect(code, 0, reason: out);
@@ -393,7 +551,7 @@ proof analysis: by: exact ⟨id, rfl⟩
       // (it still resolves, so only the warning shows it). Other warnings —
       // e.g. this file's deliberately unused instance binders — are fine.
       expect(out, isNot(contains('deprecated')), reason: out);
-      expect(out, contains('9 verified, 0 failed, 0 open'));
+      expect(out, contains('11 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
 }

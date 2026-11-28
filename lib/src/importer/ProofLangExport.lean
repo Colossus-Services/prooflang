@@ -173,6 +173,17 @@ def main (args : List String) : IO UInt32 := do
         if withValues then
           if let .defnInfo v := c then
             for n in v.value.getUsedConstants do used := used.insert n
+    -- Close over the constants' own types (`Max.max` mentions the class
+    -- `Max`), so every extern the importer creates has its type available.
+    let mut work := used.toArray
+    while !work.isEmpty do
+      let n := work.back!
+      work := work.pop
+      if let some c := env.find? n then
+        for m in c.type.getUsedConstants do
+          if !used.contains m then
+            used := used.insert m
+            work := work.push m
     -- The constants the exported declarations mention, with their types:
     -- what the importer turns into `extern` declarations.
     let mut constants : Array Json := #[]

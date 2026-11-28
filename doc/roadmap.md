@@ -112,10 +112,21 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   whole Mathlib modules (`Data.Nat.Dist`: 20 theorems, `Data.Nat.Factorial.
   Basic`: 71), and every theorem kernel-verifies through the generated Lean.
 
+**Done in 0.5.0:**
+- **Universe polymorphism.** Levels print as `Type(u)` / `Sort(max(u, v))`.
+  `Mathlib.Logic.Function.Basic` imports 100 theorems, all kernel-verified.
+- **`let`**, by substitution.
+- **Classes outside the prelude**, as `extern class`. `Nat.Dist` now imports
+  completely (21/21).
+- **Bulk imports keep what checks.** `--all` drops, and reports, the
+  declarations whose printed form does not re-elaborate to their meaning,
+  with their dependents.
+- Citations use `_root_.`, and disambiguated names keep their primes last.
+
 **Remaining:**
-- universe polymorphism (the main limit on coverage today)
-- `let` and projections in statements
-- instance parameters of classes outside the prelude
+- non-concrete `imax` levels; structure projections; partially applied
+  connectives (`Not` as a function)
+- Lean names with no ProofLang spelling (`Bool.not`)
 - fidelity levels 1 and 4
 
 The importer is built in this order:
@@ -136,6 +147,23 @@ structured proofs (`have` claims, `language_spec.md` §6.1). The
 closed form by `search`. They also check that `search` fails honestly on a
 false goal.
 
+**Done in 0.5.0:**
+- **`calc` chains** (`language_spec.md` §6.2).
+- **Lemma discovery by shape.** `search` is offered the theorems whose
+  conclusion matches the goal's, ranked by the hypotheses the context
+  supplies.
+- **Search script reuse.** Found scripts are stored by obligation id and
+  replayed on later builds.
+- **The automation benchmark** (`example/automation/`). Each strategy's
+  closed set is pinned in CI: automatic 10/12, induction 8/9, simplify
+  8/9, search 7/8.
+- **Automated examples.** `EuclidAutomated.prooflang` (32 lines against the
+  baseline's 50) and `EulerAutomated.prooflang` (no shorter: the Finset
+  steps stay cited), measured in their COMPARISON.md files.
+
+**Next:** a Mathlib-backed lemma index (offering Mathlib lemmas to `search`
+by shape), which the Euler example shows is the remaining lever.
+
 ## Phase 6: standard library, started
 
 Done in 0.4.0:
@@ -144,6 +172,15 @@ Done in 0.4.0:
   `factorial`
 - **Analysis**: `Filter`, `atTop`, `nhds`, `Tendsto`, the `Preorder` and
   `TopologicalSpace` classes, and sequence indexing `a[i]`
+
+Done in 0.5.0:
+- **Notation**: `a ≡ b (mod n)` and `n!`
+- **Combinatorics**: `choose`
+- **Functions**: `Injective`, `Surjective`, `Bijective`; `Associative`,
+  `Commutative`
+- **Topology**: `Continuous`, `ContinuousAt`
+- **LinearAlgebra**: `Matrix(m, n, R)`, `transpose`, `det`, with the
+  `Fintype` and `DecidableEq` classes
 
 The rest of the plan:
 

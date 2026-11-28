@@ -1,4 +1,4 @@
-theorem bad_char: a ! b
+theorem bad_char: a @ b
 
 definition bad_string: "unterminated
 

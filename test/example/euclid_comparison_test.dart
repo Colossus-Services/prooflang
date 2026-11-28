@@ -18,12 +18,51 @@ void main() {
   const dir = 'example/lean_to_prooflang/euclid';
 
   test('COMPARISON.md contains the measured table', () {
+    // The Mathlib bridge has no counterpart in the baseline.
+    const bridge = {'NatPrime', 'prime_iff', 'euclid_mathlib'};
     final lean = measureLean(File('$dir/Baseline.lean').readAsStringSync());
-    final pl = measureProofLang(
-      File('$dir/Euclid.prooflang').readAsStringSync(),
-      excludeDeclarations: {'NatPrime', 'prime_iff', 'euclid_mathlib'},
+    final source = File('$dir/Euclid.prooflang').readAsStringSync();
+    final automatedSource = File('$dir/EuclidAutomated.prooflang')
+        .readAsStringSync();
+    expectMetricsTable(
+      dir,
+      renderTable(
+        lean,
+        measureProofLang(source, excludeDeclarations: bridge),
+        'Euclid.prooflang',
+        automated: measureProofLang(
+          automatedSource,
+          excludeDeclarations: bridge,
+        ),
+        automatedFile: 'EuclidAutomated.prooflang',
+        steps: [
+          proofSteps(source, excludeDeclarations: bridge),
+          proofSteps(automatedSource, excludeDeclarations: bridge),
+        ],
+      ),
     );
-    expectMetricsTable(dir, renderTable(lean, pl, 'Euclid.prooflang'));
+  });
+
+  test('the automated proof states the same theorems', () {
+    // Each theorem of Euclid.prooflang has the same statement — the same
+    // semantic hash — in EuclidAutomated.prooflang, but `factorial` (which
+    // the automated version takes from the standard library as `n!`).
+    final c = Compilation.run(
+      MemorySourceProvider({
+        for (final f in ['Euclid', 'EuclidAutomated'])
+          '$dir/$f.prooflang': File('$dir/$f.prooflang').readAsStringSync(),
+      }),
+      root: dir,
+      config: null,
+      entryPaths: ['$dir/Euclid.prooflang', '$dir/EuclidAutomated.prooflang'],
+    );
+    expect(c.hasErrors, isFalse);
+    String hashOf(String module, String name) => c.elaboration.modules
+        .singleWhere((m) => m.name == module)
+        .hashes[ConstRef(module, name)]!;
+    for (final t in ['prime_iff', 'exists_prime_factor', 'euclid_mathlib']) {
+      expect(hashOf('EuclidAutomated', t), hashOf('Euclid', t), reason: t);
+    }
   });
 
   test('the optimized theorem is the imported Mathlib theorem (same hash)', () {

@@ -10,8 +10,11 @@ proof is an ordinary Lean proof, checked by the kernel like any other.
 Nothing found within the depth and time limits is an error, never a `sorry`.
 
 The generated Lean project includes this file as a module; ProofLang emits
-`prooflang_search <depth> <timeout-ms> [lemmas]` for each `search`
-obligation. The lemmas are the ones the lemma index offers for the goal.
+`prooflang_search <depth> <timeout-ms> [lemmas] "<key>"` for each `search`
+obligation. The lemmas are the ones the lemma index offers for the goal;
+the key is the obligation id, echoed in the found-message so the build
+stores the script and replays it next time (`first | (script; done) |
+search`).
 -/
 import Lean
 import Aesop
@@ -90,8 +93,14 @@ def runStep (text : String) : TacticM Unit := do
       (fun c => { c with initHeartbeats := start, maxHeartbeats := 40000 * 1000 })
       (evalTactic stx)
 
-/-- Best-first search from the current state; see the file header. -/
-def search (depth timeoutMs : Nat) (lemmas : Array String) : TacticM Unit := do
+/-- Best-first search from the current state; see the file header. Every
+restore also restores the info trees (`restoreInfo := true`): otherwise the
+abandoned trial steps' trees stay in the declaration, and linters report
+on steps that are not part of the proof (e.g. "unused simp argument"). [key]
+names the obligation in the found-message, so ProofLang can store the
+script and replay it on the next build instead of searching again. -/
+def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") :
+    TacticM Unit := do
   let deadline := (← IO.monoMsNow) + timeoutMs
   let root ← saveState
   let mut frontier : Array Node :=
@@ -114,39 +123,40 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) : TacticM Unit := do
     let some node := frontier[bi]? | break
     frontier := frontier.eraseIdxIfInBounds bi
     if node.script.size ≥ maxScript then continue
-    node.state.restore
+    node.state.restore (restoreInfo := true)
     let goalsBefore := (← getGoals).length
     let steps := fixedSteps.toArray ++ (← goalSteps) ++ lemmaSteps lemmas
     for step in steps do
       if (← IO.monoMsNow) > deadline then break
-      node.state.restore
+      node.state.restore (restoreInfo := true)
       tried := tried + 1
       let ok ← tryCatchRuntimeEx (do runStep step; pure true) (fun _ => pure false)
       if !ok then continue
       let script := node.script.push step
       if (← getGoals).isEmpty then
-        logInfo m!"ProofLang search found: {String.intercalate "; " script.toList}"
+        let tag := if key.isEmpty then "" else s!" ({key})"
+        logInfo m!"ProofLang search found{tag}: {String.intercalate "; " script.toList}"
         return
       let closed := (← getGoals).length < goalsBefore
       let cost := if closed then node.cost else node.cost + 1
       if cost > depth then continue
-      let key ← goalsKey
-      if seen.contains key then continue
-      seen := seen.insert key
+      let stateKey ← goalsKey
+      if seen.contains stateKey then continue
+      seen := seen.insert stateKey
       frontier := frontier.push { state := ← saveState, script, score := ← score, cost }
-  root.restore
+  root.restore (restoreInfo := true)
   throwError "ProofLang search: no proof within depth {depth} and {timeoutMs} ms \
     ({tried} steps tried)"
 
-/-- `prooflang_search depth timeoutMs [lemma, …]`. -/
+/-- `prooflang_search depth timeoutMs [lemma, …] "key"`. -/
 syntax (name := prooflangSearch)
-  "prooflang_search " num ppSpace num (" [" ident,* "]")? : tactic
+  "prooflang_search " num ppSpace num (" [" ident,* "]")? (ppSpace str)? : tactic
 
 elab_rules : tactic
-  | `(tactic| prooflang_search $d:num $t:num $[[$ls,*]]?) => do
+  | `(tactic| prooflang_search $d:num $t:num $[[$ls,*]]? $[$k:str]?) => do
     let lemmas := match ls with
       | some ls => ls.getElems.map (·.getId.toString)
       | none => #[]
-    search d.getNat t.getNat lemmas
+    search d.getNat t.getNat lemmas (k.map (·.getString) |>.getD "")
 
 end ProofLangSearch

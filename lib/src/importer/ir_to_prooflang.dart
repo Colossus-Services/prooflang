@@ -42,23 +42,24 @@ final class ImportPrinter {
 
   /// The ProofLang source of [m], headed by [comment] lines.
   String print(ImportedModule m, {List<String> comment = const []}) {
-    // Leading non-explicit parameters of the module's externs and
-    // definitions, and of std constants.
+    // Which parameters of the module's externs and definitions, and of std
+    // constants, are non-explicit — wherever they are (an instance
+    // parameter may follow explicit ones).
     final types = <ConstRef, IrTerm>{
       for (final e in m.externs) e.ref: _pi(e.params, e.type),
       for (final d in m.definitions) d.ref: _pi(d.params, d.type),
     };
-    int implicitArity(ConstRef ref) {
+    List<bool> hidden(ConstRef ref) {
       var t = types[ref] ?? Prelude.byRef(ref)?.type;
-      var n = 0;
-      while (t is IrPi && t.binder.info != BinderInfo.explicit) {
-        n++;
+      final mask = <bool>[];
+      while (t is IrPi) {
+        mask.add(t.binder.info != BinderInfo.explicit);
         t = t.body;
       }
-      return n;
+      return mask;
     }
 
-    _Scope scope() => _Scope(implicitArity);
+    _Scope scope() => _Scope(hidden);
     final decls = <Declaration>[
       for (final e in m.externs) _extern(e, scope()),
       for (final d in m.definitions) _definition(d, scope()),
@@ -116,6 +117,7 @@ final class ImportPrinter {
       type: _expr(e.type, scope),
       leanName: _qualified(e.leanName),
       leanModule: e.leanModule == null ? null : _qualified(e.leanModule!),
+      isClass: e.isClass,
     );
   }
 
@@ -151,7 +153,7 @@ final class ImportPrinter {
         ),
         IrStrategyProof(:final name) => StrategyStep(_s, _id(name)),
         // Imports always cite the original Lean theorem (a tactic proof).
-        IrStructuredProof() => throw UnprintableIrError(
+        IrStructuredProof() || IrCalcProof() => throw UnprintableIrError(
           'imported theorem with a structured proof',
         ),
         null => throw UnprintableIrError('imported theorem without a proof'),
@@ -204,7 +206,16 @@ final class ImportPrinter {
         return switch (level.concrete) {
           0 => NameExpr(_s, 'Prop'),
           1 => NameExpr(_s, 'Type'),
-          _ => throw UnprintableIrError('universe $level'),
+          // `Type(l)` is `Sort(l + 1)`: prefer it, as Lean does.
+          _ => switch (level) {
+            LevelSucc(:final of) => CallExpr(_s, NameExpr(_s, 'Type'), [
+              _levelExpr(of),
+            ]),
+            LevelNat(:final value) => CallExpr(_s, NameExpr(_s, 'Type'), [
+              NatLiteral(_s, BigInt.from(value - 1)),
+            ]),
+            _ => CallExpr(_s, NameExpr(_s, 'Sort'), [_levelExpr(level)]),
+          },
         };
       case IrNatLit(:final value, :final type):
         final lit = NatLiteral(_s, value);
@@ -215,9 +226,29 @@ final class ImportPrinter {
         return BoolLiteral(_s, value);
       case IrApp():
         final (head, args) = appSpine(t);
-        final hidden = head is IrConst ? scope.implicitArity(head.ref) : 0;
-        final shown = args.skip(hidden).toList();
+        final mask = head is IrConst
+            ? scope.hiddenParameters(head.ref)
+            : const <bool>[];
+        final shown = [
+          for (var i = 0; i < args.length; i++)
+            if (i >= mask.length || !mask[i]) args[i],
+        ];
         if (shown.isEmpty) return _expr(head, scope);
+        // Textbook notation for the prelude's congruence and factorial
+        // (they elaborate back to these very constants).
+        if (head case IrConst(:final ref) when ref.isStd) {
+          if (ref.name == 'ModEq' && shown.length == 3) {
+            return CongruenceExpr(
+              _s,
+              _expr(shown[1], scope),
+              _expr(shown[2], scope),
+              _expr(shown[0], scope),
+            );
+          }
+          if (ref.name == 'factorial' && shown.length == 1) {
+            return FactorialExpr(_s, _expr(shown.single, scope));
+          }
+        }
         return CallExpr(_s, _expr(head, scope), [
           for (final a in shown) _expr(a, scope),
         ]);
@@ -259,6 +290,36 @@ final class ImportPrinter {
         );
       default:
         throw UnprintableIrError('no ProofLang spelling for ${t.runtimeType}');
+    }
+  }
+
+  /// A level as the elaborator reads it back: `u`, `n`, `l + n`,
+  /// `max(a, b)`.
+  static Expr _levelExpr(IrLevel l) {
+    switch (l) {
+      case LevelNat(:final value):
+        return NatLiteral(_s, BigInt.from(value));
+      case LevelParam(:final name):
+        return NameExpr(_s, name);
+      case LevelMax(:final a, :final b):
+        return CallExpr(_s, NameExpr(_s, 'max'), [
+          _levelExpr(a),
+          _levelExpr(b),
+        ]);
+      case LevelSucc():
+        // Count the successors over a non-successor base: `u + 2`.
+        var n = 0;
+        IrLevel base = l;
+        while (base is LevelSucc) {
+          n++;
+          base = base.of;
+        }
+        return BinaryExpr(
+          _s,
+          BinaryOperator.add,
+          _levelExpr(base),
+          NatLiteral(_s, BigInt.from(n)),
+        );
     }
   }
 
@@ -391,12 +452,12 @@ final class _Scope {
   final List<String> _names;
   final List<IrTerm> _types;
 
-  /// Leading implicit/instance parameters of a constant, which a ProofLang
-  /// call never writes (they are inferred): the IR keeps those arguments
-  /// for hashing, the printed call drops them.
-  final int Function(ConstRef ref) implicitArity;
+  /// For each parameter of a constant, whether it is implicit/instance: a
+  /// ProofLang call never writes those (they are inferred). The IR keeps
+  /// those arguments for hashing; the printed call drops them.
+  final List<bool> Function(ConstRef ref) hiddenParameters;
 
-  _Scope(this.implicitArity, [List<String>? names, List<IrTerm>? types])
+  _Scope(this.hiddenParameters, [List<String>? names, List<IrTerm>? types])
     : _names = names ?? [],
       _types = types ?? [];
 
@@ -405,7 +466,7 @@ final class _Scope {
     _types.add(type);
   }
 
-  _Scope copy() => _Scope(implicitArity, [..._names], [..._types]);
+  _Scope copy() => _Scope(hiddenParameters, [..._names], [..._types]);
 
   String nameOf(int index) => _names[_names.length - 1 - index];
 

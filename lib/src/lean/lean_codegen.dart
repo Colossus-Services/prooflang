@@ -94,12 +94,19 @@ final class LeanCodegen {
   /// Extra Mathlib imports from `prooflang.toml` (`[lean] imports`).
   final List<String> extraImports;
 
+  /// Obligation id → the script an earlier build's search found for it
+  /// (the build's search cache). A `search` obligation with a known script
+  /// replays it first and searches only if the replay fails, so a found
+  /// proof costs one run of its steps instead of a whole search.
+  final Map<String, String> knownSearchScripts;
+
   LeanCodegen({
     required this.typeOf,
     required this.structureOf,
     required this.externOf,
     required this.planner,
     this.extraImports = const [],
+    this.knownSearchScripts = const {},
   });
 
   List<Diagnostic> get diagnostics => planner.diagnostics;
@@ -168,13 +175,27 @@ final class _ModuleWriter {
     _line();
     _line('noncomputable section');
     if (needsClassical) _line('open Classical');
+    // With autoImplicit off, universe variables must be declared.
+    final universes = _universeVariables();
+    if (universes.isNotEmpty) {
+      _line('universe ${universes.map(LeanNames.component).join(' ')}');
+    }
     _line();
     final ns = LeanNames.namespaceOf(module.name);
     _line('namespace $ns');
-    for (final d in module.decls) {
+    final decls = module.decls;
+    for (var i = 0; i < decls.length; i++) {
+      final d = decls[i];
+      bool isMutual(IrDecl x) => x is IrInductive && x.mutual;
+      // A run of mutual inductives is one Lean `mutual … end` block.
+      final opensMutual = isMutual(d) && (i == 0 || !isMutual(decls[i - 1]));
+      final closesMutual =
+          isMutual(d) && (i == decls.length - 1 || !isMutual(decls[i + 1]));
       _line();
+      if (opensMutual) _line('mutual');
       _current = d.ref;
       _decl(d, obligations);
+      if (closesMutual) _line('end');
     }
     _current = null;
     _line();
@@ -212,6 +233,8 @@ final class _ModuleWriter {
     IrStrategyProof(:final name) => name == 'search',
     IrStructuredProof(:final haves, :final conclusion) =>
       haves.any((h) => _specUsesSearch(h.proof)) || _specUsesSearch(conclusion),
+    // A calculation's links are proofs too (null: `strategy automatic`).
+    IrCalcProof(:final proofs) => proofs.any(_specUsesSearch),
     _ => false,
   };
 
@@ -237,10 +260,16 @@ final class _ModuleWriter {
         t.map((e) => e.binder.type);
     for (final d in module.decls) {
       switch (d) {
-        case IrDefinition(:final params, :final type, :final value):
+        case IrDefinition(
+          :final params,
+          :final type,
+          :final value,
+          :final terminationBy,
+        ):
           yield* tele(params);
           yield type;
           yield value;
+          if (terminationBy != null) yield terminationBy;
         case IrTheorem(:final context, :final statement) ||
             IrAxiom(:final context, :final statement):
           yield* tele(context);
@@ -255,10 +284,16 @@ final class _ModuleWriter {
           yield* tele(params);
           yield* parents;
           yield* fields.map((f) => f.type);
-        case IrInductive(:final params, :final constructors):
+        case IrCoercion(:final function, :final source, :final target):
+          yield IrConst(function);
+          yield source;
+          yield target;
+        case IrInductive(:final params, :final constructors, :final type):
           yield* tele(params);
+          yield type;
           for (final c in constructors) {
             yield* tele(c.fields);
+            if (c.result case final r?) yield r;
           }
         case IrInstance(:final target, :final fieldValues):
           yield target;
@@ -268,6 +303,28 @@ final class _ModuleWriter {
     for (final o in module.obligations) {
       yield* tele(o.context);
       yield o.goal;
+      yield* _proofTerms(o.proof);
+    }
+  }
+
+  /// The terms written inside a proof (claim statements, calculation
+  /// terms), which the generated Lean prints too, so their constants need
+  /// imports and their universe variables declarations like any other.
+  static Iterable<IrTerm> _proofTerms(IrProofSpec? p) sync* {
+    switch (p) {
+      case IrStructuredProof(:final haves, :final conclusion):
+        for (final h in haves) {
+          yield h.statement;
+          yield* _proofTerms(h.proof);
+        }
+        yield* _proofTerms(conclusion);
+      case IrCalcProof(:final terms, :final proofs):
+        yield* terms;
+        for (final l in proofs) {
+          yield* _proofTerms(l);
+        }
+      default:
+        break;
     }
   }
 
@@ -324,13 +381,28 @@ final class _ModuleWriter {
     final name = LeanNames.component(d.ref.name);
     final full = LeanNames.declaration(d.ref);
     switch (d) {
-      case IrDefinition(:final params, :final type, :final value):
+      case IrDefinition(
+        :final params,
+        :final type,
+        :final value,
+        :final terminationBy,
+        :final decreasingBy,
+      ):
         gen.planner.recordDefinition(d.ref);
         _region(span: d.span, declaration: full, () {
           final scope = _Scope();
           final binders = _binders(params, scope);
           _line('def $name$binders : ${_term(type, scope)} :=');
           _line('  ${_term(value, scope)}');
+          if (terminationBy != null) {
+            _line('termination_by ${_term(terminationBy, scope)}');
+          }
+          if (decreasingBy != null) {
+            _line('decreasing_by');
+            for (final l in decreasingBy.text.split('\n')) {
+              _line(l.isEmpty ? '' : '  $l');
+            }
+          }
         });
       case IrTheorem(:final context, :final statement):
         final o = obligations['thm:${d.ref.qualified}']!;
@@ -374,10 +446,23 @@ final class _ModuleWriter {
           _line('def $name$binders : Prop :=');
           _line('  ${_term(statement, scope)}');
         });
-      case IrInductive(:final params, :final constructors):
+      case IrCoercion(:final function, :final source, :final target):
+        // ProofLang inserts the function itself; this instance lets
+        // hand-written Lean (`by:` blocks, `↑x`) use the coercion too.
+        _region(span: d.span, declaration: full, () {
+          final scope = _Scope();
+          _line(
+            'instance $name : Coe ${_arg(source, scope)} '
+            '${_arg(target, scope)} := ⟨${_const(function, scope)}⟩',
+          );
+        });
+      case IrInductive(:final params, :final constructors, :final type):
         _region(span: d.span, declaration: full, () {
           final scope = _Scope();
           final binders = _binders(params, scope);
+          final typeText = type == IrSort.type
+              ? ''
+              : ' : ${_term(type, scope)}';
           // The result type of every constructor: the type applied to its
           // parameters (Lean's constructor names live under the type).
           // Implicit and instance parameters are not written.
@@ -388,13 +473,14 @@ final class _ModuleWriter {
                   params[i].binder.info == BinderInfo.explicit)
                 scope.nameAt(i),
           ].join(' ');
-          _line('inductive $name$binders where');
+          _line('inductive $name$binders$typeText where');
           for (final c in constructors) {
             final inner = _Scope([
               for (var i = 0; i < scope.length; i++) scope.nameAt(i),
             ]);
             final fields = _binders(c.fields, inner);
-            _line('  | ${LeanNames.component(c.name)}$fields : $applied');
+            final result = c.result == null ? applied : _term(c.result!, inner);
+            _line('  | ${LeanNames.component(c.name)}$fields : $result');
           }
         });
       case IrStructure():
@@ -506,7 +592,12 @@ final class _ModuleWriter {
       // Recorded after planning, so a theorem is never its own lemma. An
       // indexed lemma that is itself unproved shows up as `sorryAx` in the
       // audit of every theorem using it, so it cannot fake a verification.
-      gen.planner.recordTheorem(o.id, theorem, statement: o.goal);
+      gen.planner.recordTheorem(
+        o.id,
+        theorem,
+        statement: o.goal,
+        context: o.context,
+      );
     }
     // A lone `by:` block keeps its historical 4-space indentation; every
     // other top-level plan starts at 2.
@@ -593,15 +684,36 @@ final class _ModuleWriter {
         for (final a in alternatives) {
           _line('$pad  | (intros; $a; done)');
         }
-      case SearchPlan(:final depth, :final timeout, :final lemmas):
+      case SearchPlan(
+        :final depth,
+        :final timeout,
+        :final lemmas,
+        :final obligationId,
+      ):
         // The search runs many tactics: its own per-step heartbeat budget
-        // and wall-clock limit replace the declaration's global budget.
+        // and wall-clock limit replace the declaration's global budget. The
+        // key (the obligation id) comes back in the found-message, so the
+        // build can store the script.
         final names = _lemmaNames(lemmas);
-        _line(
-          '${pad}set_option maxHeartbeats 0 in '
-          'prooflang_search $depth ${timeout.inMilliseconds}'
-          '${names.isEmpty ? '' : ' [${names.join(', ')}]'}',
-        );
+        final search =
+            'prooflang_search $depth ${timeout.inMilliseconds}'
+            '${names.isEmpty ? '' : ' [${names.join(', ')}]'}'
+            '${obligationId.isEmpty ? '' : ' "$obligationId"'}';
+        final known = gen.knownSearchScripts[obligationId];
+        if (known == null) {
+          _line('${pad}set_option maxHeartbeats 0 in $search');
+        } else {
+          // Replay the stored script; if the statement's proof state has
+          // changed under it (a lemma renamed, Mathlib bumped), search
+          // again. `done` makes a replay that leaves goals fail over. The
+          // heartbeat limit is lifted for the whole `first`: the search
+          // found the script with an unlimited budget, and a heartbeat
+          // exception in the replay is not caught by `first`, so it would
+          // never reach the search.
+          _line('${pad}set_option maxHeartbeats 0 in first');
+          _line('$pad  | ($known; done)');
+          _line('$pad  | ($search)');
+        }
       case LemmaPlan(:final tactic, :final lemmas, :final alternatives):
         final names = _lemmaNames(lemmas);
         _line('${pad}intros');
@@ -612,7 +724,22 @@ final class _ModuleWriter {
         for (final a in alternatives) {
           _line('$pad  | (intros; $a; done)');
         }
-      case StepsPlan(:final haves, :final conclusion):
+      case CalcPlan(:final terms, :final ops, :final links):
+        // Lean's `calc`: the first link written out, the rest as `_ op t`,
+        // each `:= by` its own plan.
+        _line('${pad}calc');
+        for (var i = 0; i < ops.length; i++) {
+          final step = i == 0
+              ? _term(IrBinary(ops[0], terms[0], terms[1]), scope)
+              : '_ ${_leanOp(ops[i])} ${_operand(terms[i + 1], scope)}';
+          _line('$pad    $step := by');
+          _emitPlan(links[i], scope, plan.context, indent + 6, leanName);
+        }
+      case StepsPlan(
+        :final haves,
+        :final conclusion,
+        :final conclusionUnderClaims,
+      ):
         // `have name : P := by …` per claim (each name joins the scope for
         // the later claims), then the closing step in the same block.
         var inner = scope;
@@ -625,8 +752,52 @@ final class _ModuleWriter {
           _line('${pad}have $name : $statement := by');
           _emitPlan(h.plan, before, h.context, indent + 2, leanName);
         }
-        _emitPlan(conclusion, scope, context, indent, leanName);
+        // A closing calculation's terms mention the claims' scope.
+        if (conclusionUnderClaims && conclusion is CalcPlan) {
+          _emitPlan(conclusion, inner, conclusion.context, indent, leanName);
+        } else {
+          _emitPlan(conclusion, scope, context, indent, leanName);
+        }
     }
+  }
+
+  /// A level in Lean syntax, parenthesized unless atomic.
+  static String _levelArg(IrLevel l) {
+    final text = _level(l);
+    return text.contains(' ') ? '($text)' : text;
+  }
+
+  static String _level(IrLevel l) => switch (l) {
+    LevelNat(:final value) => '$value',
+    LevelParam(:final name) => LeanNames.component(name),
+    LevelSucc(:final of) => '${_levelArg(of)} + 1',
+    LevelMax(:final a, :final b) => 'max ${_levelArg(a)} ${_levelArg(b)}',
+  };
+
+  /// The universe variables the module's terms mention, in first-use
+  /// order (declared with `universe` at the top of the generated module).
+  List<String> _universeVariables() {
+    final names = <String>[];
+    void level(IrLevel l) {
+      switch (l) {
+        case LevelParam(:final name):
+          if (!names.contains(name)) names.add(name);
+        case LevelSucc(:final of):
+          level(of);
+        case LevelMax(:final a, :final b):
+          level(a);
+          level(b);
+        case LevelNat():
+          break;
+      }
+    }
+
+    for (final t in _allTerms()) {
+      visitTerm(t, (x, _) {
+        if (x is IrSort) level(x.level);
+      });
+    }
+    return names;
   }
 
   /// Lean names of strategy lemmas: a ProofLang declaration's generated
@@ -695,7 +866,11 @@ final class _ModuleWriter {
           0 => 'Prop',
           1 => 'Type',
           final int n => 'Type ${n - 1}',
-          null => throw UnsupportedConstructError('universe level $level'),
+          // A universe variable: `Type u` for `Sort (u+1)`, else `Sort l`.
+          null => switch (level) {
+            LevelSucc(:final of) => 'Type ${_levelArg(of)}',
+            _ => 'Sort ${_levelArg(level)}',
+          },
         };
       case IrBVar(:final index):
         return s.bvar(index);
@@ -717,7 +892,10 @@ final class _ModuleWriter {
         var inner = s;
         while (body is IrLam) {
           final type = _term(body.binder.type, inner);
-          inner = inner.child(body.binder.name);
+          inner = inner.childBinder(
+            body.binder.name,
+            referenced: hasLooseBVar(body.body, 0),
+          );
           parts.add('(${inner.last} : $type)');
           body = body.body;
         }
@@ -750,8 +928,12 @@ final class _ModuleWriter {
       case IrMatch(:final scrutinees, :final arms):
         final arm = arms.map((a) {
           var inner = s;
-          for (final v in a.vars) {
-            inner = inner.child(v.name);
+          for (var i = 0; i < a.vars.length; i++) {
+            // Var i is BVar (n-1-i) in the body.
+            inner = inner.childBinder(
+              a.vars[i].name,
+              referenced: hasLooseBVar(a.body, a.vars.length - 1 - i),
+            );
           }
           final pats = a.patterns.map((p) => _term(p, inner)).join(', ');
           return '| $pats => ${_term(a.body, inner)}';
@@ -871,5 +1053,13 @@ final class _Scope {
     final c = _Scope([..._names]);
     c.push(name);
     return c;
+  }
+
+  /// Like [child], but a ProofLang wildcard `_` that nothing references
+  /// stays a Lean `_` (an unused pattern variable or λ binder) instead of
+  /// becoming a fresh name, which Lean would flag as unused.
+  _Scope childBinder(String name, {required bool referenced}) {
+    if (name != '_' || referenced) return child(name);
+    return _Scope([..._names, '_']);
   }
 }

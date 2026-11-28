@@ -87,5 +87,6 @@ String _kindName(IrDecl d) => switch (d) {
   IrStructure(isClass: true) => 'class',
   IrStructure() => 'structure',
   IrInductive() => 'inductive',
+  IrCoercion() => 'coercion',
   IrInstance() => 'instance',
 };

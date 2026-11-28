@@ -38,15 +38,15 @@ T ::= Sort u | Type u | Prop                    -- universes (Prop = Sort 0)
 
 | Feature | Release 1 (Phases 2–3) | Later |
 |---|---|---|
-| `Prop`, `Type`, `Type u` | yes. Universe *variables* are inferred and printed as `u`, `v`. | explicit universe polymorphism syntax |
+| `Prop`, `Type`, `Type u` | yes. Since 0.5.0, explicit levels: `Type(u)`, `Sort(max(u, v))`, `Type(u + 1)` (§5) | — |
 | Dependent functions (Π) | yes | — |
 | Dependent pairs (Σ) | yes | — |
 | Type variables | yes, declared as parameters: `(α: Type, …)`. **Auto-bound** since 0.4.0: an unbound Greek letter in a signature becomes `{α : Type}` (universe 0; `language_spec.md` §4). Any other unbound name is still `PL2006` | universe-polymorphic auto-binding (`Type u`) |
 | Implicit arguments | inserted for std signatures (`max`, `inv`: `{α : Type} → …`). Since 0.4.0, also `{α: Type}` parameters in ProofLang, inferred at every use | — |
 | Typeclass constraints | yes, for std classes (`Group`, `Field`, `LinearOrder` …) via `[inst]` in generated Lean. Since 0.4.0, also user classes (`class Name(…):`), found by Lean's instance search | — |
 | Subtypes | yes | — |
-| Coercions | ℕ → ℤ → ℚ → ℝ → ℂ only, inserted as `↑` | user coercions |
-| Inductive types | used (ℕ, lists, from std). Since 0.4.0, also `inductive` declarations, with constructor patterns in `match`; positivity and termination are checked by Lean | indexed families, mutual inductives |
+| Coercions | ℕ → ℤ → ℚ → ℝ → ℂ, inserted as `↑`. Since 0.5.0, also user coercions (`coercion f`), applied explicitly as `f(x)` and chained into the tower | — |
+| Inductive types | used (ℕ, lists, from std). Since 0.4.0, also `inductive` declarations, with constructor patterns in `match`; positivity and termination are checked by Lean. Since 0.5.0, indexed families (`→ ℕ → Type`, constructor result types) and `mutual inductive` groups | mutually recursive definitions |
 | Propositions as types | yes. Hypotheses are binders of `Prop` type | — |
 | Structures | yes, as Lean `structure`s whose laws are `Prop` fields. A `class` is a structure found by instance search | — |
 
@@ -65,7 +65,11 @@ over metavariables. That is enough for what the surface syntax needs:
   in the IR.)*
 - arithmetic operator resolution through the std operator table
   (`+ : α → α → α` given `[Add α]`)
-- coercion insertion along the numeric tower when the operands' types differ
+- coercion insertion along the numeric tower when the operands' types differ,
+  and through a visible user coercion `f: A → B` where a `B` (or a type
+  above `B` in the tower) is expected and an `A` is given. The inserted
+  call is an ordinary `f(x)` in the IR, so it hashes exactly as if written
+  by hand.
 
 Higher-order unification, typeclass resolution beyond lookup in the std table, and
 definitional unfolding are **left to Lean**. The Dart checker gives up locally:
@@ -87,7 +91,15 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
 
 ## 5. Universes
 
-The generated Lean uses `universe u v` declarations whenever a structure or
-definition is universe-polymorphic. The Dart model represents levels as
-`zero | succ ℓ | max ℓ ℓ | imax ℓ ℓ | param u`, the same as Lean's `Level`. This
-keeps the importer (Phase 4) lossless.
+The Dart model represents levels as `zero | succ ℓ | max ℓ ℓ | param u`,
+folded so that equal levels compare equal (`max(u, u)` is `u`, and
+concrete levels are numbers).
+- **Surface syntax.** `Type(l)` and `Sort(l)` take a level: a universe
+  variable (any name, in its own namespace, so `u` never clashes with a
+  term `u`), a natural, `l + n`, or `max(a, b)`. A declaration's universe
+  variables are the ones it uses.
+- **Generated Lean.** The module declares `universe u v` for every variable
+  it uses, and prints `Type u` and `Sort (max u v)`.
+- **Importer.** Lean's `imax a b` has no ProofLang spelling. It imports
+  only when concrete, since `imax u 0` is `0` while `max u 0` is `u`. A
+  declaration with a non-concrete `imax` is reported, not approximated.

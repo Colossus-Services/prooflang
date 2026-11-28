@@ -1,0 +1,45 @@
+# Automation benchmark
+
+How much each proof strategy closes on its own: one module per strategy,
+each holding obligations the strategy should close and a few true
+statements it should not (so a rate has a denominator, and an improvement
+shows up).
+
+`test/lean/automation_benchmark_test.dart` builds this directory from
+scratch (no stored search scripts) with Lean 4.36.0 + Mathlib v4.36.0. It
+pins the **exact set** of obligations each strategy closes, so a
+regression on one obligation cannot hide behind an improvement on another.
+It also checks this table, so the numbers below are the measured ones.
+Moving a row is deliberate: update the test's pins and this table together.
+
+| Strategy | Module | Closed | Total | Rate |
+|---|---|---|---|---|
+| `automatic` | `Automatic.prooflang` | 10 | 12 | 83% |
+| `induction(on = x)` | `Induction.prooflang` | 8 | 9 | 89% |
+| `simplify` / `rewrite` | `Simplify.prooflang` | 8 | 9 | 89% |
+| `search(depth, timeout)` | `Search.prooflang` | 7 | 8 | 88% |
+
+`Support.prooflang` holds the definitions and helper lemmas, proved by
+explicit tactics. It is not a strategy benchmark.
+
+What stays open, and why:
+
+- **`automatic`**: `six_dvd_three_consecutive` and `le_of_dvd_pos` need a
+  number-theory lemma that no portfolio tactic finds.
+- **`induction`**: `pow2_ge_square` holds only from 4 on, so plain
+  induction from 0 cannot carry the hypothesis.
+- **`simplify`**: `two_dvd_consecutive` is a parity fact that no rewrite
+  with these lemmas exposes.
+- **`search`**: `pow2_ge_square_search` is out of reach within depth 2 and
+  5 s.
+
+What the search found (and stored for replay) includes
+`simp_all [dvd_mul_of]` for `dvd_mul_succ`. That lemma came from the
+shape index: its conclusion `?a ∣ ?b * ?c` matches the goal, and its
+hypothesis is in the context.
+
+Run it locally with:
+
+```
+dart test test/lean/automation_benchmark_test.dart
+```

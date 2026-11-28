@@ -165,10 +165,21 @@ final class _ModuleElaborator {
   IrModule run() {
     final ast = module.parsed.module;
     final proofs = <ProofDecl>[];
-    for (final d in ast.declarations) {
+    final decls = ast.declarations;
+    for (var i = 0; i < decls.length; i++) {
+      final d = decls[i];
       if (d is ProofDecl) {
         proofs.add(d);
         continue;
+      }
+      // The first of a run of `mutual inductive`s: register all their
+      // types now, so their constructors can refer to each other.
+      if (d is InductiveDecl &&
+          d.mutual &&
+          (i == 0 ||
+              decls[i - 1] is! InductiveDecl ||
+              !(decls[i - 1] as InductiveDecl).mutual)) {
+        _preRegisterMutual(_mutualRun(decls, i));
       }
       final name = d.name.name;
       final ref = ConstRef(_moduleName, name);
@@ -246,9 +257,13 @@ final class _ModuleElaborator {
         ConstKind.structure,
         closePi(params, sort),
       ),
-      IrInductive(:final params) => (
+      IrInductive(:final params, :final type) => (
         ConstKind.inductive,
-        closePi(params, IrSort.type),
+        closePi(params, type),
+      ),
+      IrCoercion(:final source, :final target) => (
+        ConstKind.coercion,
+        IrPi(IrBinder('_', source), target),
       ),
       IrInstance(:final target) => (ConstKind.instance, target),
     };
@@ -310,6 +325,7 @@ final class _ModuleElaborator {
     ExternDecl() => _elabExtern(d, ref),
     StructureDecl() => _elabStructure(d, ref),
     InductiveDecl() => _elabInductive(d, ref),
+    CoercionDecl() => _elabCoercion(d, ref),
     InstanceDecl() => _elabInstance(d, ref),
     ProofDecl() => throw StateError('proofs are attached separately'),
   };
@@ -330,6 +346,7 @@ final class _ModuleElaborator {
       ),
       leanName: d.leanName.dotted,
       leanModule: d.leanModule?.dotted,
+      isClass: d.isClass,
       span: d.name.span,
     );
   }
@@ -342,10 +359,19 @@ final class _ModuleElaborator {
       resultType = _elabType(d.resultType!).term;
       // The definition may refer to itself only through its declared type.
       _selfRef = ref;
-      _selfType = closePi(_telescope(params), resultType);
+      // The parameters are abstracted out of the result type too, so a
+      // self-call `f(n - 1)` instantiates it (`Fin(n - 1 + 1)`), instead of
+      // keeping the outer `n`.
+      _selfType = closePi(
+        _telescope(params),
+        _abstractAll(resultType, [for (final l in params) l.fvar.id]),
+      );
     }
     final body = _elab(d.body, expected: resultType);
     final type = resultType ?? body.type;
+    // The measure is any term over the parameters; Lean checks it is
+    // well-founded and decreases.
+    final measure = d.terminationBy == null ? null : _elab(d.terminationBy!);
     _defaultLiterals();
     final ids = [for (final l in params) l.fvar.id];
     return IrDefinition(
@@ -354,6 +380,16 @@ final class _ModuleElaborator {
       type: _finish(_abstractAll(type, ids), d.span),
       value: _finish(_abstractAll(body.term, ids), d.span),
       recursive: _usedSelf,
+      terminationBy: measure == null
+          ? null
+          : _finish(_abstractAll(measure.term, ids), d.span),
+      decreasingBy: switch (d.decreasingBy) {
+        TacticStep(:final text, :final textSpan) => IrTacticProof(
+          text,
+          span: textSpan,
+        ),
+        null => null,
+      },
       span: d.name.span,
     );
   }
@@ -543,10 +579,98 @@ final class _ModuleElaborator {
   /// An inductive type. Its constructors may mention the type itself
   /// (`node(left: Tree(α), …)`), through the same self-reference a
   /// recursive definition uses; Lean checks strict positivity.
-  IrInductive _elabInductive(InductiveDecl d, ConstRef ref) {
+  /// `coercion f`: [f] must be a constant whose type is a non-dependent
+  /// function `A → B` between closed types, with `A ≠ B`.
+  IrCoercion _elabCoercion(CoercionDecl d, ConstRef ref) {
+    final f = _elabCallee(d.function);
+    final type = _unifier.whnf(_meta.instantiate(f.type));
+    if (f.term is! IrConst ||
+        type is! IrPi ||
+        type.binder.info != BinderInfo.explicit ||
+        hasLooseBVar(type.body, 0) ||
+        hasLooseBVars(type.binder.type) ||
+        hasLooseBVars(type.body) ||
+        type.binder.type == shiftLooseBVars(type.body, -1)) {
+      _fail(
+        SemanticCodes.unsupportedConstruct,
+        d.function.span,
+        "a coercion must be a function A → B between two different types, "
+        "but '${d.function.span.text}' has type ${_pp(f.type)}",
+        hints: ['declare `definition f(x: A) → B: …`, then `coercion f`'],
+      );
+    }
+    final coercion = IrCoercion(
+      ref,
+      function: (f.term as IrConst).ref,
+      source: type.binder.type,
+      target: shiftLooseBVars(type.body, -1),
+      span: d.name.span,
+    );
+    env.coercions.add(coercion);
+    return coercion;
+  }
+
+  /// The coercions this module sees: its own and its imports'.
+  Iterable<IrCoercion> get _visibleCoercions => env.coercions.where(
+    (c) => c.ref.module == _moduleName || module.imports.contains(c.ref.module),
+  );
+
+  /// An inductive's parameters (pushed) and its type after them (`Type`
+  /// unless an indexed family declares `→ ℕ → Type`).
+  (List<_Local>, IrTerm) _inductiveHeader(InductiveDecl d) {
     final params = _pushParams(d.params);
+    final type = d.type == null ? IrSort.type : _elabType(d.type!).term;
+    return (params, type);
+  }
+
+  /// The consecutive `mutual inductive` declarations starting at [start].
+  static List<InductiveDecl> _mutualRun(List<Declaration> decls, int start) {
+    final run = <InductiveDecl>[];
+    for (var j = start; j < decls.length; j++) {
+      final d = decls[j];
+      if (d is! InductiveDecl || !d.mutual) break;
+      run.add(d);
+    }
+    return run;
+  }
+
+  /// Registers the types of a `mutual` group before any is elaborated, so
+  /// each one's constructors may mention the others.
+  void _preRegisterMutual(List<InductiveDecl> group) {
+    for (final d in group) {
+      final ref = ConstRef(_moduleName, d.name.name);
+      try {
+        _begin(d.name.name);
+        final (params, type) = _inductiveHeader(d);
+        _defaultLiterals();
+        final ids = [for (final l in params) l.fvar.id];
+        env.add(
+          ConstInfo(
+            ref: ref,
+            kind: ConstKind.inductive,
+            type: closePi(
+              _finishTelescope(params),
+              _finish(_abstractAll(type, ids), d.span),
+            ),
+            span: d.name.span,
+          ),
+        );
+        _own[d.name.name] = ref;
+      } on _ElabError {
+        // Reported; the declaration itself fails when elaborated.
+      }
+    }
+  }
+
+  IrInductive _elabInductive(InductiveDecl d, ConstRef ref) {
+    final (params, headerType) = _inductiveHeader(d);
     _selfRef = ref;
-    _selfType = closePi(_telescope(params), IrSort.type);
+    // Abstracted like the pre-registered header: an index type may mention
+    // the parameters (`→ Fin(n) → Type`).
+    _selfType = closePi(
+      _telescope(params),
+      _abstractAll(headerType, [for (final l in params) l.fvar.id]),
+    );
     final constructors = <IrConstructor>[];
     final seen = <String>{};
     for (final c in d.constructors) {
@@ -563,10 +687,44 @@ final class _ModuleElaborator {
             for (final b in c.params ?? const <Binder>[])
               ..._pushBinder(b, hypothesesForSets: true),
           ];
+          final result = c.result == null ? null : _elabType(c.result!).term;
+          if (result != null) {
+            // It must build this type (Lean checks the rest: parameters
+            // unchanged, indices well-typed).
+            final (head, _) = appSpine(
+              _unifier.whnf(_meta.instantiate(result)),
+            );
+            if (head is! IrConst || head.ref != ref) {
+              _fail(
+                TypeCodes.typeMismatch,
+                c.result!.span,
+                "constructor '${c.name.name}' must build '${d.name.name}', "
+                "not '${c.result!.span.text}'",
+              );
+            }
+          } else if (headerType is IrPi) {
+            _fail(
+              SemanticCodes.unsupportedConstruct,
+              c.name.span,
+              "constructor '${c.name.name}' of the indexed family "
+              "'${d.name.name}' must state its result",
+              hints: ['write `${c.name.name}(…) → ${d.name.name}(…, index)`'],
+            );
+          }
           _defaultLiterals();
           // Telescope over the parameters and fields; keep the fields.
-          final telescope = _finishTelescope([...params, ...fields]);
-          return IrConstructor(c.name.name, telescope.sublist(params.length));
+          final all = [...params, ...fields];
+          final telescope = _finishTelescope(all);
+          return IrConstructor(
+            c.name.name,
+            telescope.sublist(params.length),
+            result: result == null
+                ? null
+                : _finish(
+                    _abstractAll(result, [for (final l in all) l.fvar.id]),
+                    c.span,
+                  ),
+          );
         }),
       );
     }
@@ -577,10 +735,16 @@ final class _ModuleElaborator {
         "inductive '${d.name.name}' has no constructors",
       );
     }
+    _defaultLiterals();
     return IrInductive(
       ref,
       params: _finishTelescope(params),
       constructors: constructors,
+      type: _finish(
+        _abstractAll(headerType, [for (final l in params) l.fvar.id]),
+        d.span,
+      ),
+      mutual: d.mutual,
       span: d.name.span,
     );
   }
@@ -600,7 +764,7 @@ final class _ModuleElaborator {
       paramLocals.add(local);
       values.add(local.fvar);
     }
-    final result = _apply(IrConst(t.ref), values);
+    final applied = _apply(IrConst(t.ref), values);
     for (final c in t.constructors) {
       _scoped(() {
         final fieldLocals = <_Local>[];
@@ -610,12 +774,17 @@ final class _ModuleElaborator {
             f.binder.name,
             instantiateTelescope(f.binder.type, fieldValues),
             f.kind,
-          );
+          )..implicit = f.binder.info == BinderInfo.implicit;
           fieldLocals.add(local);
           fieldValues.add(local.fvar);
         }
+        // An indexed family's constructor states which index it builds.
+        final result = c.result == null
+            ? applied
+            : instantiateTelescope(c.result!, fieldValues);
         final telescope = [...paramLocals, ...fieldLocals];
         final ref = ConstRef(_moduleName, '${t.ref.name}.${c.name}');
+        env.constructorOwners[ref] = t.ref;
         env.add(
           ConstInfo(
             ref: ref,
@@ -941,11 +1110,35 @@ final class _ModuleElaborator {
   /// Validates and converts a proof step; reports and returns null if the
   /// strategy or its arguments are invalid. [theorem] is the theorem being
   /// proved (absent for instance laws), which a structured proof needs.
-  IrProofSpec? _proofSpec(ProofStep step, {IrTheorem? theorem}) {
+  /// Inside a structured proof, [context] (the theorem's context and the
+  /// earlier claims, as locals) and [goal] (under it) are what a nested
+  /// calculation elaborates against.
+  IrProofSpec? _proofSpec(
+    ProofStep step, {
+    IrTheorem? theorem,
+    List<_Local>? context,
+    IrTerm? goal,
+  }) {
     switch (step) {
       case TacticStep(:final text, :final textSpan):
         // The text's own span, so Lean errors map to the tactic's lines.
         return IrTacticProof(text, span: textSpan);
+      case CalcStep():
+        if (context != null && goal != null) {
+          return _calcProof(step, context, goal);
+        }
+        if (theorem == null) {
+          sink.add(
+            Diagnostic(
+              SemanticCodes.unsupportedConstruct,
+              step.span,
+              'calculations are for theorems; prove a law with a strategy or '
+              '`by:`',
+            ),
+          );
+          return null;
+        }
+        return _calcProof(step, _reopenContext(theorem), theorem.statement);
       case StructuredProof():
         if (theorem == null) {
           sink.add(
@@ -1116,17 +1309,8 @@ final class _ModuleElaborator {
   /// so they are type-checked ProofLang statements, not opaque text.
   /// Reports and returns null if a claim or a step is invalid.
   IrStructuredProof? _structuredProof(StructuredProof p, IrTheorem theorem) {
-    _begin(theorem.ref.name);
-    final locals = <_Local>[];
-    for (final e in theorem.context) {
-      locals.add(
-        _push(
-          e.binder.name,
-          instantiateTelescope(e.binder.type, [for (final l in locals) l.fvar]),
-          e.kind,
-        )..implicit = e.binder.info == BinderInfo.implicit,
-      );
-    }
+    final locals = _reopenContext(theorem);
+    final contextLength = locals.length;
     final haves = <IrHave>[];
     var ok = true;
     for (final s in p.steps) {
@@ -1140,7 +1324,7 @@ final class _ModuleElaborator {
         );
         final proof = s.justification == null
             ? IrStrategyProof('automatic', const {}, span: s.span)
-            : _proofSpec(s.justification!);
+            : _proofSpec(s.justification!, context: locals, goal: statement);
         if (proof == null) {
           ok = false;
         } else {
@@ -1168,11 +1352,185 @@ final class _ModuleElaborator {
         return null;
       }
     }
+    // The goal under the context and every claim: shifted past the claims'
+    // binders.
     final conclusion = p.conclusion == null
         ? IrStrategyProof('automatic', const {}, span: p.span)
-        : _proofSpec(p.conclusion!);
+        : _proofSpec(
+            p.conclusion!,
+            context: locals,
+            goal: shiftLooseBVars(
+              theorem.statement,
+              locals.length - contextLength,
+            ),
+          );
     if (!ok || conclusion == null) return null;
     return IrStructuredProof(haves, conclusion, span: p.span);
+  }
+
+  /// [theorem]'s context reopened as locals (a fresh elaboration state),
+  /// for steps that elaborate terms in it.
+  List<_Local> _reopenContext(IrTheorem theorem) {
+    _begin(theorem.ref.name);
+    final locals = <_Local>[];
+    for (final e in theorem.context) {
+      locals.add(
+        _push(
+          e.binder.name,
+          instantiateTelescope(e.binder.type, [for (final l in locals) l.fvar]),
+          e.kind,
+        )..implicit = e.binder.info == BinderInfo.implicit,
+      );
+    }
+    return locals;
+  }
+
+  /// A calculation proving [goal] (under [context]'s telescope): each link
+  /// is elaborated as the proposition `tᵢ opᵢ tᵢ₊₁`, the relations must
+  /// compose, and the composite must be exactly the goal. Reports and
+  /// returns null otherwise.
+  IrCalcProof? _calcProof(CalcStep c, List<_Local> context, IrTerm goal) {
+    final ids = [for (final l in context) l.fvar.id];
+    final telescope = _finishTelescope(context);
+    // Each term is elaborated once, all in one session, each expected to
+    // have the previous term's type: `1 * 1` after `x * x` is real, as it
+    // is in the chain (elaborating each link apart would default it to ℕ).
+    final terms = <IrTerm>[];
+    final ops = <IrBinaryOp>[];
+    try {
+      var previous = _elab(c.first);
+      final elaborated = [previous.term];
+      for (final link in c.links) {
+        final op = _calcOp(link.op);
+        final next = _elab(
+          link.term,
+          expected: op == IrBinaryOp.iff ? IrSort.prop : previous.type,
+        );
+        if (!_unifier.unify(next.type, previous.type)) {
+          _fail(
+            TypeCodes.typeMismatch,
+            link.term.span,
+            "'${link.term.span.text}' has type ${_pp(next.type)}, but the "
+            'previous term has type ${_pp(previous.type)}',
+          );
+        }
+        elaborated.add(next.term);
+        ops.add(op);
+        previous = next;
+      }
+      _defaultLiterals();
+      for (final t in elaborated) {
+        terms.add(_finish(_abstractAll(t, ids), c.span));
+      }
+    } on _ElabError {
+      return null;
+    }
+    final proofs = <IrProofSpec>[];
+    final linkIds = <String>[];
+    for (var i = 0; i < ops.length; i++) {
+      final link = c.links[i];
+      final closed = IrBinary(ops[i], terms[i], terms[i + 1]);
+      linkIds.add(_hasher.hashSequent(telescope, closed));
+      final proof = link.justification == null
+          ? IrStrategyProof('automatic', const {}, span: link.span)
+          : _proofSpec(link.justification!, context: context, goal: closed);
+      if (proof == null) return null;
+      proofs.add(proof);
+    }
+    final composite = _composeRelations(ops);
+    if (composite == null) {
+      sink.report(
+        SemanticCodes.unsupportedConstruct,
+        c.span,
+        'the calculation mixes relations that do not compose '
+        '(${ops.map((o) => o.symbol).join(', ')})',
+        hints: [
+          'chain `=` with any one relation, `<`/`≤` together, `>`/`≥` '
+              'together, or `⊆`, `∣`, `↔` with themselves',
+        ],
+      );
+      return null;
+    }
+    final proved = IrBinary(composite, terms.first, terms.last);
+    if (proved != goal) {
+      sink.report(
+        TypeCodes.typeMismatch,
+        c.span,
+        'the calculation proves ${_printer.sequent(telescope, proved)}, '
+        'but the goal is ${_printer.sequent(telescope, goal)}',
+        hints: ['start at the goal\'s left side and end at its right side'],
+      );
+      return null;
+    }
+    return IrCalcProof(terms, ops, proofs, linkIds, span: c.span);
+  }
+
+  /// A universe level: a universe variable (any name: universes have their
+  /// own namespace, and a declaration's variables are the ones it uses),
+  /// a natural, `l + n`, or `max(l₁, l₂)`.
+  IrLevel _level(Expr e) {
+    switch (e) {
+      case NameExpr(:final name):
+        return LevelParam(name);
+      case NatLiteral(:final value):
+        return LevelNat(value.toInt());
+      case BinaryExpr(
+        op: BinaryOperator.add,
+        :final left,
+        right: NatLiteral(:final value),
+      ):
+        var l = _level(left);
+        for (var i = 0; i < value.toInt(); i++) {
+          l = l.succ();
+        }
+        return l;
+      case CallExpr(callee: NameExpr(name: 'max'), :final args)
+          when args.length == 2:
+        return IrLevel.max(_level(args[0]), _level(args[1]));
+      default:
+        _fail(
+          SemanticCodes.unsupportedConstruct,
+          e.span,
+          "'${e.span.text}' is not a universe level",
+          hints: ['levels are `u`, `0`, `u + 1` or `max(u, v)`'],
+        );
+    }
+  }
+
+  /// The IR relation of a calculation line (the parser admits only these).
+  static IrBinaryOp _calcOp(BinaryOperator op) => switch (op) {
+    BinaryOperator.eq => IrBinaryOp.eq,
+    BinaryOperator.lt => IrBinaryOp.lt,
+    BinaryOperator.le => IrBinaryOp.le,
+    BinaryOperator.gt => IrBinaryOp.gt,
+    BinaryOperator.ge => IrBinaryOp.ge,
+    BinaryOperator.subset => IrBinaryOp.subset,
+    BinaryOperator.divides => IrBinaryOp.dvd,
+    BinaryOperator.iff => IrBinaryOp.iff,
+    _ => throw StateError('not a calculation relation: $op'),
+  };
+
+  /// The relation a chain of [ops] proves, or null if they do not compose:
+  /// `=` is neutral; `<`/`≤` give `<` if any link is strict, else `≤` (and
+  /// dually `>`/`≥`); `⊆`, `∣` and `↔` compose with themselves.
+  static IrBinaryOp? _composeRelations(List<IrBinaryOp> ops) {
+    IrBinaryOp result = IrBinaryOp.eq;
+    for (final op in ops) {
+      if (op == IrBinaryOp.eq) continue;
+      if (result == IrBinaryOp.eq) {
+        result = op;
+        continue;
+      }
+      final pair = {result, op};
+      if (pair.every((o) => o == IrBinaryOp.lt || o == IrBinaryOp.le)) {
+        result = pair.contains(IrBinaryOp.lt) ? IrBinaryOp.lt : IrBinaryOp.le;
+      } else if (pair.every((o) => o == IrBinaryOp.gt || o == IrBinaryOp.ge)) {
+        result = pair.contains(IrBinaryOp.gt) ? IrBinaryOp.gt : IrBinaryOp.ge;
+      } else if (result != op) {
+        return null;
+      }
+    }
+    return result;
   }
 
   static Duration _duration(BigInt amount, DurationUnit unit) {
@@ -1217,6 +1575,8 @@ final class _ModuleElaborator {
   }
 
   _Local? _lookupLocal(String name) {
+    // `_` binds nothing nameable: a wildcard is never referenced.
+    if (name == '_') return null;
     for (var i = _locals.length - 1; i >= 0; i--) {
       if (_locals[i].name == name) return _locals[i];
     }
@@ -1428,6 +1788,12 @@ final class _ModuleElaborator {
 
   IrTerm _setOf(IrTerm element) => IrApp(Prelude.set.term, element);
 
+  /// The prelude constant [name], as notation elaborates it.
+  static _Typed _stdConst(String name, SourceSpan span) {
+    final e = Prelude.byRef(ConstRef.std(name))!;
+    return (term: IrConst(e.ref, span: span), type: e.type);
+  }
+
   /// `fn a₁ … aₙ`, for the prelude constants behind syntax (`filter`, `∏`,
   /// `∑`) whose implicit arguments the elaborator already knows.
   static IrTerm _apply(IrTerm fn, List<IrTerm> args, {SourceSpan? span}) {
@@ -1442,7 +1808,8 @@ final class _ModuleElaborator {
     final (head, _) = appSpine(_unifier.whnf(_meta.instantiate(type)));
     return head is IrConst &&
         (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
-            (env.structure(head.ref)?.isClass ?? false));
+            (env.structure(head.ref)?.isClass ?? false) ||
+            (env.extern(head.ref)?.isClass ?? false));
   }
 
   /// Abstracts locals out of [term] — always after instantiating solved
@@ -1633,6 +2000,20 @@ final class _ModuleElaborator {
       final target = _meta.instantiate(expected);
       return (term: IrCoe(t.term, target, span: source.span), type: target);
     }
+    // A declared coercion from the value's type, possibly followed by the
+    // number tower (a coercion into ℤ also reaches ℝ).
+    final have = _meta.instantiate(t.type);
+    final goal = _meta.instantiate(expected);
+    for (final c in _visibleCoercions) {
+      if (c.source != have) continue;
+      final applied = IrApp(IrConst(c.function), t.term, span: source.span);
+      if (c.target == goal) return (term: applied, type: goal);
+      final mid = _numericRank(c.target);
+      final end = _numericRank(goal);
+      if (mid != null && end != null && mid < end) {
+        return (term: IrCoe(applied, goal, span: source.span), type: goal);
+      }
+    }
     final want = _unifier.whnf(_meta.instantiate(expected));
     if (want is IrSort && want.isProp) {
       // Clearer than "Prop is expected" for the most common case: a
@@ -1718,6 +2099,12 @@ final class _ModuleElaborator {
         );
       case BinaryExpr():
         return _elabBinary(e);
+      // Notation for prelude constants, referenced directly so a module's
+      // own `ModEq` or `factorial` never captures it.
+      case CongruenceExpr(:final left, :final right, :final modulus):
+        return _elabCall(_stdConst('ModEq', s), [modulus, left, right], s);
+      case FactorialExpr(:final operand):
+        return _elabCall(_stdConst('factorial', s), [operand], s);
       case RelationChainExpr(:final operands, :final ops):
         // `a < b ≤ c` means `a < b ∧ b ≤ c` (right-nested, as `∧` is), so it
         // has the same meaning and hash as that spelled-out conjunction.
@@ -1746,6 +2133,16 @@ final class _ModuleElaborator {
       case AbsExpr(:final operand):
         final x = _elab(operand, expected: expected);
         return (term: IrUnary(IrUnaryOp.abs, x.term, span: s), type: x.type);
+      // `Type(u)` / `Sort(u)`: a sort at a universe level (`Type(u)` is
+      // `Sort(u + 1)`, as in Lean).
+      case CallExpr(callee: NameExpr(:final name), :final args)
+          when (name == 'Type' || name == 'Sort') &&
+              args.length == 1 &&
+              _lookupLocal(name) == null &&
+              !_own.containsKey(name):
+        final level = _level(args.single);
+        final sortLevel = name == 'Type' ? level.succ() : level;
+        return (term: IrSort(sortLevel), type: IrSort(sortLevel.succ()));
       case CallExpr(:final callee, :final args):
         final fn = _elabCallee(callee);
         return _elabCall(fn, args, s);
@@ -1801,6 +2198,35 @@ final class _ModuleElaborator {
         return _elabBigOperator(op, binder, body, expected, s);
       case LambdaExpr(:final binders, :final body):
         return _elabLambda(binders, body, expected, s);
+      case LetExpr(:final name, :final type, :final value, :final body):
+        // Zeta: elaborate the body with `name` bound, then substitute the
+        // value — the same meaning (and hash) as writing it inline.
+        final declared = type == null ? null : _elabType(type).term;
+        final v = _elab(value, expected: declared);
+        if (declared != null && !_unifier.unify(v.type, declared)) {
+          _fail(
+            TypeCodes.typeMismatch,
+            value.span,
+            "'${value.span.text}' has type ${_pp(v.type)}, but the let "
+            'declares ${_pp(declared)}',
+          );
+        }
+        return _scoped(() {
+          final local = _push(
+            name.name,
+            declared ?? v.type,
+            ContextKind.variable,
+            span: name.span,
+          );
+          final b = _elab(body, expected: expected);
+          return (
+            term: instantiate(_abstractOne(b.term, local.fvar.id), v.term),
+            type: instantiate(
+              _abstractOne(_meta.instantiate(b.type), local.fvar.id),
+              v.term,
+            ),
+          );
+        });
       case IfExpr(:final condition, :final thenBranch, :final elseBranch):
         final c = _elab(condition, expected: IrSort.prop);
         _expectProp(c, condition);
@@ -1933,6 +2359,16 @@ final class _ModuleElaborator {
   _Typed _elabProjection(FieldAccessExpr e) {
     final target = _elab(e.target);
     final type = _unifier.whnf(_meta.instantiate(target.type));
+    // `p.1` / `p.2` of a pair `A × B`: Lean's `Prod.fst` / `Prod.snd`.
+    if (type case IrBinary(op: IrBinaryOp.prod, :final left, :final right)
+        when e.field.name == '1' || e.field.name == '2') {
+      final first = e.field.name == '1';
+      final entry = first ? Prelude.fst : Prelude.snd;
+      return (
+        term: _apply(entry.term, [left, right, target.term], span: e.span),
+        type: first ? left : right,
+      );
+    }
     final (head, args) = appSpine(type);
     final structure = head is IrConst ? env.structure(head.ref) : null;
     if (structure == null) {
@@ -2496,6 +2932,10 @@ final class _ModuleElaborator {
     var term = t.term;
     var ty = _unifier.whnf(_meta.instantiate(t.type));
     for (final a in args) {
+      // Implicit fields (`cons({n ∈ ℕ}, x, xs)`) are inferred, not matched.
+      final filled = _instantiateImplicits((term: term, type: ty));
+      term = filled.term;
+      ty = _unifier.whnf(_meta.instantiate(filled.type));
       if (ty is! IrPi) {
         _fail(
           SemanticCodes.invalidPattern,
@@ -2514,7 +2954,7 @@ final class _ModuleElaborator {
         "constructor '${ctor.name}' needs more arguments",
       );
     }
-    if (!_unifier.unify(ty, type)) {
+    if (!_patternTypeMatches(ctor, ty, type)) {
       _fail(
         TypeCodes.typeMismatch,
         source.span,
@@ -2523,6 +2963,30 @@ final class _ModuleElaborator {
       );
     }
     return term;
+  }
+
+  /// Whether a constructor pattern of type [patternType] can match a value
+  /// of type [valueType]. For an indexed family only the type and its
+  /// parameters must agree: the indices differ by design (`cons` builds
+  /// `Vec(α, n + 1)`, the value is a `Vec(α, m)`), and Lean's dependent
+  /// pattern matching refines them.
+  bool _patternTypeMatches(
+    ConstRef ctor,
+    IrTerm patternType,
+    IrTerm valueType,
+  ) {
+    final owner = env.constructorOwners[ctor];
+    final decl = owner == null ? null : env[owner]?.decl;
+    if (decl is! IrInductive || !decl.indexed) {
+      return _unifier.unify(patternType, valueType);
+    }
+    final (ph, pArgs) = appSpine(_unifier.whnf(_meta.instantiate(patternType)));
+    final (vh, vArgs) = appSpine(_unifier.whnf(_meta.instantiate(valueType)));
+    if (ph != vh || pArgs.length != vArgs.length) return false;
+    for (var i = 0; i < decl.params.length && i < pArgs.length; i++) {
+      if (!_unifier.unify(pArgs[i], vArgs[i])) return false;
+    }
+    return true;
   }
 }
 

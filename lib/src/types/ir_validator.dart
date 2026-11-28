@@ -86,6 +86,9 @@ final class IrValidator {
             ),
         ];
         _withTelescope(asEntries, () {});
+      case IrCoercion(:final source, :final target):
+        _closed(source);
+        _closed(target);
       case IrInductive(:final params, :final constructors):
         // Each constructor's fields form a telescope after the parameters.
         for (final c in constructors) {

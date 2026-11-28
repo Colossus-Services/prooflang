@@ -1,14 +1,14 @@
-error[PL1001]: unexpected character '!'
+error[PL1001]: unexpected character '@'
  --> test/golden/invalid/lexical_errors.prooflang:1:21
   |
-1 | theorem bad_char: a ! b
+1 | theorem bad_char: a @ b
   |                     ^
   = phase: parse
 
 error[PL1100]: expected end of line after the theorem statement, found 'b'
  --> test/golden/invalid/lexical_errors.prooflang:1:23
   |
-1 | theorem bad_char: a ! b
+1 | theorem bad_char: a @ b
   |                       ^
   = phase: parse
 

@@ -82,7 +82,7 @@ resolution, as `automatic` does.
 | `simplify(using = [l…])` | `intros; simp [l…]`, then `all_goals first \| portfolio` for whatever remains |
 | `simplify` | the same, with the lemmas the **lemma index** offers for the goal |
 | `rewrite(using = [l…])` | `intros; rw [l…]`, then `all_goals first \| portfolio` |
-| `search(depth, timeout)` | `set_option maxHeartbeats 0 in prooflang_search depth ms [lemmas]` |
+| `search(depth, timeout)` | `set_option maxHeartbeats 0 in prooflang_search depth ms [lemmas] "key"`, or, when a script is stored for the key, `first \| (script; done) \| (search)` |
 
 **The lemma index.** Each theorem whose conclusion, after its leading `∀`s,
 is an `=` or `↔` is indexed by the constant heading its left side. A goal is
@@ -90,6 +90,38 @@ offered the lemmas whose key occurs in it, in recording order. A theorem is
 recorded after it is planned, so it is never its own lemma. An indexed
 lemma that is itself unproved shows up as `sorryAx` in the audit of every
 theorem using it, so it can never make one verified.
+
+**The shape index** (for `search`). Each theorem is also split into its
+hypotheses (its context's, its leading `→` premises and `∀` bounds) and its
+conclusion. A goal, split the same way, is offered the theorems whose
+conclusion *matches* its own, the lemmas `apply` can use. In a pattern,
+every free variable (a parameter, a stripped `∀`) is a wildcard, and the
+rest must agree: constants, operators, and variables bound inside the
+pattern.
+- **Too general.** A conclusion whose sides are only variables (`a = b`,
+  `p ≥ n`) would match every goal of its relation. Such a theorem is
+  indexed only when it has a specific hypothesis, and it is offered only
+  when the goal supplies *all* of its hypotheses: `p ≥ n` from `Prime(p)`
+  and `p ∣ n! + 1`.
+- **Ranking.** First the theorems whose hypotheses all match one of the
+  goal's (so `apply` then `assumption` closes it). Then by how many
+  hypotheses match. Then by the more specific conclusion. At most 6 are
+  offered.
+- **Over-approximation.** Matching ignores repeated wildcards (`f(x, x)`
+  matches `f(a, b)`). A candidate is only a step Lean tries, so the worst
+  case is a wasted step.
+
+**Script reuse.** `prooflang_search` takes the obligation id (the semantic
+hash of its sequent) as a key and echoes it in its found-message.
+- **Storage.** The build stores each found script in
+  `generated/lean/.prooflang-search.json`, kept per toolchain.
+- **Replay.** The next build emits `first | (script; done) | (search)`. A
+  found proof costs one run of its steps, and the search remains the
+  fallback when the replay fails (a renamed lemma, a Mathlib bump).
+- **Lifetime.** Unlike the build cache, entries survive edits to the
+  module: the same goal anywhere replays its script.
+- **Trust.** Scripts are hints, and Lean checks each replay like any other
+  proof. A stale entry costs time, never soundness.
 
 **Search** (`lib/src/lean/ProofLangSearch.lean`) is a best-first search
 *inside Lean*. Every candidate step runs on the real goal state, so Lean is
@@ -116,8 +148,8 @@ the oracle with no re-elaboration.
 obligation of its own (`StepsPlan`), in the theorem's context extended by
 the earlier claims. Every strategy therefore applies per claim.
 
-Still to come: lemma discovery by conclusion and hypothesis shapes, and a
-heuristic that learns from found scripts.
+Still to come: a heuristic that learns step *ordering* from the stored
+scripts (today they are only replayed for the same goal).
 
 ### Phase 7
 

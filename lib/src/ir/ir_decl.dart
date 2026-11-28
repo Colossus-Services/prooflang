@@ -72,6 +72,29 @@ final class IrStructuredProof extends IrProofSpec {
     : haves = List.unmodifiable(haves);
 }
 
+/// A calculation: `terms[0] ops[0] terms[1] ops[1] … terms[n]`, each link
+/// proved by [proofs] (its obligation id in [ids]). Terms are under the
+/// context the calculation proves its goal in.
+final class IrCalcProof extends IrProofSpec {
+  final List<IrTerm> terms;
+  final List<IrBinaryOp> ops;
+  final List<IrProofSpec> proofs;
+  final List<String> ids;
+
+  IrCalcProof(
+    List<IrTerm> terms,
+    List<IrBinaryOp> ops,
+    List<IrProofSpec> proofs,
+    List<String> ids, {
+    super.span,
+  }) : terms = List.unmodifiable(terms),
+       ops = List.unmodifiable(ops),
+       proofs = List.unmodifiable(proofs),
+       ids = List.unmodifiable(ids),
+       assert(terms.length == ops.length + 1),
+       assert(ops.length == proofs.length && ops.length == ids.length);
+}
+
 /// `have name: statement`, proved by [proof].
 @immutable
 final class IrHave {
@@ -125,6 +148,14 @@ final class IrLemmaRef {
   const IrLemmaRef.proofLang(ConstRef this.ref) : leanName = null;
 
   const IrLemmaRef.lean(String this.leanName) : ref = null;
+
+  // Value equality, so lemma lists from several indexes can be deduplicated.
+  @override
+  bool operator ==(Object other) =>
+      other is IrLemmaRef && other.ref == ref && other.leanName == leanName;
+
+  @override
+  int get hashCode => Object.hash(ref, leanName);
 }
 
 final class IrDurationArg extends IrStrategyArg {
@@ -214,12 +245,20 @@ final class IrDefinition extends IrDecl {
   /// Whether [value] refers to the definition itself.
   final bool recursive;
 
+  /// `termination_by` measure (under [params]) and `decreasing_by` tactics,
+  /// for recursion Lean cannot see is structural. Not part of the hash:
+  /// they say how Lean accepts the definition, not what it means.
+  final IrTerm? terminationBy;
+  final IrTacticProof? decreasingBy;
+
   IrDefinition(
     super.ref, {
     required List<IrContextEntry> params,
     required this.type,
     required this.value,
     this.recursive = false,
+    this.terminationBy,
+    this.decreasingBy,
     super.span,
   }) : params = List.unmodifiable(params);
 }
@@ -272,12 +311,16 @@ final class IrExtern extends IrDecl {
   /// without it, the constant must come from the default imports).
   final String? leanModule;
 
+  /// `extern class`: a Lean typeclass, whose binders are instance binders.
+  final bool isClass;
+
   IrExtern(
     super.ref, {
     required List<IrContextEntry> params,
     required this.type,
     required this.leanName,
     this.leanModule,
+    this.isClass = false,
     super.span,
   }) : params = List.unmodifiable(params);
 }
@@ -351,23 +394,55 @@ final class IrInductive extends IrDecl {
   final List<IrContextEntry> params;
   final List<IrConstructor> constructors;
 
+  /// The type after the parameters (under them): `Type`, or for an indexed
+  /// family a Π over the indices (`ℕ → Type`).
+  final IrTerm type;
+
+  /// Part of a `mutual` group (consecutive members are emitted together).
+  final bool mutual;
+
   IrInductive(
     super.ref, {
     required List<IrContextEntry> params,
     required List<IrConstructor> constructors,
+    this.type = IrSort.type,
+    this.mutual = false,
     super.span,
   }) : params = List.unmodifiable(params),
        constructors = List.unmodifiable(constructors);
+
+  /// Whether the type has indices (a Π after the parameters).
+  bool get indexed => type is IrPi;
 }
 
-/// One constructor: `name(fields) : Inductive params`.
+/// One constructor: `name(fields) : result`.
 @immutable
 final class IrConstructor {
   final String name;
   final List<IrContextEntry> fields;
 
-  IrConstructor(this.name, List<IrContextEntry> fields)
+  /// Under the inductive's parameters and [fields]; null means the type
+  /// applied to its parameters (no indices to fix).
+  final IrTerm? result;
+
+  IrConstructor(this.name, List<IrContextEntry> fields, {this.result})
     : fields = List.unmodifiable(fields);
+}
+
+/// `coercion f`: [function] (a constant of type [source] → [target], both
+/// closed) is inserted where a [target] is expected and a [source] given.
+final class IrCoercion extends IrDecl {
+  final ConstRef function;
+  final IrTerm source;
+  final IrTerm target;
+
+  IrCoercion(
+    super.ref, {
+    required this.function,
+    required this.source,
+    required this.target,
+    super.span,
+  });
 }
 
 /// An instance: closed field values for [target], whose laws are proved by

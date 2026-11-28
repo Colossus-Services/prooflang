@@ -35,11 +35,18 @@ final class AstPrinter {
   }
 
   String printDeclaration(Declaration d) => switch (d) {
-    DefinitionDecl() => _headedBody(
+    DefinitionDecl(terminationBy: null, decreasingBy: null) => _headedBody(
       'definition ${d.name.name}${_params(d.params)}'
       '${d.resultType == null ? '' : ' → ${printExpr(d.resultType!)}'}',
       d.body,
     ),
+    // With termination clauses the body is a block, the clauses after it.
+    DefinitionDecl(:final terminationBy, :final decreasingBy) =>
+      'definition ${d.name.name}${_params(d.params)}'
+          '${d.resultType == null ? '' : ' → ${printExpr(d.resultType!)}'}:\n'
+          '$_step${printExpr(d.body, indent: _step)}\n'
+          '${terminationBy == null ? '' : '${_step}termination_by ${printExpr(terminationBy, indent: _step)}\n'}'
+          '${decreasingBy == null ? '' : '${_step}decreasing ${_proofStep(decreasingBy, _step)}\n'}',
     TheoremDecl(given: null) => _headedBody(
       'theorem ${d.name.name}${_params(d.params)}',
       d.statement,
@@ -57,16 +64,24 @@ final class AstPrinter {
     // relations), so a function-typed result gets the parentheses that
     // keep `=` from being read as an equation.
     ExternDecl() =>
-      'extern ${d.name.name}${_params(d.params)} → '
+      'extern ${d.isClass ? 'class ' : ''}${d.name.name}${_params(d.params)} → '
           '${_expr(d.type, BinaryOperator.relationPower + 1, tail: false, indent: '')}'
           ' = ${d.leanName.dotted}'
           '${d.leanModule == null ? '' : ' from ${d.leanModule!.dotted}'}\n',
     ProofDecl() =>
       'proof ${d.name.name}:\n$_step${_proofStep(d.step, _step)}\n',
     StructureDecl() => _structure(d),
-    InductiveDecl(:final name, :final params, :final constructors) =>
-      'inductive ${name.name}${_params(params)}:\n'
-          '${constructors.map((c) => '$_step${c.name.name}${_params(c.params)}\n').join()}',
+    CoercionDecl(:final function) => 'coercion ${printExpr(function)}\n',
+    InductiveDecl(
+      :final name,
+      :final params,
+      :final constructors,
+      :final type,
+      :final mutual,
+    ) =>
+      '${mutual ? 'mutual ' : ''}inductive ${name.name}${_params(params)}'
+          '${type == null ? '' : ' → ${_beforeColon(type)}'}:\n'
+          '${constructors.map((c) => '$_step${c.name.name}${_params(c.params)}${c.result == null ? '' : ' → ${printExpr(c.result!, indent: _step)}'}\n').join()}',
     InstanceDecl() => _instance(d),
   };
 
@@ -153,6 +168,16 @@ final class AstPrinter {
     TacticStep(:final text, inline: true) => 'by: $text',
     TacticStep(:final text) =>
       'by:\n${text.split('\n').map((l) => l.isEmpty ? '' : '$lineIndent$_step$l').join('\n')}',
+    // `calc:`, then the first term and each link one level deeper, each
+    // justification one level deeper still.
+    CalcStep(:final first, :final links) => [
+      'calc:',
+      '$lineIndent$_step${printExpr(first, indent: '$lineIndent$_step')}',
+      for (final l in links)
+        '$lineIndent$_step${l.op.symbol} '
+            '${_expr(l.term, BinaryOperator.calcTermPower(l.op), tail: true, indent: '$lineIndent$_step')}'
+            '${l.justification == null ? '' : '\n$lineIndent$_step$_step${_proofStep(l.justification!, '$lineIndent$_step$_step')}'}',
+    ].join('\n'),
     // One claim per line, each justification indented under its claim;
     // the caller has already written [lineIndent] before the first line.
     StructuredProof(:final steps, :final conclusion) => [
@@ -203,9 +228,11 @@ final class AstPrinter {
   static int _power(Expr e) => switch (e) {
     BinaryExpr(:final op) => op.bindingPower,
     RelationChainExpr(:final ops) => ops.first.bindingPower,
+    CongruenceExpr() => BinaryOperator.relationPower,
     UnaryExpr(:final op) => op.bindingPower,
     QuantifierExpr() ||
     BigOperatorExpr() ||
+    LetExpr() ||
     LambdaExpr() ||
     IfExpr() ||
     MatchExpr() => 0,
@@ -221,6 +248,7 @@ final class AstPrinter {
   static bool _extendsRight(Expr e) =>
       e is QuantifierExpr ||
       e is BigOperatorExpr ||
+      e is LetExpr ||
       e is LambdaExpr ||
       e is IfExpr ||
       e is MatchExpr;
@@ -263,6 +291,14 @@ final class AstPrinter {
         final l = _expr(left, lp, tail: false, indent: indent);
         final r = _expr(right, rp, tail: tail, indent: indent);
         return '$l ${op.symbol} $r';
+      case CongruenceExpr(:final left, :final right, :final modulus):
+        // Operands bind tighter than the relation, as for `=`.
+        const p = BinaryOperator.relationPower + 1;
+        return '${_expr(left, p, tail: false, indent: indent)} ≡ '
+            '${_expr(right, p, tail: false, indent: indent)} '
+            '(mod ${printExpr(modulus, indent: indent)})';
+      case FactorialExpr(:final operand):
+        return '${_expr(operand, postfixPower, tail: false, indent: indent)}!';
       case RelationChainExpr(:final operands, :final ops):
         // Relations are non-associative, so every operand binds tighter.
         final p = ops.first.bindingPower + 1;
@@ -312,6 +348,15 @@ final class AstPrinter {
         return '|${printExpr(operand)}|';
       case QuantifierExpr(:final quantifier, :final binders, :final body):
         return '${quantifier.symbol} ${_binderList(binders, indent)}: '
+            '${_expr(body, 0, tail: tail, indent: indent)}';
+      case LetExpr(:final name, :final type, :final value, :final body):
+        // The value is followed by `:`, so a right-extending value needs
+        // parentheses (`tail: false`).
+        final typed = type == null
+            ? ''
+            : ': ${_expr(type, 0, tail: false, indent: indent)}';
+        return 'let ${name.name}$typed := '
+            '${_expr(value, 0, tail: false, indent: indent)}: '
             '${_expr(body, 0, tail: tail, indent: indent)}';
       case BigOperatorExpr(:final op, :final binder, :final body):
         return '${op.symbol} ${_binder(binder, indent: indent)}: '

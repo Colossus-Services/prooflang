@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.4.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.5.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -30,11 +30,14 @@ Version 0.4.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   - Phase 2, semantic analysis into a typed IR.
   - Phase 3, Lean 4 code generation and **kernel verification**.
 - **Phase 4, the Lean importer:** theorems, definitions and whole modules,
-  each import self-checked, with a Lean → ProofLang → Lean round-trip suite.
-- **Phase 5, proof automation:** structured `have` proofs, and the
-  `induction`, `simplify`, `rewrite` and `search` strategies.
-- **Phase 6, the standard library, started:** finite sets, NumberTheory and
-  Analysis.
+  universe-polymorphic ones included, each import self-checked, with a
+  Lean → ProofLang → Lean round-trip suite.
+- **Phase 5, proof automation:** structured `have` proofs, `calc` chains,
+  and the `induction`, `simplify`, `rewrite` and `search` strategies. The
+  search finds lemmas by the shape of their conclusion and replays the
+  scripts it found. A benchmark pins what each strategy closes.
+- **Phase 6, the standard library, started:** finite sets, NumberTheory,
+  Analysis, functions, topology and matrices.
 
 All 20 benchmark examples (23 proof obligations) are verified by Lean 4.36.0
 with Mathlib `v4.36.0`.
@@ -123,9 +126,20 @@ proof.
   images, then derives Fermat's little theorem.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
-ProofLang's statements and definitions read closer to the mathematics, but
-neither example is shorter than plain Lean, because both keep Lean `by:`
-proofs to stay like-for-like.
+ProofLang's statements and definitions read closer to the mathematics.
+- **Hand-written.** With Lean `by:` proofs, neither example is shorter than
+  plain Lean.
+- **Automated.** Each example also has a version proved with ProofLang's
+  automation, stating the same theorems (checked by semantic hash).
+  - Euclid's is about a third shorter than the Lean baseline.
+  - Euler's is not shorter, because its finite-product steps need specific
+    Mathlib lemmas that automation does not find yet.
+
+The tables in each COMPARISON.md are measured and pinned by tests.
+
+[`example/automation/`](example/automation/README.md) measures each proof
+strategy on its own. It pins which obligations each strategy closes,
+including the ones it should not.
 
 ## The language at a glance
 
@@ -133,9 +147,11 @@ proofs to stay like-for-like.
   - `definition`
   - `theorem`, written inline or as `given:`/`prove:`
   - `structure` with `laws:`, and `class`, for instance search
-  - `inductive`, with constructor patterns in `match`
-  - `instance`, `law`, `axiom`
-  - `extern`, which names a Lean constant
+  - `inductive`, with constructor patterns in `match` (and `_`), indexed
+    families and `mutual inductive` groups
+  - `instance`, `law`, `axiom`, `coercion f`
+  - `extern` and `extern class`, which name a Lean constant or class
+- **Universes:** `Type(u)`, `Sort(max(u, v))`.
 - **Parameters:** `x ∈ ℝ`, `h: x > 0` and `{α: Type}` (implicit). Unbound
   Greek letters are auto-bound as type variables.
 - **Proofs:**
@@ -143,17 +159,21 @@ proofs to stay like-for-like.
     `rewrite(using = […])` or `search(depth, timeout)`
   - a verbatim Lean `by:` block
   - a structured proof made of `have` claims, each one justified
+  - a `calc:` chain, each link justified
 - **Notation:** `∀ ∃ ∃! λ ∧ ∨ ¬ → ↔ = ≠ < ≤ ∈ ∉ ⊆ ∪ ∩ × ∘ ∣ ∏ ∑`. Each has an
   ASCII alias (`forall`, `->`, `in`, `<=`, `union`, `prod`, `sum`, …).
 - **Notation forms:**
   - set builder `{x ∈ S | P}` and set image `{f(x) | x ∈ S}`
   - relation chains `0 < x ≤ 1`, and binders `∀ ε > 0`
   - `∏ x ∈ S: f(x)`
-  - `|x|`, `a[i]`
+  - `|x|`, `a[i]`, `p.1`, `n!`, `a ≡ b (mod n)`
+  - `let x := v: body`
   - dependent types `(x: A) → B(x)`
 - **Standard library:** the number types, `Set` and `Finset`, NumberTheory
-  (`Prime`, `Coprime`, `ModEq`, `φ`, …), and limits (`Tendsto`, `atTop`,
-  `nhds`). Each entry is Mathlib's own definition.
+  (`Prime`, `Coprime`, `ModEq`, `φ`, `choose`, …), limits (`Tendsto`,
+  `atTop`, `nhds`), `Injective`/`Surjective`/`Bijective`, `Continuous`, and
+  `Matrix` with `transpose` and `det`. Each entry is Mathlib's own
+  definition.
 - **Structure:** indentation is significant. Laws of a structure are proof
   obligations that each instance must discharge.
 

@@ -138,15 +138,29 @@ final class SemanticHasher {
           w.string(f.kind.name);
           w.term(Canonical.term(f.type));
         });
-      case IrInductive(:final params, :final constructors):
+      case IrInductive(:final params, :final constructors, :final type):
         // Constructor names are its interface (matched and applied by
         // name), so like structure field names they are hashed.
         w.tag(_Tag.declInductive);
         w.telescope(params);
+        // A plain inductive's hash is unchanged by the indexed form.
+        if (type != IrSort.type) {
+          w.tag(_Tag.inductiveType);
+          w.term(Canonical.term(type));
+        }
         w.list(constructors, (c) {
           w.string(c.name);
           w.telescope(c.fields);
+          if (c.result case final r?) {
+            w.tag(_Tag.constructorResult);
+            w.term(Canonical.term(r));
+          }
         });
+      case IrCoercion(:final function, :final source, :final target):
+        w.tag(_Tag.declCoercion);
+        w.term(Canonical.term(IrConst(function)));
+        w.term(Canonical.term(source));
+        w.term(Canonical.term(target));
       case IrExtern(:final params, :final type, :final leanName):
         // Identity is the Lean constant plus its declared type — not the
         // ProofLang name — so two externs naming `Nat.Prime` are one
@@ -214,6 +228,13 @@ abstract final class _Tag {
   /// found by instance search is part of its meaning.
   static const declClass = 47;
   static const declInductive = 48;
+
+  /// An inductive's type after its parameters, when it is not `Type`.
+  static const inductiveType = 49;
+
+  /// A constructor's explicit result type (indexed families).
+  static const constructorResult = 50;
+  static const declCoercion = 51;
 }
 
 /// Deterministic binary pre-order writer: tags and lengths as unsigned

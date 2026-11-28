@@ -121,6 +121,38 @@ final class RelationChainExpr extends Expr {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitRelationChain(this);
 }
 
+/// `a ≡ b (mod n)`: congruence of naturals, the prelude's `ModEq(n, a, b)`.
+final class CongruenceExpr extends Expr {
+  final Expr left;
+  final Expr right;
+  final Expr modulus;
+
+  const CongruenceExpr(super.span, this.left, this.right, this.modulus);
+
+  @override
+  Map<String, Object?> get fields => {
+    'left': left,
+    'right': right,
+    'modulus': modulus,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitCongruence(this);
+}
+
+/// `n!`: the prelude's `factorial(n)`.
+final class FactorialExpr extends Expr {
+  final Expr operand;
+
+  const FactorialExpr(super.span, this.operand);
+
+  @override
+  Map<String, Object?> get fields => {'operand': operand};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitFactorial(this);
+}
+
 final class UnaryExpr extends Expr {
   final UnaryOperator op;
   final Expr operand;
@@ -316,6 +348,30 @@ final class BigOperatorExpr extends Expr {
 
   @override
   R accept<R>(AstVisitor<R> visitor) => visitor.visitBigOperator(this);
+}
+
+/// `let x := value: body` (or `let x: T := value: body`): a local
+/// definition. It means `body` with `value` substituted for `x` (Lean's
+/// zeta-reduction), so it has the same meaning and hash as that. The body
+/// extends as far right as possible, as for `∀`.
+final class LetExpr extends Expr {
+  final Identifier name;
+  final Expr? type;
+  final Expr value;
+  final Expr body;
+
+  const LetExpr(super.span, this.name, this.type, this.value, this.body);
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'type': type,
+    'value': value,
+    'body': body,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitLet(this);
 }
 
 /// `λ x ∈ S ↦ body`.
