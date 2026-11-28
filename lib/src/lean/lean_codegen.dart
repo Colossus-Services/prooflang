@@ -94,12 +94,19 @@ final class LeanCodegen {
   /// Extra Mathlib imports from `prooflang.toml` (`[lean] imports`).
   final List<String> extraImports;
 
+  /// Obligation id → the script an earlier build's search found for it
+  /// (the build's search cache). A `search` obligation with a known script
+  /// replays it first and searches only if the replay fails, so a found
+  /// proof costs one run of its steps instead of a whole search.
+  final Map<String, String> knownSearchScripts;
+
   LeanCodegen({
     required this.typeOf,
     required this.structureOf,
     required this.externOf,
     required this.planner,
     this.extraImports = const [],
+    this.knownSearchScripts = const {},
   });
 
   List<Diagnostic> get diagnostics => planner.diagnostics;
@@ -642,15 +649,33 @@ final class _ModuleWriter {
         for (final a in alternatives) {
           _line('$pad  | (intros; $a; done)');
         }
-      case SearchPlan(:final depth, :final timeout, :final lemmas):
+      case SearchPlan(
+        :final depth,
+        :final timeout,
+        :final lemmas,
+        :final obligationId,
+      ):
         // The search runs many tactics: its own per-step heartbeat budget
-        // and wall-clock limit replace the declaration's global budget.
+        // and wall-clock limit replace the declaration's global budget. The
+        // key (the obligation id) comes back in the found-message, so the
+        // build can store the script.
         final names = _lemmaNames(lemmas);
-        _line(
-          '${pad}set_option maxHeartbeats 0 in '
-          'prooflang_search $depth ${timeout.inMilliseconds}'
-          '${names.isEmpty ? '' : ' [${names.join(', ')}]'}',
-        );
+        final search =
+            'set_option maxHeartbeats 0 in '
+            'prooflang_search $depth ${timeout.inMilliseconds}'
+            '${names.isEmpty ? '' : ' [${names.join(', ')}]'}'
+            '${obligationId.isEmpty ? '' : ' "$obligationId"'}';
+        final known = gen.knownSearchScripts[obligationId];
+        if (known == null) {
+          _line('$pad$search');
+        } else {
+          // Replay the stored script; if the statement's proof state has
+          // changed under it (a lemma renamed, Mathlib bumped), search
+          // again. `done` makes a replay that leaves goals fail over.
+          _line('${pad}first');
+          _line('$pad  | ($known; done)');
+          _line('$pad  | ($search)');
+        }
       case LemmaPlan(:final tactic, :final lemmas, :final alternatives):
         final names = _lemmaNames(lemmas);
         _line('${pad}intros');

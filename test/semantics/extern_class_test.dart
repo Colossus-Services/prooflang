@@ -18,9 +18,10 @@ theorem t(α: Type, i: MyMax(α), a: α): a = a
 theorem u(α: Type, i: plain(α), a: α): a = a
 ''';
 
-  IrTheorem theorem(String name) => moduleNamed(compileOne(source), 'M').decls
-      .whereType<IrTheorem>()
-      .firstWhere((t) => t.ref.name == name);
+  IrTheorem theorem(String name) => moduleNamed(
+    compileOne(source),
+    'M',
+  ).decls.whereType<IrTheorem>().firstWhere((t) => t.ref.name == name);
 
   test('a binder of an extern class is an instance binder', () {
     expectClean(compileOne(source));

@@ -23,7 +23,7 @@ namespace Benchmark.GroupIdentityUnique
 
 theorem identity_is_unique (G : Type) [inst : Group G] (e : G) (h : ∀ a : G, (e * a) = a) :
     e = (1 : G) := by
-  set_option maxHeartbeats 0 in prooflang_search 5 30000
+  set_option maxHeartbeats 0 in prooflang_search 5 30000 "pl1:6459eac6502de92f494a2dcd9986231545349163b9750427aedfff55a91fe64d"
 
 end Benchmark.GroupIdentityUnique
 

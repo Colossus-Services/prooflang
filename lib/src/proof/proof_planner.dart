@@ -91,7 +91,16 @@ final class SearchPlan extends ProofPlan {
   final Duration timeout;
   final List<IrLemmaRef> lemmas;
 
-  const SearchPlan(this.depth, this.timeout, this.lemmas);
+  /// The obligation's id (the semantic hash of its sequent): the key under
+  /// which a found script is stored and replayed on later builds.
+  final String obligationId;
+
+  const SearchPlan(
+    this.depth,
+    this.timeout,
+    this.lemmas, {
+    this.obligationId = '',
+  });
 
   static const defaultDepth = 3;
   static const defaultTimeout = Duration(seconds: 30);
@@ -400,6 +409,7 @@ final class ProofPlanner {
                 for (final c in _constantsOf(o.goal))
                   if (_definitions.contains(c)) IrLemmaRef.proofLang(c),
               ],
+              obligationId: o.id,
             );
           case 'automatic':
             return const PortfolioPlan(automaticPortfolio);

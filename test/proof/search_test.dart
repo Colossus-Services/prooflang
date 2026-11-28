@@ -32,9 +32,12 @@ void main() {
       'theorem t(n ∈ ℕ): n + 0 = n\n'
       'proof t: strategy search(depth = 4, timeout = 20s)\n',
     );
+    // The trailing string is the obligation id, the key for script reuse.
     expect(
       out.text,
-      contains('  set_option maxHeartbeats 0 in prooflang_search 4 20000\n'),
+      contains(
+        '  set_option maxHeartbeats 0 in prooflang_search 4 20000 "pl1:',
+      ),
     );
     expect(out.text, contains('import ${LeanNames.searchModule}\n'));
     expect(out.generatedImports, contains(LeanNames.searchModule));
@@ -44,7 +47,7 @@ void main() {
     final out = generate(
       'theorem t(n ∈ ℕ): n + 0 = n\nproof t: strategy search\n',
     );
-    expect(out.text, contains('prooflang_search 3 30000\n'));
+    expect(out.text, contains('prooflang_search 3 30000 "'));
   });
 
   test('the lemma index and the goal\'s definitions feed the search', () {
@@ -55,7 +58,82 @@ void main() {
       'theorem p(n ∈ ℕ): double(n) + n = 3 * n\n'
       'proof p: strategy search\n',
     );
-    expect(out.text, contains('prooflang_search 3 30000 [M.d, M.double]\n'));
+    expect(out.text, contains('prooflang_search 3 30000 [M.d, M.double] "'));
+  });
+
+  group('script reuse', () {
+    const source = 'theorem t(n ∈ ℕ): n + 0 = n\nproof t: strategy search\n';
+
+    /// The obligation id the search is keyed by, read from the call.
+    String keyOf(String lean) =>
+        RegExp(r'prooflang_search 3 30000 "([^"]+)"').firstMatch(lean)![1]!;
+
+    LeanModuleOutput generateWith(Map<String, String> known) {
+      final c = compileOne(source);
+      final env = c.environment;
+      return LeanCodegen(
+        typeOf: (r) => env[r]?.type,
+        structureOf: env.structure,
+        externOf: env.extern,
+        planner: ProofPlanner(),
+        knownSearchScripts: known,
+      ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang');
+    }
+
+    test('the key is the obligation id, stable across builds', () {
+      final key = keyOf(generateWith(const {}).text);
+      expect(key, startsWith('pl1:'));
+      expect(keyOf(generateWith(const {}).text), key);
+    });
+
+    test('a known script is replayed first, the search kept as fallback', () {
+      final key = keyOf(generateWith(const {}).text);
+      final text = generateWith({key: 'intro h; simp'}).text;
+      expect(
+        text,
+        contains(
+          '  first\n'
+          '    | (intro h; simp; done)\n'
+          '    | (set_option maxHeartbeats 0 in prooflang_search 3 30000 '
+          '"$key")\n',
+        ),
+      );
+    });
+
+    test('a script for another obligation is not used', () {
+      final text = generateWith({'pl1:other': 'rfl'}).text;
+      expect(text, isNot(contains('(rfl; done)')));
+    });
+
+    test('a keyed found-message feeds the store', () {
+      final c = compileOne(source);
+      final out = generateWith(const {});
+      final key = keyOf(out.text);
+      final line =
+          out.text
+              .split('\n')
+              .indexWhere((l) => l.contains('prooflang_search')) +
+          1;
+      final v = verifyModule(
+        out,
+        ModuleCompileResult(
+          messages: [
+            LeanMessage(
+              severity: 'information',
+              line: line,
+              column: 2,
+              text: 'ProofLang search found ($key): intro h; simp',
+            ),
+          ],
+          exitCode: 0,
+        ),
+        source: c.graph['M']!.parsed.file,
+        declaredAxioms: const {},
+      );
+      expect(v.foundScripts, {key: 'intro h; simp'});
+      // The record and the hint read the script, not the key.
+      expect(v.records.single.searchScripts, ['intro h; simp']);
+    });
   });
 
   test('a claim proved by search also needs the support module', () {

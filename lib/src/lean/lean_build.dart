@@ -82,12 +82,14 @@ Future<LeanBuildResult> buildLean({
   required LeanBuildOptions options,
 }) async {
   final planner = ProofPlanner();
+  final searchCache = _SearchScriptCache.load(options.outputDir);
   final codegen = LeanCodegen(
     typeOf: typeOf,
     structureOf: structureOf,
     externOf: externOf,
     planner: planner,
     extraImports: options.extraImports,
+    knownSearchScripts: searchCache.scripts,
   );
   final outputs = [
     for (final m in modules)
@@ -222,8 +224,10 @@ Future<LeanBuildResult> buildLean({
     );
     records.addAll(v.records);
     diagnostics.addAll(v.diagnostics);
+    searchCache.addAll(v.foundScripts);
   }
   cache.save();
+  searchCache.save();
   return LeanBuildResult(
     outputs: outputs,
     records: records,
@@ -245,6 +249,69 @@ LeanModuleOutput _searchSupportOutput() {
     audits: const [],
     generatedImports: const [],
   );
+}
+
+/// Scripts `strategy search` found, by obligation id (the semantic hash of
+/// the sequent), in `<project>/.prooflang-search.json`. Unlike the build
+/// cache, an entry survives edits to the module: the same goal anywhere
+/// replays its script first ([LeanCodegen.knownSearchScripts]), and the
+/// search runs again only if the replay fails. Scripts are only hints —
+/// Lean checks the replay like any proof — so a stale entry costs time,
+/// never soundness. Entries from another toolchain are discarded.
+final class _SearchScriptCache {
+  static const _version = 1;
+
+  final String path;
+
+  /// Obligation id → found script; never shrinks within a build (a
+  /// replayed script logs nothing, and must stay stored).
+  final Map<String, String> scripts;
+  bool _changed = false;
+
+  _SearchScriptCache(this.path, this.scripts);
+
+  factory _SearchScriptCache.load(String dir) {
+    final file = File(p.join(dir, '.prooflang-search.json'));
+    try {
+      final j = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
+      if (j['version'] == _version &&
+          j['toolchain'] == LeanToolchain.identity) {
+        return _SearchScriptCache(
+          file.path,
+          (j['scripts'] as Map).cast<String, String>(),
+        );
+      }
+    } on Object {
+      // Missing or unreadable: start empty.
+    }
+    return _SearchScriptCache(file.path, {});
+  }
+
+  void addAll(Map<String, String> found) {
+    for (final MapEntry(:key, :value) in found.entries) {
+      if (scripts[key] != value) {
+        scripts[key] = value;
+        _changed = true;
+      }
+    }
+  }
+
+  void save() {
+    if (!_changed) return;
+    final file = File(path);
+    file.parent.createSync(recursive: true);
+    // Sorted, so the file is stable across builds.
+    final sorted = Map.fromEntries(
+      scripts.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
+    );
+    file.writeAsStringSync(
+      const JsonEncoder.withIndent('  ').convert({
+        'version': _version,
+        'toolchain': LeanToolchain.identity,
+        'scripts': sorted,
+      }),
+    );
+  }
 }
 
 /// Lean results by module and content key, in `<project>/.prooflang-build.json`.

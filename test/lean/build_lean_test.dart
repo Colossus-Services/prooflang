@@ -456,6 +456,49 @@ proof second_copy: strategy automatic
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );
+
+    test('a found script is stored and replayed by the next build', () async {
+      const gauss =
+          'module Srch\n'
+          'definition sum_to(n ∈ ℕ) → ℕ:\n'
+          '    match n:\n'
+          '        0 ↦ 0\n'
+          '        k + 1 ↦ sum_to(k) + (k + 1)\n'
+          'theorem gauss(n ∈ ℕ): 2 * sum_to(n) = n * (n + 1)\n'
+          'proof gauss: strategy search(depth = 3, timeout = 60s)\n';
+      final file = File('${tmp.path}/Srch.prooflang')..writeAsStringSync(gauss);
+      final first = await records(['build', tmp.path]);
+      expect(first['gauss']!['status'], 'verified');
+      final script = (first['gauss']!['search'] as List).single as String;
+
+      // Stored under the obligation id.
+      final store = File('${tmp.path}/generated/lean/.prooflang-search.json');
+      final scripts =
+          (jsonDecode(store.readAsStringSync()) as Map)['scripts'] as Map;
+      expect(scripts.values, [script]);
+
+      // Edit the module (so the build cache misses and Lean runs again):
+      // the same goal now replays the script before any search.
+      file.writeAsStringSync(
+        '$gauss'
+        'theorem other: (1 : ℕ) + 1 = 2\n'
+        'proof other: by: rfl\n',
+      );
+      final second = await records(['build', tmp.path]);
+      expect(second['gauss']!['status'], 'verified');
+      // A successful replay runs no search, so reports no found script.
+      expect(second['gauss']!['search'], anyOf(isNull, isEmpty));
+      final lean = File(
+        '${tmp.path}/generated/lean/ProofLangGenerated/Srch.lean',
+      ).readAsStringSync();
+      expect(lean, contains('| ($script; done)'));
+      // The store keeps the entry although this run found nothing new.
+      expect(
+        ((jsonDecode(store.readAsStringSync()) as Map)['scripts'] as Map)
+            .values,
+        [script],
+      );
+    }, timeout: const Timeout(Duration(minutes: 10)));
   });
 
   group('std prelude', skip: skip, () {
