@@ -95,15 +95,21 @@ final class Binder extends AstNode {
   /// The relation of a [BinderKind.relation] binder, else null.
   final BinaryOperator? relation;
 
+  /// `{α: Type}` in a parameter list: an implicit parameter, which callers
+  /// never pass (it is inferred, as in Lean). Always [BinderKind.typed].
+  final bool implicit;
+
   Binder(
     super.span,
     List<Identifier> names,
     this.kind,
     this.domain, {
     this.relation,
+    this.implicit = false,
   }) : names = _frozen(names),
        assert((kind == BinderKind.untyped) == (domain == null)),
-       assert((kind == BinderKind.relation) == (relation != null));
+       assert((kind == BinderKind.relation) == (relation != null)),
+       assert(!implicit || kind == BinderKind.typed);
 
   /// The relations a binder may use (`∀ x > 0`), as Lean's binder
   /// predicates allow; `=` is excluded, as in Lean.
@@ -125,6 +131,8 @@ final class Binder extends AstNode {
     // Only present for relation binders, so other binders' dumps (and the
     // goldens pinning them) are unchanged.
     'relation': ?relation,
+    // Likewise only present when set.
+    if (implicit) 'implicit': true,
   };
 
   @override

@@ -79,10 +79,12 @@ void main() {
         expect(printed, src);
         expect(parseString(printed).module, r.module);
       }
-      final d = parseString('definition D → Finset(ℕ): {2 * i | i ∈ range(3)}\n')
-          .module
-          .declarations
-          .single as DefinitionDecl;
+      final d =
+          parseString('definition D → Finset(ℕ): {2 * i | i ∈ range(3)}\n')
+                  .module
+                  .declarations
+                  .single
+              as DefinitionDecl;
       expect(d.body, isA<SetImageExpr>());
     });
 

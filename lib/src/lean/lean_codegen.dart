@@ -358,9 +358,12 @@ final class _ModuleWriter {
     for (final e in entries) {
       final type = _term(e.binder.type, scope);
       final n = scope.push(e.binder.name);
-      parts.add(
-        e.kind == ContextKind.instance ? '[$n : $type]' : '($n : $type)',
-      );
+      parts.add(switch (e) {
+        IrContextEntry(kind: ContextKind.instance) => '[$n : $type]',
+        IrContextEntry(binder: IrBinder(info: BinderInfo.implicit)) =>
+          '{$n : $type}',
+        _ => '($n : $type)',
+      });
     }
     return parts.isEmpty ? '' : ' ${parts.join(' ')}';
   }

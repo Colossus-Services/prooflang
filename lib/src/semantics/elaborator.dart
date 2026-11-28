@@ -91,6 +91,10 @@ final class _Local {
   /// elaborates to `Finset.filter` and the big operators require it.
   bool boundIsFinite = false;
 
+  /// A declaration parameter written `{α: Type}`, or an auto-bound type
+  /// variable: its telescope binder is implicit, so callers never pass it.
+  bool implicit = false;
+
   _Local(this.fvar, this.type, this.kind, {this.span, this.bound});
 
   String get name => fvar.name;
@@ -280,7 +284,7 @@ final class _ModuleElaborator {
   /// that the Lean constant really has this type is checked by Lean
   /// (`lean_codegen.dart` emits the check).
   IrExtern _elabExtern(ExternDecl d, ConstRef ref) {
-    final params = _pushParams(d.params);
+    final params = _pushParams(d.params, signature: [d.type]);
     final type = _elabType(d.type).term;
     _defaultLiterals();
     return IrExtern(
@@ -297,7 +301,8 @@ final class _ModuleElaborator {
   }
 
   IrDefinition _elabDefinition(DefinitionDecl d, ConstRef ref) {
-    final params = _pushParams(d.params);
+    // Not the body: a variable used there must be bound by the signature.
+    final params = _pushParams(d.params, signature: [d.resultType]);
     IrTerm? resultType;
     if (d.resultType != null) {
       resultType = _elabType(d.resultType!).term;
@@ -320,7 +325,9 @@ final class _ModuleElaborator {
   }
 
   IrTheorem _elabTheorem(TheoremDecl d, ConstRef ref) {
-    final context = [..._pushParams(d.params)];
+    final context = [
+      ..._pushParams(d.params, signature: [d.given, d.statement]),
+    ];
     var anonymous = 0;
     for (final item in d.given ?? const <GivenItem>[]) {
       switch (item) {
@@ -376,7 +383,7 @@ final class _ModuleElaborator {
   }
 
   IrAxiom _elabAxiom(AxiomDecl d, ConstRef ref) {
-    final params = _pushParams(d.params);
+    final params = _pushParams(d.params, signature: [d.statement]);
     final statement = _elab(d.statement, expected: IrSort.prop);
     _expectProp(statement, d.statement);
     _defaultLiterals();
@@ -392,7 +399,7 @@ final class _ModuleElaborator {
   }
 
   IrLaw _elabLaw(LawDecl d, ConstRef ref) {
-    final params = _pushParams(d.params);
+    final params = _pushParams(d.params, signature: [d.statement]);
     final statement = _elab(d.statement, expected: IrSort.prop);
     _expectProp(statement, d.statement);
     _defaultLiterals();
@@ -875,10 +882,66 @@ final class _ModuleElaborator {
     }
   }
 
-  List<_Local> _pushParams(List<Binder>? params) => [
+  /// Pushes a declaration's parameters, preceded by its auto-bound type
+  /// variables: a Greek letter (`α`, `β₁`, `γ'`) used in the signature
+  /// [signature] but bound nowhere in it and not a global name becomes an
+  /// implicit `{α: Type}` parameter, as Lean's auto-bound implicits do
+  /// (`doc/type_system.md` §3). Restricting it to Greek letters keeps a
+  /// misspelt ordinary name an error (`PL2006`), never a silent variable.
+  List<_Local> _pushParams(
+    List<Binder>? params, {
+    List<Object?> signature = const [],
+  }) => [
+    for (final name in _autoBound([params, ...signature]))
+      _push(name, IrSort.type, ContextKind.variable)..implicit = true,
     for (final b in params ?? const <Binder>[])
       ..._pushBinder(b, hypothesesForSets: true),
   ];
+
+  /// The auto-bound type variables of [nodes], in order of first use.
+  List<String> _autoBound(List<Object?> nodes) {
+    final used = <String>[];
+    final bound = <String>{};
+    void walk(Object? node) {
+      switch (node) {
+        case NameExpr(:final name):
+          if (!used.contains(name)) used.add(name);
+        case Binder(:final names):
+          bound.addAll(names.map((n) => n.name));
+          walk(node.domain);
+        case AstNode():
+          node.fields.values.forEach(walk);
+        case List():
+          node.forEach(walk);
+      }
+    }
+
+    nodes.forEach(walk);
+    return [
+      for (final name in used)
+        if (_isGreekTypeVariable(name) &&
+            !bound.contains(name) &&
+            _lookupLocal(name) == null &&
+            !_isGlobalName(name))
+          name,
+    ];
+  }
+
+  /// One Greek lower-case letter (λ excepted: it is the lambda token),
+  /// optionally followed by digits, subscripts or primes.
+  static final _greekTypeVariable = RegExp(
+    r"^[α-κμ-ω][0-9₀-₉']*$",
+    unicode: true,
+  );
+
+  static bool _isGreekTypeVariable(String name) =>
+      _greekTypeVariable.hasMatch(name);
+
+  /// Whether [name] resolves to a module-level, imported or std name.
+  bool _isGlobalName(String name) =>
+      _own.containsKey(name) ||
+      module.imports.any((m) => env.exportsOf(m).containsKey(name)) ||
+      Prelude.provides(name);
 
   /// Pushes the locals a binder introduces. With [hypothesesForSets], a
   /// membership binder over a *set* adds a hypothesis `hx : x ∈ S` after
@@ -918,7 +981,9 @@ final class _ModuleElaborator {
             ? ContextKind.hypothesis
             : (_isClassApp(term) ? ContextKind.instance : ContextKind.variable);
         for (final n in b.names) {
-          pushed.add(_push(n.name, term, kind, span: n.span));
+          pushed.add(
+            _push(n.name, term, kind, span: n.span)..implicit = b.implicit,
+          );
         }
       case BinderKind.untyped:
         for (final n in b.names) {
@@ -1050,6 +1115,10 @@ final class _ModuleElaborator {
           _abstractAll(locals[i].type, [
             for (var j = 0; j < i; j++) locals[j].fvar.id,
           ]),
+          // Instance entries keep `explicit` info (their kind already prints
+          // them as `[…]` in Lean); changing that would change existing
+          // signatures and hashes.
+          info: locals[i].implicit ? BinderInfo.implicit : BinderInfo.explicit,
         ),
         locals[i].kind,
         span: locals[i].span,
@@ -1285,8 +1354,12 @@ final class _ModuleElaborator {
       case RelationChainExpr(:final operands, :final ops):
         // `a < b ≤ c` means `a < b ∧ b ≤ c` (right-nested, as `∧` is), so it
         // has the same meaning and hash as that spelled-out conjunction.
-        Expr conj = BinaryExpr(s, ops.last, operands[ops.length - 1],
-            operands[ops.length]);
+        Expr conj = BinaryExpr(
+          s,
+          ops.last,
+          operands[ops.length - 1],
+          operands[ops.length],
+        );
         for (var i = ops.length - 2; i >= 0; i--) {
           conj = BinaryExpr(
             s,

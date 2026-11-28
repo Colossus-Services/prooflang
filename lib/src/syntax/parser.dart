@@ -891,11 +891,38 @@ final class Parser {
     final params = <Binder>[];
     if (!_at(TokenKind.rParen)) {
       do {
-        params.add(_parseBinder(allowUntyped: true));
+        params.add(
+          _at(TokenKind.lBrace)
+              ? _parseImplicitBinder()
+              : _parseBinder(allowUntyped: true),
+        );
       } while (_accept(TokenKind.comma));
     }
     _expect(TokenKind.rParen, 'after the parameters');
     return params;
+  }
+
+  /// `{α, β: Type}` in a parameter list: implicit parameters, inferred at
+  /// each use (Lean's `{α : Type}`).
+  Binder _parseImplicitBinder() {
+    final start = _advance().span.start; // '{'
+    final names = [_expectIdentifier('in the implicit parameter')];
+    while (_accept(TokenKind.comma)) {
+      names.add(_expectIdentifier('in the implicit parameter'));
+    }
+    _expectColon(
+      'after the implicit parameter names',
+      hints: ['write `{α: Type}`'],
+    );
+    final domain = _parseExpr();
+    _expect(TokenKind.rBrace, 'to close the implicit parameter');
+    return Binder(
+      _spanFrom(start),
+      names,
+      BinderKind.typed,
+      domain,
+      implicit: true,
+    );
   }
 
   /// Whether the tokens ahead have binder shape: `ident (, ident)* (∈|:)`.

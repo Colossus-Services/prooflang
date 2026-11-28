@@ -159,6 +159,9 @@ final class AstPrinter {
   /// in them are parenthesised.
   String _binder(Binder b, {String indent = ''}) {
     final names = b.names.map((n) => n.name).join(', ');
+    if (b.implicit) {
+      return '{$names: ${_expr(b.domain!, 0, tail: true, indent: indent)}}';
+    }
     return switch (b.kind) {
       BinderKind.membership =>
         '$names ∈ ${_expr(b.domain!, BinaryOperator.relationPower + 1, tail: false, indent: indent)}',

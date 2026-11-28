@@ -221,8 +221,12 @@ abstract final class Prelude {
   /// s(3): f's type sees α as BVar 1 and, inside its binder, β as BVar 1;
   /// s's type sees α as BVar 2; the result sees β as BVar 2. Lean's
   /// `Finset.image` also takes `DecidableEq β`, inferred at each use.
-  static StdEntry _image(String name, StdEntry former, String lean,
-      List<String> imports) {
+  static StdEntry _image(
+    String name,
+    StdEntry former,
+    String lean,
+    List<String> imports,
+  ) {
     IrTerm of(IrTerm element) => IrApp(former.term, element);
     return StdEntry(
       ref: ConstRef.std(name),
@@ -236,7 +240,10 @@ abstract final class Prelude {
               'f',
               IrPi(IrBinder('_', IrBVar(1, 'α')), IrBVar(1, 'β')),
             ),
-            IrPi(IrBinder('s', of(const IrBVar(2, 'α'))), of(const IrBVar(2, 'β'))),
+            IrPi(
+              IrBinder('s', of(const IrBVar(2, 'α'))),
+              of(const IrBVar(2, 'β')),
+            ),
           ),
         ),
       ),
@@ -253,12 +260,9 @@ abstract final class Prelude {
     const ['Mathlib.Data.Finset.Image'],
   );
 
-  static final StdEntry setImage = _image(
-    'setImage',
-    set,
-    'Set.image',
-    const ['Mathlib.Data.Set.Image'],
-  );
+  static final StdEntry setImage = _image('setImage', set, 'Set.image', const [
+    'Mathlib.Data.Set.Image',
+  ]);
 
   static final StdEntry bigProd = _bigOperator('∏', 'Finset.prod');
   static final StdEntry bigSum = _bigOperator('∑', 'Finset.sum');
