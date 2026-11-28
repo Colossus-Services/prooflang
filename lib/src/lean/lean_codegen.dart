@@ -253,6 +253,11 @@ final class _ModuleWriter {
           yield* tele(params);
           yield* parents;
           yield* fields.map((f) => f.type);
+        case IrInductive(:final params, :final constructors):
+          yield* tele(params);
+          for (final c in constructors) {
+            yield* tele(c.fields);
+          }
         case IrInstance(:final target, :final fieldValues):
           yield target;
           yield* fieldValues.map((f) => f.$2);
@@ -363,6 +368,29 @@ final class _ModuleWriter {
           final binders = _binders(params, scope);
           _line('def $name$binders : Prop :=');
           _line('  ${_term(statement, scope)}');
+        });
+      case IrInductive(:final params, :final constructors):
+        _region(span: d.span, declaration: full, () {
+          final scope = _Scope();
+          final binders = _binders(params, scope);
+          // The result type of every constructor: the type applied to its
+          // parameters (Lean's constructor names live under the type).
+          // Implicit and instance parameters are not written.
+          final applied = [
+            name,
+            for (var i = 0; i < params.length; i++)
+              if (params[i].kind != ContextKind.instance &&
+                  params[i].binder.info == BinderInfo.explicit)
+                scope.nameAt(i),
+          ].join(' ');
+          _line('inductive $name$binders where');
+          for (final c in constructors) {
+            final inner = _Scope([
+              for (var i = 0; i < scope.length; i++) scope.nameAt(i),
+            ]);
+            final fields = _binders(c.fields, inner);
+            _line('  | ${LeanNames.component(c.name)}$fields : $applied');
+          }
         });
       case IrStructure():
         _region(span: d.span, declaration: full, () => _structure(d, name));

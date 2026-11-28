@@ -129,6 +129,10 @@ Set<ConstRef> _directDeps(IrDecl d) {
       for (final p in parents) ...referencedConstants(p),
       for (final f in fields) ...referencedConstants(f.type),
     },
+    IrInductive(:final params, :final constructors) => {
+      ...ofTelescope(params),
+      for (final c in constructors) ...ofTelescope(c.fields),
+    },
     IrInstance(:final target, :final fieldValues) => {
       ...referencedConstants(target),
       for (final (_, v) in fieldValues) ...referencedConstants(v),

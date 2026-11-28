@@ -86,6 +86,12 @@ final class IrValidator {
             ),
         ];
         _withTelescope(asEntries, () {});
+      case IrInductive(:final params, :final constructors):
+        // Each constructor's fields form a telescope after the parameters.
+        for (final c in constructors) {
+          _where = 'constructor ${d.ref.name}.${c.name}';
+          _withTelescope([...params, ...c.fields], () {});
+        }
       case IrInstance(:final target, :final fieldValues):
         _closed(target);
         for (final (name, v) in fieldValues) {

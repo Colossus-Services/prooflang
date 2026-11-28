@@ -64,6 +64,9 @@ final class AstPrinter {
     ProofDecl() =>
       'proof ${d.name.name}:\n$_step${_proofStep(d.step, _step)}\n',
     StructureDecl() => _structure(d),
+    InductiveDecl(:final name, :final params, :final constructors) =>
+      'inductive ${name.name}${_params(params)}:\n'
+          '${constructors.map((c) => '$_step${c.name.name}${_params(c.params)}\n').join()}',
     InstanceDecl() => _instance(d),
   };
 

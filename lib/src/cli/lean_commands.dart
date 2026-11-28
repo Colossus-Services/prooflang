@@ -410,6 +410,8 @@ final class ExplainCommand extends _LeanCommand {
         return '($ctx) : ${printer.term(type, names)}  = Lean $leanName';
       }(),
       IrStructure(:final fields) => fields.map((f) => f.name).join(', '),
+      IrInductive(:final constructors) =>
+        constructors.map((c) => c.name).join(' | '),
       IrInstance(:final target) => printer.term(target),
     };
     out.writeln('  statement:  $statement');
@@ -482,7 +484,9 @@ final class ExplainCommand extends _LeanCommand {
     IrAxiom() => 'axiom',
     IrLaw() => 'law',
     IrExtern() => 'extern',
+    IrStructure(isClass: true) => 'class',
     IrStructure() => 'structure',
+    IrInductive() => 'inductive',
     IrInstance() => 'instance',
   };
 }

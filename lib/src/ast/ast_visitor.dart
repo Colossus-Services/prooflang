@@ -21,6 +21,8 @@ abstract interface class AstVisitor<R> {
   R visitExtern(ExternDecl node);
   R visitProof(ProofDecl node);
   R visitStructure(StructureDecl node);
+  R visitInductive(InductiveDecl node);
+  R visitConstructor(ConstructorDecl node);
   R visitFieldDecl(FieldDecl node);
   R visitLawItem(LawItem node);
   R visitInstance(InstanceDecl node);

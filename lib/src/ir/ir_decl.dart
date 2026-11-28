@@ -343,6 +343,33 @@ final class IrStructure extends IrDecl {
   }
 }
 
+/// An inductive type (Lean's `inductive`): values are built only by
+/// [constructors]. Constructor fields are under [params] and the earlier
+/// fields of the same constructor; the type may occur in them (recursion),
+/// which Lean checks is strictly positive.
+final class IrInductive extends IrDecl {
+  final List<IrContextEntry> params;
+  final List<IrConstructor> constructors;
+
+  IrInductive(
+    super.ref, {
+    required List<IrContextEntry> params,
+    required List<IrConstructor> constructors,
+    super.span,
+  }) : params = List.unmodifiable(params),
+       constructors = List.unmodifiable(constructors);
+}
+
+/// One constructor: `name(fields) : Inductive params`.
+@immutable
+final class IrConstructor {
+  final String name;
+  final List<IrContextEntry> fields;
+
+  IrConstructor(this.name, List<IrContextEntry> fields)
+    : fields = List.unmodifiable(fields);
+}
+
 /// An instance: closed field values for [target], whose laws are proved by
 /// the obligations of [IrModule.obligations] with an [InstanceLawOrigin].
 final class IrInstance extends IrDecl {

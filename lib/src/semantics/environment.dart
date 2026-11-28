@@ -23,6 +23,13 @@ enum ConstKind {
   /// `{params} → [Class params] → field type` (Lean's class projection,
   /// which Lean generates; nothing is emitted for it).
   classField,
+
+  /// An `inductive` type.
+  inductive,
+
+  /// A constructor of an inductive type, as a global function
+  /// `{params} → fields → Type params` (Lean generates it).
+  constructor,
 }
 
 /// What the elaborator knows about one constant.

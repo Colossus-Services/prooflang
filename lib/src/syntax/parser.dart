@@ -313,7 +313,8 @@ final class Parser {
       if (_depth <= 0 &&
           (_declarationStarts.contains(_current.kind) ||
               _atExternStart() ||
-              _atClassStart()) &&
+              _atClassStart() ||
+              _atInductiveStart()) &&
           _current.firstOnLine) {
         _depth = 0;
         return;
@@ -419,6 +420,9 @@ final class Parser {
             final name = _expectIdentifier('after class');
             declarations.add(_parseStructure(start, name, isClass: true));
             seenAny = true;
+          case _ when _atInductiveStart():
+            declarations.add(_parseInductive());
+            seenAny = true;
           default:
             _fail(
               ParseCodes.expectedDeclaration,
@@ -507,6 +511,39 @@ final class Parser {
       _atWord('class') &&
       _current.firstOnLine &&
       _peek().kind == TokenKind.identifier;
+
+  /// `inductive Name(params):` — a soft keyword, like `class`.
+  bool _atInductiveStart() =>
+      _atWord('inductive') &&
+      _current.firstOnLine &&
+      _peek().kind == TokenKind.identifier;
+
+  /// `inductive Name(params):` then one constructor per indented line,
+  /// `name` or `name(fields)`.
+  InductiveDecl _parseInductive() {
+    final start = _advance().span.start; // 'inductive'
+    final name = _expectIdentifier('after inductive');
+    final params = _parseOptionalParams();
+    _expectColon('after the inductive header');
+    _expectLineEnd('after the inductive header');
+    _expectIndent('with the constructors');
+    final constructors = <ConstructorDecl>[];
+    _parseBlockItems('of the inductive type', () {
+      final ctorStart = _current.span.start;
+      final ctorName = _expectIdentifier('as a constructor name');
+      final fields = _parseOptionalParams();
+      _expectLineEnd('after the constructor');
+      constructors.add(
+        ConstructorDecl(_spanFrom(ctorStart), ctorName, params: fields),
+      );
+    });
+    return InductiveDecl(
+      _spanFrom(start),
+      name,
+      params: params,
+      constructors: constructors,
+    );
+  }
 
   /// `extern Name(params) → Type = Lean.Name [from Lean.Module]`.
   ///

@@ -7,9 +7,6 @@ import 'dart:io';
 import 'package:prooflang/prooflang.dart';
 import 'package:prooflang/src/cli/cli.dart';
 import 'package:prooflang/src/cli/lean_commands.dart';
-import 'package:prooflang/src/lean/lean_messages.dart';
-import 'package:prooflang/src/lean/lean_names.dart';
-import 'package:prooflang/src/lean/verification.dart';
 import 'package:test/test.dart';
 
 import '../semantics/support.dart';

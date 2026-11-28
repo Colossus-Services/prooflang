@@ -84,6 +84,8 @@ String _kindName(IrDecl d) => switch (d) {
   IrAxiom() => 'axiom',
   IrLaw() => 'law',
   IrExtern() => 'extern',
+  IrStructure(isClass: true) => 'class',
   IrStructure() => 'structure',
+  IrInductive() => 'inductive',
   IrInstance() => 'instance',
 };

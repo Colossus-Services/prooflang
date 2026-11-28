@@ -234,9 +234,24 @@ abstract final class IrJson {
         'params': telescope(params),
         'statement': term(statement),
       },
-      IrStructure(:final params, :final parents, :final fields, :final sort) =>
+      IrInductive(:final params, :final constructors) => {
+        'kind': 'inductive',
+        'params': telescope(params),
+        'constructors': [
+          for (final c in constructors)
+            {'name': c.name, 'fields': telescope(c.fields)},
+        ],
+      },
+      IrStructure(
+        :final params,
+        :final parents,
+        :final fields,
+        :final sort,
+        :final isClass,
+      ) =>
         {
           'kind': 'structure',
+          if (isClass) 'class': true,
           'params': telescope(params),
           'parents': [for (final p in parents) term(p)],
           'fields': [

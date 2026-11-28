@@ -192,6 +192,7 @@ final class _ModuleElaborator {
         final decl = _elabDecl(d, ref);
         _register(decl);
         if (decl is IrStructure && decl.isClass) _registerClassFields(decl);
+        if (decl is IrInductive) _registerConstructors(decl);
       } on _ElabError {
         env.poison(ref, d.name.span);
         _own[name] = ref;
@@ -244,6 +245,10 @@ final class _ModuleElaborator {
       IrStructure(:final params, :final sort) => (
         ConstKind.structure,
         closePi(params, sort),
+      ),
+      IrInductive(:final params) => (
+        ConstKind.inductive,
+        closePi(params, IrSort.type),
       ),
       IrInstance(:final target) => (ConstKind.instance, target),
     };
@@ -304,6 +309,7 @@ final class _ModuleElaborator {
     LawDecl() => _elabLaw(d, ref),
     ExternDecl() => _elabExtern(d, ref),
     StructureDecl() => _elabStructure(d, ref),
+    InductiveDecl() => _elabInductive(d, ref),
     InstanceDecl() => _elabInstance(d, ref),
     ProofDecl() => throw StateError('proofs are attached separately'),
   };
@@ -533,6 +539,104 @@ final class _ModuleElaborator {
       span: d.name.span,
     );
   }
+
+  /// An inductive type. Its constructors may mention the type itself
+  /// (`node(left: Tree(α), …)`), through the same self-reference a
+  /// recursive definition uses; Lean checks strict positivity.
+  IrInductive _elabInductive(InductiveDecl d, ConstRef ref) {
+    final params = _pushParams(d.params);
+    _selfRef = ref;
+    _selfType = closePi(_telescope(params), IrSort.type);
+    final constructors = <IrConstructor>[];
+    final seen = <String>{};
+    for (final c in d.constructors) {
+      if (!seen.add(c.name.name)) {
+        _fail(
+          SemanticCodes.duplicateDeclaration,
+          c.name.span,
+          "constructor '${c.name.name}' is declared twice",
+        );
+      }
+      constructors.add(
+        _scoped(() {
+          final fields = [
+            for (final b in c.params ?? const <Binder>[])
+              ..._pushBinder(b, hypothesesForSets: true),
+          ];
+          _defaultLiterals();
+          // Telescope over the parameters and fields; keep the fields.
+          final telescope = _finishTelescope([...params, ...fields]);
+          return IrConstructor(c.name.name, telescope.sublist(params.length));
+        }),
+      );
+    }
+    if (constructors.isEmpty) {
+      _fail(
+        SemanticCodes.unsupportedConstruct,
+        d.name.span,
+        "inductive '${d.name.name}' has no constructors",
+      );
+    }
+    return IrInductive(
+      ref,
+      params: _finishTelescope(params),
+      constructors: constructors,
+      span: d.name.span,
+    );
+  }
+
+  /// Registers each constructor of [t] as a global function, Lean's
+  /// `Type.ctor : {params} → fields → Type params`, exported under its bare
+  /// name too unless the module already declares that name.
+  void _registerConstructors(IrInductive t) => _scoped(() {
+    final paramLocals = <_Local>[];
+    final values = <IrTerm>[];
+    for (final p in t.params) {
+      final local = _push(
+        p.binder.name,
+        instantiateTelescope(p.binder.type, values),
+        p.kind,
+      )..implicit = p.kind != ContextKind.instance;
+      paramLocals.add(local);
+      values.add(local.fvar);
+    }
+    final result = _apply(IrConst(t.ref), values);
+    for (final c in t.constructors) {
+      _scoped(() {
+        final fieldLocals = <_Local>[];
+        final fieldValues = [...values];
+        for (final f in c.fields) {
+          final local = _push(
+            f.binder.name,
+            instantiateTelescope(f.binder.type, fieldValues),
+            f.kind,
+          );
+          fieldLocals.add(local);
+          fieldValues.add(local.fvar);
+        }
+        final telescope = [...paramLocals, ...fieldLocals];
+        final ref = ConstRef(_moduleName, '${t.ref.name}.${c.name}');
+        env.add(
+          ConstInfo(
+            ref: ref,
+            kind: ConstKind.constructor,
+            type: closePi(
+              _telescope(telescope),
+              _abstractAll(result, [for (final l in telescope) l.fvar.id]),
+            ),
+            span: t.span,
+          ),
+        );
+        // Constructors are by name (see the inductive's hash).
+        env.hashes[ref] = '${env.hashes[t.ref]}.${c.name}';
+        if (!_allNames.contains(c.name) && !_own.containsKey(c.name)) {
+          env.alias(c.name, ref);
+          _own[c.name] = ref;
+        }
+        _own['${t.ref.name}.${c.name}'] = ref;
+      });
+    }
+  });
 
   /// Registers each field of class [s] as a global function, Lean's class
   /// projection `Class.field : {params} → [self : Class params] → T`. In
@@ -2315,9 +2419,21 @@ final class _ModuleElaborator {
     );
   }
 
-  /// Edition-1 patterns: a variable, a natural literal, or `p + n` (the
-  /// successor patterns of ℕ, as Lean accepts them).
+  /// Patterns: a variable, a natural literal, `p + n` (the successor
+  /// patterns of ℕ, as Lean accepts them), or a constructor of an
+  /// inductive type applied to sub-patterns (`leaf`, `node(l, v, r)`).
   IrTerm _elabPattern(Expr p, IrTerm type) {
+    // A constructor, bare (`leaf`) or applied (`node(l, v, r)`).
+    final (head, args) = switch (p) {
+      CallExpr(:final callee, :final args) => (_dottedName(callee), args),
+      NameExpr(:final name) => (name, const <Expr>[]),
+      _ => (null, const <Expr>[]),
+    };
+    if (head != null) {
+      if (_constructorNamed(head) case final ctor?) {
+        return _constructorPattern(ctor, args, type, p);
+      }
+    }
     switch (p) {
       case NameExpr(:final name):
         return _push(name, type, ContextKind.variable, span: p.span).fvar;
@@ -2336,9 +2452,68 @@ final class _ModuleElaborator {
           SemanticCodes.invalidPattern,
           p.span,
           "'${p.span.text}' is not a valid pattern",
-          hints: ['patterns are variables, naturals, or `k + n`'],
+          hints: [
+            'patterns are variables, naturals, `k + n`, or constructors '
+                '`c(p₁, …)`',
+          ],
         );
     }
+  }
+
+  /// The constructor [name] (bare or `Type.ctor`) refers to, if any — in
+  /// a pattern, such a name matches the constructor instead of binding a
+  /// variable (as in Lean).
+  ConstRef? _constructorNamed(String name) {
+    if (_lookupLocal(name) != null) return null;
+    final ref =
+        _own[name] ??
+        [for (final m in module.imports) ?env.exportsOf(m)[name]].firstOrNull;
+    return ref != null && env[ref]?.kind == ConstKind.constructor ? ref : null;
+  }
+
+  /// `ctor(p₁, …, pₙ)` as a pattern of [type]: the constructor's implicit
+  /// parameters are inferred, each sub-pattern gets its field's type, and
+  /// the result must be [type].
+  IrTerm _constructorPattern(
+    ConstRef ctor,
+    List<Expr> args,
+    IrTerm type,
+    Expr source,
+  ) {
+    final t = _instantiateImplicits((
+      term: IrConst(ctor, span: source.span),
+      type: env[ctor]!.type,
+    ));
+    var term = t.term;
+    var ty = _unifier.whnf(_meta.instantiate(t.type));
+    for (final a in args) {
+      if (ty is! IrPi) {
+        _fail(
+          SemanticCodes.invalidPattern,
+          a.span,
+          "constructor '${ctor.name}' takes fewer arguments",
+        );
+      }
+      final sub = _elabPattern(a, ty.binder.type);
+      term = IrApp(term, sub, span: source.span);
+      ty = _unifier.whnf(_meta.instantiate(instantiate(ty.body, sub)));
+    }
+    if (ty is IrPi) {
+      _fail(
+        SemanticCodes.invalidPattern,
+        source.span,
+        "constructor '${ctor.name}' needs more arguments",
+      );
+    }
+    if (!_unifier.unify(ty, type)) {
+      _fail(
+        TypeCodes.typeMismatch,
+        source.span,
+        "pattern '${source.span.text}' has type ${_pp(ty)}, but the matched "
+        'value has type ${_pp(type)}',
+      );
+    }
+    return term;
   }
 }
 

@@ -296,6 +296,34 @@ proof second_copy: strategy automatic
     );
 
     test(
+      'an inductive type: recursion by constructor patterns and induction',
+      () async {
+        File('${tmp.path}/Trees.prooflang').writeAsStringSync(
+          'module Trees\n'
+          'inductive Tree(α: Type):\n'
+          '    leaf\n'
+          '    node(left: Tree(α), value ∈ α, right: Tree(α))\n'
+          'definition size(t: Tree(α)) → ℕ:\n'
+          '    match t:\n'
+          '        leaf ↦ 0\n'
+          '        node(l, v, r) ↦ size(l) + 1 + size(r)\n'
+          'definition mirror(t: Tree(α)) → Tree(α):\n'
+          '    match t:\n'
+          '        leaf ↦ leaf\n'
+          '        node(l, v, r) ↦ node(mirror(r), v, mirror(l))\n'
+          'theorem single(x ∈ ℕ): size(node(leaf, x, leaf)) = 1\n'
+          'proof single: by: rfl\n'
+          'theorem size_mirror(t: Tree(ℕ)): size(mirror(t)) = size(t)\n'
+          'proof size_mirror: strategy induction(on = t)\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['single']!['status'], 'verified');
+        expect(r['size_mirror']!['status'], 'verified');
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
+    test(
       'search finds a multi-step induction proof, and fails on a false goal',
       () async {
         File('${tmp.path}/Srch.prooflang').writeAsStringSync(

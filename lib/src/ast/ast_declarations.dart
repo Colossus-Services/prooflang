@@ -210,6 +210,52 @@ final class StructureDecl extends Declaration {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitStructure(this);
 }
 
+/// `inductive Name(params): constructor lines`: a type whose values are
+/// built only by its constructors (Lean's `inductive`), e.g.
+///
+/// ```
+/// inductive Tree(α: Type):
+///     leaf
+///     node(left: Tree(α), value ∈ α, right: Tree(α))
+/// ```
+final class InductiveDecl extends Declaration {
+  final List<Binder>? params;
+  final List<ConstructorDecl> constructors;
+
+  InductiveDecl(
+    super.span,
+    super.name, {
+    List<Binder>? params,
+    required List<ConstructorDecl> constructors,
+  }) : params = params == null ? null : _frozen(params),
+       constructors = _frozen(constructors);
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'params': params,
+    'constructors': constructors,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitInductive(this);
+}
+
+/// One constructor of an [InductiveDecl]: `leaf` or `node(fields)`.
+final class ConstructorDecl extends AstNode {
+  final Identifier name;
+  final List<Binder>? params;
+
+  ConstructorDecl(super.span, this.name, {List<Binder>? params})
+    : params = params == null ? null : _frozen(params);
+
+  @override
+  Map<String, Object?> get fields => {'name': name, 'params': params};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitConstructor(this);
+}
+
 /// A structure field `name: type`.
 final class FieldDecl extends AstNode {
   final Identifier name;
