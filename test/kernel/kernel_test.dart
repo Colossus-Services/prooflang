@@ -7,7 +7,10 @@ import 'dart:io';
 
 import 'package:prooflang/src/kernel/kernel_certificate.dart';
 import 'package:prooflang/src/kernel/kernel_check.dart';
+import 'package:prooflang/src/kernel/kernel_digest.dart';
 import 'package:prooflang/src/kernel/kernel_env.dart';
+import 'package:prooflang/src/kernel/kernel_pins.dart';
+import 'package:prooflang/src/kernel/kernel_pins_data.dart';
 import 'package:prooflang/src/kernel/kernel_expr.dart';
 import 'package:prooflang/src/kernel/kernel_level.dart';
 import 'package:prooflang/src/kernel/kernel_name.dart';
@@ -91,8 +94,10 @@ void main() {
     });
 
     test('a recursor with swapped computation rules is rejected', () {
+      // An unpinned recursor (a pinned one, like `Nat.rec`, is rejected by
+      // its pin even earlier): the generated rules must match.
       final lines = List.of(fixture);
-      final i = declLine(lines, 'Nat.rec');
+      final i = declLine(lines, 'Lean.Syntax.rec');
       final p = lines[i].split(' ');
       // `D REC n t <nall> all… np ni nm nminors k nrules (ctor nf rhs)*`
       final nAll = int.parse(p[4]);
@@ -115,9 +120,118 @@ void main() {
       expect(() => checkCertificate(lines), rejected('unsafe'));
     });
 
+    test('a redefined built-in (Nat.add) is not Lean\'s: rejected', () {
+      // `Nat.add := fun a _ => a` would make `2 + 3` both 5 (literal
+      // arithmetic) and 2 (unfolding). The kernel pins forbid it.
+      final lines = List.of(fixture);
+      final i = declLine(lines, 'Nat.add');
+      final p = lines[i].split(' ');
+      // Any other value: the pin rejects it before typing even matters.
+      p[4] = p[3];
+      lines[i] = p.join(' ');
+      expect(() => checkCertificate(lines), rejected("not Lean's Nat.add"));
+    });
+
+    test('a fake standard axiom is not Lean\'s: rejected', () {
+      // `Quot.sound` (which `funext`'s proof uses) stating something else
+      // (an earlier declaration's statement: any term before the line).
+      final lines = List.of(fixture);
+      final i = declLine(lines, 'Quot.sound');
+      final earlier = lines
+          .sublist(0, i)
+          .lastWhere((l) => l.startsWith('D '))
+          .split(' ')[3];
+      final p = lines[i].split(' ');
+      p[3] = earlier;
+      lines[i] = p.join(' ');
+      expect(() => checkCertificate(lines), rejected("not Lean's Quot.sound"));
+    });
+
+    test('a negative literal is not a number: rejected', () {
+      final lastExpr = fixture.lastWhere((l) => l.startsWith('E '));
+      final id = int.parse(lastExpr.split(' ')[1]) + 1;
+      expect(
+        () => checkCertificate([...fixture, 'E $id n -1']),
+        rejected('unsigned'),
+      );
+    });
+
+    test('wrong recursive/reflexive flags are rejected', () {
+      final lines = List.of(fixture);
+      final i = declLine(lines, 'Nat');
+      final p = lines[i].split(' ');
+      // `D IND n t np ni <nall> all… <nctors> ctors… isRec …`
+      final nAll = int.parse(p[6]);
+      final at = 7 + nAll;
+      final isRecAt = at + 1 + int.parse(p[at]);
+      p[isRecAt] = p[isRecAt] == '1' ? '0' : '1';
+      lines[i] = p.join(' ');
+      expect(() => checkCertificate(lines), rejected());
+    });
+
     test('a truncated certificate is rejected', () {
       expect(() => checkCertificate(['PLCERT 2']), rejected('version-1'));
       expect(() => checkCertificate(const []), rejected('empty'));
+    });
+  });
+
+  group('pins', () {
+    test(
+      'streaming digests equal the kernel\'s, declaration by declaration',
+      () {
+        // Library pins are computed while streaming (`tool/pin_library.dart`)
+        // and checked against kernel declarations: the two must agree.
+        final streamed = digestCertificateLines(fixture);
+        final c = checkCertificate(fixture);
+        final digester = ExprDigester();
+        var compared = 0;
+        for (final d in c.env.decls) {
+          expect(streamed['${d.name}'], digester.decl(d), reason: '${d.name}');
+          compared++;
+        }
+        expect(compared, c.env.length);
+      },
+    );
+
+    test('every kernel pin agrees with the library pins', () {
+      final library = parsePins(
+        utf8.decode(
+          gzip.decode(
+            File('lib/src/kernel/pins/mathlib-v4.36.0.pins.gz')
+                .readAsBytesSync(),
+          ),
+        ),
+      );
+      expect(library.length, greaterThan(100000));
+      for (final MapEntry(:key, :value) in kernelPins.entries) {
+        expect(library[key], value, reason: key);
+      }
+    });
+
+    test('a theorem\'s digest ignores its proof; a definition\'s does not', () {
+      final c = checkCertificate(fixture);
+      final thm = c.env[c.name('Nat.add_comm')] as TheoremDecl;
+      final other = c.env[c.name('Nat.lt_irrefl')] as TheoremDecl;
+      expect(
+        declDigest(
+          TheoremDecl(thm.name, thm.levelParams, thm.type, other.value),
+        ),
+        declDigest(thm),
+      );
+      final def = c.env[c.name('Nat.add')] as DefinitionDecl;
+      final mul = c.env[c.name('Nat.mul')] as DefinitionDecl;
+      expect(
+        declDigest(
+          DefinitionDecl(
+            def.name,
+            def.levelParams,
+            def.type,
+            mul.value,
+            def.hints,
+          ),
+        ),
+        isNot(declDigest(def)),
+      );
     });
   });
 
@@ -131,6 +245,7 @@ void main() {
       Expr type,
       List<KName> ctors, {
       int params = 0,
+      bool isRec = false,
     }) => InductiveDecl(
       n,
       const [],
@@ -139,7 +254,7 @@ void main() {
       numIndices: 0,
       all: [n],
       ctors: ctors,
-      isRec: true,
+      isRec: isRec,
       isReflexive: false,
       numNested: 0,
     );
@@ -162,7 +277,7 @@ void main() {
       expect(
         () => k.addInductiveBlock(
           [
-            ind(bad, type0, [mk]),
+            ind(bad, type0, [mk], isRec: true),
           ],
           [
             ctor(

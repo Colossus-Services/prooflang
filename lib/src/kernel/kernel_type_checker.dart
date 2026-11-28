@@ -165,7 +165,11 @@ final class TypeChecker {
       Lam() => _inferLambda(e, inferOnly),
       Pi() => Sort(_inferPiLevel(e, inferOnly)),
       Let() => _inferLet(e, inferOnly),
-      NatLit() => Const(KNames.nat, const []),
+      // A negative literal is no natural number (it would prove False).
+      NatLit(:final value) =>
+        value.isNegative
+            ? fail('a negative natural number literal')
+            : Const(KNames.nat, const []),
       StrLit() => Const(KNames.string, const []),
       Proj() => _inferProj(e, inferOnly),
     };
@@ -265,6 +269,7 @@ final class TypeChecker {
 
   Expr _inferProj(Expr e, bool inferOnly) {
     final p = e as Proj;
+    if (p.index < 0) fail('a negative projection index');
     final structType = whnf(infer(p.of, inferOnly: inferOnly));
     final (head, args) = appSpine(structType);
     if (head is! Const || !identical(head.name, p.struct)) {

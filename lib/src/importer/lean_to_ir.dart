@@ -162,6 +162,10 @@ final class LeanToIr {
   /// terms are propositions.
   final IrTerm? Function(ConstRef ref)? knownType;
 
+  /// For a definition being converted back: how many parameters ProofLang
+  /// declared (null: every leading λ is a parameter, as for imports).
+  final int? Function(String leanName)? definitionArity;
+
   LeanToIr(
     this.export, {
     required this.module,
@@ -169,6 +173,7 @@ final class LeanToIr {
     this.knownHash,
     this.knownInstancePositions,
     this.knownType,
+    this.definitionArity,
   });
 
   final List<IrExtern> _externs = [];
@@ -397,7 +402,13 @@ final class LeanToIr {
       final params = <IrContextEntry>[];
       var type = d.type;
       var body = value;
-      while (type is LeanPi && body is LeanLam) {
+      // Lean does not record which leading λs were parameters (`identity
+      // (α) : α → α := fun x => x` is `fun α x => x`); when the arity is
+      // known ([definitionArity]), take exactly that many.
+      final arity = definitionArity?.call(d.name);
+      while (type is LeanPi &&
+          body is LeanLam &&
+          (arity == null || params.length < arity)) {
         final pi = type;
         final domain = _term(pi.type, scope);
         // Classified before the push: [domain] is under the outer scope.
@@ -754,6 +765,20 @@ final class LeanToIr {
         });
       case 'Set':
         return need(1, () => IrApp(Prelude.set.term, arg(0)));
+      // `{x : α | P}` is stored as `Set.ofPred α (λ x, P)` (`setOf` in
+      // other Mathlib versions): the set builder.
+      case 'Set.ofPred' || 'setOf':
+        return need(2, () {
+          final p = args[1];
+          if (p is! LeanLam) throw const _Unsupported('a non-λ set predicate');
+          final t = arg(0);
+          final inner = s.child(p.name, t);
+          return IrSetOf(
+            IrBinder(inner.innermost, t),
+            null,
+            _term(p.body, inner),
+          );
+        });
     }
     final known = knownConstants[head.name];
     final std = _stdByLean[head.name];

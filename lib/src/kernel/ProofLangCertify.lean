@@ -36,7 +36,13 @@ refers to (names, levels and expressions are hash-consed and numbered):
     D REC <name> <type> <nall> <all>* <nparams> <nindices> <nmotives>
           <nminors> <k> <nrules> (<ctor> <nfields> <rhs>)* <nlp> <lp>*
     D UNSAFE <name>                                   (never acceptable)
+    D THMT <name> <type> <nlp> <lp>*                  `--pins` only: a theorem's
+                                                      statement, without proof
     R <name>                                          a requested root
+
+`--pins` (with no declarations) writes every safe non-theorem of the
+modules' environment, for `tool/pin_library.dart`, which digests them:
+the library pins offline verification checks statements against.
 
 Binder infos are `d i s c` (default, implicit, strict implicit, instance).
 An inductive block is written as all its types, then all their
@@ -48,15 +54,30 @@ open Lean
 
 namespace ProofLangCertify
 
+/-- An expression as a hash-consing key, compared with `Expr.equal`, which
+takes binder names and binder infos into account. `BEq Expr` ignores
+them, so it would merge `∀ {x}, …` with `∀ x, …` and write one where the
+other was meant. -/
+structure ExprKey where
+  e : Expr
+
+instance : BEq ExprKey := ⟨fun a b => a.e.equal b.e⟩
+instance : Hashable ExprKey := ⟨fun a => hash a.e⟩
+
 structure State where
   names : Std.HashMap Name Nat := {}
   levels : Std.HashMap Level Nat := {}
-  exprs : Std.HashMap Expr Nat := {}
+  exprs : Std.HashMap ExprKey Nat := {}
   /-- Declarations written so far (by name). -/
   done : Std.HashSet Name := {}
   /-- Declarations being written (cycle guard: an inductive block). -/
   active : Std.HashSet Name := {}
   out : IO.FS.Stream
+  /-- `--pins`: write theorems' types only (as axioms, never their
+  proofs) and do not follow what proofs mention: library pins digest
+  non-theorems only, since a proof cannot change any statement's
+  meaning. -/
+  pins : Bool := false
 
 abbrev M := StateT State IO
 
@@ -100,7 +121,7 @@ def bi : BinderInfo → String
   | .instImplicit => "c"
 
 partial def expr (e : Expr) : M Nat := do
-  if let some i := (← get).exprs.get? e then return i
+  if let some i := (← get).exprs.get? ⟨e⟩ then return i
   let body ← match e with
     | .bvar k => pure s!"v {k}"
     | .sort l => do pure s!"s {← level l}"
@@ -123,7 +144,7 @@ partial def expr (e : Expr) : M Nat := do
     | .fvar _ => throw (IO.userError "free variable in a declaration")
     | .mvar _ => throw (IO.userError "metavariable in a declaration")
   let i := (← get).exprs.size
-  modify fun s => { s with exprs := s.exprs.insert e i }
+  modify fun s => { s with exprs := s.exprs.insert ⟨e⟩ i }
   emit s!"E {i} {body}"
   return i
 
@@ -167,6 +188,19 @@ partial def decl (env : Environment) (n : Name) : M Unit := do
         if let some qc := env.find? q then
           write qc
           modify fun s => { s with done := s.done.insert q }
+  | .thmInfo v =>
+    if (← get).pins then
+      -- The statement only (`D THMT`, never mistaken for an axiom): no
+      -- proof, nothing it cites.
+      modify fun s => { s with active := s.active.insert n }
+      for d in v.type.getUsedConstants do decl env d
+      emit s!"D THMT {← name v.name} {← expr v.type} {← lps v.levelParams}"
+      modify fun s => { s with done := s.done.insert n, active := s.active.erase n }
+    else
+      modify fun s => { s with active := s.active.insert n }
+      for d in deps c do decl env d
+      write c
+      modify fun s => { s with done := s.done.insert n, active := s.active.erase n }
   | _ =>
     modify fun s => { s with active := s.active.insert n }
     for d in deps c do decl env d
@@ -236,24 +270,35 @@ end ProofLangCertify
 
 open ProofLangCertify in
 def main (args : List String) : IO UInt32 := do
-  match args with
+  let pins := args.contains "--pins"
+  match args.filter (· != "--pins") with
   | outFile :: rest =>
     let mods := rest.takeWhile (· != "--")
-    let roots := (rest.dropWhile (· != "--")).drop 1
+    let requested := (rest.dropWhile (· != "--")).drop 1
     if mods.isEmpty then
-      IO.eprintln "usage: lean --run ProofLangCertify.lean <out> <Module>... -- <decl>..."
+      IO.eprintln "usage: lean --run ProofLangCertify.lean [--pins] <out> <Module>... -- <decl>..."
       return 64
     initSearchPath (← findSysroot)
     let env ← importModules (mods.toArray.map ({ module := ·.toName })) {}
       (trustLevel := 1024)
+    -- `--pins` with no declarations: every safe non-theorem of the
+    -- environment (the library the modules make available), sorted.
+    let roots : List Name :=
+      if pins && requested.isEmpty then
+        (env.constants.map₁.toList.filterMap fun (n, c) =>
+          match c with
+          | .thmInfo _ => none
+          | _ => if c.isUnsafe then none else some n).toArray.qsort
+            (·.toString < ·.toString) |>.toList
+      else requested.map (·.toName)
     IO.FS.withFile outFile .write fun h => do
       let stream := IO.FS.Stream.ofHandle h
       stream.putStrLn "PLCERT 1"
       let run : M Unit := do
         for r in roots do
-          decl env r.toName
-          emit s!"R {← name r.toName}"
-      let _ ← run.run { out := stream }
+          decl env r
+          if !pins then emit s!"R {← name r}"
+      let _ ← run.run { out := stream, pins := pins }
     return 0
   | [] =>
     IO.eprintln "usage: lean --run ProofLangCertify.lean <out> <Module>... -- <decl>..."

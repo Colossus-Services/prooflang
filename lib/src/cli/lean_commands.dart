@@ -111,6 +111,7 @@ abstract base class _LeanCommand extends SourceCommand {
     required bool run,
     MathlibLocation? mathlib,
     bool certify = false,
+    String? searchScriptsFrom,
   }) => buildLean(
     modules: c.elaboration.modules,
     sources: sourcesOf(c),
@@ -126,6 +127,7 @@ abstract base class _LeanCommand extends SourceCommand {
           ? Platform.numberOfProcessors ~/ 2
           : 1,
       certify: certify,
+      searchScriptsFrom: searchScriptsFrom,
     ),
   );
 }
@@ -166,13 +168,22 @@ final class BuildCommand extends _LeanCommand {
             '(generated/certificate/), for `verify --offline`.',
       );
     if (strict) {
-      argParser.addFlag(
-        'offline',
-        defaultsTo: false,
-        help:
-            'Verify without Lean: check the certificate of the last '
-            '`build --certify` with ProofLang\'s own kernel.',
-      );
+      argParser
+        ..addFlag(
+          'offline',
+          defaultsTo: false,
+          help:
+              'Verify without Lean: check the certificate of the last '
+              '`build --certify` with ProofLang\'s own kernel.',
+        )
+        ..addFlag(
+          'trust-elaboration',
+          defaultsTo: false,
+          help:
+              'With --offline: also accept obligations whose statement could '
+              'not be fully linked to ProofLang (recorded as `link: source`: '
+              'they hold if Lean elaborated the generated source).',
+        );
     }
   }
 
@@ -196,9 +207,20 @@ final class BuildCommand extends _LeanCommand {
     }
     for (final c in compilations) {
       if (offline) {
-        // No Lean: regenerate the Lean the build would compile (to match
-        // the certificate's manifest), then check the certificate.
-        final generated = await lean(c, run: false);
+        // No Lean: regenerate the Lean the certified build compiled (with
+        // the search scripts it replayed, shipped in the certificate), to
+        // match the manifest; then check the certificate.
+        final dir = certificateDir(leanOutputDir(c.graph.root));
+        final generated = await lean(
+          c,
+          run: false,
+          searchScriptsFrom: p.join(dir, searchScriptsFile),
+        );
+        printDiagnostics([
+          for (final d in generated.diagnostics)
+            if (d.severity != Severity.info || showInfo) d,
+        ]);
+        hasErrors |= generated.diagnostics.any((d) => d.isError);
         final v = verifyOffline(
           modules: c.elaboration.modules,
           outputs: [
@@ -207,7 +229,8 @@ final class BuildCommand extends _LeanCommand {
           ],
           typeOf: (r) => c.environment[r]?.type,
           identity: c.environment.identity,
-          dir: certificateDir(leanOutputDir(c.graph.root)),
+          dir: dir,
+          trustElaboration: argResults!['trust-elaboration'] as bool,
         );
         for (final n in v.notes) {
           out.writeln('note: $n');

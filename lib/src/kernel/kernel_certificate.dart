@@ -59,6 +59,24 @@ final class _CertificateReader {
 
   Never _fail(String m) => throw CertificateError(m, _line);
 
+  /// Every number in a certificate is unsigned decimal. `int.parse` and
+  /// `BigInt.parse` would also take `-1` or `0x…`: a negative literal of
+  /// type `Nat` proves `False` (`Nat.succ (-1)` computes to `0`), and a
+  /// negative projection index reads the wrong field.
+  static final _digits = RegExp(r'^[0-9]+$');
+
+  BigInt _big(String s) {
+    if (!_digits.hasMatch(s)) _fail('not an unsigned number: $s');
+    return BigInt.parse(s);
+  }
+
+  int _u(String s) {
+    if (!_digits.hasMatch(s) || s.length > 15) {
+      _fail('not an unsigned number: $s');
+    }
+    return int.parse(s);
+  }
+
   CheckedCertificate read(Iterable<String> lines) {
     var first = true;
     for (final raw in lines) {
@@ -94,12 +112,11 @@ final class _CertificateReader {
     );
   }
 
-  KName _name(String id) => _names[int.parse(id)] ?? _fail('unknown name #$id');
+  KName _name(String id) => _names[_u(id)] ?? _fail('unknown name #$id');
 
-  Level _level(String id) =>
-      _levels[int.parse(id)] ?? _fail('unknown level #$id');
+  Level _level(String id) => _levels[_u(id)] ?? _fail('unknown level #$id');
 
-  Expr _expr(String id) => _exprs[int.parse(id)] ?? _fail('unknown term #$id');
+  Expr _expr(String id) => _exprs[_u(id)] ?? _fail('unknown term #$id');
 
   BinderInfo _bi(String s) => switch (s) {
     'd' => BinderInfo.defaultInfo,
@@ -131,20 +148,20 @@ final class _CertificateReader {
   void _nameRecord(String line) {
     // N <id> <parent> s <json> | N <id> <parent> n <k>
     final parts = line.split(' ');
-    final id = int.parse(parts[1]);
+    final id = _u(parts[1]);
     final parent = _name(parts[2]);
     final rest = line.substring(
       parts[0].length + parts[1].length + parts[2].length + parts[3].length + 4,
     );
     _names[id] = switch (parts[3]) {
       's' => parent.str(jsonDecode(rest) as String),
-      'n' => parent.num(int.parse(rest)),
+      'n' => parent.num(_u(rest)),
       _ => _fail('bad name record'),
     };
   }
 
   void _levelRecord(List<String> p) {
-    final id = int.parse(p[1]);
+    final id = _u(p[1]);
     _levels[id] = switch (p[2]) {
       'z' => Level.zero,
       's' => LSucc(_level(p[3])),
@@ -157,30 +174,30 @@ final class _CertificateReader {
 
   void _exprRecord(String line) {
     final p = line.split(' ');
-    final id = int.parse(p[1]);
+    final id = _u(p[1]);
     _exprs[id] = switch (p[2]) {
-      'v' => BVar(int.parse(p[3])),
+      'v' => BVar(_u(p[3])),
       's' => Sort(_level(p[3])),
       'c' => Const(_name(p[3]), [
-        for (var i = 0; i < int.parse(p[4]); i++) _level(p[5 + i]),
+        for (var i = 0; i < _u(p[4]); i++) _level(p[5 + i]),
       ]),
       'a' => App(_expr(p[3]), _expr(p[4])),
       'l' => Lam(_name(p[4]), _expr(p[5]), _expr(p[6]), _bi(p[3])),
       'f' => Pi(_name(p[4]), _expr(p[5]), _expr(p[6]), _bi(p[3])),
       'z' => Let(_name(p[3]), _expr(p[4]), _expr(p[5]), _expr(p[6])),
-      'n' => NatLit(BigInt.parse(p[3])),
+      'n' => NatLit(_big(p[3])),
       't' => StrLit(
         jsonDecode(line.substring(p[0].length + p[1].length + p[2].length + 3))
             as String,
       ),
-      'j' => Proj(_name(p[3]), int.parse(p[4]), _expr(p[5])),
+      'j' => Proj(_name(p[3]), _u(p[4]), _expr(p[5])),
       _ => _fail('bad term record'),
     };
   }
 
   /// `<n> <x>*` starting at [at]: the list and the position after it.
   (List<String>, int) _list(List<String> p, int at) {
-    final n = int.parse(p[at]);
+    final n = _u(p[at]);
     return (p.sublist(at + 1, at + 1 + n), at + 1 + n);
   }
 
@@ -203,9 +220,7 @@ final class _CertificateReader {
         final hints = switch (p[5]) {
           'o' => const OpaqueHints(),
           'a' => const AbbrevHints(),
-          final h when h.startsWith('r') => RegularHints(
-            int.parse(h.substring(1)),
-          ),
+          final h when h.startsWith('r') => RegularHints(_u(h.substring(1))),
           _ => _fail('bad hints'),
         };
         kernel.add(
@@ -225,8 +240,8 @@ final class _CertificateReader {
         };
         kernel.add(QuotDecl(name, _levelParams(p, 5), type, k));
       case 'IND':
-        final numParams = int.parse(p[4]);
-        final numIndices = int.parse(p[5]);
+        final numParams = _u(p[4]);
+        final numIndices = _u(p[5]);
         final (all, i1) = _list(p, 6);
         final (ctors, i2) = _list(p, i1);
         if (_blockTypes.isNotEmpty && !_blockTypes.first.all.contains(name)) {
@@ -243,7 +258,7 @@ final class _CertificateReader {
             ctors: [for (final c in ctors) _name(c)],
             isRec: p[i2] == '1',
             isReflexive: p[i2 + 1] == '1',
-            numNested: int.parse(p[i2 + 2]),
+            numNested: _u(p[i2 + 2]),
           ),
         );
         _flushBlock();
@@ -255,25 +270,25 @@ final class _CertificateReader {
             _levelParams(p, 8),
             type,
             induct: _name(p[4]),
-            index: int.parse(p[5]),
-            numParams: int.parse(p[6]),
-            numFields: int.parse(p[7]),
+            index: _u(p[5]),
+            numParams: _u(p[6]),
+            numFields: _u(p[7]),
           ),
         );
         _flushBlock();
       case 'REC':
         final (all, i1) = _list(p, 4);
-        final numParams = int.parse(p[i1]);
-        final numIndices = int.parse(p[i1 + 1]);
-        final numMotives = int.parse(p[i1 + 2]);
-        final numMinors = int.parse(p[i1 + 3]);
+        final numParams = _u(p[i1]);
+        final numIndices = _u(p[i1 + 1]);
+        final numMotives = _u(p[i1 + 2]);
+        final numMinors = _u(p[i1 + 3]);
         final k = p[i1 + 4] == '1';
-        final nRules = int.parse(p[i1 + 5]);
+        final nRules = _u(p[i1 + 5]);
         var at = i1 + 6;
         final rules = <RecursorRule>[];
         for (var r = 0; r < nRules; r++) {
           rules.add(
-            RecursorRule(_name(p[at]), int.parse(p[at + 1]), _expr(p[at + 2])),
+            RecursorRule(_name(p[at]), _u(p[at + 1]), _expr(p[at + 2])),
           );
           at += 3;
         }

@@ -19,33 +19,95 @@ below, moves those into ProofLang.
 
 ## What is checked, and what is trusted
 
+The certificate's producer is **not trusted**. A certificate and manifest
+written by hand get nothing verified that Lean would not verify. What
+offline verification does trust, explicitly:
+- **ProofLang's kernel:** about 3,900 lines of Dart in a layer that imports
+  nothing else.
+- **The statement converter,** for `link: hash` records.
+- **Two pin files.** Both are generated reproducibly from the pinned Lean
+  and Mathlib, and committed for review:
+  - the kernel pins (`lib/src/kernel/kernel_pins_data.dart`);
+  - the library pins (`lib/src/kernel/pins/mathlib-v4.36.0.pins.gz`).
+
 An obligation is verified offline iff:
 
 1. **The certificate is for this source.** The manifest records the
-   SHA-256 of each generated Lean module. `verify --offline` regenerates
-   the Lean from the sources (no Lean needed) and requires the same text,
-   and the same obligation id.
-2. **The kernel accepts the whole certificate.** That includes every
-   declaration down to `Init`: Mathlib's definitions, inductive types and
-   recursors, not only the project's theorems. Nothing in a certificate is
-   trusted. A declaration the certificate does not contain cannot be
-   referred to.
-3. **The axioms are allowed.** The theorem depends only on `propext`,
-   `Classical.choice` and `Quot.sound`, plus the project's declared
-   `axiom`s. `sorryAx` fails it.
-4. **The statement is the ProofLang theorem.** The certified theorem's type
-   is converted back to ProofLang IR by the importer (`LeanToIr`, as
-   `import-lean` does). Its semantic hash must equal the theorem's.
-   - **`link: hash`** means checked, with nothing trusted.
-   - **`link: source`** is used when the statement cannot be converted back
-     (instance laws, today). It is then accepted as Lean's elaboration of
-     the hash-matched generated source, and the record says so.
-   - A statement that converts to a **different** meaning always fails.
+   SHA-256 of each generated Lean module.
+   - `verify --offline` regenerates the Lean from the sources (no Lean
+     needed), with the search scripts the certified build replayed (shipped
+     in the certificate), and requires the same text and obligation id.
+   - The header comment is not hashed. It holds a working-directory path,
+     so ignoring it lets a certificate be verified from anywhere.
+2. **The kernel accepts the whole certificate,** down to `Init`. That
+   covers Mathlib's definitions, inductive types and recursors, not only
+   the project's theorems. A declaration the certificate does not contain
+   cannot be referred to.
+3. **The kernel's own extensions are Lean's.** The kernel treats some
+   declarations specially: `Nat` and its literal arithmetic (`Nat.add`,
+   `Nat.ble`, …), `Bool`, `String`, `Eq`, the quotients, and the axioms
+   `propext`, `Classical.choice` and `Quot.sound`. These, and everything
+   their meaning depends on (254 declarations), are **kernel-pinned**: a
+   certificate declaring any of those names with different content is
+   rejected.
+   - Without this, a certificate could define `Nat.add a b := a` and still
+     get `2 + 3 = 5` by computation, which proves `False`.
+   - It could also declare `propext : False` and pass the axiom audit.
+4. **The axioms are allowed.** The theorem depends only on the
+   kernel-pinned standard axioms, plus the project's declared `axiom`s.
+   Each of those must state exactly the ProofLang axiom (converted back,
+   same semantic hash). `sorryAx` fails it.
+5. **The statement means the ProofLang theorem** (`link: hash`):
+   - Converted back to ProofLang by the importer (`LeanToIr`, as
+     `import-lean` does), it has the theorem's semantic hash.
+   - Every declaration its meaning depends on is genuine. The meaning
+     closure is every non-theorem reachable through types, definition
+     bodies, constructors and recursors; a proof can never change a
+     meaning, so theorems are left out.
+     - A **library** declaration must match its **library pin**. A
+       mismatch means the certificate redefined Mathlib (for example
+       `Nat.Prime := True`), and fails the theorem outright.
+     - A **project** definition or axiom must convert back to the
+       ProofLang declaration's hash.
+6. **Otherwise the obligation fails.** When something cannot be linked,
+   the record says what and why, with `link: source`: a recursive
+   definition, an inductive type or structure, an instance law, or a
+   library declaration outside the pins. It would hold if Lean elaborated
+   the generated source. `--trust-elaboration` accepts it as such, and the
+   record keeps `link: source`. A statement that converts to a
+   *different* meaning always fails.
 
-The trusted base of offline verification is ProofLang's kernel, about
-3,300 lines of Dart with comments, in a layer that imports nothing else.
-Add the statement converter for `link: hash` records. The certificate's
-producer is not trusted.
+Measured:
+
+| Project | Offline, strict | With `--trust-elaboration` | What is not linked |
+|---|---|---|---|
+| Euler example | 18/18 | 18/18 | nothing |
+| Euclid example | 10/12 | 12/12 | the recursive `factorial` |
+| 20-module benchmark | 18/23 | 23/23 | a recursive definition, a structure, 3 instance laws |
+
+Linking recursive definitions (through their equation lemmas), inductive
+types and instances is the next step for strict coverage.
+
+## Library pins
+
+`lib/src/kernel/pins/mathlib-v4.36.0.pins.gz` holds the content digest
+(`kernel_digest.dart`) of every non-theorem declaration in the environment
+of the standard library's Lean modules: 141,127 declarations, 3.5 MB. A
+digest is content-based: binder names are ignored, while binder infos,
+universe parameters, values and every inductive datum are included.
+Regenerate it on a toolchain bump, with Lean and the pinned Mathlib:
+
+```
+dart run tool/prelude_roots.dart --imports > /tmp/std_imports.txt
+cd <mathlib workspace>
+lake env lean --run <prooflang>/lib/src/kernel/ProofLangCertify.lean --pins \
+    /tmp/library.plcert $(cat /tmp/std_imports.txt) --
+dart run tool/pin_library.dart /tmp/library.plcert \
+    lib/src/kernel/pins/mathlib-v4.36.0.pins.gz
+```
+
+The kernel pins come from `tool/pin_kernel.dart`, run on a certificate of
+the foundation roots listed in that tool.
 
 ## The certificate (`PLCERT 1`)
 
@@ -95,6 +157,9 @@ Measured sizes, with Lean 4.36 and Mathlib v4.36:
     auxiliary types and translated back, as Lean does.
 - **Fuel.** Every reduction step costs fuel, and exhausting it is a
   rejection. So is a stack overflow on a pathological term.
+- **Strict input.** Every number in a certificate is unsigned decimal, so
+  a negative literal or projection index is rejected. Recursive and
+  reflexive flags are computed, never taken from the certificate.
 - **Conservative where unsupported.** String-literal expansion is not
   supported, so it can only cause a rejection, never an acceptance.
 

@@ -4,16 +4,20 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 
 import '../importer/lean_export.dart';
 import '../importer/lean_to_ir.dart';
+import '../ir/ir_canonical.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_printer.dart';
 import '../ir/ir_term.dart';
 import '../kernel/kernel_certificate.dart';
+import '../kernel/kernel_digest.dart';
 import '../kernel/kernel_env.dart';
+import '../kernel/kernel_pins.dart';
 import '../kernel/kernel_expr.dart' as k;
 import '../kernel/kernel_level.dart';
 import '../kernel/kernel_name.dart';
@@ -43,18 +47,29 @@ final class OfflineVerification {
 ///    it is trusted);
 /// 3. its theorem is in the certificate, and depends only on Lean's
 ///    standard axioms and the project's declared ones;
-/// 4. its statement is the ProofLang theorem's: converted back to ProofLang
-///    it has the same semantic hash ([StatementLink.hash]). When the
-///    statement cannot be converted back, it is accepted as Lean's
-///    elaboration of the (hash-matched) generated source, and the record
-///    says so ([StatementLink.source]); a statement that converts to a
-///    *different* meaning always fails.
+/// 4. its statement *means* the ProofLang theorem ([StatementLink.hash]):
+///    - converted back to ProofLang, it has the theorem's semantic hash;
+///    - every declaration that meaning depends on (its meaning closure,
+///      `meaningClosure`) is genuine: a library declaration matches its
+///      library pin, a project definition converts back to the ProofLang
+///      definition's hash, a project axiom to the ProofLang axiom's.
+///    A statement that converts to a different meaning, or depends on a
+///    library declaration whose content differs from its pin, always
+///    fails. One that cannot be fully linked (an instance law; a recursive
+///    project definition; an unpinned library declaration) is
+///    [StatementLink.source] — it rests on the generated source having been
+///    elaborated by Lean — and fails unless [trustElaboration].
+///
+/// The project's axioms a proof uses must likewise state exactly the
+/// ProofLang axioms; Lean's standard ones are fixed by the kernel's pins.
 OfflineVerification verifyOffline({
   required List<IrModule> modules,
   required List<LeanModuleOutput> outputs,
   required IrTerm? Function(ConstRef ref) typeOf,
   required String Function(ConstRef ref) identity,
   required String dir,
+  bool trustElaboration = false,
+  Map<String, String>? libraryPins,
 }) {
   final notes = <String>[];
   final audits = [
@@ -140,7 +155,24 @@ OfflineVerification verifyOffline({
   // (its hash, or `unhashed:…` for constructors), so equal statements
   // hash equally.
   final linker = _StatementLinker(cert, known, identity, typeOf);
+  final definitions = {
+    for (final m in modules)
+      for (final d in m.decls)
+        if (d is IrDefinition) LeanNames.declaration(d.ref): d.params.length,
+  };
+  linker.arityOf = (n) => definitions[n];
   final axiomsCache = <KName, Set<String>>{};
+  final pins = libraryPins ?? loadLibraryPins();
+  if (pins == null) {
+    notes.add(
+      'no library pins for ${LeanToolchain.mathlibRev}: library '
+      'declarations cannot be checked against Mathlib',
+    );
+  }
+  final meaning = _MeaningChecker(cert, known, pins ?? const {}, linker, {
+    for (final m in modules)
+      for (final d in m.decls) d.ref: d,
+  }, identity);
 
   final records = <VerificationRecord>[];
   for (final (o, a) in audits) {
@@ -197,7 +229,27 @@ OfflineVerification verifyOffline({
       );
       continue;
     }
-    final StatementLink link;
+    // A project axiom the proof uses must state the ProofLang axiom: the
+    // certificate could otherwise declare `Off.choice_free : False`.
+    final forgedAxiom = [
+      for (final ax in axioms)
+        if (declaredAxioms.contains(ax) && !meaning.projectLinked(ax)) ax,
+    ];
+    if (forgedAxiom.isNotEmpty) {
+      records.add(
+        record(
+          a,
+          VerificationStatus.failed,
+          axioms: axioms,
+          reason:
+              "the certificate's axiom ${forgedAxiom.join(', ')} does not state "
+              'the ProofLang axiom',
+        ),
+      );
+      continue;
+    }
+    StatementLink link;
+    String? weak;
     switch (a.obligation.origin) {
       case TheoremOrigin(:final theorem):
         final r = linker.link(decl, hashes[theorem]);
@@ -218,14 +270,148 @@ OfflineVerification verifyOffline({
           continue;
         }
         link = r == _Link.hash ? StatementLink.hash : StatementLink.source;
+        if (r != _Link.hash) weak = 'the statement could not be converted back';
       case InstanceLawOrigin():
         link = StatementLink.source;
+        weak = 'instance laws are not linked by hash yet';
+    }
+    // What the statement means rests on its meaning closure being genuine.
+    final m = meaning.check(decl);
+    if (m.forged != null) {
+      records.add(
+        record(
+          a,
+          VerificationStatus.failed,
+          axioms: axioms,
+          reason:
+              "the certificate's ${m.forged} is not Mathlib's (its content "
+              'differs from the library pin)',
+        ),
+      );
+      continue;
+    }
+    if (m.unlinked.isNotEmpty && link == StatementLink.hash) {
+      link = StatementLink.source;
+      weak =
+          'its meaning depends on ${_few(m.unlinked)}, which could not be '
+          'linked (unpinned, or a project declaration that does not convert '
+          'back)';
+    }
+    if (link == StatementLink.source && !trustElaboration) {
+      records.add(
+        record(
+          a,
+          VerificationStatus.failed,
+          axioms: axioms,
+          link: link,
+          reason:
+              'not fully linked: $weak. It holds if Lean elaborated the '
+              'generated source; accept that with --trust-elaboration',
+        ),
+      );
+      continue;
     }
     records.add(
       record(a, VerificationStatus.verified, axioms: axioms, link: link),
     );
   }
   return OfflineVerification(records, notes);
+}
+
+String _few(List<String> names) => names.length <= 3
+    ? names.join(', ')
+    : '${names.take(3).join(', ')} and ${names.length - 3} more';
+
+/// The library pins of the pinned Mathlib (`lib/src/kernel/pins/`,
+/// generated by `tool/pin_library.dart`): name → declaration digest. Null
+/// when they cannot be located (then nothing from the library is linked).
+Map<String, String>? loadLibraryPins() {
+  try {
+    final uri = Isolate.resolvePackageUriSync(
+      Uri.parse(
+        'package:prooflang/src/kernel/pins/mathlib-${LeanToolchain.mathlibRev}.pins.gz',
+      ),
+    );
+    if (uri == null) return null;
+    final file = File.fromUri(uri);
+    if (!file.existsSync()) return null;
+    return parsePins(utf8.decode(gzip.decode(file.readAsBytesSync())));
+  } on Object {
+    return null;
+  }
+}
+
+/// Decides whether the declarations a statement's meaning depends on are
+/// genuine (see [verifyOffline], 4.), with results cached per declaration.
+final class _MeaningChecker {
+  final CheckedCertificate cert;
+  final Map<String, ConstRef> known;
+  final Map<String, String> pins;
+  final _StatementLinker linker;
+  final Map<ConstRef, IrDecl> projectDecls;
+  final String Function(ConstRef ref) identity;
+
+  _MeaningChecker(
+    this.cert,
+    this.known,
+    this.pins,
+    this.linker,
+    this.projectDecls,
+    this.identity,
+  );
+
+  final ExprDigester _digester = ExprDigester();
+
+  /// Per library declaration: matches its pin (true), differs (false),
+  /// or has none (absent from [pins]).
+  final Map<KName, bool> _pinCache = {};
+
+  /// Per project declaration name: whether it links back by hash.
+  final Map<String, bool> _projectCache = {};
+
+  ({String? forged, List<String> unlinked}) check(TheoremDecl decl) {
+    final roots = <KName>[];
+    _constants(decl.type, roots);
+    final unlinked = <String>[];
+    for (final n in meaningClosure(cert.env, roots)) {
+      final name = '$n';
+      if (known.containsKey(name)) {
+        if (!projectLinked(name)) unlinked.add(name);
+        continue;
+      }
+      final pin = pins[name];
+      if (pin == null) {
+        unlinked.add(name);
+        continue;
+      }
+      final ok = _pinCache[n] ??= _digester.decl(cert.env[n]!) == pin;
+      if (!ok) return (forged: name, unlinked: unlinked);
+    }
+    unlinked.sort();
+    return (forged: null, unlinked: unlinked);
+  }
+
+  /// Whether the certificate's project declaration [name] means the
+  /// ProofLang one: a definition or axiom converted back has its hash.
+  /// Other kinds (inductive types, structures, instances, constructors)
+  /// do not convert back yet.
+  bool projectLinked(String name) => _projectCache[name] ??= () {
+    final ref = known[name];
+    final ours = ref == null ? null : projectDecls[ref];
+    final theirs = cert.env[cert.name(name)];
+    if (ref == null || ours == null || theirs == null) return false;
+    return switch ((ours, theirs)) {
+      (IrDefinition(), final DefinitionDecl def) => linker.linkDefinition(
+        def,
+        identity(ref),
+      ),
+      (final IrAxiom ax, final AxiomDecl theirAx) => linker.linkAxiom(
+        theirAx,
+        ax,
+      ),
+      _ => false,
+    };
+  }();
 }
 
 const manifestFileName = manifestFile;
@@ -356,6 +542,56 @@ final class _StatementLinker {
   /// The last linked statement, printed (for explaining a mismatch).
   String lastStatement = '';
 
+  ImportedModule? _convert(LeanDecl d, Decl source) {
+    try {
+      return LeanToIr(
+        LeanExport(
+          module: 'Offline',
+          declarations: [d],
+          constants: _closure(source),
+        ),
+        module: 'Offline',
+        knownConstants: known,
+        knownHash: identity,
+        knownInstancePositions: _instancePositions,
+        knownType: typeOf,
+        definitionArity: arityOf,
+      ).convert();
+    } on Object {
+      return null;
+    }
+  }
+
+  /// How many parameters ProofLang declared for the project definition
+  /// with this Lean name (set by [verifyOffline]).
+  int? Function(String leanName) arityOf = (_) => null;
+
+  /// Whether the certified definition [d], converted back (its body too),
+  /// has the ProofLang definition's hash [expected]. A body Lean compiled
+  /// (recursion, `match`) does not convert back: false.
+  bool linkDefinition(DefinitionDecl d, String expected) {
+    final imported = _convert(_leanDecl(d, value: d.value), d);
+    if (imported == null || imported.definitions.length != 1) return false;
+    return imported.hashes[imported.definitions.single.ref] == expected;
+  }
+
+  /// Whether the certified axiom [d] states the ProofLang axiom [ours]
+  /// (compared as theorems: the same context and statement).
+  bool linkAxiom(AxiomDecl d, IrAxiom ours) {
+    final asTheorem = LeanDecl(
+      name: '${d.name}',
+      kind: 'theorem',
+      levelParams: [for (final l in d.levelParams) '$l'],
+      type: _leanExpr(d.type),
+    );
+    final imported = _convert(asTheorem, d);
+    if (imported == null || imported.theorems.length != 1) return false;
+    final expected = SemanticHasher(identity).hashDecl(
+      IrTheorem(ours.ref, context: ours.context, statement: ours.statement),
+    );
+    return imported.hashes[imported.theorems.single.ref] == expected;
+  }
+
   List<bool> _instancePositions(ConstRef ref) {
     final out = <bool>[];
     var t = typeOf(ref);
@@ -366,12 +602,14 @@ final class _StatementLinker {
     return out;
   }
 
-  /// The constants [decl]'s statement mentions, and theirs, transitively
-  /// (their types only): what the importer needs to type externs.
-  Map<String, LeanDecl> _closure(TheoremDecl decl) {
+  /// The constants [decl]'s type (and a definition's value) mention, and
+  /// theirs, transitively (their types only): what the importer needs to
+  /// type externs.
+  Map<String, LeanDecl> _closure(Decl decl) {
     final out = <String, LeanDecl>{};
     final stack = <KName>[];
     _constants(decl.type, stack);
+    if (decl is DefinitionDecl) _constants(decl.value, stack);
     while (stack.isNotEmpty) {
       final n = stack.removeLast();
       final key = '$n';
@@ -385,7 +623,8 @@ final class _StatementLinker {
   }
 }
 
-LeanDecl _leanDecl(Decl d) => LeanDecl(
+LeanDecl _leanDecl(Decl d, {k.Expr? value}) => LeanDecl(
+  value: value == null ? null : _leanExpr(value),
   name: '${d.name}',
   kind: switch (d) {
     AxiomDecl() => 'axiom',

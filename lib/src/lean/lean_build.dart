@@ -46,6 +46,11 @@ final class LeanBuildOptions {
   /// ProofLang's kernel, without Lean.
   final bool certify;
 
+  /// Read the search scripts from this file instead of the project's own
+  /// store, and never write them: `verify --offline` regenerates with the
+  /// scripts the certified build used.
+  final String? searchScriptsFrom;
+
   const LeanBuildOptions({
     required this.outputDir,
     this.sharedPackages,
@@ -54,6 +59,7 @@ final class LeanBuildOptions {
     this.parallelism = 4,
     this.extraImports = const [],
     this.certify = false,
+    this.searchScriptsFrom,
   });
 }
 
@@ -96,7 +102,11 @@ Future<LeanBuildResult> buildLean({
   required LeanBuildOptions options,
 }) async {
   final planner = ProofPlanner();
-  final searchCache = _SearchScriptCache.load(options.outputDir);
+  final searchCache = options.searchScriptsFrom != null
+      ? _SearchScriptCache.loadFile(options.searchScriptsFrom!)
+      : _SearchScriptCache.load(options.outputDir);
+  // What code generation replays (the store grows during the build).
+  final scriptsUsed = Map<String, String>.of(searchCache.scripts);
   final codegen = LeanCodegen(
     typeOf: typeOf,
     structureOf: structureOf,
@@ -251,6 +261,7 @@ Future<LeanBuildResult> buildLean({
         leanPath: await driver.leanPath(),
         outputs: outputs,
         records: records,
+        scriptsUsed: scriptsUsed,
       );
     } on CertificateExportError catch (e) {
       certificateError = e.message;
@@ -302,8 +313,12 @@ final class _SearchScriptCache {
 
   _SearchScriptCache(this.path, this.scripts);
 
-  factory _SearchScriptCache.load(String dir) {
-    final file = File(p.join(dir, '.prooflang-search.json'));
+  factory _SearchScriptCache.load(String dir) =>
+      _SearchScriptCache.loadFile(p.join(dir, '.prooflang-search.json'));
+
+  /// From [path]; a missing or unreadable file is an empty store.
+  factory _SearchScriptCache.loadFile(String path) {
+    final file = File(path);
     try {
       final j = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
       if (j['version'] == _version &&
