@@ -81,15 +81,22 @@ final class ImportLeanCommand extends Command<bool> {
 
   @override
   final description =
-      'Import Lean theorems as ProofLang (statements converted, proofs cite '
-      'the original).';
+      'Import Lean theorems and definitions as ProofLang (statements '
+      'converted, proofs cite the original).';
 
   ImportLeanCommand(this.out, this.err) {
     argParser
       ..addMultiOption(
         'decl',
         abbr: 'd',
-        help: 'A Lean theorem to import (repeatable).',
+        help: 'A Lean theorem or definition to import (repeatable).',
+      )
+      ..addFlag(
+        'all',
+        negatable: false,
+        help:
+            'Import every theorem and definition the module itself declares '
+            '(those that cannot be converted are reported and skipped).',
       )
       ..addOption('output', abbr: 'o', help: 'Write to this file.')
       ..addOption(
@@ -106,14 +113,21 @@ final class ImportLeanCommand extends Command<bool> {
 
   @override
   String get invocation =>
-      'prooflang import-lean <Lean.Module> --decl <name> [-o file.prooflang]';
+      'prooflang import-lean <Lean.Module> (--decl <name>... | --all) '
+      '[-o file.prooflang]';
 
   @override
   Future<bool> run() async {
     final rest = argResults!.rest;
     if (rest.length != 1) usageException('Give exactly one Lean module.');
-    final decls = argResults!['decl'] as List<String>;
-    if (decls.isEmpty) usageException('Give at least one --decl.');
+    final all = argResults!['all'] as bool;
+    final declNames = argResults!['decl'] as List<String>;
+    if (all == declNames.isNotEmpty) {
+      usageException('Give either --decl (one or more) or --all.');
+    }
+    // `--all` is passed through: the exporter lists the module's own
+    // declarations.
+    final decls = all ? const ['--all'] : declNames;
     final output = argResults!['output'] as String?;
     final module = _moduleName(argResults!['module'] as String?, output);
     if (module == null) {
@@ -149,17 +163,25 @@ final class ImportLeanCommand extends Command<bool> {
       err.writeln('warning: not imported: $p');
     }
 
-    final outcome = importAndCheck(
-      imported,
-      comment: [
-        'Imported by `prooflang import-lean` from the Lean module '
-            '${rest.single}:',
-        for (final MapEntry(:key, :value) in imported.origins.entries)
-          '  ${key.name} ← $value',
-        'Mathlib ${LeanToolchain.mathlibRev}. Statements are converted from '
-            "Lean's elaborated terms; proofs cite the originals.",
-      ],
-    );
+    final ImportOutcome outcome;
+    try {
+      outcome = importAndCheck(
+        imported,
+        comment: [
+          'Imported by `prooflang import-lean` from the Lean module '
+              '${rest.single}:',
+          for (final MapEntry(:key, :value) in imported.origins.entries)
+            '  ${key.name} ← $value',
+          'Mathlib ${LeanToolchain.mathlibRev}. Statements are converted from '
+              "Lean's elaborated terms; proofs cite the originals.",
+        ],
+      );
+    } on UnprintableIrError catch (e) {
+      // The converter reports what it cannot express; this is the backstop
+      // for anything it let through.
+      err.writeln('prooflang: cannot write the import: ${e.message}');
+      return false;
+    }
     if (outcome.diagnostics.isNotEmpty) {
       err.write(const TextDiagnosticRenderer().renderAll(outcome.diagnostics));
     }

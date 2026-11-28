@@ -392,6 +392,10 @@ final class LeanToIr {
     if (existing != null) return existing;
     final c = decl ?? export.constants[lean];
     if (c == null) throw _Unsupported('no type exported for $lean');
+    // `extern … = Lean.Name` spells the Lean name in ProofLang.
+    if (!lean.split('.').every(isProofLangIdentifier)) {
+      throw _Unsupported('$lean has no ProofLang spelling');
+    }
     if (c.levelParams.isNotEmpty) {
       throw _Unsupported('$lean is universe-polymorphic');
     }
