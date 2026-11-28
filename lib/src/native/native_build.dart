@@ -123,6 +123,7 @@ NativeBuildResult buildNative({
         );
         elaborator.constants[d.ref] = name;
         prover.projectDefinitions.add(name);
+        if (d.recursive) prover.recursiveDefinitions.add(name);
       } on NativeUnsupported catch (e) {
         // Theorems mentioning it are then outside the fragment, with this
         // reason.
@@ -171,7 +172,8 @@ NativeBuildResult buildNative({
 
 /// Compiles the project inductive type [d] natively and adds it to
 /// [kernel] with the recursor the kernel generates for it (eliminating
-/// into any sort, level `u`), for [buildNative]. A failure is recorded in
+/// into any sort, level `u`, or into `Prop` only), for [buildNative]. A
+/// failure is recorded in
 /// the elaborator's `failures`, and its compiled names withdrawn, so
 /// what mentions the type is left to Lean with the reason.
 void _addInductive(IrInductive d, NativeElaborator elaborator, Kernel kernel) {
@@ -179,7 +181,11 @@ void _addInductive(IrInductive d, NativeElaborator elaborator, Kernel kernel) {
   try {
     final (type, ctors) = elaborator.inductive(d, name);
     kernel.addInductiveBlock([type], ctors);
-    final rec = kernel.generatedRecursor(name.str('rec'), [KName.parse('u')]);
+    // Into any sort (one universe `u`), or, for a proposition with several
+    // constructors (`MyOr`), into `Prop` only (none).
+    final rec =
+        kernel.generatedRecursor(name.str('rec'), [KName.parse('u')]) ??
+        kernel.generatedRecursor(name.str('rec'), const []);
     if (rec == null) throw KernelError('no recursor was generated');
     kernel.add(rec);
   } on NativeUnsupported catch (e) {
@@ -195,9 +201,12 @@ void _withdraw(IrInductive d, NativeElaborator elaborator, String reason) {
   elaborator.constants.remove(d.ref);
   elaborator.inductives.remove(d.ref);
   for (final c in d.constructors) {
-    elaborator.constants.remove(
-      ConstRef(d.ref.module, '${d.ref.name}.${c.name}'),
-    );
+    final ref = ConstRef(d.ref.module, '${d.ref.name}.${c.name}');
+    elaborator.constants.remove(ref);
+    // A statement that meets a constructor first says why too.
+    elaborator.failures[ref] =
+        'its type ${d.ref.qualified} is not compiled '
+        'natively: $reason';
   }
   elaborator.failures[d.ref] = reason;
 }

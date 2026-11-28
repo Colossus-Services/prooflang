@@ -32,6 +32,11 @@ final class NativeProver {
   /// arithmetic may unfold; library definitions are kept as atoms.
   final Set<KName> projectDefinitions;
 
+  /// Those of [projectDefinitions] that are recursive (their ProofLang
+  /// definition calls itself): unfolded one step, and on a goal's sides
+  /// only, in polynomial mode.
+  final Set<KName> recursiveDefinitions = {};
+
   NativeProver(this.env, {Set<KName>? projectDefinitions})
     : projectDefinitions = projectDefinitions ?? {};
 
@@ -532,16 +537,19 @@ final class NativeProver {
     ]);
   }
 
-  /// `a = b` gives `a ≤ b` (`Nat.le_of_eq`).
+  /// `a = b` gives `a ≤ b` (`Nat.le_of_eq`). For [_leFromPolynomials],
+  /// turning normal-form rewrites into links of a `≤` chain.
   static Expr _leOfEq(Expr a, Expr b, Expr proof) =>
       mkApp(_c('Nat.le_of_eq'), [a, b, proof]);
 
-  /// `a = b` gives `b = a`, over ℕ (`Eq.symm`).
+  /// `a = b` gives `b = a`, over ℕ (`Eq.symm`). For [_leFromPolynomials]:
+  /// a rewrite `x = normal form` read backwards.
   static Expr _symm(Expr a, Expr b, Expr proof) =>
       mkApp(_c('Eq.symm', _one), [_c('Nat'), a, b, proof]);
 
   /// `x₀ ≤ xₙ` from the links `(xᵢ, xᵢ₊₁, proof of xᵢ ≤ xᵢ₊₁)`, by
-  /// `Nat.le_trans`.
+  /// `Nat.le_trans`. For [_leFromPolynomials]: moving a hypothesis, and
+  /// the goal, between their original and normalised forms.
   static Expr _leChain(List<(Expr, Expr, Expr)> links) {
     var (from, to, proof) = links.first;
     for (final (_, next, p) in links.skip(1)) {
@@ -567,8 +575,11 @@ final class NativeProver {
     return proof == null ? null : (normal, proof);
   }
 
-  /// A polynomial: monomial (sorted atom indices, as a key) → (atom
-  /// indices, coefficient).
+  // Polynomials (polynomial mode) are maps from a monomial's key (its
+  // sorted atom indices, joined) to (those atom indices, its nonzero
+  // coefficient); the empty key is the constant term.
+
+  /// The constant polynomial [c] (empty for 0), for [_polynomial].
   static Map<String, (List<int>, BigInt)> _constant(BigInt c) => {
     if (c != BigInt.zero) '': (const <int>[], c),
   };
@@ -624,8 +635,8 @@ final class NativeProver {
       if (k != null && k <= BigInt.from(_maxExpandedExponent)) {
         final b = go(xs[4]);
         if (b == null) return null;
-        var p = _constant(BigInt.one);
-        for (var i = 0; i < k.toInt(); i++) {
+        Map<String, (List<int>, BigInt)>? p = _constant(BigInt.one);
+        for (var i = 0; i < k.toInt() && p != null; i++) {
           p = _polyMul(p, b);
         }
         return p;
@@ -659,20 +670,14 @@ final class NativeProver {
     return atom(e);
   }
 
-  /// Whether the definition [d] is structurally recursive: its body, under
-  /// its parameters, is a recursor application (how native compilation
-  /// writes recursion). Decided on the definition itself, not on an
-  /// unfolding, which may already have computed a step. For [_polynomial].
-  bool _isRecursive(DefinitionDecl d) {
-    var body = d.value;
-    while (body is Lam) {
-      body = body.body;
-    }
-    final (head, _) = appSpine(body);
-    return head is Const && env[head.name] is RecursorDecl;
-  }
+  /// Whether the definition [d] is recursive, as its ProofLang definition
+  /// says ([recursiveDefinitions]). Not from its compiled body: every
+  /// `match` on an inductive type compiles to a recursor, recursive or
+  /// not, and an unfolding may already have computed a step. For
+  /// [_polynomial] and [_reify].
+  bool _isRecursive(DefinitionDecl d) => recursiveDefinitions.contains(d.name);
 
-  /// The sum of two polynomials.
+  /// The sum of two polynomials, for [_polynomial].
   static Map<String, (List<int>, BigInt)> _polyAdd(
     Map<String, (List<int>, BigInt)> a,
     Map<String, (List<int>, BigInt)> b,
@@ -689,16 +694,32 @@ final class NativeProver {
     return out;
   }
 
-  /// The product of two polynomials.
-  static Map<String, (List<int>, BigInt)> _polyMul(
+  /// The most monomials, and the highest degree, a polynomial in
+  /// polynomial mode may have: past them, [_polyMul] gives up (the side is
+  /// then no polynomial). Expansion is plain Dart, which the kernel's
+  /// reduction budget does not bound: `(a + … + f)^16` would otherwise
+  /// stall the build.
+  static const _maxMonomials = 200, _maxDegree = 12;
+
+  /// The product of two polynomials, for [_polynomial]; null past
+  /// [_maxMonomials] or [_maxDegree]. Products accumulate in one map.
+  static Map<String, (List<int>, BigInt)>? _polyMul(
     Map<String, (List<int>, BigInt)> a,
     Map<String, (List<int>, BigInt)> b,
   ) {
-    var out = <String, (List<int>, BigInt)>{};
+    final out = <String, (List<int>, BigInt)>{};
     for (final (ma, ca) in a.values) {
       for (final (mb, cb) in b.values) {
         final m = [...ma, ...mb]..sort();
-        out = _polyAdd(out, {m.join(','): (m, ca * cb)});
+        if (m.length > _maxDegree) return null;
+        final key = m.join(',');
+        final c = (out[key]?.$2 ?? BigInt.zero) + ca * cb;
+        if (c == BigInt.zero) {
+          out.remove(key);
+        } else {
+          out[key] = (m, c);
+        }
+        if (out.length > _maxMonomials) return null;
       }
     }
     return out;
@@ -1137,13 +1158,14 @@ final class NativeProver {
   /// congruence from the induction hypothesis.
   Expr? _induction(TypeChecker tc, Expr goal, List<FVar> fvars) {
     for (var i = fvars.length - 1; i >= 0; i--) {
-      final type = tc.whnf(tc.localOf(fvars[i]).type);
-      final Expr? proof;
-      if (_isNat(type)) {
-        proof = _attempt(() => _inductionOn(tc, goal, fvars, i));
-      } else {
-        proof = _attempt(() => _inductionOnInductive(tc, goal, fvars, i, type));
-      }
+      // Reducing the type is part of the attempt: a failure there (fuel,
+      // a deep recursion) skips this variable only.
+      final proof = _attempt(() {
+        final type = tc.whnf(tc.localOf(fvars[i]).type);
+        return _isNat(type)
+            ? _inductionOn(tc, goal, fvars, i)
+            : _inductionOnInductive(tc, goal, fvars, i, type);
+      });
       if (proof != null) return proof;
     }
     return null;
@@ -1213,8 +1235,15 @@ final class NativeProver {
         }
       }
       final value = mkApp(Const(ctorName, head.levels), [...params, ...fields]);
+      // The fields that are proofs are facts of the case too (`h : x > 0`
+      // of a constructor, the sides of an `∨` being split).
+      final proofFields = [
+        for (final field in fields)
+          if (_isProposition(tc, tc.localOf(field).type)) field,
+      ];
       final proof = _caseProof(tc, instantiate1(motive.body, value), [
         ...earlier,
+        ...proofFields,
         ...ihs,
       ]);
       if (proof == null) return null;
@@ -1320,7 +1349,7 @@ final class NativeProver {
     if (!identical(c.name, c2.name) || xs.length != ys.length) return null;
     final np = ctor.numParams;
     for (var p = 0; p < np; p++) {
-      if (!tc.isDefEq(xs[p], ys[p])) return null;
+      if (!_defEqWithin(tc, xs[p], ys[p])) return null;
     }
     // f = c params, then congr f_x f_y field by field:
     // acc : f xs₍..ᵢ₎ = f ys₍..ᵢ₎.
@@ -1337,7 +1366,9 @@ final class NativeProver {
         xs[i],
         ys[i],
       ]);
-      final p = tc.isDefEq(xs[i], ys[i])
+      // Bounded, as in every search: a costly "no" falls through to the
+      // closers (a hypothesis, arithmetic, congruence again).
+      final p = _defEqWithin(tc, xs[i], ys[i])
           ? mkApp(Const(KName.parse('Eq.refl'), [_sortOf(tc, xs[i])]), [
               fieldType,
               xs[i],
@@ -1367,7 +1398,20 @@ final class NativeProver {
   /// [_congruence].
   Level _sortOf(TypeChecker tc, Expr e) => _levelOfType(tc, tc.infer(e));
 
-  /// The level `u` of the type [type] (`type : Sort u`).
+  /// Whether [type] is a proposition (`type : Prop`). For
+  /// [_inductionOnInductive], to offer a constructor's proof fields as
+  /// facts; false when it cannot be typed.
+  bool _isProposition(TypeChecker tc, Expr type) {
+    try {
+      final s = tc.whnf(tc.infer(type));
+      return s is Sort && s.level is LZero;
+    } on KernelError {
+      return false;
+    }
+  }
+
+  /// The level `u` of the type [type] (`type : Sort u`). For [_sortOf],
+  /// and for the codomain level of `congr` in [_congruence].
   Level _levelOfType(TypeChecker tc, Expr type) {
     final s = tc.whnf(tc.infer(type));
     if (s is! Sort) throw KernelError('not a type');

@@ -75,7 +75,34 @@ final class NativeElaborator {
   /// can type an open term.
   final List<Expr> _scope = [];
 
-  /// [build] with [types] pushed onto [_scope] for its duration.
+  /// The placeholders standing for recursive calls while a recursive
+  /// definition is compiled ([_natRec], [_inductiveRec]), each with its
+  /// type (the definition's result type, under the first `n` entries of
+  /// [_scope], its parameters). [_typeOf] binds them, so an equation
+  /// around a recursive call (`alt(k) = false`) can still be typed.
+  final List<(FVar, Expr, int)> _placeholders = [];
+
+  /// [build] with [placeholders] registered in [_placeholders] for its
+  /// duration (removed even if it throws: one elaborator compiles many
+  /// definitions). Used by [_natRec] and [_inductiveRec] around the
+  /// elaboration of a recursive step.
+  T _withPlaceholders<T>(
+    List<(FVar, Expr, int)> placeholders,
+    T Function() build,
+  ) {
+    final saved = _placeholders.length;
+    _placeholders.addAll(placeholders);
+    try {
+      return build();
+    } finally {
+      _placeholders.length = saved;
+    }
+  }
+
+  /// [build] with [types] pushed onto [_scope] for its duration. Used
+  /// around every binder the elaborator descends under (statement
+  /// contexts, parameters, quantifiers, match arms), so [_typeOf] sees the
+  /// binders in scope.
   T _under<T>(List<Expr> types, T Function() build) {
     final saved = _scope.length;
     _scope.addAll(types);
@@ -121,7 +148,9 @@ final class NativeElaborator {
   }
 
   /// [body] under binders named as [entries], of [types] ([Pi.new] or
-  /// [Lam.new] as [binder]).
+  /// [Lam.new] as [binder]). Used with [_telescope]'s types by [statement]
+  /// (Πs), [definition] (Πs for the type, λs for the value) and
+  /// [inductive] (the type and its constructors' types).
   static Expr _wrap(
     List<IrContextEntry> entries,
     List<Expr> types,
@@ -149,7 +178,9 @@ final class NativeElaborator {
         // The matched parameter: de Bruijn index j counts from the last.
         final matchedType = d.params[d.params.length - 1 - j].binder.type;
         final (head, _) = ir.appSpine(matchedType);
-        if (_isNat(matchedType) && d.recursive) {
+        // Recursive or not: a step without recursive calls just leaves its
+        // hypothesis unused (`pred0`: `0 ↦ 0, k + 1 ↦ k`).
+        if (_isNat(matchedType)) {
           body = _natRec(d, self, j, arms, result);
         } else if (head is IrConst && inductives[head.ref] != null) {
           body = _inductiveRec(d, self, j, arms, result, inductives[head.ref]!);
@@ -314,26 +345,29 @@ final class NativeElaborator {
           recursive[q] = FVar(-1 - recursive.length);
         }
       }
-      final step = _under(
-        fieldTypes,
-        () => _t(arm.body, 0, (args, depth) {
-          if (args.length != n) return null;
-          FVar? marker;
-          for (var i = 0; i < n; i++) {
-            final a = args[i];
-            if (a is! IrBVar) return null;
-            if (i == matched) {
-              // A recursive field q: index depth + (nf - 1 - q).
-              final offset = a.index - depth;
-              if (offset < 0 || offset >= nf) return null;
-              marker = recursive[nf - 1 - offset];
-              if (marker == null) return null;
-            } else if (a.index != depth + nf + (n - 1 - i)) {
-              return null;
+      final step = _withPlaceholders(
+        [for (final m in recursive.values) (m, result, n)],
+        () => _under(
+          fieldTypes,
+          () => _t(arm.body, 0, (args, depth) {
+            if (args.length != n) return null;
+            FVar? marker;
+            for (var i = 0; i < n; i++) {
+              final a = args[i];
+              if (a is! IrBVar) return null;
+              if (i == matched) {
+                // A recursive field q: index depth + (nf - 1 - q).
+                final offset = a.index - depth;
+                if (offset < 0 || offset >= nf) return null;
+                marker = recursive[nf - 1 - offset];
+                if (marker == null) return null;
+              } else if (a.index != depth + nf + (n - 1 - i)) {
+                return null;
+              }
             }
-          }
-          return marker;
-        }, self: d.ref),
+            return marker;
+          }, self: d.ref),
+        ),
       );
       final ihs = recursive.values.toList();
       // Fields, then one hypothesis per recursive field (of type R, under
@@ -348,7 +382,14 @@ final class NativeElaborator {
       minors.add(minor);
     }
     final motive = Lam(KName.parse('t'), tyApp, liftLooseBVars(result, 1));
-    return mkApp(Const(indName.str('rec'), [_sortLevel(result)]), [
+    // A proposition with several constructors eliminates into `Prop` only:
+    // its recursor has no universe of its own (the kernel then checks that
+    // the result is a proposition).
+    final rec = env?[indName.str('rec')];
+    final levels = rec is RecursorDecl && rec.levelParams.isEmpty
+        ? const <Level>[]
+        : [_sortLevel(result)];
+    return mkApp(Const(indName.str('rec'), levels), [
       ...tyArgs,
       motive,
       ...minors,
@@ -400,19 +441,22 @@ final class NativeElaborator {
     // `ih` (index 0 at its depth).
     final marker = FVar(-1);
     final succBody = succ.body;
-    final step = _under(
-      [nat],
-      () => _t(succBody, 0, (args, depth) {
-        if (args.length != n) return null;
-        for (var i = 0; i < n; i++) {
-          final a = args[i];
-          // Under the arm's `k` (+1) and [depth] binders, parameter i is
-          // index depth + 1 + (n - 1 - i); `k` is index depth.
-          final want = i == matched ? depth : depth + 1 + (n - 1 - i);
-          if (a is! IrBVar || a.index != want) return null;
-        }
-        return marker;
-      }, self: d.ref),
+    final step = _withPlaceholders(
+      [(marker, result, n)],
+      () => _under(
+        [nat],
+        () => _t(succBody, 0, (args, depth) {
+          if (args.length != n) return null;
+          for (var i = 0; i < n; i++) {
+            final a = args[i];
+            // Under the arm's `k` (+1) and [depth] binders, parameter i is
+            // index depth + 1 + (n - 1 - i); `k` is index depth.
+            final want = i == matched ? depth : depth + 1 + (n - 1 - i);
+            if (a is! IrBVar || a.index != want) return null;
+          }
+          return marker;
+        }, self: d.ref),
+      ),
     );
     final stepBody = abstractFVars(liftLooseBVars(step, 1), [marker]);
     final motiveType = liftLooseBVars(result, 1);
@@ -449,7 +493,9 @@ final class NativeElaborator {
     return term(t);
   }
 
-  /// A concrete universe level (universe variables are not supported).
+  /// A concrete universe level (universe variables are not supported), as
+  /// a kernel level. For sorts: binder types ([_type]), `Sort` terms, and
+  /// an inductive type's own sort ([inductive]).
   static Level _level(IrLevel l) {
     final c = l.concrete;
     if (c == null) throw const NativeUnsupported('universe variables');
@@ -463,27 +509,88 @@ final class NativeElaborator {
   /// The type of the open term [e] (under [_scope]), inferred by the
   /// kernel: [e] is closed over the scope by λs, inferred, and the scope's
   /// Πs are taken off again, leaving a type at [e]'s own depth.
+  ///
+  /// Placeholders of recursive calls in [e] ([_placeholders]) are bound
+  /// after the scope, at their types, so the kernel can type around them.
+  /// Used by [_carrier] and [_sortLevel].
   Expr _typeOf(Expr e) {
     final env = this.env;
     if (env == null) {
       throw const NativeUnsupported('typing without an environment');
     }
-    var closed = e;
+    final bound = [
+      if (e.hasFVar)
+        for (final p in _placeholders)
+          if (_mentionsFVar(e, p.$1)) p,
+    ];
+    // The placeholders go after the scope: e's own variables shift by
+    // their number, and the last placeholder is `bvar 0`.
+    var closed = abstractFVars(liftLooseBVars(e, bound.length), [
+      for (final p in bound) p.$1,
+    ]);
+    for (var q = bound.length - 1; q >= 0; q--) {
+      final (_, type, n) = bound[q];
+      // Its type is under the first n scope entries; here it is under the
+      // whole scope and the q placeholders before it.
+      closed = Lam(
+        KName.parse('rec'),
+        liftLooseBVars(type, _scope.length - n + q),
+        closed,
+      );
+    }
     for (var i = _scope.length - 1; i >= 0; i--) {
       closed = Lam(KName.parse('x'), _scope[i], closed);
     }
     final tc = TypeChecker(env);
     try {
       var type = tc.infer(closed);
-      for (var i = 0; i < _scope.length; i++) {
+      for (var i = 0; i < _scope.length + bound.length; i++) {
         final w = tc.whnf(type);
         if (w is! Pi) throw KernelError('not a function type');
         type = w.body;
       }
-      return type;
+      if (bound.isEmpty) return type;
+      // Back under the scope alone: a type that depends on a recursive
+      // call is not supported.
+      if (type.looseBVarRange > 0 && _hasLooseBVarBelow(type, bound.length)) {
+        throw KernelError('a type depending on a recursive call');
+      }
+      return instantiateRev(type, [for (final p in bound) p.$1]);
     } on KernelError catch (e) {
       throw NativeUnsupported('a term the kernel cannot type ($e)');
     }
+  }
+
+  /// Whether [e] mentions the free variable [v]. For [_typeOf], to bind
+  /// only the placeholders a term contains.
+  static bool _mentionsFVar(Expr e, FVar v) {
+    final seen = <Expr>{};
+    bool go(Expr x) {
+      if (!x.hasFVar || !seen.add(x)) return false;
+      return switch (x) {
+        FVar(:final id) => id == v.id,
+        App(:final fn, :final arg) => go(fn) || go(arg),
+        Lam(:final type, :final body) ||
+        Pi(:final type, :final body) => go(type) || go(body),
+        Let(:final type, :final value, :final body) =>
+          go(type) || go(value) || go(body),
+        Proj(:final of) => go(of),
+        _ => false,
+      };
+    }
+
+    return go(e);
+  }
+
+  /// Whether [e] has a loose bound variable with index below [n]. For
+  /// [_typeOf]: a type mentioning a placeholder's binder.
+  static bool _hasLooseBVarBelow(Expr e, int n) {
+    // Lowering past the first n binders is possible exactly when none of
+    // them is used: instantiate them with distinct free variables, and see
+    // whether any appears.
+    final probes = [for (var i = 0; i < n; i++) FVar(-1000000 - i)];
+    final lowered = instantiateRev(e, probes);
+    return probes.any((p) => _mentionsFVar(lowered, p));
   }
 
   /// The universe level of the type [t] (under [_scope]): `Sort u` is its

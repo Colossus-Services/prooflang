@@ -55,6 +55,7 @@ void main() {
         );
         elaborator.constants[d.ref] = name;
         prover.projectDefinitions.add(name);
+        if (d.recursive) prover.recursiveDefinitions.add(name);
       }
     }
     final o = m.obligations.single;
@@ -149,6 +150,20 @@ void main() {
         isFalse,
       );
       expect(provesNatively('theorem t(n ∈ ℕ): 2^(n + 100000) ≥ 1'), isFalse);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+    });
+
+    test('a huge polynomial is given up on, quickly', () {
+      // `(a + … + f)^16` has about 20k monomials: polynomial mode stops at
+      // its cap instead of expanding it (true, but not proved here).
+      final watch = Stopwatch()..start();
+      expect(
+        provesNatively(
+          'theorem t(a, b, c, d, e, f ∈ ℕ, h: a ≤ b): '
+          '(a + b + c + d + e + f)^16 ≤ (a + b + c + d + e + f + 1)^16',
+        ),
+        isFalse,
+      );
       expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
     });
 
@@ -251,7 +266,8 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
           final (type, ctors) = elaborator.inductive(d, name);
           kernel.addInductiveBlock([type], ctors);
           kernel.add(
-            kernel.generatedRecursor(name.str('rec'), [KName.parse('u')])!,
+            (kernel.generatedRecursor(name.str('rec'), [KName.parse('u')]) ??
+                kernel.generatedRecursor(name.str('rec'), const []))!,
           );
         } else if (d is IrDefinition) {
           final (type, value) = elaborator.definition(d, name);
@@ -266,6 +282,7 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
           );
           elaborator.constants[d.ref] = name;
           prover.projectDefinitions.add(name);
+          if (d.recursive) prover.recursiveDefinitions.add(name);
         }
       }
       return {
@@ -322,6 +339,51 @@ $tree
 theorem mirror_id(t: Tree(ℕ)): mirror(t) = t
 '''),
         {'mirror_id': false},
+      );
+    });
+
+    test('a proposition with several constructors, split by induction', () {
+      // `Either` eliminates into `Prop` only (its recursor has no universe
+      // of its own); each case uses the constructor's proof field `h`.
+      expect(
+        provesEach('''
+inductive Either(p, q ∈ Prop) → Prop:
+    left(h: p)
+    right(h: q)
+
+theorem both(p ∈ Prop, e: Either(p, p)): p
+'''),
+        {'both': true},
+      );
+    });
+
+    test('an equation around a recursive call compiles', () {
+      // `alt(k)` is a placeholder while `alt` compiles; typing `= false`
+      // must still find its type (`Prop`).
+      expect(
+        provesEach('''
+definition alt(n ∈ ℕ) → Prop:
+    match n:
+        0 ↦ true
+        k + 1 ↦ alt(k) = false
+
+theorem t(n ∈ ℕ): n = n
+'''),
+        {'t': true},
+      );
+    });
+
+    test('a non-recursive match on ℕ compiles', () {
+      expect(
+        provesEach('''
+definition pred0(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 0
+        k + 1 ↦ k
+
+theorem t: pred0(5) = 4
+'''),
+        {'t': true},
       );
     });
 

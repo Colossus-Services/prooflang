@@ -85,6 +85,27 @@ void main() {
     expect(reasons, isNot(contains('rejected by the kernel')));
   });
 
+  test('a constructor of a type not compiled says why', () async {
+    // Mutual types are outside the fragment: the statement meets the
+    // constructor `ezero` first, and still gets the type's reason.
+    await build('''
+module M
+
+mutual inductive Even:
+    ezero
+    esucc(o: Odd)
+
+mutual inductive Odd:
+    osucc(e: Even)
+
+theorem t: ezero = ezero
+proof t: strategy automatic
+''');
+    final reasons = unproved().values.join('\n');
+    expect(reasons, contains('Even.ezero'));
+    expect(reasons, contains('mutual inductive types'));
+  });
+
   test('an equation is elaborated at its inferred type', () async {
     // `=` takes its carrier from the kernel: here `Prop`, proved by rfl.
     final (_, err) = await build(
