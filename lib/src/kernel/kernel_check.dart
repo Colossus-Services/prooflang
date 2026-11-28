@@ -880,7 +880,30 @@ final class Kernel {
     }
   }
 
+  /// The recursor the kernel generates for [recName], of an inductive
+  /// block added before, with [levelParams] (the elimination level first
+  /// when the type eliminates into any sort). It is what a `REC`
+  /// declaration of it must equal. For certificate producers
+  /// (`build --native`), which then [add] it; null when no added block
+  /// declares [recName], or the level parameters do not fit.
+  RecursorDecl? generatedRecursor(KName recName, List<KName> levelParams) =>
+      _recFor(
+        RecursorDecl(
+          recName,
+          levelParams,
+          Sort(Level.zero),
+          all: const [],
+          numParams: 0,
+          numIndices: 0,
+          numMotives: 0,
+          numMinors: 0,
+          k: false,
+          rules: const [],
+        ),
+      );
+
   /// Generates the recursor [r] claims to be, from its checked block.
+  /// Only [r]'s name and level parameters are read.
   RecursorDecl? _recFor(RecursorDecl r) {
     for (final b in _pendingBlocks) {
       if (!b.recNames.values.any((n) => identical(n, r.name))) continue;

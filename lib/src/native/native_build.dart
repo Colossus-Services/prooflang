@@ -9,6 +9,7 @@ import 'dart:isolate';
 import 'package:path/path.dart' as p;
 
 import '../ir/ir_decl.dart';
+import '../ir/ir_term.dart';
 import '../kernel/kernel_certificate.dart';
 import '../kernel/kernel_check.dart';
 import '../kernel/kernel_env.dart';
@@ -92,16 +93,21 @@ NativeBuildResult buildNative({
   final snapshot = _checkedSnapshot();
   final kernel = Kernel(snapshot.env);
   final prover = NativeProver(snapshot.env);
-  final elaborator = NativeElaborator();
+  final elaborator = NativeElaborator(null, snapshot.env);
   final proved = <String>[];
   final unproved = <String, String>{};
   final ids = <String, String>{};
   final byName = {for (final m in modules) m.name: m};
 
   for (final o in outputs) {
-    // The module's definitions first (its theorems may mention them):
-    // each one the fragment covers becomes a kernel definition.
+    // The module's inductive types and definitions first, in order (its
+    // theorems may mention them): each one the fragment covers becomes a
+    // kernel declaration.
     for (final d in byName[o.proofLangModule]?.decls ?? const <IrDecl>[]) {
+      if (d is IrInductive) {
+        _addInductive(d, elaborator, kernel);
+        continue;
+      }
       if (d is! IrDefinition) continue;
       final name = KName.parse(LeanNames.declaration(d.ref));
       try {
@@ -161,6 +167,39 @@ NativeBuildResult buildNative({
     }),
   );
   return NativeBuildResult(proved, unproved);
+}
+
+/// Compiles the project inductive type [d] natively and adds it to
+/// [kernel] with the recursor the kernel generates for it (eliminating
+/// into any sort, level `u`), for [buildNative]. A failure is recorded in
+/// the elaborator's `failures`, and its compiled names withdrawn, so
+/// what mentions the type is left to Lean with the reason.
+void _addInductive(IrInductive d, NativeElaborator elaborator, Kernel kernel) {
+  final name = KName.parse(LeanNames.declaration(d.ref));
+  try {
+    final (type, ctors) = elaborator.inductive(d, name);
+    kernel.addInductiveBlock([type], ctors);
+    final rec = kernel.generatedRecursor(name.str('rec'), [KName.parse('u')]);
+    if (rec == null) throw KernelError('no recursor was generated');
+    kernel.add(rec);
+  } on NativeUnsupported catch (e) {
+    _withdraw(d, elaborator, e.reason);
+  } on KernelError catch (e) {
+    _withdraw(d, elaborator, 'its compilation did not check ($e)');
+  }
+}
+
+/// Forgets the compiled names of the inductive type [d] (its type and
+/// constructors), recording [reason] for it, for [_addInductive].
+void _withdraw(IrInductive d, NativeElaborator elaborator, String reason) {
+  elaborator.constants.remove(d.ref);
+  elaborator.inductives.remove(d.ref);
+  for (final c in d.constructors) {
+    elaborator.constants.remove(
+      ConstRef(d.ref.module, '${d.ref.name}.${c.name}'),
+    );
+  }
+  elaborator.failures[d.ref] = reason;
 }
 
 /// Proves one obligation natively and adds its theorem to [kernel]; null

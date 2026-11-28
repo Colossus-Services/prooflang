@@ -7,6 +7,8 @@ import '../ir/ir_ops.dart' as ir;
 import '../ir/ir_term.dart';
 import '../kernel/kernel_env.dart';
 import '../kernel/kernel_expr.dart';
+import '../kernel/kernel_type_checker.dart';
+import '../lean/lean_names.dart';
 import '../kernel/kernel_level.dart';
 import '../kernel/kernel_name.dart';
 import '../std/prelude.dart';
@@ -25,29 +27,64 @@ final class NativeUnsupported implements Exception {
 /// - natural numbers with `+ - * / % ^`, `= ≠ < ≤ > ≥`;
 /// - propositions: `∧ ∨ ¬ → ↔`, `true`/`false`, `Prop` variables, `∀`/`∃`
 ///   over ℕ;
-/// - the project's own definitions over ℕ ([definition]): plain ones, and
-///   structural recursion on a natural number (`match n: 0 ↦ … k + 1 ↦ …`),
-///   compiled to `Nat.rec`.
+/// - the project's inductive types ([inductive]): parameterised, not
+///   indexed, mutual or nested;
+/// - the project's definitions ([definition]): plain ones, and structural
+///   recursion on a natural number (`match n: 0 ↦ … k + 1 ↦ …`, compiled
+///   to `Nat.rec`) or on a value of a project inductive type (`match t:`
+///   one arm per constructor, compiled to its recursor);
+/// - equality at any of these types, its carrier inferred by the kernel.
 ///
 /// Instances are `Init`'s (`instAddNat`, `instLENat`, …), held by the
 /// native snapshot. Anything else throws [NativeUnsupported]: the
 /// obligation is left to Lean, never approximated.
 ///
 /// The result need not be Lean's own elaboration: offline verification
-/// links statements back to ProofLang by semantic hash, and definitions by
-/// compiling them again ([definition] is deterministic) and comparing.
+/// links statements back to ProofLang by semantic hash, and definitions
+/// and inductive types by compiling them again (compilation is
+/// deterministic) and comparing.
 final class NativeElaborator {
-  /// The project definitions compiled so far, by ProofLang reference: the
-  /// constants statements may mention.
+  /// The project constants compiled so far, by ProofLang reference: the
+  /// constants statements may mention (definitions, inductive types and
+  /// their constructors).
   final Map<ConstRef, KName> constants;
 
-  /// Why each project definition that failed to compile natively failed:
+  /// The project inductive types compiled so far: what a `match` on one
+  /// of their values compiles against.
+  final Map<ConstRef, IrInductive> inductives;
+
+  /// The environment the compiled constants are in, for inferring the
+  /// carrier of an equation ([_carrier]). Without it, equations are at ℕ.
+  final KernelEnv? env;
+
+  /// Why each project declaration that failed to compile natively failed:
   /// reported with every obligation that mentions it, which would otherwise
   /// only say it is not compiled.
   final Map<ConstRef, String> failures = {};
 
-  NativeElaborator([Map<ConstRef, KName>? constants])
-    : constants = constants ?? {};
+  NativeElaborator([
+    Map<ConstRef, KName>? constants,
+    this.env,
+    Map<ConstRef, IrInductive>? inductives,
+  ]) : constants = constants ?? {},
+       inductives = inductives ?? {};
+
+  /// The kernel types of the binders the term being elaborated is under,
+  /// outermost first, each under the ones before it (as the binders of a
+  /// λ-telescope). Pushed and popped around every binder, so [_carrier]
+  /// can type an open term.
+  final List<Expr> _scope = [];
+
+  /// [build] with [types] pushed onto [_scope] for its duration.
+  T _under<T>(List<Expr> types, T Function() build) {
+    final saved = _scope.length;
+    _scope.addAll(types);
+    try {
+      return build();
+    } finally {
+      _scope.length = saved;
+    }
+  }
 
   static final _one = [Level.zero.succ()];
   static Expr _c(String n, [List<Level> ls = const []]) =>
@@ -56,48 +93,267 @@ final class NativeElaborator {
 
   /// `∀ context, goal` as a closed kernel term.
   Expr statement(List<IrContextEntry> context, IrTerm goal) {
-    var body = term(goal);
-    for (final e in context.reversed) {
-      if (e.kind == ContextKind.instance) {
-        throw const NativeUnsupported('instance parameters');
+    final types = _telescope(context);
+    final body = _under(types, () => term(goal));
+    return _wrap(context, types, body, Pi.new);
+  }
+
+  /// The kernel types of [entries], each elaborated under the ones before
+  /// it (pushed onto [_scope] as it goes, popped before returning). Used
+  /// for statement contexts, definition parameters and inductive
+  /// parameters and fields.
+  List<Expr> _telescope(List<IrContextEntry> entries) {
+    final types = <Expr>[];
+    final saved = _scope.length;
+    try {
+      for (final e in entries) {
+        if (e.kind == ContextKind.instance) {
+          throw const NativeUnsupported('instance parameters');
+        }
+        final t = _type(e.binder.type);
+        types.add(t);
+        _scope.add(t);
       }
-      body = Pi(KName.parse(e.binder.name), _type(e.binder.type), body);
+    } finally {
+      _scope.length = saved;
+    }
+    return types;
+  }
+
+  /// [body] under binders named as [entries], of [types] ([Pi.new] or
+  /// [Lam.new] as [binder]).
+  static Expr _wrap(
+    List<IrContextEntry> entries,
+    List<Expr> types,
+    Expr body,
+    Expr Function(KName, Expr, Expr) binder,
+  ) {
+    for (var i = entries.length - 1; i >= 0; i--) {
+      body = binder(KName.parse(entries[i].binder.name), types[i], body);
     }
     return body;
   }
 
   /// The kernel type and value of a project definition [d] (see the class
   /// comment for what is supported). [self] is its kernel name, for the
-  /// recursive calls of a `match` on a natural number.
+  /// recursive calls of a `match`.
   (Expr, Expr) definition(IrDefinition d, KName self) {
-    if (d.params.any((p) => p.kind == ContextKind.instance)) {
-      throw const NativeUnsupported('instance parameters');
+    final paramTypes = _telescope(d.params);
+    return _under(paramTypes, () {
+      final result = _type(d.type);
+      final type = _wrap(d.params, paramTypes, result, Pi.new);
+      final Expr body;
+      if (d.value
+          case IrMatch(scrutinees: [IrBVar(index: final j)], :final arms)
+          when arms.isNotEmpty) {
+        // The matched parameter: de Bruijn index j counts from the last.
+        final matchedType = d.params[d.params.length - 1 - j].binder.type;
+        final (head, _) = ir.appSpine(matchedType);
+        if (_isNat(matchedType) && d.recursive) {
+          body = _natRec(d, self, j, arms, result);
+        } else if (head is IrConst && inductives[head.ref] != null) {
+          body = _inductiveRec(d, self, j, arms, result, inductives[head.ref]!);
+        } else {
+          throw const NativeUnsupported(
+            'a match on something other than ℕ or a native inductive type',
+          );
+        }
+      } else {
+        if (_mentions(d.value, d.ref)) {
+          throw const NativeUnsupported('this form of recursion');
+        }
+        body = term(d.value);
+      }
+      return (type, _wrap(d.params, paramTypes, body, Lam.new));
+    });
+  }
+
+  /// The kernel declarations of a project inductive type [d] named
+  /// [self]: the type and its constructors (named as Lean names them), for
+  /// [Kernel.addInductiveBlock]; the kernel then generates its recursor.
+  /// Registers them in [constants] and [inductives].
+  ///
+  /// Parameterised types only: indexed, mutual and nested types (a field
+  /// `List(T)`), and constructors with an explicit result type, are not
+  /// supported.
+  (InductiveDecl, List<ConstructorDecl>) inductive(IrInductive d, KName self) {
+    if (d.mutual) throw const NativeUnsupported('mutual inductive types');
+    final sort = d.type;
+    if (d.indexed || sort is! IrSort) {
+      throw const NativeUnsupported('indexed inductive families');
     }
-    final paramTypes = [for (final p in d.params) _type(p.binder.type)];
-    final result = _type(d.type);
-    Expr overParams(Expr body, Expr Function(KName, Expr, Expr) binder) {
-      for (var i = d.params.length - 1; i >= 0; i--) {
-        body = binder(
-          KName.parse(d.params[i].binder.name),
-          paramTypes[i],
-          body,
+    final np = d.params.length;
+    final paramTypes = _telescope(d.params);
+    constants[d.ref] = self;
+    inductives[d.ref] = d;
+    final type = _wrap(d.params, paramTypes, Sort(_level(sort.level)), Pi.new);
+    final ctors = <ConstructorDecl>[];
+    var isRec = false;
+    _under(paramTypes, () {
+      for (var i = 0; i < d.constructors.length; i++) {
+        final c = d.constructors[i];
+        if (c.result != null) {
+          throw const NativeUnsupported('constructors with a result type');
+        }
+        final ref = ConstRef(d.ref.module, '${d.ref.name}.${c.name}');
+        final name = KName.parse(LeanNames.declaration(ref));
+        constants[ref] = name;
+        final fieldTypes = _telescope(c.fields);
+        final nf = fieldTypes.length;
+        for (var f = 0; f < nf; f++) {
+          if (!mentionsConst(fieldTypes[f], self)) continue;
+          // Only `self params` itself: under the params and f fields,
+          // param p is index f + (np - 1 - p).
+          final direct = mkApp(Const(self, const []), [
+            for (var p = 0; p < np; p++) BVar(f + np - 1 - p),
+          ]);
+          if (fieldTypes[f] != direct) {
+            throw const NativeUnsupported(
+              'nested or reflexive occurrences of the type in a field',
+            );
+          }
+          isRec = true;
+        }
+        final result = mkApp(Const(self, const []), [
+          for (var p = 0; p < np; p++) BVar(nf + np - 1 - p),
+        ]);
+        ctors.add(
+          ConstructorDecl(
+            name,
+            const [],
+            _wrap(
+              d.params,
+              paramTypes,
+              _wrap(c.fields, fieldTypes, result, Pi.new),
+              Pi.new,
+            ),
+            induct: self,
+            index: i,
+            numParams: np,
+            numFields: nf,
+          ),
         );
       }
-      return body;
-    }
+    });
+    return (
+      InductiveDecl(
+        self,
+        const [],
+        type,
+        numParams: np,
+        numIndices: 0,
+        all: [self],
+        ctors: [for (final c in ctors) c.name],
+        isRec: isRec,
+        isReflexive: false,
+        numNested: 0,
+      ),
+      ctors,
+    );
+  }
 
-    final type = overParams(result, (n, t, b) => Pi(n, t, b));
-    final Expr body;
-    if (d.value case IrMatch(scrutinees: [IrBVar(index: final j)], :final arms)
-        when d.recursive) {
-      body = _natRec(d, self, j, arms, result);
-    } else {
-      if (_mentions(d.value, d.ref)) {
-        throw const NativeUnsupported('this form of recursion');
-      }
-      body = term(d.value);
+  /// `T.rec params (λ t, R) minor₁ … minorₖ t`, for a `match t:` on a
+  /// value of the native inductive type [ind] with one arm per
+  /// constructor, `ctor(x₁, …, xₙ) ↦ body`. A recursive call
+  /// `self(…, xᵢ, …)` on a recursive field, every other argument the
+  /// definition's own parameter, becomes that field's induction
+  /// hypothesis. Runs under the definition's parameters ([_scope]).
+  Expr _inductiveRec(
+    IrDefinition d,
+    KName self,
+    int j,
+    List<IrMatchArm> arms,
+    Expr result,
+    IrInductive ind,
+  ) {
+    final n = d.params.length;
+    final matched = n - 1 - j;
+    final np = ind.params.length;
+    // The matched parameter's type, elaborated where it is declared
+    // (under the parameters before it), then lifted under all of them.
+    final tyApp = liftLooseBVars(
+      _under(
+        _scope.sublist(_scope.length - n, _scope.length - n + matched),
+        () => _type(d.params[matched].binder.type),
+      ),
+      n - matched,
+    );
+    final (_, tyArgs) = appSpine(tyApp);
+    if (tyArgs.length != np) {
+      throw const NativeUnsupported('a partially applied inductive type');
     }
-    return (type, overParams(body, (n, t, b) => Lam(n, t, b)));
+    final indName = constants[ind.ref]!;
+    final minors = <Expr>[];
+    for (final c in ind.constructors) {
+      final ctorRef = ConstRef(ind.ref.module, '${ind.ref.name}.${c.name}');
+      final nf = c.fields.length;
+      final arm = arms.where((a) {
+        final (head, args) = ir.appSpine(a.patterns.single);
+        if (head is! IrConst || head.ref != ctorRef) return false;
+        if (args.length != np + nf || a.vars.length != nf) return false;
+        for (var q = 0; q < nf; q++) {
+          final x = args[np + q];
+          if (x is! IrBVar || x.index != nf - 1 - q) return false;
+        }
+        return true;
+      }).firstOrNull;
+      if (arm == null || arms.length != ind.constructors.length) {
+        throw const NativeUnsupported(
+          'a match other than one arm `ctor(fields) ↦ …` per constructor',
+        );
+      }
+      final fieldTypes = <Expr>[];
+      for (final v in arm.vars) {
+        fieldTypes.add(_under(fieldTypes, () => _type(v.type)));
+      }
+      // The recursive fields, by field index, each with its marker.
+      final recursive = <int, FVar>{};
+      for (var q = 0; q < nf; q++) {
+        final (h, _) = ir.appSpine(c.fields[q].binder.type);
+        if (h is IrConst && h.ref == ind.ref) {
+          recursive[q] = FVar(-1 - recursive.length);
+        }
+      }
+      final step = _under(
+        fieldTypes,
+        () => _t(arm.body, 0, (args, depth) {
+          if (args.length != n) return null;
+          FVar? marker;
+          for (var i = 0; i < n; i++) {
+            final a = args[i];
+            if (a is! IrBVar) return null;
+            if (i == matched) {
+              // A recursive field q: index depth + (nf - 1 - q).
+              final offset = a.index - depth;
+              if (offset < 0 || offset >= nf) return null;
+              marker = recursive[nf - 1 - offset];
+              if (marker == null) return null;
+            } else if (a.index != depth + nf + (n - 1 - i)) {
+              return null;
+            }
+          }
+          return marker;
+        }, self: d.ref),
+      );
+      final ihs = recursive.values.toList();
+      // Fields, then one hypothesis per recursive field (of type R, under
+      // the fields and the hypotheses before it).
+      var minor = abstractFVars(liftLooseBVars(step, ihs.length), ihs);
+      for (var q = ihs.length - 1; q >= 0; q--) {
+        minor = Lam(KName.parse('ih'), liftLooseBVars(result, nf + q), minor);
+      }
+      for (var q = nf - 1; q >= 0; q--) {
+        minor = Lam(KName.parse(arm.vars[q].name), fieldTypes[q], minor);
+      }
+      minors.add(minor);
+    }
+    final motive = Lam(KName.parse('t'), tyApp, liftLooseBVars(result, 1));
+    return mkApp(Const(indName.str('rec'), [_sortLevel(result)]), [
+      ...tyArgs,
+      motive,
+      ...minors,
+      BVar(j),
+    ]);
   }
 
   /// `Nat.rec (λ _, R) base (λ k ih, step) n`, for `match n: 0 ↦ base;
@@ -143,17 +399,21 @@ final class NativeElaborator {
     // then put under `k, ih`: everything shifts by one, the marker becomes
     // `ih` (index 0 at its depth).
     final marker = FVar(-1);
-    final step = _t(succ.body, 0, (args, depth) {
-      if (args.length != n) return null;
-      for (var i = 0; i < n; i++) {
-        final a = args[i];
-        // Under the arm's `k` (+1) and [depth] binders, parameter i is
-        // index depth + 1 + (n - 1 - i); `k` is index depth.
-        final want = i == matched ? depth : depth + 1 + (n - 1 - i);
-        if (a is! IrBVar || a.index != want) return null;
-      }
-      return marker;
-    }, self: d.ref);
+    final succBody = succ.body;
+    final step = _under(
+      [nat],
+      () => _t(succBody, 0, (args, depth) {
+        if (args.length != n) return null;
+        for (var i = 0; i < n; i++) {
+          final a = args[i];
+          // Under the arm's `k` (+1) and [depth] binders, parameter i is
+          // index depth + 1 + (n - 1 - i); `k` is index depth.
+          final want = i == matched ? depth : depth + 1 + (n - 1 - i);
+          if (a is! IrBVar || a.index != want) return null;
+        }
+        return marker;
+      }, self: d.ref),
+    );
     final stepBody = abstractFVars(liftLooseBVars(step, 1), [marker]);
     final motiveType = liftLooseBVars(result, 1);
     return mkApp(Const(KName.parse('Nat.rec'), _one), [
@@ -180,13 +440,70 @@ final class NativeElaborator {
     return found;
   }
 
-  /// A binder's type (a context entry or definition parameter): ℕ, `Prop`,
-  /// or a proposition (a hypothesis). Anything else fails in [term].
+  /// A binder's type (a context entry, parameter or field): ℕ, a sort, a
+  /// project inductive type, or a proposition (a hypothesis). Anything else
+  /// fails in [term].
   Expr _type(IrTerm t) {
     if (_isNat(t)) return nat;
-    if (t is IrSort && t.isProp) return Sort(Level.zero);
-    // A proposition used as a hypothesis type.
+    if (t is IrSort) return Sort(_level(t.level));
     return term(t);
+  }
+
+  /// A concrete universe level (universe variables are not supported).
+  static Level _level(IrLevel l) {
+    final c = l.concrete;
+    if (c == null) throw const NativeUnsupported('universe variables');
+    var level = Level.zero;
+    for (var i = 0; i < c; i++) {
+      level = level.succ();
+    }
+    return level;
+  }
+
+  /// The type of the open term [e] (under [_scope]), inferred by the
+  /// kernel: [e] is closed over the scope by λs, inferred, and the scope's
+  /// Πs are taken off again, leaving a type at [e]'s own depth.
+  Expr _typeOf(Expr e) {
+    final env = this.env;
+    if (env == null) {
+      throw const NativeUnsupported('typing without an environment');
+    }
+    var closed = e;
+    for (var i = _scope.length - 1; i >= 0; i--) {
+      closed = Lam(KName.parse('x'), _scope[i], closed);
+    }
+    final tc = TypeChecker(env);
+    try {
+      var type = tc.infer(closed);
+      for (var i = 0; i < _scope.length; i++) {
+        final w = tc.whnf(type);
+        if (w is! Pi) throw KernelError('not a function type');
+        type = w.body;
+      }
+      return type;
+    } on KernelError catch (e) {
+      throw NativeUnsupported('a term the kernel cannot type ($e)');
+    }
+  }
+
+  /// The universe level of the type [t] (under [_scope]): `Sort u` is its
+  /// type. Without an [env], 1 (ℕ's). Used for the motive of a recursor
+  /// and the level of an equation.
+  Level _sortLevel(Expr t) {
+    if (env == null || identical(t, nat)) return Level.zero.succ();
+    final env_ = env!;
+    final s = TypeChecker(env_).whnf(_typeOf(t));
+    if (s is! Sort) throw const NativeUnsupported('a type of no sort');
+    return s.level;
+  }
+
+  /// The carrier of an equation whose left side is [a], with its level:
+  /// inferred when an [env] is given, else ℕ (`(ℕ, 1)`). Used by
+  /// [_binary] for `=` and `≠`, whose IR does not record a type.
+  (Expr, Level) _carrier(Expr a) {
+    if (env == null) return (nat, Level.zero.succ());
+    final type = _typeOf(a);
+    return (type, _sortLevel(type));
   }
 
   /// Whether the IR type [t] is ℕ: the only carrier of the fragment.
@@ -207,6 +524,10 @@ final class NativeElaborator {
     switch (t) {
       case IrBVar(:final index):
         return BVar(index);
+      case IrSort(:final level):
+        return Sort(_level(level));
+      case IrConst(:final ref) when ref == Prelude.nat.ref:
+        return nat;
       case IrNatLit(:final value, :final type):
         if (!_isNat(type) && type is! IrHole) {
           throw const NativeUnsupported('a numeral that is not natural');
@@ -230,7 +551,12 @@ final class NativeElaborator {
         bound: null,
         :final body,
       ):
-        return Pi(KName.parse(binder.name), _binderType(binder), go(body, 1));
+        final ty = _binderType(binder);
+        return Pi(
+          KName.parse(binder.name),
+          ty,
+          _under([ty], () => go(body, 1)),
+        );
       case IrQuant(
         kind: IrQuantKind.exists,
         :final binder,
@@ -238,9 +564,9 @@ final class NativeElaborator {
         :final body,
       ):
         final ty = _binderType(binder);
-        return mkApp(_c('Exists', _one), [
+        return mkApp(Const(KName.parse('Exists'), [_sortLevel(ty)]), [
           ty,
-          Lam(KName.parse(binder.name), ty, go(body, 1)),
+          Lam(KName.parse(binder.name), ty, _under([ty], () => go(body, 1))),
         ]);
       case IrConst() || IrApp() when _projectHead(t) != null:
         final (head, args) = ir.appSpine(t);
@@ -274,11 +600,14 @@ final class NativeElaborator {
     return constants.containsKey(head.ref) || !head.ref.isStd ? head.ref : null;
   }
 
+  /// A quantifier's binder type: ℕ, or (with an [env] to type equations
+  /// over it) a project inductive type.
   Expr _binderType(IrBinder b) {
-    if (!_isNat(b.type)) {
+    if (_isNat(b.type)) return nat;
+    if (env == null) {
       throw const NativeUnsupported('quantifiers over other types than ℕ');
     }
-    return nat;
+    return _type(b.type);
   }
 
   Expr _binary(IrBinaryOp op, Expr a, Expr Function() b) {
@@ -312,10 +641,10 @@ final class NativeElaborator {
             mkApp(_c('instPowNat', [Level.zero]), [nat, _c('instNatPowNat')]),
           ]),
         );
-      case IrBinaryOp.eq:
-        return mkApp(_c('Eq', _one), [nat, a, b()]);
-      case IrBinaryOp.ne:
-        return mkApp(_c('Ne', _one), [nat, a, b()]);
+      case IrBinaryOp.eq || IrBinaryOp.ne:
+        final (carrier, level) = _carrier(a);
+        final rel = op == IrBinaryOp.eq ? 'Eq' : 'Ne';
+        return mkApp(Const(KName.parse(rel), [level]), [carrier, a, b()]);
       case IrBinaryOp.le:
         return mkApp(_c('LE.le', [Level.zero]), [nat, _c('instLENat'), a, b()]);
       case IrBinaryOp.lt:

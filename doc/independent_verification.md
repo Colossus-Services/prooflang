@@ -199,15 +199,26 @@ statement linking and pins like any certificate.
   (0.2 s), so nothing in it is trusted.
 - **Elaboration** (`native_elaborator.dart`): ProofLang IR to kernel terms,
   for natural numbers with `+ - * / % ^`, the relations `= ≠ < ≤ > ≥`,
-  `∧ ∨ ¬ → ↔`, `Prop` variables, `∀` and `∃` over ℕ, and the project's own
-  definitions.
+  `∧ ∨ ¬ → ↔`, `Prop` variables, `∀` and `∃`, and the project's own
+  definitions and inductive types.
   - Plain definitions translate directly.
   - Structural recursion on ℕ (`match n: 0 ↦ …, k + 1 ↦ …`) compiles to
     `Nat.rec`.
+  - **Inductive types** (since 0.9.0) compile to kernel inductive types,
+    if they are parameterised, not indexed, mutual or nested. The kernel
+    checks them (positivity, universes) and generates their recursor.
+  - Structural recursion on a value of such a type (`match t:`, one arm
+    per constructor) compiles to its recursor. A recursive call on a
+    recursive field becomes that field's induction hypothesis.
+  - `=` and `≠` take their type from the kernel, which infers the left
+    side's type under the binders in scope. So equations between trees,
+    or between propositions, are typed correctly.
   - Compilation is deterministic, so `verify --offline` links a native
-    definition by compiling the ProofLang definition again and comparing
-    digests. That covers the recursive definitions the importer cannot
-    convert back.
+    definition or inductive type by compiling the ProofLang one again and
+    comparing digests. A type's constructors are linked with it. Its
+    recursor is linked too, since the kernel generates it from the
+    checked type. That covers the recursive definitions and types the
+    importer cannot convert back.
 - **Proving** (`native_prover.dart`) produces proof terms:
   - an assumption, or a component of one;
   - `rfl` by kernel computation, and `≤` reflexivity;
@@ -223,29 +234,41 @@ statement linking and pins like any certificate.
     - an equation from an equation hypothesis, scaled, then cancelled;
     - an inequality from one or two scaled order hypotheses, with
       equations used in both directions;
-    - `=` also from `≤` both ways.
+    - `=` also from `≤` both ways;
+    - since 0.9.0, an inequality between **polynomials**. Each side is
+      normalised to a sum of monomials, proved by ring normalisation, and
+      the monomials are the atoms of the combination. Example:
+      `(k+5)^2 ≤ 2·pow2(k+4)` from `(k+4)^2 ≤ pow2(k+4)`.
 
     The search picks coefficients from 1 to 3; it is untrusted like the
     rest, and its result is kernel-checked;
   - `∧`, `∨`, and `∃` with small witnesses;
   - citation of an earlier native theorem;
-  - induction on ℕ (`Nat.rec`), whose step can also close by congruence
-    from the hypothesis.
+  - **induction** on ℕ (`Nat.rec`) and, since 0.9.0, on the project's
+    inductive types (their recursor). Each case gets one hypothesis per
+    recursive field, and steps can also close by **congruence**: a
+    constructor on both sides, each field equal by any closer
+    (`node(mirror(mirror(l)), v, …) = node(l, v, …)` from the hypotheses).
 
   Anything else is reported with the reason it needs Lean.
 
-On the automation benchmark, **25 of 41 obligations are proved, certified
-and verified with no Lean installed** (16 in 0.7.0; see
+  The prover's searches compare terms with a small reduction budget, so
+  a "no" stays cheap; the kernel's check of the final proof is not
+  budgeted that way.
+
+On the automation benchmark, **29 of 41 obligations are proved, certified
+and verified with no Lean installed** (16 in 0.7.0, 25 in 0.8.0; see
 `example/automation/README.md`, pinned by
-`test/native/native_benchmark_test.dart`). The 20-module benchmark
-proves none natively: all of its proofs are hand-written Lean `by:` blocks,
-or about ℝ and sets.
+`test/native/native_benchmark_test.dart`). Two of them, `pow2_ge_square`
+and its search variant, are obligations Lean's strategies leave open. The
+20-module benchmark proves none natively: all of its proofs are
+hand-written Lean `by:` blocks, or about ℝ and sets.
 
 Next, by value:
-- `∣` (divisibility, as `∃ k, b = a * k` with ring-checked witnesses);
-- ℤ;
-- induction from a base other than 0 (`pow2_ge_square`);
-- user inductive types (recursors other than `Nat.rec`);
+- ℤ, through Init's `Int.Internal.Linear`;
+- `∣` (divisibility, as `∃ k, b = a * k` with ring-checked witnesses, and
+  case analysis on `n % 2` for parity);
+- indexed, mutual and nested inductive types;
 - a Mathlib snapshot, for ℝ and sets.
 
 `by:` blocks are Lean tactic text, so they always need Lean, or a
@@ -256,5 +279,6 @@ certificate made with it.
 - **Stage 1 (0.6.0, done):** verification without Lean. Certificates, the
   kernel, `verify --offline`, statement linking, pins, and the no-Lean CI
   job.
-- **Stage 2 (first fragment in 0.7.0; ring and hypotheses in 0.8.0):**
+- **Stage 2 (first fragment in 0.7.0; ring and hypotheses in 0.8.0;
+  inductive types and polynomial combinations in 0.9.0):**
   building without Lean, as above. The fragment grows by the list above.

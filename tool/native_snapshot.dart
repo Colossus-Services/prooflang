@@ -22,7 +22,7 @@ import 'package:path/path.dart' as p;
 /// The roots, as the exporter's command line takes them.
 const snapshotRoots = [
   // Logic and equality.
-  'Eq.refl', 'Eq.symm', 'Eq.trans', 'Eq.mpr', 'Eq.mp', 'congrArg', //
+  'Eq.refl', 'Eq.symm', 'Eq.trans', 'Eq.mpr', 'Eq.mp', 'congrArg', 'congr', //
   'of_decide_eq_true', 'of_eq_true', 'True.intro', 'And.intro', 'Or.inl',
   'Or.inr', 'Iff.intro', 'Exists.intro', 'Ne', 'Not', 'absurd', 'trivial',
   // Natural numbers, their instances and decision procedures.
