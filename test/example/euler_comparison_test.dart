@@ -19,14 +19,52 @@ void main() {
 
   test('COMPARISON.md contains the measured table', () {
     final lean = measureLean(File('$dir/Baseline.lean').readAsStringSync());
-    final pl = measureProofLang(
-      File('$dir/Euler.prooflang').readAsStringSync(),
+    final source = File('$dir/Euler.prooflang').readAsStringSync();
+    final automatedSource = File('$dir/EulerAutomated.prooflang')
+        .readAsStringSync();
+    expectMetricsTable(
+      dir,
+      renderTable(
+        lean,
+        measureProofLang(source),
+        'Euler.prooflang',
+        automated: measureProofLang(automatedSource),
+        automatedFile: 'EulerAutomated.prooflang',
+        steps: [proofSteps(source), proofSteps(automatedSource)],
+      ),
     );
-    expectMetricsTable(dir, renderTable(lean, pl, 'Euler.prooflang'));
   });
 
-  test('the three modules elaborate together without errors', () {
-    final files = ['Euler', 'Bridge', 'Imported'];
+  test('the automated proof states the same theorems', () {
+    final c = Compilation.run(
+      MemorySourceProvider({
+        for (final f in ['Euler', 'EulerAutomated'])
+          '$dir/$f.prooflang': File('$dir/$f.prooflang').readAsStringSync(),
+      }),
+      root: dir,
+      config: null,
+      entryPaths: ['$dir/Euler.prooflang', '$dir/EulerAutomated.prooflang'],
+    );
+    expect(c.hasErrors, isFalse);
+    String hashOf(String module, String name) => c.elaboration.modules
+        .singleWhere((m) => m.name == module)
+        .hashes[ConstRef(module, name)]!;
+    for (final t in [
+      'mul_mod_mem',
+      'mul_mod_injective',
+      'image_mul_mod',
+      'prod_mul_mod',
+      'prod_coprime',
+      'euler',
+      'totient_prime',
+      'fermat',
+    ]) {
+      expect(hashOf('EulerAutomated', t), hashOf('Euler', t), reason: t);
+    }
+  });
+
+  test('the four modules elaborate together without errors', () {
+    final files = ['Euler', 'EulerAutomated', 'Bridge', 'Imported'];
     final c = Compilation.run(
       MemorySourceProvider({
         for (final f in files)

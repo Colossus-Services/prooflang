@@ -322,6 +322,33 @@ void main() {
       expect(lemmas.take(2), ['M.dvd_mul_of_left', 'M.dvd_mul_any']);
     });
 
+    test('a variables-only conclusion needs all its hypotheses matched', () {
+      // `large` concludes just `p ≥ n`: offered where the goal supplies
+      // `Prime(p)` and `p ∣ n! + 1`, not to every `≥` goal.
+      const lemma =
+          'theorem large(n, p ∈ ℕ, hp: Prime(p), hd: p ∣ n! + 1): p ≥ n\n'
+          'proof large: by: sorry\n';
+      expect(
+        offered(
+          // The extra `p > 0` keeps the sequent from being `large`'s own
+          // (which direct resolution would cite without a search).
+          '${lemma}theorem t(n ∈ ℕ): '
+              '∀ p ∈ ℕ: p > 0 → Prime(p) → p ∣ n! + 1 → p ≥ n\n'
+              'proof t: strategy search\n',
+          't',
+        ),
+        contains('M.large'),
+      );
+      expect(
+        offered(
+          '${lemma}theorem u(x, y ∈ ℕ, h: Prime(x)): x + y ≥ y\n'
+              'proof u: strategy search\n',
+          'u',
+        ),
+        isNot(contains('M.large')),
+      );
+    });
+
     test('a theorem is never offered to its own search', () {
       final lemmas = offered(
         'definition double(n ∈ ℕ) → ℕ: n + n\n'

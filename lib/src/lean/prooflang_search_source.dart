@@ -102,7 +102,10 @@ def runStep (text : String) : TacticM Unit := do
       (fun c => { c with initHeartbeats := start, maxHeartbeats := 40000 * 1000 })
       (evalTactic stx)
 
-/-- Best-first search from the current state; see the file header. [key]
+/-- Best-first search from the current state; see the file header. Every
+restore also restores the info trees (`restoreInfo := true`): otherwise the
+abandoned trial steps' trees stay in the declaration, and linters report
+on steps that are not part of the proof (e.g. "unused simp argument"). [key]
 names the obligation in the found-message, so ProofLang can store the
 script and replay it on the next build instead of searching again. -/
 def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") :
@@ -129,12 +132,12 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
     let some node := frontier[bi]? | break
     frontier := frontier.eraseIdxIfInBounds bi
     if node.script.size ≥ maxScript then continue
-    node.state.restore
+    node.state.restore (restoreInfo := true)
     let goalsBefore := (← getGoals).length
     let steps := fixedSteps.toArray ++ (← goalSteps) ++ lemmaSteps lemmas
     for step in steps do
       if (← IO.monoMsNow) > deadline then break
-      node.state.restore
+      node.state.restore (restoreInfo := true)
       tried := tried + 1
       let ok ← tryCatchRuntimeEx (do runStep step; pure true) (fun _ => pure false)
       if !ok then continue
@@ -150,7 +153,7 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
       if seen.contains key then continue
       seen := seen.insert key
       frontier := frontier.push { state := ← saveState, script, score := ← score, cost }
-  root.restore
+  root.restore (restoreInfo := true)
   throwError "ProofLang search: no proof within depth {depth} and {timeoutMs} ms \
     ({tried} steps tried)"
 

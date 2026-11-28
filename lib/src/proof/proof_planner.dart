@@ -307,6 +307,8 @@ final class ProofPlanner {
       final matched = l.hypotheses
           .where((h) => target.hypotheses.any((g) => _ShapeLemma.matches(h, g)))
           .length;
+      // A variables-only conclusion says nothing by itself.
+      if (l.generalConclusion && matched < l.hypotheses.length) continue;
       ranked.add((l, matched));
     }
     int rank((_ShapeLemma, int) e) =>
@@ -491,26 +493,41 @@ final class _ShapeLemma {
   /// matching lemmas.
   final int specificity;
 
-  _ShapeLemma(this.theorem, this.hypotheses, this.conclusion)
-    : specificity = _specificity(conclusion);
+  _ShapeLemma(
+    this.theorem,
+    this.hypotheses,
+    this.conclusion, {
+    this.generalConclusion = false,
+  }) : specificity = _specificity(conclusion);
 
-  /// The lemma for [theorem], or null when its conclusion is too general
-  /// to be worth offering: a bare variable, or a relation between
-  /// variables only (`a = b` would match every equation). The root
-  /// relation itself does not count: only the structure of its sides.
+  /// A conclusion of variables only (`a ≥ b`): it matches every goal of its
+  /// relation, so the lemma is offered only when the goal supplies *all*
+  /// its hypotheses (`p ≥ n` from `Prime(p)` and `p ∣ n! + 1`).
+  final bool generalConclusion;
+
+  /// The lemma for [theorem], or null when it is too general to be worth
+  /// offering: a variables-only conclusion (`a = b`, a bare `p`; the root
+  /// relation does not count, only its sides) with no specific hypothesis
+  /// to narrow it down.
   static _ShapeLemma? of(
     ConstRef theorem,
     List<IrContextEntry> context,
     IrTerm statement,
   ) {
     final (:hypotheses, :conclusion) = split(context, statement);
-    final specific = switch (conclusion) {
+    int sides(IrTerm t) => switch (t) {
       IrBinary(:final left, :final right) =>
-        _specificity(left) + _specificity(right) > 0,
-      _ => _specificity(conclusion) > 0,
+        _specificity(left) + _specificity(right),
+      _ => _specificity(t),
     };
-    if (!specific) return null;
-    return _ShapeLemma(theorem, hypotheses, conclusion);
+    final general = sides(conclusion) == 0;
+    if (general && !hypotheses.any((h) => sides(h) > 0)) return null;
+    return _ShapeLemma(
+      theorem,
+      hypotheses,
+      conclusion,
+      generalConclusion: general,
+    );
   }
 
   /// [goal]'s hypotheses (the context's, then the premises of its leading

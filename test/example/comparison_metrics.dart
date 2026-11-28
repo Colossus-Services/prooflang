@@ -124,25 +124,86 @@ Metrics measureProofLang(
 }
 
 /// The Markdown table comparing [lean] (`Baseline.lean`) with [pl]
-/// (the ProofLang file [proofLangFile]).
-String renderTable(Metrics lean, Metrics pl, String proofLangFile) {
+/// (the ProofLang file [proofLangFile]) and, when given, [automated] (the
+/// same development proved with automation, [automatedFile]).
+///
+/// With [steps] (one per ProofLang column, from [proofSteps]), a last row
+/// says how the proofs are given: strategy steps / `by:` blocks.
+String renderTable(
+  Metrics lean,
+  Metrics pl,
+  String proofLangFile, {
+  Metrics? automated,
+  String? automatedFile,
+  List<({int strategies, int tactics})>? steps,
+}) {
+  final columns = [lean, pl, ?automated];
   String row(String label, String category) {
     String cell(Metrics m) =>
         '${m.lines[category] ?? 0} lines, ${m.tokens[category] ?? 0} tokens';
-    return '| $label | ${cell(lean)} | ${cell(pl)} |';
+    return '| $label | ${columns.map(cell).join(' | ')} |';
   }
 
+  String total(Metrics m) =>
+      '**${m.totalLines} lines, ${m.totalTokens} tokens**';
   return [
-    '| | Lean 4 (`Baseline.lean`) | ProofLang (`$proofLangFile`) |',
-    '|---|---|---|',
+    '| | Lean 4 (`Baseline.lean`) | ProofLang (`$proofLangFile`) |'
+        '${automated == null ? '' : ' ProofLang, automated (`$automatedFile`) |'}',
+    '|---|---|---|${automated == null ? '' : '---|'}',
     row('Definitions', 'definition'),
     row('Theorem statements', 'statement'),
     row('Proofs', 'proof'),
     row('Other (namespaces, module)', 'other'),
-    '| **Total** | **${lean.totalLines} lines, ${lean.totalTokens} tokens** '
-        '| **${pl.totalLines} lines, ${pl.totalTokens} tokens** |',
+    '| **Total** | ${columns.map(total).join(' | ')} |',
+    if (steps != null)
+      '| Proof steps: strategy / `by:` | — | '
+          '${steps.map((s) => '${s.strategies} / ${s.tactics}').join(' | ')} |',
     '',
   ].join('\n');
+}
+
+/// How the proofs of [text] (a ProofLang file) are given: `strategy` steps
+/// and claims closed by default automation versus `by:` tactic blocks —
+/// the share of the proof work the automation does. Counted over proof
+/// declarations, excluding [excludeDeclarations].
+({int strategies, int tactics}) proofSteps(
+  String text, {
+  Set<String> excludeDeclarations = const {},
+}) {
+  final file = SourceFile('Example.prooflang', text);
+  final r = parse(file);
+  var strategies = 0, tactics = 0;
+  void step(ProofStep s) {
+    switch (s) {
+      case StrategyStep():
+        strategies++;
+      case TacticStep():
+        tactics++;
+      case StructuredProof(steps: final haves, :final conclusion):
+        for (final h in haves) {
+          // A claim without a step is proved by `strategy automatic`.
+          if (h.justification case final s?) {
+            step(s);
+          } else {
+            strategies++;
+          }
+        }
+        if (conclusion case final c?) {
+          step(c);
+        } else {
+          strategies++;
+        }
+      case CalcStep():
+        strategies++;
+    }
+  }
+
+  for (final d in r.module.declarations) {
+    if (d is ProofDecl && !excludeDeclarations.contains(d.name.name)) {
+      step(d.step);
+    }
+  }
+  return (strategies: strategies, tactics: tactics);
 }
 
 /// Checks (or, with UPDATE_GOLDENS=1, rewrites) the table between the

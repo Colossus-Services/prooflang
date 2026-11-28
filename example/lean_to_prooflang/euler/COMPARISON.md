@@ -16,9 +16,10 @@ Every claim below is checked by Lean's kernel or by a test.
 | [`Baseline.lean`](Baseline.lean) | the elementary proof in plain Lean 4: the like-for-like baseline | compiles against Mathlib's elementary library |
 | [`Euler.prooflang`](Euler.prooflang) | the same proof in ProofLang, with textbook definitions | `prooflang verify`: 8/8 kernel-verified |
 | [`Bridge.prooflang`](Bridge.prooflang) | the ProofLang statement, proved by Mathlib's theorem | `prooflang verify`: kernel-verified |
+| [`EulerAutomated.prooflang`](EulerAutomated.prooflang) | the same theorems, with automation where it applies | `prooflang verify`: 8/8 kernel-verified |
 
-`prooflang verify example/lean_to_prooflang/euler` verifies all three modules:
-10 of 10 obligations.
+`prooflang verify example/lean_to_prooflang/euler` verifies all four modules:
+18 of 18 obligations.
 
 ### What Mathlib has
 
@@ -145,13 +146,14 @@ are those of the Euclid example. `test/example/euler_comparison_test.dart`
 measures the numbers and pins this table:
 
 <!-- metrics:begin -->
-| | Lean 4 (`Baseline.lean`) | ProofLang (`Euler.prooflang`) |
-|---|---|---|
-| Definitions | 2 lines, 25 tokens | 8 lines, 94 tokens |
-| Theorem statements | 14 lines, 260 tokens | 12 lines, 291 tokens |
-| Proofs | 35 lines, 344 tokens | 44 lines, 348 tokens |
-| Other (namespaces, module) | 7 lines, 14 tokens | 5 lines, 14 tokens |
-| **Total** | **58 lines, 643 tokens** | **69 lines, 747 tokens** |
+| | Lean 4 (`Baseline.lean`) | ProofLang (`Euler.prooflang`) | ProofLang, automated (`EulerAutomated.prooflang`) |
+|---|---|---|---|
+| Definitions | 2 lines, 25 tokens | 8 lines, 94 tokens | 8 lines, 94 tokens |
+| Theorem statements | 14 lines, 260 tokens | 12 lines, 291 tokens | 12 lines, 291 tokens |
+| Proofs | 35 lines, 344 tokens | 44 lines, 348 tokens | 46 lines, 369 tokens |
+| Other (namespaces, module) | 7 lines, 14 tokens | 5 lines, 14 tokens | 5 lines, 14 tokens |
+| **Total** | **58 lines, 643 tokens** | **69 lines, 747 tokens** | **71 lines, 768 tokens** |
+| Proof steps: strategy / `by:` | — | 0 / 8 | 3 / 9 |
 <!-- metrics:end -->
 
 **Again, ProofLang is not shorter overall.**
@@ -174,10 +176,28 @@ measures the numbers and pins this table:
   - What remains is the `proof name:` / `by:` overhead, which costs lines
     rather than tokens. The tactics are Lean tactics either way.
 
-  Automation is the lever for shorter proofs. Since 0.4.0 it includes
-  structured proofs (`have` claims) and `induction`, `simplify`, `rewrite`
-  and `search`. This example still uses `by:` blocks, to stay like-for-like
-  with the baseline.
+**Automation does not shorten this proof.** `EulerAutomated.prooflang`
+proves the same eight theorems: the test checks that every statement has the
+same semantic hash as in `Euler.prooflang`. It is 2 lines *longer*. That is
+a measured negative result, and it shows where ProofLang's automation stops:
+
+- **The Finset plumbing stays cited.** `mul_mod_mem`, `mul_mod_injective`,
+  `image_mul_mod`, `prod_mul_mod` and `prod_coprime` need specific Mathlib
+  lemmas (`Finset.card_image_of_injOn`, `Finset.prod_image`,
+  `Nat.ModEq.cancel_left_of_coprime`, …). No portfolio tactic finds them,
+  and the strategies' lemma indexes hold ProofLang theorems only.
+- **Search does the corollary.** In `fermat`, the claims `Totient(p) = p - 1`
+  and `ModEq(p, a ^ Totient(p), 1)` are each found by `strategy search`.
+  The shape index offers `totient_prime` and `euler`, whose conclusions
+  match and whose hypotheses are in context. `strategy automatic` then
+  rewrites one claim with the other. That costs 6 lines where the citation
+  `rw [← totient_prime p hp]; exact euler …` costs 2. The automated
+  version's value is that no lemma name or argument is written by hand, not
+  brevity.
+
+The lever this example points to is a Mathlib-backed lemma index, which
+would offer `Finset.prod_image`-like lemmas to `search` by shape. That is
+open (§5).
 
 ## 4. What ProofLang does improve here
 
@@ -199,4 +219,5 @@ measures the numbers and pins this table:
 | No `Finset.image`, so the permutation step is inlined | **fixed (0.4.0):** set image `{f(x) \| x ∈ S}`, mapped to `Finset.image` / `Set.image` |
 | No `Prime` in the prelude, so it was an extern | **fixed (0.4.0):** the NumberTheory prelude |
 | Statements that are equal only by unfolding definitions get different hashes | **by design:** hashes do not unfold, and a bridge theorem checks the equality in the kernel |
-| `strategy automatic` cannot do these proofs | **partly addressed (0.4.0):** `have` claims and the `induction` / `simplify` / `rewrite` / `search` strategies. This example keeps `by:` to stay like-for-like |
+| `strategy automatic` cannot do these proofs | **partly addressed (0.4.0, 0.5.0):** claims, `calc`, the `induction` / `simplify` / `rewrite` / `search` strategies and the shape index. `EulerAutomated.prooflang` measures what they do here: the corollary, not the Finset steps |
+| Strategies cannot find Mathlib lemmas by shape | **open:** the indexes hold ProofLang theorems only |

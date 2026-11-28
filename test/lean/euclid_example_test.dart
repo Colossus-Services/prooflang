@@ -53,7 +53,8 @@ void main() {
       () async {
         final (code, out) = await run(['verify', dir]);
         expect(code, 0, reason: out);
-        expect(out, contains('7 obligations: 7 verified, 0 failed, 0 open'));
+        // Euclid (6), EuclidAutomated (5), Imported (1).
+        expect(out, contains('12 obligations: 12 verified, 0 failed, 0 open'));
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );

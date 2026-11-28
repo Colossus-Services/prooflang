@@ -99,7 +99,10 @@ every free variable (a parameter, a stripped `∀`) is a wildcard, and the
 rest must agree: constants, operators, and variables bound inside the
 pattern.
 - **Too general.** A conclusion whose sides are only variables (`a = b`,
-  `p`) would match everything, so it is not indexed.
+  `p ≥ n`) would match every goal of its relation. Such a theorem is
+  indexed only when it has a specific hypothesis, and it is offered only
+  when the goal supplies *all* of its hypotheses: `p ≥ n` from `Prime(p)`
+  and `p ∣ n! + 1`.
 - **Ranking.** First the theorems whose hypotheses all match one of the
   goal's (so `apply` then `assumption` closes it). Then by how many
   hypotheses match. Then by the more specific conclusion. At most 6 are

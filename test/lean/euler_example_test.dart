@@ -53,7 +53,8 @@ void main() {
       () async {
         final (code, out) = await run(['verify', dir]);
         expect(code, 0, reason: out);
-        expect(out, contains('10 obligations: 10 verified, 0 failed, 0 open'));
+        // Euler (8), EulerAutomated (8), Bridge (1), Imported (1).
+        expect(out, contains('18 obligations: 18 verified, 0 failed, 0 open'));
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );

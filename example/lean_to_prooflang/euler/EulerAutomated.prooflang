@@ -1,0 +1,100 @@
+module EulerAutomated
+
+-- Euler's theorem again, with ProofLang's automation where it applies:
+-- claims (`have`), `calc`, and `strategy search`, which finds the earlier
+-- theorems through the shape index. The Finset plumbing (images,
+-- products) stays cited: no portfolio tactic finds those lemmas. Compare
+-- Euler.prooflang and COMPARISON.md.
+
+import lean Mathlib.Data.Nat.ModEq
+import lean Mathlib.Data.Nat.Totient
+import lean Mathlib.Data.Nat.GCD.BigOperators
+import lean Mathlib.Algebra.BigOperators.Group.Finset.Basic
+
+definition ModEq(n ∈ ℕ, a ∈ ℕ, b ∈ ℕ) → Prop:
+    a % n = b % n
+
+definition Coprime(a ∈ ℕ, b ∈ ℕ) → Prop:
+    gcd(a, b) = 1
+
+definition Residues(n ∈ ℕ) → Finset(ℕ):
+    {r ∈ range(n) | gcd(n, r) = 1}
+
+definition Totient(n ∈ ℕ) → ℕ:
+    card(Residues(n))
+
+theorem mul_mod_mem(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n), r ∈ Residues(n)):
+    a * r % n ∈ Residues(n)
+
+proof mul_mod_mem:
+    by:
+        simp only [Residues, Finset.mem_filter, Finset.mem_range] at hr ⊢
+        refine ⟨Nat.mod_lt _ (by omega), ?_⟩
+        rw [Nat.gcd_comm, ← Nat.gcd_rec]
+        exact Nat.Coprime.mul_right (Nat.Coprime.symm ha) hr.2
+
+theorem mul_mod_injective(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n)):
+    ∀ r, s ∈ Residues(n): a * r % n = a * s % n → r = s
+
+proof mul_mod_injective:
+    by:
+        intro r hr s hs h
+        simp only [Residues, Finset.mem_filter, Finset.mem_range] at hr hs
+        have hrs := Nat.ModEq.cancel_left_of_coprime (Nat.Coprime.symm ha) h
+        rwa [Nat.ModEq, Nat.mod_eq_of_lt hr.1, Nat.mod_eq_of_lt hs.1] at hrs
+
+theorem image_mul_mod(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n)):
+    {a * r % n | r ∈ Residues(n)} = Residues(n)
+
+proof image_mul_mod:
+    by:
+        apply Finset.eq_of_subset_of_card_le
+        · intro x hx
+          obtain ⟨r, hr, rfl⟩ := Finset.mem_image.mp hx
+          exact mul_mod_mem a n ha r hr
+        · rw [Finset.card_image_of_injOn (mul_mod_injective a n ha)]
+
+theorem prod_mul_mod(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n)):
+    (∏ r ∈ Residues(n): a * r % n) = ∏ r ∈ Residues(n): r
+
+proof prod_mul_mod:
+    by:
+        conv_rhs => rw [← image_mul_mod a n ha]
+        rw [Finset.prod_image (mul_mod_injective a n ha)]
+
+theorem prod_coprime(n ∈ ℕ): Coprime(∏ r ∈ Residues(n): r, n)
+
+proof prod_coprime:
+    by: exact Nat.Coprime.prod_left fun r hr => Nat.Coprime.symm (Finset.mem_filter.mp hr).2
+
+theorem euler(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n)): ModEq(n, a ^ Totient(n), 1)
+
+proof euler:
+    have key: ModEq(n, a ^ Totient(n) * ∏ r ∈ Residues(n): r, 1 * ∏ r ∈ Residues(n): r)
+        by:
+            show Nat.ModEq n _ _
+            rw [one_mul, Totient, ← Finset.prod_const, ← Finset.prod_mul_distrib]
+            calc ∏ r ∈ Residues n, (a * r)
+                ≡ ∏ r ∈ Residues n, (a * r % n) [MOD n] := by
+                  simp only [Nat.ModEq]
+                  rw [Finset.prod_nat_mod]
+              _ = ∏ r ∈ Residues n, r := prod_mul_mod a n ha
+    by: exact Nat.ModEq.cancel_right_of_coprime (Nat.Coprime.symm (prod_coprime n)) key
+
+theorem totient_prime(p ∈ ℕ, hp: Prime(p)): Totient(p) = p - 1
+
+proof totient_prime:
+    by: rw [← Nat.totient_prime hp]; rfl
+
+-- Fermat as a corollary, found by search: `totient_prime` and `euler`
+-- conclude the claims' shapes, and their hypotheses are in context.
+theorem fermat(a ∈ ℕ, p ∈ ℕ, hp: Prime(p), ha: ¬ (p ∣ a)): ModEq(p, a ^ (p - 1), 1)
+
+proof fermat:
+    have coprime: Coprime(a, p)
+        by: exact ((Nat.Prime.coprime_iff_not_dvd hp).mpr ha).symm
+    have totient: Totient(p) = p - 1
+        strategy search
+    have euler_p: ModEq(p, a ^ Totient(p), 1)
+        strategy search
+    strategy automatic
