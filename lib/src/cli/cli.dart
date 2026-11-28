@@ -18,6 +18,7 @@ import '../source/source_file.dart';
 import '../syntax/lexer.dart';
 import '../syntax/parser.dart';
 import '../version.dart';
+import 'certificate_command.dart';
 import 'import_command.dart';
 import 'inspect_formats.dart';
 import 'lean_commands.dart';
@@ -54,7 +55,8 @@ Future<int> runCli(
         ..addCommand(CompileCommand(o, e))
         ..addCommand(ExportLeanCommand(o, e))
         ..addCommand(ExplainCommand(o, e))
-        ..addCommand(ImportLeanCommand(o, e));
+        ..addCommand(ImportLeanCommand(o, e))
+        ..addCommand(CheckCertificateCommand(o, e));
   try {
     final top = runner.parse(arguments);
     if (top['version'] == true) {

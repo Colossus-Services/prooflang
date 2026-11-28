@@ -32,6 +32,21 @@ const Map<String, Set<String>> allowedImports = {
   // Lean → ProofLang: reads exported `Expr`s into IR (and, from step 5,
   // prints ProofLang through the AST). It never depends on the elaborator.
   'importer': {'source', 'diagnostics', 'ast', 'syntax', 'ir', 'std'},
+  // The trusted core of offline verification: it depends on nothing else
+  // in the package, so it can be audited (and trusted) on its own.
+  'kernel': {},
+  // Offline verification: certificates checked by the kernel, statements
+  // linked back to ProofLang through the importer.
+  'verify': {
+    'source',
+    'diagnostics',
+    'ir',
+    'std',
+    'proof',
+    'lean',
+    'importer',
+    'kernel',
+  },
   'cli': {
     'source',
     'diagnostics',
@@ -42,6 +57,8 @@ const Map<String, Set<String>> allowedImports = {
     'proof',
     'lean',
     'importer',
+    'kernel',
+    'verify',
   },
 };
 
