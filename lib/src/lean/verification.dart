@@ -44,9 +44,10 @@ final class VerificationRecord {
   final String? reason;
   final String toolchain;
 
-  /// For `strategy search`: the tactic script the search found, which an
-  /// author can paste as `by:` to skip the search next time.
-  final String? searchScript;
+  /// For `strategy search`: the tactic scripts the searches found, in proof
+  /// order (one per `search` step, e.g. per `have` claim). An author can
+  /// paste each as `by:` to skip that search next time.
+  final List<String> searchScripts;
 
   VerificationRecord({
     required this.obligationId,
@@ -56,8 +57,9 @@ final class VerificationRecord {
     List<String> axioms = const [],
     this.reason,
     String? toolchain,
-    this.searchScript,
-  }) : axioms = List.unmodifiable(axioms),
+    List<String> searchScripts = const [],
+  }) : searchScripts = List.unmodifiable(searchScripts),
+       axioms = List.unmodifiable(axioms),
        toolchain = toolchain ?? LeanToolchain.identity;
 
   /// User-declared ProofLang axioms this verdict assumes.
@@ -73,7 +75,7 @@ final class VerificationRecord {
     'status': status.name,
     'axioms': axioms,
     'reason': ?reason,
-    'search': ?searchScript,
+    if (searchScripts.isNotEmpty) 'search': searchScripts,
     'toolchain': toolchain,
   };
 
@@ -149,8 +151,9 @@ ModuleVerification verifyModule(
       '${instance.qualified}.$law',
   };
 
-  /// Lean name → the script `prooflang_search` reported finding.
-  final searchScripts = <String, String>{};
+  /// Lean name → the scripts `prooflang_search` reported finding, in
+  /// message (hence source) order.
+  final searchScripts = <String, List<String>>{};
 
   VerificationRecord record(
     AuditTarget a,
@@ -164,7 +167,7 @@ ModuleVerification verifyModule(
     status: status,
     axioms: axioms,
     reason: reason,
-    searchScript: searchScripts[a.leanName],
+    searchScripts: searchScripts[a.leanName] ?? const [],
   );
 
   // A module that could not run at all fails every obligation in it.
@@ -199,7 +202,7 @@ ModuleVerification verifyModule(
       final decl = module.sourceMap.declarationAt(m.line);
       if (m.text.startsWith(found) && decl != null) {
         final script = m.text.substring(found.length).trim();
-        searchScripts[decl] = script;
+        (searchScripts[decl] ??= []).add(script);
         diagnostics.add(
           Diagnostic(
             ProofCodes.searchFound,

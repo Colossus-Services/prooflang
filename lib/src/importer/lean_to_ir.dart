@@ -142,6 +142,7 @@ final class LeanToIr {
         final def = _definition(d);
         if (def != null) {
           definitions.add(def);
+          _definitionParams[def.ref] = def.params;
           origins[def.ref] = d.name;
           _hashes[def.ref] = _hasher.hashDecl(def);
           _definitionByLean[d.name] = def.ref;
@@ -289,8 +290,10 @@ final class LeanToIr {
       while (type is LeanPi && body is LeanLam) {
         final pi = type;
         final domain = _term(pi.type, scope);
+        // Classified before the push: [domain] is under the outer scope.
+        final isProp = _isProp(domain, scope);
         final name = scope.push(body.name, domain);
-        params.add(_parameter(name, domain, pi.info, scope, d.name));
+        params.add(_parameter(name, domain, pi.info, isProp, d.name));
         type = pi.body;
         body = body.body;
       }
@@ -354,11 +357,14 @@ final class LeanToIr {
   /// A telescope entry for a Lean binder: implicit binders stay implicit
   /// (`{α: Type}`), instance binders become instance entries — supported
   /// for the prelude's classes, which ProofLang recognises as classes.
+  /// [isProp] is whether [domain] is a proposition, decided under the scope
+  /// *before* this binder is pushed (its de Bruijn indices are relative to
+  /// that scope).
   IrContextEntry _parameter(
     String name,
     IrTerm domain,
     LeanBinderInfo info,
-    _Scope scope,
+    bool isProp,
     String owner,
   ) {
     if (info == LeanBinderInfo.instImplicit) {
@@ -380,7 +386,7 @@ final class LeanToIr {
     }
     return IrContextEntry(
       IrBinder(name, domain),
-      _isProp(domain, scope) ? ContextKind.hypothesis : ContextKind.variable,
+      isProp ? ContextKind.hypothesis : ContextKind.variable,
     );
   }
 
@@ -405,11 +411,12 @@ final class LeanToIr {
     while (type is LeanPi) {
       final pi = type;
       final domain = _term(pi.type, scope);
+      final isProp = _isProp(domain, scope);
       final name = scope.push(
         _binderName(pi.name) == 'x' ? 'a' : pi.name,
         domain,
       );
-      params.add(_parameter(name, domain, pi.info, scope, lean));
+      params.add(_parameter(name, domain, pi.info, isProp, lean));
       type = pi.body;
     }
     final result = _term(type, scope);
@@ -601,13 +608,39 @@ final class LeanToIr {
     }
     final std = _stdByLean[head.name];
     final definition = _definitionByLean[head.name];
-    IrTerm fn = std != null
-        ? std.term
-        : IrConst(definition ?? _extern(head.name));
-    for (final a in args) {
-      fn = IrApp(fn, _term(a, s));
+    final ref = std?.ref ?? definition ?? _extern(head.name);
+    IrTerm fn = IrConst(ref);
+    // An instance argument is a hole, as the elaborator leaves it for Lean
+    // to infer: the Lean term's concrete instance (`instPreorderNat`) is
+    // not part of the statement's meaning.
+    final instances = _instancePositions(ref);
+    for (var i = 0; i < args.length; i++) {
+      final isInstance = i < instances.length && instances[i];
+      fn = IrApp(fn, isInstance ? const IrHole() : _term(args[i], s));
     }
     return fn;
+  }
+
+  /// Imported definitions' parameters, for [_instancePositions].
+  final Map<ConstRef, List<IrContextEntry>> _definitionParams = {};
+
+  /// For each leading parameter of [ref], whether it is an instance
+  /// parameter.
+  List<bool> _instancePositions(ConstRef ref) {
+    if (ref.isStd) {
+      final positions = <bool>[];
+      var t = Prelude.byRef(ref)?.type;
+      while (t is IrPi) {
+        positions.add(t.binder.info == BinderInfo.instance);
+        t = t.body;
+      }
+      return positions;
+    }
+    final params =
+        _definitionParams[ref] ??
+        _externs.where((e) => e.ref == ref).firstOrNull?.params ??
+        const <IrContextEntry>[];
+    return [for (final p in params) p.kind == ContextKind.instance];
   }
 
   // ===================================================================

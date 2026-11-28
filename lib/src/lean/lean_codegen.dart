@@ -128,6 +128,8 @@ final class _ModuleWriter {
   void _line([String text = '']) => _lines.add(text);
 
   LeanModuleOutput write() {
+    // The planner may only cite theorems this module's Lean can name.
+    gen.planner.enterModule(module.name, module.imports);
     final obligations = {
       for (final o in module.obligations) _originKey(o.origin): o,
     };
@@ -149,7 +151,7 @@ final class _ModuleWriter {
     _line('-- Do not edit: changes are overwritten by `prooflang build`.');
     for (final imp in [
       ..._imports(),
-      if (_usesSearch) LeanNames.searchModule,
+      if (_usesSearchResolved) LeanNames.searchModule,
     ]) {
       _line('import $imp');
     }
@@ -194,7 +196,7 @@ final class _ModuleWriter {
       sourceMap: LeanSourceMap(_map),
       audits: _audits,
       generatedImports: [
-        if (_usesSearch) LeanNames.searchModule,
+        if (_usesSearchResolved) LeanNames.searchModule,
         for (final m in module.imports) LeanNames.leanModuleOf(m),
       ],
     );
@@ -202,7 +204,7 @@ final class _ModuleWriter {
 
   /// Whether any obligation of the module (or any claim of a structured
   /// proof) uses `strategy search`, which needs the search support module.
-  late final bool _usesSearch = module.obligations.any(
+  late final bool _usesSearchResolved = module.obligations.any(
     (o) => _specUsesSearch(o.proof),
   );
 
@@ -525,9 +527,11 @@ final class _ModuleWriter {
       case SorryPlan():
         _line('${pad}sorry');
       case ReferencePlan(:final theorem):
+        // Only explicit parameters: Lean infers implicit and instance ones.
         final args = [
           for (var i = 0; i < context.length; i++)
-            if (context[i].kind != ContextKind.instance)
+            if (context[i].kind != ContextKind.instance &&
+                context[i].binder.info == BinderInfo.explicit)
               scope.nameAt(scope.length - context.length + i),
         ];
         _line(

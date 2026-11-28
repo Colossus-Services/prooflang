@@ -340,7 +340,8 @@ proof second_copy: strategy automatic
         final r = await records(['build', tmp.path]);
         expect(r['gauss']!['status'], 'verified');
         // The script the search found is reported, and contains induction.
-        expect(r['gauss']!['search'], contains('induction n'));
+        final scripts = (r['gauss']!['search'] as List).cast<String>();
+        expect(scripts.single, contains('induction n'));
         expect(r['false_claim']!['status'], 'failed');
         expect(r['false_claim']!['reason'], contains('ProofLang search'));
       },

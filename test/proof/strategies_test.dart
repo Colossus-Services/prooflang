@@ -107,6 +107,70 @@ void main() {
     expect(out, contains('  intros\n  rw [Nat.mul_comm]\n  all_goals first\n'));
   });
 
+  group('review regressions', () {
+    test('direct resolution against a theorem with implicit parameters', () {
+      // b's obligation is a's; `exact` must not pass the implicit β.
+      final out = lean(
+        'theorem a(x: α): x = x\nproof a: strategy automatic\n'
+        'theorem b(y: β): y = y\nproof b: strategy automatic\n',
+      );
+      expect(out, contains('  exact M.a y\n'));
+    });
+
+    test('a have claim resolves against a theorem with implicits', () {
+      final out = lean(
+        'theorem a(x: α): x = x\nproof a: strategy automatic\n'
+        'theorem c(y: β): y = y\n'
+        'proof c:\n'
+        '    have h: y = y\n'
+        '    by: exact h\n',
+      );
+      expect(out, contains('  have h : y = y := by\n    exact M.a y\n'));
+    });
+
+    test('only lemmas of visible modules are offered', () {
+      // A and B are independent; B must not cite A's lemma.
+      final c = compileSources({
+        'proj/A.prooflang':
+            'module A\n'
+            'theorem t2: totient(2) = 1\nproof t2: by: rfl\n',
+        'proj/B.prooflang':
+            'module B\n'
+            'theorem u: totient(2) + 0 = 1\nproof u: strategy simplify\n',
+        'proj/C.prooflang':
+            'module C\nimport A\n'
+            'theorem v: totient(2) + 0 = 1\nproof v: strategy simplify\n',
+      });
+      expectClean(c);
+      final env = c.environment;
+      final gen = LeanCodegen(
+        typeOf: (r) => env[r]?.type,
+        structureOf: env.structure,
+        externOf: env.extern,
+        planner: ProofPlanner(),
+      );
+      String text(String m) =>
+          gen.generate(moduleNamed(c, m), sourcePath: '$m.prooflang').text;
+      text('A');
+      expect(text('B'), contains('  simp []\n'));
+      expect(text('C'), contains('  simp [A.t2]\n'));
+    });
+
+    test('a qualified lemma of a dotted module is its own declaration', () {
+      final c = compileSources({
+        'proj/Algebra/Groups.prooflang':
+            'module Algebra.Groups\n'
+            'theorem z(n ∈ ℕ): n + 0 = n\n'
+            'theorem t(n ∈ ℕ): n + 0 = n\n'
+            'proof t: strategy rewrite(using = [Algebra.Groups.z])\n',
+      });
+      expectClean(c);
+      final t = declNamed(c, 'Algebra.Groups', 't') as IrTheorem;
+      final using = (t.proof as IrStrategyProof).args['using'] as IrLemmasArg;
+      expect(using.lemmas.single.ref, const ConstRef('Algebra.Groups', 'z'));
+    });
+  });
+
   group('lemma index', () {
     test('simplify without `using` uses earlier rewrite rules', () {
       final out = lean(

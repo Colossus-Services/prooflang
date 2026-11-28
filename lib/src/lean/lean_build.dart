@@ -6,7 +6,6 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
@@ -22,6 +21,7 @@ import 'lean_driver.dart';
 import 'lean_messages.dart';
 import 'lean_names.dart';
 import 'lean_project.dart';
+import 'prooflang_search_source.dart';
 import 'source_map.dart';
 import 'toolchain.dart';
 import 'verification.dart';
@@ -98,7 +98,7 @@ Future<LeanBuildResult> buildLean({
   // declarations.
   final support =
       outputs.any((o) => o.generatedImports.contains(LeanNames.searchModule))
-      ? await _searchSupportOutput()
+      ? _searchSupportOutput()
       : null;
   final allOutputs = [?support, ...outputs];
   LeanProjectWriter(
@@ -171,6 +171,34 @@ Future<LeanBuildResult> buildLean({
     }();
   }
 
+  // The support module has no ProofLang source, so it is never verified:
+  // if it fails, say why at each module that uses it (they themselves only
+  // report a failed import).
+  if (support != null) {
+    try {
+      final r = await futures[support.leanModule]!;
+      if (!r.producedOlean) {
+        final error = r.messages.where((m) => m.isError).firstOrNull;
+        final why = error == null
+            ? (r.timedOut ? 'Lean timed out' : 'exit code ${r.exitCode}')
+            : 'line ${error.line}: ${error.text.trim().split('\n').first}';
+        for (final out in outputs) {
+          if (!out.generatedImports.contains(support.leanModule)) continue;
+          diagnostics.add(
+            Diagnostic(
+              LeanCodes.leanError,
+              sources[out.proofLangModule]!.span(0, 0),
+              "Lean: the 'strategy search' support module failed to compile "
+              '($why)',
+            ),
+          );
+        }
+      }
+    } on LeanSetupError {
+      // Reported for each module below.
+    }
+  }
+
   final records = <VerificationRecord>[];
   for (final out in outputs) {
     final ModuleCompileResult result;
@@ -205,20 +233,14 @@ Future<LeanBuildResult> buildLean({
   );
 }
 
-/// The `prooflang_search` support module, from the package's
-/// `ProofLangSearch.lean` (located like the importer's exporter script).
-Future<LeanModuleOutput> _searchSupportOutput() async {
-  final uri = await Isolate.resolvePackageUri(
-    Uri.parse('package:prooflang/src/lean/ProofLangSearch.lean'),
-  );
-  if (uri == null) {
-    throw LeanSetupError('cannot locate ProofLangSearch.lean in the package');
-  }
+/// The `prooflang_search` support module. Its source is embedded
+/// ([proofLangSearchSource]), so this works in a compiled executable too.
+LeanModuleOutput _searchSupportOutput() {
   return LeanModuleOutput(
     proofLangModule: '',
     leanModule: LeanNames.searchModule,
     path: LeanNames.searchModuleFile,
-    text: File.fromUri(uri).readAsStringSync(),
+    text: proofLangSearchSource,
     sourceMap: LeanSourceMap(const []),
     audits: const [],
     generatedImports: const [],

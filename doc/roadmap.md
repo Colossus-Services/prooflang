@@ -109,7 +109,7 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `match_` auxiliaries, functional-induction principles, instances and
   notation.
 - **The round-trip suite.** `test/lean/import_roundtrip_test.dart` imports
-  whole Mathlib modules (`Data.Nat.Dist`: 19 theorems, `Data.Nat.Factorial.
+  whole Mathlib modules (`Data.Nat.Dist`: 20 theorems, `Data.Nat.Factorial.
   Basic`: 71), and every theorem kernel-verifies through the generated Lean.
 
 **Remaining:**

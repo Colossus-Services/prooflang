@@ -265,6 +265,86 @@ void main() {
       );
     });
 
+    test('an instance parameter is hidden in calls and a hole in the IR', () {
+      // def Foo.big {α : Type} [inst : Preorder α] (a : α) : Prop ;
+      // theorem Foo.t (n : ℕ) : Foo.big n  (Lean: @Foo.big ℕ instPreorderNat n)
+      final big = decl(
+        'Foo.big',
+        'definition',
+        pi(
+          'α',
+          type1,
+          pi(
+            'inst',
+            app(c('Preorder'), [bvar(0)]),
+            pi('a', bvar(1), prop),
+            'instImplicit',
+          ),
+          'implicit',
+        ),
+      );
+      final m = convert(
+        [
+          decl(
+            'Foo.t',
+            'theorem',
+            pi(
+              'n',
+              nat,
+              app(c('Foo.big'), [nat, c('instPreorderNat'), bvar(0)]),
+            ),
+          ),
+        ],
+        [big],
+      );
+      expect(m.problems, isEmpty);
+      // No extern for the concrete instance: it is not part of the meaning.
+      expect(m.externs.map((e) => e.leanName), ['Foo.big']);
+      final printed = const ImportPrinter().print(m);
+      expect(printed, contains('theorem t(n ∈ ℕ): FooBig(n)'));
+      final again = compileSources({'proj/Imported.prooflang': printed});
+      expectClean(again);
+      expect(
+        moduleNamed(again, 'Imported').hashes[m.theorems.single.ref],
+        m.hashes[m.theorems.single.ref],
+      );
+    });
+
+    test(
+      'a hypothesis parameter depending on earlier ones is a hypothesis',
+      () {
+        // def Foo.f (p : ℕ → Prop) (x : ℕ) (h : p x) : ℕ := x
+        final m = convert([
+          decl(
+            'Foo.f',
+            'definition',
+            pi(
+              'p',
+              pi('a', nat, prop),
+              pi('x', nat, pi('h', app(bvar(1), [bvar(0)]), nat)),
+            ),
+            lam(
+              'p',
+              pi('a', nat, prop),
+              lam('x', nat, lam('h', app(bvar(1), [bvar(0)]), bvar(1))),
+            ),
+          ),
+        ], const []);
+        expect(m.problems, isEmpty);
+        final f = m.definitions.single;
+        expect(f.params.map((e) => e.kind), [
+          ContextKind.variable,
+          ContextKind.variable,
+          ContextKind.hypothesis,
+        ]);
+        final again = compileSources({
+          'proj/Imported.prooflang': const ImportPrinter().print(m),
+        });
+        expectClean(again);
+        expect(moduleNamed(again, 'Imported').hashes[f.ref], m.hashes[f.ref]);
+      },
+    );
+
     test('an instance parameter of a non-prelude class is reported', () {
       final weird = decl(
         'Foo.w',

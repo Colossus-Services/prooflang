@@ -54,7 +54,7 @@ library, and an importer for whole Mathlib modules.
   - **`import-lean <Module> --all`** imports every theorem and definition
     the module declares, skipping generated declarations.
   - **The Lean → ProofLang → Lean round-trip suite** covers
-    `Mathlib.Data.Nat.Dist` (19 theorems) and `Mathlib.Data.Nat.Factorial.
+    `Mathlib.Data.Nat.Dist` (20 theorems) and `Mathlib.Data.Nat.Factorial.
     Basic` (71). Every theorem kernel-verifies through ProofLang.
   - A mismatched self-check now prints the generated text, and unprintable
     names are reported instead of crashing.

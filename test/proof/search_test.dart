@@ -92,6 +92,54 @@ void main() {
     );
   });
 
+  test('several searches in one proof: every script is kept, in order', () {
+    final c = compileOne(
+      'theorem t(n ∈ ℕ): n = n\n'
+      'proof t:\n'
+      '    have a: n + 0 = n\n'
+      '        strategy search\n'
+      '    have b: 0 + n = n\n'
+      '        strategy search\n',
+    );
+    final env = c.environment;
+    final out = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang');
+    final lines = out.text.split('\n');
+    final searchLines = [
+      for (var i = 0; i < lines.length; i++)
+        if (lines[i].contains('prooflang_search')) i + 1,
+    ];
+    expect(searchLines, hasLength(2));
+    final v = verifyModule(
+      out,
+      ModuleCompileResult(
+        messages: [
+          for (final (i, l) in searchLines.indexed)
+            LeanMessage(
+              severity: 'information',
+              line: l,
+              column: 4,
+              text: 'ProofLang search found: step${i + 1}',
+            ),
+          const LeanMessage(
+            severity: 'information',
+            line: 99,
+            column: 0,
+            text: "'M.t' does not depend on any axioms",
+          ),
+        ],
+        exitCode: 0,
+      ),
+      source: c.graph['M']!.parsed.file,
+      declaredAxioms: const {},
+    );
+    expect(v.records.single.searchScripts, ['step1', 'step2']);
+  });
+
   test('a found script becomes PL4003 and the record\'s search field', () {
     final c = compileOne(
       'theorem t(n ∈ ℕ): n + 0 = n\nproof t: strategy search\n',
@@ -130,8 +178,8 @@ void main() {
     );
     final record = v.records.single;
     expect(record.status, VerificationStatus.verified);
-    expect(record.searchScript, 'intro h; simp');
-    expect(record.toJson()['search'], 'intro h; simp');
+    expect(record.searchScripts, ['intro h; simp']);
+    expect(record.toJson()['search'], ['intro h; simp']);
     final found = v.diagnostics.singleWhere(
       (d) => d.code == ProofCodes.searchFound,
     );

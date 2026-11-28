@@ -153,8 +153,9 @@ const List<String> automaticPortfolio = [
 /// Plans proofs for one build. Feed it each module's theorems in dependency
 /// order with [recordTheorem], so direct resolution can find them.
 final class ProofPlanner {
-  /// Obligation id → the theorem that already states it.
-  final Map<String, ConstRef> _theoremsByObligation = {};
+  /// Obligation id → the theorems that already state it, in recording
+  /// order (the first visible one is cited).
+  final Map<String, List<ConstRef>> _theoremsByObligation = {};
 
   final DiagnosticSink _sink = DiagnosticSink();
 
@@ -169,6 +170,34 @@ final class ProofPlanner {
   /// User definitions generated so far (see [recordDefinition]).
   final Set<ConstRef> _definitions = {};
 
+  /// Module → its direct imports, for the modules entered so far.
+  final Map<String, List<String>> _importsCache = {};
+
+  /// The modules whose theorems the current module can cite: itself and
+  /// its transitive imports. Null before [enterModule]: everything (unit
+  /// tests that plan without modules).
+  Set<String>? _visibleResolved;
+
+  /// Starts planning [module], which imports [imports]. Earlier theorems
+  /// are offered (direct resolution, the lemma index) only from modules it
+  /// can see, since the generated Lean can name nothing else.
+  void enterModule(String module, List<String> imports) {
+    _importsCache[module] = imports;
+    final visible = <String>{};
+    void visit(String m) {
+      if (!visible.add(m)) return;
+      for (final i in _importsCache[m] ?? const <String>[]) {
+        visit(i);
+      }
+    }
+
+    visit(module);
+    _visibleResolved = visible;
+  }
+
+  bool _isVisible(ConstRef theorem) =>
+      _visibleResolved?.contains(theorem.module) ?? true;
+
   /// Registers a user definition, so strategies may unfold it.
   void recordDefinition(ConstRef definition) => _definitions.add(definition);
 
@@ -182,15 +211,17 @@ final class ProofPlanner {
     return found;
   }
 
-  /// Registers [theorem] as stating [obligationId] (the first one wins, so
-  /// a theorem is never resolved against a later duplicate). With its
-  /// [statement], it also joins the lemma index if it is a rewrite rule.
+  /// Registers [theorem] as stating [obligationId] (the earliest visible
+  /// one is cited, so a theorem is never resolved against a later
+  /// duplicate). With its [statement], it also joins the lemma index if it
+  /// is a rewrite rule.
   void recordTheorem(
     String obligationId,
     ConstRef theorem, {
     IrTerm? statement,
   }) {
-    _theoremsByObligation.putIfAbsent(obligationId, () => theorem);
+    final stating = _theoremsByObligation.putIfAbsent(obligationId, () => []);
+    if (!stating.contains(theorem)) stating.add(theorem);
     if (statement == null) return;
     var s = statement;
     while (s is IrQuant && s.kind == IrQuantKind.forall) {
@@ -211,7 +242,7 @@ final class ProofPlanner {
     return [
       for (final c in _constantsOf(goal))
         for (final l in _lemmasByHeadCache[c] ?? const <ConstRef>[])
-          if (l != self) IrLemmaRef.proofLang(l),
+          if (l != self && _isVisible(l)) IrLemmaRef.proofLang(l),
     ];
   }
 
@@ -272,7 +303,9 @@ final class ProofPlanner {
           TheoremOrigin(:final theorem) => theorem,
           InstanceLawOrigin() => null,
         };
-        final earlier = _theoremsByObligation[o.id];
+        final earlier = _theoremsByObligation[o.id]
+            ?.where(_isVisible)
+            .firstOrNull;
         if (earlier != null && earlier != self) return ReferencePlan(earlier);
         switch (name) {
           case 'induction':

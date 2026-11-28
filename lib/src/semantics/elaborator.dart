@@ -1066,18 +1066,19 @@ final class _ModuleElaborator {
       final dotted = _dottedName(e);
       if (dotted == null) return null;
       final parts = dotted.split('.');
+      // `Algebra.Groups.mul_one`: everything before the last part is the
+      // module (module names may contain dots).
+      final qualifier = parts.sublist(0, parts.length - 1).join('.');
       final ref =
           _own[dotted] ??
           [for (final m in module.imports) ?env.exportsOf(m)[dotted]]
               .firstOrNull ??
           (parts.length > 1 &&
-                  (parts.first == _moduleName ||
-                      module.imports.contains(
-                        parts.sublist(0, parts.length - 1).join('.'),
-                      ))
-              ? env.exportsOf(
-                  parts.sublist(0, parts.length - 1).join('.'),
-                )[parts.last]
+                  (qualifier == _moduleName ||
+                      module.imports.contains(qualifier))
+              ? (qualifier == _moduleName
+                    ? _own[parts.last]
+                    : env.exportsOf(qualifier)[parts.last])
               : null);
       lemmas.add(
         ref != null ? IrLemmaRef.proofLang(ref) : IrLemmaRef.lean(dotted),
@@ -1123,7 +1124,7 @@ final class _ModuleElaborator {
           e.binder.name,
           instantiateTelescope(e.binder.type, [for (final l in locals) l.fvar]),
           e.kind,
-        ),
+        )..implicit = e.binder.info == BinderInfo.implicit,
       );
     }
     final haves = <IrHave>[];

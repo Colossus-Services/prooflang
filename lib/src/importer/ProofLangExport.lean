@@ -113,8 +113,14 @@ def isGenerated (n : Name) : Bool :=
     n.components.any (fun c => c.toString.startsWith "match_") ||
     match n with
     | .str _ s =>
-      s.startsWith "eq_" || s == "eq_def" || s == "eq_unfold" ||
-        s.startsWith "inst" || s.startsWith "_" ||
+      -- Equation lemmas are exactly `eq_<digits>`, `eq_def`, `eq_unfold`:
+      -- a theorem like `Nat.eq_of_mul_eq_mul_left` is not generated.
+      (s.startsWith "eq_" && (s.drop 3).all Char.isDigit && s.length > 3) ||
+        s == "eq_def" || s == "eq_unfold" ||
+        -- Instances are named `inst` + an uppercase letter (`instAddNat`),
+        -- unlike a theorem such as `instance_comm`.
+        (s.startsWith "inst" && ((s.drop 4).front.isUpper)) ||
+        s.startsWith "_" ||
         -- Functional induction/cases principles Lean derives from a
         -- definition (`f.induct`, `f.induct_unfolding`, `f.fun_cases`).
         s == "induct" || s == "induct_unfolding" || s == "fun_cases" ||

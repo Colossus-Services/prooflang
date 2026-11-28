@@ -38,7 +38,9 @@ void main() {
   }
 
   const modules = <String, ({int theorems, int definitions})>{
-    'Mathlib.Data.Nat.Dist': (theorems: 19, definitions: 1),
+    // Includes `eq_of_dist_eq_zero`: only Lean's generated `eq_<n>` names
+    // are skipped, not every theorem starting with `eq_`.
+    'Mathlib.Data.Nat.Dist': (theorems: 20, definitions: 1),
     'Mathlib.Data.Nat.Factorial.Basic': (theorems: 71, definitions: 1),
   };
 

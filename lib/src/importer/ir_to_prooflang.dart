@@ -94,11 +94,16 @@ final class ImportPrinter {
   static Identifier _id(String name) => Identifier(_s, name);
 
   /// `(x₁ : T₁) → … → body`, keeping each binder's implicitness (only the
-  /// binder infos are read, to count leading implicit parameters).
+  /// binder infos are read, to count leading implicit parameters). As in
+  /// the elaborator's `closePi`, an instance entry is an instance binder:
+  /// its binder info stays explicit, only its kind marks it.
   static IrTerm _pi(List<IrContextEntry> params, IrTerm body) {
     var t = body;
     for (final p in params.reversed) {
-      t = IrPi(p.binder, t);
+      final info = p.kind == ContextKind.instance
+          ? BinderInfo.instance
+          : p.binder.info;
+      t = IrPi(IrBinder(p.binder.name, p.binder.type, info: info), t);
     }
     return t;
   }
