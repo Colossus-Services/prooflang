@@ -32,6 +32,11 @@ final class NativeProver {
   /// arithmetic may unfold; library definitions are kept as atoms.
   final Set<KName> projectDefinitions;
 
+  /// Those of [projectDefinitions] that are recursive (their ProofLang
+  /// definition calls itself): unfolded one step, and on a goal's sides
+  /// only, in polynomial mode.
+  final Set<KName> recursiveDefinitions = {};
+
   NativeProver(this.env, {Set<KName>? projectDefinitions})
     : projectDefinitions = projectDefinitions ?? {};
 
@@ -64,6 +69,32 @@ final class NativeProver {
           (induction ? _attempt(() => _induction(tc, goal, fvars)) : null);
     }
     return proof == null ? null : tc.lamOver(fvars, proof);
+  }
+
+  /// The fuel a heuristic definitional-equality test may spend
+  /// ([_defEqWithin]).
+  static const _heuristicFuel = 200000;
+
+  /// Whether [a] and [b] are definitionally equal, deciding within
+  /// [_heuristicFuel] reduction steps (over budget counts as no). For the
+  /// prover's *searches* (is this hypothesis the goal? is this atom one
+  /// seen before?), where the answer is usually no and the kernel would
+  /// otherwise unfold both sides symbolically before saying so:
+  /// `pow2(k + 4) ≥ (k + 4)^2` against `pow2(k + 5) ≥ (k + 5)^2` exhausted
+  /// the whole 20M budget of an induction step. The spent fuel is charged
+  /// to [tc]; the kernel's own check of the final proof is unbounded by
+  /// this.
+  static bool _defEqWithin(TypeChecker tc, Expr a, Expr b) {
+    final saved = tc.fuel;
+    final limit = saved < _heuristicFuel ? saved : _heuristicFuel;
+    tc.fuel = limit;
+    try {
+      return tc.isDefEq(a, b);
+    } on KernelError {
+      return false;
+    } finally {
+      tc.fuel = saved - (limit - tc.fuel);
+    }
   }
 
   /// [strategy]'s result, or null when it fails with a [KernelError] (fuel
@@ -108,7 +139,7 @@ final class NativeProver {
     if (depth > 4) return null;
     // An assumption (or part of one).
     for (final (proof, type) in _facts(tc, hyps).reversed) {
-      if (tc.isDefEq(type, goal)) return proof;
+      if (_defEqWithin(tc, type, goal)) return proof;
     }
     final (head, args) = appSpine(tc.whnfCore(goal));
     if (head is Const) {
@@ -343,10 +374,25 @@ final class NativeProver {
   /// A proof of `a = b` by ring normalisation, or null when their normal
   /// forms differ. Used by [_ring] for goals, and by [_eqFrom] for the
   /// identity a hypothesis is combined with.
-  Expr? _ringEq(TypeChecker tc, Expr a, Expr b) {
+  ///
+  /// [unfoldRecursive] is [_reify]'s: [_normalised] passes its own, so the
+  /// proof sees the atoms the normal form was built over.
+  Expr? _ringEq(TypeChecker tc, Expr a, Expr b, {bool unfoldRecursive = true}) {
     final atoms = <Expr>[];
-    final lhs = _reify(tc, a, atoms, ring: true);
-    final rhs = _reify(tc, b, atoms, ring: true);
+    final lhs = _reify(
+      tc,
+      a,
+      atoms,
+      ring: true,
+      unfoldRecursive: unfoldRecursive,
+    );
+    final rhs = _reify(
+      tc,
+      b,
+      atoms,
+      ring: true,
+      unfoldRecursive: unfoldRecursive,
+    );
     if (lhs == null || rhs == null) return null;
     final ctx = _context(atoms);
     final theorem = _c('$_som.Expr.eq_of_toPoly_eq');
@@ -431,7 +477,284 @@ final class NativeProver {
       }
       return null;
     }
-    return _leFrom(tc, l, r, les, sources);
+    return _leFrom(tc, l, r, les, sources) ??
+        _leFromPolynomials(tc, l, r, les, sources);
+  }
+
+  // ===================================================================
+  // Polynomial mode: `L ≤ R` from hypotheses when the sides are
+  // polynomials (`(k + 5)^2 ≤ 2 · pow2(k + 4)` from `(k + 4)^2 ≤
+  // pow2(k + 4)`). Each side is normalised to a sum of monomials over
+  // shared atoms (the rewrite proved by ring normalisation), so the
+  // monomials (`k * k`, `k`, `pow2(k + 4)`) are shared atoms of the linear
+  // combination ([_leFrom]).
+
+  /// `L ≤ R` from [les] with every side normalised to a polynomial, or
+  /// null. The last resort of [_fromHypotheses] for inequalities.
+  ///
+  /// Recursive definitions unfold on the goal's sides only: an induction
+  /// step's goal is one recursion step above its hypothesis
+  /// (`pow2(k + 5)` against `pow2(k + 4)`), and unfolding both would leave
+  /// them a step apart again.
+  Expr? _leFromPolynomials(
+    TypeChecker tc,
+    Expr l,
+    Expr r,
+    List<(Expr, Expr, Expr)> les,
+    List<int> sources,
+  ) {
+    final atoms = <Expr>[];
+    final nl = _normalised(tc, l, atoms, unfoldRecursive: true);
+    final nr = _normalised(tc, r, atoms, unfoldRecursive: true);
+    if (nl == null || nr == null) return null;
+    final normalLes = <(Expr, Expr, Expr)>[];
+    final normalSources = <int>[];
+    for (var i = 0; i < les.length; i++) {
+      final (lo, hi, h) = les[i];
+      final nlo = _normalised(tc, lo, atoms, unfoldRecursive: false);
+      final nhi = _normalised(tc, hi, atoms, unfoldRecursive: false);
+      if (nlo == null || nhi == null) continue;
+      // nlo ≤ lo ≤ hi ≤ nhi
+      normalLes.add((
+        nlo.$1,
+        nhi.$1,
+        _leChain([
+          (nlo.$1, lo, _leOfEq(nlo.$1, lo, _symm(lo, nlo.$1, nlo.$2))),
+          (lo, hi, h),
+          (hi, nhi.$1, _leOfEq(hi, nhi.$1, nhi.$2)),
+        ]),
+      ));
+      normalSources.add(sources[i]);
+    }
+    if (normalLes.isEmpty) return null;
+    final core = _leFrom(tc, nl.$1, nr.$1, normalLes, normalSources);
+    if (core == null) return null;
+    // l ≤ nl ≤ nr ≤ r
+    return _leChain([
+      (l, nl.$1, _leOfEq(l, nl.$1, nl.$2)),
+      (nl.$1, nr.$1, core),
+      (nr.$1, r, _leOfEq(nr.$1, r, _symm(r, nr.$1, nr.$2))),
+    ]);
+  }
+
+  /// `a = b` gives `a ≤ b` (`Nat.le_of_eq`). For [_leFromPolynomials],
+  /// turning normal-form rewrites into links of a `≤` chain.
+  static Expr _leOfEq(Expr a, Expr b, Expr proof) =>
+      mkApp(_c('Nat.le_of_eq'), [a, b, proof]);
+
+  /// `a = b` gives `b = a`, over ℕ (`Eq.symm`). For [_leFromPolynomials]:
+  /// a rewrite `x = normal form` read backwards.
+  static Expr _symm(Expr a, Expr b, Expr proof) =>
+      mkApp(_c('Eq.symm', _one), [_c('Nat'), a, b, proof]);
+
+  /// `x₀ ≤ xₙ` from the links `(xᵢ, xᵢ₊₁, proof of xᵢ ≤ xᵢ₊₁)`, by
+  /// `Nat.le_trans`. For [_leFromPolynomials]: moving a hypothesis, and
+  /// the goal, between their original and normalised forms.
+  static Expr _leChain(List<(Expr, Expr, Expr)> links) {
+    var (from, to, proof) = links.first;
+    for (final (_, next, p) in links.skip(1)) {
+      proof = mkApp(_c('Nat.le_trans'), [from, to, next, proof, p]);
+      to = next;
+    }
+    return proof;
+  }
+
+  /// [e]'s polynomial normal form over [atoms] (shared, growing), with a
+  /// proof of `e = normal form` by ring normalisation; null when [e] is no
+  /// polynomial or the proof fails. For [_leFromPolynomials].
+  (Expr, Expr)? _normalised(
+    TypeChecker tc,
+    Expr e,
+    List<Expr> atoms, {
+    required bool unfoldRecursive,
+  }) {
+    final p = _polynomial(tc, e, atoms, unfoldRecursive);
+    if (p == null) return null;
+    final normal = _polynomialTerm(p, atoms);
+    final proof = _ringEq(tc, e, normal, unfoldRecursive: unfoldRecursive);
+    return proof == null ? null : (normal, proof);
+  }
+
+  // Polynomials (polynomial mode) are maps from a monomial's key (its
+  // sorted atom indices, joined) to (those atom indices, its nonzero
+  // coefficient); the empty key is the constant term.
+
+  /// The constant polynomial [c] (empty for 0), for [_polynomial].
+  static Map<String, (List<int>, BigInt)> _constant(BigInt c) => {
+    if (c != BigInt.zero) '': (const <int>[], c),
+  };
+
+  /// [e] as a polynomial over [atoms] (which grows; atoms compared by
+  /// definitional equality): `+`, `*`, powers with a literal exponent,
+  /// `Nat.succ`, numerals, and the project's definitions unfolded
+  /// (recursive ones only when [unfoldRecursive]). Anything else is an
+  /// atom. The untrusted half of [_normalised]: the ring proof checks it.
+  Map<String, (List<int>, BigInt)>? _polynomial(
+    TypeChecker tc,
+    Expr e,
+    List<Expr> atoms,
+    bool unfoldRecursive,
+  ) {
+    Map<String, (List<int>, BigInt)>? go(Expr x) =>
+        _polynomial(tc, x, atoms, unfoldRecursive);
+    Map<String, (List<int>, BigInt)> atom(Expr x) {
+      var i = atoms.indexWhere((a) => _defEqWithin(tc, a, x));
+      if (i < 0) {
+        atoms.add(x);
+        i = atoms.length - 1;
+      }
+      return {
+        '$i': ([i], BigInt.one),
+      };
+    }
+
+    if (e is NatLit) return _constant(e.value);
+    final (h, xs) = appSpine(e);
+    if (h is! Const) return atom(e);
+    final n = '${h.name}';
+    if (n == 'OfNat.ofNat' && xs.length == 3 && xs[1] is NatLit) {
+      return _constant((xs[1] as NatLit).value);
+    }
+    if ((n == 'HAdd.hAdd' || n == 'HMul.hMul') &&
+        xs.length == 6 &&
+        _isNat(xs[0])) {
+      final a = go(xs[4]), b = go(xs[5]);
+      if (a == null || b == null) return null;
+      return n == 'HAdd.hAdd' ? _polyAdd(a, b) : _polyMul(a, b);
+    }
+    if (n == 'HPow.hPow' && xs.length == 6 && _isNat(xs[0])) {
+      final ex = xs[5];
+      final k = ex is NatLit
+          ? ex.value
+          : (appSpine(ex).$1 is Const &&
+                    '${(appSpine(ex).$1 as Const).name}' == 'OfNat.ofNat' &&
+                    appSpine(ex).$2.length == 3 &&
+                    appSpine(ex).$2[1] is NatLit
+                ? (appSpine(ex).$2[1] as NatLit).value
+                : null);
+      if (k != null && k <= BigInt.from(_maxExpandedExponent)) {
+        final b = go(xs[4]);
+        if (b == null) return null;
+        Map<String, (List<int>, BigInt)>? p = _constant(BigInt.one);
+        for (var i = 0; i < k.toInt() && p != null; i++) {
+          p = _polyMul(p, b);
+        }
+        return p;
+      }
+      return atom(e);
+    }
+    if (n == 'Nat.succ' && xs.length == 1) {
+      final a = go(xs[0]);
+      return a == null ? null : _polyAdd(a, _constant(BigInt.one));
+    }
+    final d = env[h.name];
+    if (d is DefinitionDecl && projectDefinitions.contains(h.name)) {
+      final recursive = _isRecursive(d);
+      if (!recursive || unfoldRecursive) {
+        final unfolded = tc.whnfCore(
+          mkApp(instantiateLevels(d.value, d.levelParams, h.levels), xs),
+        );
+        final computed = recursive ? _computeRecursor(tc, unfolded) : unfolded;
+        final (ch, _) = appSpine(computed);
+        if (ch is Const &&
+            const {
+              'HAdd.hAdd',
+              'HMul.hMul',
+              'HPow.hPow',
+            }.contains('${ch.name}')) {
+          // One step: below it, recursive occurrences stay atoms.
+          return _polynomial(tc, computed, atoms, false);
+        }
+      }
+    }
+    return atom(e);
+  }
+
+  /// Whether the definition [d] is recursive, as its ProofLang definition
+  /// says ([recursiveDefinitions]). Not from its compiled body: every
+  /// `match` on an inductive type compiles to a recursor, recursive or
+  /// not, and an unfolding may already have computed a step. For
+  /// [_polynomial] and [_reify].
+  bool _isRecursive(DefinitionDecl d) => recursiveDefinitions.contains(d.name);
+
+  /// The sum of two polynomials, for [_polynomial].
+  static Map<String, (List<int>, BigInt)> _polyAdd(
+    Map<String, (List<int>, BigInt)> a,
+    Map<String, (List<int>, BigInt)> b,
+  ) {
+    final out = {...a};
+    for (final MapEntry(:key, :value) in b.entries) {
+      final c = (out[key]?.$2 ?? BigInt.zero) + value.$2;
+      if (c == BigInt.zero) {
+        out.remove(key);
+      } else {
+        out[key] = (value.$1, c);
+      }
+    }
+    return out;
+  }
+
+  /// The most monomials, and the highest degree, a polynomial in
+  /// polynomial mode may have: past them, [_polyMul] gives up (the side is
+  /// then no polynomial). Expansion is plain Dart, which the kernel's
+  /// reduction budget does not bound: `(a + … + f)^16` would otherwise
+  /// stall the build.
+  static const _maxMonomials = 200, _maxDegree = 12;
+
+  /// The product of two polynomials, for [_polynomial]; null past
+  /// [_maxMonomials] or [_maxDegree]. Products accumulate in one map.
+  static Map<String, (List<int>, BigInt)>? _polyMul(
+    Map<String, (List<int>, BigInt)> a,
+    Map<String, (List<int>, BigInt)> b,
+  ) {
+    final out = <String, (List<int>, BigInt)>{};
+    for (final (ma, ca) in a.values) {
+      for (final (mb, cb) in b.values) {
+        final m = [...ma, ...mb]..sort();
+        if (m.length > _maxDegree) return null;
+        final key = m.join(',');
+        final c = (out[key]?.$2 ?? BigInt.zero) + ca * cb;
+        if (c == BigInt.zero) {
+          out.remove(key);
+        } else {
+          out[key] = (m, c);
+        }
+        if (out.length > _maxMonomials) return null;
+      }
+    }
+    return out;
+  }
+
+  /// [p] as a term over [atoms]: monomials by decreasing degree, then by
+  /// their atoms; each `c * (a₁ * … * aₖ)` (no `1 *`), summed left to
+  /// right; the constant last; `0` for the zero polynomial. Canonical, so
+  /// equal polynomials give equal terms, which the linear combination
+  /// then treats as the same atoms.
+  static Expr _polynomialTerm(
+    Map<String, (List<int>, BigInt)> p,
+    List<Expr> atoms,
+  ) {
+    final monomials = p.values.toList()
+      ..sort((x, y) {
+        final byDegree = y.$1.length.compareTo(x.$1.length);
+        return byDegree != 0
+            ? byDegree
+            : x.$1.join(',').compareTo(y.$1.join(','));
+      });
+    Expr? sum;
+    for (final (m, c) in monomials) {
+      Expr? product;
+      for (final i in m) {
+        product = product == null ? atoms[i] : _mul(product, atoms[i]);
+      }
+      final Expr term = product == null
+          ? _numeral(c.toInt())
+          : c == BigInt.one
+          ? product
+          : _mul(_numeral(c.toInt()), product);
+      sum = sum == null ? term : _add(sum, term);
+    }
+    return sum ?? _numeral(0);
   }
 
   /// `L = R` from `h : hl = hr` with coefficient [c] (see the section
@@ -574,12 +897,22 @@ final class NativeProver {
   /// A power with a literal or successor exponent is unfolded as `Nat.pow`
   /// computes (`b^0 = 1`, `b^(n+1) = b^n * b`), so the reified term stays
   /// definitionally equal to [e]: linearly only for a literal base.
-  Expr? _reify(TypeChecker tc, Expr e, List<Expr> atoms, {bool ring = false}) {
+  ///
+  /// Recursive project definitions unfold only with [unfoldRecursive] (see
+  /// [_leFromPolynomials]), and one step: what that step leaves is kept.
+  Expr? _reify(
+    TypeChecker tc,
+    Expr e,
+    List<Expr> atoms, {
+    bool ring = false,
+    bool unfoldRecursive = true,
+  }) {
     final prefix = ring ? '$_som.Expr' : '$_lin.Expr';
     Expr num(BigInt v) => App(_c('$prefix.num'), NatLit(v));
-    Expr? go(Expr x) => _reify(tc, x, atoms, ring: ring);
+    Expr? go(Expr x) =>
+        _reify(tc, x, atoms, ring: ring, unfoldRecursive: unfoldRecursive);
     Expr atom(Expr x) {
-      var i = atoms.indexWhere((a) => tc.isDefEq(a, x));
+      var i = atoms.indexWhere((a) => _defEqWithin(tc, a, x));
       if (i < 0) {
         atoms.add(x);
         i = atoms.length - 1;
@@ -637,16 +970,13 @@ final class NativeProver {
       // `n + n`, `sum_to(k + 1)` is `sum_to(k) + (k + 1)`), when that is
       // arithmetic.
       final d = env[h.name];
-      if (d is DefinitionDecl && projectDefinitions.contains(h.name)) {
+      if (d is DefinitionDecl &&
+          projectDefinitions.contains(h.name) &&
+          (unfoldRecursive || !_isRecursive(d))) {
         var unfolded = tc.whnfCore(
           mkApp(instantiateLevels(d.value, d.levelParams, h.levels), xs),
         );
-        // A recursive definition is a `Nat.rec`: it computes once its
-        // argument is a successor, which may take unfolding (`k + 1`).
-        final (rh, rs) = appSpine(unfolded);
-        if (rh is Const && '${rh.name}' == 'Nat.rec' && rs.length == 4) {
-          unfolded = tc.whnfCore(mkApp(rh, [...rs.take(3), tc.whnf(rs[3])]));
-        }
+        unfolded = _computeRecursor(tc, unfolded);
         final (uh, _) = appSpine(unfolded);
         if (uh is Const &&
             const {
@@ -659,6 +989,27 @@ final class NativeProver {
       }
     }
     return atom(e);
+  }
+
+  /// [e] computed one recursor step further, when it is a recursor
+  /// application whose major premise reduces to a constructor (`k + 1` to
+  /// `Nat.succ k`, `mirror(node(…))` to `node(…)`): a recursive definition
+  /// unfolds to a recursor, which `whnfCore` alone does not reduce on such
+  /// a major. Otherwise [e] unchanged. Used by [_reify] on unfolded
+  /// project definitions.
+  Expr _computeRecursor(TypeChecker tc, Expr e) {
+    final (head, args) = appSpine(e);
+    if (head is! Const) return e;
+    final rec = env[head.name];
+    if (rec is! RecursorDecl || args.length <= rec.majorIndex) return e;
+    final major = tc.whnf(args[rec.majorIndex]);
+    return tc.whnfCore(
+      mkApp(head, [
+        ...args.take(rec.majorIndex),
+        major,
+        ...args.skip(rec.majorIndex + 1),
+      ]),
+    );
   }
 
   /// The largest literal exponent [_pow] expands.
@@ -807,12 +1158,109 @@ final class NativeProver {
   /// congruence from the induction hypothesis.
   Expr? _induction(TypeChecker tc, Expr goal, List<FVar> fvars) {
     for (var i = fvars.length - 1; i >= 0; i--) {
-      final n = fvars[i];
-      if (!_isNat(tc.localOf(n).type)) continue;
-      final proof = _attempt(() => _inductionOn(tc, goal, fvars, i));
+      // Reducing the type is part of the attempt: a failure there (fuel,
+      // a deep recursion) skips this variable only.
+      final proof = _attempt(() {
+        final type = tc.whnf(tc.localOf(fvars[i]).type);
+        return _isNat(type)
+            ? _inductionOn(tc, goal, fvars, i)
+            : _inductionOnInductive(tc, goal, fvars, i, type);
+      });
       if (proof != null) return proof;
     }
     return null;
+  }
+
+  /// Induction on `fvars[i]`, of the inductive type [type] (`T params`,
+  /// not indexed, not mutual), through `T.rec`: one case per constructor,
+  /// under its fields, with an induction hypothesis per recursive field.
+  /// For [_induction]; null when [type] is not such a type or a case does
+  /// not close. As for ℕ, the binders before the variable stay facts.
+  Expr? _inductionOnInductive(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> fvars,
+    int i,
+    Expr type,
+  ) {
+    final (head, params) = appSpine(type);
+    if (head is! Const) return null;
+    final ind = env[head.name];
+    final rec = env[head.name.str('rec')];
+    if (ind is! InductiveDecl ||
+        rec is! RecursorDecl ||
+        ind.numIndices != 0 ||
+        ind.all.length != 1 ||
+        params.length != ind.numParams) {
+      return null;
+    }
+    final x = fvars[i];
+    final earlier = fvars.sublist(0, i);
+    final later = fvars.sublist(i + 1);
+    final motive = Lam(
+      KName.parse('x'),
+      type,
+      abstractFVars(tc.piOver(later, goal), [x]),
+    );
+    final minors = <Expr>[];
+    for (final ctorName in ind.ctors) {
+      final ctor = env[ctorName];
+      if (ctor is! ConstructorDecl) return null;
+      // The constructor's type at these parameters: its fields remain.
+      var ctorType = instantiateLevels(
+        ctor.type,
+        ctor.levelParams,
+        head.levels,
+      );
+      for (final p in params) {
+        final w = tc.whnf(ctorType);
+        if (w is! Pi) return null;
+        ctorType = instantiate1(w.body, p);
+      }
+      final fields = <FVar>[];
+      final ihs = <FVar>[];
+      for (var f = 0; f < ctor.numFields; f++) {
+        final w = tc.whnf(ctorType);
+        if (w is! Pi) return null;
+        final field = tc.mkLocal(w.name, w.type);
+        fields.add(field);
+        ctorType = instantiate1(w.body, field);
+      }
+      for (final field in fields) {
+        final (fh, _) = appSpine(tc.whnf(tc.localOf(field).type));
+        if (fh is Const && identical(fh.name, head.name)) {
+          ihs.add(
+            tc.mkLocal(KName.parse('ih'), instantiate1(motive.body, field)),
+          );
+        }
+      }
+      final value = mkApp(Const(ctorName, head.levels), [...params, ...fields]);
+      // The fields that are proofs are facts of the case too (`h : x > 0`
+      // of a constructor, the sides of an `∨` being split).
+      final proofFields = [
+        for (final field in fields)
+          if (_isProposition(tc, tc.localOf(field).type)) field,
+      ];
+      final proof = _caseProof(tc, instantiate1(motive.body, value), [
+        ...earlier,
+        ...proofFields,
+        ...ihs,
+      ]);
+      if (proof == null) return null;
+      minors.add(tc.lamOver([...fields, ...ihs], proof));
+    }
+    // Into `Prop`: the elimination level (when the type has one) is 0.
+    final levels = [
+      if (rec.levelParams.length == ind.levelParams.length + 1) Level.zero,
+      ...head.levels,
+    ];
+    final application = mkApp(Const(rec.name, levels), [
+      ...params,
+      motive,
+      ...minors,
+      x,
+    ]);
+    return mkApp(application, later);
   }
 
   /// Induction on `fvars[i]`, for [_induction]. The binders before it stay
@@ -862,44 +1310,111 @@ final class NativeProver {
     return p == null ? null : tc.lamOver(local, p);
   }
 
-  /// A proof of `succ x = succ y` (either side may also be a positive
-  /// literal) as `congrArg Nat.succ h`, from a hypothesis `h : x = y` in
-  /// [hyps]. Used by [_caseProof] for induction steps, whose goal is
-  /// typically the hypothesis under one `succ` once both sides compute.
-  Expr? _congruence(TypeChecker tc, Expr goal, List<FVar> hyps) {
-    final (head, args) = appSpine(goal);
+  /// The deepest nesting of constructors [_congruence] descends.
+  static const _maxCongruenceDepth = 3;
+
+  /// A proof of `c(x₁ … xₙ) = c(y₁ … yₙ)` for a constructor `c` (once both
+  /// sides compute to it; a positive literal is `Nat.succ` of its
+  /// predecessor), field by field: each `xᵢ = yᵢ` by [_close] (so
+  /// definitionally, from a hypothesis in [hyps], by arithmetic, or by
+  /// congruence again), combined with `congr`. Used by [_caseProof] for
+  /// induction cases, whose goal is typically a constructor around the
+  /// induction hypotheses once both sides compute (`succ`, `node(…)`).
+  Expr? _congruence(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps, [
+    int depth = 0,
+  ]) {
+    if (depth >= _maxCongruenceDepth) return null;
+    final (head, args) = appSpine(tc.whnfCore(goal));
     if (head is! Const || '${head.name}' != 'Eq' || args.length != 3) {
       return null;
     }
-    if (!_isNat(args[0])) return null;
-    Expr? succArg(Expr e) {
-      final w = tc.whnf(e);
-      if (w is App &&
-          w.fn is Const &&
-          '${(w.fn as Const).name}' == 'Nat.succ') {
-        return w.arg;
-      }
+    (Const, List<Expr>)? ctorApp(Expr e) {
+      var w = tc.whnf(e);
       if (w is NatLit && w.value > BigInt.zero) {
-        return NatLit(w.value - BigInt.one);
+        w = App(_c('Nat.succ'), NatLit(w.value - BigInt.one));
       }
-      return null;
+      final (h, xs) = appSpine(w);
+      if (h is! Const || env[h.name] is! ConstructorDecl) return null;
+      return (h, xs);
     }
 
-    final x = succArg(args[1]), y = succArg(args[2]);
-    if (x == null || y == null) return null;
-    final inner = mkApp(_c('Eq', _one), [_c('Nat'), x, y]);
-    for (final h in hyps) {
-      if (tc.isDefEq(tc.localOf(h).type, inner)) {
-        return mkApp(_c('congrArg', [Level.zero.succ(), Level.zero.succ()]), [
-          _c('Nat'),
-          _c('Nat'),
-          x,
-          y,
-          _c('Nat.succ'),
-          h,
-        ]);
-      }
+    final left = ctorApp(args[1]), right = ctorApp(args[2]);
+    if (left == null || right == null) return null;
+    final (c, xs) = left;
+    final (c2, ys) = right;
+    final ctor = env[c.name] as ConstructorDecl;
+    if (!identical(c.name, c2.name) || xs.length != ys.length) return null;
+    final np = ctor.numParams;
+    for (var p = 0; p < np; p++) {
+      if (!_defEqWithin(tc, xs[p], ys[p])) return null;
     }
-    return null;
+    // f = c params, then congr f_x f_y field by field:
+    // acc : f xs₍..ᵢ₎ = f ys₍..ᵢ₎.
+    var fx = mkApp(c, xs.take(np).toList());
+    var fy = fx;
+    var acc = mkApp(Const(KName.parse('Eq.refl'), [_sortOf(tc, fx)]), [
+      tc.infer(fx),
+      fx,
+    ]);
+    for (var i = np; i < xs.length; i++) {
+      final fieldType = tc.infer(xs[i]);
+      final fieldEq = mkApp(Const(KName.parse('Eq'), [_sortOf(tc, xs[i])]), [
+        fieldType,
+        xs[i],
+        ys[i],
+      ]);
+      // Bounded, as in every search: a costly "no" falls through to the
+      // closers (a hypothesis, arithmetic, congruence again).
+      final p = _defEqWithin(tc, xs[i], ys[i])
+          ? mkApp(Const(KName.parse('Eq.refl'), [_sortOf(tc, xs[i])]), [
+              fieldType,
+              xs[i],
+            ])
+          : _close(tc, fieldEq, hyps, 1) ??
+                _congruence(tc, fieldEq, hyps, depth + 1);
+      if (p == null) return null;
+      // `congr` takes a non-dependent function type `α → β`.
+      final fnType = tc.whnf(tc.infer(fx));
+      if (fnType is! Pi || fnType.body.hasLooseBVars) return null;
+      final beta = fnType.body;
+      acc = mkApp(
+        Const(KName.parse('congr'), [
+          _sortOf(tc, xs[i]),
+          _levelOfType(tc, beta),
+        ]),
+        [fieldType, beta, fx, fy, xs[i], ys[i], acc, p],
+      );
+      fx = App(fx, xs[i]);
+      fy = App(fy, ys[i]);
+    }
+    return acc;
+  }
+
+  /// The level `u` of the sort of [e]'s type (`e : α : Sort u`): the
+  /// universe argument of `Eq`, `Eq.refl` and `congr` at α. For
+  /// [_congruence].
+  Level _sortOf(TypeChecker tc, Expr e) => _levelOfType(tc, tc.infer(e));
+
+  /// Whether [type] is a proposition (`type : Prop`). For
+  /// [_inductionOnInductive], to offer a constructor's proof fields as
+  /// facts; false when it cannot be typed.
+  bool _isProposition(TypeChecker tc, Expr type) {
+    try {
+      final s = tc.whnf(tc.infer(type));
+      return s is Sort && s.level is LZero;
+    } on KernelError {
+      return false;
+    }
+  }
+
+  /// The level `u` of the type [type] (`type : Sort u`). For [_sortOf],
+  /// and for the codomain level of `congr` in [_congruence].
+  Level _levelOfType(TypeChecker tc, Expr type) {
+    final s = tc.whnf(tc.infer(type));
+    if (s is! Sort) throw KernelError('not a type');
+    return s.level;
   }
 }

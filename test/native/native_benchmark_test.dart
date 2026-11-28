@@ -28,7 +28,10 @@ void main() {
       'pow2_pos',
       'sum_to_ge',
       'pow2_gt',
+      'size_mirror',
+      'mirror_mirror',
       'sum_to_mono',
+      'pow2_ge_square',
     },
     'Simplify': {
       'triple_eq',
@@ -46,6 +49,7 @@ void main() {
       'or_left',
       'le_double_succ',
       'pow2_pos_search',
+      'pow2_ge_square_search',
       'exists_gt_three',
     },
   };

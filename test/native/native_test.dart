@@ -11,6 +11,7 @@ import 'package:prooflang/src/kernel/kernel_env.dart' as k;
 import 'package:prooflang/src/kernel/kernel_expr.dart' as k;
 import 'package:prooflang/src/kernel/kernel_name.dart';
 import 'package:prooflang/src/kernel/kernel_writer.dart';
+import 'package:prooflang/src/lean/lean_names.dart';
 import 'package:prooflang/src/native/native_elaborator.dart';
 import 'package:prooflang/src/native/native_prover.dart';
 import 'package:test/test.dart';
@@ -54,6 +55,7 @@ void main() {
         );
         elaborator.constants[d.ref] = name;
         prover.projectDefinitions.add(name);
+        if (d.recursive) prover.recursiveDefinitions.add(name);
       }
     }
     final o = m.obligations.single;
@@ -151,6 +153,20 @@ void main() {
       expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
     });
 
+    test('a huge polynomial is given up on, quickly', () {
+      // `(a + … + f)^16` has about 20k monomials: polynomial mode stops at
+      // its cap instead of expanding it (true, but not proved here).
+      final watch = Stopwatch()..start();
+      expect(
+        provesNatively(
+          'theorem t(a, b, c, d, e, f ∈ ℕ, h: a ≤ b): '
+          '(a + b + c + d + e + f)^16 ≤ (a + b + c + d + e + f + 1)^16',
+        ),
+        isFalse,
+      );
+      expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+    });
+
     test('an induction step is found among many hypotheses', () {
       // Three equations give six `≤` facts before the induction
       // hypothesis, which must still be tried (it is newest, so first).
@@ -189,6 +205,24 @@ theorem t(n ∈ ℕ): 2 * s(n) = n * (n + 1)
       );
     });
 
+    test('induction with a polynomial step: pow2(n + 4) ≥ (n + 4)^2', () {
+      expect(
+        provesNatively(
+          '''
+definition pow2(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 1
+        k + 1 ↦ 2 * pow2(k)
+
+theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
+''',
+          induction: true,
+          withDefinitions: true,
+        ),
+        isTrue,
+      );
+    });
+
     test('induction uses the hypotheses before its variable', () {
       // The base case computes to `m = 7`: it needs `h`, bound before `n`
       // (and no closer proves it at the top, where linear arithmetic does
@@ -206,6 +240,176 @@ theorem t(n ∈ ℕ): 2 * s(n) = n * (n + 1)
       expect(
         provesNatively('theorem t(n ∈ ℕ): 0 + n = n', induction: true),
         isTrue,
+      );
+    });
+  });
+
+  group('inductive types', () {
+    /// Compiles [source]'s inductive types and definitions natively, into
+    /// a fresh copy of the snapshot (constructor names come from the
+    /// source, so tests must not share one), then proves each theorem by
+    /// the native prover, induction allowed. Theorem name → proved (and
+    /// then accepted by the kernel).
+    Map<String, bool> provesEach(String source) {
+      final env = checkCertificate(
+        File('lib/src/native/init_snapshot.plcert').readAsLinesSync(),
+      ).env;
+      final kernel = Kernel(env);
+      final prover = NativeProver(env);
+      final elaborator = NativeElaborator(null, env);
+      final c = compileOne(source);
+      expectClean(c);
+      final m = moduleNamed(c, 'M');
+      for (final d in m.decls) {
+        final name = KName.parse(LeanNames.declaration(d.ref));
+        if (d is IrInductive) {
+          final (type, ctors) = elaborator.inductive(d, name);
+          kernel.addInductiveBlock([type], ctors);
+          kernel.add(
+            (kernel.generatedRecursor(name.str('rec'), [KName.parse('u')]) ??
+                kernel.generatedRecursor(name.str('rec'), const []))!,
+          );
+        } else if (d is IrDefinition) {
+          final (type, value) = elaborator.definition(d, name);
+          kernel.add(
+            k.DefinitionDecl(
+              name,
+              const [],
+              type,
+              value,
+              nativeHints(value, env),
+            ),
+          );
+          elaborator.constants[d.ref] = name;
+          prover.projectDefinitions.add(name);
+          if (d.recursive) prover.recursiveDefinitions.add(name);
+        }
+      }
+      return {
+        for (final o in m.obligations)
+          (o.origin as TheoremOrigin).theorem.name: () {
+            final statement = elaborator.statement(o.context, o.goal);
+            final proof = prover.prove(statement, induction: true);
+            if (proof == null) return false;
+            kernel.add(
+              k.TheoremDecl(
+                KName.parse('native_${counter++}'),
+                const [],
+                statement,
+                proof,
+              ),
+            );
+            return true;
+          }(),
+      };
+    }
+
+    const tree = '''
+inductive Tree(α: Type):
+    leaf
+    node(left: Tree(α), value ∈ α, right: Tree(α))
+
+definition size(t: Tree(α)) → ℕ:
+    match t:
+        leaf ↦ 0
+        node(l, v, r) ↦ size(l) + 1 + size(r)
+
+definition mirror(t: Tree(α)) → Tree(α):
+    match t:
+        leaf ↦ leaf
+        node(l, v, r) ↦ node(mirror(r), v, mirror(l))
+''';
+
+    test('structural recursion and induction on a user type', () {
+      expect(
+        provesEach('''
+$tree
+theorem size_mirror(t: Tree(ℕ)): size(mirror(t)) = size(t)
+theorem mirror_mirror(t: Tree(ℕ)): mirror(mirror(t)) = t
+theorem size_one(v ∈ ℕ): size(node(leaf, v, leaf)) = 1
+'''),
+        {'size_mirror': true, 'mirror_mirror': true, 'size_one': true},
+      );
+    });
+
+    test('a false statement about a user type is not proved', () {
+      expect(
+        provesEach('''
+$tree
+theorem mirror_id(t: Tree(ℕ)): mirror(t) = t
+'''),
+        {'mirror_id': false},
+      );
+    });
+
+    test('a proposition with several constructors, split by induction', () {
+      // `Either` eliminates into `Prop` only (its recursor has no universe
+      // of its own); each case uses the constructor's proof field `h`.
+      expect(
+        provesEach('''
+inductive Either(p, q ∈ Prop) → Prop:
+    left(h: p)
+    right(h: q)
+
+theorem both(p ∈ Prop, e: Either(p, p)): p
+'''),
+        {'both': true},
+      );
+    });
+
+    test('an equation around a recursive call compiles', () {
+      // `alt(k)` is a placeholder while `alt` compiles; typing `= false`
+      // must still find its type (`Prop`).
+      expect(
+        provesEach('''
+definition alt(n ∈ ℕ) → Prop:
+    match n:
+        0 ↦ true
+        k + 1 ↦ alt(k) = false
+
+theorem t(n ∈ ℕ): n = n
+'''),
+        {'t': true},
+      );
+    });
+
+    test('a non-recursive match on ℕ compiles', () {
+      expect(
+        provesEach('''
+definition pred0(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 0
+        k + 1 ↦ k
+
+theorem t: pred0(5) = 4
+'''),
+        {'t': true},
+      );
+    });
+
+    test('a match missing a constructor is outside the fragment', () {
+      final c = compileOne('''
+inductive Color:
+    red
+    green
+    blue
+
+definition isRed(c: Color) → Prop:
+    match c:
+        red ↦ true
+        _ ↦ false
+''');
+      expectClean(c);
+      final m = moduleNamed(c, 'M');
+      final elaborator = NativeElaborator();
+      final color = m.decls.whereType<IrInductive>().single;
+      elaborator.inductive(color, KName.parse('M.Color'));
+      expect(
+        () => elaborator.definition(
+          m.decls.whereType<IrDefinition>().single,
+          KName.parse('M.isRed'),
+        ),
+        throwsA(isA<NativeUnsupported>()),
       );
     });
   });

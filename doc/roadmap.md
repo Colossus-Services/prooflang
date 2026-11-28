@@ -214,8 +214,13 @@ over Mathlib. Nothing in it duplicates Mathlib.
 hypotheses, so most induction steps close natively. 25/41 of the
 automation benchmark need no Lean.
 
-**Next:** `∣`, ℤ, induction from another base, user inductive types, and
-a Mathlib snapshot for ℝ and sets.
+**0.9.0:** the project's inductive types (structural recursion and
+induction on them, congruence on constructors), and linear combinations
+of hypotheses over polynomials. 29/41 of the automation benchmark need no
+Lean, two of them obligations Lean's strategies leave open.
+
+**Next:** ℤ, `∣`, indexed, mutual and nested types, and a Mathlib snapshot
+for ℝ and sets.
 
 ## Phase 7: AI integration (Later)
 

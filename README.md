@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.8.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.9.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -31,8 +31,8 @@ kernel.
 **Since 0.7.0, some building does not either.** `build --native` proves the
 natural-number fragment itself and certifies it with no Lean installed.
 That covers arithmetic, linear arithmetic, ring identities, combinations of
-hypotheses, logic, and induction over the project's definitions. Anything
-else still needs Lean to make its proof
+hypotheses, logic, and induction over the project's definitions and
+inductive types. Anything else still needs Lean to make its proof
 ([`doc/independent_verification.md`](doc/independent_verification.md)).
 
 - **Phases 0–3, done:**
@@ -106,7 +106,7 @@ dart run bin/prooflang.dart verify example/benchmark --offline --trust-elaborati
 
 # Build WITHOUT Lean: ProofLang proves the natural-number fragment itself
 dart run bin/prooflang.dart build example/automation --native
-#   Native: 25 proved without Lean, 16 need Lean (…)
+#   Native: 29 proved without Lean, 12 need Lean (…)
 
 # Look at the Lean that is generated, or explain one declaration
 dart run bin/prooflang.dart compile example/benchmark/05_positive_product.prooflang --target lean

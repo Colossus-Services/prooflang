@@ -15,9 +15,9 @@ Moving a row is deliberate: update the test's pins and this table together.
 | Strategy | Module | Closed | Total | Rate | Native (no Lean) |
 |---|---|---|---|---|---|
 | `automatic` | `Automatic.prooflang` | 10 | 12 | 83% | 5 |
-| `induction(on = x)` | `Induction.prooflang` | 8 | 9 | 89% | 6 |
+| `induction(on = x)` | `Induction.prooflang` | 8 | 9 | 89% | 9 |
 | `simplify` / `rewrite` | `Simplify.prooflang` | 8 | 9 | 89% | 8 |
-| `search(depth, timeout)` | `Search.prooflang` | 7 | 8 | 88% | 6 |
+| `search(depth, timeout)` | `Search.prooflang` | 7 | 8 | 88% | 7 |
 
 `Support.prooflang` holds the definitions and helper lemmas, proved by
 explicit tactics. It is not a strategy benchmark.
@@ -30,19 +30,24 @@ and its statement linked back by hash (`doc/independent_verification.md`).
   - literal arithmetic and `decide`;
   - linear arithmetic over ℕ (Init's `Nat.Internal.Linear`);
   - ring identities over ℕ (Init's `Nat.Internal.SOM`);
-  - linear combinations of hypotheses, checked by either;
+  - linear combinations of hypotheses, checked by either, also over
+    polynomials (each side normalised to a sum of monomials);
   - `∧`, `∨` and `∃`;
-  - induction on ℕ.
+  - induction on ℕ and on the project's inductive types (`Tree`), with
+    congruence on constructors.
 
-  All of these also work over the project's own definitions, recursive
-  ones included. That is how the `gauss`, `sum_odd` and `pow2` induction
-  steps close.
+  All of these also work over the project's own definitions and types,
+  recursive ones included. That is how the `gauss`, `sum_odd`, `pow2` and
+  `Tree` induction steps close.
 - **What still needs Lean:**
-  - `pow2_ge_square`, which holds only from 4 on;
   - `∣`;
-  - inductive types other than ℕ (`Tree`);
   - ℤ and ℝ;
   - `by:` blocks.
+
+Native proving closes two obligations Lean's strategies leave open:
+`pow2_ge_square` and `pow2_ge_square_search`. Their step
+`(k+5)^2 ≤ 2·pow2(k+4)` follows from the hypothesis
+`(k+4)^2 ≤ pow2(k+4)`, times 2, once both are normalised to polynomials.
 
 What stays open, and why:
 

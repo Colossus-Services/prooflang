@@ -383,6 +383,16 @@ final class _MeaningChecker {
         if (!projectLinked(name)) unlinked.add(name);
         continue;
       }
+      // A project type's recursor: the kernel generated it from the
+      // checked type (a `REC` declaration must equal that), so it means
+      // what the type means.
+      final d = cert.env[n];
+      if (d is RecursorDecl &&
+          d.all.isNotEmpty &&
+          d.all.every((t) => known.containsKey('$t'))) {
+        if (!d.all.every((t) => projectLinked('$t'))) unlinked.add(name);
+        continue;
+      }
       final pin = pins[name];
       if (pin == null) {
         unlinked.add(name);
@@ -402,10 +412,7 @@ final class _MeaningChecker {
   /// importer cannot convert back.
   bool _nativeLinked(IrDefinition ours, DefinitionDecl theirs) {
     try {
-      final elaborator = NativeElaborator({
-        for (final MapEntry(:key, :value) in known.entries)
-          if (projectDecls[value] is IrDefinition) value: cert.name(key),
-      });
+      final elaborator = _nativeElaborator();
       final (type, value) = elaborator.definition(ours, theirs.name);
       final compiled = DefinitionDecl(
         theirs.name,
@@ -420,16 +427,75 @@ final class _MeaningChecker {
     }
   }
 
+  /// A native elaborator that knows every project constant under its
+  /// certificate name, the project's inductive types, and the
+  /// certificate's environment (to type equations): what [_nativeLinked]
+  /// and [_nativeLinkedInductive] recompile with. Fresh per use, since
+  /// compiling an inductive type registers its names.
+  NativeElaborator _nativeElaborator() => NativeElaborator(
+    {
+      for (final MapEntry(:key, :value) in known.entries)
+        if (cert.env[cert.name(key)] != null) value: cert.name(key),
+    },
+    cert.env,
+    {
+      for (final d in projectDecls.values)
+        if (d is IrInductive) d.ref: d,
+    },
+  );
+
+  /// Whether the certified inductive type [theirs] and all its
+  /// constructors are exactly what the native compiler makes of the
+  /// ProofLang type [ours]: as for [_nativeLinked], deterministic
+  /// compilation and equal digests tie them to ProofLang. (Its recursor is
+  /// then linked too: the kernel generates it from the checked type.)
+  bool _nativeLinkedInductive(IrInductive ours, InductiveDecl theirs) {
+    try {
+      final (type, ctors) = _nativeElaborator().inductive(ours, theirs.name);
+      if (_digester.decl(type) != _digester.decl(theirs)) return false;
+      if (ctors.length != theirs.ctors.length) return false;
+      for (final c in ctors) {
+        final certified = cert.env[c.name];
+        if (certified == null ||
+            _digester.decl(c) != _digester.decl(certified)) {
+          return false;
+        }
+      }
+      return true;
+    } on NativeUnsupported {
+      return false;
+    }
+  }
+
+  /// Lean name of each project constructor → Lean name of its inductive
+  /// type, resolved once from [projectDecls]: a constructor is linked
+  /// with its type ([projectLinked]).
+  late final Map<String, String> _constructorOwnersResolved = {
+    for (final d in projectDecls.values)
+      if (d is IrInductive)
+        for (final c in d.constructors)
+          LeanNames.declaration(
+            ConstRef(d.ref.module, '${d.ref.name}.${c.name}'),
+          ): LeanNames.declaration(
+            d.ref,
+          ),
+  };
+
   /// Whether the certificate's project declaration [name] means the
-  /// ProofLang one: a definition or axiom converted back has its hash.
-  /// Other kinds (inductive types, structures, instances, constructors)
-  /// do not convert back yet.
+  /// ProofLang one: a definition or axiom converted back has its hash; a
+  /// definition or inductive type (with its constructors) compiled
+  /// natively is what the native compiler makes of ProofLang's. Other
+  /// kinds (structures, instances) are not linked yet.
   bool projectLinked(String name) => _projectCache[name] ??= () {
+    final owner = _constructorOwnersResolved[name];
+    if (owner != null) return projectLinked(owner);
     final ref = known[name];
     final ours = ref == null ? null : projectDecls[ref];
     final theirs = cert.env[cert.name(name)];
     if (ref == null || ours == null || theirs == null) return false;
     return switch ((ours, theirs)) {
+      (final IrInductive ourType, final InductiveDecl type) =>
+        _nativeLinkedInductive(ourType, type),
       (final IrDefinition ourDef, final DefinitionDecl def) =>
         linker.linkDefinition(def, identity(ref)) || _nativeLinked(ourDef, def),
       (final IrAxiom ax, final AxiomDecl theirAx) => linker.linkAxiom(

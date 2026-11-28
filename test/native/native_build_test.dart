@@ -74,13 +74,45 @@ void main() {
     expect(err, contains('Native: 1 proved without Lean'));
   });
 
-  test('a relation at Prop is outside the fragment, not a bad proof', () async {
+  test('an order at Prop is outside the fragment, not a bad proof', () async {
+    // `≤` is elaborated at ℕ only: at a `Prop` it is ill-typed, which is
+    // a gap in the fragment, not a bad proof.
     await build(
-      'module M\n\ntheorem t(p ∈ Prop): p = p\nproof t: strategy automatic\n',
+      'module M\n\ntheorem t(p ∈ Prop): p ≤ p\nproof t: strategy automatic\n',
     );
     final reasons = unproved().values.join('\n');
     expect(reasons, contains('outside the native fragment'));
     expect(reasons, isNot(contains('rejected by the kernel')));
+  });
+
+  test('a constructor of a type not compiled says why', () async {
+    // Mutual types are outside the fragment: the statement meets the
+    // constructor `ezero` first, and still gets the type's reason.
+    await build('''
+module M
+
+mutual inductive Even:
+    ezero
+    esucc(o: Odd)
+
+mutual inductive Odd:
+    osucc(e: Even)
+
+theorem t: ezero = ezero
+proof t: strategy automatic
+''');
+    final reasons = unproved().values.join('\n');
+    expect(reasons, contains('Even.ezero'));
+    expect(reasons, contains('mutual inductive types'));
+  });
+
+  test('an equation is elaborated at its inferred type', () async {
+    // `=` takes its carrier from the kernel: here `Prop`, proved by rfl.
+    final (_, err) = await build(
+      'module M\n\ntheorem t(p ∈ Prop): p = p\nproof t: strategy automatic\n',
+      json: true,
+    );
+    expect(err, contains('Native: 1 proved without Lean'));
   });
 
   test('says why a definition it depends on did not compile', () async {

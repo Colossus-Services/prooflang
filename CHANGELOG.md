@@ -1,3 +1,38 @@
+## 0.9.0
+
+Native building reaches the project's own inductive types and polynomial
+inequalities from hypotheses.
+
+- **Inductive types, natively.** A project inductive type compiles to a
+  kernel inductive type, if it is parameterised and not indexed, mutual or
+  nested. The kernel checks it and generates its recursor, which
+  `Kernel.generatedRecursor` now exposes to certificate producers.
+- **Structural recursion on them:** a `match t:` with one arm per
+  constructor compiles to the type's recursor. Recursive calls on
+  recursive fields become induction hypotheses (`size`, `mirror`).
+- **Induction on them:** one case per constructor, with a hypothesis per
+  recursive field.
+- **Congruence on constructors:** `c(x…) = c(y…)` field by field, each
+  field by any closer, combined with `congr`. `Nat.succ` is now one case
+  of it.
+- **Equations at their inferred type.** The kernel types the left side
+  under the binders in scope, so `=` works between trees, propositions and
+  so on, not only at ℕ.
+- **Offline linking:** a native inductive type and its constructors link
+  by recompilation and digest comparison, like native definitions, and
+  its recursor links with it.
+- **Polynomial inequalities from hypotheses:** each side is normalised to
+  a sum of monomials, proved by ring normalisation, and the monomials are
+  the atoms of the linear combination. Recursive definitions unfold on the
+  goal only, one step, so an induction step meets its hypothesis.
+- **Faster searches:** heuristic comparisons (is this hypothesis the goal,
+  is this atom known) run within a small reduction budget. The native
+  build of the automation benchmark drops from 17 s to 1.3 s.
+- **Automation benchmark:** 29 of 41 obligations are proved with no Lean,
+  up from 25. The new ones are `size_mirror`, `mirror_mirror`,
+  `pow2_ge_square` and `pow2_ge_square_search`; the last two are
+  obligations Lean's strategies leave open.
+
 ## 0.8.0
 
 Native proving reaches non-linear arithmetic and hypotheses, so most
