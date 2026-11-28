@@ -415,6 +415,9 @@ proof number_theory: by: exact ⟨id, id, id, rfl, rfl, rfl⟩
 
 theorem analysis(a: ℕ → ℝ, L ∈ ℝ, P: Type, p: Preorder(P), X: Type, t: TopologicalSpace(X), f: Filter(X)): (Tendsto(a, atTop, nhds(L)) → Tendsto(a, atTop, nhds(L))) ∧ a[0] = a(0)
 proof analysis: by: exact ⟨id, rfl⟩
+
+theorem pairs_and_let(p: ℕ × ℕ, a, n ∈ ℕ): (let s := p.1 + p.2: s = p.2 + p.1) ∧ (a ≡ a (mod n)) ∧ n! ≥ 1
+proof pairs_and_let: by: exact ⟨Nat.add_comm _ _, Nat.ModEq.refl a, Nat.one_le_iff_ne_zero.mpr (Nat.factorial_ne_zero n)⟩
 ''');
       final (code, out) = await run(['verify', tmp.path]);
       expect(code, 0, reason: out);
@@ -422,7 +425,7 @@ proof analysis: by: exact ⟨id, rfl⟩
       // (it still resolves, so only the warning shows it). Other warnings —
       // e.g. this file's deliberately unused instance binders — are fine.
       expect(out, isNot(contains('deprecated')), reason: out);
-      expect(out, contains('9 verified, 0 failed, 0 open'));
+      expect(out, contains('10 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
 }

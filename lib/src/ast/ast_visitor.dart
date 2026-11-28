@@ -63,6 +63,7 @@ abstract interface class AstVisitor<R> {
   R visitQuantifier(QuantifierExpr node);
   R visitBigOperator(BigOperatorExpr node);
   R visitLambda(LambdaExpr node);
+  R visitLet(LetExpr node);
   R visitIf(IfExpr node);
   R visitMatch(MatchExpr node);
   R visitMatchArm(MatchArm node);

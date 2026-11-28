@@ -424,6 +424,36 @@ abstract final class Prelude {
     ),
   ];
 
+  /// `{α β} → α × β → α` (or `β`): the projections behind `p.1` / `p.2`.
+  /// Under α(0) β(1): the pair's type sees α, β as BVar 1, 0; the result
+  /// (under the pair too) sees α as BVar 2, β as BVar 1.
+  static StdEntry _projection(
+    String name,
+    String lean, {
+    required bool first,
+  }) => StdEntry(
+    ref: ConstRef.std(name),
+    aliases: const [],
+    type: IrPi(
+      const IrBinder('α', _type, info: BinderInfo.implicit),
+      IrPi(
+        const IrBinder('β', _type, info: BinderInfo.implicit),
+        IrPi(
+          const IrBinder(
+            'p',
+            IrBinary(IrBinaryOp.prod, IrBVar(1, 'α'), IrBVar(0, 'β')),
+          ),
+          first ? const IrBVar(2, 'α') : const IrBVar(1, 'β'),
+        ),
+      ),
+    ),
+    leanName: lean,
+    kind: StdKind.function,
+  );
+
+  static final StdEntry fst = _projection('fst', 'Prod.fst', first: true);
+  static final StdEntry snd = _projection('snd', 'Prod.snd', first: false);
+
   static final StdEntry string = StdEntry(
     ref: const ConstRef.std('String'),
     aliases: const ['String'],
@@ -452,6 +482,8 @@ abstract final class Prelude {
     topologicalSpace,
     filterType,
     ...analysis,
+    fst,
+    snd,
     string,
     StdEntry(
       ref: const ConstRef.std('gcd'),

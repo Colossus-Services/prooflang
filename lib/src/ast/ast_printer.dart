@@ -217,6 +217,7 @@ final class AstPrinter {
     UnaryExpr(:final op) => op.bindingPower,
     QuantifierExpr() ||
     BigOperatorExpr() ||
+    LetExpr() ||
     LambdaExpr() ||
     IfExpr() ||
     MatchExpr() => 0,
@@ -232,6 +233,7 @@ final class AstPrinter {
   static bool _extendsRight(Expr e) =>
       e is QuantifierExpr ||
       e is BigOperatorExpr ||
+      e is LetExpr ||
       e is LambdaExpr ||
       e is IfExpr ||
       e is MatchExpr;
@@ -331,6 +333,15 @@ final class AstPrinter {
         return '|${printExpr(operand)}|';
       case QuantifierExpr(:final quantifier, :final binders, :final body):
         return '${quantifier.symbol} ${_binderList(binders, indent)}: '
+            '${_expr(body, 0, tail: tail, indent: indent)}';
+      case LetExpr(:final name, :final type, :final value, :final body):
+        // The value is followed by `:`, so a right-extending value needs
+        // parentheses (`tail: false`).
+        final typed = type == null
+            ? ''
+            : ': ${_expr(type, 0, tail: false, indent: indent)}';
+        return 'let ${name.name}$typed := '
+            '${_expr(value, 0, tail: false, indent: indent)}: '
             '${_expr(body, 0, tail: tail, indent: indent)}';
       case BigOperatorExpr(:final op, :final binder, :final body):
         return '${op.symbol} ${_binder(binder, indent: indent)}: '

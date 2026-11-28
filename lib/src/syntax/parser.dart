@@ -1300,6 +1300,8 @@ final class Parser {
         return _parseBigOperator();
       case TokenKind.identifier when _atBigOperatorWord():
         return _parseBigOperator();
+      case TokenKind.identifier when _atLetStart():
+        return _parseLet();
       default:
         return _parsePostfix(_parseAtom());
     }
@@ -1313,6 +1315,30 @@ final class Parser {
       (_atWord('prod') || _atWord('sum')) &&
       _peek().kind == TokenKind.identifier &&
       _peek(2).kind == TokenKind.mem;
+
+  /// `let x :=` or `let x:` — a soft keyword: a name followed by `:=` or
+  /// `:` never starts an expression otherwise.
+  bool _atLetStart() =>
+      _atWord('let') &&
+      _peek().kind == TokenKind.identifier &&
+      (_peek(2).kind == TokenKind.assign || _peek(2).kind == TokenKind.colon);
+
+  /// `let x := value: body` / `let x: T := value: body`.
+  LetExpr _parseLet() {
+    final start = _advance().span.start; // 'let'
+    final name = _expectIdentifier("after 'let'");
+    Expr? type;
+    if (_accept(TokenKind.colon)) type = _parseExpr();
+    _expect(
+      TokenKind.assign,
+      'after the let name',
+      hints: ['write `let x := value: body`'],
+    );
+    final value = _parseExpr();
+    _expectColon('before the let body');
+    final body = _parseBlockOrInlineExpr('as the let body');
+    return LetExpr(_spanFrom(start), name, type, value, body);
+  }
 
   /// `∏ x ∈ S: body` (body extends as far right as possible, like `∀`).
   Expr _parseBigOperator() {

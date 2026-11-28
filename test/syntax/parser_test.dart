@@ -38,6 +38,8 @@ String sx(Expr e) => switch (e) {
     '(${quantifier.symbol} ${binders.map(sb).join(' ')} ${sx(body)})',
   BigOperatorExpr(:final op, :final binder, :final body) =>
     '(${op.symbol} ${sb(binder)} ${sx(body)})',
+  LetExpr(:final name, :final value, :final body) =>
+    '(let ${name.name} ${sx(value)} ${sx(body)})',
   LambdaExpr(:final binders, :final body) =>
     '(λ ${binders.map(sb).join(' ')} ${sx(body)})',
   IfExpr(:final condition, :final thenBranch, :final elseBranch) =>

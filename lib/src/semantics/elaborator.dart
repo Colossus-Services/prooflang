@@ -1972,6 +1972,35 @@ final class _ModuleElaborator {
         return _elabBigOperator(op, binder, body, expected, s);
       case LambdaExpr(:final binders, :final body):
         return _elabLambda(binders, body, expected, s);
+      case LetExpr(:final name, :final type, :final value, :final body):
+        // Zeta: elaborate the body with `name` bound, then substitute the
+        // value — the same meaning (and hash) as writing it inline.
+        final declared = type == null ? null : _elabType(type).term;
+        final v = _elab(value, expected: declared);
+        if (declared != null && !_unifier.unify(v.type, declared)) {
+          _fail(
+            TypeCodes.typeMismatch,
+            value.span,
+            "'${value.span.text}' has type ${_pp(v.type)}, but the let "
+            'declares ${_pp(declared)}',
+          );
+        }
+        return _scoped(() {
+          final local = _push(
+            name.name,
+            declared ?? v.type,
+            ContextKind.variable,
+            span: name.span,
+          );
+          final b = _elab(body, expected: expected);
+          return (
+            term: instantiate(_abstractOne(b.term, local.fvar.id), v.term),
+            type: instantiate(
+              _abstractOne(_meta.instantiate(b.type), local.fvar.id),
+              v.term,
+            ),
+          );
+        });
       case IfExpr(:final condition, :final thenBranch, :final elseBranch):
         final c = _elab(condition, expected: IrSort.prop);
         _expectProp(c, condition);
@@ -2104,6 +2133,16 @@ final class _ModuleElaborator {
   _Typed _elabProjection(FieldAccessExpr e) {
     final target = _elab(e.target);
     final type = _unifier.whnf(_meta.instantiate(target.type));
+    // `p.1` / `p.2` of a pair `A × B`: Lean's `Prod.fst` / `Prod.snd`.
+    if (type case IrBinary(op: IrBinaryOp.prod, :final left, :final right)
+        when e.field.name == '1' || e.field.name == '2') {
+      final first = e.field.name == '1';
+      final entry = first ? Prelude.fst : Prelude.snd;
+      return (
+        term: _apply(entry.term, [left, right, target.term], span: e.span),
+        type: first ? left : right,
+      );
+    }
     final (head, args) = appSpine(type);
     final structure = head is IrConst ? env.structure(head.ref) : null;
     if (structure == null) {
