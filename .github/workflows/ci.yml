@@ -64,3 +64,47 @@ jobs:
         run: |
           dart run bin/prooflang.dart verify example/benchmark
           dart run bin/prooflang.dart verify example/prooflang_project
+
+      # Certificates for the job below, which verifies them without Lean.
+      - name: Certify the benchmark and the examples
+        run: |
+          for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler; do
+            dart run bin/prooflang.dart verify "$d" --certify
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: certificates
+          path: |
+            example/benchmark/generated/certificate/
+            example/lean_to_prooflang/euclid/generated/certificate/
+            example/lean_to_prooflang/euler/generated/certificate/
+          retention-days: 7
+
+  offline:
+    name: Offline verification (ProofLang kernel, no Lean installed)
+    needs: lean
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.0
+      - run: dart pub get
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: certificates
+          path: example
+
+      # No elan, no Lean, no Mathlib on this runner: if anything still
+      # called Lean, these would fail.
+      - name: Lean is not installed
+        run: "! command -v lean && ! command -v lake"
+
+      - name: Verify the certificates with the ProofLang kernel
+        run: |
+          for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler; do
+            dart run bin/prooflang.dart verify "$d" --offline
+          done

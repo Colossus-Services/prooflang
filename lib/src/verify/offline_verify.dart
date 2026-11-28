@@ -1,0 +1,452 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../importer/lean_export.dart';
+import '../importer/lean_to_ir.dart';
+import '../ir/ir_decl.dart';
+import '../ir/ir_printer.dart';
+import '../ir/ir_term.dart';
+import '../kernel/kernel_certificate.dart';
+import '../kernel/kernel_env.dart';
+import '../kernel/kernel_expr.dart' as k;
+import '../kernel/kernel_level.dart';
+import '../kernel/kernel_name.dart';
+import '../lean/certificate_export.dart';
+import '../lean/lean_codegen.dart';
+import '../lean/lean_names.dart';
+import '../lean/toolchain.dart';
+import '../lean/verification.dart';
+
+/// The outcome of `verify --offline`: one record per obligation, and notes
+/// about the certificate as a whole.
+final class OfflineVerification {
+  final List<VerificationRecord> records;
+  final List<String> notes;
+
+  OfflineVerification(this.records, this.notes);
+}
+
+/// Verifies the obligations of [outputs] (the Lean a build *would*
+/// generate for [modules] — regenerated here, no Lean is run) against the
+/// certificate in [dir], with ProofLang's own kernel.
+///
+/// An obligation is **verified** iff
+/// 1. the certificate was made from exactly this generated module (its
+///    text hash matches the manifest) for exactly this obligation id;
+/// 2. the kernel accepts the whole certificate, down to `Init` (nothing in
+///    it is trusted);
+/// 3. its theorem is in the certificate, and depends only on Lean's
+///    standard axioms and the project's declared ones;
+/// 4. its statement is the ProofLang theorem's: converted back to ProofLang
+///    it has the same semantic hash ([StatementLink.hash]). When the
+///    statement cannot be converted back, it is accepted as Lean's
+///    elaboration of the (hash-matched) generated source, and the record
+///    says so ([StatementLink.source]); a statement that converts to a
+///    *different* meaning always fails.
+OfflineVerification verifyOffline({
+  required List<IrModule> modules,
+  required List<LeanModuleOutput> outputs,
+  required IrTerm? Function(ConstRef ref) typeOf,
+  required String Function(ConstRef ref) identity,
+  required String dir,
+}) {
+  final notes = <String>[];
+  final audits = [
+    for (final o in outputs)
+      for (final a in o.audits) (o, a),
+  ];
+  VerificationRecord record(
+    AuditTarget a,
+    VerificationStatus status, {
+    String? reason,
+    List<String> axioms = const [],
+    StatementLink? link,
+  }) => VerificationRecord(
+    obligationId: a.obligation.id,
+    declaration: _declarationOf(a),
+    leanName: a.leanName,
+    status: status,
+    reason: reason,
+    axioms: axioms,
+    checker: Checker.prooflangKernel,
+    link: link,
+  );
+  OfflineVerification failAll(String why) => OfflineVerification([
+    for (final (_, a) in audits)
+      record(a, VerificationStatus.failed, reason: why),
+  ], notes);
+
+  // --- the certificate ---
+  final manifestFile = File(p.join(dir, manifestFileName));
+  final certFile = File(p.join(dir, certificateFile));
+  if (!manifestFile.existsSync() || !certFile.existsSync()) {
+    return failAll(
+      'no certificate: run `prooflang build --certify` (with Lean) first',
+    );
+  }
+  final CertificateManifest manifest;
+  try {
+    manifest = CertificateManifest.fromJson(
+      jsonDecode(manifestFile.readAsStringSync()) as Map<String, Object?>,
+    );
+  } on Object catch (e) {
+    return failAll('unreadable certificate manifest ($e)');
+  }
+  if (manifest.toolchain != LeanToolchain.identity) {
+    notes.add(
+      'the certificate was made with ${manifest.toolchain}; this ProofLang '
+      'pins ${LeanToolchain.identity}',
+    );
+  }
+  final CheckedCertificate cert;
+  final watch = Stopwatch()..start();
+  try {
+    cert = checkCertificate(certFile.readAsLinesSync());
+  } on CertificateError catch (e) {
+    return failAll('the ProofLang kernel rejected the certificate: $e');
+  }
+  notes.add(
+    '${cert.env.length} declarations checked by the ProofLang kernel in '
+    '${watch.elapsedMilliseconds} ms',
+  );
+
+  // --- linking statements back to ProofLang ---
+  final known = <String, ConstRef>{};
+  final hashes = <ConstRef, String>{};
+  final declaredAxioms = <String>{};
+  final theorems = <ConstRef, IrTheorem>{};
+  for (final m in modules) {
+    for (final d in m.decls) {
+      if (d is IrTheorem) theorems[d.ref] = d;
+      known[LeanNames.declaration(d.ref)] = d.ref;
+      if (m.hashes[d.ref] case final h?) hashes[d.ref] = h;
+      // Constructors are constants too (`Off.Tree.leaf`).
+      if (d is IrInductive) {
+        for (final c in d.constructors) {
+          final ref = ConstRef(d.ref.module, '${d.ref.name}.${c.name}');
+          known[LeanNames.declaration(ref)] = ref;
+        }
+      }
+      if (d is IrAxiom) declaredAxioms.add(LeanNames.declaration(d.ref));
+    }
+  }
+  // Constants are identified exactly as the elaborator identifies them
+  // (its hash, or `unhashed:…` for constructors), so equal statements
+  // hash equally.
+  final linker = _StatementLinker(cert, known, identity, typeOf);
+  final axiomsCache = <KName, Set<String>>{};
+
+  final records = <VerificationRecord>[];
+  for (final (o, a) in audits) {
+    if (manifest.modules[o.leanModule] != moduleTextHash(o.text)) {
+      records.add(
+        record(
+          a,
+          VerificationStatus.failed,
+          reason:
+              'the certificate is for another version of ${o.proofLangModule} '
+              '(rebuild with `prooflang build --certify`)',
+        ),
+      );
+      continue;
+    }
+    if (manifest.obligations[a.leanName] != a.obligation.id) {
+      records.add(
+        record(
+          a,
+          VerificationStatus.failed,
+          reason: 'not in the certificate (it was not verified by the build)',
+        ),
+      );
+      continue;
+    }
+    final decl = cert.env[cert.name(a.leanName)];
+    if (decl is! TheoremDecl) {
+      records.add(
+        record(
+          a,
+          VerificationStatus.failed,
+          reason: 'the certificate has no theorem ${a.leanName}',
+        ),
+      );
+      continue;
+    }
+    final axioms = _axiomsOf(cert.env, decl.name, axiomsCache).toList()..sort();
+    final bad = [
+      for (final ax in axioms)
+        if (!LeanToolchain.allowedAxioms.contains(ax) &&
+            !declaredAxioms.contains(ax))
+          ax,
+    ];
+    if (bad.isNotEmpty) {
+      records.add(
+        record(
+          a,
+          VerificationStatus.failed,
+          axioms: axioms,
+          reason: bad.contains('sorryAx')
+              ? 'the proof is incomplete: it uses sorry'
+              : 'undeclared axioms: ${bad.join(', ')}',
+        ),
+      );
+      continue;
+    }
+    final StatementLink link;
+    switch (a.obligation.origin) {
+      case TheoremOrigin(:final theorem):
+        final r = linker.link(decl, hashes[theorem]);
+        if (r == _Link.mismatch) {
+          final ours = theorems[theorem];
+          records.add(
+            record(
+              a,
+              VerificationStatus.failed,
+              axioms: axioms,
+              reason:
+                  'the certified theorem states something else than the '
+                  'ProofLang theorem (semantic hashes differ): certified '
+                  '${linker.lastStatement}, ProofLang '
+                  '${ours == null ? '?' : const IrPrinter().sequent(ours.context, ours.statement)}',
+            ),
+          );
+          continue;
+        }
+        link = r == _Link.hash ? StatementLink.hash : StatementLink.source;
+      case InstanceLawOrigin():
+        link = StatementLink.source;
+    }
+    records.add(
+      record(a, VerificationStatus.verified, axioms: axioms, link: link),
+    );
+  }
+  return OfflineVerification(records, notes);
+}
+
+const manifestFileName = manifestFile;
+
+String _declarationOf(AuditTarget a) => switch (a.obligation.origin) {
+  TheoremOrigin(:final theorem) => theorem.qualified,
+  InstanceLawOrigin(:final instance, :final law) =>
+    '${instance.qualified}.$law',
+};
+
+/// The axioms [name] depends on, transitively (types and values), by Lean
+/// name — `sorryAx` among them for an incomplete proof.
+Set<String> _axiomsOf(
+  KernelEnv env,
+  KName name,
+  Map<KName, Set<String>> cache,
+) {
+  final seen = <KName>{};
+  final out = <String>{};
+  final stack = [name];
+  while (stack.isNotEmpty) {
+    final n = stack.removeLast();
+    if (!seen.add(n)) continue;
+    final hit = cache[n];
+    if (hit != null && !identical(n, name)) {
+      out.addAll(hit);
+      continue;
+    }
+    final d = env[n];
+    if (d == null) continue;
+    if (d is AxiomDecl) out.add('${d.name}');
+    for (final e in _exprsOf(d)) {
+      _constants(e, stack);
+    }
+  }
+  cache[name] = out;
+  return out;
+}
+
+Iterable<k.Expr> _exprsOf(Decl d) sync* {
+  yield d.type;
+  switch (d) {
+    case DefinitionDecl(:final value) ||
+        TheoremDecl(:final value) ||
+        OpaqueDecl(:final value):
+      yield value;
+    case RecursorDecl(:final rules):
+      for (final r in rules) {
+        yield r.rhs;
+      }
+    case ConstructorDecl(:final induct):
+      yield k.Const(induct, const []);
+    case InductiveDecl(:final ctors):
+      for (final c in ctors) {
+        yield k.Const(c, const []);
+      }
+    default:
+  }
+}
+
+void _constants(k.Expr e, List<KName> out) {
+  final seen = <k.Expr>{};
+  void go(k.Expr x) {
+    if (!seen.add(x)) return;
+    switch (x) {
+      case k.Const(:final name):
+        out.add(name);
+      case k.App(:final fn, :final arg):
+        go(fn);
+        go(arg);
+      case k.Lam(:final type, :final body) || k.Pi(:final type, :final body):
+        go(type);
+        go(body);
+      case k.Let(:final type, :final value, :final body):
+        go(type);
+        go(value);
+        go(body);
+      case k.Proj(:final struct, :final of):
+        out.add(struct);
+        go(of);
+      default:
+    }
+  }
+
+  go(e);
+}
+
+enum _Link { hash, source, mismatch }
+
+/// Converts a certified theorem's statement back to ProofLang (through the
+/// importer, as `import-lean` does) and compares semantic hashes.
+final class _StatementLinker {
+  final CheckedCertificate cert;
+  final Map<String, ConstRef> known;
+  final String Function(ConstRef ref) identity;
+  final IrTerm? Function(ConstRef ref) typeOf;
+
+  _StatementLinker(this.cert, this.known, this.identity, this.typeOf);
+
+  _Link link(TheoremDecl decl, String? expected) {
+    if (expected == null) return _Link.source;
+    final export = LeanExport(
+      module: 'Offline',
+      declarations: [_leanDecl(decl)],
+      constants: _closure(decl),
+    );
+    final ImportedModule imported;
+    try {
+      imported = LeanToIr(
+        export,
+        module: 'Offline',
+        knownConstants: known,
+        knownHash: identity,
+        knownInstancePositions: _instancePositions,
+        knownType: typeOf,
+      ).convert();
+    } on Object {
+      return _Link.source;
+    }
+    if (imported.theorems.length != 1) return _Link.source;
+    final t = imported.theorems.single;
+    final h = imported.hashes[t.ref];
+    if (h == null) return _Link.source;
+    lastStatement = const IrPrinter().sequent(t.context, t.statement);
+    return h == expected ? _Link.hash : _Link.mismatch;
+  }
+
+  /// The last linked statement, printed (for explaining a mismatch).
+  String lastStatement = '';
+
+  List<bool> _instancePositions(ConstRef ref) {
+    final out = <bool>[];
+    var t = typeOf(ref);
+    while (t is IrPi) {
+      out.add(t.binder.info == BinderInfo.instance);
+      t = t.body;
+    }
+    return out;
+  }
+
+  /// The constants [decl]'s statement mentions, and theirs, transitively
+  /// (their types only): what the importer needs to type externs.
+  Map<String, LeanDecl> _closure(TheoremDecl decl) {
+    final out = <String, LeanDecl>{};
+    final stack = <KName>[];
+    _constants(decl.type, stack);
+    while (stack.isNotEmpty) {
+      final n = stack.removeLast();
+      final key = '$n';
+      if (out.containsKey(key)) continue;
+      final d = cert.env[n];
+      if (d == null) continue;
+      out[key] = _leanDecl(d);
+      _constants(d.type, stack);
+    }
+    return out;
+  }
+}
+
+LeanDecl _leanDecl(Decl d) => LeanDecl(
+  name: '${d.name}',
+  kind: switch (d) {
+    AxiomDecl() => 'axiom',
+    DefinitionDecl() => 'definition',
+    TheoremDecl() => 'theorem',
+    OpaqueDecl() => 'opaque',
+    QuotDecl() => 'quotient',
+    InductiveDecl() => 'inductive',
+    ConstructorDecl() => 'constructor',
+    RecursorDecl() => 'recursor',
+  },
+  levelParams: [for (final l in d.levelParams) '$l'],
+  type: _leanExpr(d.type),
+);
+
+LeanLevel _leanLevel(Level l) => switch (l) {
+  LZero() => const LeanLevelZero(),
+  LSucc(:final of) => LeanLevelSucc(_leanLevel(of)),
+  LMax(:final a, :final b) => LeanLevelMax(_leanLevel(a), _leanLevel(b)),
+  LIMax(:final a, :final b) => LeanLevelIMax(_leanLevel(a), _leanLevel(b)),
+  LParam(:final name) => LeanLevelParam('$name'),
+};
+
+LeanBinderInfo _leanBinder(k.BinderInfo i) => switch (i) {
+  k.BinderInfo.defaultInfo => LeanBinderInfo.defaultInfo,
+  k.BinderInfo.implicit => LeanBinderInfo.implicit,
+  k.BinderInfo.strictImplicit => LeanBinderInfo.strictImplicit,
+  k.BinderInfo.instImplicit => LeanBinderInfo.instImplicit,
+};
+
+LeanExpr _leanExpr(k.Expr e) => switch (e) {
+  k.BVar(:final index) => LeanBVar(index),
+  k.Sort(:final level) => LeanSort(_leanLevel(level)),
+  k.Const(:final name, :final levels) => LeanConst('$name', [
+    for (final l in levels) _leanLevel(l),
+  ]),
+  k.App(:final fn, :final arg) => LeanApp(_leanExpr(fn), _leanExpr(arg)),
+  k.Lam(:final name, :final info, :final type, :final body) => LeanLam(
+    '$name',
+    _leanBinder(info),
+    _leanExpr(type),
+    _leanExpr(body),
+  ),
+  k.Pi(:final name, :final info, :final type, :final body) => LeanPi(
+    '$name',
+    _leanBinder(info),
+    _leanExpr(type),
+    _leanExpr(body),
+  ),
+  k.Let(:final name, :final type, :final value, :final body) => LeanLet(
+    '$name',
+    _leanExpr(type),
+    _leanExpr(value),
+    _leanExpr(body),
+  ),
+  k.NatLit(:final value) => LeanNatLit(value),
+  k.StrLit(:final value) => LeanStrLit(value),
+  k.Proj(:final struct, :final index, :final of) => LeanProj(
+    '$struct',
+    index,
+    _leanExpr(of),
+  ),
+  k.FVar() => const LeanOpaque('free variable'),
+};

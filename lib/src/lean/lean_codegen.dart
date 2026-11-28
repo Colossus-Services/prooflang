@@ -824,13 +824,27 @@ final class _ModuleWriter {
     IrUnary(op: IrUnaryOp.abs) => true,
     IrProj() => true,
     // A constant applied only to implicit/instance arguments prints as
-    // the bare name (`Filter.atTop`, a class field), so needs no parens.
+    // the bare name (`Filter.atTop`, a class field), so needs no parens —
+    // unless it needs the explicit `@f a …` form.
     IrApp() => switch (appSpine(t)) {
-      (IrConst(:final ref), final args) => _explicitArgs(ref, args).isEmpty,
+      (IrConst(:final ref), final args) =>
+        _explicitArgs(ref, args).isEmpty && !_needsExplicitForm(t),
       _ => false,
     },
     _ => false,
   };
+
+  /// A project (or extern) constant applied only to implicit arguments,
+  /// all of them known (no holes): Lean could not infer them — nothing
+  /// explicit mentions them — so the application is written `@f a₁ … aₙ`.
+  /// Std constants are left to Lean (their instance arguments are holes,
+  /// and the expected type determines the rest).
+  bool _needsExplicitForm(IrTerm t) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst || args.isEmpty || head.ref.isStd) return false;
+    if (_explicitArgs(head.ref, args).isNotEmpty) return false;
+    return !args.any((a) => a is IrHole);
+  }
 
   bool _isNat(IrTerm type) =>
       type is IrHole || (type is IrConst && type.ref == Prelude.nat.ref);
@@ -882,6 +896,12 @@ final class _ModuleWriter {
         return _const(ref, s);
       case IrApp():
         final (head, args) = appSpine(t);
+        if (_needsExplicitForm(t)) {
+          // Nothing explicit would let Lean infer the implicit arguments
+          // (`leaf` of `Tree(ℕ)`): give them all, which the IR knows.
+          return '@${_const((head as IrConst).ref, s)} '
+              '${args.map((a) => _arg(a, s)).join(' ')}';
+        }
         final shown = head is IrConst ? _explicitArgs(head.ref, args) : args;
         final h = _arg(head, s);
         if (shown.isEmpty) return h;
