@@ -31,7 +31,8 @@ kernel.
 **Since 0.7.0, some building does not either.** `build --native` proves the
 natural-number fragment itself and certifies it with no Lean installed.
 That covers arithmetic, linear arithmetic, ring identities, combinations of
-hypotheses, logic, and induction over the project's definitions. Anything else still needs Lean to make its proof
+hypotheses, logic, and induction over the project's definitions. Anything
+else still needs Lean to make its proof
 ([`doc/independent_verification.md`](doc/independent_verification.md)).
 
 - **Phases 0–3, done:**

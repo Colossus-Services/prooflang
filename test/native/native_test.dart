@@ -138,6 +138,32 @@ void main() {
       test(name, () => expect(provesNatively(source), isFalse));
     }
 
+    test('a variable exponent plus a large literal does not overflow', () {
+      // `2^(n + 3000)` once unfolded one successor per unit: a stack
+      // overflow that crashed `build --native`. Now one step, then an
+      // atom: answered (here: not proved) at once.
+      final watch = Stopwatch()..start();
+      expect(
+        provesNatively('theorem t(n ∈ ℕ): 1 ≤ 2^(n + 3000)', induction: true),
+        isFalse,
+      );
+      expect(provesNatively('theorem t(n ∈ ℕ): 2^(n + 100000) ≥ 1'), isFalse);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+    });
+
+    test('an induction step is found among many hypotheses', () {
+      // Three equations give six `≤` facts before the induction
+      // hypothesis, which must still be tried (it is newest, so first).
+      expect(
+        provesNatively(
+          'theorem t(a, b, c ∈ ℕ, h1: a = 1, h2: b = 2, h3: c = 3, n ∈ ℕ): '
+          'n < 2^n',
+          induction: true,
+        ),
+        isTrue,
+      );
+    });
+
     test('induction with a hypothesis step: n < 2^n', () {
       expect(
         provesNatively('theorem t(n ∈ ℕ): n < 2^n', induction: true),

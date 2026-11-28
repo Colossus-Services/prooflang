@@ -67,13 +67,19 @@ final class NativeProver {
   }
 
   /// [strategy]'s result, or null when it fails with a [KernelError] (fuel
-  /// exhaustion, an unknown constant): a failed attempt falls through to
-  /// the next strategy instead of abandoning the obligation. Used around
-  /// each strategy in [prove] and each induction variable in [_induction].
+  /// exhaustion, an unknown constant) or overflows the stack: a failed
+  /// attempt falls through to the next strategy instead of abandoning the
+  /// obligation, or crashing the build. Used around each strategy in
+  /// [prove] and each induction variable in [_induction].
+  ///
+  /// The stack overflow is real: the kernel evaluates by recursion, and a
+  /// symbolic `2^(k + 3000)` unfolds once per unit of the exponent.
   static Expr? _attempt(Expr? Function() strategy) {
     try {
       return strategy();
     } on KernelError {
+      return null;
+    } on StackOverflowError {
       return null;
     }
   }
@@ -291,7 +297,8 @@ final class NativeProver {
 
   /// A proof of `a = b` ([isEq]) or `a ≤ b` by linear arithmetic, or null
   /// when that is not linearly valid (hypotheses are not used: see
-  /// [_fromHypotheses]).
+  /// [_fromHypotheses]). Used by [_linear] for goals, and by
+  /// [_leCombination] for the combined inequality.
   Expr? _linearValid(TypeChecker tc, bool isEq, Expr a, Expr b) {
     final atoms = <Expr>[];
     final lhs = _reify(tc, a, atoms), rhs = _reify(tc, b, atoms);
@@ -325,7 +332,8 @@ final class NativeProver {
 
   static const _som = 'Nat.Internal.SOM';
 
-  /// A proof of an equation over ℕ by ring normalisation, or null.
+  /// A proof of an equation over ℕ by ring normalisation, or null. A
+  /// closer of [_close], after [_linear].
   Expr? _ring(TypeChecker tc, Expr goal) {
     final shape = _comparison(tc, goal);
     if (shape == null || !shape.$1) return null;
@@ -333,7 +341,8 @@ final class NativeProver {
   }
 
   /// A proof of `a = b` by ring normalisation, or null when their normal
-  /// forms differ.
+  /// forms differ. Used by [_ring] for goals, and by [_eqFrom] for the
+  /// identity a hypothesis is combined with.
   Expr? _ringEq(TypeChecker tc, Expr a, Expr b) {
     final atoms = <Expr>[];
     final lhs = _reify(tc, a, atoms, ring: true);
@@ -369,14 +378,21 @@ final class NativeProver {
   /// The coefficients tried for each hypothesis.
   static const _coefficients = [1, 2, 3];
 
-  /// A proof of [goal] from a linear combination of [hyps], or null.
+  /// A proof of [goal] from a linear combination of [hyps], or null. The
+  /// last arithmetic closer of [_close], tried only when there are
+  /// hypotheses; it dispatches to [_eqFrom] and [_leFrom].
   Expr? _fromHypotheses(TypeChecker tc, Expr goal, List<FVar> hyps) {
     final shape = _comparison(tc, goal);
     if (shape == null) return null;
     final (isEq, l, r) = shape;
     final eqs = <(Expr, Expr, Expr)>[];
     final les = <(Expr, Expr, Expr)>[];
-    for (final (proof, type) in _facts(tc, hyps)) {
+    // The fact each of [les] comes from: an equation gives two, which are
+    // never combined with each other (their sum is trivial).
+    final sources = <int>[];
+    final facts = _facts(tc, hyps);
+    for (var i = 0; i < facts.length; i++) {
+      final (proof, type) = facts[i];
       final h = _comparison(tc, type);
       if (h == null) continue;
       final (hEq, hl, hr) = h;
@@ -385,8 +401,10 @@ final class NativeProver {
         les.add((hl, hr, mkApp(_c('Nat.le_of_eq'), [hl, hr, proof])));
         final symm = mkApp(_c('Eq.symm', _one), [_c('Nat'), hl, hr, proof]);
         les.add((hr, hl, mkApp(_c('Nat.le_of_eq'), [hr, hl, symm])));
+        sources.addAll([i, i]);
       } else {
         les.add((hl, hr, proof));
+        sources.add(i);
       }
     }
     if (isEq) {
@@ -406,18 +424,20 @@ final class NativeProver {
           if (p != null) return p;
         }
       }
-      final le = _leFrom(tc, l, r, les);
-      final ge = le == null ? null : _leFrom(tc, r, l, les);
+      final le = _leFrom(tc, l, r, les, sources);
+      final ge = le == null ? null : _leFrom(tc, r, l, les, sources);
       if (le != null && ge != null) {
         return mkApp(_c('Nat.le_antisymm'), [l, r, le, ge]);
       }
       return null;
     }
-    return _leFrom(tc, l, r, les);
+    return _leFrom(tc, l, r, les, sources);
   }
 
   /// `L = R` from `h : hl = hr` with coefficient [c] (see the section
   /// comment), or null when `L + c·hr = R + c·hl` is not a ring identity.
+  /// Used by [_fromHypotheses] for equation goals, with each equation
+  /// hypothesis in both orientations.
   Expr? _eqFrom(
     TypeChecker tc,
     Expr l,
@@ -452,18 +472,44 @@ final class NativeProver {
     return mkApp(_c('Nat.add_right_cancel'), [l, _mul(k, hr), r, joined]);
   }
 
+  /// The most combinations [_leFrom] checks for one goal (each is a
+  /// kernel evaluation of a linear normal form).
+  static const _maxCombinations = 200;
+
   /// `L ≤ R` from a combination of one or two of [les] (`(lo, hi, proof
-  /// of lo ≤ hi)`), or null.
-  Expr? _leFrom(TypeChecker tc, Expr l, Expr r, List<(Expr, Expr, Expr)> les) {
-    final picks = <List<(int, (Expr, Expr, Expr))>>[
-      for (final h in les)
-        for (final c in _coefficients) [(c, h)],
-      for (var i = 0; i < les.length; i++)
-        for (var j = i + 1; j < les.length; j++)
-          for (final ci in _coefficients)
-            for (final cj in _coefficients) [(ci, les[i]), (cj, les[j])],
-    ];
-    for (final pick in picks.take(200)) {
+  /// of lo ≤ hi)`, with [sources] the fact each comes from), or null.
+  /// Used by [_fromHypotheses], for `≤`-shaped goals and both halves of an
+  /// equation.
+  ///
+  /// The candidates are generated lazily, newest facts first: in an
+  /// induction step the hypothesis is the last fact, and must not be cut
+  /// by [_maxCombinations]. Two facts from one equation are never paired.
+  Expr? _leFrom(
+    TypeChecker tc,
+    Expr l,
+    Expr r,
+    List<(Expr, Expr, Expr)> les,
+    List<int> sources,
+  ) {
+    Iterable<List<(int, (Expr, Expr, Expr))>> picks() sync* {
+      for (var i = les.length - 1; i >= 0; i--) {
+        for (final c in _coefficients) {
+          yield [(c, les[i])];
+        }
+      }
+      for (var i = les.length - 1; i >= 0; i--) {
+        for (var j = i - 1; j >= 0; j--) {
+          if (sources[i] == sources[j]) continue;
+          for (final ci in _coefficients) {
+            for (final cj in _coefficients) {
+              yield [(ci, les[i]), (cj, les[j])];
+            }
+          }
+        }
+      }
+    }
+
+    for (final pick in picks().take(_maxCombinations)) {
       final p = _leCombination(tc, l, r, pick);
       if (p != null) return p;
     }
@@ -472,6 +518,7 @@ final class NativeProver {
 
   /// `L ≤ R` from the weighted hypotheses [pick] (see the section
   /// comment), or null when the combined inequality is not linearly valid.
+  /// Used by [_leFrom], once per candidate combination.
   Expr? _leCombination(
     TypeChecker tc,
     Expr l,
@@ -577,7 +624,7 @@ final class NativeProver {
         }
       }
       if (n == 'HPow.hPow' && xs.length == 6 && _isNat(xs[0])) {
-        final p = _pow(tc, e, xs, go, num, ring: ring, literal: literal);
+        final p = _pow(tc, e, xs, go, atom, num, ring: ring, literal: literal);
         if (p != null) return p;
       }
       if (n == 'Nat.succ' && xs.length == 1) {
@@ -619,14 +666,15 @@ final class NativeProver {
 
   /// `b^e` ([e], with [xs] its `HPow.hPow` arguments) unfolded as
   /// `Nat.pow` computes, for [_reify]: `b^0` is `1` and `b^(n+1)` is
-  /// `b^n * b`, when the exponent is a small literal or computes to a
-  /// successor. Linearly ([ring] false) only for a literal base, where
-  /// `b^n * b` is `mulR`; otherwise null (an atom).
+  /// `b^n * b`. A small literal exponent is expanded fully; one that
+  /// computes to a successor, one step. Linearly ([ring] false) only for a
+  /// literal base, where `b^n * b` is `mulR`; otherwise null (an atom).
   Expr? _pow(
     TypeChecker tc,
     Expr e,
     List<Expr> xs,
     Expr? Function(Expr) go,
+    Expr Function(Expr) atom,
     Expr Function(BigInt) num, {
     required bool ring,
     required BigInt? Function(Expr) literal,
@@ -652,10 +700,14 @@ final class NativeProver {
       if (lit > BigInt.from(_maxExpandedExponent)) return null;
       return times(go(powerOf(_numeral(lit.toInt() - 1))));
     }
+    // A successor exponent: one step only, `b^(x+1)` as `b^x * b` with
+    // `b^x` an atom. Peeling every successor would recurse once per unit
+    // of `x + 3000` (a stack overflow), and one step is what induction
+    // steps need (`2^(k+1)` linear in `2^k`).
     final w = tc.whnf(exponent);
     final (wh, ws) = appSpine(w);
     if (wh is Const && '${wh.name}' == 'Nat.succ' && ws.length == 1) {
-      return times(go(powerOf(ws[0])));
+      return times(atom(powerOf(ws[0])));
     }
     return null;
   }

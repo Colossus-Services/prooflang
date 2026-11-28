@@ -235,8 +235,9 @@ statement linking and pins like any certificate.
   Anything else is reported with the reason it needs Lean.
 
 On the automation benchmark, **25 of 41 obligations are proved, certified
-and verified with no Lean installed** (16 in 0.7.0) (`example/automation/README.md`, pinned
-by `test/native/native_benchmark_test.dart`). The 20-module benchmark
+and verified with no Lean installed** (16 in 0.7.0; see
+`example/automation/README.md`, pinned by
+`test/native/native_benchmark_test.dart`). The 20-module benchmark
 proves none natively: all of its proofs are hand-written Lean `by:` blocks,
 or about ℝ and sets.
 

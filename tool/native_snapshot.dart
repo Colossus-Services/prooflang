@@ -59,12 +59,15 @@ Future<void> main(List<String> args) async {
     exitCode = 64;
     return;
   }
-  final out = p.absolute('lib/src/native/init_snapshot.plcert');
+  // The repository root, from this script's own location (`tool/`), so
+  // the tool works from any directory.
+  final root = p.dirname(p.dirname(p.fromUri(Platform.script)));
+  final out = p.join(root, 'lib', 'src', 'native', 'init_snapshot.plcert');
   final r = await Process.run('lake', [
     'env',
     'lean',
     '--run',
-    p.absolute('lib/src/kernel/ProofLangCertify.lean'),
+    p.join(root, 'lib', 'src', 'kernel', 'ProofLangCertify.lean'),
     out,
     'Init',
     '--',

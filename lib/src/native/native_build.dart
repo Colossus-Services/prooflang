@@ -224,6 +224,9 @@ String? _proveOne(
   } on KernelError catch (e) {
     // The prover is untrusted: its proof failed the kernel.
     return 'the native proof was rejected by the kernel ($e)';
+  } on StackOverflowError {
+    // The kernel evaluates by recursion; too deep is not checked.
+    return 'the native proof was too deep for the kernel to check';
   }
   return null;
 }
