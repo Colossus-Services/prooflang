@@ -1,0 +1,101 @@
+-- Euclid's theorem in ProofLang: the same argument as Baseline.lean, with
+-- textbook definitions, connected to Mathlib (see COMPARISON.md).
+module Euclid
+
+extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime from Mathlib.Data.Nat.Prime.Defs
+
+-- The textbook definition (Mathlib defines `Nat.Prime p` as `Irreducible p`).
+definition Prime(p ∈ ℕ) → Prop:
+    p ≥ 2 ∧ ∀ d ∈ ℕ: d ∣ p → d = 1 ∨ d = p
+
+definition factorial(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 1
+        k + 1 ↦ (k + 1) * factorial(k)
+
+theorem factorial_pos(n ∈ ℕ): factorial(n) > 0
+
+proof factorial_pos:
+    by:
+        induction n with
+        | zero => simp [factorial]
+        | succ k ih => simp only [factorial]; exact Nat.mul_pos (Nat.succ_pos k) ih
+
+theorem dvd_factorial:
+    given:
+        d, n ∈ ℕ
+        d > 0
+        d ≤ n
+    prove:
+        d ∣ factorial(n)
+
+proof dvd_factorial:
+    by:
+        induction n with
+        | zero => omega
+        | succ k ih =>
+          simp only [factorial]
+          rcases Nat.lt_or_eq_of_le h₂ with h | h
+          · exact Nat.dvd_trans (ih (by omega)) (Nat.dvd_mul_left _ _)
+          · subst h
+            exact Nat.dvd_mul_right _ _
+
+theorem exists_prime_factor:
+    given:
+        m ∈ ℕ
+        m ≥ 2
+    prove:
+        ∃ p ∈ ℕ: Prime(p) ∧ p ∣ m
+
+proof exists_prime_factor:
+    by:
+        induction m using Nat.strongRecOn with
+        | ind m ih =>
+          by_cases hp : Prime m
+          · exact ⟨m, hp, Nat.dvd_refl m⟩
+          · have h : ¬ ∀ d, d ∣ m → d = 1 ∨ d = m := fun h => hp ⟨h₁, h⟩
+            rw [Classical.not_forall] at h
+            obtain ⟨d, hd⟩ := h
+            rw [Classical.not_imp, not_or] at hd
+            obtain ⟨hdm, hd1, hdm'⟩ := hd
+            have hd0 : d ≠ 0 := by
+              rintro rfl
+              rw [Nat.zero_dvd] at hdm
+              omega
+            have hle : d ≤ m := Nat.le_of_dvd (by omega) hdm
+            obtain ⟨p, hp, hpd⟩ := ih d (by omega) (by omega)
+            exact ⟨p, hp, Nat.dvd_trans hpd hdm⟩
+
+-- Euclid: for every n there is a prime p ≥ n (a prime factor of n! + 1).
+theorem euclid: ∀ n ∈ ℕ: ∃ p ≥ n: Prime(p)
+
+proof euclid:
+    by:
+        intro n
+        have hpos := factorial_pos n
+        obtain ⟨p, hp, hpd⟩ := exists_prime_factor (factorial n + 1) (by omega)
+        refine ⟨p, ?_, hp⟩
+        apply Nat.le_of_not_lt
+        intro hlt
+        have h1 : p ∣ factorial n := dvd_factorial p n (by have := hp.1; omega) (by omega)
+        have h2 : p ∣ 1 := (Nat.dvd_add_right h1).mp hpd
+        have := Nat.le_of_dvd (by decide) h2
+        have := hp.1
+        omega
+
+-- The textbook definition is Mathlib's notion of prime.
+theorem prime_iff(p ∈ ℕ): Prime(p) ↔ NatPrime(p)
+
+proof prime_iff:
+    by:
+        unfold Prime
+        exact Nat.prime_def.symm
+
+-- Euclid in Mathlib's terms: the same statement — and the same semantic
+-- hash — as Imported.exists_infinite_primes, imported from Mathlib.
+theorem euclid_mathlib(n ∈ ℕ): ∃ p ≥ n: NatPrime(p)
+
+proof euclid_mathlib:
+    by:
+        obtain ⟨p, hge, hp⟩ := euclid n
+        exact ⟨p, hge, (prime_iff p).mp hp⟩

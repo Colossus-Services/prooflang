@@ -18,6 +18,7 @@ abstract interface class AstVisitor<R> {
   R visitTheorem(TheoremDecl node);
   R visitAxiom(AxiomDecl node);
   R visitLaw(LawDecl node);
+  R visitExtern(ExternDecl node);
   R visitProof(ProofDecl node);
   R visitStructure(StructureDecl node);
   R visitFieldDecl(FieldDecl node);

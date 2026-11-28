@@ -82,6 +82,11 @@ final class _Local {
   /// by quantifiers and set builders, which keep it as the IR `bound`.
   final IrTerm? bound;
 
+  /// For a relation binder in a quantifier (`∀ ε > 0`), the condition on
+  /// this variable (`ε > 0`), which the quantifier folds into its body.
+  /// Set once, right after the local is pushed.
+  IrTerm? condition;
+
   _Local(this.fvar, this.type, this.kind, {this.span, this.bound});
 
   String get name => fvar.name;
@@ -179,6 +184,10 @@ final class _ModuleElaborator {
       decls: _decls,
       obligations: _obligations,
       hashes: {for (final d in _decls) d.ref: ?env.hashes[d.ref]},
+      leanImports: [
+        for (final i in ast.imports)
+          if (i.isLean) i.name.dotted,
+      ],
     );
   }
 
@@ -208,6 +217,10 @@ final class _ModuleElaborator {
         closePi(context, statement),
       ),
       IrLaw(:final params) => (ConstKind.law, closePi(params, IrSort.prop)),
+      IrExtern(:final params, :final type) => (
+        ConstKind.extern,
+        closePi(params, type),
+      ),
       IrStructure(:final params, :final sort) => (
         ConstKind.structure,
         closePi(params, sort),
@@ -253,10 +266,31 @@ final class _ModuleElaborator {
     TheoremDecl() => _elabTheorem(d, ref),
     AxiomDecl() => _elabAxiom(d, ref),
     LawDecl() => _elabLaw(d, ref),
+    ExternDecl() => _elabExtern(d, ref),
     StructureDecl() => _elabStructure(d, ref),
     InstanceDecl() => _elabInstance(d, ref),
     ProofDecl() => throw StateError('proofs are attached separately'),
   };
+
+  /// An extern is typed here like any declaration, so its uses are checked;
+  /// that the Lean constant really has this type is checked by Lean
+  /// (`lean_codegen.dart` emits the check).
+  IrExtern _elabExtern(ExternDecl d, ConstRef ref) {
+    final params = _pushParams(d.params);
+    final type = _elabType(d.type).term;
+    _defaultLiterals();
+    return IrExtern(
+      ref,
+      params: _finishTelescope(params),
+      type: _finish(
+        _abstractAll(type, [for (final l in params) l.fvar.id]),
+        d.span,
+      ),
+      leanName: d.leanName.dotted,
+      leanModule: d.leanModule?.dotted,
+      span: d.name.span,
+    );
+  }
 
   IrDefinition _elabDefinition(DefinitionDecl d, ConstRef ref) {
     final params = _pushParams(d.params);
@@ -893,9 +927,43 @@ final class _ModuleElaborator {
             ),
           );
         }
+      case BinderKind.relation:
+        // `x > e`: `x` has `e`'s type (or, for `x ∉ S`, S's element type),
+        // and the relation becomes a condition on `x` — a hypothesis for
+        // parameters, or part of the body for quantifiers, exactly as Lean
+        // unfolds its binder predicates.
+        final bound = _elab(b.domain!);
+        final op = _relationOp(b.relation!);
+        final type = switch (op) {
+          IrBinaryOp.notMem => _requireSet(bound, b.domain!),
+          _ => bound.type,
+        };
+        for (final n in b.names) {
+          final v = _push(n.name, type, ContextKind.variable, span: n.span);
+          final condition = IrBinary(op, v.fvar, bound.term, span: b.span);
+          if (hypothesesForSets) {
+            pushed
+              ..add(v)
+              ..add(_push('h${n.name}', condition, ContextKind.hypothesis));
+          } else {
+            v.condition = condition;
+            pushed.add(v);
+          }
+        }
     }
     return pushed;
   }
+
+  static IrBinaryOp _relationOp(BinaryOperator op) => switch (op) {
+    BinaryOperator.lt => IrBinaryOp.lt,
+    BinaryOperator.le => IrBinaryOp.le,
+    BinaryOperator.gt => IrBinaryOp.gt,
+    BinaryOperator.ge => IrBinaryOp.ge,
+    BinaryOperator.neq => IrBinaryOp.ne,
+    BinaryOperator.notMem => IrBinaryOp.notMem,
+    BinaryOperator.subset => IrBinaryOp.subset,
+    _ => throw StateError('not a binder relation: $op'),
+  };
 
   /// `x ∈ D`: if `D` is a type, `x : D`; if `D : Set α`, `x : α` bounded by
   /// `D` (`doc/semantic_model.md` §3).
@@ -1634,6 +1702,16 @@ final class _ModuleElaborator {
     };
     var result = p.term;
     for (final l in locals.reversed) {
+      // `∀ x > e: P` is `∀ x, x > e → P`; `∃ x > e: P` is `∃ x, x > e ∧ P`
+      // (Lean's own unfolding of binder predicates, so the hash matches the
+      // spelled-out form).
+      if (l.condition case final cond?) {
+        result = IrBinary(
+          kind == IrQuantKind.forall ? IrBinaryOp.implies : IrBinaryOp.and,
+          cond,
+          result,
+        );
+      }
       result = IrQuant(
         kind,
         IrBinder(

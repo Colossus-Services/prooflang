@@ -1,0 +1,200 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'dart:io';
+
+import 'package:args/command_runner.dart';
+
+import '../diagnostics/diagnostic.dart';
+import '../diagnostics/diagnostic_renderer.dart';
+import '../importer/ir_to_prooflang.dart';
+import '../importer/lean_exporter_runner.dart';
+import '../importer/lean_to_ir.dart';
+import '../ir/ir_term.dart';
+import '../lean/lean_project.dart';
+import '../lean/toolchain.dart';
+import '../semantics/compilation.dart';
+import '../semantics/project.dart';
+import '../syntax/lexer.dart';
+import 'lean_commands.dart';
+
+/// The result of an import, before it is written: the ProofLang source and
+/// how the self-check went.
+final class ImportOutcome {
+  final String source;
+  final ImportedModule imported;
+
+  /// Declarations whose re-elaborated hash differs from the imported one:
+  /// an importer bug, never shipped silently.
+  final List<String> mismatches;
+
+  /// Diagnostics from re-elaborating the printed source.
+  final List<Diagnostic> diagnostics;
+
+  ImportOutcome(this.source, this.imported, this.mismatches, this.diagnostics);
+
+  bool get ok =>
+      mismatches.isEmpty &&
+      !diagnostics.any((d) => d.isError) &&
+      imported.theorems.isNotEmpty;
+}
+
+/// Converts an export, prints it, and checks the printed ProofLang: it is
+/// parsed and elaborated again, and every declaration's semantic hash must
+/// equal the hash computed from Lean's `Expr` — so the file means exactly
+/// what the Lean declarations state.
+ImportOutcome importAndCheck(
+  ImportedModule imported, {
+  List<String> comment = const [],
+}) {
+  final source = const ImportPrinter().print(imported, comment: comment);
+  final path = 'import/${imported.module.split('.').join('/')}.prooflang';
+  final c = Compilation.run(
+    MemorySourceProvider({path: source}),
+    root: 'import',
+    config: null,
+    entryPaths: [path],
+  );
+  final mismatches = <String>[];
+  final elaborated = c.elaboration.modules
+      .where((m) => m.name == imported.module)
+      .firstOrNull;
+  for (final d in [...imported.externs, ...imported.theorems]) {
+    final again = elaborated?.hashes[ConstRef(imported.module, d.ref.name)];
+    if (again != imported.hashes[d.ref]) mismatches.add(d.ref.name);
+  }
+  return ImportOutcome(source, imported, mismatches, c.diagnostics);
+}
+
+/// `prooflang import-lean <Lean.Module> --decl <name>... [-o file]`.
+final class ImportLeanCommand extends Command<bool> {
+  final StringSink out;
+  final StringSink err;
+
+  @override
+  final name = 'import-lean';
+
+  @override
+  final description =
+      'Import Lean theorems as ProofLang (statements converted, proofs cite '
+      'the original).';
+
+  ImportLeanCommand(this.out, this.err) {
+    argParser
+      ..addMultiOption(
+        'decl',
+        abbr: 'd',
+        help: 'A Lean theorem to import (repeatable).',
+      )
+      ..addOption('output', abbr: 'o', help: 'Write to this file.')
+      ..addOption(
+        'module',
+        help:
+            'The ProofLang module name (default: from --output, else '
+            'Imported).',
+      )
+      ..addOption(
+        'lean-packages',
+        help: 'A .lake/packages directory holding a built Mathlib.',
+      );
+  }
+
+  @override
+  String get invocation =>
+      'prooflang import-lean <Lean.Module> --decl <name> [-o file.prooflang]';
+
+  @override
+  Future<bool> run() async {
+    final rest = argResults!.rest;
+    if (rest.length != 1) usageException('Give exactly one Lean module.');
+    final decls = argResults!['decl'] as List<String>;
+    if (decls.isEmpty) usageException('Give at least one --decl.');
+    final output = argResults!['output'] as String?;
+    final module = _moduleName(argResults!['module'] as String?, output);
+    if (module == null) {
+      usageException('--module must be a ProofLang module name.');
+    }
+
+    final String workspace;
+    try {
+      final location = hostMathlibLocator().locate(
+        flag: argResults!['lean-packages'] as String?,
+      );
+      workspace = location.workspace;
+    } on LeanSetupError catch (e) {
+      err.writeln('prooflang: $e');
+      return false;
+    }
+
+    final ImportedModule imported;
+    try {
+      final export = await runLeanExporter(
+        workspace: workspace,
+        module: rest.single,
+        declarations: decls,
+      );
+      imported = LeanToIr(export, module: module).convert();
+    } on LeanExportError catch (e) {
+      err.writeln('prooflang: $e');
+      return false;
+    }
+    for (final p in imported.problems) {
+      err.writeln('warning: not imported: $p');
+    }
+
+    final outcome = importAndCheck(
+      imported,
+      comment: [
+        'Imported by `prooflang import-lean` from the Lean module '
+            '${rest.single}:',
+        for (final MapEntry(:key, :value) in imported.origins.entries)
+          '  ${key.name} ← $value',
+        'Mathlib ${LeanToolchain.mathlibRev}. Statements are converted from '
+            "Lean's elaborated terms; proofs cite the originals.",
+      ],
+    );
+    if (outcome.diagnostics.isNotEmpty) {
+      err.write(const TextDiagnosticRenderer().renderAll(outcome.diagnostics));
+    }
+    if (outcome.mismatches.isNotEmpty) {
+      err.writeln(
+        'prooflang: internal error: the printed ProofLang does not mean what '
+        'was imported (${outcome.mismatches.join(', ')}); nothing written',
+      );
+      return false;
+    }
+    if (!outcome.ok) {
+      err.writeln('prooflang: nothing could be imported');
+      return false;
+    }
+    if (output == null) {
+      out.write(outcome.source);
+    } else {
+      File(output).writeAsStringSync(outcome.source);
+      out.writeln(
+        'Imported ${imported.theorems.length} theorem(s) and '
+        '${imported.externs.length} extern(s) into $output '
+        '(self-check: meanings match).',
+      );
+    }
+    return true;
+  }
+
+  /// [explicit], else the output file's stem, else `Imported` — if it is a
+  /// valid ProofLang module name.
+  static String? _moduleName(String? explicit, String? output) {
+    String name;
+    if (explicit != null) {
+      name = explicit;
+    } else if (output != null) {
+      final file = output.split(Platform.pathSeparator).last;
+      name = file.endsWith('.prooflang')
+          ? file.substring(0, file.length - '.prooflang'.length)
+          : file;
+    } else {
+      name = 'Imported';
+    }
+    return name.split('.').every(isProofLangIdentifier) ? name : null;
+  }
+}

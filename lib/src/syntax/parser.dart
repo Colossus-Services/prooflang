@@ -311,7 +311,7 @@ final class Parser {
   void _synchronizeTopLevel() {
     while (!_at(TokenKind.eof)) {
       if (_depth <= 0 &&
-          _declarationStarts.contains(_current.kind) &&
+          (_declarationStarts.contains(_current.kind) || _atExternStart()) &&
           _current.firstOnLine) {
         _depth = 0;
         return;
@@ -409,13 +409,16 @@ final class Parser {
           case _ when _declarationStarts.contains(t.kind):
             declarations.add(_parseDeclaration());
             seenAny = true;
+          case _ when _atExternStart():
+            declarations.add(_parseExtern());
+            seenAny = true;
           default:
             _fail(
               ParseCodes.expectedDeclaration,
               'expected a declaration, found ${_found()}',
               hints: [
                 'declarations start with definition, theorem, proof, '
-                    'structure, instance, law or axiom',
+                    'structure, instance, law, axiom or extern',
               ],
             );
         }
@@ -465,16 +468,70 @@ final class Parser {
     return ModuleHeader(_spanFrom(start), name);
   }
 
+  /// `import A.B`, or `import lean A.B`. `lean` is a soft keyword here: it
+  /// marks a Lean import only when another name follows on the line, so
+  /// `import lean` and `import lean.X` still import ProofLang modules.
   ImportDecl _parseImport() {
     final start = _advance().span.start;
+    final isLean = _atWord('lean') && _peek().kind == TokenKind.identifier;
+    if (isLean) _advance();
     final name = _parseQualifiedName('after import');
     _expectLineEnd('after the imported module name');
-    return ImportDecl(_spanFrom(start), name);
+    return ImportDecl(_spanFrom(start), name, isLean: isLean);
   }
 
   // ---------------------------------------------------------------------
   // Declarations
   // ---------------------------------------------------------------------
+
+  /// `extern` is a *soft* keyword (`doc/language_spec.md` §10: new hard
+  /// keywords need a new edition): it starts a declaration only at the start
+  /// of a line and when a name follows, so `extern` stays a usable
+  /// identifier everywhere else.
+  bool _atExternStart() =>
+      _atWord('extern') &&
+      _current.firstOnLine &&
+      _peek().kind == TokenKind.identifier;
+
+  /// `extern Name(params) → Type = Lean.Name [from Lean.Module]`.
+  ///
+  /// The type is parsed above the relations, so the `=` that introduces the
+  /// Lean name ends it (otherwise `Prop = Nat.Prime` would be an equation);
+  /// a function-typed result therefore needs parentheses.
+  ExternDecl _parseExtern() {
+    final start = _advance().span.start; // 'extern'
+    final name = _expectIdentifier('after extern');
+    final params = _parseOptionalParams();
+    _expect(
+      TokenKind.implies,
+      'before the type of the extern',
+      hints: ['write `extern ${name.name}(…) → Type = Lean.name`'],
+    );
+    final type = _parseExpr(membershipDomainPower);
+    _expect(
+      TokenKind.eq,
+      'before the Lean name',
+      hints: [
+        'write `extern ${name.name}(…) → Type = Lean.name`',
+        'a function-typed result needs parentheses: `→ (ℕ → ℕ)`',
+      ],
+    );
+    final leanName = _parseQualifiedName('as the Lean name');
+    QualifiedName? leanModule;
+    if (_atWord('from')) {
+      _advance();
+      leanModule = _parseQualifiedName('as the Lean module');
+    }
+    _expectLineEnd('after the extern declaration');
+    return ExternDecl(
+      _spanFrom(start),
+      name,
+      params: params,
+      type: type,
+      leanName: leanName,
+      leanModule: leanModule,
+    );
+  }
 
   Declaration _parseDeclaration() {
     final keyword = _advance();
@@ -1184,6 +1241,24 @@ final class Parser {
         final domain = _parseExpr(membershipDomainPower);
         binders.add(
           Binder(_spanFrom(binderStart), names, BinderKind.membership, domain),
+        );
+        if (_accept(TokenKind.comma)) continue;
+        _expectColon('before the quantifier body');
+        break;
+      }
+      // `∀ ε > 0:` / `∃ p ≥ n:` — Lean's binder predicates.
+      final relation = binaryOperatorForToken[_current.kind];
+      if (relation != null && Binder.relations.contains(relation)) {
+        _advance();
+        final bound = _parseExpr(membershipDomainPower);
+        binders.add(
+          Binder(
+            _spanFrom(binderStart),
+            names,
+            BinderKind.relation,
+            bound,
+            relation: relation,
+          ),
         );
         if (_accept(TokenKind.comma)) continue;
         _expectColon('before the quantifier body');

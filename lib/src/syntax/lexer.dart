@@ -32,6 +32,18 @@ LexResult lex(SourceFile file) {
   return LexResult(file, laidOut, sink.toList());
 }
 
+/// Whether [name] can be written as a ProofLang identifier: it lexes to a
+/// single identifier token (so not a hard keyword like `in` or `fun`, and
+/// only identifier characters). Used by the Lean importer to decide which
+/// Lean names it must rename.
+bool isProofLangIdentifier(String name) {
+  if (name.isEmpty) return false;
+  final r = lex(SourceFile('<name>', name));
+  return r.diagnostics.isEmpty &&
+      r.tokens.first.kind == TokenKind.identifier &&
+      r.tokens.first.lexeme == name;
+}
+
 /// Hard keywords and word-spelled operators (language spec §3.3, §3.4).
 const Map<String, TokenKind> _wordTokens = {
   'module': TokenKind.kwModule,

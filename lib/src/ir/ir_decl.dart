@@ -205,6 +205,30 @@ final class IrAxiom extends IrDecl {
   }) : context = List.unmodifiable(context);
 }
 
+/// A Lean/Mathlib constant given a ProofLang name and type: [leanName]
+/// applied to [params] has type [type]. The Lean backend checks that claim,
+/// so an extern can never assume anything Lean does not provide.
+final class IrExtern extends IrDecl {
+  final List<IrContextEntry> params;
+  final IrTerm type;
+
+  /// Fully qualified Lean name, e.g. `Nat.Prime`.
+  final String leanName;
+
+  /// The Lean module defining it, imported by generated code (optional:
+  /// without it, the constant must come from the default imports).
+  final String? leanModule;
+
+  IrExtern(
+    super.ref, {
+    required List<IrContextEntry> params,
+    required this.type,
+    required this.leanName,
+    this.leanModule,
+    super.span,
+  }) : params = List.unmodifiable(params);
+}
+
 /// A reusable proposition template.
 final class IrLaw extends IrDecl {
   final List<IrContextEntry> params;
@@ -293,14 +317,19 @@ final class IrModule {
   /// Semantic hash of each declaration (`semantic_model.md` §5).
   final Map<ConstRef, String> hashes;
 
+  /// Lean modules from `import lean …`, imported by the generated Lean.
+  final List<String> leanImports;
+
   IrModule({
     required this.name,
     required List<String> imports,
     required List<IrDecl> decls,
     required List<IrObligation> obligations,
     required Map<ConstRef, String> hashes,
+    List<String> leanImports = const [],
   }) : imports = List.unmodifiable(imports),
        decls = List.unmodifiable(decls),
        obligations = List.unmodifiable(obligations),
-       hashes = Map.unmodifiable(hashes);
+       hashes = Map.unmodifiable(hashes),
+       leanImports = List.unmodifiable(leanImports);
 }

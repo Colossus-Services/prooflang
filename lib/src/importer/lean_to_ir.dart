@@ -1,0 +1,528 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'package:meta/meta.dart';
+
+import '../ir/ir_canonical.dart';
+import '../ir/ir_decl.dart';
+import '../ir/ir_ops.dart';
+import '../ir/ir_term.dart';
+import '../std/prelude.dart';
+import '../syntax/lexer.dart';
+import 'lean_export.dart';
+
+/// Why a declaration (or part of one) could not be imported. Reported, never
+/// approximated (the same contract as the Lean generator).
+@immutable
+final class ImportProblem {
+  final String declaration;
+  final String message;
+
+  const ImportProblem(this.declaration, this.message);
+
+  @override
+  String toString() => '$declaration: $message';
+}
+
+final class _Unsupported implements Exception {
+  final String message;
+
+  const _Unsupported(this.message);
+}
+
+/// The result of converting an export: the externs the theorems need, the
+/// theorems (with proofs that cite the original Lean theorem), semantic
+/// hashes, and what could not be converted.
+final class ImportedModule {
+  final String module;
+  final List<IrExtern> externs;
+  final List<IrTheorem> theorems;
+  final Map<ConstRef, String> hashes;
+  final List<ImportProblem> problems;
+
+  /// ProofLang declaration → the Lean declaration it was imported from.
+  final Map<ConstRef, String> origins;
+
+  /// Lean modules the proofs need (where the cited theorems live), written
+  /// as `import lean …` so the generated Lean can see them.
+  final List<String> leanImports;
+
+  ImportedModule({
+    required this.module,
+    required List<IrExtern> externs,
+    required List<IrTheorem> theorems,
+    required Map<ConstRef, String> hashes,
+    required List<ImportProblem> problems,
+    required Map<ConstRef, String> origins,
+    List<String> leanImports = const [],
+  }) : externs = List.unmodifiable(externs),
+       theorems = List.unmodifiable(theorems),
+       hashes = Map.unmodifiable(hashes),
+       problems = List.unmodifiable(problems),
+       origins = Map.unmodifiable(origins),
+       leanImports = List.unmodifiable(leanImports);
+}
+
+/// Converts Lean declarations (as exported) to ProofLang IR
+/// (`doc/lean_backend.md` §6: fidelity level 3 for statements; proofs cite
+/// the original Lean theorem, so Lean itself confirms the statement).
+///
+/// Binders correspond one-for-one — each Lean `∀`/`λ` becomes one IR binder
+/// (telescope entry, quantifier, λ or Π) — so de Bruijn indices carry over
+/// unchanged. The one exception is a non-dependent proposition `P → Q`,
+/// which is an IR implication without a binder: its body is shifted down.
+final class LeanToIr {
+  final LeanExport export;
+
+  /// The ProofLang module the declarations are imported into.
+  final String module;
+
+  LeanToIr(this.export, {required this.module});
+
+  final List<IrExtern> _externs = [];
+  final Map<String, ConstRef> _externByLean = {};
+  final Map<ConstRef, String> _hashes = {};
+  final Set<String> _usedNames = {};
+
+  late final SemanticHasher _hasher = SemanticHasher(
+    (ref) => ref.isStd ? 'std:${ref.name}' : _hashes[ref]!,
+  );
+
+  /// Lean name → std entry, for the std constants that take no implicit
+  /// arguments (those map one-to-one; others are imported as externs).
+  static final Map<String, StdEntry> _stdByLean = {
+    for (final e in Prelude.entries)
+      if (e.type is! IrPi ||
+          (e.type as IrPi).binder.info == BinderInfo.explicit)
+        _leanCoreName(e.leanName): e,
+  };
+
+  /// Prelude Lean names use Mathlib notation for the number types; the
+  /// exported `Expr`s use the constants behind it.
+  static String _leanCoreName(String leanName) => switch (leanName) {
+    'ℕ' => 'Nat',
+    'ℤ' => 'Int',
+    'ℚ' => 'Rat',
+    'ℝ' => 'Real',
+    'ℂ' => 'Complex',
+    _ => leanName,
+  };
+
+  ImportedModule convert() {
+    final theorems = <IrTheorem>[];
+    final problems = <ImportProblem>[];
+    final origins = <ConstRef, String>{};
+    final leanImports = <String>{};
+    for (final d in export.declarations) {
+      if (d.kind != 'theorem') {
+        problems.add(
+          ImportProblem(
+            d.name,
+            'only theorems are imported (this is a ${d.kind})',
+          ),
+        );
+        continue;
+      }
+      try {
+        final t = _theorem(d);
+        theorems.add(t);
+        origins[t.ref] = d.name;
+        if (d.module case final m?) leanImports.add(m);
+        _hashes[t.ref] = _hasher.hashDecl(t);
+      } on _Unsupported catch (e) {
+        problems.add(ImportProblem(d.name, e.message));
+      }
+    }
+    return ImportedModule(
+      module: module,
+      externs: _externs,
+      theorems: theorems,
+      hashes: _hashes,
+      problems: problems,
+      origins: origins,
+      leanImports: leanImports.toList()..sort(),
+    );
+  }
+
+  // ===================================================================
+  // Names
+  // ===================================================================
+
+  /// A valid, readable ProofLang name for a Lean binder name: Lean's
+  /// hygienic names (`a._@._internal._hyg.0`) and anything that is not a
+  /// ProofLang identifier become `x`. Uniqueness is handled by [_Scope].
+  static String _binderName(String lean) {
+    if (lean.contains('._@.') || lean.contains('_hyg') || lean.contains('.')) {
+      return 'x';
+    }
+    return isProofLangIdentifier(lean) ? lean : 'x';
+  }
+
+  /// A ProofLang declaration name for a Lean constant: `Nat.Prime` →
+  /// `NatPrime`, `Nat.exists_infinite_primes` → `exists_infinite_primes`
+  /// for theorems (their namespace is the module's), unique in the module.
+  String _declName(String lean, {required bool keepNamespace}) {
+    final parts = lean.split('.');
+    String base;
+    if (keepNamespace) {
+      base = [
+        parts.first,
+        for (final p in parts.skip(1))
+          p.isEmpty ? p : p[0].toUpperCase() + p.substring(1),
+      ].join();
+    } else {
+      base = parts.last;
+    }
+    if (!isProofLangIdentifier(base)) base = 'lean_${_usedNames.length}';
+    var name = base;
+    var i = 2;
+    while (_usedNames.contains(name)) {
+      name = '${base}_${i++}';
+    }
+    _usedNames.add(name);
+    return name;
+  }
+
+  // ===================================================================
+  // Declarations
+  // ===================================================================
+
+  IrTheorem _theorem(LeanDecl d) {
+    if (d.levelParams.isNotEmpty) {
+      throw const _Unsupported('universe-polymorphic theorems');
+    }
+    final scope = _Scope();
+    final context = <IrContextEntry>[];
+    final args = <String>[];
+    var type = d.type;
+    // The theorem's own parameters: the leading binders with source names.
+    while (type is LeanPi && _binderName(type.name) == type.name) {
+      final pi = type;
+      final domain = _term(pi.type, scope);
+      final kind = pi.info == LeanBinderInfo.instImplicit
+          ? ContextKind.instance
+          : (_isProp(domain, scope)
+                ? ContextKind.hypothesis
+                : ContextKind.variable);
+      final name = scope.push(pi.name, domain);
+      context.add(IrContextEntry(IrBinder(name, domain), kind));
+      args.add(kind == ContextKind.instance ? '_' : name);
+      type = pi.body;
+    }
+    final statement = _term(type, scope);
+    final ref = ConstRef(module, _declName(d.name, keepNamespace: false));
+    return IrTheorem(
+      ref,
+      context: context,
+      statement: statement,
+      // Citing the original: Lean checks that the ProofLang statement is
+      // (definitionally) the Lean theorem's, with no re-proof.
+      proof: IrTacticProof('exact @${d.name}${args.map((a) => ' $a').join()}'),
+    );
+  }
+
+  /// The extern for Lean constant [lean], creating it on first use.
+  ConstRef _extern(String lean) {
+    final existing = _externByLean[lean];
+    if (existing != null) return existing;
+    final c = export.constants[lean];
+    if (c == null) throw _Unsupported('no type exported for $lean');
+    if (c.levelParams.isNotEmpty) {
+      throw _Unsupported('$lean is universe-polymorphic');
+    }
+    final scope = _Scope();
+    final params = <IrContextEntry>[];
+    var type = c.type;
+    while (type is LeanPi) {
+      final pi = type;
+      if (!pi.info.isExplicit) {
+        throw _Unsupported('$lean has implicit or instance parameters');
+      }
+      final domain = _term(pi.type, scope);
+      final name = scope.push(
+        _binderName(pi.name) == 'x' ? 'a' : pi.name,
+        domain,
+      );
+      params.add(
+        IrContextEntry(
+          IrBinder(name, domain),
+          _isProp(domain, scope)
+              ? ContextKind.hypothesis
+              : ContextKind.variable,
+        ),
+      );
+      type = pi.body;
+    }
+    final result = _term(type, scope);
+    final ref = ConstRef(module, _declName(lean, keepNamespace: true));
+    final ext = IrExtern(
+      ref,
+      params: params,
+      type: result,
+      leanName: lean,
+      leanModule: c.module,
+    );
+    _externs.add(ext);
+    _externByLean[lean] = ref;
+    _hashes[ref] = _hasher.hashDecl(ext);
+    return ref;
+  }
+
+  /// The type of extern [ref] as a closed Π-type.
+  IrTerm _externType(ConstRef ref) {
+    final e = _externs.firstWhere((x) => x.ref == ref);
+    var t = e.type;
+    for (final p in e.params.reversed) {
+      t = IrPi(p.binder, t);
+    }
+    return t;
+  }
+
+  // ===================================================================
+  // Terms
+  // ===================================================================
+
+  IrTerm _term(LeanExpr e, _Scope s) {
+    switch (e) {
+      case LeanBVar(:final index):
+        return IrBVar(index, s.nameOf(index));
+      case LeanSort(:final level):
+        final l = level.concrete;
+        if (l == null) throw const _Unsupported('universe variables');
+        return IrSort(LevelNat(l));
+      case LeanNatLit(:final value):
+        return IrNatLit(value, Prelude.nat.term);
+      case LeanStrLit(:final value):
+        return IrStrLit(value);
+      case LeanConst():
+        return _app(e, const [], s);
+      case LeanApp():
+        final (head, args) = e.spine;
+        return _app(head, args, s);
+      case LeanLam(:final name, :final type, :final body):
+        final t = _term(type, s);
+        final inner = s.child(name, t);
+        return IrLam(IrBinder(inner.innermost, t), _term(body, inner));
+      case LeanPi(:final name, :final info, :final type, :final body):
+        final t = _term(type, s);
+        final inner = s.child(name, t);
+        final b = _term(body, inner);
+        // A non-dependent proposition is an implication (no binder in IR:
+        // shift the body's indices down past the removed binder).
+        if (!hasLooseBVar(b, 0) && _isProp(t, s)) {
+          return IrBinary(IrBinaryOp.implies, t, shiftLooseBVars(b, -1));
+        }
+        if (_isPropValued(b, inner)) {
+          return IrQuant(
+            IrQuantKind.forall,
+            IrBinder(
+              inner.innermost,
+              t,
+              info: info == LeanBinderInfo.instImplicit
+                  ? BinderInfo.instance
+                  : BinderInfo.explicit,
+            ),
+            null,
+            b,
+          );
+        }
+        return IrPi(IrBinder(inner.innermost, t), b);
+      case LeanLet():
+        throw const _Unsupported('let-expressions in statements');
+      case LeanProj():
+        throw const _Unsupported('structure projections');
+      case LeanOpaque(:final kind):
+        throw _Unsupported('$kind in an exported term');
+    }
+  }
+
+  /// A constant applied to [args]: the logic, relation, arithmetic and set
+  /// constants become IR operators (with their type and instance arguments
+  /// dropped); std types map to std constants; anything else is an extern.
+  IrTerm _app(LeanExpr head, List<LeanExpr> args, _Scope s) {
+    if (head is! LeanConst) {
+      var t = _term(head, s);
+      for (final a in args) {
+        t = IrApp(t, _term(a, s));
+      }
+      return t;
+    }
+    IrTerm arg(int i) => _term(args[i], s);
+    IrTerm need(int arity, IrTerm Function() build) {
+      if (args.length != arity) {
+        throw _Unsupported(
+          '${head.name} applied to ${args.length} arguments (expected $arity)',
+        );
+      }
+      return build();
+    }
+
+    IrTerm bin(IrBinaryOp op, int arity) =>
+        need(arity, () => IrBinary(op, arg(arity - 2), arg(arity - 1)));
+
+    switch (head.name) {
+      case 'And':
+        return bin(IrBinaryOp.and, 2);
+      case 'Or':
+        return bin(IrBinaryOp.or, 2);
+      case 'Iff':
+        return bin(IrBinaryOp.iff, 2);
+      case 'Not':
+        return need(1, () => IrUnary(IrUnaryOp.not, arg(0)));
+      case 'True':
+        return need(0, () => const IrBoolProp(true));
+      case 'False':
+        return need(0, () => const IrBoolProp(false));
+      case 'Eq':
+        return bin(IrBinaryOp.eq, 3);
+      case 'Ne':
+        return bin(IrBinaryOp.ne, 3);
+      case 'LE.le':
+        return bin(IrBinaryOp.le, 4);
+      case 'LT.lt':
+        return bin(IrBinaryOp.lt, 4);
+      case 'GE.ge':
+        return bin(IrBinaryOp.ge, 4);
+      case 'GT.gt':
+        return bin(IrBinaryOp.gt, 4);
+      case 'Dvd.dvd':
+        return bin(IrBinaryOp.dvd, 4);
+      case 'HAdd.hAdd':
+        return bin(IrBinaryOp.add, 6);
+      case 'HSub.hSub':
+        return bin(IrBinaryOp.sub, 6);
+      case 'HMul.hMul':
+        return bin(IrBinaryOp.mul, 6);
+      case 'HDiv.hDiv':
+        return bin(IrBinaryOp.div, 6);
+      case 'HMod.hMod':
+        return bin(IrBinaryOp.mod, 6);
+      case 'HPow.hPow':
+        return bin(IrBinaryOp.pow, 6);
+      case 'Neg.neg':
+        return need(3, () => IrUnary(IrUnaryOp.neg, arg(2)));
+      case 'HasSubset.Subset':
+        return bin(IrBinaryOp.subset, 4);
+      case 'Union.union':
+        return bin(IrBinaryOp.union, 4);
+      case 'Inter.inter':
+        return bin(IrBinaryOp.inter, 4);
+      case 'SDiff.sdiff':
+        return bin(IrBinaryOp.setMinus, 4);
+      case 'Function.comp':
+        return bin(IrBinaryOp.compose, 5);
+      case 'Membership.mem':
+        // Lean 4: `@Membership.mem α γ inst s a` — the collection first.
+        return need(5, () => IrBinary(IrBinaryOp.mem, arg(4), arg(3)));
+      case 'OfNat.ofNat':
+        return need(3, () {
+          final n = args[1];
+          if (n is! LeanNatLit) throw const _Unsupported('non-literal OfNat');
+          return IrNatLit(n.value, arg(0));
+        });
+      case 'Exists' || 'ExistsUnique':
+        return need(2, () {
+          final p = args[1];
+          if (p is! LeanLam) {
+            throw _Unsupported('${head.name} of a non-λ predicate');
+          }
+          final t = arg(0);
+          final inner = s.child(p.name, t);
+          return IrQuant(
+            head.name == 'Exists'
+                ? IrQuantKind.exists
+                : IrQuantKind.existsUnique,
+            IrBinder(inner.innermost, t),
+            null,
+            _term(p.body, inner),
+          );
+        });
+      case 'Set':
+        return need(1, () => IrApp(Prelude.set.term, arg(0)));
+    }
+    final std = _stdByLean[head.name];
+    IrTerm fn = std != null ? std.term : IrConst(_extern(head.name));
+    for (final a in args) {
+      fn = IrApp(fn, _term(a, s));
+    }
+    return fn;
+  }
+
+  // ===================================================================
+  // Propositions
+  // ===================================================================
+
+  /// Whether [t] is a proposition (its type is `Prop`), as the elaborator
+  /// classifies context entries — the two must agree for the hashes of
+  /// imported and re-elaborated declarations to match.
+  bool _isProp(IrTerm t, _Scope s) {
+    switch (t) {
+      case IrBinary(:final op):
+        return op.opClass == IrOpClass.logic ||
+            op.opClass == IrOpClass.relation;
+      case IrUnary(op: IrUnaryOp.not) || IrQuant() || IrBoolProp():
+        return true;
+      case IrBVar(:final index):
+        final type = s.typeOf(index);
+        return type is IrSort && type.isProp;
+      default:
+        final (head, args) = appSpine(t);
+        IrTerm? type;
+        if (head is IrConst && !head.ref.isStd) type = _externType(head.ref);
+        if (head is IrBVar) type = s.typeOf(head.index);
+        for (var i = 0; i < args.length && type is IrPi; i++) {
+          type = type.body;
+        }
+        return type is IrSort && type.isProp;
+    }
+  }
+
+  /// Whether [t] (under [s]) is a proposition — for deciding whether a Lean
+  /// `∀` is a quantified proposition or a dependent function type.
+  bool _isPropValued(IrTerm t, _Scope s) => _isProp(t, s);
+}
+
+/// Binder names and types in scope (innermost last): display names made
+/// unique so the printed ProofLang never shadows, and types for deciding
+/// which terms are propositions.
+final class _Scope {
+  final List<String> _names;
+  final List<IrTerm> _types;
+
+  _Scope([List<String>? names, List<IrTerm>? types])
+    : _names = names ?? [],
+      _types = types ?? [];
+
+  String get innermost => _names.last;
+
+  String nameOf(int index) => _names[_names.length - 1 - index];
+
+  /// The type of bound variable [index], valid in the current scope (shifted
+  /// so its own loose indices still point at the right binders).
+  IrTerm typeOf(int index) =>
+      shiftLooseBVars(_types[_types.length - 1 - index], index + 1);
+
+  String _fresh(String lean) {
+    var n = LeanToIr._binderName(lean);
+    while (_names.contains(n)) {
+      n = "$n'";
+    }
+    return n;
+  }
+
+  /// Adds a binder to this scope (for telescopes) and returns its name.
+  String push(String lean, IrTerm type) {
+    final n = _fresh(lean);
+    _names.add(n);
+    _types.add(type);
+    return n;
+  }
+
+  /// A copy of this scope with one more binder.
+  _Scope child(String lean, IrTerm type) {
+    final c = _Scope([..._names], [..._types]);
+    c.push(lean, type);
+    return c;
+  }
+}

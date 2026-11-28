@@ -187,6 +187,19 @@ abstract final class IrJson {
           'value': term(value),
           if (recursive) 'recursive': true,
         },
+      IrExtern(
+        :final params,
+        :final type,
+        :final leanName,
+        :final leanModule,
+      ) =>
+        {
+          'kind': 'extern',
+          'params': telescope(params),
+          'type': term(type),
+          'lean': leanName,
+          'leanModule': ?leanModule,
+        },
       IrTheorem(:final context, :final statement, proof: final p) => {
         'kind': 'theorem',
         'context': telescope(context),

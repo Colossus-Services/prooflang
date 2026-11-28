@@ -76,12 +76,14 @@ Future<LeanBuildResult> buildLean({
   required Map<String, SourceFile> sources,
   required IrTerm? Function(ConstRef ref) typeOf,
   required IrStructure? Function(ConstRef ref) structureOf,
+  required IrExtern? Function(ConstRef ref) externOf,
   required LeanBuildOptions options,
 }) async {
   final planner = ProofPlanner();
   final codegen = LeanCodegen(
     typeOf: typeOf,
     structureOf: structureOf,
+    externOf: externOf,
     planner: planner,
     extraImports: options.extraImports,
   );

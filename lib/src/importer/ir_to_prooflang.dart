@@ -1,0 +1,345 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import '../ast/ast.dart';
+import '../ast/ast_printer.dart';
+import '../ir/ir_decl.dart';
+import '../ir/ir_ops.dart';
+import '../ir/ir_term.dart';
+import '../source/source_file.dart';
+import '../std/prelude.dart';
+import '../syntax/lexer.dart';
+import 'lean_to_ir.dart';
+
+/// Thrown for IR that has no faithful ProofLang spelling.
+final class UnprintableIrError extends Error {
+  final String message;
+
+  UnprintableIrError(this.message);
+
+  @override
+  String toString() => 'UnprintableIrError: $message';
+}
+
+/// Prints an [ImportedModule] as ProofLang source: IR → AST → the canonical
+/// [AstPrinter], so the output is always valid ProofLang.
+///
+/// Readability rewrites are applied only where they keep the meaning — and
+/// hence the semantic hash — identical (the import command re-elaborates the
+/// output and checks):
+/// - `∀ x: α, x ∈ S → P` ⇒ `∀ x ∈ S: P`, `∃ x: α, x ∈ S ∧ P` ⇒ `∃ x ∈ S: P`;
+/// - `∀ x: α, x > e → P` ⇒ `∀ x > e: P` (and `∃ … ∧`), only when `e` has
+///   type `α` (a relation binder takes its bound's type), with `e ≤ x` read
+///   as `x ≥ e` — equal in the canonical form;
+/// - number types are bound with `∈` (`n ∈ ℕ`), other types with `:`.
+final class ImportPrinter {
+  /// A synthetic source for AST spans (the printer ignores spans).
+  static final SourceFile _origin = SourceFile('<import>', '');
+  static final SourceSpan _s = _origin.span(0, 0);
+
+  const ImportPrinter();
+
+  /// The ProofLang source of [m], headed by [comment] lines.
+  String print(ImportedModule m, {List<String> comment = const []}) {
+    final decls = <Declaration>[
+      for (final e in m.externs) _extern(e),
+      for (final t in m.theorems) ...[_theorem(t), _proof(t)],
+    ];
+    final ast = AstModule(
+      _s,
+      header: ModuleHeader(_s, _qualified(m.module)),
+      imports: [
+        for (final l in m.leanImports)
+          ImportDecl(_s, _qualified(l), isLean: true),
+      ],
+      declarations: decls,
+    );
+    final body = const AstPrinter().printModule(ast);
+    return [
+      for (final c in comment) '-- $c',
+      if (comment.isNotEmpty) '',
+      body,
+    ].join('\n');
+  }
+
+  static QualifiedName _qualified(String dotted) {
+    final parts = dotted.split('.');
+    for (final p in parts) {
+      if (!isProofLangIdentifier(p)) {
+        throw UnprintableIrError("'$dotted' is not a ProofLang name");
+      }
+    }
+    return QualifiedName(_s, [for (final p in parts) Identifier(_s, p)]);
+  }
+
+  static Identifier _id(String name) => Identifier(_s, name);
+
+  ExternDecl _extern(IrExtern e) {
+    final scope = _Scope();
+    return ExternDecl(
+      _s,
+      _id(e.ref.name),
+      params: e.params.isEmpty ? null : _params(e.params, scope),
+      type: _expr(e.type, scope),
+      leanName: _qualified(e.leanName),
+      leanModule: e.leanModule == null ? null : _qualified(e.leanModule!),
+    );
+  }
+
+  TheoremDecl _theorem(IrTheorem t) {
+    final scope = _Scope();
+    final params = _params(t.context, scope);
+    return TheoremDecl(
+      _s,
+      _id(t.ref.name),
+      params: params.isEmpty ? null : params,
+      statement: _expr(t.statement, scope),
+    );
+  }
+
+  ProofDecl _proof(IrTheorem t) =>
+      ProofDecl(_s, _id(t.ref.name), switch (t.proof) {
+        IrTacticProof(:final text) => TacticStep(
+          _s,
+          text,
+          inline: !text.contains('\n'),
+          textSpan: _s,
+        ),
+        IrStrategyProof(:final name) => StrategyStep(_s, _id(name)),
+        null => throw UnprintableIrError('imported theorem without a proof'),
+      });
+
+  /// A telescope as parameters, pushing each onto [scope] (a telescope's
+  /// later entries see the earlier ones).
+  List<Binder> _params(List<IrContextEntry> entries, _Scope scope) => [
+    for (final e in entries) _binder(e.binder.name, e.binder.type, scope),
+  ];
+
+  /// One binder, pushed onto [scope]: `n ∈ ℕ` for number types, `x: T`
+  /// otherwise. The type is printed in the scope *before* the push.
+  Binder _binder(String name, IrTerm type, _Scope scope) {
+    final domain = _expr(type, scope);
+    scope.push(name, type);
+    final kind = _isNumberType(type) ? BinderKind.membership : BinderKind.typed;
+    return Binder(_s, [_id(name)], kind, domain);
+  }
+
+  static bool _isNumberType(IrTerm t) =>
+      t is IrConst && Prelude.byRef(t.ref)?.numericRank != null;
+
+  // ===================================================================
+  // Terms
+  // ===================================================================
+
+  Expr _expr(IrTerm t, _Scope scope) {
+    switch (t) {
+      case IrBVar(:final index):
+        return NameExpr(_s, scope.nameOf(index));
+      case IrConst(:final ref):
+        return NameExpr(_s, ref.name);
+      case IrSort(:final level):
+        return switch (level.concrete) {
+          0 => NameExpr(_s, 'Prop'),
+          1 => NameExpr(_s, 'Type'),
+          _ => throw UnprintableIrError('universe $level'),
+        };
+      case IrNatLit(:final value, :final type):
+        final lit = NatLiteral(_s, value);
+        return _isNat(type) ? lit : AscriptionExpr(_s, lit, _expr(type, scope));
+      case IrStrLit(:final value):
+        return StringLiteral(_s, value);
+      case IrBoolProp(:final value):
+        return BoolLiteral(_s, value);
+      case IrApp():
+        final (head, args) = appSpine(t);
+        return CallExpr(_s, _expr(head, scope), [
+          for (final a in args) _expr(a, scope),
+        ]);
+      case IrBinary(:final op, :final left, :final right):
+        return BinaryExpr(
+          _s,
+          _binaryOp(op),
+          _expr(left, scope),
+          _expr(right, scope),
+        );
+      case IrUnary(op: IrUnaryOp.not, :final operand):
+        return UnaryExpr(_s, UnaryOperator.not, _expr(operand, scope));
+      case IrUnary(op: IrUnaryOp.neg, :final operand):
+        return UnaryExpr(_s, UnaryOperator.neg, _expr(operand, scope));
+      case IrUnary(op: IrUnaryOp.abs, :final operand):
+        return AbsExpr(_s, _expr(operand, scope));
+      case IrQuant():
+        return _quantifier(t, scope);
+      case IrLam(:final binder, :final body):
+        final inner = scope.copy();
+        final b = _binder(binder.name, binder.type, inner);
+        return LambdaExpr(_s, [b], _expr(body, inner));
+      case IrPi(:final binder, :final body):
+        if (!hasLooseBVar(body, 0)) {
+          return BinaryExpr(
+            _s,
+            BinaryOperator.implies,
+            _expr(binder.type, scope),
+            _expr(shiftLooseBVars(body, -1), scope),
+          );
+        }
+        final domain = _expr(binder.type, scope);
+        final inner = scope.copy()..push(binder.name, binder.type);
+        return DependentTypeExpr(
+          _s,
+          DependentKind.pi,
+          Binder(_s, [_id(binder.name)], BinderKind.typed, domain),
+          _expr(body, inner),
+        );
+      default:
+        throw UnprintableIrError('no ProofLang spelling for ${t.runtimeType}');
+    }
+  }
+
+  static bool _isNat(IrTerm type) =>
+      type is IrConst && type.ref == Prelude.nat.ref;
+
+  /// A quantifier, with the readability rewrites described on the class.
+  Expr _quantifier(IrQuant q, _Scope scope) {
+    final quantifier = switch (q.kind) {
+      IrQuantKind.forall => Quantifier.forall,
+      IrQuantKind.exists => Quantifier.exists,
+      IrQuantKind.existsUnique => Quantifier.existsUnique,
+    };
+    final inner = scope.copy()..push(q.binder.name, q.binder.type);
+    // A condition on the bound variable, folded into the body by `→` (∀)
+    // or `∧` (∃), can move into the binder.
+    final join = q.kind == IrQuantKind.forall
+        ? IrBinaryOp.implies
+        : IrBinaryOp.and;
+    if (q.bound == null && q.kind != IrQuantKind.existsUnique) {
+      if (q.body case IrBinary(:final op, left: final cond, right: final rest)
+          when op == join) {
+        final sugar = _conditionBinder(q.binder, cond, scope);
+        if (sugar != null) {
+          return QuantifierExpr(_s, quantifier, [sugar], _expr(rest, inner));
+        }
+      }
+    }
+    final binder = q.bound == null
+        ? _binder(q.binder.name, q.binder.type, scope.copy())
+        : Binder(
+            _s,
+            [_id(q.binder.name)],
+            BinderKind.membership,
+            _expr(q.bound!, scope),
+          );
+    return QuantifierExpr(_s, quantifier, [binder], _expr(q.body, inner));
+  }
+
+  /// `x ∈ S` or `x ⋈ e` — with `x` the variable just bound (BVar 0 in
+  /// [cond]) and S/e not mentioning it — as a binder, or null if [cond] is
+  /// not of that shape or the rewrite would change `x`'s type.
+  Binder? _conditionBinder(IrBinder x, IrTerm cond, _Scope outer) {
+    if (cond is! IrBinary) return null;
+    bool isX(IrTerm t) => t is IrBVar && t.index == 0;
+
+    var op = cond.op;
+    var xSide = cond.left;
+    var eSide = cond.right;
+    if (!isX(xSide) && isX(eSide)) {
+      // `e ≤ x` is `x ≥ e` (equal in the canonical form).
+      final flipped = switch (op) {
+        IrBinaryOp.le => IrBinaryOp.ge,
+        IrBinaryOp.lt => IrBinaryOp.gt,
+        IrBinaryOp.ge => IrBinaryOp.le,
+        IrBinaryOp.gt => IrBinaryOp.lt,
+        _ => null,
+      };
+      if (flipped == null) return null;
+      op = flipped;
+      (xSide, eSide) = (eSide, xSide);
+    }
+    if (!isX(xSide) || hasLooseBVar(eSide, 0)) return null;
+    // The other side, moved out from under x's binder.
+    final e = shiftLooseBVars(eSide, -1);
+
+    if (op == IrBinaryOp.mem) {
+      return Binder(_s, [_id(x.name)], BinderKind.membership, _expr(e, outer));
+    }
+    final relation = switch (op) {
+      IrBinaryOp.lt => BinaryOperator.lt,
+      IrBinaryOp.le => BinaryOperator.le,
+      IrBinaryOp.gt => BinaryOperator.gt,
+      IrBinaryOp.ge => BinaryOperator.ge,
+      IrBinaryOp.ne => BinaryOperator.neq,
+      _ => null,
+    };
+    if (relation == null) return null;
+    // A relation binder takes the bound's type, so rewrite only when the
+    // bound provably has x's type: a typed literal, or a variable whose
+    // binder has that type.
+    final boundType = switch (e) {
+      IrNatLit(:final type) => type,
+      IrBVar(:final index) => outer.typeOf(index),
+      _ => null,
+    };
+    if (boundType == null || boundType != x.type) return null;
+    return Binder(
+      _s,
+      [_id(x.name)],
+      BinderKind.relation,
+      _expr(e, outer),
+      relation: relation,
+    );
+  }
+
+  static BinaryOperator _binaryOp(IrBinaryOp op) => switch (op) {
+    IrBinaryOp.and => BinaryOperator.and,
+    IrBinaryOp.or => BinaryOperator.or,
+    IrBinaryOp.implies => BinaryOperator.implies,
+    IrBinaryOp.iff => BinaryOperator.iff,
+    IrBinaryOp.eq => BinaryOperator.eq,
+    IrBinaryOp.ne => BinaryOperator.neq,
+    IrBinaryOp.lt => BinaryOperator.lt,
+    IrBinaryOp.le => BinaryOperator.le,
+    IrBinaryOp.gt => BinaryOperator.gt,
+    IrBinaryOp.ge => BinaryOperator.ge,
+    IrBinaryOp.mem => BinaryOperator.mem,
+    IrBinaryOp.notMem => BinaryOperator.notMem,
+    IrBinaryOp.subset => BinaryOperator.subset,
+    IrBinaryOp.dvd => BinaryOperator.divides,
+    IrBinaryOp.add => BinaryOperator.add,
+    IrBinaryOp.sub => BinaryOperator.sub,
+    IrBinaryOp.mul => BinaryOperator.mul,
+    IrBinaryOp.div => BinaryOperator.div,
+    IrBinaryOp.mod => BinaryOperator.mod,
+    IrBinaryOp.pow => BinaryOperator.pow,
+    IrBinaryOp.union => BinaryOperator.union,
+    IrBinaryOp.inter => BinaryOperator.inter,
+    IrBinaryOp.setMinus => BinaryOperator.setMinus,
+    IrBinaryOp.compose => BinaryOperator.compose,
+    IrBinaryOp.prod => BinaryOperator.product,
+  };
+}
+
+/// Names and types of the binders in scope (innermost last). Types are
+/// stored as they were when pushed; [typeOf] shifts them into the current
+/// scope.
+final class _Scope {
+  final List<String> _names;
+  final List<IrTerm> _types;
+
+  _Scope([List<String>? names, List<IrTerm>? types])
+    : _names = names ?? [],
+      _types = types ?? [];
+
+  void push(String name, IrTerm type) {
+    _names.add(name);
+    _types.add(type);
+  }
+
+  _Scope copy() => _Scope([..._names], [..._types]);
+
+  String nameOf(int index) => _names[_names.length - 1 - index];
+
+  /// The type of bound variable [index], valid in the current scope.
+  IrTerm typeOf(int index) =>
+      shiftLooseBVars(_types[_types.length - 1 - index], index + 1);
+}

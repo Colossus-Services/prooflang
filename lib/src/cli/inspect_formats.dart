@@ -83,6 +83,7 @@ String _kindName(IrDecl d) => switch (d) {
   IrTheorem() => 'theorem',
   IrAxiom() => 'axiom',
   IrLaw() => 'law',
+  IrExtern() => 'extern',
   IrStructure() => 'structure',
   IrInstance() => 'instance',
 };

@@ -1,0 +1,309 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+/// Typed model of `ProofLangExport.lean`'s (next to this file) JSON output: Lean
+/// declarations with their types as elaborated `Expr` trees.
+library;
+
+import 'package:meta/meta.dart';
+
+/// A Lean universe level.
+@immutable
+sealed class LeanLevel {
+  const LeanLevel();
+
+  /// The level as a number, when it has no parameters or metavariables.
+  int? get concrete;
+
+  static LeanLevel fromJson(Object? j) {
+    final m = j as Map;
+    return switch (m['k']) {
+      'zero' => const LeanLevelZero(),
+      'succ' => LeanLevelSucc(fromJson(m['l'])),
+      'max' => LeanLevelMax(fromJson(m['a']), fromJson(m['b'])),
+      'imax' => LeanLevelMax(fromJson(m['a']), fromJson(m['b'])),
+      'param' => LeanLevelParam(m['n'] as String),
+      _ => const LeanLevelParam('?'),
+    };
+  }
+}
+
+final class LeanLevelZero extends LeanLevel {
+  const LeanLevelZero();
+
+  @override
+  int? get concrete => 0;
+}
+
+final class LeanLevelSucc extends LeanLevel {
+  final LeanLevel of;
+
+  const LeanLevelSucc(this.of);
+
+  @override
+  int? get concrete => of.concrete == null ? null : of.concrete! + 1;
+}
+
+final class LeanLevelMax extends LeanLevel {
+  final LeanLevel a;
+  final LeanLevel b;
+
+  const LeanLevelMax(this.a, this.b);
+
+  @override
+  int? get concrete {
+    final x = a.concrete, y = b.concrete;
+    return x == null || y == null ? null : (x > y ? x : y);
+  }
+}
+
+final class LeanLevelParam extends LeanLevel {
+  final String name;
+
+  const LeanLevelParam(this.name);
+
+  @override
+  int? get concrete => null;
+}
+
+enum LeanBinderInfo {
+  defaultInfo('default'),
+  implicit('implicit'),
+  strictImplicit('strictImplicit'),
+  instImplicit('instImplicit');
+
+  final String json;
+
+  const LeanBinderInfo(this.json);
+
+  bool get isExplicit => this == defaultInfo;
+
+  static LeanBinderInfo parse(Object? s) =>
+      values.firstWhere((v) => v.json == s, orElse: () => defaultInfo);
+}
+
+/// A Lean `Expr` (metadata already stripped by the exporter).
+@immutable
+sealed class LeanExpr {
+  const LeanExpr();
+
+  static LeanExpr fromJson(Object? j) {
+    final m = j as Map;
+    LeanExpr e(String k) => fromJson(m[k]);
+    return switch (m['k']) {
+      'bvar' => LeanBVar(m['i'] as int),
+      'sort' => LeanSort(LeanLevel.fromJson(m['l'])),
+      'const' => LeanConst(m['n'] as String, [
+        for (final l in m['ls'] as List) LeanLevel.fromJson(l),
+      ]),
+      'app' => LeanApp(e('f'), e('a')),
+      'lam' => LeanLam(
+        m['n'] as String,
+        LeanBinderInfo.parse(m['bi']),
+        e('t'),
+        e('b'),
+      ),
+      'pi' => LeanPi(
+        m['n'] as String,
+        LeanBinderInfo.parse(m['bi']),
+        e('t'),
+        e('b'),
+      ),
+      'let' => LeanLet(m['n'] as String, e('t'), e('v'), e('b')),
+      'nat' => LeanNatLit(BigInt.parse(m['v'] as String)),
+      'str' => LeanStrLit(m['v'] as String),
+      'proj' => LeanProj(m['s'] as String, m['i'] as int, e('e')),
+      final k => LeanOpaque(k as String),
+    };
+  }
+}
+
+final class LeanBVar extends LeanExpr {
+  final int index;
+
+  const LeanBVar(this.index);
+}
+
+final class LeanSort extends LeanExpr {
+  final LeanLevel level;
+
+  const LeanSort(this.level);
+}
+
+final class LeanConst extends LeanExpr {
+  final String name;
+  final List<LeanLevel> levels;
+
+  const LeanConst(this.name, this.levels);
+}
+
+final class LeanApp extends LeanExpr {
+  final LeanExpr fn;
+  final LeanExpr arg;
+
+  const LeanApp(this.fn, this.arg);
+
+  /// `f a b c` → (`f`, `[a, b, c]`).
+  (LeanExpr, List<LeanExpr>) get spine {
+    final args = <LeanExpr>[];
+    LeanExpr e = this;
+    while (e is LeanApp) {
+      args.add(e.arg);
+      e = e.fn;
+    }
+    return (e, args.reversed.toList());
+  }
+}
+
+final class LeanLam extends LeanExpr {
+  final String name;
+  final LeanBinderInfo info;
+  final LeanExpr type;
+  final LeanExpr body;
+
+  const LeanLam(this.name, this.info, this.type, this.body);
+}
+
+final class LeanPi extends LeanExpr {
+  final String name;
+  final LeanBinderInfo info;
+  final LeanExpr type;
+  final LeanExpr body;
+
+  const LeanPi(this.name, this.info, this.type, this.body);
+}
+
+final class LeanLet extends LeanExpr {
+  final String name;
+  final LeanExpr type;
+  final LeanExpr value;
+  final LeanExpr body;
+
+  const LeanLet(this.name, this.type, this.value, this.body);
+}
+
+final class LeanNatLit extends LeanExpr {
+  final BigInt value;
+
+  const LeanNatLit(this.value);
+}
+
+final class LeanStrLit extends LeanExpr {
+  final String value;
+
+  const LeanStrLit(this.value);
+}
+
+final class LeanProj extends LeanExpr {
+  final String structure;
+  final int index;
+  final LeanExpr target;
+
+  const LeanProj(this.structure, this.index, this.target);
+}
+
+/// An `Expr` form the importer does not handle (free or metavariables).
+final class LeanOpaque extends LeanExpr {
+  final String kind;
+
+  const LeanOpaque(this.kind);
+}
+
+/// 1-based line/0-based column source range of a declaration, as Lean
+/// stores it.
+@immutable
+final class LeanRange {
+  final int line;
+  final int column;
+  final int endLine;
+  final int endColumn;
+
+  const LeanRange(this.line, this.column, this.endLine, this.endColumn);
+}
+
+@immutable
+final class LeanDecl {
+  final String name;
+
+  /// `theorem`, `definition`, `axiom`, `inductive`, …
+  final String kind;
+  final List<String> levelParams;
+  final LeanExpr type;
+  final LeanExpr? value;
+
+  /// The Lean module defining it.
+  final String? module;
+  final LeanRange? range;
+
+  LeanDecl({
+    required this.name,
+    required this.kind,
+    required List<String> levelParams,
+    required this.type,
+    this.value,
+    this.module,
+    this.range,
+  }) : levelParams = List.unmodifiable(levelParams);
+
+  static LeanDecl fromJson(Map<String, Object?> j) {
+    final r = j['range'] as Map?;
+    return LeanDecl(
+      name: j['name'] as String,
+      kind: j['kind'] as String,
+      levelParams: [for (final l in j['levelParams'] as List) l as String],
+      type: LeanExpr.fromJson(j['type']),
+      value: j['value'] == null ? null : LeanExpr.fromJson(j['value']),
+      module: j['module'] as String?,
+      range: r == null
+          ? null
+          : LeanRange(
+              r['line'] as int,
+              r['column'] as int,
+              r['endLine'] as int,
+              r['endColumn'] as int,
+            ),
+    );
+  }
+}
+
+/// One exporter run: the requested declarations and every constant their
+/// types (and exported values) mention.
+@immutable
+final class LeanExport {
+  static const supportedVersion = 1;
+
+  final String module;
+  final List<LeanDecl> declarations;
+  final Map<String, LeanDecl> constants;
+
+  LeanExport({
+    required this.module,
+    required List<LeanDecl> declarations,
+    required Map<String, LeanDecl> constants,
+  }) : declarations = List.unmodifiable(declarations),
+       constants = Map.unmodifiable(constants);
+
+  static LeanExport fromJson(Map<String, Object?> j) {
+    if (j['version'] != supportedVersion) {
+      throw FormatException(
+        'unsupported exporter output version ${j['version']} '
+        '(expected $supportedVersion)',
+      );
+    }
+    final decls = [
+      for (final d in j['declarations'] as List)
+        LeanDecl.fromJson((d as Map).cast()),
+    ];
+    return LeanExport(
+      module: j['module'] as String,
+      declarations: decls,
+      constants: {
+        for (final c in j['constants'] as List)
+          (c as Map)['name'] as String: LeanDecl.fromJson(c.cast()),
+        // A requested declaration may be mentioned by another one.
+        for (final d in decls) d.name: d,
+      },
+    );
+  }
+}

@@ -29,6 +29,9 @@ const Map<String, Set<String>> allowedImports = {
   // the elaborator: Lean output is a function of the IR alone.
   'proof': {'source', 'diagnostics', 'ir'},
   'lean': {'source', 'diagnostics', 'ir', 'std', 'proof'},
+  // Lean → ProofLang: reads exported `Expr`s into IR (and, from step 5,
+  // prints ProofLang through the AST). It never depends on the elaborator.
+  'importer': {'source', 'diagnostics', 'ast', 'syntax', 'ir', 'std'},
   'cli': {
     'source',
     'diagnostics',
@@ -38,6 +41,7 @@ const Map<String, Set<String>> allowedImports = {
     'semantics',
     'proof',
     'lean',
+    'importer',
   },
 };
 
@@ -45,6 +49,14 @@ const Map<String, Set<String>> allowedImports = {
 /// `import '../ast/ast.dart';`.
 final _crossLayer = RegExp(
   r'''^\s*(?:import|export)\s+['"]\.\./([a-z_]+)/''',
+  multiLine: true,
+);
+
+/// An import/export of this package by its `package:` URI. Only directives
+/// count: a `package:prooflang/…` *string* (e.g. a URI resolved at runtime
+/// to locate a shipped asset) is not an import.
+final _selfPackageImport = RegExp(
+  r'''^\s*(?:import|export)\s+['"]package:prooflang/''',
   multiLine: true,
 );
 
@@ -69,8 +81,8 @@ void main() {
       );
       final text = f.readAsStringSync();
       expect(
-        text,
-        isNot(contains('package:prooflang/')),
+        _selfPackageImport.hasMatch(text),
+        isFalse,
         reason: 'library code imports its own package relatively',
       );
       for (final m in _crossLayer.allMatches(text)) {

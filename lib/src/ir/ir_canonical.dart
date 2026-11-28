@@ -133,6 +133,14 @@ final class SemanticHasher {
           w.string(f.kind.name);
           w.term(Canonical.term(f.type));
         });
+      case IrExtern(:final params, :final type, :final leanName):
+        // Identity is the Lean constant plus its declared type — not the
+        // ProofLang name — so two externs naming `Nat.Prime` are one
+        // constant, like any other renaming.
+        w.tag(_Tag.declExtern);
+        w.string(leanName);
+        w.telescope(params);
+        w.term(Canonical.term(type));
       case IrInstance(:final target, :final fieldValues):
         w.tag(_Tag.declInstance);
         w.term(Canonical.term(target));
@@ -186,6 +194,7 @@ abstract final class _Tag {
   static const declDefinition = 43;
   static const declStructure = 44;
   static const declInstance = 45;
+  static const declExtern = 46;
 }
 
 /// Deterministic binary pre-order writer: tags and lengths as unsigned

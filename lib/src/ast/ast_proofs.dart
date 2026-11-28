@@ -77,25 +77,54 @@ enum BinderKind {
 
   /// `x` — the type is inferred.
   untyped,
+
+  /// `x > e` (quantifiers only) — `x` ranges over the values related to `e`
+  /// by [Binder.relation]; its type is `e`'s. Lean's binder predicates.
+  relation,
 }
 
-/// One binder group: `a, b ∈ ℝ`, `h: a > 0` or `x`.
+/// One binder group: `a, b ∈ ℝ`, `h: a > 0`, `x`, or `ε > 0`.
 final class Binder extends AstNode {
   final List<Identifier> names;
   final BinderKind kind;
 
-  /// `null` exactly when [kind] is [BinderKind.untyped].
+  /// `null` exactly when [kind] is [BinderKind.untyped]. For
+  /// [BinderKind.relation] it is the right-hand side (`0` in `ε > 0`).
   final Expr? domain;
 
-  Binder(super.span, List<Identifier> names, this.kind, this.domain)
-    : names = _frozen(names),
-      assert((kind == BinderKind.untyped) == (domain == null));
+  /// The relation of a [BinderKind.relation] binder, else null.
+  final BinaryOperator? relation;
+
+  Binder(
+    super.span,
+    List<Identifier> names,
+    this.kind,
+    this.domain, {
+    this.relation,
+  }) : names = _frozen(names),
+       assert((kind == BinderKind.untyped) == (domain == null)),
+       assert((kind == BinderKind.relation) == (relation != null));
+
+  /// The relations a binder may use (`∀ x > 0`), as Lean's binder
+  /// predicates allow; `=` is excluded, as in Lean.
+  static const relations = {
+    BinaryOperator.lt,
+    BinaryOperator.le,
+    BinaryOperator.gt,
+    BinaryOperator.ge,
+    BinaryOperator.neq,
+    BinaryOperator.notMem,
+    BinaryOperator.subset,
+  };
 
   @override
   Map<String, Object?> get fields => {
     'names': names,
     'kind': kind,
     'domain': domain,
+    // Only present for relation binders, so other binders' dumps (and the
+    // goldens pinning them) are unchanged.
+    'relation': ?relation,
   };
 
   @override

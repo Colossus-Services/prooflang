@@ -92,7 +92,10 @@ and or not implies iff in notin subset union inter times compose divides
 ```
 
 **Soft keywords** (keywords only where the grammar expects them, ordinary
-identifiers elsewhere): `given prove strategy laws extends`. Keeping these soft
+identifiers elsewhere): `given prove strategy laws extends extern from`.
+`extern` starts a declaration only at the start of a top-level line followed
+by a name. It was added within edition 1, which §10 allows for soft keywords
+only. Keeping these soft
 avoids taking common mathematical names away from authors.
 
 `Type`, `Prop`, `Set`, `ℕ`, `NaturalNumbers` and so on are **not** keywords. They are
@@ -165,7 +168,10 @@ is Lean's business, and its own indentation is meaningful to Lean.
 ## 4. Declarations
 
 ```
-declaration ::= definition | theorem | proof | structure | instance | law | axiom
+declaration ::= definition | theorem | proof | structure | instance | law | axiom | extern
+
+extern     ::= 'extern' IDENT params? '→' expr⁶¹ '=' qualifiedName ('from' qualifiedName)? NEWLINE
+               -- expr⁶¹: parsed above the relations, so '=' ends the type
 
 definition ::= 'definition' IDENT params? ('→' expr)? ':' body
 theorem    ::= 'theorem'    IDENT params? ':' (body | givenProve)
@@ -211,6 +217,16 @@ Notes:
   `associative(op)`), which a structure's `laws:` can reference by name.
 - `axiom` is the **only** way to introduce an assumption globally. It is
   recorded in every dependent theorem's verification record.
+- `extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime from Mathlib.Data.Nat.Prime.Defs`
+  gives a ProofLang name and type to an existing Lean/Mathlib constant, so
+  statements can mention it. It is **not** an assumption:
+  - The generated Lean makes Lean check that the constant, applied to the
+    parameters, has exactly the declared type.
+  - If Lean rejects that, every obligation in the module fails.
+  - References are written as the Lean name, and the `from` module is
+    imported.
+  - The identity of an extern is the Lean constant, not its ProofLang name.
+  - A function-typed result needs parentheses: `→ (ℕ → ℕ)`.
 
 ### 4.1 Binders
 
@@ -292,6 +308,12 @@ atom     ::= IDENT | NAT | DECIMAL | STRING | DURATION | 'true' | 'false'
 
 How the parser decides ambiguous forms:
 
+- **Bounded relation binders** (quantifiers only, as Lean's binder
+  predicates): `∀ ε > 0: P` means `∀ ε, ε > 0 → P`, and `∃ p ≥ n: P` means
+  `∃ p, p ≥ n ∧ P`. The allowed relations are `< ≤ > ≥ ≠ ∉ ⊆`; `=` is not
+  allowed, as in Lean. The variable takes the bound's type, or the set's
+  element type for `∉`, so write `∀ ε > (0 : ℝ)` for a real ε. An
+  unconstrained `0` defaults to ℕ.
 - **Quantifier binder versus body.** In `∀ x: E …`, if `E` is followed by `:`
   or `,`, then `E` was the binder's type. Otherwise `E` is the body and `x` is untyped.
   For example, `∀ x: x = x` has an untyped `x`.

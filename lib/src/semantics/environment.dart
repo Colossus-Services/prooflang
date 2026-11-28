@@ -7,7 +7,18 @@ import '../ir/ir_term.dart';
 import '../source/source_file.dart';
 import '../std/prelude.dart';
 
-enum ConstKind { std, definition, theorem, axiom, law, structure, instance }
+enum ConstKind {
+  std,
+  definition,
+  theorem,
+  axiom,
+  law,
+  structure,
+  instance,
+
+  /// A Lean/Mathlib constant given a ProofLang name and type.
+  extern,
+}
 
 /// What the elaborator knows about one constant.
 final class ConstInfo {
@@ -83,6 +94,12 @@ final class Environment {
   IrStructure? structure(ConstRef ref) {
     final d = _consts[ref]?.decl;
     return d is IrStructure ? d : null;
+  }
+
+  /// The extern declaration behind [ref], if it is one.
+  IrExtern? extern(ConstRef ref) {
+    final d = _consts[ref]?.decl;
+    return d is IrExtern ? d : null;
   }
 
   /// Identity used by the semantic hasher (`ir_canonical.dart`).

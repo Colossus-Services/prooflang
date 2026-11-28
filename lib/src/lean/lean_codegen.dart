@@ -85,6 +85,10 @@ const List<String> baseLeanImports = [
 final class LeanCodegen {
   final IrTerm? Function(ConstRef ref) typeOf;
   final IrStructure? Function(ConstRef ref) structureOf;
+
+  /// The extern declaration behind [ref], if it is one: references to it are
+  /// written as its Lean name, and its Lean module is imported.
+  final IrExtern? Function(ConstRef ref) externOf;
   final ProofPlanner planner;
 
   /// Extra Mathlib imports from `prooflang.toml` (`[lean] imports`).
@@ -93,6 +97,7 @@ final class LeanCodegen {
   LeanCodegen({
     required this.typeOf,
     required this.structureOf,
+    required this.externOf,
     required this.planner,
     this.extraImports = const [],
   });
@@ -212,6 +217,9 @@ final class _ModuleWriter {
         case IrLaw(:final params, :final statement):
           yield* tele(params);
           yield statement;
+        case IrExtern(:final params, :final type):
+          yield* tele(params);
+          yield type;
         case IrStructure(:final params, :final parents, :final fields):
           yield* tele(params);
           yield* parents;
@@ -227,14 +235,23 @@ final class _ModuleWriter {
     }
   }
 
-  /// Base imports, the Mathlib modules of every std constant used, the
-  /// configured extras, then the generated modules this one imports —
-  /// sorted and de-duplicated, so the header is deterministic.
+  /// Base imports, the Mathlib modules of every std constant and extern
+  /// used (and of this module's own externs), the configured extras, then
+  /// the generated modules this one imports — sorted and de-duplicated, so
+  /// the header is deterministic.
   List<String> _imports() {
-    final mathlib = <String>{...baseLeanImports, ...gen.extraImports};
+    final mathlib = <String>{
+      ...baseLeanImports,
+      ...gen.extraImports,
+      ...module.leanImports,
+    };
+    for (final d in module.decls) {
+      if (d case IrExtern(:final leanModule?)) mathlib.add(leanModule);
+    }
     for (final t in _allTerms()) {
       for (final ref in referencedConstants(t)) {
         mathlib.addAll(Prelude.byRef(ref)?.leanImports ?? const []);
+        if (gen.externOf(ref)?.leanModule case final m?) mathlib.add(m);
       }
     }
     return [
@@ -286,6 +303,23 @@ final class _ModuleWriter {
           _line('theorem $name$binders :');
           _line('    ${_term(statement, scope)} := by');
           _proof(o, scope, context);
+        });
+      case IrExtern(:final params, :final type, :final leanName):
+        // No Lean declaration is created: references print the Lean name.
+        // This `example` makes Lean check the extern's claim — that the
+        // constant applied to the parameters has the declared type — so a
+        // wrong signature is a Lean error (attributed to this extern, and
+        // failing the module) instead of a silently wrong reading.
+        _region(span: d.span, declaration: full, () {
+          final scope = _Scope();
+          final binders = _binders(params, scope);
+          final args = [
+            for (var i = 0; i < params.length; i++)
+              if (params[i].kind != ContextKind.instance) ' ${scope.nameAt(i)}',
+          ].join();
+          _line('-- extern $name = $leanName');
+          _line('example$binders : ${_term(type, scope)} :=');
+          _line('  ${LeanNames.dotted(leanName)}$args');
         });
       case IrAxiom(:final context, :final statement):
         _region(span: d.span, declaration: full, () {
@@ -471,11 +505,17 @@ final class _ModuleWriter {
 
   String _const(ConstRef ref, _Scope s) {
     if (ref == _current) return LeanNames.component(ref.name);
-    final std = Prelude.byRef(ref);
-    if (std == null) return LeanNames.declaration(ref);
+    final String leanName;
+    if (Prelude.byRef(ref) case final std?) {
+      leanName = std.leanName;
+    } else if (gen.externOf(ref) case final ext?) {
+      leanName = LeanNames.dotted(ext.leanName);
+    } else {
+      return LeanNames.declaration(ref);
+    }
     // A local of the same name would capture the Lean constant: qualify it.
-    final short = std.leanName.split('.').first;
-    return s.contains(short) ? '_root_.${std.leanName}' : std.leanName;
+    final short = leanName.split('.').first;
+    return s.contains(short) ? '_root_.$leanName' : leanName;
   }
 
   String _term(IrTerm t, _Scope s) {

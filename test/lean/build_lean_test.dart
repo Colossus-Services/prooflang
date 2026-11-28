@@ -159,6 +159,38 @@ proof second_copy: strategy automatic
       expect(out, contains('✗ failed    B.fine'));
       expect(out, isNot(contains('✓ verified  B.fine')));
     }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test(
+      'an extern is checked by Lean: right type verifies, wrong fails',
+      () async {
+        File('${tmp.path}/Good.prooflang').writeAsStringSync(
+          'module Good\n'
+          'extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime '
+          'from Mathlib.Data.Nat.Prime.Defs\n'
+          'theorem two_prime: NatPrime(2)\n'
+          'proof two_prime: by: exact Nat.prime_two\n',
+        );
+        final good = await records(['build', tmp.path]);
+        expect(good['two_prime']!['status'], 'verified');
+
+        // Same theorem, but the extern claims Nat.Prime returns ℕ: Lean
+        // rejects the claim, and the theorem must not be verified even though
+        // it compiles against the real Nat.Prime.
+        File('${tmp.path}/Good.prooflang').deleteSync();
+        File('${tmp.path}/Bad.prooflang').writeAsStringSync(
+          'module Bad\n'
+          'extern NatPrime(p ∈ ℕ) → ℕ = Nat.Prime '
+          'from Mathlib.Data.Nat.Prime.Defs\n'
+          'theorem same(n ∈ ℕ): NatPrime(n) = NatPrime(n)\n'
+          'proof same: by: rfl\n',
+        );
+        final (code, out) = await run(['build', tmp.path]);
+        expect(code, 1);
+        expect(out, contains('✗ failed    Bad.same'));
+        expect(out, isNot(contains('✓ verified  Bad.same')));
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
   });
 
   group('std prelude', skip: skip, () {

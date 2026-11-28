@@ -120,6 +120,10 @@ Set<ConstRef> _directDeps(IrDecl d) {
       ...ofTelescope(params),
       ...referencedConstants(statement),
     },
+    IrExtern(:final params, :final type) => {
+      ...ofTelescope(params),
+      ...referencedConstants(type),
+    },
     IrStructure(:final params, :final parents, :final fields) => {
       ...ofTelescope(params),
       for (final p in parents) ...referencedConstants(p),

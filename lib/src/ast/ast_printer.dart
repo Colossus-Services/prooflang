@@ -23,7 +23,9 @@ final class AstPrinter {
     }
     if (module.imports.isNotEmpty) {
       sections.add(
-        module.imports.map((i) => 'import ${i.name.dotted}\n').join(),
+        module.imports
+            .map((i) => 'import ${i.isLean ? 'lean ' : ''}${i.name.dotted}\n')
+            .join(),
       );
     }
     for (final d in module.declarations) {
@@ -51,6 +53,14 @@ final class AstPrinter {
       'law ${d.name.name}${_params(d.params)}',
       d.statement,
     ),
+    // The type is printed at the power the parser reads it at (above the
+    // relations), so a function-typed result gets the parentheses that
+    // keep `=` from being read as an equation.
+    ExternDecl() =>
+      'extern ${d.name.name}${_params(d.params)} → '
+          '${_expr(d.type, BinaryOperator.relationPower + 1, tail: false, indent: '')}'
+          ' = ${d.leanName.dotted}'
+          '${d.leanModule == null ? '' : ' from ${d.leanModule!.dotted}'}\n',
     ProofDecl() =>
       'proof ${d.name.name}:\n$_step${_proofStep(d.step, _step)}\n',
     StructureDecl() => _structure(d),
@@ -155,6 +165,8 @@ final class AstPrinter {
       BinderKind.typed =>
         '$names: ${_expr(b.domain!, 0, tail: false, indent: indent)}',
       BinderKind.untyped => names,
+      BinderKind.relation =>
+        '$names ${b.relation!.symbol} ${_expr(b.domain!, BinaryOperator.relationPower + 1, tail: false, indent: indent)}',
     };
   }
 

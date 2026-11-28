@@ -43,6 +43,7 @@ void main() {
     final codegen = LeanCodegen(
       typeOf: (r) => env[r]?.type,
       structureOf: env.structure,
+      externOf: env.extern,
       planner: ProofPlanner(),
     );
     return [

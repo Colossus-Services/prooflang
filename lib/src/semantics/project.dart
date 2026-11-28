@@ -227,7 +227,8 @@ final class ModuleLoader {
       }
       visiting.add(name);
       final resolved = <String>[];
-      for (final imp in parsed.module.imports) {
+      // `import lean …` names a Lean module, for the generated Lean only.
+      for (final imp in parsed.module.imports.where((i) => !i.isLean)) {
         final target = imp.name.dotted;
         final cycleStart = visiting.indexOf(target);
         if (cycleStart >= 0) {

@@ -31,6 +31,7 @@ void main() {
     out = LeanCodegen(
       typeOf: (r) => env[r]?.type,
       structureOf: env.structure,
+      externOf: env.extern,
       planner: ProofPlanner(),
     ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang');
     source = c.graph['M']!.parsed.file;
@@ -148,6 +149,50 @@ void main() {
       r.values.map((x) => x.status),
       everyElement(VerificationStatus.failed),
     );
+  });
+
+  test('an error in a non-audited declaration fails the whole module', () {
+    // An extern whose declared type Lean rejects: the theorem using it
+    // compiles against Lean's real constant, but its ProofLang reading is
+    // wrong, so it must not be verified.
+    final c = compileOne(
+      'extern NatPrime(p ∈ ℕ) → ℕ = Nat.Prime\n'
+      'theorem t: NatPrime(2) = NatPrime(2)\nproof t: by: rfl\n',
+    );
+    final env = c.environment;
+    final ext = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang');
+    final checkLine =
+        ext.text.split('\n').indexWhere((l) => l.trim() == 'Nat.Prime p') + 1;
+    expect(checkLine, greaterThan(0));
+    final v = verifyModule(
+      ext,
+      ModuleCompileResult(
+        messages: [
+          LeanMessage(
+            severity: 'error',
+            line: checkLine,
+            column: 2,
+            text: 'type mismatch',
+          ),
+          const LeanMessage(
+            severity: 'information',
+            line: 99,
+            column: 0,
+            text: "'M.t' depends on axioms: [propext]",
+          ),
+        ],
+        exitCode: 1,
+      ),
+      source: c.graph['M']!.parsed.file,
+      declaredAxioms: const {},
+    );
+    expect(v.records.single.status, VerificationStatus.failed);
+    expect(v.records.single.reason, contains('type mismatch'));
   });
 
   test(

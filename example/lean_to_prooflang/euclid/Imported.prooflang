@@ -1,0 +1,14 @@
+-- Imported by `prooflang import-lean` from the Lean module Mathlib.Data.Nat.Prime.Infinite:
+--   exists_infinite_primes ← Nat.exists_infinite_primes
+-- Mathlib v4.36.0. Statements are converted from Lean's elaborated terms; proofs cite the originals.
+
+module Imported
+
+import lean Mathlib.Data.Nat.Prime.Infinite
+
+extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime from Mathlib.Data.Nat.Prime.Defs
+
+theorem exists_infinite_primes(n ∈ ℕ): ∃ p ≥ n: NatPrime(p)
+
+proof exists_infinite_primes:
+    by: exact @Nat.exists_infinite_primes n

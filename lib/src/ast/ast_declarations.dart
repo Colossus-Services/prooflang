@@ -119,6 +119,42 @@ final class LawDecl extends Declaration {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitLaw(this);
 }
 
+/// `extern Name(params) → Type = Lean.Name [from Lean.Module]` — gives a
+/// ProofLang name and type to an existing Lean/Mathlib constant, so
+/// statements can mention it (e.g. imported Mathlib theorems).
+///
+/// Nothing is assumed: the generated Lean checks that [leanName], applied to
+/// the parameters, has exactly the declared type.
+final class ExternDecl extends Declaration {
+  final List<Binder>? params;
+  final Expr type;
+  final QualifiedName leanName;
+
+  /// The Lean module that defines [leanName], imported by generated code.
+  final QualifiedName? leanModule;
+
+  ExternDecl(
+    super.span,
+    super.name, {
+    List<Binder>? params,
+    required this.type,
+    required this.leanName,
+    this.leanModule,
+  }) : params = params == null ? null : _frozen(params);
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'params': params,
+    'type': type,
+    'leanName': leanName,
+    'leanModule': leanModule,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitExtern(this);
+}
+
 /// `proof name: step` — separate from the theorem it proves.
 final class ProofDecl extends Declaration {
   final ProofStep step;

@@ -233,7 +233,7 @@ We do not write a Lean parser in Dart. Lean's syntax is extensible: Mathlib
 defines new notation constantly, so a Dart parser would always be incomplete.
 Instead:
 
-- A small **Lean-side exporter** (`tool/lean/ProofLangExport.lean`, run via
+- A small **Lean-side exporter** (`lib/src/importer/ProofLangExport.lean`, run via
   `lake env lean --run`) walks the elaborated `Environment` and writes
   declarations as JSON. It covers names, universe parameters, types and values as
   `Expr` trees, binder info, structure info, and source ranges from the
@@ -241,6 +241,40 @@ Instead:
 - The Dart importer reads that JSON into IR. `Expr` maps almost 1-to-1 onto
   Expression IR. Known Mathlib constants (`HAdd.hAdd`, `Membership.mem`, …)
   map back onto logic and operator nodes through the std table, read in reverse.
+
+### 6.1a As implemented (minimal importer)
+
+`prooflang import-lean <Module> --decl <name> [-o file] [--module Name]`:
+
+1. **Export.** It runs the exporter with `lake --dir <Mathlib workspace> env
+   lean --run ProofLangExport.lean <Module> <decls>`. The workspace is found
+   the same way `build` finds it. The exporter's JSON (format version 1)
+   carries each declaration's type as an `Expr` tree, binder information, the
+   defining module and source range, plus the same for every constant used.
+2. **Convert** (`LeanToIr`). Each Lean binder becomes one IR binder, so de
+   Bruijn indices carry over. The one exception is a non-dependent `P → Q`,
+   which becomes an implication and is shifted.
+   - Recognised and mapped to ProofLang operators, with type and instance
+     arguments dropped: `And Or Not Iff True False Eq Ne LE.le LT.lt GE.ge
+     GT.gt Dvd.dvd`, the `H*` arithmetic classes, `Neg.neg`, the set
+     operations, `Membership.mem` (collection first in Lean 4), `OfNat.ofNat`,
+     `Exists`, `ExistsUnique`, `Function.comp` and `Set`. The number types map
+     to the std ones.
+   - Every other constant becomes an `extern` with its Lean type. This needs
+     explicit parameters only and no universe parameters.
+   - A theorem's leading named binders become its parameters. Its proof is
+     `exact @Original <params>`, and the original's module becomes an
+     `import lean` line.
+3. **Print** (`ImportPrinter`). IR becomes AST, then the canonical printer.
+   The rewrites `∀ x ∈ S`, `∀ x > e` and `∃ p ≥ n` are applied only when
+   meaning-preserving.
+4. **Self-check.** The printed source is parsed and elaborated again. Every
+   declaration's semantic hash must equal the converted one, or nothing is
+   written and the command fails with an internal error.
+
+Anything unsupported is reported per declaration, never approximated. That
+covers definitions, universe polymorphism, implicit-parameter externs, `let`
+and projections.
 
 ### 6.2 Fidelity levels
 

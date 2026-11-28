@@ -67,8 +67,8 @@ Deviations:
 - **3.2:** Lean is driven per module (`lean --json`), not through `lake build`.
   `lake build` of the generated project is tested separately.
 - **3.3:** `search` falls back to the portfolio until Phase 5 (`PL4002`).
-- **3.8:** `explain` shows the generated Lean for the declaration itself; the
-  proof lines of theorems are not included.
+- **3.8:** none. `explain` shows the declaration's generated Lean, including
+  the proof.
 
 | Task | Objective | Layer | Prereq | Output | Acceptance |
 |---|---|---|---|---|---|
@@ -81,7 +81,29 @@ Deviations:
 | 3.7 | Incremental cache | `lean/`, `cli/` | 3.5, 2.2 | dependency-hash cache | No-op rebuild under 1 s |
 | 3.8 | `explain` | `cli/` | 3.6 | statement + deps + Lean form | CLI test |
 
-## Phase 4: Lean importer (Later)
+## Phase 4: Lean importer (Later), started
+
+**Done: a minimal importer**, built for the Euclid example
+(`example/lean_to_prooflang/euclid/`):
+- the Lean-side exporter, `lib/src/importer/ProofLangExport.lean`
+- reading the JSON into IR (`lean_to_ir.dart`)
+- printing IR as ProofLang (`ir_to_prooflang.dart`)
+- `prooflang import-lean <Module> --decl <name>`
+
+Statements are converted at fidelity level 3. Proofs cite the original Lean
+theorem. Every import is self-checked: the printed file is re-elaborated and
+must reproduce the converted semantic hashes.
+
+Supporting language additions: `extern`, relation binders and `import lean`.
+
+**Remaining:**
+- importing definitions; a definition the converter can't express should fall
+  back to an `extern`
+- universe polymorphism, and externs with implicit or instance parameters
+- `let` and projections in statements
+- fidelity levels 1 and 4
+- importing whole files (`import-lean file.lean`)
+- the Lean → PL → Lean round-trip suite
 
 The importer is built in this order:
 1. the Lean-side exporter (`ProofLangExport.lean`)

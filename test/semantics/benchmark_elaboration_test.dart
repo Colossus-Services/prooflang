@@ -140,6 +140,12 @@ String _render(Compilation c) {
             'law ${d.ref.name}: ${printer.sequent(params, statement)}'
             '  {$hash}',
           );
+        case IrExtern(:final params, :final type, :final leanName):
+          final (ctx, names) = printer.context(params);
+          out.writeln(
+            'extern ${d.ref.name}($ctx) : ${printer.term(type, names)}'
+            ' = $leanName  {$hash}',
+          );
         case IrStructure(:final params, :final fields, :final sort):
           final (ctx, names) = printer.context(params);
           out.writeln(

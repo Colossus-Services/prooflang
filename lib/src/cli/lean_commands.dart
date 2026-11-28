@@ -113,6 +113,7 @@ abstract base class _LeanCommand extends SourceCommand {
     sources: sourcesOf(c),
     typeOf: (r) => c.environment[r]?.type,
     structureOf: c.environment.structure,
+    externOf: c.environment.extern,
     options: LeanBuildOptions(
       outputDir: leanOutputDir(c.graph.root),
       sharedPackages: mathlib?.packagesDir,
@@ -276,6 +277,7 @@ final class CompileCommand extends _LeanCommand {
     final codegen = LeanCodegen(
       typeOf: (r) => c.environment[r]?.type,
       structureOf: c.environment.structure,
+      externOf: c.environment.extern,
       planner: ProofPlanner(),
       extraImports: c.graph.config?.leanImports ?? const [],
     );
@@ -403,6 +405,10 @@ final class ExplainCommand extends _LeanCommand {
         final (ctx, names) = printer.context(params);
         return '($ctx) : ${printer.term(type, names)}';
       }(),
+      IrExtern(:final params, :final type, :final leanName) => () {
+        final (ctx, names) = printer.context(params);
+        return '($ctx) : ${printer.term(type, names)}  = Lean $leanName';
+      }(),
       IrStructure(:final fields) => fields.map((f) => f.name).join(', '),
       IrInstance(:final target) => printer.term(target),
     };
@@ -426,6 +432,7 @@ final class ExplainCommand extends _LeanCommand {
     final codegen = LeanCodegen(
       typeOf: (r) => c.environment[r]?.type,
       structureOf: c.environment.structure,
+      externOf: c.environment.extern,
       planner: ProofPlanner(),
     );
     LeanModuleOutput? generated;
@@ -472,6 +479,7 @@ final class ExplainCommand extends _LeanCommand {
     IrTheorem() => 'theorem',
     IrAxiom() => 'axiom',
     IrLaw() => 'law',
+    IrExtern() => 'extern',
     IrStructure() => 'structure',
     IrInstance() => 'instance',
   };

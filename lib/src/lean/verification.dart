@@ -177,6 +177,7 @@ ModuleVerification verifyModule(
     ], diagnostics);
   }
 
+  final auditedNames = {for (final a in module.audits) a.leanName};
   final axiomsOf = <String, List<String>>{};
   final errorsOf = <String, List<LeanMessage>>{};
   final moduleErrors = <LeanMessage>[];
@@ -203,11 +204,17 @@ ModuleVerification verifyModule(
       ),
     );
     if (m.isError) {
+      // An error inside an audited declaration (a theorem or law) fails
+      // that obligation. Any other error — outside every declaration, or in
+      // a definition, structure, instance or extern check — fails the whole
+      // module: those declarations have no audit of their own, and an
+      // extern whose declared type Lean rejects would otherwise leave
+      // theorems that use it "verified" under a wrong ProofLang reading.
       final decl = module.sourceMap.declarationAt(m.line);
-      if (decl == null) {
-        moduleErrors.add(m);
-      } else {
+      if (decl != null && auditedNames.contains(decl)) {
         (errorsOf[decl] ??= []).add(m);
+      } else {
+        moduleErrors.add(m);
       }
     }
   }

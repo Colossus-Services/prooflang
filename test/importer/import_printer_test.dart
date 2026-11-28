@@ -1,0 +1,112 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@TestOn('vm')
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:prooflang/prooflang.dart';
+import 'package:prooflang/src/importer/ir_to_prooflang.dart';
+import 'package:prooflang/src/importer/lean_export.dart';
+import 'package:prooflang/src/importer/lean_to_ir.dart';
+import 'package:test/test.dart';
+
+import '../semantics/support.dart';
+
+void main() {
+  late ImportedModule imported;
+  late String source;
+
+  setUp(() {
+    final export = LeanExport.fromJson(
+      jsonDecode(
+        File('test/importer/fixtures/exists_infinite_primes.json')
+            .readAsStringSync(),
+      ) as Map<String, Object?>,
+    );
+    imported = LeanToIr(export, module: 'Imported').convert();
+    source = const ImportPrinter().print(imported);
+  });
+
+  test('prints readable ProofLang', () {
+    expect(source, '''
+module Imported
+
+import lean Mathlib.Data.Nat.Prime.Infinite
+
+extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime from Mathlib.Data.Nat.Prime.Defs
+
+theorem exists_infinite_primes(n ∈ ℕ): ∃ p ≥ n: NatPrime(p)
+
+proof exists_infinite_primes:
+    by: exact @Nat.exists_infinite_primes n
+''');
+  });
+
+  test('round trip: re-elaborating the output gives the imported hashes', () {
+    final c = compileSources({'proj/Imported.prooflang': source});
+    expectClean(c);
+    final m = moduleNamed(c, 'Imported');
+    for (final d in [...imported.externs, ...imported.theorems]) {
+      expect(m.hashes[d.ref], imported.hashes[d.ref], reason: d.ref.name);
+    }
+  });
+
+  test('comment lines head the file', () {
+    final s = const ImportPrinter().print(imported, comment: ['from Lean']);
+    expect(s, startsWith('-- from Lean\n\nmodule Imported\n'));
+  });
+
+  group('readability rewrites keep the meaning', () {
+    // Each statement is elaborated, printed back through the import
+    // printer, and re-elaborated: the hash must not move.
+    for (final src in [
+      'theorem t(n ∈ ℕ): ∀ x ∈ ℕ: x > n → x ≥ 1',
+      'theorem t(n ∈ ℕ): ∃ x ∈ ℕ: n < x ∧ x = x',
+      'definition S → Set(ℕ): {1}\ntheorem t: ∀ x ∈ ℕ: x ∈ S → x ≥ 1',
+      // Rewritten to `∀ ε > (0 : ℝ)`: the literal keeps its type.
+      'theorem t: ∀ ε ∈ ℝ: ε > 0 → ε / 2 > 0',
+      // Rewritten: the bound is a variable of x's type.
+      'theorem t(n ∈ ℤ): ∀ x ∈ ℤ: x ≥ n → x ≥ n',
+      // Not rewritten: the bound is an expression whose type is not
+      // provable from its shape, so the condition stays in the body.
+      'theorem t(n ∈ ℤ): ∀ x ∈ ℤ: x ≥ n + 1 → x ≥ n',
+    ]) {
+      test(src, () {
+        final c = compileOne(src);
+        expectClean(c);
+        final m = moduleNamed(c, 'M');
+        final t = m.decls.whereType<IrTheorem>().single;
+        final asImported = ImportedModule(
+          module: 'M',
+          externs: const [],
+          theorems: [t.withProof(const IrTacticProof('rfl'))],
+          hashes: m.hashes,
+          problems: const [],
+          origins: const {},
+        );
+        final printed = const ImportPrinter().print(asImported);
+        final defs = src.contains('definition')
+            ? '${src.split('\n').first}\n'
+            : '';
+        // Re-insert definitions the printer does not cover (only externs
+        // and theorems are imported).
+        final again = compileSources({
+          'proj/M.prooflang': printed.replaceFirst(
+            'module M\n',
+            'module M\n\n$defs',
+          ),
+        });
+        expectClean(again);
+        expect(
+          moduleNamed(again, 'M').hashes[t.ref],
+          m.hashes[t.ref],
+          reason: printed,
+        );
+      });
+    }
+  });
+}

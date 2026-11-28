@@ -1,3 +1,57 @@
+## 0.2.0
+
+A first Lean → ProofLang importer, and the language features it needs,
+demonstrated end to end on Euclid's theorem from Mathlib
+(`example/lean_to_prooflang/euclid/COMPARISON.md`).
+
+- **`prooflang import-lean <Module> --decl <name>`** imports Lean/Mathlib
+  theorems as ProofLang.
+  - A Lean-side exporter (`lib/src/importer/ProofLangExport.lean`) writes the
+    elaborated `Expr`s. They are converted to ProofLang IR, with Lean's
+    notation constants and instance arguments mapped back to operators, and
+    printed as readable ProofLang, e.g. `∃ p ≥ n: NatPrime(p)`.
+  - **Every import is self-checked:** the printed file is elaborated again and
+    must reproduce the converted semantic hashes, or nothing is written.
+  - Proofs cite the original, so `prooflang verify` has Lean confirm that the
+    ProofLang statement is the Lean theorem.
+  - This is a minimal importer. Only theorems are imported, and universe
+    polymorphism, implicit-parameter constants, `let` and projections are
+    reported as unsupported, never approximated.
+- **`extern` declarations:**
+  `extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime from Mathlib.Data.Nat.Prime.Defs`
+  names an existing Lean constant with a ProofLang type, so statements can
+  mention Mathlib.
+  - The generated Lean makes Lean check the declared type, and a wrong
+    signature fails the module.
+  - References are written as the Lean name, and the `from` module is
+    imported.
+  - `extern` is a soft keyword, so existing identifiers named `extern` still
+    work.
+- **Relation binders:** `∀ ε > 0: P`, `∃ p ≥ n: P` (also `<`, `≤`, `≠`, `∉`
+  and `⊆`). They mean exactly what Lean's binder predicates mean, and have the
+  same semantic hash as the spelled-out form.
+- **`import lean <Module>`** names a Lean module that the generated Lean
+  imports, for lemmas used by `by:` proofs. ProofLang's module system ignores
+  it.
+- **Verification is stricter.** A Lean error in a definition, structure,
+  instance or extern check now fails every obligation in its module. Before,
+  only errors inside a theorem's own lines failed anything. For definitions,
+  Lean's `sorryAx` error recovery already caught dependent theorems. For a
+  mis-typed `extern`, though, a theorem using it could have verified under a
+  wrong ProofLang reading.
+- **The Euclid example**, all kernel-verified and pinned by tests:
+  - the Mathlib import
+  - a self-contained Lean 4 baseline
+  - a ProofLang version with the textbook definition of prime
+  - `prime_iff`, a verified proof that this definition equals Mathlib's
+    `Nat.Prime`
+  - `euclid_mathlib`, whose semantic hash is identical to the imported
+    theorem's
+
+  The measured comparison shows ProofLang is **not shorter** on this example
+  (68 lines and 488 tokens, against Lean's 50 and 473). Its proofs need
+  induction, which proof automation does not do yet (Phase 5).
+
 ## 0.1.1
 
 - **CI no longer runs on the deprecated Node 20.** `actions/checkout` moved

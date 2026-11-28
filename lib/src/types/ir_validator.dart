@@ -64,6 +64,16 @@ final class IrValidator {
         _withTelescope(context, () => _expectProp(statement, 'statement'));
       case IrLaw(:final params, :final statement):
         _withTelescope(params, () => _expectProp(statement, 'statement'));
+      case IrExtern(:final params, :final type):
+        // The declared type must be closed and a type; whether the Lean
+        // constant really has it is checked by Lean (lean_codegen).
+        _withTelescope(params, () {
+          _closedUnder(type, params.length);
+          final sort = _infer(type);
+          if (sort != null && _unifier.whnf(sort) is! IrSort) {
+            _problem('extern type is not a type');
+          }
+        });
       case IrStructure(:final params, :final fields):
         final asEntries = [
           ...params,

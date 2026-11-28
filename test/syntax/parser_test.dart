@@ -46,6 +46,7 @@ String sb(Binder b) {
     BinderKind.membership => '[$names ∈ ${sx(b.domain!)}]',
     BinderKind.typed => '[$names : ${sx(b.domain!)}]',
     BinderKind.untyped => '[$names]',
+    BinderKind.relation => '[$names ${b.relation!.symbol} ${sx(b.domain!)}]',
   };
 }
 
@@ -143,6 +144,12 @@ void main() {
       '∀ x: ℕ, y ∈ S: P': '(∀ [x : ℕ] [y ∈ S] P)',
       '∃ k ∈ ℕ: n = 2 * k': '(∃ [k ∈ ℕ] (= n (* 2 k)))',
       '∃! x ∈ S: P(x)': '(∃! [x ∈ S] (call P x))',
+      // Bounded relation binders (Lean's binder predicates).
+      '∀ ε > 0: ε = ε': '(∀ [ε > 0] (= ε ε))',
+      '∃ p ≥ n + 1: P(p)': '(∃ [p ≥ (+ n 1)] (call P p))',
+      '∀ a, b < c, d ∈ S: P': '(∀ [a,b < c] [d ∈ S] P)',
+      '∀ x ∉ S: P': '(∀ [x ∉ S] P)',
+      '∀ T ⊆ S: P': '(∀ [T ⊆ S] P)',
       'P ∧ ∀ x ∈ S: Q ∨ R': '(∧ P (∀ [x ∈ S] (∨ Q R)))',
       'λ x ↦ x + 1': '(λ [x] (+ x 1))',
       'fun x: ℕ => x': '(λ [x : ℕ] x)',

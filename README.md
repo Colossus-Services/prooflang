@@ -77,6 +77,11 @@ dart run bin/prooflang.dart verify example/benchmark
 dart run bin/prooflang.dart compile example/benchmark/05_positive_product.prooflang --target lean
 dart run bin/prooflang.dart explain positive_product example/benchmark
 
+# Import a Lean/Mathlib theorem as ProofLang (statement converted and
+# self-checked; the proof cites the original)
+dart run bin/prooflang.dart import-lean Mathlib.Data.Nat.Prime.Infinite \
+    --decl Nat.exists_infinite_primes
+
 # Check sources through the front-end phases only (parse, semantic, type)
 dart run bin/prooflang.dart check example/benchmark
 dart run bin/prooflang.dart check example/prooflang_project --format json
@@ -91,6 +96,21 @@ dart run bin/prooflang.dart inspect example/benchmark/19_monoid.prooflang --form
 `--format obligations` prints every goal as a readable sequent, for example
 `a: ℝ, b: ℝ, h₁: a > 0, h₂: b > 0 ⊢ a * b > 0`, together with its IR. An
 external tool or AI agent can work on a goal without reading Lean.
+
+## Example: from Mathlib to ProofLang
+
+[`example/lean_to_prooflang/euclid/`](example/lean_to_prooflang/euclid/COMPARISON.md)
+takes Euclid's theorem from Mathlib and works through it in four steps:
+
+1. Imports it automatically with `import-lean`.
+2. Writes the same argument in ProofLang with the textbook definition of prime.
+3. Proves that definition equivalent to Mathlib's.
+4. Shows the two statements have the same semantic hash.
+
+All of it is kernel-verified. The measured comparison with a plain Lean 4
+version is reported honestly: ProofLang's statements and definitions read
+closer to the mathematics, but this example is *not* shorter. Its proofs need
+induction, which proof automation does not do yet (Phase 5).
 
 ## The language at a glance
 

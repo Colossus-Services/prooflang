@@ -45,13 +45,22 @@ final class ModuleHeader extends AstNode {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitModuleHeader(this);
 }
 
+/// `import A.B` (a ProofLang module), or `import lean A.B` (a Lean module
+/// the generated Lean must import — e.g. for a lemma a `by:` proof uses).
 final class ImportDecl extends AstNode {
   final QualifiedName name;
 
-  const ImportDecl(super.span, this.name);
+  /// Whether this is an `import lean …` directive.
+  final bool isLean;
+
+  const ImportDecl(super.span, this.name, {this.isLean = false});
 
   @override
-  Map<String, Object?> get fields => {'name': name};
+  Map<String, Object?> get fields => {
+    'name': name,
+    // Only present for `import lean`, so other imports' dumps are unchanged.
+    if (isLean) 'lean': true,
+  };
 
   @override
   R accept<R>(AstVisitor<R> visitor) => visitor.visitImportDecl(this);
