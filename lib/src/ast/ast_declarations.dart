@@ -146,6 +146,10 @@ final class ExternDecl extends Declaration {
   /// The Lean module that defines [leanName], imported by generated code.
   final QualifiedName? leanModule;
 
+  /// `extern class …`: the Lean constant is a typeclass, so a binder of its
+  /// type is an instance binder (found by Lean's instance search).
+  final bool isClass;
+
   ExternDecl(
     super.span,
     super.name, {
@@ -153,6 +157,7 @@ final class ExternDecl extends Declaration {
     required this.type,
     required this.leanName,
     this.leanModule,
+    this.isClass = false,
   }) : params = params == null ? null : _frozen(params);
 
   @override
@@ -162,6 +167,8 @@ final class ExternDecl extends Declaration {
     'type': type,
     'leanName': leanName,
     'leanModule': leanModule,
+    // Only present when set, so other externs' dumps are unchanged.
+    if (isClass) 'class': true,
   };
 
   @override

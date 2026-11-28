@@ -346,6 +346,7 @@ final class _ModuleElaborator {
       ),
       leanName: d.leanName.dotted,
       leanModule: d.leanModule?.dotted,
+      isClass: d.isClass,
       span: d.name.span,
     );
   }
@@ -1796,7 +1797,8 @@ final class _ModuleElaborator {
     final (head, _) = appSpine(_unifier.whnf(_meta.instantiate(type)));
     return head is IrConst &&
         (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
-            (env.structure(head.ref)?.isClass ?? false));
+            (env.structure(head.ref)?.isClass ?? false) ||
+            (env.extern(head.ref)?.isClass ?? false));
   }
 
   /// Abstracts locals out of [term] — always after instantiating solved

@@ -223,6 +223,7 @@ abstract final class IrJson {
           'type': term(type),
           'lean': leanName,
           'leanModule': ?leanModule,
+          if (d case IrExtern(isClass: true)) 'class': true,
         },
       IrTheorem(:final context, :final statement, proof: final p) => {
         'kind': 'theorem',

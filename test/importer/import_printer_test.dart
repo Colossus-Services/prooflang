@@ -40,7 +40,7 @@ import lean Mathlib.Data.Nat.Prime.Infinite
 theorem exists_infinite_primes(n ∈ ℕ): ∃ p ≥ n: Prime(p)
 
 proof exists_infinite_primes:
-    by: exact @Nat.exists_infinite_primes n
+    by: exact @_root_.Nat.exists_infinite_primes n
 ''');
   });
 

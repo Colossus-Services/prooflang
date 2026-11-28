@@ -591,6 +591,9 @@ final class Parser {
   /// a function-typed result therefore needs parentheses.
   ExternDecl _parseExtern() {
     final start = _advance().span.start; // 'extern'
+    // `extern class Name(…)`: `class` followed by a name.
+    final isClass = _atWord('class') && _peek().kind == TokenKind.identifier;
+    if (isClass) _advance();
     final name = _expectIdentifier('after extern');
     final params = _parseOptionalParams();
     _expect(
@@ -621,6 +624,7 @@ final class Parser {
       type: type,
       leanName: leanName,
       leanModule: leanModule,
+      isClass: isClass,
     );
   }
 

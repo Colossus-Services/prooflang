@@ -345,8 +345,11 @@ void main() {
       },
     );
 
-    test('an instance parameter of a non-prelude class is reported', () {
-      final weird = decl(
+    test('a non-prelude class becomes an `extern class`', () {
+      // `Foo.w [i : Foo.MyClass] : Prop`: the class is not in the prelude,
+      // so it is imported as an extern marked as a class, and the instance
+      // parameter stays an instance binder (hidden in calls).
+      final w = decl(
         'Foo.w',
         'definition',
         pi('i', c('Foo.MyClass'), prop, 'instImplicit'),
@@ -355,10 +358,123 @@ void main() {
         [
           decl('Foo.t', 'theorem', app(c('Foo.w'), [c('Foo.inst')])),
         ],
-        [weird, decl('Foo.MyClass', 'definition', type1)],
+        [
+          w,
+          decl('Foo.MyClass', 'definition', type1),
+          decl('Foo.inst', 'definition', c('Foo.MyClass')),
+        ],
       );
-      expect(m.theorems, isEmpty);
-      expect(m.problems.single.message, contains('instance parameter'));
+      expect(m.problems, isEmpty);
+      final cls = m.externs.firstWhere((e) => e.leanName == 'Foo.MyClass');
+      expect(cls.isClass, isTrue);
+      expect(
+        m.externs
+            .where((e) => e.leanName != 'Foo.MyClass')
+            .map((e) => e.isClass),
+        everyElement(isFalse),
+      );
+      final printed = const ImportPrinter().print(m);
+      expect(printed, contains('extern class FooMyClass → Type'));
+    });
+
+    test('a universe-polymorphic theorem converts, printing Type(u)', () {
+      // theorem Foo.refl.{u} (α : Type u) (a : α) : a = a
+      final typeU = {
+        'k': 'sort',
+        'l': {
+          'k': 'succ',
+          'l': {'k': 'param', 'n': 'u'},
+        },
+      };
+      final m = convert([
+        {
+          ...decl(
+            'Foo.refl',
+            'theorem',
+            pi('α', typeU, pi('a', bvar(0), eq(bvar(1), bvar(0), bvar(0)))),
+          ),
+          'levelParams': ['u'],
+        },
+      ], []);
+      expect(m.problems, isEmpty);
+      final printed = const ImportPrinter().print(m);
+      expect(printed, contains('theorem refl(α: Type(u), a: α): a = a'));
+      // The printed form re-elaborates to the same meaning.
+      final again = compileSources({'proj/Imported.prooflang': printed});
+      expectClean(again);
+      final t = m.theorems.single;
+      expect(moduleNamed(again, 'Imported').hashes[t.ref], m.hashes[t.ref]);
+    });
+
+    test('a Lean `let` converts by substituting its value', () {
+      // theorem Foo.l (n : ℕ) : let x := n + n; x = x
+      final m = convert([
+        decl(
+          'Foo.l',
+          'theorem',
+          pi('n', nat, {
+            'k': 'let',
+            'n': 'x',
+            't': nat,
+            'v': add(bvar(0), bvar(0)),
+            'b': eq(nat, bvar(0), bvar(0)),
+          }),
+        ),
+      ], []);
+      expect(m.problems, isEmpty);
+      final t = m.theorems.single;
+      expect(
+        const IrPrinter().sequent(t.context, t.statement),
+        'n: ℕ ⊢ n + n = n + n',
+      );
+    });
+
+    test('a disambiguating number goes before trailing primes', () {
+      // Two theorems whose last segment is `p'`: the second is `p_2'`
+      // (`p'_2` is not an identifier: primes must end it).
+      final stmt = pi('n', nat, eq(nat, bvar(0), bvar(0)));
+      final m = convert([
+        decl("Foo.p'", 'theorem', stmt),
+        decl("Foo.Bar.p'", 'theorem', stmt),
+      ], []);
+      expect(m.theorems.map((t) => t.ref.name), ["p'", "p_2'"]);
+      expectClean(
+        compileSources({
+          'proj/Imported.prooflang': const ImportPrinter().print(m),
+        }),
+      );
+    });
+
+    test('without drops declarations and, transitively, their users', () {
+      // def Foo.double (n : ℕ) : ℕ := n + n ; theorem Foo.d (n) : double n = n + n
+      final m = convert([
+        decl(
+          'Foo.double',
+          'definition',
+          pi('n', nat, nat),
+          lam('n', nat, add(bvar(0), bvar(0))),
+        ),
+        decl(
+          'Foo.d',
+          'theorem',
+          pi(
+            'n',
+            nat,
+            eq(nat, app(c('Foo.double'), [bvar(0)]), add(bvar(0), bvar(0))),
+          ),
+        ),
+        decl('Foo.e', 'theorem', pi('n', nat, eq(nat, bvar(0), bvar(0)))),
+      ], []);
+      expect(m.definitions, hasLength(1));
+      final r = m.without({m.definitions.single.ref.name}, 'rejected');
+      expect(r.definitions, isEmpty);
+      // `d` mentions `double`; `e` does not.
+      expect(r.theorems.map((t) => t.ref.name), ['e']);
+      expect(r.problems.map((p) => (p.declaration, p.message)), [
+        ('Foo.double', 'rejected'),
+        ('Foo.d', 'rejected'),
+      ]);
+      expect(r.origins.keys.map((k) => k.name), isNot(contains('d')));
     });
   });
 
@@ -373,7 +489,8 @@ void main() {
 
   test('the proof cites the original Lean theorem', () {
     final proof = imported.theorems.single.proof as IrTacticProof;
-    expect(proof.text, 'exact @Nat.exists_infinite_primes n');
+    // `_root_.`: the generated theorem may share the original's last name.
+    expect(proof.text, 'exact @_root_.Nat.exists_infinite_primes n');
     expect(imported.origins.values.single, 'Nat.exists_infinite_primes');
   });
 
@@ -416,13 +533,44 @@ void main() {
       'version': 1,
       'module': 'X',
       'declarations': [
+        // `∀ (α : Sort (imax u v)), α = α`: ProofLang cannot spell `imax`
+        // over parameters (`max` would be a different universe).
         {
           'name': 'X.poly',
           'kind': 'theorem',
-          'levelParams': ['u'],
+          'levelParams': ['u', 'v'],
           'type': {
-            'k': 'sort',
-            'l': {'k': 'zero'},
+            'k': 'pi',
+            'n': 'α',
+            'bi': 'default',
+            't': {
+              'k': 'sort',
+              'l': {
+                'k': 'imax',
+                'a': {'k': 'param', 'n': 'u'},
+                'b': {'k': 'param', 'n': 'v'},
+              },
+            },
+            'b': {
+              'k': 'app',
+              'f': {
+                'k': 'app',
+                'f': {
+                  'k': 'app',
+                  'f': {'k': 'const', 'n': 'Eq', 'ls': <Object>[]},
+                  'a': {
+                    'k': 'sort',
+                    'l': {
+                      'k': 'imax',
+                      'a': {'k': 'param', 'n': 'u'},
+                      'b': {'k': 'param', 'n': 'v'},
+                    },
+                  },
+                },
+                'a': {'k': 'bvar', 'i': 0},
+              },
+              'a': {'k': 'bvar', 'i': 0},
+            },
           },
         },
         {
@@ -439,7 +587,7 @@ void main() {
     });
     final r = LeanToIr(weird, module: 'X').convert();
     expect(r.theorems, isEmpty);
-    expect(r.problems.map((p) => p.message), ['universe-polymorphic theorems']);
+    expect(r.problems.map((p) => p.message), ['imax universe levels']);
     // A definition exported without its body is still importable, as an
     // extern (its type is known; its body is not).
     expect(r.externs.single.leanName, 'X.def');

@@ -39,9 +39,15 @@ void main() {
 
   const modules = <String, ({int theorems, int definitions})>{
     // Includes `eq_of_dist_eq_zero`: only Lean's generated `eq_<n>` names
-    // are skipped, not every theorem starting with `eq_`.
-    'Mathlib.Data.Nat.Dist': (theorems: 20, definitions: 1),
-    'Mathlib.Data.Nat.Factorial.Basic': (theorems: 71, definitions: 1),
+    // are skipped, not every theorem starting with `eq_`. All 21 theorems:
+    // `dist_eq_max_sub_min` needs the classes `Max`/`Min` as `extern class`.
+    'Mathlib.Data.Nat.Dist': (theorems: 21, definitions: 1),
+    // Two definitions: `ascFactorialBinary` (well-founded, `._unary` helper
+    // skipped) joins `descFactorialBinary`'s family.
+    'Mathlib.Data.Nat.Factorial.Basic': (theorems: 71, definitions: 2),
+    // Universe-polymorphic throughout (`Sort u_1`, `Type u`); the rest of
+    // the module is dropped by the bulk import's self-check and reported.
+    'Mathlib.Logic.Function.Basic': (theorems: 100, definitions: 4),
   };
 
   group('round trip', skip: skip, () {

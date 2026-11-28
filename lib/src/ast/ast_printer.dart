@@ -64,7 +64,7 @@ final class AstPrinter {
     // relations), so a function-typed result gets the parentheses that
     // keep `=` from being read as an equation.
     ExternDecl() =>
-      'extern ${d.name.name}${_params(d.params)} → '
+      'extern ${d.isClass ? 'class ' : ''}${d.name.name}${_params(d.params)} → '
           '${_expr(d.type, BinaryOperator.relationPower + 1, tail: false, indent: '')}'
           ' = ${d.leanName.dotted}'
           '${d.leanModule == null ? '' : ' from ${d.leanModule!.dotted}'}\n',

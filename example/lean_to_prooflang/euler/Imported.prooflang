@@ -9,4 +9,4 @@ import lean Mathlib.FieldTheory.Finite.Basic
 theorem pow_totient(x ∈ ℕ, n ∈ ℕ, h: Coprime(x, n)): x ^ totient(n) ≡ 1 (mod n)
 
 proof pow_totient:
-    by: exact @Nat.ModEq.pow_totient x n h
+    by: exact @_root_.Nat.ModEq.pow_totient x n h

@@ -145,7 +145,7 @@ final class ImportLeanCommand extends Command<bool> {
       return false;
     }
 
-    final ImportedModule imported;
+    ImportedModule imported;
     try {
       final export = await runLeanExporter(
         workspace: workspace,
@@ -159,28 +159,44 @@ final class ImportLeanCommand extends Command<bool> {
       err.writeln('prooflang: $e');
       return false;
     }
-    for (final p in imported.problems) {
-      err.writeln('warning: not imported: $p');
-    }
 
-    final ImportOutcome outcome;
+    ImportOutcome check(ImportedModule m) => importAndCheck(
+      m,
+      comment: [
+        'Imported by `prooflang import-lean` from the Lean module '
+            '${rest.single}:',
+        for (final MapEntry(:key, :value) in m.origins.entries)
+          '  ${key.name} ← $value',
+        'Mathlib ${LeanToolchain.mathlibRev}. Statements are converted from '
+            "Lean's elaborated terms; proofs cite the originals.",
+      ],
+    );
+
+    ImportOutcome outcome;
     try {
-      outcome = importAndCheck(
-        imported,
-        comment: [
-          'Imported by `prooflang import-lean` from the Lean module '
-              '${rest.single}:',
-          for (final MapEntry(:key, :value) in imported.origins.entries)
-            '  ${key.name} ← $value',
-          'Mathlib ${LeanToolchain.mathlibRev}. Statements are converted from '
-              "Lean's elaborated terms; proofs cite the originals.",
-        ],
-      );
+      outcome = check(imported);
+      // A bulk import keeps what checks: the declarations whose printed form
+      // does not mean what was imported (and their dependents) are dropped
+      // and reported, and the rest is checked again. A round that removes
+      // nothing stops the loop (the mismatch is then reported as before).
+      while (all && outcome.mismatches.isNotEmpty) {
+        final reduced = imported.without(
+          outcome.mismatches.toSet(),
+          'its ProofLang form did not re-elaborate to the same meaning',
+        );
+        if (reduced.problems.length == imported.problems.length) break;
+        imported = reduced;
+        outcome = check(imported);
+      }
     } on UnprintableIrError catch (e) {
       // The converter reports what it cannot express; this is the backstop
       // for anything it let through.
       err.writeln('prooflang: cannot write the import: ${e.message}');
       return false;
+    }
+    // After checking, so declarations a bulk import dropped are included.
+    for (final p in imported.problems) {
+      err.writeln('warning: not imported: $p');
     }
     if (outcome.diagnostics.isNotEmpty) {
       err.write(const TextDiagnosticRenderer().renderAll(outcome.diagnostics));

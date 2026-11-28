@@ -65,7 +65,7 @@ prooflang import-lean Mathlib.Data.Nat.Prime.Infinite \
    - The printed file is elaborated again, and every declaration's semantic hash
      must equal the hash computed from Lean's `Expr`. That proves the file
      means what the Lean declaration states, or nothing is written.
-   - The proof *cites the original*, `exact @Nat.exists_infinite_primes n`, so
+   - The proof *cites the original*, `exact @_root_.Nat.exists_infinite_primes n`, so
      Lean itself confirms the ProofLang statement is Mathlib's theorem when it
      kernel-verifies it.
 

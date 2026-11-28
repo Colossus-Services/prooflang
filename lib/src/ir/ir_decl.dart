@@ -303,12 +303,16 @@ final class IrExtern extends IrDecl {
   /// without it, the constant must come from the default imports).
   final String? leanModule;
 
+  /// `extern class`: a Lean typeclass, whose binders are instance binders.
+  final bool isClass;
+
   IrExtern(
     super.ref, {
     required List<IrContextEntry> params,
     required this.type,
     required this.leanName,
     this.leanModule,
+    this.isClass = false,
     super.span,
   }) : params = List.unmodifiable(params);
 }
