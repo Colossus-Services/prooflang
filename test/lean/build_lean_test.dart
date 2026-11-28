@@ -266,6 +266,28 @@ proof second_copy: strategy automatic
       timeout: const Timeout(Duration(minutes: 10)),
     );
 
+    test(
+      'user coercions: inserted, chained into the number tower',
+      () async {
+        File('${tmp.path}/Coe.prooflang').writeAsStringSync(
+          'module Coe\n'
+          'structure Point2:\n'
+          '    x: ℤ\n'
+          '    y: ℤ\n'
+          'definition taxicab(p: Point2) → ℤ: |p.x| + |p.y|\n'
+          'coercion taxicab\n'
+          'theorem nonneg(p: Point2): (p : ℤ) ≥ 0\n'
+          'proof nonneg: by: simp only [taxicab]; positivity\n'
+          'theorem real_nonneg(p: Point2): (p : ℝ) ≥ 0\n'
+          'proof real_nonneg: by: simp only [taxicab]; positivity\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['nonneg']!['status'], 'verified');
+        expect(r['real_nonneg']!['status'], 'verified');
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
     test('indexed and mutual inductives, and well-founded recursion', () async {
       File('${tmp.path}/Fam.prooflang').writeAsStringSync(
         'module Fam\n'
