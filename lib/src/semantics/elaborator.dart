@@ -165,10 +165,21 @@ final class _ModuleElaborator {
   IrModule run() {
     final ast = module.parsed.module;
     final proofs = <ProofDecl>[];
-    for (final d in ast.declarations) {
+    final decls = ast.declarations;
+    for (var i = 0; i < decls.length; i++) {
+      final d = decls[i];
       if (d is ProofDecl) {
         proofs.add(d);
         continue;
+      }
+      // The first of a run of `mutual inductive`s: register all their
+      // types now, so their constructors can refer to each other.
+      if (d is InductiveDecl &&
+          d.mutual &&
+          (i == 0 ||
+              decls[i - 1] is! InductiveDecl ||
+              !(decls[i - 1] as InductiveDecl).mutual)) {
+        _preRegisterMutual(_mutualRun(decls, i));
       }
       final name = d.name.name;
       final ref = ConstRef(_moduleName, name);
@@ -246,9 +257,9 @@ final class _ModuleElaborator {
         ConstKind.structure,
         closePi(params, sort),
       ),
-      IrInductive(:final params) => (
+      IrInductive(:final params, :final type) => (
         ConstKind.inductive,
-        closePi(params, IrSort.type),
+        closePi(params, type),
       ),
       IrInstance(:final target) => (ConstKind.instance, target),
     };
@@ -346,6 +357,9 @@ final class _ModuleElaborator {
     }
     final body = _elab(d.body, expected: resultType);
     final type = resultType ?? body.type;
+    // The measure is any term over the parameters; Lean checks it is
+    // well-founded and decreases.
+    final measure = d.terminationBy == null ? null : _elab(d.terminationBy!);
     _defaultLiterals();
     final ids = [for (final l in params) l.fvar.id];
     return IrDefinition(
@@ -354,6 +368,16 @@ final class _ModuleElaborator {
       type: _finish(_abstractAll(type, ids), d.span),
       value: _finish(_abstractAll(body.term, ids), d.span),
       recursive: _usedSelf,
+      terminationBy: measure == null
+          ? null
+          : _finish(_abstractAll(measure.term, ids), d.span),
+      decreasingBy: switch (d.decreasingBy) {
+        TacticStep(:final text, :final textSpan) => IrTacticProof(
+          text,
+          span: textSpan,
+        ),
+        null => null,
+      },
       span: d.name.span,
     );
   }
@@ -543,10 +567,57 @@ final class _ModuleElaborator {
   /// An inductive type. Its constructors may mention the type itself
   /// (`node(left: Tree(α), …)`), through the same self-reference a
   /// recursive definition uses; Lean checks strict positivity.
-  IrInductive _elabInductive(InductiveDecl d, ConstRef ref) {
+  /// An inductive's parameters (pushed) and its type after them (`Type`
+  /// unless an indexed family declares `→ ℕ → Type`).
+  (List<_Local>, IrTerm) _inductiveHeader(InductiveDecl d) {
     final params = _pushParams(d.params);
+    final type = d.type == null ? IrSort.type : _elabType(d.type!).term;
+    return (params, type);
+  }
+
+  /// The consecutive `mutual inductive` declarations starting at [start].
+  static List<InductiveDecl> _mutualRun(List<Declaration> decls, int start) {
+    final run = <InductiveDecl>[];
+    for (var j = start; j < decls.length; j++) {
+      final d = decls[j];
+      if (d is! InductiveDecl || !d.mutual) break;
+      run.add(d);
+    }
+    return run;
+  }
+
+  /// Registers the types of a `mutual` group before any is elaborated, so
+  /// each one's constructors may mention the others.
+  void _preRegisterMutual(List<InductiveDecl> group) {
+    for (final d in group) {
+      final ref = ConstRef(_moduleName, d.name.name);
+      try {
+        _begin(d.name.name);
+        final (params, type) = _inductiveHeader(d);
+        _defaultLiterals();
+        final ids = [for (final l in params) l.fvar.id];
+        env.add(
+          ConstInfo(
+            ref: ref,
+            kind: ConstKind.inductive,
+            type: closePi(
+              _finishTelescope(params),
+              _finish(_abstractAll(type, ids), d.span),
+            ),
+            span: d.name.span,
+          ),
+        );
+        _own[d.name.name] = ref;
+      } on _ElabError {
+        // Reported; the declaration itself fails when elaborated.
+      }
+    }
+  }
+
+  IrInductive _elabInductive(InductiveDecl d, ConstRef ref) {
+    final (params, headerType) = _inductiveHeader(d);
     _selfRef = ref;
-    _selfType = closePi(_telescope(params), IrSort.type);
+    _selfType = closePi(_telescope(params), headerType);
     final constructors = <IrConstructor>[];
     final seen = <String>{};
     for (final c in d.constructors) {
@@ -563,10 +634,44 @@ final class _ModuleElaborator {
             for (final b in c.params ?? const <Binder>[])
               ..._pushBinder(b, hypothesesForSets: true),
           ];
+          final result = c.result == null ? null : _elabType(c.result!).term;
+          if (result != null) {
+            // It must build this type (Lean checks the rest: parameters
+            // unchanged, indices well-typed).
+            final (head, _) = appSpine(
+              _unifier.whnf(_meta.instantiate(result)),
+            );
+            if (head is! IrConst || head.ref != ref) {
+              _fail(
+                TypeCodes.typeMismatch,
+                c.result!.span,
+                "constructor '${c.name.name}' must build '${d.name.name}', "
+                "not '${c.result!.span.text}'",
+              );
+            }
+          } else if (headerType is IrPi) {
+            _fail(
+              SemanticCodes.unsupportedConstruct,
+              c.name.span,
+              "constructor '${c.name.name}' of the indexed family "
+              "'${d.name.name}' must state its result",
+              hints: ['write `${c.name.name}(…) → ${d.name.name}(…, index)`'],
+            );
+          }
           _defaultLiterals();
           // Telescope over the parameters and fields; keep the fields.
-          final telescope = _finishTelescope([...params, ...fields]);
-          return IrConstructor(c.name.name, telescope.sublist(params.length));
+          final all = [...params, ...fields];
+          final telescope = _finishTelescope(all);
+          return IrConstructor(
+            c.name.name,
+            telescope.sublist(params.length),
+            result: result == null
+                ? null
+                : _finish(
+                    _abstractAll(result, [for (final l in all) l.fvar.id]),
+                    c.span,
+                  ),
+          );
         }),
       );
     }
@@ -577,10 +682,16 @@ final class _ModuleElaborator {
         "inductive '${d.name.name}' has no constructors",
       );
     }
+    _defaultLiterals();
     return IrInductive(
       ref,
       params: _finishTelescope(params),
       constructors: constructors,
+      type: _finish(
+        _abstractAll(headerType, [for (final l in params) l.fvar.id]),
+        d.span,
+      ),
+      mutual: d.mutual,
       span: d.name.span,
     );
   }
@@ -600,7 +711,7 @@ final class _ModuleElaborator {
       paramLocals.add(local);
       values.add(local.fvar);
     }
-    final result = _apply(IrConst(t.ref), values);
+    final applied = _apply(IrConst(t.ref), values);
     for (final c in t.constructors) {
       _scoped(() {
         final fieldLocals = <_Local>[];
@@ -610,12 +721,17 @@ final class _ModuleElaborator {
             f.binder.name,
             instantiateTelescope(f.binder.type, fieldValues),
             f.kind,
-          );
+          )..implicit = f.binder.info == BinderInfo.implicit;
           fieldLocals.add(local);
           fieldValues.add(local.fvar);
         }
+        // An indexed family's constructor states which index it builds.
+        final result = c.result == null
+            ? applied
+            : instantiateTelescope(c.result!, fieldValues);
         final telescope = [...paramLocals, ...fieldLocals];
         final ref = ConstRef(_moduleName, '${t.ref.name}.${c.name}');
+        env.constructorOwners[ref] = t.ref;
         env.add(
           ConstInfo(
             ref: ref,
@@ -2748,6 +2864,10 @@ final class _ModuleElaborator {
     var term = t.term;
     var ty = _unifier.whnf(_meta.instantiate(t.type));
     for (final a in args) {
+      // Implicit fields (`cons({n ∈ ℕ}, x, xs)`) are inferred, not matched.
+      final filled = _instantiateImplicits((term: term, type: ty));
+      term = filled.term;
+      ty = _unifier.whnf(_meta.instantiate(filled.type));
       if (ty is! IrPi) {
         _fail(
           SemanticCodes.invalidPattern,
@@ -2766,7 +2886,7 @@ final class _ModuleElaborator {
         "constructor '${ctor.name}' needs more arguments",
       );
     }
-    if (!_unifier.unify(ty, type)) {
+    if (!_patternTypeMatches(ctor, ty, type)) {
       _fail(
         TypeCodes.typeMismatch,
         source.span,
@@ -2775,6 +2895,30 @@ final class _ModuleElaborator {
       );
     }
     return term;
+  }
+
+  /// Whether a constructor pattern of type [patternType] can match a value
+  /// of type [valueType]. For an indexed family only the type and its
+  /// parameters must agree: the indices differ by design (`cons` builds
+  /// `Vec(α, n + 1)`, the value is a `Vec(α, m)`), and Lean's dependent
+  /// pattern matching refines them.
+  bool _patternTypeMatches(
+    ConstRef ctor,
+    IrTerm patternType,
+    IrTerm valueType,
+  ) {
+    final owner = env.constructorOwners[ctor];
+    final decl = owner == null ? null : env[owner]?.decl;
+    if (decl is! IrInductive || !decl.indexed) {
+      return _unifier.unify(patternType, valueType);
+    }
+    final (ph, pArgs) = appSpine(_unifier.whnf(_meta.instantiate(patternType)));
+    final (vh, vArgs) = appSpine(_unifier.whnf(_meta.instantiate(valueType)));
+    if (ph != vh || pArgs.length != vArgs.length) return false;
+    for (var i = 0; i < decl.params.length && i < pArgs.length; i++) {
+      if (!_unifier.unify(pArgs[i], vArgs[i])) return false;
+    }
+    return true;
   }
 }
 

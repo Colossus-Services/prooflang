@@ -237,12 +237,20 @@ final class IrDefinition extends IrDecl {
   /// Whether [value] refers to the definition itself.
   final bool recursive;
 
+  /// `termination_by` measure (under [params]) and `decreasing_by` tactics,
+  /// for recursion Lean cannot see is structural. Not part of the hash:
+  /// they say how Lean accepts the definition, not what it means.
+  final IrTerm? terminationBy;
+  final IrTacticProof? decreasingBy;
+
   IrDefinition(
     super.ref, {
     required List<IrContextEntry> params,
     required this.type,
     required this.value,
     this.recursive = false,
+    this.terminationBy,
+    this.decreasingBy,
     super.span,
   }) : params = List.unmodifiable(params);
 }
@@ -374,22 +382,38 @@ final class IrInductive extends IrDecl {
   final List<IrContextEntry> params;
   final List<IrConstructor> constructors;
 
+  /// The type after the parameters (under them): `Type`, or for an indexed
+  /// family a Π over the indices (`ℕ → Type`).
+  final IrTerm type;
+
+  /// Part of a `mutual` group (consecutive members are emitted together).
+  final bool mutual;
+
   IrInductive(
     super.ref, {
     required List<IrContextEntry> params,
     required List<IrConstructor> constructors,
+    this.type = IrSort.type,
+    this.mutual = false,
     super.span,
   }) : params = List.unmodifiable(params),
        constructors = List.unmodifiable(constructors);
+
+  /// Whether the type has indices (a Π after the parameters).
+  bool get indexed => type is IrPi;
 }
 
-/// One constructor: `name(fields) : Inductive params`.
+/// One constructor: `name(fields) : result`.
 @immutable
 final class IrConstructor {
   final String name;
   final List<IrContextEntry> fields;
 
-  IrConstructor(this.name, List<IrContextEntry> fields)
+  /// Under the inductive's parameters and [fields]; null means the type
+  /// applied to its parameters (no indices to fix).
+  final IrTerm? result;
+
+  IrConstructor(this.name, List<IrContextEntry> fields, {this.result})
     : fields = List.unmodifiable(fields);
 }
 

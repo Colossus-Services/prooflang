@@ -512,18 +512,27 @@ final class Parser {
       _current.firstOnLine &&
       _peek().kind == TokenKind.identifier;
 
-  /// `inductive Name(params):` — a soft keyword, like `class`.
+  /// `inductive Name(params):` (or `mutual inductive …`) — soft keywords,
+  /// like `class`.
   bool _atInductiveStart() =>
-      _atWord('inductive') &&
       _current.firstOnLine &&
-      _peek().kind == TokenKind.identifier;
+      ((_atWord('inductive') && _peek().kind == TokenKind.identifier) ||
+          (_atWord('mutual') &&
+              _peek().kind == TokenKind.identifier &&
+              _peek().lexeme == 'inductive' &&
+              _peek(2).kind == TokenKind.identifier));
 
-  /// `inductive Name(params):` then one constructor per indented line,
-  /// `name` or `name(fields)`.
+  /// `[mutual] inductive Name(params) [→ T]:` then one constructor per
+  /// indented line, `name`, `name(fields)`, optionally `→ result`.
   InductiveDecl _parseInductive() {
-    final start = _advance().span.start; // 'inductive'
+    final start = _current.span.start;
+    final mutual = _atWord('mutual');
+    if (mutual) _advance();
+    _advance(); // 'inductive'
     final name = _expectIdentifier('after inductive');
     final params = _parseOptionalParams();
+    // A full type: the header's `:` ends it (`→ ℕ → Type:`).
+    final type = _accept(TokenKind.implies) ? _parseExpr() : null;
     _expectColon('after the inductive header');
     _expectLineEnd('after the inductive header');
     _expectIndent('with the constructors');
@@ -532,9 +541,15 @@ final class Parser {
       final ctorStart = _current.span.start;
       final ctorName = _expectIdentifier('as a constructor name');
       final fields = _parseOptionalParams();
+      final result = _accept(TokenKind.implies) ? _parseExpr() : null;
       _expectLineEnd('after the constructor');
       constructors.add(
-        ConstructorDecl(_spanFrom(ctorStart), ctorName, params: fields),
+        ConstructorDecl(
+          _spanFrom(ctorStart),
+          ctorName,
+          params: fields,
+          result: result,
+        ),
       );
     });
     return InductiveDecl(
@@ -542,6 +557,8 @@ final class Parser {
       name,
       params: params,
       constructors: constructors,
+      type: type,
+      mutual: mutual,
     );
   }
 
@@ -601,6 +618,41 @@ final class Parser {
           "before the definition's body",
           hints: ['write `definition ${name.name}(…) → Type: body`'],
         );
+        // A block body may end with `termination_by` / `decreasing by:`.
+        if (_accept(TokenKind.newline)) {
+          _expectIndent('with the definition body');
+          final body = _parseExpr();
+          _expectLineEnd('after the definition body');
+          Expr? terminationBy;
+          TacticStep? decreasingBy;
+          if (_atWord('termination_by')) {
+            _advance();
+            terminationBy = _parseExpr();
+            _expectLineEnd('after termination_by');
+          }
+          if (_atWord('decreasing') && _peek().kind == TokenKind.kwBy) {
+            _advance(); // 'decreasing'
+            final step = _parseProofStep();
+            if (step is! TacticStep) {
+              _fail(
+                ParseCodes.expectedProofStep,
+                "expected 'by:' after 'decreasing'",
+              );
+            }
+            decreasingBy = step;
+            _expectLineEnd('after decreasing by:');
+          }
+          _expectDedent('after the definition body');
+          return DefinitionDecl(
+            _spanFrom(start),
+            name,
+            params: params,
+            resultType: resultType,
+            body: body,
+            terminationBy: terminationBy,
+            decreasingBy: decreasingBy,
+          );
+        }
         final body = _parseBody('after the definition body');
         return DefinitionDecl(
           _spanFrom(start),
@@ -1085,10 +1137,13 @@ final class Parser {
     while (_accept(TokenKind.comma)) {
       names.add(_expectIdentifier('in the implicit parameter'));
     }
-    _expectColon(
-      'after the implicit parameter names',
-      hints: ['write `{α: Type}`'],
-    );
+    // `{n ∈ ℕ}` is accepted too: over a type, `∈` binds like `:`.
+    if (!_accept(TokenKind.mem)) {
+      _expectColon(
+        'after the implicit parameter names',
+        hints: ['write `{α: Type}` or `{n ∈ ℕ}`'],
+      );
+    }
     final domain = _parseExpr();
     _expect(TokenKind.rBrace, 'to close the implicit parameter');
     return Binder(

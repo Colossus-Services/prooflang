@@ -266,6 +266,44 @@ proof second_copy: strategy automatic
       timeout: const Timeout(Duration(minutes: 10)),
     );
 
+    test('indexed and mutual inductives, and well-founded recursion', () async {
+      File('${tmp.path}/Fam.prooflang').writeAsStringSync(
+        'module Fam\n'
+        'inductive Vec(α: Type) → ℕ → Type:\n'
+        '    nil → Vec(α, 0)\n'
+        '    cons({n ∈ ℕ}, x ∈ α, xs: Vec(α, n)) → Vec(α, n + 1)\n'
+        'definition head({n ∈ ℕ}, v: Vec(α, n + 1)) → α:\n'
+        '    match v:\n'
+        '        cons(x, _) ↦ x\n'
+        'definition length({n ∈ ℕ}, v: Vec(α, n)) → ℕ:\n'
+        '    match v:\n'
+        '        nil ↦ 0\n'
+        '        cons(_, xs) ↦ length(xs) + 1\n'
+        'theorem head_cons(x ∈ ℕ): head(cons(x, nil)) = x\n'
+        'proof head_cons: by: rfl\n'
+        'theorem length_eq({n ∈ ℕ}, v: Vec(ℕ, n)): length(v) = n\n'
+        'proof length_eq: strategy induction(on = v)\n'
+        'mutual inductive IsEven → ℕ → Prop:\n'
+        '    zero → IsEven(0)\n'
+        '    succ_odd(n ∈ ℕ, h: IsOdd(n)) → IsEven(n + 1)\n'
+        'mutual inductive IsOdd → ℕ → Prop:\n'
+        '    succ_even(n ∈ ℕ, h: IsEven(n)) → IsOdd(n + 1)\n'
+        'theorem two_even: IsEven(2)\n'
+        'proof two_even: by: exact IsEven.succ_odd 1 '
+        '(IsOdd.succ_even 0 IsEven.zero)\n'
+        'definition log2(n ∈ ℕ) → ℕ:\n'
+        '    if n ≤ 1 then 0 else 1 + log2(n / 2)\n'
+        '    termination_by n\n'
+        '    decreasing by: omega\n'
+        'theorem log2_eight: log2(8) = 3\n'
+        'proof log2_eight: by: simp [log2]\n',
+      );
+      final r = await records(['build', tmp.path]);
+      for (final t in ['head_cons', 'length_eq', 'two_even', 'log2_eight']) {
+        expect(r[t]!['status'], 'verified', reason: t);
+      }
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
     test(
       'universe polymorphism: one definition used at two universes',
       () async {

@@ -176,10 +176,19 @@ final class _ModuleWriter {
     _line();
     final ns = LeanNames.namespaceOf(module.name);
     _line('namespace $ns');
-    for (final d in module.decls) {
+    final decls = module.decls;
+    for (var i = 0; i < decls.length; i++) {
+      final d = decls[i];
+      bool isMutual(IrDecl x) => x is IrInductive && x.mutual;
+      // A run of mutual inductives is one Lean `mutual … end` block.
+      final opensMutual = isMutual(d) && (i == 0 || !isMutual(decls[i - 1]));
+      final closesMutual =
+          isMutual(d) && (i == decls.length - 1 || !isMutual(decls[i + 1]));
       _line();
+      if (opensMutual) _line('mutual');
       _current = d.ref;
       _decl(d, obligations);
+      if (closesMutual) _line('end');
     }
     _current = null;
     _line();
@@ -260,10 +269,12 @@ final class _ModuleWriter {
           yield* tele(params);
           yield* parents;
           yield* fields.map((f) => f.type);
-        case IrInductive(:final params, :final constructors):
+        case IrInductive(:final params, :final constructors, :final type):
           yield* tele(params);
+          yield type;
           for (final c in constructors) {
             yield* tele(c.fields);
+            if (c.result case final r?) yield r;
           }
         case IrInstance(:final target, :final fieldValues):
           yield target;
@@ -329,13 +340,28 @@ final class _ModuleWriter {
     final name = LeanNames.component(d.ref.name);
     final full = LeanNames.declaration(d.ref);
     switch (d) {
-      case IrDefinition(:final params, :final type, :final value):
+      case IrDefinition(
+        :final params,
+        :final type,
+        :final value,
+        :final terminationBy,
+        :final decreasingBy,
+      ):
         gen.planner.recordDefinition(d.ref);
         _region(span: d.span, declaration: full, () {
           final scope = _Scope();
           final binders = _binders(params, scope);
           _line('def $name$binders : ${_term(type, scope)} :=');
           _line('  ${_term(value, scope)}');
+          if (terminationBy != null) {
+            _line('termination_by ${_term(terminationBy, scope)}');
+          }
+          if (decreasingBy != null) {
+            _line('decreasing_by');
+            for (final l in decreasingBy.text.split('\n')) {
+              _line(l.isEmpty ? '' : '  $l');
+            }
+          }
         });
       case IrTheorem(:final context, :final statement):
         final o = obligations['thm:${d.ref.qualified}']!;
@@ -379,10 +405,13 @@ final class _ModuleWriter {
           _line('def $name$binders : Prop :=');
           _line('  ${_term(statement, scope)}');
         });
-      case IrInductive(:final params, :final constructors):
+      case IrInductive(:final params, :final constructors, :final type):
         _region(span: d.span, declaration: full, () {
           final scope = _Scope();
           final binders = _binders(params, scope);
+          final typeText = type == IrSort.type
+              ? ''
+              : ' : ${_term(type, scope)}';
           // The result type of every constructor: the type applied to its
           // parameters (Lean's constructor names live under the type).
           // Implicit and instance parameters are not written.
@@ -393,13 +422,14 @@ final class _ModuleWriter {
                   params[i].binder.info == BinderInfo.explicit)
                 scope.nameAt(i),
           ].join(' ');
-          _line('inductive $name$binders where');
+          _line('inductive $name$binders$typeText where');
           for (final c in constructors) {
             final inner = _Scope([
               for (var i = 0; i < scope.length; i++) scope.nameAt(i),
             ]);
             final fields = _binders(c.fields, inner);
-            _line('  | ${LeanNames.component(c.name)}$fields : $applied');
+            final result = c.result == null ? applied : _term(c.result!, inner);
+            _line('  | ${LeanNames.component(c.name)}$fields : $result');
           }
         });
       case IrStructure():

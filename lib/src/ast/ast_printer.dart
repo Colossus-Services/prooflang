@@ -35,11 +35,18 @@ final class AstPrinter {
   }
 
   String printDeclaration(Declaration d) => switch (d) {
-    DefinitionDecl() => _headedBody(
+    DefinitionDecl(terminationBy: null, decreasingBy: null) => _headedBody(
       'definition ${d.name.name}${_params(d.params)}'
       '${d.resultType == null ? '' : ' → ${printExpr(d.resultType!)}'}',
       d.body,
     ),
+    // With termination clauses the body is a block, the clauses after it.
+    DefinitionDecl(:final terminationBy, :final decreasingBy) =>
+      'definition ${d.name.name}${_params(d.params)}'
+          '${d.resultType == null ? '' : ' → ${printExpr(d.resultType!)}'}:\n'
+          '$_step${printExpr(d.body, indent: _step)}\n'
+          '${terminationBy == null ? '' : '${_step}termination_by ${printExpr(terminationBy, indent: _step)}\n'}'
+          '${decreasingBy == null ? '' : '${_step}decreasing ${_proofStep(decreasingBy, _step)}\n'}',
     TheoremDecl(given: null) => _headedBody(
       'theorem ${d.name.name}${_params(d.params)}',
       d.statement,
@@ -64,9 +71,16 @@ final class AstPrinter {
     ProofDecl() =>
       'proof ${d.name.name}:\n$_step${_proofStep(d.step, _step)}\n',
     StructureDecl() => _structure(d),
-    InductiveDecl(:final name, :final params, :final constructors) =>
-      'inductive ${name.name}${_params(params)}:\n'
-          '${constructors.map((c) => '$_step${c.name.name}${_params(c.params)}\n').join()}',
+    InductiveDecl(
+      :final name,
+      :final params,
+      :final constructors,
+      :final type,
+      :final mutual,
+    ) =>
+      '${mutual ? 'mutual ' : ''}inductive ${name.name}${_params(params)}'
+          '${type == null ? '' : ' → ${_beforeColon(type)}'}:\n'
+          '${constructors.map((c) => '$_step${c.name.name}${_params(c.params)}${c.result == null ? '' : ' → ${printExpr(c.result!, indent: _step)}'}\n').join()}',
     InstanceDecl() => _instance(d),
   };
 

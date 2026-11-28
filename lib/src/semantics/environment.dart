@@ -80,6 +80,9 @@ final class Environment {
     (_modules[info.ref.module] ??= {})[info.ref.name] = info.ref;
   }
 
+  /// Constructor → the inductive type it builds.
+  final Map<ConstRef, ConstRef> constructorOwners = {};
+
   /// Exports [ref] under an extra [name] in its module (a class field's bare
   /// name, `op` for `Monoid.op`).
   void alias(String name, ConstRef ref) =>

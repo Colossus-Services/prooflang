@@ -21,12 +21,22 @@ final class DefinitionDecl extends Declaration {
   final Expr? resultType;
   final Expr body;
 
+  /// `termination_by measure` (a block body's trailing line): what
+  /// decreases in a recursion Lean cannot see is structural.
+  final Expr? terminationBy;
+
+  /// `decreasing by: tactics`: proves the measure decreases (Lean's
+  /// `decreasing_by`), when Lean's default does not.
+  final TacticStep? decreasingBy;
+
   DefinitionDecl(
     super.span,
     super.name, {
     List<Binder>? params,
     this.resultType,
     required this.body,
+    this.terminationBy,
+    this.decreasingBy,
   }) : params = params == null ? null : _frozen(params);
 
   @override
@@ -35,6 +45,9 @@ final class DefinitionDecl extends Declaration {
     'params': params,
     'resultType': resultType,
     'body': body,
+    // Only present when given, so other definitions' dumps are unchanged.
+    'terminationBy': ?terminationBy,
+    'decreasingBy': ?decreasingBy,
   };
 
   @override
@@ -222,11 +235,22 @@ final class InductiveDecl extends Declaration {
   final List<Binder>? params;
   final List<ConstructorDecl> constructors;
 
+  /// `→ (ℕ → Type)`: the type after the parameters, for an indexed family
+  /// (its arguments are indices, which constructors may fix). `null` means
+  /// `Type`.
+  final Expr? type;
+
+  /// Declared `mutual inductive`: consecutive mutual declarations form one
+  /// group whose types may refer to each other.
+  final bool mutual;
+
   InductiveDecl(
     super.span,
     super.name, {
     List<Binder>? params,
     required List<ConstructorDecl> constructors,
+    this.type,
+    this.mutual = false,
   }) : params = params == null ? null : _frozen(params),
        constructors = _frozen(constructors);
 
@@ -235,6 +259,9 @@ final class InductiveDecl extends Declaration {
     'name': name,
     'params': params,
     'constructors': constructors,
+    // Only present when set, so plain inductives' dumps are unchanged.
+    'type': ?type,
+    if (mutual) 'mutual': true,
   };
 
   @override
@@ -246,11 +273,20 @@ final class ConstructorDecl extends AstNode {
   final Identifier name;
   final List<Binder>? params;
 
-  ConstructorDecl(super.span, this.name, {List<Binder>? params})
+  /// `→ Vec(α, n + 1)`: the constructor's result, which an indexed family
+  /// needs to say which index it builds. `null` means the type applied to
+  /// its parameters.
+  final Expr? result;
+
+  ConstructorDecl(super.span, this.name, {List<Binder>? params, this.result})
     : params = params == null ? null : _frozen(params);
 
   @override
-  Map<String, Object?> get fields => {'name': name, 'params': params};
+  Map<String, Object?> get fields => {
+    'name': name,
+    'params': params,
+    'result': ?result,
+  };
 
   @override
   R accept<R>(AstVisitor<R> visitor) => visitor.visitConstructor(this);
