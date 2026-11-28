@@ -148,6 +148,14 @@ final class IrLemmaRef {
   const IrLemmaRef.proofLang(ConstRef this.ref) : leanName = null;
 
   const IrLemmaRef.lean(String this.leanName) : ref = null;
+
+  // Value equality, so lemma lists from several indexes can be deduplicated.
+  @override
+  bool operator ==(Object other) =>
+      other is IrLemmaRef && other.ref == ref && other.leanName == leanName;
+
+  @override
+  int get hashCode => Object.hash(ref, leanName);
 }
 
 final class IrDurationArg extends IrStrategyArg {

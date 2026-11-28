@@ -263,4 +263,73 @@ void main() {
     );
     expect(found.hints.single, contains('by: intro h; simp'));
   });
+
+  group('lemma discovery by shape', () {
+    /// The lemma list of the search call for theorem [name].
+    List<String> offered(String source, String name) {
+      final lines = generate(source).text.split('\n');
+      final start = lines.indexWhere((l) => l.startsWith('theorem $name '));
+      final call = lines
+          .skip(start)
+          .firstWhere((l) => l.contains('prooflang_search'));
+      final list = RegExp(r'\[([^\]]*)\]').firstMatch(call);
+      return list == null ? const [] : list[1]!.split(', ');
+    }
+
+    test('a theorem concluding the goal\'s shape is offered for apply', () {
+      // `le_double` is no rewrite rule (it is a `≤`), so only its shape —
+      // `?n ≤ double(?n)` — makes it a candidate for `m + 1 ≤ double(m + 1)`.
+      final lemmas = offered(
+        'definition double(n ∈ ℕ) → ℕ: n + n\n'
+            'theorem le_double(n ∈ ℕ): n ≤ double(n)\n'
+            'proof le_double: by: unfold double; omega\n'
+            'theorem lt_double(n ∈ ℕ): n < double(n) + 1\n'
+            'proof lt_double: by: unfold double; omega\n'
+            'theorem t(m ∈ ℕ): m + 1 ≤ double(m + 1)\n'
+            'proof t: strategy search\n',
+        't',
+      );
+      expect(lemmas, contains('M.le_double'));
+      // A different relation is a different shape.
+      expect(lemmas, isNot(contains('M.lt_double')));
+    });
+
+    test('a conclusion of variables only is too general to offer', () {
+      final lemmas = offered(
+        'theorem sym(a, b ∈ ℕ, h: b = a): a = b\n'
+            'proof sym: by: exact h.symm\n'
+            'theorem t(x ∈ ℕ): x * 1 = x\n'
+            'proof t: strategy search\n',
+        't',
+      );
+      expect(lemmas, isNot(contains('M.sym')));
+    });
+
+    test('lemmas whose hypotheses the context provides come first', () {
+      // Both conclude `?a ∣ ?b * ?c`-shaped goals; only `dvd_mul_of_left`'s
+      // hypothesis `a ∣ b` is in t's context.
+      final lemmas = offered(
+        'theorem dvd_mul_any(a, b, c ∈ ℕ, h: a = 1): a ∣ b * c\n'
+            'proof dvd_mul_any: by: subst h; exact one_dvd _\n'
+            'theorem dvd_mul_of_left(a, b, c ∈ ℕ, h: a ∣ b): a ∣ b * c\n'
+            'proof dvd_mul_of_left: by: exact Dvd.dvd.mul_right h c\n'
+            // Not `x ∣ y * z`: that would be `dvd_mul_of_left` itself, which
+            // direct resolution cites without any search.
+            'theorem t(x, y, z ∈ ℕ, hxy: x ∣ y): x ∣ y * (z + 1)\n'
+            'proof t: strategy search\n',
+        't',
+      );
+      expect(lemmas.take(2), ['M.dvd_mul_of_left', 'M.dvd_mul_any']);
+    });
+
+    test('a theorem is never offered to its own search', () {
+      final lemmas = offered(
+        'definition double(n ∈ ℕ) → ℕ: n + n\n'
+            'theorem t(m ∈ ℕ): m ≤ double(m)\n'
+            'proof t: strategy search\n',
+        't',
+      );
+      expect(lemmas, isNot(contains('M.t')));
+    });
+  });
 }

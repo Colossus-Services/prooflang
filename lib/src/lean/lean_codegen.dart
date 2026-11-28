@@ -562,7 +562,12 @@ final class _ModuleWriter {
       // Recorded after planning, so a theorem is never its own lemma. An
       // indexed lemma that is itself unproved shows up as `sorryAx` in the
       // audit of every theorem using it, so it cannot fake a verification.
-      gen.planner.recordTheorem(o.id, theorem, statement: o.goal);
+      gen.planner.recordTheorem(
+        o.id,
+        theorem,
+        statement: o.goal,
+        context: o.context,
+      );
     }
     // A lone `by:` block keeps its historical 4-space indentation; every
     // other top-level plan starts at 2.
