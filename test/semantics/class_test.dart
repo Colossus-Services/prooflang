@@ -106,6 +106,6 @@ void main() {
     expect(lean, contains('class MyMonoid (α : Type) where'));
     expect(lean, contains('instance NatAdd : M.MyMonoid ℕ where'));
     expect(lean, contains('[inst : M.MyMonoid α]'));
-    expect(lean, contains('M.MyMonoid.op (M.MyMonoid.unit) a = a'));
+    expect(lean, contains('M.MyMonoid.op M.MyMonoid.unit a = a'));
   });
 }

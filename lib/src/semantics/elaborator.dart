@@ -1754,13 +1754,21 @@ final class _ModuleElaborator {
           return _instantiateImplicits(_resolvedTerm(qualified, s));
         }
         return _elabProjection(e);
-      case IndexExpr():
-        _fail(
-          SemanticCodes.unsupportedConstruct,
-          s,
-          'indexing `a[i]` is not supported in edition 1',
-          hints: ['apply the sequence as a function: `a(i)`'],
-        );
+      case IndexExpr(:final target, :final index):
+        // `a[i]` for a sequence `a: ℕ → α` (any function, in fact) is the
+        // application `a(i)`: same IR, so the same meaning and hash.
+        final f = _elab(target);
+        final ft = _unifier.whnf(_meta.instantiate(f.type));
+        if (ft is! IrPi) {
+          _fail(
+            SemanticCodes.unsupportedConstruct,
+            s,
+            "'${target.span.text}' has type ${_pp(f.type)}; `a[i]` indexes "
+            'a sequence (a function such as ℕ → ℝ)',
+            hints: ['write the sequence as a function: `a: ℕ → ℝ`'],
+          );
+        }
+        return _elabCall(f, [index], s);
       case TupleExpr(:final elements):
         final items = [for (final x in elements) _elab(x)];
         var type = items.last.type;

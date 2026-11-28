@@ -328,6 +328,102 @@ abstract final class Prelude {
     ),
   ];
 
+  static final StdEntry preorder = _class(
+    'Preorder',
+    'Mathlib.Order.Defs.PartialOrder',
+  );
+  static final StdEntry topologicalSpace = _class(
+    'TopologicalSpace',
+    'Mathlib.Topology.Defs.Basic',
+  );
+
+  /// `Filter(α)`: Mathlib's filters, the language of limits.
+  static final StdEntry filterType = StdEntry(
+    ref: const ConstRef.std('Filter'),
+    aliases: const ['Filter'],
+    type: _typeToType,
+    leanName: 'Filter',
+    kind: StdKind.typeFormer,
+    leanImports: const ['Mathlib.Order.Filter.Defs'],
+  );
+
+  static IrTerm _filterOf(IrTerm element) => IrApp(filterType.term, element);
+
+  /// Analysis (Phase 6 `Analysis`/`Sequences`): limits as Mathlib states
+  /// them. `Tendsto(a, atTop, nhds(L))` is "a(n) → L as n → ∞".
+  static final List<StdEntry> analysis = [
+    // atTop : {α} → [Preorder α] → Filter α
+    StdEntry(
+      ref: const ConstRef.std('atTop'),
+      aliases: const ['atTop'],
+      type: IrPi(
+        const IrBinder('α', _type, info: BinderInfo.implicit),
+        IrPi(
+          IrBinder(
+            'inst',
+            IrApp(preorder.term, const IrBVar(0, 'α')),
+            info: BinderInfo.instance,
+          ),
+          _filterOf(const IrBVar(1, 'α')),
+        ),
+      ),
+      leanName: 'Filter.atTop',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.Order.Filter.AtTopBot.Defs'],
+    ),
+    // nhds : {X} → [TopologicalSpace X] → X → Filter X
+    StdEntry(
+      ref: const ConstRef.std('nhds'),
+      aliases: const ['nhds'],
+      type: IrPi(
+        const IrBinder('X', _type, info: BinderInfo.implicit),
+        IrPi(
+          IrBinder(
+            'inst',
+            IrApp(topologicalSpace.term, const IrBVar(0, 'X')),
+            info: BinderInfo.instance,
+          ),
+          IrPi(
+            const IrBinder('x', IrBVar(1, 'X')),
+            _filterOf(const IrBVar(2, 'X')),
+          ),
+        ),
+      ),
+      leanName: 'nhds',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.Topology.Defs.Filter'],
+    ),
+    // Tendsto : {α β} → (α → β) → Filter α → Filter β → Prop. Under α(0)
+    // β(1): f sees α, β as BVar 1, 0 and, inside its own binder, β as 1;
+    // l₁ sees α as BVar 2; l₂ sees β as BVar 2.
+    StdEntry(
+      ref: const ConstRef.std('Tendsto'),
+      aliases: const ['Tendsto'],
+      type: IrPi(
+        const IrBinder('α', _type, info: BinderInfo.implicit),
+        IrPi(
+          const IrBinder('β', _type, info: BinderInfo.implicit),
+          IrPi(
+            const IrBinder(
+              'f',
+              IrPi(IrBinder('_', IrBVar(1, 'α')), IrBVar(1, 'β')),
+            ),
+            IrPi(
+              IrBinder('l₁', _filterOf(const IrBVar(2, 'α'))),
+              IrPi(
+                IrBinder('l₂', _filterOf(const IrBVar(2, 'β'))),
+                IrSort.prop,
+              ),
+            ),
+          ),
+        ),
+      ),
+      leanName: 'Filter.Tendsto',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.Order.Filter.Defs'],
+    ),
+  ];
+
   static final StdEntry string = StdEntry(
     ref: const ConstRef.std('String'),
     aliases: const ['String'],
@@ -352,6 +448,10 @@ abstract final class Prelude {
     bigProd,
     bigSum,
     ...numberTheory,
+    preorder,
+    topologicalSpace,
+    filterType,
+    ...analysis,
     string,
     StdEntry(
       ref: const ConstRef.std('gcd'),

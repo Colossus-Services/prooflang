@@ -190,10 +190,11 @@ void main() {
         'PL2015',
         "'n * 2' is not a valid pattern",
       ),
-      'unsupported indexing': (
-        'theorem t(f: ℕ → ℕ): f[0] = 0',
+      // Sequences are indexed (`a[i]` is `a(i)`); anything else is not.
+      'indexing a non-sequence': (
+        'theorem t(x ∈ ℕ): x[0] = 0',
         'PL2017',
-        'indexing',
+        'indexes a sequence',
       ),
       'a non-type after a colon': (
         'theorem t(x ∈ ℕ, y: x): y = y',

@@ -382,6 +382,9 @@ proof set_image: by: rfl
 
 theorem number_theory(n, a, b, p ∈ ℕ): (Prime(p) → Prime(p)) ∧ (Coprime(a, b) → Coprime(a, b)) ∧ (ModEq(n, a, b) → ModEq(n, a, b)) ∧ φ(n) = totient(n) ∧ divisors(n) = divisors(n) ∧ factorial(n) = factorial(n)
 proof number_theory: by: exact ⟨id, id, id, rfl, rfl, rfl⟩
+
+theorem analysis(a: ℕ → ℝ, L ∈ ℝ, P: Type, p: Preorder(P), X: Type, t: TopologicalSpace(X), f: Filter(X)): (Tendsto(a, atTop, nhds(L)) → Tendsto(a, atTop, nhds(L))) ∧ a[0] = a(0)
+proof analysis: by: exact ⟨id, rfl⟩
 ''');
       final (code, out) = await run(['verify', tmp.path]);
       expect(code, 0, reason: out);
@@ -389,7 +392,7 @@ proof number_theory: by: exact ⟨id, id, id, rfl, rfl, rfl⟩
       // (it still resolves, so only the warning shows it). Other warnings —
       // e.g. this file's deliberately unused instance binders — are fine.
       expect(out, isNot(contains('deprecated')), reason: out);
-      expect(out, contains('8 verified, 0 failed, 0 open'));
+      expect(out, contains('9 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
 }

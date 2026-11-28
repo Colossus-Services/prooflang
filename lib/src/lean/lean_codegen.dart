@@ -645,6 +645,12 @@ final class _ModuleWriter {
     IrCoe() || IrTuple() || IrSetLit() || IrSetOf() => true,
     IrUnary(op: IrUnaryOp.abs) => true,
     IrProj() => true,
+    // A constant applied only to implicit/instance arguments prints as
+    // the bare name (`Filter.atTop`, a class field), so needs no parens.
+    IrApp() => switch (appSpine(t)) {
+      (IrConst(:final ref), final args) => _explicitArgs(ref, args).isEmpty,
+      _ => false,
+    },
     _ => false,
   };
 
