@@ -55,6 +55,13 @@ A cache folder holding a different Mathlib version is skipped with a note.
 If nothing is found, `build` reports every folder it checked. Everything
 except `build` and `verify` works without Lean.
 
+To set up the shared Mathlib on a fresh machine (in the cache folder above;
+it downloads the prebuilt files, so nothing is compiled):
+
+```sh
+tool/setup_mathlib.sh
+```
+
 ## Usage
 
 ```sh
