@@ -267,6 +267,30 @@ proof second_copy: strategy automatic
     );
 
     test(
+      'universe polymorphism: one definition used at two universes',
+      () async {
+        File('${tmp.path}/Univ.prooflang').writeAsStringSync(
+          'module Univ\n'
+          'definition identity({α: Sort(u)}, x: α) → α: x\n'
+          'theorem at_nat(n ∈ ℕ): identity(n) = n\n'
+          'proof at_nat: by: rfl\n'
+          'theorem at_type: identity(ℕ) = ℕ\n'
+          'proof at_type: by: rfl\n'
+          'definition comp({α: Type(u)}, {β: Type(v)}, {γ: Type(w)}, '
+          'g: β → γ, f: α → β) → (α → γ): λ x ↦ g(f(x))\n'
+          'theorem comp_apply({α: Type(u)}, {β: Type(v)}, {γ: Type(w)}, '
+          'f: α → β, g: β → γ, x: α): comp(g, f)(x) = g(f(x))\n'
+          'proof comp_apply: by: rfl\n',
+        );
+        final r = await records(['build', tmp.path]);
+        for (final t in ['at_nat', 'at_type', 'comp_apply']) {
+          expect(r[t]!['status'], 'verified', reason: t);
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
+    test(
       'calculations: as a whole proof and closing a structured proof',
       () async {
         File('${tmp.path}/Calc.prooflang').writeAsStringSync(

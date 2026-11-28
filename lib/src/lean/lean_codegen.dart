@@ -168,6 +168,11 @@ final class _ModuleWriter {
     _line();
     _line('noncomputable section');
     if (needsClassical) _line('open Classical');
+    // With autoImplicit off, universe variables must be declared.
+    final universes = _universeVariables();
+    if (universes.isNotEmpty) {
+      _line('universe ${universes.map(LeanNames.component).join(' ')}');
+    }
     _line();
     final ns = LeanNames.namespaceOf(module.name);
     _line('namespace $ns');
@@ -649,6 +654,45 @@ final class _ModuleWriter {
     }
   }
 
+  /// A level in Lean syntax, parenthesized unless atomic.
+  static String _levelArg(IrLevel l) {
+    final text = _level(l);
+    return text.contains(' ') ? '($text)' : text;
+  }
+
+  static String _level(IrLevel l) => switch (l) {
+    LevelNat(:final value) => '$value',
+    LevelParam(:final name) => LeanNames.component(name),
+    LevelSucc(:final of) => '${_levelArg(of)} + 1',
+    LevelMax(:final a, :final b) => 'max ${_levelArg(a)} ${_levelArg(b)}',
+  };
+
+  /// The universe variables the module's terms mention, in first-use
+  /// order (declared with `universe` at the top of the generated module).
+  List<String> _universeVariables() {
+    final names = <String>[];
+    void level(IrLevel l) {
+      switch (l) {
+        case LevelParam(:final name):
+          if (!names.contains(name)) names.add(name);
+        case LevelSucc(:final of):
+          level(of);
+        case LevelMax(:final a, :final b):
+          level(a);
+          level(b);
+        case LevelNat():
+          break;
+      }
+    }
+
+    for (final t in _allTerms()) {
+      visitTerm(t, (x, _) {
+        if (x is IrSort) level(x.level);
+      });
+    }
+    return names;
+  }
+
   /// Lean names of strategy lemmas: a ProofLang declaration's generated
   /// name, or the Lean name as written.
   static List<String> _lemmaNames(List<IrLemmaRef> lemmas) => [
@@ -715,7 +759,11 @@ final class _ModuleWriter {
           0 => 'Prop',
           1 => 'Type',
           final int n => 'Type ${n - 1}',
-          null => throw UnsupportedConstructError('universe level $level'),
+          // A universe variable: `Type u` for `Sort (u+1)`, else `Sort l`.
+          null => switch (level) {
+            LevelSucc(:final of) => 'Type ${_levelArg(of)}',
+            _ => 'Sort ${_levelArg(level)}',
+          },
         };
       case IrBVar(:final index):
         return s.bvar(index);

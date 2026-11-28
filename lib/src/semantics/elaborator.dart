@@ -1296,6 +1296,38 @@ final class _ModuleElaborator {
     return IrCalcProof(terms, ops, proofs, linkIds, span: c.span);
   }
 
+  /// A universe level: a universe variable (any name: universes have their
+  /// own namespace, and a declaration's variables are the ones it uses),
+  /// a natural, `l + n`, or `max(l₁, l₂)`.
+  IrLevel _level(Expr e) {
+    switch (e) {
+      case NameExpr(:final name):
+        return LevelParam(name);
+      case NatLiteral(:final value):
+        return LevelNat(value.toInt());
+      case BinaryExpr(
+        op: BinaryOperator.add,
+        :final left,
+        right: NatLiteral(:final value),
+      ):
+        var l = _level(left);
+        for (var i = 0; i < value.toInt(); i++) {
+          l = l.succ();
+        }
+        return l;
+      case CallExpr(callee: NameExpr(name: 'max'), :final args)
+          when args.length == 2:
+        return IrLevel.max(_level(args[0]), _level(args[1]));
+      default:
+        _fail(
+          SemanticCodes.unsupportedConstruct,
+          e.span,
+          "'${e.span.text}' is not a universe level",
+          hints: ['levels are `u`, `0`, `u + 1` or `max(u, v)`'],
+        );
+    }
+  }
+
   /// The IR relation of a calculation line (the parser admits only these).
   static IrBinaryOp _calcOp(BinaryOperator op) => switch (op) {
     BinaryOperator.eq => IrBinaryOp.eq,
@@ -1917,6 +1949,16 @@ final class _ModuleElaborator {
       case AbsExpr(:final operand):
         final x = _elab(operand, expected: expected);
         return (term: IrUnary(IrUnaryOp.abs, x.term, span: s), type: x.type);
+      // `Type(u)` / `Sort(u)`: a sort at a universe level (`Type(u)` is
+      // `Sort(u + 1)`, as in Lean).
+      case CallExpr(callee: NameExpr(:final name), :final args)
+          when (name == 'Type' || name == 'Sort') &&
+              args.length == 1 &&
+              _lookupLocal(name) == null &&
+              !_own.containsKey(name):
+        final level = _level(args.single);
+        final sortLevel = name == 'Type' ? level.succ() : level;
+        return (term: IrSort(sortLevel), type: IrSort(sortLevel.succ()));
       case CallExpr(:final callee, :final args):
         final fn = _elabCallee(callee);
         return _elabCall(fn, args, s);
