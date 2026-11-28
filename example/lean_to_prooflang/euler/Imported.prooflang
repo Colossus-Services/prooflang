@@ -1,0 +1,18 @@
+-- Imported by `prooflang import-lean` from the Lean module Mathlib.FieldTheory.Finite.Basic:
+--   pow_totient ← Nat.ModEq.pow_totient
+-- Mathlib v4.36.0. Statements are converted from Lean's elaborated terms; proofs cite the originals.
+
+module Imported
+
+import lean Mathlib.FieldTheory.Finite.Basic
+
+extern NatCoprime(m ∈ ℕ, n ∈ ℕ) → Prop = Nat.Coprime from Init.Data.Nat.Coprime
+
+extern NatModEq(n ∈ ℕ, a ∈ ℕ, b ∈ ℕ) → Prop = Nat.ModEq from Mathlib.Data.Nat.ModEq
+
+extern NatTotient(n ∈ ℕ) → ℕ = Nat.totient from Mathlib.Data.Nat.Totient
+
+theorem pow_totient(x ∈ ℕ, n ∈ ℕ, h: NatCoprime(x, n)): NatModEq(n, x ^ NatTotient(n), 1)
+
+proof pow_totient:
+    by: exact @Nat.ModEq.pow_totient x n h

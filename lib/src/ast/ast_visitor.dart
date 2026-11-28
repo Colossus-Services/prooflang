@@ -50,6 +50,7 @@ abstract interface class AstVisitor<R> {
   R visitSetBuilder(SetBuilderExpr node);
   R visitAbs(AbsExpr node);
   R visitQuantifier(QuantifierExpr node);
+  R visitBigOperator(BigOperatorExpr node);
   R visitLambda(LambdaExpr node);
   R visitIf(IfExpr node);
   R visitMatch(MatchExpr node);

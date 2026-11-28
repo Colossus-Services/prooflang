@@ -187,7 +187,11 @@ final class AstPrinter {
   static int _power(Expr e) => switch (e) {
     BinaryExpr(:final op) => op.bindingPower,
     UnaryExpr(:final op) => op.bindingPower,
-    QuantifierExpr() || LambdaExpr() || IfExpr() || MatchExpr() => 0,
+    QuantifierExpr() ||
+    BigOperatorExpr() ||
+    LambdaExpr() ||
+    IfExpr() ||
+    MatchExpr() => 0,
     DependentTypeExpr(kind: DependentKind.pi) =>
       BinaryOperator.implies.bindingPower,
     DependentTypeExpr(kind: DependentKind.sigma) =>
@@ -198,7 +202,11 @@ final class AstPrinter {
   /// Prefix forms whose body extends as far right as possible. They can
   /// only appear unparenthesised where nothing follows them ([tail]).
   static bool _extendsRight(Expr e) =>
-      e is QuantifierExpr || e is LambdaExpr || e is IfExpr || e is MatchExpr;
+      e is QuantifierExpr ||
+      e is BigOperatorExpr ||
+      e is LambdaExpr ||
+      e is IfExpr ||
+      e is MatchExpr;
 
   /// Prints [e] where the parser expects an operand of at least [minPower].
   /// [tail] says whether the text after [e] ends the expression (a closing
@@ -267,6 +275,9 @@ final class AstPrinter {
         return '|${printExpr(operand)}|';
       case QuantifierExpr(:final quantifier, :final binders, :final body):
         return '${quantifier.symbol} ${_binderList(binders, indent)}: '
+            '${_expr(body, 0, tail: tail, indent: indent)}';
+      case BigOperatorExpr(:final op, :final binder, :final body):
+        return '${op.symbol} ${_binder(binder, indent: indent)}: '
             '${_expr(body, 0, tail: tail, indent: indent)}';
       case LambdaExpr(:final binders, :final body):
         return 'λ ${_binderList(binders, indent)} ↦ '

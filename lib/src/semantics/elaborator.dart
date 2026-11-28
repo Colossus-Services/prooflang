@@ -87,6 +87,10 @@ final class _Local {
   /// Set once, right after the local is pushed.
   IrTerm? condition;
 
+  /// Whether [bound] is a `Finset` (not a `Set`): a set builder over it
+  /// elaborates to `Finset.filter` and the big operators require it.
+  bool boundIsFinite = false;
+
   _Local(this.fvar, this.type, this.kind, {this.span, this.bound});
 
   String get name => fvar.name;
@@ -888,7 +892,7 @@ final class _ModuleElaborator {
     final pushed = <_Local>[];
     switch (b.kind) {
       case BinderKind.membership:
-        final (:type, :bound) = _membershipDomain(b.domain!);
+        final (:type, :bound, :finite) = _membershipDomain(b.domain!);
         for (final n in b.names) {
           final v = _push(
             n.name,
@@ -896,7 +900,7 @@ final class _ModuleElaborator {
             ContextKind.variable,
             span: n.span,
             bound: hypothesesForSets ? null : bound,
-          );
+          )..boundIsFinite = finite;
           pushed.add(v);
           if (bound != null && hypothesesForSets) {
             pushed.add(
@@ -967,12 +971,16 @@ final class _ModuleElaborator {
 
   /// `x ∈ D`: if `D` is a type, `x : D`; if `D : Set α`, `x : α` bounded by
   /// `D` (`doc/semantic_model.md` §3).
-  ({IrTerm type, IrTerm? bound}) _membershipDomain(Expr domain) {
+  ///
+  /// [finite] says the bound is a `Finset`, which set builders over it need
+  /// (they become `Finset.filter`, keeping the result finite).
+  ({IrTerm type, IrTerm? bound, bool finite}) _membershipDomain(Expr domain) {
     final d = _elab(domain);
     final dt = _unifier.whnf(_meta.instantiate(d.type));
-    if (dt is IrSort) return (type: d.term, bound: null);
-    final element = _setElement(dt);
-    if (element != null) return (type: element, bound: d.term);
+    if (dt is IrSort) return (type: d.term, bound: null, finite: false);
+    if (_collection(dt) case (:final element, :final finite)) {
+      return (type: element, bound: d.term, finite: finite);
+    }
     _fail(
       TypeCodes.notASetOrType,
       domain.span,
@@ -982,17 +990,37 @@ final class _ModuleElaborator {
     );
   }
 
-  /// `α` if [type] is `Set α`.
-  IrTerm? _setElement(IrTerm type) {
+  /// `α` if [type] is a collection of α — `Set α` or `Finset α`. Membership,
+  /// bounded binders, ⊆ ∪ ∩ \ and builders accept both; each operation
+  /// keeps its operand's own collection type.
+  IrTerm? _setElement(IrTerm type) => _collection(type)?.element;
+
+  /// The element type of `Set α` / `Finset α`, and whether it is finite.
+  ({IrTerm element, bool finite})? _collection(IrTerm type) {
     final t = _unifier.whnf(type);
     if (t is IrApp) {
       final fn = _unifier.whnf(t.fn);
-      if (fn is IrConst && fn.ref == Prelude.set.ref) return t.arg;
+      if (fn is IrConst && fn.ref == Prelude.set.ref) {
+        return (element: t.arg, finite: false);
+      }
+      if (fn is IrConst && fn.ref == Prelude.finset.ref) {
+        return (element: t.arg, finite: true);
+      }
     }
     return null;
   }
 
   IrTerm _setOf(IrTerm element) => IrApp(Prelude.set.term, element);
+
+  /// `fn a₁ … aₙ`, for the prelude constants behind syntax (`filter`, `∏`,
+  /// `∑`) whose implicit arguments the elaborator already knows.
+  static IrTerm _apply(IrTerm fn, List<IrTerm> args, {SourceSpan? span}) {
+    var term = fn;
+    for (final a in args) {
+      term = IrApp(term, a, span: span);
+    }
+    return term;
+  }
 
   bool _isClassApp(IrTerm type) {
     final (head, _) = appSpine(_unifier.whnf(_meta.instantiate(type)));
@@ -1305,6 +1333,8 @@ final class _ModuleElaborator {
         return _elabSetBuilder(binder, predicate, s);
       case QuantifierExpr(:final quantifier, :final binders, :final body):
         return _elabQuantifier(quantifier, binders, body, s);
+      case BigOperatorExpr(:final op, :final binder, :final body):
+        return _elabBigOperator(op, binder, body, expected, s);
       case LambdaExpr(:final binders, :final body):
         return _elabLambda(binders, body, expected, s);
       case IfExpr(:final condition, :final thenBranch, :final elseBranch):
@@ -1594,16 +1624,19 @@ final class _ModuleElaborator {
 
       case BinaryOperator.subset:
         final l = _elab(e.left);
-        final element = _requireSet(l, e.left);
-        final r = _elab(e.right, expected: _setOf(element));
+        _requireSet(l, e.left);
+        // The right side has the left's collection type (Set or Finset).
+        final r = _elab(e.right, expected: _meta.instantiate(l.type));
         return _prop(IrBinary(IrBinaryOp.subset, l.term, r.term, span: s));
 
       case BinaryOperator.union ||
           BinaryOperator.inter ||
           BinaryOperator.setMinus:
         final l = _elab(e.left);
-        final element = _requireSet(l, e.left);
-        final r = _elab(e.right, expected: _setOf(element));
+        _requireSet(l, e.left);
+        // Both operands and the result share the left's collection type.
+        final collectionType = _meta.instantiate(l.type);
+        final r = _elab(e.right, expected: collectionType);
         final op = switch (e.op) {
           BinaryOperator.union => IrBinaryOp.union,
           BinaryOperator.inter => IrBinaryOp.inter,
@@ -1611,7 +1644,7 @@ final class _ModuleElaborator {
         };
         return (
           term: IrBinary(op, l.term, r.term, span: s),
-          type: _setOf(element),
+          type: collectionType,
         );
 
       case BinaryOperator.add ||
@@ -1729,6 +1762,42 @@ final class _ModuleElaborator {
     return _prop(result);
   });
 
+  /// `∏ x ∈ S: f(x)` is `Finset.prod S (λ x ↦ f(x))` (and `∑` likewise
+  /// `Finset.sum`): S must be a Finset, and the result has the body's type.
+  _Typed _elabBigOperator(
+    BigOperator op,
+    Binder binder,
+    Expr body,
+    IrTerm? expected,
+    SourceSpan span,
+  ) => _scoped(() {
+    final local = _pushBinder(binder, hypothesesForSets: false).single;
+    if (!local.boundIsFinite) {
+      _fail(
+        TypeCodes.notASet,
+        binder.domain!.span,
+        "${op.symbol} ranges over a finite set, but "
+        "'${binder.domain!.span.text}' is not a Finset",
+        hints: ['use range(n) or a filter `{x ∈ range(n) | P}`'],
+      );
+    }
+    final b = _elab(body, expected: expected);
+    final fn = IrLam(
+      IrBinder(local.name, local.type),
+      _abstractOne(b.term, local.fvar.id),
+    );
+    final entry = op == BigOperator.prod ? Prelude.bigProd : Prelude.bigSum;
+    return (
+      term: _apply(entry.term, [
+        local.type,
+        _meta.instantiate(b.type),
+        local.bound!,
+        fn,
+      ], span: span),
+      type: b.type,
+    );
+  });
+
   _Typed _elabSetBuilder(Binder binder, Expr predicate, SourceSpan span) =>
       _scoped(() {
         if (binder.names.length != 1) {
@@ -1741,6 +1810,18 @@ final class _ModuleElaborator {
         final local = _pushBinder(binder, hypothesesForSets: false).single;
         final p = _elab(predicate, expected: IrSort.prop);
         _expectProp(p, predicate);
+        if (local.boundIsFinite) {
+          // `{x ∈ S | P}` with S finite is `Finset.filter (λ x ↦ P) S`, so it
+          // stays a Finset (its card and products exist).
+          final pred = IrLam(
+            IrBinder(local.name, local.type),
+            _abstractOne(p.term, local.fvar.id),
+          );
+          return (
+            term: _apply(Prelude.filter.term, [local.type, pred, local.bound!]),
+            type: IrApp(Prelude.finset.term, local.type),
+          );
+        }
         return (
           term: IrSetOf(
             IrBinder(local.name, local.type),

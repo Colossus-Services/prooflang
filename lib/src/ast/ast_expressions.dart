@@ -242,6 +242,33 @@ final class QuantifierExpr extends Expr {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitQuantifier(this);
 }
 
+enum BigOperator {
+  prod('∏'),
+  sum('∑');
+
+  final String symbol;
+
+  const BigOperator(this.symbol);
+}
+
+/// `∏ x ∈ S: body` / `∑ x ∈ S: body` over a finite set S (ASCII: `prod`,
+/// `sum`). The body extends as far right as possible, as for `∀`.
+final class BigOperatorExpr extends Expr {
+  final BigOperator op;
+
+  /// A membership binder `x ∈ S` (one name).
+  final Binder binder;
+  final Expr body;
+
+  const BigOperatorExpr(super.span, this.op, this.binder, this.body);
+
+  @override
+  Map<String, Object?> get fields => {'op': op, 'binder': binder, 'body': body};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitBigOperator(this);
+}
+
 /// `λ x ∈ S ↦ body`.
 final class LambdaExpr extends Expr {
   final List<Binder> binders;

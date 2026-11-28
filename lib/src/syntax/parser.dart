@@ -1039,9 +1039,48 @@ final class Parser {
         return IfExpr(_spanFrom(start), cond, thenBranch, elseBranch);
       case TokenKind.kwMatch:
         return _parseMatch();
+      case TokenKind.bigProd || TokenKind.bigSum:
+        return _parseBigOperator();
+      case TokenKind.identifier when _atBigOperatorWord():
+        return _parseBigOperator();
       default:
         return _parsePostfix(_parseAtom());
     }
+  }
+
+  /// `prod x ∈ S:` / `sum x ∈ S:` — the ASCII spellings of `∏` / `∑`, soft
+  /// keywords (§10: no new hard keywords in edition 1). A name directly
+  /// followed by another name never occurs otherwise in an expression, so
+  /// `prod x ∈ …` is unambiguous while `prod` stays a usable name.
+  bool _atBigOperatorWord() =>
+      (_atWord('prod') || _atWord('sum')) &&
+      _peek().kind == TokenKind.identifier &&
+      _peek(2).kind == TokenKind.mem;
+
+  /// `∏ x ∈ S: body` (body extends as far right as possible, like `∀`).
+  Expr _parseBigOperator() {
+    final t = _advance();
+    final start = t.span.start;
+    final op = t.kind == TokenKind.bigProd || t.lexeme == 'prod'
+        ? BigOperator.prod
+        : BigOperator.sum;
+    final binderStart = _current.span.start;
+    final name = _expectIdentifier('after ${op.symbol}');
+    _expect(
+      TokenKind.mem,
+      'after the bound variable',
+      hints: ['write `${op.symbol} x ∈ S: …` with S a finite set'],
+    );
+    final domain = _parseExpr(membershipDomainPower);
+    final binder = Binder(
+      _spanFrom(binderStart),
+      [name],
+      BinderKind.membership,
+      domain,
+    );
+    _expectColon('before the ${op.symbol} body');
+    final body = _parseBlockOrInlineExpr('as the ${op.symbol} body');
+    return BigOperatorExpr(_spanFrom(start), op, binder, body);
   }
 
   Expr _parsePostfix(Expr atom) {

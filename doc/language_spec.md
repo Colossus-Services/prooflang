@@ -95,7 +95,9 @@ and or not implies iff in notin subset union inter times compose divides
 identifiers elsewhere): `given prove strategy laws extends extern from`.
 `extern` starts a declaration only at the start of a top-level line followed
 by a name. It was added within edition 1, which §10 allows for soft keywords
-only. Keeping these soft
+only. `prod` and `sum` (the ASCII spellings of `∏` and `∑`, §5.2) are soft
+in the same way. They start a big operator only when followed by a name and
+`∈`, so `sum(a, b)` remains an ordinary call. Keeping these soft
 avoids taking common mathematical names away from authors.
 
 `Type`, `Prop`, `Set`, `ℕ`, `NaturalNumbers` and so on are **not** keywords. They are
@@ -126,6 +128,8 @@ ordinary names that the standard prelude (Phase 2) resolves.
 | compose | `∘` | `compose` |
 | divides | `∣` (U+2223) | `divides` |
 | mapsTo | `↦` | `=>` |
+| bigProd | `∏` | `prod` (soft, §3.3) |
+| bigSum | `∑` | `sum` (soft, §3.3) |
 
 ASCII-only operators: `= < > + - * / % ^ \ :=` and punctuation
 `( ) [ ] { } , : . |`.
@@ -257,7 +261,7 @@ Pratt parser (`lib/src/syntax/precedence.dart`).
 
 | Power | Operators | Associativity |
 |---|---|---|
-| 0 | `∀ … :`, `∃ … :`, `λ … ↦`, `if … then … else`, `match` | prefix; the body extends as far right as possible |
+| 0 | `∀ … :`, `∃ … :`, `∏ … :`, `∑ … :`, `λ … ↦`, `if … then … else`, `match` | prefix; the body extends as far right as possible |
 | 10 | `↔` | non-associative |
 | 20 | `→` | right |
 | 30 | `∨` | right |
@@ -288,8 +292,9 @@ Consequences worth stating:
 
 ```
 expr     ::= prefixForm | binary
-prefixForm ::= quantifier | lambda | ifExpr | matchExpr
+prefixForm ::= quantifier | bigOperator | lambda | ifExpr | matchExpr
 quantifier ::= ('∀' | '∃' | '∃!') binder (',' binder)* ':' (expr | NEWLINE INDENT expr NEWLINE DEDENT)
+bigOperator ::= ('∏' | '∑') IDENT '∈' expr ':' (expr | NEWLINE INDENT expr NEWLINE DEDENT)
 lambda   ::= 'λ' binder (',' binder)* '↦' expr
 ifExpr   ::= 'if' expr 'then' expr 'else' expr
 matchExpr::= 'match' expr (',' expr)* ':' NEWLINE INDENT (expr '↦' expr NEWLINE)+ DEDENT
@@ -319,6 +324,13 @@ How the parser decides ambiguous forms:
   For example, `∀ x: x = x` has an untyped `x`.
 - **Set builder versus set literal.** Inside `{`, a leading binder followed by `|`
   is a set builder. Anything else is a literal.
+- **Finite sets.** `Finset(α)` is the type of finite sets of α. `range(n)` is
+  `{0, …, n − 1}` and `card(S)` is the number of elements. Membership, bounded
+  binders and `⊆ ∪ ∩ \` work on a `Finset` as on a `Set`, and each keeps its
+  operand's type. `{x ∈ S | P}` with S a `Finset` is again a `Finset`
+  (Mathlib's `Finset.filter`). `∏ x ∈ S: f(x)` and `∑ x ∈ S: f(x)` need S to
+  be a `Finset` (`PL3010` otherwise) and map to `Finset.prod` and
+  `Finset.sum`. Set literals `{a, b}` are always `Set`s.
 - **`|`.** In prefix position, `|` opens an absolute value. In infix position it closes
   one or separates a set builder. Since `|` is never a binary operator, the reading
   is unambiguous: `{x ∈ S | |x| > 1}` parses as intended.

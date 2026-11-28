@@ -1,0 +1,101 @@
+module Euler
+
+-- Euler's theorem, proved elementarily (no ZMod, units or Lagrange), with
+-- textbook definitions. See COMPARISON.md for the Lean baseline, Mathlib's
+-- group-theoretic proof (Imported.prooflang), and the measurements.
+
+import lean Mathlib.Data.Nat.ModEq
+import lean Mathlib.Data.Nat.Totient
+import lean Mathlib.Data.Nat.GCD.BigOperators
+import lean Mathlib.Algebra.BigOperators.Group.Finset.Basic
+
+-- Textbook definitions: congruence and coprimality are plain arithmetic.
+definition ModEq(n ∈ ℕ, a ∈ ℕ, b ∈ ℕ) → Prop:
+    a % n = b % n
+
+definition Coprime(a ∈ ℕ, b ∈ ℕ) → Prop:
+    gcd(a, b) = 1
+
+-- The residues r < n coprime to n; φ(n) counts them.
+definition Residues(n ∈ ℕ) → Finset(ℕ):
+    {r ∈ range(n) | gcd(n, r) = 1}
+
+definition Totient(n ∈ ℕ) → ℕ:
+    card(Residues(n))
+
+-- Multiplication by a (coprime to n) maps residues to residues…
+theorem mul_mod_mem(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n), r ∈ Residues(n)):
+    a * r % n ∈ Residues(n)
+
+proof mul_mod_mem:
+    by:
+        simp only [Residues, Finset.mem_filter, Finset.mem_range] at hr ⊢
+        refine ⟨Nat.mod_lt _ (by omega), ?_⟩
+        have h : Nat.gcd n (a * r) = 1 := Nat.Coprime.mul_right (Nat.Coprime.symm ha) hr.2
+        rw [Nat.gcd_comm, ← Nat.gcd_rec]
+        exact h
+
+-- …injectively: a·r ≡ a·s cancels to r ≡ s, and residues are < n.
+theorem mul_mod_injective(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n)):
+    ∀ r, s ∈ Residues(n): a * r % n = a * s % n → r = s
+
+proof mul_mod_injective:
+    by:
+        intro r hr s hs h
+        simp only [Residues, Finset.mem_filter, Finset.mem_range] at hr hs
+        have hrs : r ≡ s [MOD n] := Nat.ModEq.cancel_left_of_coprime (Nat.Coprime.symm ha) h
+        rwa [Nat.ModEq, Nat.mod_eq_of_lt hr.1, Nat.mod_eq_of_lt hs.1] at hrs
+
+-- So it permutes the residues: both products are the same.
+theorem prod_mul_mod(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n)):
+    (∏ r ∈ Residues(n): a * r % n) = ∏ r ∈ Residues(n): r
+
+proof prod_mul_mod:
+    by:
+        have inj : Set.InjOn (fun r => a * r % n) (Residues n) :=
+          fun r hr s hs h => mul_mod_injective a n ha r hr s hs h
+        have himage : (Residues n).image (fun r => a * r % n) = Residues n := by
+          apply Finset.eq_of_subset_of_card_le
+          · intro x hx
+            obtain ⟨r, hr, rfl⟩ := Finset.mem_image.mp hx
+            exact mul_mod_mem a n ha r hr
+          · rw [Finset.card_image_of_injOn inj]
+        conv_rhs => rw [← himage]
+        rw [Finset.prod_image inj]
+
+-- The product of the residues is coprime to n, so it cancels.
+theorem prod_coprime(n ∈ ℕ): Coprime(∏ r ∈ Residues(n): r, n)
+
+proof prod_coprime:
+    by: exact Nat.Coprime.prod_left fun r hr => Nat.Coprime.symm (Finset.mem_filter.mp hr).2
+
+-- Euler's theorem: a ^ φ(n) ≡ 1 (mod n) for a coprime to n.
+theorem euler(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n)): ModEq(n, a ^ Totient(n), 1)
+
+proof euler:
+    by:
+        have key : a ^ Totient n * ∏ r ∈ Residues n, r ≡ 1 * ∏ r ∈ Residues n, r [MOD n] := by
+          rw [one_mul, Totient, ← Finset.prod_const, ← Finset.prod_mul_distrib]
+          calc ∏ r ∈ Residues n, (a * r)
+              ≡ ∏ r ∈ Residues n, (a * r % n) [MOD n] := by
+                simp only [Nat.ModEq]
+                rw [Finset.prod_nat_mod]
+            _ = ∏ r ∈ Residues n, r := prod_mul_mod a n ha
+        exact Nat.ModEq.cancel_right_of_coprime (Nat.Coprime.symm (prod_coprime n)) key
+
+-- Fermat's little theorem, as a corollary: φ(p) = p - 1 for p prime.
+extern Prime(p ∈ ℕ) → Prop = Nat.Prime from Mathlib.Data.Nat.Prime.Defs
+
+theorem totient_prime(p ∈ ℕ, hp: Prime(p)): Totient(p) = p - 1
+
+proof totient_prime:
+    by:
+        rw [← Nat.totient_prime hp]
+        rfl
+
+theorem fermat(a ∈ ℕ, p ∈ ℕ, hp: Prime(p), ha: ¬ (p ∣ a)): ModEq(p, a ^ (p - 1), 1)
+
+proof fermat:
+    by:
+        rw [← totient_prime p hp]
+        exact euler a p ((Nat.Prime.coprime_iff_not_dvd hp).mpr ha).symm

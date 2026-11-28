@@ -1,0 +1,17 @@
+module Bridge
+
+-- The textbook statement of Euler.prooflang, proved instead by Mathlib's
+-- group-theoretic theorem (Imported.prooflang: units of ZMod n and
+-- Lagrange). It type-checks only because the textbook definitions are, by
+-- definition, Mathlib's Nat.ModEq, Nat.Coprime and Nat.totient.
+--
+-- Kept apart so Euler.prooflang's Lean never imports
+-- Mathlib.FieldTheory.Finite.Basic, where Mathlib proves Euler.
+
+import Euler
+import lean Mathlib.FieldTheory.Finite.Basic
+
+theorem euler_mathlib(a ∈ ℕ, n ∈ ℕ, ha: Coprime(a, n)): ModEq(n, a ^ Totient(n), 1)
+
+proof euler_mathlib:
+    by: exact Nat.ModEq.pow_totient ha

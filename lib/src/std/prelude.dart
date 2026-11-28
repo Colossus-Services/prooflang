@@ -134,6 +134,91 @@ abstract final class Prelude {
     leanImports: const ['Mathlib.Data.Set.Basic'],
   );
 
+  /// `Finset(α)`: finite sets, with membership, `card`, filters
+  /// `{x ∈ S | P}` and big operators `∏`/`∑` over them.
+  static final StdEntry finset = StdEntry(
+    ref: const ConstRef.std('Finset'),
+    aliases: const ['Finset'],
+    type: _typeToType,
+    leanName: 'Finset',
+    kind: StdKind.typeFormer,
+    leanImports: const ['Mathlib.Data.Finset.Defs'],
+  );
+
+  static IrTerm _finsetOf(IrTerm element) => IrApp(finset.term, element);
+
+  /// `range(n) = {0, …, n - 1}`.
+  static final StdEntry range = StdEntry(
+    ref: const ConstRef.std('range'),
+    aliases: const ['range'],
+    type: IrPi(IrBinder('n', nat.term), _finsetOf(nat.term)),
+    leanName: 'Finset.range',
+    kind: StdKind.function,
+    leanImports: const ['Mathlib.Data.Finset.Range'],
+  );
+
+  /// `card : {α} → Finset α → ℕ`.
+  static final StdEntry card = StdEntry(
+    ref: const ConstRef.std('card'),
+    aliases: const ['card'],
+    type: IrPi(
+      const IrBinder('α', _type, info: BinderInfo.implicit),
+      IrPi(IrBinder('s', _finsetOf(const IrBVar(0, 'α'))), nat.term),
+    ),
+    leanName: 'Finset.card',
+    kind: StdKind.function,
+    leanImports: const ['Mathlib.Data.Finset.Card'],
+  );
+
+  /// The filter behind `{x ∈ S | P}` for a finite S:
+  /// `{α} → (α → Prop) → Finset α → Finset α`. Lean's `Finset.filter`
+  /// also takes a decidability instance, which Lean infers at each use.
+  static final StdEntry filter = StdEntry(
+    ref: const ConstRef.std('filter'),
+    aliases: const [],
+    type: IrPi(
+      const IrBinder('α', _type, info: BinderInfo.implicit),
+      IrPi(
+        const IrBinder('p', IrPi(IrBinder('_', IrBVar(0, 'α')), IrSort.prop)),
+        IrPi(
+          IrBinder('s', _finsetOf(const IrBVar(1, 'α'))),
+          _finsetOf(const IrBVar(2, 'α')),
+        ),
+      ),
+    ),
+    leanName: 'Finset.filter',
+    kind: StdKind.function,
+    leanImports: const ['Mathlib.Data.Finset.Filter'],
+  );
+
+  /// `∏`/`∑`: `{α} → {β} → Finset α → (α → β) → β`, written
+  /// `∏ x ∈ S: f(x)`. Under the binders α(0) β(1) s(2) f(3): s's type sees
+  /// α as BVar 1; f's type `α → β` sees α as BVar 2 and, inside its own
+  /// binder, β as BVar 2; the result sees β as BVar 2.
+  static StdEntry _bigOperator(String name, String lean) => StdEntry(
+    ref: ConstRef.std(name),
+    aliases: const [],
+    type: IrPi(
+      const IrBinder('α', _type, info: BinderInfo.implicit),
+      IrPi(
+        const IrBinder('β', _type, info: BinderInfo.implicit),
+        IrPi(
+          IrBinder('s', _finsetOf(const IrBVar(1, 'α'))),
+          const IrPi(
+            IrBinder('f', IrPi(IrBinder('_', IrBVar(2, 'α')), IrBVar(2, 'β'))),
+            IrBVar(2, 'β'),
+          ),
+        ),
+      ),
+    ),
+    leanName: lean,
+    kind: StdKind.function,
+    leanImports: const ['Mathlib.Algebra.BigOperators.Group.Finset.Defs'],
+  );
+
+  static final StdEntry bigProd = _bigOperator('∏', 'Finset.prod');
+  static final StdEntry bigSum = _bigOperator('∑', 'Finset.sum');
+
   static final StdEntry string = StdEntry(
     ref: const ConstRef.std('String'),
     aliases: const ['String'],
@@ -149,7 +234,23 @@ abstract final class Prelude {
     real,
     complex,
     set,
+    finset,
+    range,
+    card,
+    filter,
+    bigProd,
+    bigSum,
     string,
+    StdEntry(
+      ref: const ConstRef.std('gcd'),
+      aliases: const ['gcd'],
+      type: IrPi(
+        IrBinder('a', nat.term),
+        IrPi(IrBinder('b', nat.term), nat.term),
+      ),
+      leanName: 'Nat.gcd',
+      kind: StdKind.function,
+    ),
     StdEntry(
       ref: const ConstRef.std('List'),
       aliases: const ['List'],

@@ -1,3 +1,32 @@
+## 0.3.0
+
+Finite sets and big operators, demonstrated on Euler's theorem
+(`example/lean_to_prooflang/euler/COMPARISON.md`).
+
+- **Finite sets.**
+  - `Finset(α)`, `range(n)` and `card(S)` are added to the prelude.
+  - `{x ∈ S | P}` over a `Finset` is again a `Finset` (`Finset.filter`).
+  - Membership, bounded binders and `⊆ ∪ ∩ \` work on `Finset` as on `Set`,
+    and each keeps its operand's type.
+- **Big operators** `∏ x ∈ S: f(x)` and `∑ x ∈ S: f(x)`, with ASCII
+  spellings `prod` and `sum`, map to `Finset.prod` and `Finset.sum`.
+  - The ASCII spellings are soft keywords, so a definition named `sum` still
+    works.
+  - A big operator over a `Set` is a type error (`PL3010`).
+- **`gcd(a, b)`** is added to the prelude, mapped to `Nat.gcd`.
+- **Euler example.**
+  - Mathlib's `Nat.ModEq.pow_totient` is imported.
+  - The theorem is proved again elementarily, both in plain Lean and in
+    ProofLang with textbook definitions, and Fermat's little theorem is
+    derived from it.
+  - A bridge module proves the textbook statement with Mathlib's
+    group-theoretic theorem, so the kernel checks that the definitions agree.
+  - Everything is kernel-verified, 9 of 9 obligations, and the measurements
+    are pinned by a test.
+- The comparison metrics and the baseline compile-and-audit check are now
+  shared test helpers (`test/example/comparison_metrics.dart`,
+  `test/lean/baseline_support.dart`).
+
 ## 0.2.0
 
 A first Lean → ProofLang importer, and the language features it needs,

@@ -28,6 +28,8 @@ String sx(Expr e) => switch (e) {
   AbsExpr(:final operand) => '(abs ${sx(operand)})',
   QuantifierExpr(:final quantifier, :final binders, :final body) =>
     '(${quantifier.symbol} ${binders.map(sb).join(' ')} ${sx(body)})',
+  BigOperatorExpr(:final op, :final binder, :final body) =>
+    '(${op.symbol} ${sb(binder)} ${sx(body)})',
   LambdaExpr(:final binders, :final body) =>
     '(λ ${binders.map(sb).join(' ')} ${sx(body)})',
   IfExpr(:final condition, :final thenBranch, :final elseBranch) =>

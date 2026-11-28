@@ -1,0 +1,98 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'package:prooflang/prooflang.dart';
+import 'package:test/test.dart';
+
+import 'support.dart';
+
+/// Finite sets: `Finset(α)`, `range`, `card`, filters `{x ∈ S | P}` over a
+/// finite S, and the big operators `∏`/`∑` (ASCII `prod`/`sum`).
+void main() {
+  test('round-trip through the canonical printer', () {
+    for (final src in [
+      'theorem t: (∏ i ∈ range(3): i + 1) = 6\n',
+      'theorem t(n ∈ ℕ): ∑ i ∈ range(n): i = 0 ∨ n > 0\n',
+      'theorem t(n ∈ ℕ): card({r ∈ range(n) | gcd(n, r) = 1}) ≤ n\n',
+    ]) {
+      final first = parseString(src).module;
+      expect(parseString(src).diagnostics, isEmpty, reason: src);
+      final printed = const AstPrinter().printModule(first);
+      expect(printed, src);
+      expect(parseString(printed).module, first);
+    }
+  });
+
+  test('the ASCII spellings mean the same as ∏ and ∑', () {
+    expect(
+      hashOf('theorem t: (prod i ∈ range(3): i) = 0', 't'),
+      hashOf('theorem t: (∏ i ∈ range(3): i) = 0', 't'),
+    );
+    expect(
+      hashOf('theorem t: (sum i ∈ range(3): i) = 3', 't'),
+      hashOf('theorem t: (∑ i ∈ range(3): i) = 3', 't'),
+    );
+  });
+
+  test('`prod` and `sum` stay usable as names', () {
+    final c = compileOne(
+      'definition sum(a ∈ ℕ, b ∈ ℕ) → ℕ: a + b\n'
+      'theorem t: sum(1, 2) = 3\n',
+    );
+    expectClean(c);
+  });
+
+  test('a filter over a Finset is a Finset', () {
+    final c = compileOne(
+      'definition R(n ∈ ℕ) → Finset(ℕ): {r ∈ range(n) | gcd(n, r) = 1}\n',
+    );
+    expectClean(c);
+  });
+
+  test('a filter over a Set stays a Set', () {
+    final c = compileOne(
+      'definition S → Set(ℕ): {1}\n'
+      'definition T → Set(ℕ): {x ∈ S | x > 0}\n',
+    );
+    expectClean(c);
+  });
+
+  test('∪ keeps the operands\' collection type', () {
+    final c = compileOne(
+      'definition U(n ∈ ℕ) → Finset(ℕ): range(n) ∪ range(2)\n',
+    );
+    expectClean(c);
+  });
+
+  test('a big operator over a Set is an error', () {
+    final c = compileOne(
+      'definition S → Set(ℕ): {1}\n'
+      'theorem t: (∑ x ∈ S: x) = 1\n',
+    );
+    expect(errorCodes(c), [TypeCodes.notASet.id]);
+  });
+
+  test('the generated Lean uses Finset.prod, filter and card', () {
+    final c = compileOne(
+      'theorem t(n ∈ ℕ): '
+      'card({r ∈ range(n) | gcd(n, r) = 1}) ≤ ∏ i ∈ range(n): i + 1\n',
+    );
+    expectClean(c);
+    final env = c.environment;
+    final lean = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
+    expect(
+      lean,
+      contains(
+        'Finset.card (Finset.filter (fun (r : ℕ) => Nat.gcd n r = 1) '
+        '(Finset.range n)) ≤ Finset.prod (Finset.range n) '
+        '(fun (i : ℕ) => i + 1)',
+      ),
+    );
+  });
+}

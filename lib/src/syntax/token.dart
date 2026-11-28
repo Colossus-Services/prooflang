@@ -47,6 +47,10 @@ enum TokenKind {
   exists,
   existsUnique,
   lambda,
+
+  /// `∏` / `∑` over a finite set (ASCII: the soft keywords `prod` / `sum`).
+  bigProd,
+  bigSum,
   and,
   or,
   not,
@@ -123,6 +127,8 @@ const Map<TokenKind, String> canonicalSpelling = {
   TokenKind.exists: '∃',
   TokenKind.existsUnique: '∃!',
   TokenKind.lambda: 'λ',
+  TokenKind.bigProd: '∏',
+  TokenKind.bigSum: '∑',
   TokenKind.and: '∧',
   TokenKind.or: '∨',
   TokenKind.not: '¬',

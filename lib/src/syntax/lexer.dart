@@ -85,6 +85,8 @@ const Map<int, TokenKind> _unicodeOperators = {
   0x2200: TokenKind.forall, // ∀
   0x2203: TokenKind.exists, // ∃ (∃! handled separately)
   0x03BB: TokenKind.lambda, // λ
+  0x220F: TokenKind.bigProd, // ∏
+  0x2211: TokenKind.bigSum, // ∑
   0x2208: TokenKind.mem, // ∈
   0x2209: TokenKind.notMem, // ∉
   0x2286: TokenKind.subset, // ⊆
