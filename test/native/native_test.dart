@@ -4,6 +4,7 @@
 
 import 'dart:io';
 
+import 'package:prooflang/src/ir/ir_decl.dart';
 import 'package:prooflang/src/kernel/kernel_certificate.dart';
 import 'package:prooflang/src/kernel/kernel_check.dart';
 import 'package:prooflang/src/kernel/kernel_env.dart' as k;
@@ -27,21 +28,50 @@ void main() {
     );
   });
 
-  /// The statement of theorem `t` in [source], as a kernel term.
-  k.Expr statementOf(String source) {
-    final c = compileOne(source);
-    expectClean(c);
-    final o = moduleNamed(c, 'M').obligations.single;
-    return NativeElaborator().statement(o.context, o.goal);
-  }
-
   var counter = 0;
 
+  /// The statement of theorem `t` in [source], as a kernel term. With
+  /// [prover], [source]'s definitions are compiled natively first (under
+  /// fresh names: the snapshot environment is shared by the tests) and
+  /// registered as project definitions.
+  k.Expr statementOf(String source, {NativeProver? prover}) {
+    final c = compileOne(source);
+    expectClean(c);
+    final m = moduleNamed(c, 'M');
+    final elaborator = NativeElaborator();
+    if (prover != null) {
+      for (final d in m.decls.whereType<IrDefinition>()) {
+        final name = KName.parse('native_def_${counter++}');
+        final (type, value) = elaborator.definition(d, name);
+        Kernel(snapshot.env).add(
+          k.DefinitionDecl(
+            name,
+            const [],
+            type,
+            value,
+            nativeHints(value, snapshot.env),
+          ),
+        );
+        elaborator.constants[d.ref] = name;
+        prover.projectDefinitions.add(name);
+      }
+    }
+    final o = m.obligations.single;
+    return elaborator.statement(o.context, o.goal);
+  }
+
   /// Proves [source]'s theorem natively; the kernel must then accept it.
-  bool provesNatively(String source, {bool induction = false}) {
-    final statement = statementOf(source);
-    final proof = NativeProver(snapshot.env)
-        .prove(statement, induction: induction);
+  bool provesNatively(
+    String source, {
+    bool induction = false,
+    bool withDefinitions = false,
+  }) {
+    final prover = NativeProver(snapshot.env);
+    final statement = statementOf(
+      source,
+      prover: withDefinitions ? prover : null,
+    );
+    final proof = prover.prove(statement, induction: induction);
     if (proof == null) return false;
     Kernel(snapshot.env).add(
       k.TheoremDecl(
@@ -76,6 +106,88 @@ void main() {
     ]) {
       test(name, () => expect(provesNatively(source), isTrue));
     }
+
+    for (final (name, source) in [
+      (
+        'ring: (a + b)^2',
+        'theorem t(a, b ∈ ℕ): (a + b)^2 = a^2 + 2 * a * b + b^2',
+      ),
+      ('ring: commutativity', 'theorem t(a, b ∈ ℕ): a * b + 0 = b * a'),
+      ('ring: n * (n + 1)', 'theorem t(n ∈ ℕ): n * (n + 1) = n^2 + n'),
+      (
+        'hypothesis: equation',
+        'theorem t(a, b ∈ ℕ, h: a = 2 * b): a + b = 3 * b',
+      ),
+      (
+        'hypothesis: ≤ chain',
+        'theorem t(a, b, c ∈ ℕ, h1: a ≤ b, h2: b ≤ c): a ≤ c + 1',
+      ),
+      ('hypothesis: < scaled', 'theorem t(x ∈ ℕ, h: 0 < x): 1 < 2 * x + 1'),
+      (
+        'hypothesis: power step',
+        'theorem t(k ∈ ℕ, h: k < 2^k): k + 1 < 2^(k + 1)',
+      ),
+    ]) {
+      test(name, () => expect(provesNatively(source), isTrue));
+    }
+
+    for (final (name, source) in [
+      ('ring: false identity', 'theorem t(a, b ∈ ℕ): (a + b)^2 = a^2 + b^2'),
+      ('hypothesis: false', 'theorem t(a, b ∈ ℕ, h: a ≤ b): b ≤ a'),
+    ]) {
+      test(name, () => expect(provesNatively(source), isFalse));
+    }
+
+    test('a variable exponent plus a large literal does not overflow', () {
+      // `2^(n + 3000)` once unfolded one successor per unit: a stack
+      // overflow that crashed `build --native`. Now one step, then an
+      // atom: answered (here: not proved) at once.
+      final watch = Stopwatch()..start();
+      expect(
+        provesNatively('theorem t(n ∈ ℕ): 1 ≤ 2^(n + 3000)', induction: true),
+        isFalse,
+      );
+      expect(provesNatively('theorem t(n ∈ ℕ): 2^(n + 100000) ≥ 1'), isFalse);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+    });
+
+    test('an induction step is found among many hypotheses', () {
+      // Three equations give six `≤` facts before the induction
+      // hypothesis, which must still be tried (it is newest, so first).
+      expect(
+        provesNatively(
+          'theorem t(a, b, c ∈ ℕ, h1: a = 1, h2: b = 2, h3: c = 3, n ∈ ℕ): '
+          'n < 2^n',
+          induction: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('induction with a hypothesis step: n < 2^n', () {
+      expect(
+        provesNatively('theorem t(n ∈ ℕ): n < 2^n', induction: true),
+        isTrue,
+      );
+    });
+
+    test('induction with a ring step: Gauss', () {
+      expect(
+        provesNatively(
+          '''
+definition s(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 0
+        k + 1 ↦ s(k) + (k + 1)
+
+theorem t(n ∈ ℕ): 2 * s(n) = n * (n + 1)
+''',
+          induction: true,
+          withDefinitions: true,
+        ),
+        isTrue,
+      );
+    });
 
     test('induction uses the hypotheses before its variable', () {
       // The base case computes to `m = 7`: it needs `h`, bound before `n`

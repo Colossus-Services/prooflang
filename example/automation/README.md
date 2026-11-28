@@ -15,9 +15,9 @@ Moving a row is deliberate: update the test's pins and this table together.
 | Strategy | Module | Closed | Total | Rate | Native (no Lean) |
 |---|---|---|---|---|---|
 | `automatic` | `Automatic.prooflang` | 10 | 12 | 83% | 5 |
-| `induction(on = x)` | `Induction.prooflang` | 8 | 9 | 89% | 2 |
-| `simplify` / `rewrite` | `Simplify.prooflang` | 8 | 9 | 89% | 6 |
-| `search(depth, timeout)` | `Search.prooflang` | 7 | 8 | 88% | 3 |
+| `induction(on = x)` | `Induction.prooflang` | 8 | 9 | 89% | 6 |
+| `simplify` / `rewrite` | `Simplify.prooflang` | 8 | 9 | 89% | 8 |
+| `search(depth, timeout)` | `Search.prooflang` | 7 | 8 | 88% | 6 |
 
 `Support.prooflang` holds the definitions and helper lemmas, proved by
 explicit tactics. It is not a strategy benchmark.
@@ -26,12 +26,19 @@ explicit tactics. It is not a strategy benchmark.
 itself, with no Lean installed: each proof is checked by ProofLang's kernel
 and its statement linked back by hash (`doc/independent_verification.md`).
 `test/native/native_benchmark_test.dart` pins those sets too.
-- **Native proofs:** literal arithmetic, `decide`, linear arithmetic over ℕ
-  (Init's `Nat.Internal.Linear`), `∧`, `∨` and `∃`, and induction on ℕ,
-  over the project's own definitions, recursive ones included.
+- **Native proofs:**
+  - literal arithmetic and `decide`;
+  - linear arithmetic over ℕ (Init's `Nat.Internal.Linear`);
+  - ring identities over ℕ (Init's `Nat.Internal.SOM`);
+  - linear combinations of hypotheses, checked by either;
+  - `∧`, `∨` and `∃`;
+  - induction on ℕ.
+
+  All of these also work over the project's own definitions, recursive
+  ones included. That is how the `gauss`, `sum_odd` and `pow2` induction
+  steps close.
 - **What still needs Lean:**
-  - non-linear arithmetic (`gauss`);
-  - linear arithmetic that needs a hypothesis (the `pow2` steps);
+  - `pow2_ge_square`, which holds only from 4 on;
   - `∣`;
   - inductive types other than ℕ (`Tree`);
   - ℤ and ℝ;

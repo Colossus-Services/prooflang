@@ -191,10 +191,12 @@ trusted**: everything it produces goes through the kernel,
 statement linking and pins like any certificate.
 
 - **The library: `lib/src/native/init_snapshot.plcert`.** A certificate of
-  the 707 `Init` declarations native proofs use (`Nat`, its instances,
-  `Decidable`, `Nat.rec`, the linear-arithmetic reflection), *proofs
-  included*. It was exported from Lean once and is re-checked by the kernel
-  on every native build (0.2 s), so nothing in it is trusted.
+  the 858 `Init` declarations native proofs use, *proofs included*:
+  `Nat` and its instances, `Decidable`, `Nat.rec`, order lemmas, and the
+  linear-arithmetic and ring reflection. It is exported from Lean by
+  `tool/native_snapshot.dart`, whose root list is the record of what native
+  proofs may use. It is re-checked by the kernel on every native build
+  (0.2 s), so nothing in it is trusted.
 - **Elaboration** (`native_elaborator.dart`): ProofLang IR to kernel terms,
   for natural numbers with `+ - * / % ^`, the relations `= ≠ < ≤ > ≥`,
   `∧ ∨ ¬ → ↔`, `Prop` variables, `∀` and `∃` over ℕ, and the project's own
@@ -213,6 +215,18 @@ statement linking and pins like any certificate.
   - **linear arithmetic over ℕ**, by reflection through Init's
     `Nat.Internal.Linear` (the engine of Lean's `simp_arith`), with the
     project's definitions unfolded and everything non-linear as atoms;
+  - **ring identities over ℕ** (since 0.8.0), by reflection through
+    Init's `Nat.Internal.SOM` (sums of monomials). Powers with a literal
+    exponent are expanded as `Nat.pow` computes;
+  - **linear combinations of hypotheses** (since 0.8.0), each checked by
+    one of the two above:
+    - an equation from an equation hypothesis, scaled, then cancelled;
+    - an inequality from one or two scaled order hypotheses, with
+      equations used in both directions;
+    - `=` also from `≤` both ways.
+
+    The search picks coefficients from 1 to 3; it is untrusted like the
+    rest, and its result is kernel-checked;
   - `∧`, `∨`, and `∃` with small witnesses;
   - citation of an earlier native theorem;
   - induction on ℕ (`Nat.rec`), whose step can also close by congruence
@@ -220,17 +234,17 @@ statement linking and pins like any certificate.
 
   Anything else is reported with the reason it needs Lean.
 
-On the automation benchmark, **16 of 41 obligations are proved, certified
-and verified with no Lean installed** (`example/automation/README.md`, pinned
-by `test/native/native_benchmark_test.dart`). The 20-module benchmark
+On the automation benchmark, **25 of 41 obligations are proved, certified
+and verified with no Lean installed** (16 in 0.7.0; see
+`example/automation/README.md`, pinned by
+`test/native/native_benchmark_test.dart`). The 20-module benchmark
 proves none natively: all of its proofs are hand-written Lean `by:` blocks,
 or about ℝ and sets.
 
 Next, by value:
-- linear arithmetic using hypotheses (Fourier–Motzkin certificates), for
-  most remaining induction steps;
-- a proof-producing `ring` normaliser;
+- `∣` (divisibility, as `∃ k, b = a * k` with ring-checked witnesses);
 - ℤ;
+- induction from a base other than 0 (`pow2_ge_square`);
 - user inductive types (recursors other than `Nat.rec`);
 - a Mathlib snapshot, for ℝ and sets.
 
@@ -242,5 +256,5 @@ certificate made with it.
 - **Stage 1 (0.6.0, done):** verification without Lean. Certificates, the
   kernel, `verify --offline`, statement linking, pins, and the no-Lean CI
   job.
-- **Stage 2 (0.7.0, first fragment done):** building without Lean, as
-  above. The fragment grows by the list above.
+- **Stage 2 (first fragment in 0.7.0; ring and hypotheses in 0.8.0):**
+  building without Lean, as above. The fragment grows by the list above.
