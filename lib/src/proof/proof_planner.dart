@@ -50,6 +50,30 @@ final class SorryPlan extends ProofPlan {
   const SorryPlan();
 }
 
+/// A structured proof: each claim proved by its own plan (in the theorem's
+/// context extended with the earlier claims), then [conclusion] closes the
+/// goal with every claim available.
+final class StepsPlan extends ProofPlan {
+  final List<HavePlan> haves;
+  final ProofPlan conclusion;
+
+  const StepsPlan(this.haves, this.conclusion);
+}
+
+/// One claim of a [StepsPlan].
+final class HavePlan {
+  final String name;
+
+  /// Under [context].
+  final IrTerm statement;
+
+  /// The theorem's context followed by the earlier claims.
+  final List<IrContextEntry> context;
+  final ProofPlan plan;
+
+  const HavePlan(this.name, this.statement, this.context, this.plan);
+}
+
 /// The `strategy automatic` portfolio, in order (cheap and specific first,
 /// general search last). Every alternative must *close* the goal: the
 /// generator wraps each as `(intros; tac; done)`, so a tactic that merely
@@ -91,6 +115,39 @@ final class ProofPlanner {
         return const SorryPlan();
       case IrTacticProof(:final text, :final span):
         return TacticPlan(text, span);
+      case IrStructuredProof(:final haves, :final conclusion):
+        // Each claim is planned as an obligation of its own, so direct
+        // resolution and the strategies apply to it unchanged.
+        final context = [...o.context];
+        final planned = <HavePlan>[];
+        for (final h in haves) {
+          final sub = IrObligation(
+            id: h.id,
+            origin: o.origin,
+            context: List.of(context),
+            goal: h.statement,
+            proof: h.proof,
+            span: h.span,
+          );
+          planned.add(HavePlan(h.name, h.statement, sub.context, plan(sub)));
+          context.add(
+            IrContextEntry(
+              IrBinder(h.name, h.statement),
+              ContextKind.hypothesis,
+            ),
+          );
+        }
+        // The goal itself is the theorem's: resolve it against the
+        // original context (a theorem stating it has those parameters).
+        final closing = IrObligation(
+          id: o.id,
+          origin: o.origin,
+          context: o.context,
+          goal: o.goal,
+          proof: conclusion,
+          span: o.span,
+        );
+        return StepsPlan(planned, plan(closing));
       case IrStrategyProof(:final name, :final span):
         final self = switch (o.origin) {
           TheoremOrigin(:final theorem) => theorem,

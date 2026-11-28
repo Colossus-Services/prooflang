@@ -847,6 +847,7 @@ final class Parser {
   ProofStep _parseProofBody() {
     if (_accept(TokenKind.newline)) {
       _expectIndent('with the proof');
+      if (_atHaveStart()) return _parseStructuredProof();
       final step = _parseProofStep();
       _expectLineEnd('after the proof step');
       _expectDedent('after the proof step');
@@ -855,6 +856,49 @@ final class Parser {
     final step = _parseProofStep();
     _expectLineEnd('after the proof step');
     return step;
+  }
+
+  /// `have name:` — a soft keyword, only at the start of a proof line and
+  /// followed by a name and `:`.
+  bool _atHaveStart() =>
+      _atWord('have') &&
+      _peek().kind == TokenKind.identifier &&
+      _peek(2).kind == TokenKind.colon;
+
+  /// The block of a [StructuredProof], after its INDENT: `have` lines, then
+  /// optionally one closing step, then the block's DEDENT.
+  StructuredProof _parseStructuredProof() {
+    final start = _current.span.start;
+    final steps = <HaveStep>[];
+    ProofStep? conclusion;
+    _parseBlockItems('of the proof', () {
+      if (conclusion != null) {
+        _fail(
+          ParseCodes.expectedProofStep,
+          'the closing step must be the last line of the proof',
+          hints: ['move the `have` lines above it'],
+        );
+      }
+      if (!_atHaveStart()) {
+        conclusion = _parseProofStep();
+        _expectLineEnd('after the closing step');
+        return;
+      }
+      final haveStart = _advance().span.start; // 'have'
+      final name = _expectIdentifier("after 'have'");
+      _expectColon('after the claim name');
+      final statement = _parseExpr();
+      ProofStep? justification;
+      _expectLineEnd('after the claim');
+      if (_accept(TokenKind.indent)) {
+        // `have h: P` followed by an indented step that proves P.
+        justification = _parseProofStep();
+        _expectLineEnd('after the step proving the claim');
+        _expectDedent('after the step proving the claim');
+      }
+      steps.add(HaveStep(_spanFrom(haveStart), name, statement, justification));
+    });
+    return StructuredProof(_spanFrom(start), steps, conclusion);
   }
 
   ProofStep _parseProofStep() {

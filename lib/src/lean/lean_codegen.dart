@@ -454,9 +454,24 @@ final class _ModuleWriter {
     if (o.origin case TheoremOrigin(:final theorem)) {
       gen.planner.recordTheorem(o.id, theorem);
     }
+    // A lone `by:` block keeps its historical 4-space indentation; every
+    // other top-level plan starts at 2.
+    _emitPlan(plan, scope, context, plan is TacticPlan ? 4 : 2, leanName);
+  }
+
+  /// Writes the tactic lines of [plan] at [indent] spaces. [context] are
+  /// the binders the plan's goal is under, the last ones on [scope].
+  void _emitPlan(
+    ProofPlan plan,
+    _Scope scope,
+    List<IrContextEntry> context,
+    int indent,
+    String leanName,
+  ) {
+    final pad = ' ' * indent;
     switch (plan) {
       case SorryPlan():
-        _line('  sorry');
+        _line('${pad}sorry');
       case ReferencePlan(:final theorem):
         final args = [
           for (var i = 0; i < context.length; i++)
@@ -464,19 +479,18 @@ final class _ModuleWriter {
               scope.nameAt(scope.length - context.length + i),
         ];
         _line(
-          '  exact ${LeanNames.declaration(theorem)}'
+          '${pad}exact ${LeanNames.declaration(theorem)}'
           '${args.map((a) => ' $a').join()}',
         );
       case PortfolioPlan(:final alternatives):
-        _line('  first');
+        _line('${pad}first');
         for (final a in alternatives) {
-          _line('    | (intros; $a; done)');
+          _line('$pad  | (intros; $a; done)');
         }
       case TacticPlan(:final text, :final span):
-        const indent = 4;
         final start = _nextLine;
         for (final l in text.split('\n')) {
-          _line(l.isEmpty ? '' : '${' ' * indent}$l');
+          _line(l.isEmpty ? '' : '$pad$l');
         }
         if (span != null) {
           _map.add(
@@ -490,6 +504,20 @@ final class _ModuleWriter {
             ),
           );
         }
+      case StepsPlan(:final haves, :final conclusion):
+        // `have name : P := by …` per claim (each name joins the scope for
+        // the later claims), then the closing step in the same block.
+        var inner = scope;
+        for (final h in haves) {
+          final statement = _term(h.statement, inner);
+          // The claim's own proof sees the earlier claims, not itself.
+          final before = inner;
+          inner = inner.child(h.name);
+          final name = inner.last;
+          _line('${pad}have $name : $statement := by');
+          _emitPlan(h.plan, before, h.context, indent + 2, leanName);
+        }
+        _emitPlan(conclusion, scope, context, indent, leanName);
     }
   }
 

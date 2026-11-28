@@ -30,6 +30,8 @@ abstract interface class AstVisitor<R> {
   R visitStrategyStep(StrategyStep node);
   R visitNamedArgument(NamedArgument node);
   R visitTacticStep(TacticStep node);
+  R visitStructuredProof(StructuredProof node);
+  R visitHaveStep(HaveStep node);
   R visitBinder(Binder node);
   R visitGivenBinder(GivenBinder node);
   R visitGivenHypothesis(GivenHypothesis node);

@@ -239,6 +239,30 @@ proof second_copy: strategy automatic
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );
+
+    test(
+      'a structured proof: each claim and the goal are kernel-checked',
+      () async {
+        File('${tmp.path}/Steps.prooflang').writeAsStringSync(
+          'module Steps\n'
+          'theorem sq_sum_le(a ∈ ℝ, b ∈ ℝ): (a + b) ^ 2 ≤ 2 * (a ^ 2 + b ^ 2)\n'
+          'proof sq_sum_le:\n'
+          '    have diff: 2 * (a ^ 2 + b ^ 2) - (a + b) ^ 2 = (a - b) ^ 2\n'
+          '    have nonneg: (a - b) ^ 2 ≥ 0\n'
+          '        by: positivity\n'
+          '    strategy automatic\n'
+          // A false claim must fail the theorem, even if the goal is true.
+          'theorem bad(n ∈ ℕ): n = n\n'
+          'proof bad:\n'
+          '    have wrong: n + 1 = n\n'
+          '    by: rfl\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['sq_sum_le']!['status'], 'verified');
+        expect(r['bad']!['status'], isNot('verified'));
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
   });
 
   group('std prelude', skip: skip, () {

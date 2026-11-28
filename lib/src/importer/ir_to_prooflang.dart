@@ -107,6 +107,10 @@ final class ImportPrinter {
           textSpan: _s,
         ),
         IrStrategyProof(:final name) => StrategyStep(_s, _id(name)),
+        // Imports always cite the original Lean theorem (a tactic proof).
+        IrStructuredProof() => throw UnprintableIrError(
+          'imported theorem with a structured proof',
+        ),
         null => throw UnprintableIrError('imported theorem without a proof'),
       });
 

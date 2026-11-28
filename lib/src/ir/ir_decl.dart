@@ -61,6 +61,39 @@ final class IrStrategyProof extends IrProofSpec {
     : args = Map.unmodifiable(args);
 }
 
+/// A structured proof: claims proved one by one, then the goal. Each
+/// [IrHave.statement] is under the obligation's context followed by the
+/// earlier claims (as hypotheses), like a telescope.
+final class IrStructuredProof extends IrProofSpec {
+  final List<IrHave> haves;
+  final IrProofSpec conclusion;
+
+  IrStructuredProof(List<IrHave> haves, this.conclusion, {super.span})
+    : haves = List.unmodifiable(haves);
+}
+
+/// `have name: statement`, proved by [proof].
+@immutable
+final class IrHave {
+  final String name;
+  final IrTerm statement;
+  final IrProofSpec proof;
+
+  /// The claim's obligation id: the semantic hash of its sequent (the
+  /// theorem's context, the earlier claims, ⊢ [statement]), so the planner
+  /// can resolve it directly against a theorem that states it.
+  final String id;
+  final SourceSpan? span;
+
+  const IrHave(
+    this.name,
+    this.statement,
+    this.proof, {
+    required this.id,
+    this.span,
+  });
+}
+
 /// A strategy argument value (`language_spec.md` §6: naturals, durations,
 /// identifiers).
 @immutable

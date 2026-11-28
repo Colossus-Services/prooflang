@@ -177,6 +177,7 @@ String _render(Compilation c) {
         null => 'open',
         IrStrategyProof(:final name) => 'strategy $name',
         IrTacticProof() => 'by',
+        IrStructuredProof() => 'structured',
       };
       out.writeln(
         '  obligation $origin [$proof]: ${printer.sequent(o.context, o.goal)}',

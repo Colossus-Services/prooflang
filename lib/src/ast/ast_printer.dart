@@ -150,6 +150,14 @@ final class AstPrinter {
     TacticStep(:final text, inline: true) => 'by: $text',
     TacticStep(:final text) =>
       'by:\n${text.split('\n').map((l) => l.isEmpty ? '' : '$lineIndent$_step$l').join('\n')}',
+    // One claim per line, each justification indented under its claim;
+    // the caller has already written [lineIndent] before the first line.
+    StructuredProof(:final steps, :final conclusion) => [
+      for (final s in steps)
+        'have ${s.name.name}: ${printExpr(s.statement, indent: lineIndent)}'
+            '${s.justification == null ? '' : '\n$lineIndent$_step${_proofStep(s.justification!, '$lineIndent$_step')}'}',
+      if (conclusion != null) _proofStep(conclusion, lineIndent),
+    ].join('\n$lineIndent'),
   };
 
   String _params(List<Binder>? params) =>

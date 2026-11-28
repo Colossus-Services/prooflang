@@ -786,7 +786,7 @@ final class _ModuleElaborator {
       final proofDecl = byName[d.ref.name];
       IrProofSpec? spec;
       if (proofDecl != null) {
-        spec = _proofSpec(proofDecl.step);
+        spec = _proofSpec(proofDecl.step, theorem: d);
         if (spec != null) {
           _decls[i] = d.withProof(spec);
           env.add(
@@ -824,12 +824,26 @@ final class _ModuleElaborator {
   }
 
   /// Validates and converts a proof step; reports and returns null if the
-  /// strategy or its arguments are invalid.
-  IrProofSpec? _proofSpec(ProofStep step) {
+  /// strategy or its arguments are invalid. [theorem] is the theorem being
+  /// proved (absent for instance laws), which a structured proof needs.
+  IrProofSpec? _proofSpec(ProofStep step, {IrTheorem? theorem}) {
     switch (step) {
       case TacticStep(:final text, :final textSpan):
         // The text's own span, so Lean errors map to the tactic's lines.
         return IrTacticProof(text, span: textSpan);
+      case StructuredProof():
+        if (theorem == null) {
+          sink.add(
+            Diagnostic(
+              SemanticCodes.unsupportedConstruct,
+              step.span,
+              'structured proofs (`have`) are for theorems; prove a law with '
+              'a strategy or `by:`',
+            ),
+          );
+          return null;
+        }
+        return _structuredProof(step, theorem);
       case StrategyStep(:final name, :final args, :final span):
         final allowed = _strategyArguments[name.name];
         if (allowed == null) {
@@ -889,6 +903,70 @@ final class _ModuleElaborator {
         }
         return IrStrategyProof(name.name, values, span: span);
     }
+  }
+
+  /// `have` claims are elaborated in [theorem]'s context, reopened as
+  /// locals, each claim then joining it as a hypothesis for the next ones —
+  /// so they are type-checked ProofLang statements, not opaque text.
+  /// Reports and returns null if a claim or a step is invalid.
+  IrStructuredProof? _structuredProof(StructuredProof p, IrTheorem theorem) {
+    _begin(theorem.ref.name);
+    final locals = <_Local>[];
+    for (final e in theorem.context) {
+      locals.add(
+        _push(
+          e.binder.name,
+          instantiateTelescope(e.binder.type, [for (final l in locals) l.fvar]),
+          e.kind,
+        ),
+      );
+    }
+    final haves = <IrHave>[];
+    var ok = true;
+    for (final s in p.steps) {
+      try {
+        final claim = _elab(s.statement, expected: IrSort.prop);
+        _expectProp(claim, s.statement);
+        _defaultLiterals();
+        final statement = _finish(
+          _abstractAll(claim.term, [for (final l in locals) l.fvar.id]),
+          s.span,
+        );
+        final proof = s.justification == null
+            ? IrStrategyProof('automatic', const {}, span: s.span)
+            : _proofSpec(s.justification!);
+        if (proof == null) {
+          ok = false;
+        } else {
+          haves.add(
+            IrHave(
+              s.name.name,
+              statement,
+              proof,
+              id: _hasher.hashSequent(_finishTelescope(locals), statement),
+              span: s.span,
+            ),
+          );
+        }
+        // Later claims may use this one, as a hypothesis named after it.
+        locals.add(
+          _push(
+            s.name.name,
+            claim.term,
+            ContextKind.hypothesis,
+            span: s.name.span,
+          ),
+        );
+      } on _ElabError {
+        // Reported; later claims that use this one fail quietly with it.
+        return null;
+      }
+    }
+    final conclusion = p.conclusion == null
+        ? IrStrategyProof('automatic', const {}, span: p.span)
+        : _proofSpec(p.conclusion!);
+    if (!ok || conclusion == null) return null;
+    return IrStructuredProof(haves, conclusion, span: p.span);
   }
 
   static Duration _duration(BigInt amount, DurationUnit unit) {

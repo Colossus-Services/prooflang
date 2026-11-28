@@ -154,6 +154,18 @@ abstract final class IrJson {
 
   static Map<String, Object?>? proof(IrProofSpec? p) => switch (p) {
     null => null,
+    IrStructuredProof(:final haves, :final conclusion) => {
+      'kind': 'structured',
+      'haves': [
+        for (final h in haves)
+          {
+            'name': h.name,
+            'statement': term(h.statement),
+            'proof': proof(h.proof),
+          },
+      ],
+      'conclusion': proof(conclusion),
+    },
     IrTacticProof(:final text) => {'kind': 'tactic', 'text': text},
     IrStrategyProof(:final name, :final args) => {
       'kind': 'strategy',
