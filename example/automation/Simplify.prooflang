@@ -1,0 +1,35 @@
+module Automation.Simplify
+
+import Automation.Support
+
+-- `strategy simplify` (lemmas from the lemma index) and
+-- `strategy simplify(using = […])` / `strategy rewrite(using = […])`.
+
+theorem triple_eq(n ∈ ℕ): triple(n) = 3 * n
+proof triple_eq: strategy simplify(using = [triple])
+
+theorem double_add_self(n ∈ ℕ): double(n) + n = 3 * n
+proof double_add_self: strategy simplify
+
+theorem triple_as_double(n ∈ ℕ): triple(n) = double(n) + n
+proof triple_as_double: strategy simplify
+
+theorem double_add(a, b ∈ ℕ): double(a + b) = double(a) + double(b)
+proof double_add: strategy simplify
+
+theorem double_double(n ∈ ℕ): double(double(n)) = 4 * n
+proof double_double: strategy simplify
+
+theorem double_sq(n ∈ ℕ): double(n) ^ 2 = 4 * n ^ 2
+proof double_sq: strategy simplify
+
+theorem double_ne_odd(n ∈ ℕ): double(n) ≠ 2 * n + 1
+proof double_ne_odd: strategy simplify
+
+theorem mul_comm_add_zero(a, b ∈ ℕ): a * b + 0 = b * a
+proof mul_comm_add_zero: strategy rewrite(using = [Nat.add_zero, Nat.mul_comm])
+
+-- Out of reach: a parity fact no rewriting with these lemmas exposes.
+
+theorem two_dvd_consecutive(n ∈ ℕ): 2 ∣ n * (n + 1)
+proof two_dvd_consecutive: strategy simplify

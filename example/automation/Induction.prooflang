@@ -1,0 +1,36 @@
+module Automation.Induction
+
+import Automation.Support
+
+-- `strategy induction(on = x)`: each case with the goal's definitions
+-- unfolded, then the portfolio.
+
+theorem gauss(n ∈ ℕ): 2 * sum_to(n) = n * (n + 1)
+proof gauss: strategy induction(on = n)
+
+theorem sum_odd_square(n ∈ ℕ): sum_odd(n) = n ^ 2
+proof sum_odd_square: strategy induction(on = n)
+
+theorem pow2_pos(n ∈ ℕ): pow2(n) > 0
+proof pow2_pos: strategy induction(on = n)
+
+theorem sum_to_ge(n ∈ ℕ): sum_to(n) ≥ n
+proof sum_to_ge: strategy induction(on = n)
+
+theorem pow2_gt(n ∈ ℕ): pow2(n) ≥ n + 1
+proof pow2_gt: strategy induction(on = n)
+
+theorem size_mirror(t: Tree(ℕ)): size(mirror(t)) = size(t)
+proof size_mirror: strategy induction(on = t)
+
+theorem mirror_mirror(t: Tree(ℕ)): mirror(mirror(t)) = t
+proof mirror_mirror: strategy induction(on = t)
+
+theorem sum_to_mono(n ∈ ℕ): sum_to(n) ≤ sum_to(n + 1)
+proof sum_to_mono: strategy induction(on = n)
+
+-- Out of reach: the induction hypothesis must be generalised (the claim
+-- only holds from 4 on, so the base case is not `n = 0`).
+
+theorem pow2_ge_square(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
+proof pow2_ge_square: strategy induction(on = n)

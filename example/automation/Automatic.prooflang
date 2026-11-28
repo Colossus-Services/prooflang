@@ -1,0 +1,42 @@
+module Automation.Automatic
+
+-- `strategy automatic`: the fixed portfolio (rfl, assumption, simp_all,
+-- omega, norm_num, linarith, nlinarith, positivity, ring, aesop).
+
+theorem add_zero_right(n ∈ ℕ): n + 0 = n
+proof add_zero_right: strategy automatic
+
+theorem succ_le_of_lt(a, b ∈ ℕ, h: a < b): a + 1 ≤ b
+proof succ_le_of_lt: strategy automatic
+
+theorem square_of_sum(x, y ∈ ℤ): (x + y) ^ 2 = x ^ 2 + 2 * x * y + y ^ 2
+proof square_of_sum: strategy automatic
+
+theorem square_nonneg(x ∈ ℝ): 0 ≤ x ^ 2
+proof square_nonneg: strategy automatic
+
+theorem le_trans_three(x, y ∈ ℝ, h1: x ≤ y, h2: y ≤ 3): x ≤ 3
+proof le_trans_three: strategy automatic
+
+theorem two_pow_ten: (2 : ℕ) ^ 10 = 1024
+proof two_pow_ten: strategy automatic
+
+theorem and_swap(p, q: Prop, h: p ∧ q): q ∧ p
+proof and_swap: strategy automatic
+
+theorem from_hypothesis(n ∈ ℕ, h: n > 5): n > 5
+proof from_hypothesis: strategy automatic
+
+theorem mul_nonneg_of(x, y ∈ ℝ, hx: 0 ≤ x, hy: 0 ≤ y): 0 ≤ x * y
+proof mul_nonneg_of: strategy automatic
+
+theorem lt_of_lt_of_le_ints(a, b, c ∈ ℤ, h1: a < b, h2: b ≤ c): a < c + 1
+proof lt_of_lt_of_le_ints: strategy automatic
+
+-- Out of the portfolio's reach: number theory that needs a lemma.
+
+theorem six_dvd_three_consecutive(n ∈ ℕ): 6 ∣ n * (n + 1) * (n + 2)
+proof six_dvd_three_consecutive: strategy automatic
+
+theorem le_of_dvd_pos(a, b ∈ ℕ, h: a ∣ b, hb: 0 < b): a ≤ b
+proof le_of_dvd_pos: strategy automatic

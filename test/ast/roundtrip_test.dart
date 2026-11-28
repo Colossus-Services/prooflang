@@ -39,6 +39,7 @@ void main() {
 
   final corpora = [
     Directory('example/benchmark'),
+    Directory('example/automation'),
     Directory('example/prooflang_project'),
     Directory('test/golden/valid'),
   ];
