@@ -140,9 +140,9 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
       let closed := (← getGoals).length < goalsBefore
       let cost := if closed then node.cost else node.cost + 1
       if cost > depth then continue
-      let key ← goalsKey
-      if seen.contains key then continue
-      seen := seen.insert key
+      let stateKey ← goalsKey
+      if seen.contains stateKey then continue
+      seen := seen.insert stateKey
       frontier := frontier.push { state := ← saveState, script, score := ← score, cost }
   root.restore (restoreInfo := true)
   throwError "ProofLang search: no proof within depth {depth} and {timeoutMs} ms \

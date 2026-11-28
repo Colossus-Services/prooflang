@@ -50,6 +50,13 @@ enum BinaryOperator {
   bool get isRelation => bindingPower == relationPower;
 
   static const relationPower = 60;
+
+  /// The binding power of a `calc:` line's term after the relation [op]:
+  /// above the relations, so the term is never itself a relation — except
+  /// in an `↔` chain, whose terms are propositions (`b = c`, `p ∧ q`) and
+  /// are read just above `↔`. Shared by the parser and the printer.
+  static int calcTermPower(BinaryOperator op) =>
+      op == iff ? iff.bindingPower + 1 : relationPower + 1;
 }
 
 enum UnaryOperator {

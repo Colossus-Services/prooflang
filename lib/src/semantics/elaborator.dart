@@ -359,7 +359,13 @@ final class _ModuleElaborator {
       resultType = _elabType(d.resultType!).term;
       // The definition may refer to itself only through its declared type.
       _selfRef = ref;
-      _selfType = closePi(_telescope(params), resultType);
+      // The parameters are abstracted out of the result type too, so a
+      // self-call `f(n - 1)` instantiates it (`Fin(n - 1 + 1)`), instead of
+      // keeping the outer `n`.
+      _selfType = closePi(
+        _telescope(params),
+        _abstractAll(resultType, [for (final l in params) l.fvar.id]),
+      );
     }
     final body = _elab(d.body, expected: resultType);
     final type = resultType ?? body.type;
@@ -659,7 +665,12 @@ final class _ModuleElaborator {
   IrInductive _elabInductive(InductiveDecl d, ConstRef ref) {
     final (params, headerType) = _inductiveHeader(d);
     _selfRef = ref;
-    _selfType = closePi(_telescope(params), headerType);
+    // Abstracted like the pre-registered header: an index type may mention
+    // the parameters (`→ Fin(n) → Type`).
+    _selfType = closePi(
+      _telescope(params),
+      _abstractAll(headerType, [for (final l in params) l.fvar.id]),
+    );
     final constructors = <IrConstructor>[];
     final seen = <String>{};
     for (final c in d.constructors) {

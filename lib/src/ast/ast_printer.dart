@@ -175,7 +175,7 @@ final class AstPrinter {
       '$lineIndent$_step${printExpr(first, indent: '$lineIndent$_step')}',
       for (final l in links)
         '$lineIndent$_step${l.op.symbol} '
-            '${_expr(l.term, BinaryOperator.relationPower + 1, tail: true, indent: '$lineIndent$_step')}'
+            '${_expr(l.term, BinaryOperator.calcTermPower(l.op), tail: true, indent: '$lineIndent$_step')}'
             '${l.justification == null ? '' : '\n$lineIndent$_step$_step${_proofStep(l.justification!, '$lineIndent$_step$_step')}'}',
     ].join('\n'),
     // One claim per line, each justification indented under its claim;

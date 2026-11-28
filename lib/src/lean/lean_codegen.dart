@@ -233,6 +233,8 @@ final class _ModuleWriter {
     IrStrategyProof(:final name) => name == 'search',
     IrStructuredProof(:final haves, :final conclusion) =>
       haves.any((h) => _specUsesSearch(h.proof)) || _specUsesSearch(conclusion),
+    // A calculation's links are proofs too (null: `strategy automatic`).
+    IrCalcProof(:final proofs) => proofs.any(_specUsesSearch),
     _ => false,
   };
 
@@ -258,10 +260,16 @@ final class _ModuleWriter {
         t.map((e) => e.binder.type);
     for (final d in module.decls) {
       switch (d) {
-        case IrDefinition(:final params, :final type, :final value):
+        case IrDefinition(
+          :final params,
+          :final type,
+          :final value,
+          :final terminationBy,
+        ):
           yield* tele(params);
           yield type;
           yield value;
+          if (terminationBy != null) yield terminationBy;
         case IrTheorem(:final context, :final statement) ||
             IrAxiom(:final context, :final statement):
           yield* tele(context);
@@ -295,6 +303,28 @@ final class _ModuleWriter {
     for (final o in module.obligations) {
       yield* tele(o.context);
       yield o.goal;
+      yield* _proofTerms(o.proof);
+    }
+  }
+
+  /// The terms written inside a proof (claim statements, calculation
+  /// terms), which the generated Lean prints too, so their constants need
+  /// imports and their universe variables declarations like any other.
+  static Iterable<IrTerm> _proofTerms(IrProofSpec? p) sync* {
+    switch (p) {
+      case IrStructuredProof(:final haves, :final conclusion):
+        for (final h in haves) {
+          yield h.statement;
+          yield* _proofTerms(h.proof);
+        }
+        yield* _proofTerms(conclusion);
+      case IrCalcProof(:final terms, :final proofs):
+        yield* terms;
+        for (final l in proofs) {
+          yield* _proofTerms(l);
+        }
+      default:
+        break;
     }
   }
 
@@ -666,18 +696,21 @@ final class _ModuleWriter {
         // build can store the script.
         final names = _lemmaNames(lemmas);
         final search =
-            'set_option maxHeartbeats 0 in '
             'prooflang_search $depth ${timeout.inMilliseconds}'
             '${names.isEmpty ? '' : ' [${names.join(', ')}]'}'
             '${obligationId.isEmpty ? '' : ' "$obligationId"'}';
         final known = gen.knownSearchScripts[obligationId];
         if (known == null) {
-          _line('$pad$search');
+          _line('${pad}set_option maxHeartbeats 0 in $search');
         } else {
           // Replay the stored script; if the statement's proof state has
           // changed under it (a lemma renamed, Mathlib bumped), search
-          // again. `done` makes a replay that leaves goals fail over.
-          _line('${pad}first');
+          // again. `done` makes a replay that leaves goals fail over. The
+          // heartbeat limit is lifted for the whole `first`: the search
+          // found the script with an unlimited budget, and a heartbeat
+          // exception in the replay is not caught by `first`, so it would
+          // never reach the search.
+          _line('${pad}set_option maxHeartbeats 0 in first');
           _line('$pad  | ($known; done)');
           _line('$pad  | ($search)');
         }

@@ -276,9 +276,11 @@ final class _SearchScriptCache {
       final j = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
       if (j['version'] == _version &&
           j['toolchain'] == LeanToolchain.identity) {
+        // Copied eagerly (not a lazy `cast` view), so a malformed entry
+        // fails here, inside the `try`, and the cache starts empty.
         return _SearchScriptCache(
           file.path,
-          (j['scripts'] as Map).cast<String, String>(),
+          Map<String, String>.from(j['scripts'] as Map),
         );
       }
     } on Object {

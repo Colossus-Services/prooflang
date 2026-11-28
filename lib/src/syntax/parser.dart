@@ -1063,8 +1063,7 @@ final class Parser {
         );
       }
       _advance();
-      // Above the relations, so the term is never itself a relation.
-      final term = _parseExpr(BinaryOperator.relationPower + 1);
+      final term = _parseExpr(BinaryOperator.calcTermPower(op));
       _expectLineEnd('after the calculation line');
       ProofStep? justification;
       if (_accept(TokenKind.indent)) {
@@ -1269,7 +1268,14 @@ final class Parser {
       if (_at(TokenKind.congruent) &&
           BinaryOperator.relationPower >= minPower) {
         _advance();
-        final right = _parseExpr(BinaryOperator.relationPower + 1);
+        final outer = _inCongruenceRight;
+        _inCongruenceRight = true;
+        final Expr right;
+        try {
+          right = _parseExpr(BinaryOperator.relationPower + 1);
+        } finally {
+          _inCongruenceRight = outer;
+        }
         if (!_atModulus()) {
           _fail(
             ParseCodes.unexpectedToken,
@@ -1279,7 +1285,15 @@ final class Parser {
         }
         _advance(); // '('
         _advance(); // 'mod'
-        final modulus = _parseExpr();
+        // The modulus is a fresh expression, not a congruence's right side.
+        final outerMod = _inCongruenceRight;
+        _inCongruenceRight = false;
+        final Expr modulus;
+        try {
+          modulus = _parseExpr();
+        } finally {
+          _inCongruenceRight = outerMod;
+        }
         _expect(TokenKind.rParen, 'after the modulus');
         left = CongruenceExpr(_spanFrom(start), left, right, modulus);
         continue;
@@ -1447,21 +1461,38 @@ final class Parser {
     return BigOperatorExpr(_spanFrom(start), op, binder, body);
   }
 
-  /// `(mod` — the modulus of a congruence `a ≡ b (mod n)`. `mod` is a soft
-  /// keyword only here.
-  bool _atModulus() =>
-      _at(TokenKind.lParen) &&
-      _peek().kind == TokenKind.identifier &&
-      _peek().lexeme == 'mod';
+  /// While parsing the right side of a congruence: only there can `(mod n)`
+  /// end the expression instead of starting a call (`gcd(mod, n)` elsewhere
+  /// is an ordinary call with a variable named `mod`).
+  bool _inCongruenceRight = false;
+
+  /// `(mod n` — the modulus of a congruence `a ≡ b (mod n)`. `mod` is a
+  /// soft keyword only here, and only when a modulus follows it: `(mod, …`,
+  /// `(mod)` or `(mod + 1` are a variable named `mod`.
+  bool _atModulus() {
+    if (!(_at(TokenKind.lParen) &&
+        _peek().kind == TokenKind.identifier &&
+        _peek().lexeme == 'mod')) {
+      return false;
+    }
+    final after = _peek(2).kind;
+    return after != TokenKind.comma &&
+        after != TokenKind.rParen &&
+        binaryOperatorForToken[after] == null;
+  }
 
   Expr _parsePostfix(Expr atom) {
     final start = atom.span.start;
     var e = atom;
     while (true) {
       // `b (mod n)` ends a congruence: that `(` is not a call.
-      if (_atModulus()) return e;
+      if (_inCongruenceRight && _atModulus()) return e;
       if (_accept(TokenKind.lParen)) {
+        // Arguments are not the congruence's right side.
+        final outer = _inCongruenceRight;
+        _inCongruenceRight = false;
         final args = _parseExprList(TokenKind.rParen);
+        _inCongruenceRight = outer;
         _expect(TokenKind.rParen, 'after the arguments');
         e = CallExpr(_spanFrom(start), e, args);
       } else if (_accept(TokenKind.bang)) {

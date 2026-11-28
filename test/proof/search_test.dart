@@ -92,10 +92,10 @@ void main() {
       expect(
         text,
         contains(
-          '  first\n'
+          // The heartbeat limit is lifted for the replay too.
+          '  set_option maxHeartbeats 0 in first\n'
           '    | (intro h; simp; done)\n'
-          '    | (set_option maxHeartbeats 0 in prooflang_search 3 30000 '
-          '"$key")\n',
+          '    | (prooflang_search 3 30000 "$key")\n',
         ),
       );
     });
@@ -168,6 +168,28 @@ void main() {
       support.readAsStringSync(),
       contains('syntax (name := prooflangSearch)'),
     );
+  });
+
+  test('a malformed search store is ignored, not a crash', () async {
+    final tmp = Directory.systemTemp.createTempSync('prooflang_search_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    File('${tmp.path}/S.prooflang').writeAsStringSync(
+      'module S\ntheorem t(n ∈ ℕ): n + 0 = n\nproof t: strategy search\n',
+    );
+    final out = StringBuffer();
+    expect(await runCli(['export-lean', tmp.path], out: out, err: out), 0);
+    // The obligation's real key, so codegen actually reads the bad entry
+    // (a lazy `cast` view would only throw then).
+    final lean = File('${leanOutputDir(tmp.path)}/ProofLangGenerated/S.lean')
+        .readAsStringSync();
+    final key = RegExp(r'"(pl1:[0-9a-f]+)"').firstMatch(lean)![1]!;
+    // A non-string script: the store must be rejected as a whole.
+    File('${leanOutputDir(tmp.path)}/.prooflang-search.json').writeAsStringSync(
+      '{"version": 1, "toolchain": "${LeanToolchain.identity}", '
+      '"scripts": {"$key": 1}}',
+    );
+    final code = await runCli(['export-lean', tmp.path], out: out, err: out);
+    expect(code, 0, reason: '$out');
   });
 
   test('several searches in one proof: every script is kept, in order', () {
