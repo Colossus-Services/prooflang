@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:prooflang/prooflang.dart';
+import 'package:prooflang/src/importer/ir_to_prooflang.dart';
 import 'package:prooflang/src/importer/lean_export.dart';
 import 'package:prooflang/src/importer/lean_to_ir.dart';
 import 'package:test/test.dart';
@@ -119,6 +120,168 @@ void main() {
     expect(ext.type, IrSort.prop);
   });
 
+  group('definitions and implicit parameters', () {
+    // Small hand-written exports in the exporter's format.
+    Map<String, Object?> c(String n) => {'k': 'const', 'n': n, 'ls': []};
+    Map<String, Object?> app(Object f, List<Object> args) {
+      var e = f;
+      for (final a in args) {
+        e = {'k': 'app', 'f': e, 'a': a};
+      }
+      return e as Map<String, Object?>;
+    }
+
+    Map<String, Object?> bvar(int i) => {'k': 'bvar', 'i': i};
+    Map<String, Object?> pi(
+      String n,
+      Object t,
+      Object b, [
+      String bi = 'default',
+    ]) => {'k': 'pi', 'n': n, 'bi': bi, 't': t, 'b': b};
+    Map<String, Object?> lam(String n, Object t, Object b) => {
+      'k': 'lam',
+      'n': n,
+      'bi': 'default',
+      't': t,
+      'b': b,
+    };
+    final nat = c('Nat');
+    final type1 = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    final prop = {
+      'k': 'sort',
+      'l': {'k': 'zero'},
+    };
+    Map<String, Object?> add(Object a, Object b) =>
+        app(c('HAdd.hAdd'), [nat, nat, nat, c('instHAdd'), a, b]);
+    Map<String, Object?> eq(Object t, Object a, Object b) =>
+        app(c('Eq'), [t, a, b]);
+    Map<String, Object?> decl(
+      String name,
+      String kind,
+      Object type, [
+      Object? value,
+    ]) => {
+      'name': name,
+      'kind': kind,
+      'module': 'Foo',
+      'levelParams': <String>[],
+      'type': type,
+      'value': ?value,
+    };
+
+    ImportedModule convert(List<Object> decls, List<Object> constants) =>
+        LeanToIr(
+          LeanExport.fromJson({
+            'version': 1,
+            'module': 'Foo',
+            'declarations': decls,
+            'constants': [decl('Nat', 'inductive', type1), ...constants],
+          }),
+          module: 'Imported',
+        ).convert();
+
+    test('a definition with a convertible body is a definition', () {
+      // def Foo.double (n : ℕ) : ℕ := n + n ; theorem Foo.d (n) : double n = n + n
+      final m = convert([
+        decl(
+          'Foo.double',
+          'definition',
+          pi('n', nat, nat),
+          lam('n', nat, add(bvar(0), bvar(0))),
+        ),
+        decl(
+          'Foo.d',
+          'theorem',
+          pi(
+            'n',
+            nat,
+            eq(nat, app(c('Foo.double'), [bvar(0)]), add(bvar(0), bvar(0))),
+          ),
+        ),
+      ], const []);
+      expect(m.problems, isEmpty);
+      expect(m.externs, isEmpty);
+      final d = m.definitions.single;
+      expect(d.ref.name, 'double');
+      // The theorem refers to the imported definition, not to an extern.
+      final printed = const ImportPrinter().print(m);
+      expect(printed, contains('definition double(n ∈ ℕ) → ℕ: n + n'));
+      expect(printed, contains('theorem d(n ∈ ℕ): double(n) = n + n'));
+      // The self-check: re-elaborating gives the imported hashes.
+      final again = compileSources({'proj/Imported.prooflang': printed});
+      expectClean(again);
+      final h = moduleNamed(again, 'Imported').hashes;
+      expect(h[d.ref], m.hashes[d.ref]);
+      expect(h[m.theorems.single.ref], m.hashes[m.theorems.single.ref]);
+    });
+
+    test('a body using compiled recursion falls back to an extern', () {
+      final m = convert([
+        decl(
+          'Foo.r',
+          'definition',
+          pi('n', nat, nat),
+          lam('n', nat, app(c('Nat.rec'), [bvar(0)])),
+        ),
+      ], const []);
+      expect(m.definitions, isEmpty);
+      expect(m.externs.single.leanName, 'Foo.r');
+    });
+
+    test('an implicit parameter stays implicit, and calls omit it', () {
+      // def Foo.idf {α : Type} (a : α) : α ; theorem Foo.t (n : ℕ) : Foo.idf n = n
+      final idf = decl(
+        'Foo.idf',
+        'definition',
+        pi('α', type1, pi('a', bvar(0), bvar(1)), 'implicit'),
+      );
+      final m = convert(
+        [
+          decl(
+            'Foo.t',
+            'theorem',
+            pi('n', nat, eq(nat, app(c('Foo.idf'), [nat, bvar(0)]), bvar(0))),
+          ),
+        ],
+        [idf],
+      );
+      expect(m.problems, isEmpty);
+      final ext = m.externs.single;
+      expect(ext.params.first.binder.info, BinderInfo.implicit);
+      final printed = const ImportPrinter().print(m);
+      expect(printed, contains('extern FooIdf({α: Type}, a: α) → α = Foo.idf'));
+      expect(printed, contains('theorem t(n ∈ ℕ): FooIdf(n) = n'));
+      final again = compileSources({'proj/Imported.prooflang': printed});
+      expectClean(again);
+      expect(
+        moduleNamed(again, 'Imported').hashes[m.theorems.single.ref],
+        m.hashes[m.theorems.single.ref],
+      );
+    });
+
+    test('an instance parameter of a non-prelude class is reported', () {
+      final weird = decl(
+        'Foo.w',
+        'definition',
+        pi('i', c('Foo.MyClass'), prop, 'instImplicit'),
+      );
+      final m = convert(
+        [
+          decl('Foo.t', 'theorem', app(c('Foo.w'), [c('Foo.inst')])),
+        ],
+        [weird, decl('Foo.MyClass', 'definition', type1)],
+      );
+      expect(m.theorems, isEmpty);
+      expect(m.problems.single.message, contains('instance parameter'));
+    });
+  });
+
   test('the statement reads as ProofLang mathematics', () {
     final t = imported.theorems.single;
     expect(t.ref.name, 'exists_infinite_primes');
@@ -196,10 +359,10 @@ void main() {
     });
     final r = LeanToIr(weird, module: 'X').convert();
     expect(r.theorems, isEmpty);
-    expect(r.problems.map((p) => p.message), [
-      'universe-polymorphic theorems',
-      'only theorems are imported (this is a definition)',
-    ]);
+    expect(r.problems.map((p) => p.message), ['universe-polymorphic theorems']);
+    // A definition exported without its body is still importable, as an
+    // extern (its type is known; its body is not).
+    expect(r.externs.single.leanName, 'X.def');
   });
 
   test('a newer exporter format is refused', () {

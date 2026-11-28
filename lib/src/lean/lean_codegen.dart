@@ -348,9 +348,12 @@ final class _ModuleWriter {
         _region(span: d.span, declaration: full, () {
           final scope = _Scope();
           final binders = _binders(params, scope);
+          // Lean infers implicit and instance arguments.
           final args = [
             for (var i = 0; i < params.length; i++)
-              if (params[i].kind != ContextKind.instance) ' ${scope.nameAt(i)}',
+              if (params[i].kind != ContextKind.instance &&
+                  params[i].binder.info == BinderInfo.explicit)
+                ' ${scope.nameAt(i)}',
           ].join();
           _line('-- extern $name = $leanName');
           _line('example$binders : ${_term(type, scope)} :=');

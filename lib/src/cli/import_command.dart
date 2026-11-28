@@ -60,7 +60,11 @@ ImportOutcome importAndCheck(
   final elaborated = c.elaboration.modules
       .where((m) => m.name == imported.module)
       .firstOrNull;
-  for (final d in [...imported.externs, ...imported.theorems]) {
+  for (final d in [
+    ...imported.externs,
+    ...imported.definitions,
+    ...imported.theorems,
+  ]) {
     final again = elaborated?.hashes[ConstRef(imported.module, d.ref.name)];
     if (again != imported.hashes[d.ref]) mismatches.add(d.ref.name);
   }
@@ -133,6 +137,8 @@ final class ImportLeanCommand extends Command<bool> {
         workspace: workspace,
         module: rest.single,
         declarations: decls,
+        // Definition bodies, so definitions import as definitions.
+        values: true,
       );
       imported = LeanToIr(export, module: module).convert();
     } on LeanExportError catch (e) {
@@ -176,7 +182,8 @@ final class ImportLeanCommand extends Command<bool> {
     } else {
       File(output).writeAsStringSync(outcome.source);
       out.writeln(
-        'Imported ${imported.theorems.length} theorem(s) and '
+        'Imported ${imported.theorems.length} theorem(s), '
+        '${imported.definitions.length} definition(s) and '
         '${imported.externs.length} extern(s) into $output '
         '(self-check: meanings match).',
       );
