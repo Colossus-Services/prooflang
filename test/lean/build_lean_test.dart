@@ -266,27 +266,23 @@ proof second_copy: strategy automatic
       timeout: const Timeout(Duration(minutes: 10)),
     );
 
-    test(
-      'user coercions: inserted, chained into the number tower',
-      () async {
-        File('${tmp.path}/Coe.prooflang').writeAsStringSync(
-          'module Coe\n'
-          'structure Point2:\n'
-          '    x: ℤ\n'
-          '    y: ℤ\n'
-          'definition taxicab(p: Point2) → ℤ: |p.x| + |p.y|\n'
-          'coercion taxicab\n'
-          'theorem nonneg(p: Point2): (p : ℤ) ≥ 0\n'
-          'proof nonneg: by: simp only [taxicab]; positivity\n'
-          'theorem real_nonneg(p: Point2): (p : ℝ) ≥ 0\n'
-          'proof real_nonneg: by: simp only [taxicab]; positivity\n',
-        );
-        final r = await records(['build', tmp.path]);
-        expect(r['nonneg']!['status'], 'verified');
-        expect(r['real_nonneg']!['status'], 'verified');
-      },
-      timeout: const Timeout(Duration(minutes: 10)),
-    );
+    test('user coercions: inserted, chained into the number tower', () async {
+      File('${tmp.path}/Coe.prooflang').writeAsStringSync(
+        'module Coe\n'
+        'structure Point2:\n'
+        '    x: ℤ\n'
+        '    y: ℤ\n'
+        'definition taxicab(p: Point2) → ℤ: |p.x| + |p.y|\n'
+        'coercion taxicab\n'
+        'theorem nonneg(p: Point2): (p : ℤ) ≥ 0\n'
+        'proof nonneg: by: simp only [taxicab]; positivity\n'
+        'theorem real_nonneg(p: Point2): (p : ℝ) ≥ 0\n'
+        'proof real_nonneg: by: simp only [taxicab]; positivity\n',
+      );
+      final r = await records(['build', tmp.path]);
+      expect(r['nonneg']!['status'], 'verified');
+      expect(r['real_nonneg']!['status'], 'verified');
+    }, timeout: const Timeout(Duration(minutes: 10)));
 
     test('indexed and mutual inductives, and well-founded recursion', () async {
       File('${tmp.path}/Fam.prooflang').writeAsStringSync(
@@ -502,6 +498,9 @@ proof analysis: by: exact ⟨id, rfl⟩
 
 theorem pairs_and_let(p: ℕ × ℕ, a, n ∈ ℕ): (let s := p.1 + p.2: s = p.2 + p.1) ∧ (a ≡ a (mod n)) ∧ n! ≥ 1
 proof pairs_and_let: by: exact ⟨Nat.add_comm _ _, Nat.ModEq.refl a, Nat.one_le_iff_ne_zero.mpr (Nat.factorial_ne_zero n)⟩
+
+theorem more_library(n, k ∈ ℕ, f: ℕ → ℕ, X: Type, t: TopologicalSpace(X), g: X → X, x: X, M: Matrix(Fin(2), Fin(2), ℤ)): choose(n, k) = choose(n, k) ∧ (Injective(f) → Injective(f)) ∧ (Surjective(f) → Surjective(f)) ∧ (Bijective(f) → Bijective(f)) ∧ (Associative(λ a, b ∈ ℕ ↦ a + b) → true) ∧ (Commutative(λ a, b ∈ ℕ ↦ a + b) → true) ∧ (Continuous(g) → ContinuousAt(g, x)) ∧ det(transpose(M)) = det(transpose(M))
+proof more_library: by: exact ⟨rfl, id, id, id, fun _ => trivial, fun _ => trivial, fun h => h.continuousAt, rfl⟩
 ''');
       final (code, out) = await run(['verify', tmp.path]);
       expect(code, 0, reason: out);
@@ -509,7 +508,7 @@ proof pairs_and_let: by: exact ⟨Nat.add_comm _ _, Nat.ModEq.refl a, Nat.one_le
       // (it still resolves, so only the warning shows it). Other warnings —
       // e.g. this file's deliberately unused instance binders — are fine.
       expect(out, isNot(contains('deprecated')), reason: out);
-      expect(out, contains('10 verified, 0 failed, 0 open'));
+      expect(out, contains('11 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
 }
