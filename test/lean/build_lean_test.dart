@@ -266,6 +266,15 @@ proof classes: by: exact inv_inv a
 
 theorem more_classes(R: Type, i: CommRing(R), F: Type, j: Field(F), L: Type, k: LinearOrder(L), x: R): x = x
 proof more_classes: by: rfl
+
+theorem finite(n ∈ ℕ): (∑ i ∈ range(n): i) + (∏ i ∈ range(n): i) + card({r ∈ range(n) | gcd(n, r) = 1}) + card({2 * i | i ∈ range(n)}) = (∑ i ∈ range(n): i) + (∏ i ∈ range(n): i) + card({r ∈ range(n) | gcd(n, r) = 1}) + card({2 * i | i ∈ range(n)})
+proof finite: by: rfl
+
+theorem set_image(s: Set(ℕ)): {x + 1 | x ∈ s} = {x + 1 | x ∈ s}
+proof set_image: by: rfl
+
+theorem number_theory(n, a, b, p ∈ ℕ): (Prime(p) → Prime(p)) ∧ (Coprime(a, b) → Coprime(a, b)) ∧ (ModEq(n, a, b) → ModEq(n, a, b)) ∧ φ(n) = totient(n) ∧ divisors(n) = divisors(n) ∧ factorial(n) = factorial(n)
+proof number_theory: by: exact ⟨id, id, id, rfl, rfl, rfl⟩
 ''');
       final (code, out) = await run(['verify', tmp.path]);
       expect(code, 0, reason: out);
@@ -273,7 +282,7 @@ proof more_classes: by: rfl
       // (it still resolves, so only the warning shows it). Other warnings —
       // e.g. this file's deliberately unused instance binders — are fine.
       expect(out, isNot(contains('deprecated')), reason: out);
-      expect(out, contains('5 verified, 0 failed, 0 open'));
+      expect(out, contains('8 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
 }

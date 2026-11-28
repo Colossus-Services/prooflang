@@ -469,7 +469,12 @@ final class LeanToIr {
       default:
         final (head, args) = appSpine(t);
         IrTerm? type;
-        if (head is IrConst && !head.ref.isStd) type = _externType(head.ref);
+        if (head is IrConst) {
+          // A std predicate (`Coprime(x, n)`) is a proposition too.
+          type = head.ref.isStd
+              ? Prelude.byRef(head.ref)?.type
+              : _externType(head.ref);
+        }
         if (head is IrBVar) type = s.typeOf(head.index);
         for (var i = 0; i < args.length && type is IrPi; i++) {
           type = type.body;

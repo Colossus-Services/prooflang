@@ -267,6 +267,67 @@ abstract final class Prelude {
   static final StdEntry bigProd = _bigOperator('∏', 'Finset.prod');
   static final StdEntry bigSum = _bigOperator('∑', 'Finset.sum');
 
+  /// `ℕ → … → T` with [arity] natural-number arguments.
+  static IrTerm _natFunction(int arity, IrTerm result) {
+    var type = result;
+    for (var i = 0; i < arity; i++) {
+      type = IrPi(IrBinder('_', nat.term), type);
+    }
+    return type;
+  }
+
+  /// Number theory over ℕ (Phase 6 `NumberTheory`), each one Mathlib's
+  /// definition, so statements written with them are Mathlib's statements.
+  static final List<StdEntry> numberTheory = [
+    StdEntry(
+      ref: const ConstRef.std('Prime'),
+      aliases: const ['Prime'],
+      type: _natFunction(1, IrSort.prop),
+      leanName: 'Nat.Prime',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.Data.Nat.Prime.Defs'],
+    ),
+    StdEntry(
+      ref: const ConstRef.std('Coprime'),
+      aliases: const ['Coprime'],
+      type: _natFunction(2, IrSort.prop),
+      leanName: 'Nat.Coprime',
+      kind: StdKind.function,
+    ),
+    StdEntry(
+      ref: const ConstRef.std('ModEq'),
+      aliases: const ['ModEq'],
+      type: _natFunction(3, IrSort.prop),
+      leanName: 'Nat.ModEq',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.Data.Nat.ModEq'],
+    ),
+    StdEntry(
+      ref: const ConstRef.std('totient'),
+      aliases: const ['totient', 'φ'],
+      type: _natFunction(1, nat.term),
+      leanName: 'Nat.totient',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.Data.Nat.Totient'],
+    ),
+    StdEntry(
+      ref: const ConstRef.std('divisors'),
+      aliases: const ['divisors'],
+      type: _natFunction(1, _finsetOf(nat.term)),
+      leanName: 'Nat.divisors',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.NumberTheory.Divisors'],
+    ),
+    StdEntry(
+      ref: const ConstRef.std('factorial'),
+      aliases: const ['factorial'],
+      type: _natFunction(1, nat.term),
+      leanName: 'Nat.factorial',
+      kind: StdKind.function,
+      leanImports: const ['Mathlib.Data.Nat.Factorial.Basic'],
+    ),
+  ];
+
   static final StdEntry string = StdEntry(
     ref: const ConstRef.std('String'),
     aliases: const ['String'],
@@ -290,6 +351,7 @@ abstract final class Prelude {
     setImage,
     bigProd,
     bigSum,
+    ...numberTheory,
     string,
     StdEntry(
       ref: const ConstRef.std('gcd'),

@@ -3,7 +3,6 @@
 // Please refer to the LICENSE and AUTHORS files for details.
 
 import 'package:prooflang/prooflang.dart';
-import 'package:prooflang/src/semantics/environment.dart';
 import 'package:test/test.dart';
 
 import 'support.dart';

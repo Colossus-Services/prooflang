@@ -245,9 +245,25 @@ final class _ModuleElaborator {
         span: decl.span,
       ),
     );
-    env.hashes[decl.ref] = _hasher.hashDecl(decl);
+    env.hashes[decl.ref] =
+        _stdIdentityOfExtern(decl, type) ?? _hasher.hashDecl(decl);
     _own[decl.ref.name] = decl.ref;
     _decls.add(decl);
+  }
+
+  /// An extern naming the same Lean constant as a std entry, with the same
+  /// type, *is* that std constant: it gets the std identity, so
+  /// `extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime` and the prelude's `Prime`
+  /// give equal hashes to equal statements (as two externs naming one Lean
+  /// constant already do).
+  static String? _stdIdentityOfExtern(IrDecl decl, IrTerm type) {
+    if (decl is! IrExtern) return null;
+    for (final e in Prelude.entries) {
+      if (e.leanName == decl.leanName && e.type == type) {
+        return 'std:${e.ref.name}';
+      }
+    }
+    return null;
   }
 
   // =====================================================================

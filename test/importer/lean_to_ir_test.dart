@@ -49,12 +49,73 @@ void main() {
     expect(imported.theorems, hasLength(1));
   });
 
+  test('a constant the prelude provides maps to it, with no extern', () {
+    // `Nat.Prime` is the std `Prime` (NumberTheory prelude).
+    expect(imported.externs, isEmpty);
+  });
+
   test('foreign constants become externs; core logic does not', () {
-    final ext = imported.externs.single;
-    expect(ext.ref.name, 'NatPrime');
-    expect(ext.leanName, 'Nat.Prime');
-    expect(ext.leanModule, 'Mathlib.Data.Nat.Prime.Defs');
-    expect(const IrPrinter().context(ext.params).$1, 'p: ℕ');
+    Map<String, Object?> nat() => {'k': 'const', 'n': 'Nat', 'ls': []};
+    final foreign = LeanExport.fromJson({
+      'version': 1,
+      'module': 'Foo.Thms',
+      'declarations': [
+        {
+          'name': 'Foo.all_big',
+          'kind': 'theorem',
+          'levelParams': <String>[],
+          'type': {
+            'k': 'pi',
+            'n': 'n',
+            'bi': 'default',
+            't': nat(),
+            'b': {
+              'k': 'app',
+              'f': {'k': 'const', 'n': 'Foo.Big', 'ls': []},
+              'a': {'k': 'bvar', 'i': 0},
+            },
+          },
+        },
+      ],
+      'constants': [
+        {
+          'name': 'Nat',
+          'kind': 'inductive',
+          'module': 'Init.Prelude',
+          'levelParams': <String>[],
+          'type': {
+            'k': 'sort',
+            'l': {
+              'k': 'succ',
+              'l': {'k': 'zero'},
+            },
+          },
+        },
+        {
+          'name': 'Foo.Big',
+          'kind': 'definition',
+          'module': 'Foo.Defs',
+          'levelParams': <String>[],
+          'type': {
+            'k': 'pi',
+            'n': 'n',
+            'bi': 'default',
+            't': nat(),
+            'b': {
+              'k': 'sort',
+              'l': {'k': 'zero'},
+            },
+          },
+        },
+      ],
+    });
+    final r = LeanToIr(foreign, module: 'Imported').convert();
+    expect(r.problems, isEmpty);
+    final ext = r.externs.single;
+    expect(ext.ref.name, 'FooBig');
+    expect(ext.leanName, 'Foo.Big');
+    expect(ext.leanModule, 'Foo.Defs');
+    expect(const IrPrinter().context(ext.params).$1, 'n: ℕ');
     expect(ext.type, IrSort.prop);
   });
 
@@ -63,7 +124,7 @@ void main() {
     expect(t.ref.name, 'exists_infinite_primes');
     expect(
       const IrPrinter().sequent(t.context, t.statement),
-      'n: ℕ ⊢ ∃ p: ℕ: n ≤ p ∧ NatPrime(p)',
+      'n: ℕ ⊢ ∃ p: ℕ: n ≤ p ∧ Prime(p)',
     );
   });
 
@@ -75,28 +136,36 @@ void main() {
 
   test('identity: same hash as the elaborated ProofLang it means', () {
     // What a person would write for this theorem. If the importer and the
-    // elaborator agree on its meaning, the semantic hashes are equal.
-    final c = compileOne(
-      'extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime '
-      'from Mathlib.Data.Nat.Prime.Defs\n'
-      'theorem exists_infinite_primes(n ∈ ℕ): ∃ p ∈ ℕ: n ≤ p ∧ NatPrime(p)\n',
-    );
-    // The theorem has no proof here: that is an info, not an error.
-    expectClean(c);
-    final m = moduleNamed(c, 'M');
+    // elaborator agree on its meaning, the semantic hashes are equal —
+    // with the prelude's `Prime`, and equally with an extern naming the
+    // same Lean constant (it takes the std identity).
     String hashOfDecl(
       Iterable<IrDecl> decls,
       Map<ConstRef, String> hashes,
       String name,
     ) => hashes[decls.firstWhere((d) => d.ref.name == name).ref]!;
-    expect(
-      hashOfDecl(imported.theorems, imported.hashes, 'exists_infinite_primes'),
-      hashOfDecl(m.decls, m.hashes, 'exists_infinite_primes'),
+    final importedHash = hashOfDecl(
+      imported.theorems,
+      imported.hashes,
+      'exists_infinite_primes',
     );
-    expect(
-      hashOfDecl(imported.externs, imported.hashes, 'NatPrime'),
-      hashOfDecl(m.decls, m.hashes, 'NatPrime'),
-    );
+    for (final source in [
+      'theorem exists_infinite_primes(n ∈ ℕ): ∃ p ∈ ℕ: n ≤ p ∧ Prime(p)\n',
+      'extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime '
+          'from Mathlib.Data.Nat.Prime.Defs\n'
+          'theorem exists_infinite_primes(n ∈ ℕ): '
+          '∃ p ∈ ℕ: n ≤ p ∧ NatPrime(p)\n',
+    ]) {
+      final c = compileOne(source);
+      // The theorem has no proof here: that is an info, not an error.
+      expectClean(c);
+      final m = moduleNamed(c, 'M');
+      expect(
+        hashOfDecl(m.decls, m.hashes, 'exists_infinite_primes'),
+        importedHash,
+        reason: source,
+      );
+    }
   });
 
   test('unsupported forms are reported, not approximated', () {

@@ -162,6 +162,9 @@ final class ImportLeanCommand extends Command<bool> {
         'prooflang: internal error: the printed ProofLang does not mean what '
         'was imported (${outcome.mismatches.join(', ')}); nothing written',
       );
+      // Show what was printed, so the mismatch can be diagnosed.
+      err.writeln('The printed ProofLang was:');
+      err.write(outcome.source);
       return false;
     }
     if (!outcome.ok) {

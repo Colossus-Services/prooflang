@@ -47,22 +47,22 @@ prooflang import-lean Mathlib.FieldTheory.Finite.Basic \
 ```
 import lean Mathlib.FieldTheory.Finite.Basic
 
-extern NatCoprime(m ∈ ℕ, n ∈ ℕ) → Prop = Nat.Coprime from Init.Data.Nat.Coprime
-extern NatModEq(n ∈ ℕ, a ∈ ℕ, b ∈ ℕ) → Prop = Nat.ModEq from Mathlib.Data.Nat.ModEq
-extern NatTotient(n ∈ ℕ) → ℕ = Nat.totient from Mathlib.Data.Nat.Totient
-
-theorem pow_totient(x ∈ ℕ, n ∈ ℕ, h: NatCoprime(x, n)): NatModEq(n, x ^ NatTotient(n), 1)
+theorem pow_totient(x ∈ ℕ, n ∈ ℕ, h: Coprime(x, n)): ModEq(n, x ^ totient(n), 1)
 ```
 
 This is harder than Euclid for the importer in two ways:
 
 - **Implicit parameters.** `{x n : ℕ}` become ordinary parameters.
-- **Three foreign constants.** Each becomes an `extern`, with the Lean module
-  that defines it.
+- **Three Mathlib constants.** `Nat.Coprime`, `Nat.ModEq` and `Nat.totient`
+  map to the standard library's `Coprime`, `ModEq` and `totient`. In 0.3.0,
+  before the NumberTheory prelude existed, each became an `extern`, with the
+  Lean module that defines it.
 
 The same self-check as Euclid applies. The printed file is re-elaborated, and
 its hash must equal the one computed from Lean's term. The proof cites the
-original.
+original. This example caught a real importer bug in 0.4.0: a hypothesis
+over a std predicate, `h: Coprime(x, n)`, was classified as data. The
+self-check refused the import instead of writing a wrong file.
 
 ## 2. Re-proving it: `Euler.prooflang`
 
@@ -128,10 +128,11 @@ definition*, Mathlib's `Nat.ModEq`, `Nat.Coprime` and `Nat.totient`. The
 kernel therefore confirms that the textbook definitions are not an
 approximation.
 
-Unlike Euclid, the hashes do not match. `Euler.euler` mentions the ProofLang
-definitions, while the import mentions the externs. They are equal by
-unfolding, and the semantic hash compares statements without unfolding
-definitions. The bridge is the kernel's check of that equality.
+Unlike Euclid, the hashes do not match. `Euler.euler` mentions the example's
+own textbook definitions, while the import mentions Mathlib's (the standard
+library's `Coprime`, `ModEq` and `totient`). They are equal by unfolding, and
+the semantic hash compares statements without unfolding definitions. The
+bridge is the kernel's check of that equality.
 
 ## 3. Measured: is it shorter?
 
