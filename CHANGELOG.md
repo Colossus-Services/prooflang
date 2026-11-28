@@ -28,6 +28,17 @@ inequalities from hypotheses.
 - **Faster searches:** heuristic comparisons (is this hypothesis the goal,
   is this atom known) run within a small reduction budget. The native
   build of the automation benchmark drops from 17 s to 1.3 s.
+- **Faster CI:**
+  - The offline-verification tests build their Lean certificate once per
+    group, not once per test.
+  - Only the two tests about library linking use the certificate with
+    Mathlib's reals; the others use one of `Init` alone, which checks in
+    well under a second instead of about 30 s. The file drops from 252 s
+    to 108 s locally.
+  - The offline job starts as soon as the certificates are uploaded,
+    alongside the Lean tests, instead of after them.
+  - Disk is freed only when needed.
+  - Documentation-only changes run no CI.
 - **Automation benchmark:** 29 of 41 obligations are proved with no Lean,
   up from 25. The new ones are `size_mirror`, `mirror_mirror`,
   `pow2_ge_square` and `pow2_ge_square_search`; the last two are
