@@ -1,0 +1,9 @@
+# ProofLang project manifest (read by the module system from Phase 2).
+[project]
+name = "prooflang_project"
+edition = 1
+
+[lean]
+# Toolchain pins; see doc/lean_backend.md §1.
+toolchain = "leanprover/lean4:v4.36.0"
+mathlib = "v4.36.0"

@@ -1,0 +1,261 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'ir_term.dart';
+
+/// Callback for [transformTerm]: return a replacement for [term] found under
+/// [depth] binders (counting from where the traversal started), or null to
+/// let the traversal rebuild [term] from its transformed children.
+typedef IrRewrite = IrTerm? Function(IrTerm term, int depth);
+
+/// Structural, binder-aware rewrite. Every operation in this file is
+/// expressed through it, so binder bookkeeping lives in exactly one place:
+/// a binder's type is visited at the current depth, its body at depth + 1,
+/// and the pattern variables of a match arm at successive depths.
+IrTerm transformTerm(IrTerm term, IrRewrite f, [int depth = 0]) {
+  final replaced = f(term, depth);
+  if (replaced != null) return replaced;
+  IrTerm go(IrTerm t, [int extra = 0]) => transformTerm(t, f, depth + extra);
+  IrBinder binder(IrBinder b, [int extra = 0]) => b.withType(go(b.type, extra));
+  final s = term.span;
+  return switch (term) {
+    IrSort() ||
+    IrBVar() ||
+    IrFVar() ||
+    IrMVar() ||
+    IrHole() ||
+    IrConst() ||
+    IrStrLit() ||
+    IrBoolProp() => term,
+    IrApp(:final fn, :final arg) => IrApp(go(fn), go(arg), span: s),
+    IrLam(binder: final b, :final body) => IrLam(
+      binder(b),
+      go(body, 1),
+      span: s,
+    ),
+    IrPi(binder: final b, :final body) => IrPi(binder(b), go(body, 1), span: s),
+    IrSigma(binder: final b, :final body) => IrSigma(
+      binder(b),
+      go(body, 1),
+      span: s,
+    ),
+    IrNatLit(:final value, :final type) => IrNatLit(value, go(type), span: s),
+    IrDecLit(:final text, :final type) => IrDecLit(text, go(type), span: s),
+    IrProj(:final structure, :final field, :final target) => IrProj(
+      structure,
+      field,
+      go(target),
+      span: s,
+    ),
+    IrIte(:final condition, :final thenBranch, :final elseBranch) => IrIte(
+      go(condition),
+      go(thenBranch),
+      go(elseBranch),
+      span: s,
+    ),
+    IrMatch(:final scrutinees, :final arms, :final resultType) => IrMatch(
+      [for (final x in scrutinees) go(x)],
+      [
+        for (final arm in arms)
+          IrMatchArm(
+            [for (var i = 0; i < arm.vars.length; i++) binder(arm.vars[i], i)],
+            [for (final p in arm.patterns) go(p, arm.vars.length)],
+            go(arm.body, arm.vars.length),
+          ),
+      ],
+      go(resultType),
+      span: s,
+    ),
+    IrQuant(:final kind, binder: final b, :final bound, :final body) => IrQuant(
+      kind,
+      binder(b),
+      bound == null ? null : go(bound),
+      go(body, 1),
+      span: s,
+    ),
+    IrBinary(:final op, :final left, :final right) => IrBinary(
+      op,
+      go(left),
+      go(right),
+      span: s,
+    ),
+    IrUnary(:final op, :final operand) => IrUnary(op, go(operand), span: s),
+    IrSetOf(binder: final b, :final bound, :final predicate) => IrSetOf(
+      binder(b),
+      bound == null ? null : go(bound),
+      go(predicate, 1),
+      span: s,
+    ),
+    IrSetLit(:final elementType, :final elements) => IrSetLit(go(elementType), [
+      for (final e in elements) go(e),
+    ], span: s),
+    IrTuple(:final elements) => IrTuple([
+      for (final e in elements) go(e),
+    ], span: s),
+    IrCoe(:final term, :final targetType) => IrCoe(
+      go(term),
+      go(targetType),
+      span: s,
+    ),
+  };
+}
+
+/// Visits every subterm (pre-order) with its binder depth.
+void visitTerm(IrTerm term, void Function(IrTerm term, int depth) visit) {
+  transformTerm(term, (t, d) {
+    visit(t, d);
+    return null;
+  });
+}
+
+/// Substitutes [value] for the bound variable of the binder just removed
+/// (BVar 0 at the top of [body]).
+///
+/// [value] may have loose bound variables (when reducing under binders, see
+/// [betaReduce]): where it is inserted under `d` extra binders its loose
+/// variables are shifted by `d`, so they keep pointing at the same binders.
+/// For closed values — all elaborator terms, whose locals are free variables
+/// — the shift is a no-op.
+IrTerm instantiate(IrTerm body, IrTerm value) {
+  final open = hasLooseBVars(value);
+  return transformTerm(body, (t, d) {
+    if (t is IrBVar) {
+      if (t.index == d) return open ? shiftLooseBVars(value, d) : value;
+      if (t.index > d) return IrBVar(t.index - 1, t.name, span: t.span);
+      return t;
+    }
+    return null;
+  });
+}
+
+/// β-normal form: reduces every `(λ x ↦ b) a` to `b[x := a]`, including
+/// under binders. Definitional, so it never changes what is being proved
+/// (`doc/semantic_model.md` §7); used to present instantiated structure
+/// laws as `0 + a = a` rather than `(λ a b ↦ a + b)(0, a) = a`.
+IrTerm betaReduce(IrTerm term) {
+  final reducedChildren = transformTerm(
+    term,
+    (t, _) => identical(t, term) ? null : betaReduce(t),
+  );
+  if (reducedChildren is IrApp && reducedChildren.fn is IrLam) {
+    final lam = reducedChildren.fn as IrLam;
+    return betaReduce(instantiate(lam.body, reducedChildren.arg));
+  }
+  return reducedChildren;
+}
+
+/// Replaces the free variable [fvarId] with the bound variable of a new
+/// binder placed at the top of [term] — the inverse of [instantiate].
+/// [term] must not contain loose bound variables.
+IrTerm abstractFVar(IrTerm term, int fvarId) => transformTerm(term, (t, d) {
+  if (t is IrFVar && t.id == fvarId) return IrBVar(d, t.name, span: t.span);
+  return null;
+});
+
+/// Abstracts several free variables at once, for a term that will sit under
+/// a telescope binding [fvarIds] (outermost first): the last id becomes
+/// BVar 0, the one before it BVar 1, and so on.
+///
+/// Abstracting them one at a time with [abstractFVar] would be wrong: after
+/// the first, the term has a loose BVar 0 that the second would collide
+/// with.
+IrTerm abstractFVars(IrTerm term, List<int> fvarIds) {
+  if (fvarIds.isEmpty) return term;
+  final position = {
+    for (var i = 0; i < fvarIds.length; i++) fvarIds[i]: fvarIds.length - 1 - i,
+  };
+  return transformTerm(term, (t, d) {
+    if (t is IrFVar) {
+      final k = position[t.id];
+      if (k != null) return IrBVar(d + k, t.name, span: t.span);
+    }
+    return null;
+  });
+}
+
+/// Instantiates a term that sits under a telescope with [values] (outermost
+/// first) — the inverse of [abstractFVars]. Values must be closed.
+IrTerm instantiateTelescope(IrTerm term, List<IrTerm> values) {
+  var t = term;
+  for (final v in values.reversed) {
+    t = instantiate(t, v);
+  }
+  return t;
+}
+
+/// Shifts loose bound variables with index >= [cutoff] by [amount] (which may
+/// be negative). Used by canonicalization when it adds or removes binders.
+IrTerm shiftLooseBVars(IrTerm term, int amount, [int cutoff = 0]) => amount == 0
+    ? term
+    : transformTerm(term, (t, d) {
+        if (t is IrBVar && t.index >= d + cutoff) {
+          return IrBVar(t.index + amount, t.name, span: t.span);
+        }
+        return null;
+      });
+
+/// Whether [term] mentions the loose bound variable [index].
+bool hasLooseBVar(IrTerm term, int index) {
+  var found = false;
+  visitTerm(term, (t, d) {
+    if (t is IrBVar && t.index == index + d) found = true;
+  });
+  return found;
+}
+
+/// Whether [term] has any loose bound variable.
+bool hasLooseBVars(IrTerm term) {
+  var found = false;
+  visitTerm(term, (t, d) {
+    if (t is IrBVar && t.index >= d) found = true;
+  });
+  return found;
+}
+
+bool containsMVar(IrTerm term) {
+  var found = false;
+  visitTerm(term, (t, _) {
+    if (t is IrMVar) found = true;
+  });
+  return found;
+}
+
+bool containsFVar(IrTerm term) {
+  var found = false;
+  visitTerm(term, (t, _) {
+    if (t is IrFVar) found = true;
+  });
+  return found;
+}
+
+/// Every constant [term] refers to, including structures named by
+/// projections.
+Set<ConstRef> referencedConstants(IrTerm term) {
+  final refs = <ConstRef>{};
+  visitTerm(term, (t, _) {
+    if (t is IrConst) refs.add(t.ref);
+    if (t is IrProj) refs.add(t.structure);
+  });
+  return refs;
+}
+
+/// Splits an application spine `f a b c` into `f` and `[a, b, c]`.
+(IrTerm head, List<IrTerm> args) appSpine(IrTerm term) {
+  final args = <IrTerm>[];
+  var t = term;
+  while (t is IrApp) {
+    args.add(t.arg);
+    t = t.fn;
+  }
+  return (t, args.reversed.toList());
+}
+
+/// Builds `head a₁ … aₙ`.
+IrTerm mkApps(IrTerm head, Iterable<IrTerm> args) {
+  var t = head;
+  for (final a in args) {
+    t = IrApp(t, a);
+  }
+  return t;
+}

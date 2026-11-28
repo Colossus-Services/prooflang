@@ -1,0 +1,276 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
+
+import '../diagnostics/diagnostic.dart';
+import '../diagnostics/diagnostic_codes.dart';
+import '../ir/ir_decl.dart';
+import '../ir/ir_term.dart';
+import '../proof/proof_planner.dart';
+import '../source/source_file.dart';
+import 'lean_codegen.dart';
+import 'lean_driver.dart';
+import 'lean_messages.dart';
+import 'lean_names.dart';
+import 'lean_project.dart';
+import 'toolchain.dart';
+import 'verification.dart';
+
+final class LeanBuildOptions {
+  /// Where the Lake project is written (`generated/lean`).
+  final String outputDir;
+
+  /// An existing workspace's `.lake/packages` with a built Mathlib at the
+  /// pinned revision (see [LeanProjectWriter]).
+  final String? sharedPackages;
+
+  /// False: generate the project only (`export-lean`), do not run Lean.
+  final bool runLean;
+  final Duration timeout;
+  final int parallelism;
+  final List<String> extraImports;
+
+  const LeanBuildOptions({
+    required this.outputDir,
+    this.sharedPackages,
+    this.runLean = true,
+    this.timeout = const Duration(minutes: 10),
+    this.parallelism = 4,
+    this.extraImports = const [],
+  });
+}
+
+final class LeanBuildResult {
+  final List<LeanModuleOutput> outputs;
+  final List<VerificationRecord> records;
+  final List<Diagnostic> diagnostics;
+
+  /// Modules whose Lean result came from the cache rather than a run.
+  final int reused;
+  final int compiled;
+
+  LeanBuildResult({
+    required this.outputs,
+    required this.records,
+    required this.diagnostics,
+    this.reused = 0,
+    this.compiled = 0,
+  });
+}
+
+/// Generates Lean for [modules] (in dependency order), writes the Lake
+/// project, and — unless [LeanBuildOptions.runLean] is false — compiles
+/// every module and applies the verification rules.
+///
+/// [sources] maps each module name to its ProofLang file (for positions).
+Future<LeanBuildResult> buildLean({
+  required List<IrModule> modules,
+  required Map<String, SourceFile> sources,
+  required IrTerm? Function(ConstRef ref) typeOf,
+  required IrStructure? Function(ConstRef ref) structureOf,
+  required LeanBuildOptions options,
+}) async {
+  final planner = ProofPlanner();
+  final codegen = LeanCodegen(
+    typeOf: typeOf,
+    structureOf: structureOf,
+    planner: planner,
+    extraImports: options.extraImports,
+  );
+  final outputs = [
+    for (final m in modules)
+      codegen.generate(m, sourcePath: sources[m.name]!.uri),
+  ];
+  LeanProjectWriter(
+    options.outputDir,
+    sharedPackages: options.sharedPackages,
+  ).write(outputs);
+
+  final diagnostics = <Diagnostic>[...codegen.diagnostics];
+  if (!options.runLean) {
+    return LeanBuildResult(
+      outputs: outputs,
+      records: const [],
+      diagnostics: diagnostics,
+    );
+  }
+
+  final declaredAxioms = {
+    for (final m in modules)
+      for (final d in m.decls)
+        if (d is IrAxiom) LeanNames.declaration(d.ref),
+  };
+  final driver = LeanDriver(options.outputDir, timeout: options.timeout);
+  final cache = _BuildCache.load(options.outputDir);
+  final pool = _Pool(options.parallelism);
+  final keys = <String, String>{};
+  final futures = <String, Future<ModuleCompileResult>>{};
+  var reused = 0;
+  var compiled = 0;
+
+  for (final out in outputs) {
+    // The key covers the module's text, the keys of what it imports (so a
+    // change anywhere upstream invalidates it) and the toolchain identity.
+    final key = sha256
+        .convert(
+          utf8.encode(
+            [
+              LeanToolchain.identity,
+              out.text,
+              for (final i in out.generatedImports) keys[i] ?? '',
+            ].join('\u0000'),
+          ),
+        )
+        .toString();
+    keys[out.leanModule] = key;
+    final importsDone = [
+      for (final i in out.generatedImports)
+        if (futures[i] case final f?) f.then((r) => (i, r)),
+    ];
+    futures[out.leanModule] = () async {
+      for (final (name, r) in await Future.wait(importsDone)) {
+        if (!r.producedOlean) {
+          return ModuleCompileResult(
+            messages: const [],
+            exitCode: -1,
+            failedImport: name,
+          );
+        }
+      }
+      final cached = cache.lookup(out.leanModule, key);
+      if (cached != null &&
+          (!cached.producedOlean ||
+              File(driver.oleanPathOf(out)).existsSync())) {
+        reused++;
+        return cached;
+      }
+      final r = await pool.run(() => driver.compile(out));
+      compiled++;
+      cache.store(out.leanModule, key, r);
+      return r;
+    }();
+  }
+
+  final records = <VerificationRecord>[];
+  for (final out in outputs) {
+    final ModuleCompileResult result;
+    try {
+      result = await futures[out.leanModule]!;
+    } on LeanSetupError catch (e) {
+      diagnostics.add(
+        Diagnostic(
+          LeanCodes.toolchainUnavailable,
+          sources[out.proofLangModule]!.span(0, 0),
+          e.message,
+        ),
+      );
+      continue;
+    }
+    final v = verifyModule(
+      out,
+      result,
+      source: sources[out.proofLangModule]!,
+      declaredAxioms: declaredAxioms,
+    );
+    records.addAll(v.records);
+    diagnostics.addAll(v.diagnostics);
+  }
+  cache.save();
+  return LeanBuildResult(
+    outputs: outputs,
+    records: records,
+    diagnostics: diagnostics,
+    reused: reused,
+    compiled: compiled,
+  );
+}
+
+/// Lean results by module and content key, in `<project>/.prooflang-build.json`.
+/// A hit means "this exact text, against these exact dependencies and this
+/// toolchain, was already checked" — so the messages (and hence the
+/// verdict) are reproduced without running Lean again.
+final class _BuildCache {
+  static const _version = 1;
+
+  final String path;
+  final Map<String, Object?> _entries;
+
+  _BuildCache(this.path, this._entries);
+
+  factory _BuildCache.load(String dir) {
+    final file = File(p.join(dir, '.prooflang-build.json'));
+    try {
+      final j = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
+      if (j['version'] == _version) {
+        return _BuildCache(file.path, (j['modules'] as Map).cast());
+      }
+    } on Object {
+      // Missing or unreadable: start empty.
+    }
+    return _BuildCache(file.path, {});
+  }
+
+  ModuleCompileResult? lookup(String module, String key) {
+    final e = _entries[module];
+    if (e is! Map || e['key'] != key) return null;
+    return ModuleCompileResult(
+      messages: [
+        for (final m in e['messages'] as List)
+          LeanMessage.fromJson((m as Map).cast()),
+      ],
+      exitCode: e['exitCode'] as int,
+    );
+  }
+
+  void store(String module, String key, ModuleCompileResult r) {
+    // A timeout says nothing about the module; never cache it.
+    if (r.timedOut) {
+      _entries.remove(module);
+      return;
+    }
+    _entries[module] = {
+      'key': key,
+      'exitCode': r.exitCode,
+      'messages': [for (final m in r.messages) m.toJson()],
+    };
+  }
+
+  void save() {
+    final sorted = SplayTreeMap<String, Object?>.of(_entries);
+    File(path).writeAsStringSync(
+      '${const JsonEncoder.withIndent('  ').convert({'version': _version, 'modules': sorted})}\n',
+    );
+  }
+}
+
+/// Limits how many Lean processes run at once.
+final class _Pool {
+  final int size;
+  int _running = 0;
+  final Queue<Completer<void>> _waiting = Queue();
+
+  _Pool(this.size);
+
+  Future<T> run<T>(Future<T> Function() task) async {
+    if (_running >= size) {
+      final c = Completer<void>();
+      _waiting.add(c);
+      await c.future;
+    }
+    _running++;
+    try {
+      return await task();
+    } finally {
+      _running--;
+      if (_waiting.isNotEmpty) _waiting.removeFirst().complete();
+    }
+  }
+}

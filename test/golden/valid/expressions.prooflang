@@ -1,0 +1,19 @@
+-- Every expression form, written in Unicode.
+definition forms:
+    (λ x ∈ S ↦ (x, {x}, {y ∈ S | y ≠ x}, |x|, f(x)[0].field, (x : ℝ)))
+
+theorem operators:
+    a + b * c ^ d ^ e - -f / g % h = i ∧ j ∣ k ∨ l ∈ A ∪ B ∩ C \ D → m ↔ ¬n
+
+definition dependent: (n: ℕ) → (v: Fin(n)) × ℕ
+
+theorem quantifiers:
+    ∀ x, y ∈ ℝ, z: ℕ: ∃! w ∈ ℝ: x + y = w ∧ ∃ t: t = z
+
+definition piecewise(x ∈ ℝ) → ℝ: if x ≥ 0 then x else -x
+
+definition fib(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 0
+        1 ↦ 1
+        k + 2 ↦ fib(k) + fib(k + 1)

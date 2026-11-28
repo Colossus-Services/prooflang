@@ -1,0 +1,7 @@
+module Foundations.Logic
+
+theorem and_commutative(P, Q: Prop):
+    P ∧ Q ↔ Q ∧ P
+
+proof and_commutative:
+    by: exact and_comm

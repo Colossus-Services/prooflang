@@ -1,0 +1,17 @@
+module Foundations.Sets
+
+definition Disjoint(α: Type, A, B: Set(α)) → Prop:
+    A ∩ B = {}
+
+theorem disjoint_symmetric:
+    given:
+        α: Type
+        A, B: Set(α)
+        h: Disjoint(α, A, B)
+    prove:
+        Disjoint(α, B, A)
+
+proof disjoint_symmetric:
+    by:
+        unfold Disjoint at *
+        rwa [Set.inter_comm]

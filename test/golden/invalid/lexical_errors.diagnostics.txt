@@ -1,0 +1,29 @@
+error[PL1001]: unexpected character '!'
+ --> test/golden/invalid/lexical_errors.prooflang:1:21
+  |
+1 | theorem bad_char: a ! b
+  |                     ^
+  = phase: parse
+
+error[PL1100]: expected end of line after the theorem statement, found 'b'
+ --> test/golden/invalid/lexical_errors.prooflang:1:23
+  |
+1 | theorem bad_char: a ! b
+  |                       ^
+  = phase: parse
+
+error[PL1002]: unterminated string literal
+ --> test/golden/invalid/lexical_errors.prooflang:3:24
+  |
+3 | definition bad_string: "unterminated
+  |                        ^^^^^^^^^^^^^
+  = hint: close the string with '"' on the same line
+  = phase: parse
+
+error[PL1006]: invalid escape sequence
+ --> test/golden/invalid/lexical_errors.prooflang:5:26
+  |
+5 | definition bad_escape: "a\qb"
+  |                          ^^
+  = hint: valid escapes are \" \\ \n \t
+  = phase: parse

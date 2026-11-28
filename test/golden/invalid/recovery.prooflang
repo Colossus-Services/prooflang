@@ -1,0 +1,19 @@
+-- Each declaration below has one error; all of them are reported.
+theorem missing_colon a = a
+
+theorem chained: 0 < x < 1
+
+theorem fine: x = x
+
+proof no_step:
+    apply foo
+
+structure Broken:
+    a Type
+    b: ℕ
+
+theorem keyword_name: ∀ theorem ∈ ℕ: P
+
+theorem given_without_prove:
+    given:
+        x ∈ ℕ

@@ -1,0 +1,46 @@
+module Golden.AllDeclarations
+
+import Std.Sets
+import Std.Algebra
+
+definition golden_ratio → ℝ: (1 + sqrt(5)) / 2
+
+definition Even(n ∈ ℕ) → Prop:
+    ∃ k ∈ ℕ: n = 2 * k
+
+theorem even_four: Even(4)
+
+theorem positive_product:
+    given:
+        a, b ∈ ℝ
+        ha: a > 0
+        b > 0
+    prove:
+        a * b > 0
+
+axiom excluded_middle(P: Prop): P ∨ ¬P
+
+law commutative(α: Type, op: α → α → α):
+    ∀ a, b ∈ α: op(a, b) = op(b, a)
+
+structure Semigroup(α: Type) extends Magma(α):
+    op: α → α → α
+    laws:
+        associative
+        commutative(α, op)
+        idempotent: ∀ a ∈ α: op(a, a) = a
+
+instance MaxSemigroup: Semigroup(ℕ):
+    op := λ a, b ↦ max(a, b)
+    laws:
+        associative: strategy automatic
+        commutative: by: exact Nat.max_comm
+        idempotent: by:
+            intro a
+            simp
+
+proof even_four:
+    by: exact ⟨2, rfl⟩
+
+proof positive_product:
+    strategy search(depth = 3, timeout = 500ms)

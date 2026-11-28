@@ -1,0 +1,19 @@
+-- Arithmetic: a recursive definition and a closed form for it.
+module Benchmark.SumFirstNaturals
+
+definition sum_to(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 0
+        k + 1 ↦ sum_to(k) + (k + 1)
+
+theorem gauss_sum(n ∈ ℕ):
+    2 * sum_to(n) = n * (n + 1)
+
+proof gauss_sum:
+    by:
+        induction n with
+        | zero => rfl
+        | succ k ih =>
+          simp only [sum_to]
+          rw [Nat.mul_add, ih]
+          ring

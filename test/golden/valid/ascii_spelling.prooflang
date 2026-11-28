@@ -1,0 +1,10 @@
+-- Every ASCII operator alias. Each lexes to the same token kind as its
+-- Unicode spelling, so the AST is the same as for the Unicode form.
+theorem ascii_logic(P, Q: Prop):
+    forall x in S: (not P and Q) or (P -> Q) iff exists! y in T: x != y and y notin U
+
+definition ascii_sets: A union B inter C subset D
+
+definition ascii_fun: fun x => x times x compose g
+
+theorem ascii_relations: a <= b and b >= c and d divides e

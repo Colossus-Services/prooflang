@@ -1,0 +1,170 @@
+## 0.1.0
+
+First release: Phases 0–3. ProofLang sources are parsed, resolved across
+modules, type-checked into a typed IR, compiled to Lean 4 + Mathlib, and
+**kernel-verified**. All 23 obligations of the 20-example benchmark, and the
+multi-module example project, verify against Lean 4.36.0 with Mathlib
+`v4.36.0`.
+
+Phase 3:
+
+- **`prooflang build` and `prooflang verify`.** These check the sources,
+  generate Lean, compile each module with Lean and audit every proof with
+  `#print axioms`.
+  - Each obligation is reported as `✓ verified`, `✗ failed` (with Lean's
+    reason) or `○ open` (no proof).
+  - `verify` exits non-zero unless everything is verified.
+  - Records are written to `.prooflang/verification.json` and are tied to the
+    obligation's semantic hash and the toolchain identity.
+- **Nothing false is ever marked verified.** A proof counts only if it
+  compiled with no errors and its axioms are Lean's standard three
+  (`propext`, `Classical.choice`, `Quot.sound`) plus ProofLang axioms
+  explicitly declared with `axiom`. A declared axiom is reported as an
+  assumption. `sorry` (including Lean's error recovery) is caught through
+  `sorryAx`. A test suite pins all of this against real Lean: false theorems,
+  `sorry`, missing proofs and broken imports.
+- **Lean errors point into the ProofLang source.** Inside a `by:` block the
+  error points at the exact token the author wrote, e.g. `hxy` in
+  `exact hg (hf hxy)`. Elsewhere it points at the declaration. Each Lean file
+  has a source-map sidecar.
+- **Deterministic Lean generation.** One module per file, with sorted
+  imports and `autoImplicit` off, so an unknown name is an error rather than
+  a silent new variable. Instance laws are separate theorems, verified one by
+  one. Golden tests compare the output byte for byte.
+- **Proofs.** `by:` blocks are passed through verbatim. `strategy automatic`
+  first tries direct resolution (an identical earlier theorem), then a
+  tactic portfolio (`rfl … aesop`). `strategy search` uses the portfolio
+  until Phase 5 and says so (`PL4002`).
+- **Fast.** Each file imports only the Mathlib modules it uses: about 1.5 s
+  per Lean run, against about 40 s for `import Mathlib`. Modules compile in
+  parallel. A content-keyed cache makes a no-op rebuild run no Lean at all.
+  The generated Lake project shares an existing Mathlib build (with
+  `--lean-packages` or `PROOFLANG_LEAN_PACKAGES`) instead of cloning about
+  8 GB, and plain `lake build` works on it.
+- **Mathlib is found automatically.** When no Mathlib is set, `build` and
+  `verify` look in `<cache>/prooflang/mathlib-v4.36.0`: `~/Library/Caches`
+  (macOS), then `$XDG_CACHE_HOME`, then `~/.cache`, or `%LOCALAPPDATA%` on
+  Windows.
+  - They print which copy they used and how it was found.
+  - A copy with another Mathlib version is skipped with a note.
+  - If none is found, the error lists every folder checked.
+  - `--lean-packages`, `PROOFLANG_LEAN_PACKAGES` and `[lean] packages` still
+    take precedence.
+- **More commands:** `compile <file> --target lean`, `export-lean` and
+  `explain <name>`. `explain` shows a declaration's statement, hash,
+  dependencies, generated Lean and verification status.
+- **Library:** `package:prooflang/prooflang_io.dart` adds the parts that
+  need `dart:io` (the project writer, the driver and the build). The main
+  library stays web-safe.
+- **Fixed during development:**
+  - Errors inside multi-line tactic blocks mapped one line too early: the
+    tactic span started at `by`, not at the text.
+  - A std import (`Mathlib.Data.Real.Basic`) was deprecated, which only a
+    warning revealed. A test now compiles every std entry and fails on any
+    deprecation.
+  - Two benchmark tactics were wrong, and Lean caught them.
+
+Phase 2:
+
+- **Elaboration to a typed IR.** Every declaration form becomes
+  backend-independent IR terms. Bound variables are de Bruijn indices, so
+  renaming one never changes a term. Specifically:
+  - Theorems keep their context of variables, named or generated (`h₁`)
+    hypotheses, and instance binders (`[inst: Group(G)]`).
+  - Structures get their laws as `Prop` fields, and inherit the fields of
+    `extends` parents.
+  - Every theorem, and every law of every instance, produces a **proof
+    obligation**. A theorem with no `proof` is reported as open
+    (`PL2018`, info) and can never be marked verified.
+- **Type checking that defers to Lean.** Inference is bidirectional, with
+  metavariables:
+  - Numerals take the type of their context and default to ℕ. Decimals
+    default to ℝ.
+  - Numeric coercions (ℕ → ℤ → ℚ → ℝ → ℂ) are inserted as `↑`.
+  - Parameter types of a `λ` come from its expected type.
+  - `→` means implication between propositions and the function type
+    between types.
+  - `x ∈ T` binds over a type and `x ∈ S` bounds over a set.
+
+  What the checker cannot decide becomes `_`, left for Lean, with a
+  `PL3900` info. It never guesses. Errors point at the source (`PL3xxx`),
+  e.g. *expected a proposition, but 'x + 1' has type ℕ*.
+- **Modules and projects.** `prooflang.toml` is read (a strict TOML subset
+  that rejects what it cannot parse). Imports are followed and elaborated
+  in dependency order. Reported as errors: unknown modules, import cycles
+  (with the whole chain), ambiguous names (both candidates named), and
+  header/path mismatches. Qualified names (`A.k`) resolve. A module with
+  parse errors is not elaborated, and neither are its importers, so a
+  syntax error never cascades into semantic noise.
+- **Semantic hashes** (`pl1:<sha-256>`). They ignore the context/∀ split,
+  binder names, hypothesis names, operator spelling, `>`/`<` orientation,
+  `≠`/`¬ =`, bounded quantifiers and the declaration's own name. A
+  referenced definition is hashed by identity, not name. A suite pins pairs
+  that must and must not share a hash.
+- **`IrValidator`.** An independent re-derivation of types that checks the IR
+  invariants (closed terms, known constants, well-typed applications,
+  propositions where required) on every benchmark module.
+- **CLI.**
+  - `check` now runs the parse, semantic and type phases, and `--info` shows
+    open obligations and types deferred to Lean.
+  - `inspect --format ir | dependencies | obligations` prints versioned JSON.
+    The obligations format gives each sequent in readable form (implicit
+    arguments hidden) and as IR, so an AI agent can work on a goal without
+    reading Lean.
+- **Fixed during development:**
+  - IR terms holding lists (set literals, tuples, matches) compared their
+    lists by identity, so two equal set literals were unequal. The JSON
+    round-trip test caught it, and a regression test now pins it.
+  - A metavariable solved after its binder closed could leak a local
+    variable out of scope. Metavariables are now always instantiated before
+    abstraction, at a single choke point.
+
+Phases 0 and 1:
+
+- **Specification (`doc/`).** These documents define the language and
+  compiler before the code that implements them:
+  - architecture
+  - language spec and grammar (edition 1)
+  - semantic model
+  - type system
+  - IR
+  - Lean backend and importer strategy
+  - proof engine
+  - roadmap with a task breakdown
+  - testing strategy
+  - risks
+
+  The Lean toolchain was probed: Lean 4.36.0 and Mathlib `v4.36.0` (commit
+  `fc4f59e`). The probe confirmed that the axiom audit behind "verified" works
+  as designed.
+- **Lexer with layout.** Indentation produces INDENT and DEDENT tokens. Line
+  breaks inside brackets, and after a binary operator, continue the line. Every
+  Unicode operator has an ASCII spelling (`∀`/`forall`, `→`/`->`, `∈`/`in`, …)
+  that lexes to the same token kind. `by:` blocks are captured verbatim as Lean
+  tactic text, so ProofLang never reinterprets Lean.
+- **Parser.** A Pratt parser handles expressions, with the precedence table from
+  the spec. Chained relations such as `0 < x < 1` are rejected, with a hint to
+  write a conjunction. Recursive descent handles the declarations:
+  - `definition`
+  - `theorem`, including the `given:` / `prove:` form
+  - `proof`, as `strategy …` or `by:`
+  - `structure` with `laws:`
+  - `instance`
+  - `law`
+  - `axiom`
+
+  The parser recovers at declarations and at lines within blocks, so one run
+  reports every broken declaration rather than only the first.
+- **Immutable AST.** Every node carries its source span. Equality is
+  structural and ignores spans, and the same field data drives the golden
+  dumps. A canonical printer reproduces any AST. The parse → print → parse
+  round trip is tested over all examples.
+- **Diagnostics.** Codes are stable (`PL1xxx` for parsing) and each one names
+  the compiler phase that produced it. Diagnostics render as Rust-style text
+  with a caret, or as versioned JSON for tools and AI agents. Columns count
+  code points, so `ℝ` and `𝔽` each take one column.
+- **CLI:**
+  - `prooflang check <file|dir>`, with `--format text|json`
+  - `prooflang inspect <file> --format tokens|ast`
+- **Benchmark.** 20 examples in `example/benchmark/` covering arithmetic, logic,
+  functions, sets and algebra. All of them parse and round-trip.

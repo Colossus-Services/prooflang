@@ -1,0 +1,293 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'ast.dart';
+
+/// Prints an AST as canonical ProofLang: Unicode operators, 4-space
+/// indentation, and the minimum parentheses needed to reparse to an equal
+/// AST. `parse(print(parse(x))) == parse(x)` is the property this printer is
+/// tested against (`test/ast/roundtrip_test.dart`).
+///
+/// It is also the formatter that a future `prooflang format` will use, so
+/// its output is deterministic: no information other than the AST is used.
+final class AstPrinter {
+  static const _step = '    ';
+
+  const AstPrinter();
+
+  String printModule(AstModule module) {
+    final sections = <String>[];
+    if (module.header != null) {
+      sections.add('module ${module.header!.name.dotted}\n');
+    }
+    if (module.imports.isNotEmpty) {
+      sections.add(
+        module.imports.map((i) => 'import ${i.name.dotted}\n').join(),
+      );
+    }
+    for (final d in module.declarations) {
+      sections.add(printDeclaration(d));
+    }
+    return sections.join('\n');
+  }
+
+  String printDeclaration(Declaration d) => switch (d) {
+    DefinitionDecl() => _headedBody(
+      'definition ${d.name.name}${_params(d.params)}'
+      '${d.resultType == null ? '' : ' → ${printExpr(d.resultType!)}'}',
+      d.body,
+    ),
+    TheoremDecl(given: null) => _headedBody(
+      'theorem ${d.name.name}${_params(d.params)}',
+      d.statement,
+    ),
+    TheoremDecl(:final given?) => _givenProve(d, given),
+    AxiomDecl() => _headedBody(
+      'axiom ${d.name.name}${_params(d.params)}',
+      d.statement,
+    ),
+    LawDecl() => _headedBody(
+      'law ${d.name.name}${_params(d.params)}',
+      d.statement,
+    ),
+    ProofDecl() =>
+      'proof ${d.name.name}:\n$_step${_proofStep(d.step, _step)}\n',
+    StructureDecl() => _structure(d),
+    InstanceDecl() => _instance(d),
+  };
+
+  /// `header: expr` on one line, or `header:` and the expression indented on
+  /// the next line when the expression spans several lines (a `match`).
+  String _headedBody(String header, Expr body) {
+    final inline = printExpr(body);
+    if (!inline.contains('\n')) return '$header: $inline\n';
+    return '$header:\n$_step${printExpr(body, indent: _step)}\n';
+  }
+
+  String _givenProve(TheoremDecl d, List<GivenItem> given) {
+    final out = StringBuffer()
+      ..writeln('theorem ${d.name.name}${_params(d.params)}:')
+      ..writeln('${_step}given:');
+    const itemIndent = '$_step$_step';
+    for (final item in given) {
+      final text = switch (item) {
+        GivenBinder(:final binder) => _binder(binder, indent: itemIndent),
+        GivenHypothesis(:final proposition) => printExpr(
+          proposition,
+          indent: itemIndent,
+        ),
+      };
+      out.writeln('$itemIndent$text');
+    }
+    out
+      ..writeln('${_step}prove:')
+      ..writeln('$itemIndent${printExpr(d.statement, indent: itemIndent)}');
+    return out.toString();
+  }
+
+  String _structure(StructureDecl d) {
+    final out = StringBuffer('structure ${d.name.name}${_params(d.params)}');
+    if (d.parents.isNotEmpty) {
+      out.write(' extends ${d.parents.map(_list).join(', ')}');
+    }
+    out.writeln(':');
+    for (final f in d.fieldDecls) {
+      out.writeln('$_step${f.name.name}: ${printExpr(f.type, indent: _step)}');
+    }
+    if (d.laws.isNotEmpty) {
+      out.writeln('${_step}laws:');
+      const lawIndent = '$_step$_step';
+      for (final law in d.laws) {
+        out.write('$lawIndent${law.name.name}');
+        if (law.args != null) out.write('(${law.args!.map(_list).join(', ')})');
+        if (law.statement != null) {
+          out.write(': ${printExpr(law.statement!, indent: lawIndent)}');
+        }
+        out.writeln();
+      }
+    }
+    return out.toString();
+  }
+
+  String _instance(InstanceDecl d) {
+    final out = StringBuffer()
+      ..writeln('instance ${d.name.name}: ${_beforeColon(d.target)}:');
+    for (final a in d.assignments) {
+      out.writeln(
+        '$_step${a.name.name} := ${printExpr(a.value, indent: _step)}',
+      );
+    }
+    if (d.lawProofs.isNotEmpty) {
+      out.writeln('${_step}laws:');
+      const lawIndent = '$_step$_step';
+      for (final p in d.lawProofs) {
+        out.writeln(
+          '$lawIndent${p.name.name}: ${_proofStep(p.step, lawIndent)}',
+        );
+      }
+    }
+    return out.toString();
+  }
+
+  /// A proof step written on a line whose indentation is [lineIndent].
+  String _proofStep(ProofStep step, String lineIndent) => switch (step) {
+    StrategyStep(:final name, :final args) =>
+      'strategy ${name.name}'
+          '${args == null ? '' : '(${args.map((a) => '${a.name.name} = ${_list(a.value)}').join(', ')})'}',
+    TacticStep(:final text, inline: true) => 'by: $text',
+    TacticStep(:final text) =>
+      'by:\n${text.split('\n').map((l) => l.isEmpty ? '' : '$lineIndent$_step$l').join('\n')}',
+  };
+
+  String _params(List<Binder>? params) =>
+      params == null ? '' : '(${params.map(_paramBinder).join(', ')})';
+
+  String _paramBinder(Binder b) => _binder(b);
+
+  /// A binder. Domains are followed by `,`, `:`, `)` or `|`, so prefix forms
+  /// in them are parenthesised.
+  String _binder(Binder b, {String indent = ''}) {
+    final names = b.names.map((n) => n.name).join(', ');
+    return switch (b.kind) {
+      BinderKind.membership =>
+        '$names ∈ ${_expr(b.domain!, BinaryOperator.relationPower + 1, tail: false, indent: indent)}',
+      BinderKind.typed =>
+        '$names: ${_expr(b.domain!, 0, tail: false, indent: indent)}',
+      BinderKind.untyped => names,
+    };
+  }
+
+  /// An expression followed by `:` (a structure parent or instance target).
+  String _beforeColon(Expr e) => _expr(e, 0, tail: false, indent: '');
+
+  /// An element of a comma-separated list.
+  String _list(Expr e) => _expr(e, 0, tail: false, indent: '');
+
+  /// Prints [e] as a complete expression. [indent] is the indentation of the
+  /// line the expression starts on; it only matters for `match`, whose arms
+  /// go on following lines.
+  String printExpr(Expr e, {String indent = ''}) =>
+      _expr(e, 0, tail: true, indent: indent);
+
+  /// Binding power of the outermost construct of [e]; atoms and postfix
+  /// forms bind tightest.
+  static int _power(Expr e) => switch (e) {
+    BinaryExpr(:final op) => op.bindingPower,
+    UnaryExpr(:final op) => op.bindingPower,
+    QuantifierExpr() || LambdaExpr() || IfExpr() || MatchExpr() => 0,
+    DependentTypeExpr(kind: DependentKind.pi) =>
+      BinaryOperator.implies.bindingPower,
+    DependentTypeExpr(kind: DependentKind.sigma) =>
+      BinaryOperator.product.bindingPower,
+    _ => postfixPower,
+  };
+
+  /// Prefix forms whose body extends as far right as possible. They can
+  /// only appear unparenthesised where nothing follows them ([tail]).
+  static bool _extendsRight(Expr e) =>
+      e is QuantifierExpr || e is LambdaExpr || e is IfExpr || e is MatchExpr;
+
+  /// Prints [e] where the parser expects an operand of at least [minPower].
+  /// [tail] says whether the text after [e] ends the expression (a closing
+  /// delimiter or end of line); if not, right-extending forms need parens.
+  String _expr(
+    Expr e,
+    int minPower, {
+    required bool tail,
+    required String indent,
+  }) {
+    final needsParens = _power(e) < minPower || (_extendsRight(e) && !tail);
+    if (needsParens) return '(${_bare(e, true, indent)})';
+    return _bare(e, tail, indent);
+  }
+
+  String _bare(Expr e, bool tail, String indent) {
+    switch (e) {
+      case NameExpr(:final name):
+        return name;
+      case NatLiteral(:final value):
+        return value.toString();
+      case DecimalLiteral(:final text):
+        return text;
+      case StringLiteral(:final value):
+        return '"${value.replaceAll('\\', r'\\').replaceAll('"', r'\"').replaceAll('\n', r'\n').replaceAll('\t', r'\t')}"';
+      case DurationLiteral(:final amount, :final unit):
+        return '$amount${unit.name}';
+      case BoolLiteral(:final value):
+        return '$value';
+      case BinaryExpr(:final op, :final left, :final right):
+        final p = op.bindingPower;
+        final (lp, rp) = switch (op.associativity) {
+          Associativity.left => (p, p + 1),
+          Associativity.right => (p + 1, p),
+          Associativity.none => (p + 1, p + 1),
+        };
+        final l = _expr(left, lp, tail: false, indent: indent);
+        final r = _expr(right, rp, tail: tail, indent: indent);
+        return '$l ${op.symbol} $r';
+      case UnaryExpr(:final op, :final operand):
+        final inner = _expr(
+          operand,
+          op.bindingPower,
+          tail: tail,
+          indent: indent,
+        );
+        // `- -x` must keep its space: `--` starts a comment.
+        final sep = op == UnaryOperator.neg && inner.startsWith('-') ? ' ' : '';
+        return '${op.symbol}$sep$inner';
+      case CallExpr(:final callee, :final args):
+        return '${_expr(callee, postfixPower, tail: false, indent: indent)}'
+            '(${args.map(_list).join(', ')})';
+      case IndexExpr(:final target, :final index):
+        return '${_expr(target, postfixPower, tail: false, indent: indent)}'
+            '[${printExpr(index)}]';
+      case FieldAccessExpr(:final target, :final field):
+        return '${_expr(target, postfixPower, tail: false, indent: indent)}'
+            '.${field.name}';
+      case TupleExpr(:final elements):
+        return '(${elements.map(_list).join(', ')})';
+      case SetLiteralExpr(:final elements):
+        return '{${elements.map(_list).join(', ')}}';
+      case SetBuilderExpr(:final binder, :final predicate):
+        return '{${_binder(binder)} | ${printExpr(predicate)}}';
+      case AbsExpr(:final operand):
+        return '|${printExpr(operand)}|';
+      case QuantifierExpr(:final quantifier, :final binders, :final body):
+        return '${quantifier.symbol} ${_binderList(binders, indent)}: '
+            '${_expr(body, 0, tail: tail, indent: indent)}';
+      case LambdaExpr(:final binders, :final body):
+        return 'λ ${_binderList(binders, indent)} ↦ '
+            '${_expr(body, 0, tail: tail, indent: indent)}';
+      case IfExpr(:final condition, :final thenBranch, :final elseBranch):
+        return 'if ${_expr(condition, 0, tail: false, indent: indent)} '
+            'then ${_expr(thenBranch, 0, tail: false, indent: indent)} '
+            'else ${_expr(elseBranch, 0, tail: tail, indent: indent)}';
+      case MatchExpr(:final scrutinees, :final arms):
+        final armIndent = '$indent$_step';
+        final out = StringBuffer('match ${scrutinees.map(_list).join(', ')}:');
+        for (final arm in arms) {
+          out
+            ..write('\n$armIndent')
+            ..write(_expr(arm.pattern, 0, tail: false, indent: armIndent))
+            ..write(' ↦ ')
+            ..write(printExpr(arm.body, indent: armIndent));
+        }
+        return out.toString();
+      case AscriptionExpr(:final expr, :final type):
+        return '(${_expr(expr, 0, tail: false, indent: indent)}: ${printExpr(type)})';
+      case DependentTypeExpr(:final kind, :final binder, :final body):
+        final power = _power(e);
+        return '(${_binder(binder)}) ${kind.symbol} '
+            '${_expr(body, power, tail: tail, indent: indent)}';
+      case ErrorExpr():
+        return '<error>';
+    }
+  }
+
+  /// Binder groups of a quantifier or λ. An untyped group directly before
+  /// the quantifier's `:` is fine; everywhere else the comma-separated layout
+  /// matches what the parser reads back.
+  String _binderList(List<Binder> binders, String indent) =>
+      binders.map((b) => _binder(b, indent: indent)).join(', ');
+}

@@ -1,0 +1,1293 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import '../ast/ast.dart';
+import '../diagnostics/diagnostic.dart';
+import '../diagnostics/diagnostic_codes.dart';
+import '../source/source_file.dart';
+import 'lexer.dart';
+import 'precedence.dart';
+import 'token.dart';
+
+/// The output of [parse]: the module AST plus every lexing and parsing
+/// diagnostic, ordered by source position.
+final class ParseResult {
+  final SourceFile file;
+  final AstModule module;
+  final List<Diagnostic> diagnostics;
+
+  ParseResult(this.file, this.module, List<Diagnostic> diagnostics)
+    : diagnostics = List.unmodifiable(diagnostics);
+
+  bool get hasErrors => diagnostics.any((d) => d.isError);
+}
+
+/// Parses a whole `.prooflang` file. Never throws on malformed input: the
+/// parser recovers at declaration and block-line boundaries, so one run
+/// reports many errors.
+ParseResult parse(SourceFile file) {
+  final lexed = lex(file);
+  final parser = Parser(file, lexed.tokens);
+  final module = parser.parseModule();
+  return ParseResult(
+    file,
+    module,
+    _sortedByPosition([
+      ...lexed.diagnostics,
+      ..._withoutLexCascades(parser.diagnostics, lexed.diagnostics),
+    ]),
+  );
+}
+
+/// Drops parser diagnostics that start exactly where a lexer error does. The
+/// lexer's message names the root cause (say, a bad dedent), and the parser
+/// error at the same token is only its consequence.
+List<Diagnostic> _withoutLexCascades(
+  List<Diagnostic> parserDiagnostics,
+  List<Diagnostic> lexDiagnostics,
+) {
+  final lexErrorStarts = {
+    for (final d in lexDiagnostics)
+      if (d.isError) d.span.start,
+  };
+  return [
+    for (final d in parserDiagnostics)
+      if (!lexErrorStarts.contains(d.span.start)) d,
+  ];
+}
+
+/// Convenience for tools and tests: parses [text] held in memory.
+ParseResult parseString(String text, {String uri = '<memory>'}) =>
+    parse(SourceFile(uri, text));
+
+/// Parses a single expression (the whole text must be one expression). Used
+/// by tests and by tools that evaluate a proposition typed by a user.
+({Expr? expr, List<Diagnostic> diagnostics}) parseExpressionString(
+  String text, {
+  String uri = '<memory>',
+}) {
+  final file = SourceFile(uri, text);
+  final lexed = lex(file);
+  final parser = Parser(file, lexed.tokens);
+  final expr = parser.parseStandaloneExpression();
+  return (
+    expr: expr,
+    diagnostics: _sortedByPosition([
+      ...lexed.diagnostics,
+      ...parser.diagnostics,
+    ]),
+  );
+}
+
+List<Diagnostic> _sortedByPosition(List<Diagnostic> list) {
+  // A stable sort keeps the report order for diagnostics at the same offset.
+  final indexed = [for (var i = 0; i < list.length; i++) (i, list[i])];
+  indexed.sort((a, b) {
+    final c = a.$2.span.start.compareTo(b.$2.span.start);
+    return c != 0 ? c : a.$1.compareTo(b.$1);
+  });
+  return [for (final (_, d) in indexed) d];
+}
+
+/// Thrown after a diagnostic has been recorded, to unwind to the nearest
+/// recovery point. It carries nothing: the diagnostic is already reported.
+final class _ParseError implements Exception {
+  const _ParseError();
+}
+
+/// A saved parser position, for the few constructs that need backtracking
+/// (`given:` lines and `{…}`), restoring diagnostics too.
+typedef _Mark = ({
+  int index,
+  int depth,
+  int lastEnd,
+  TokenKind? lastKind,
+  int diagnosticCount,
+});
+
+const _declarationStarts = {
+  TokenKind.kwDefinition,
+  TokenKind.kwTheorem,
+  TokenKind.kwProof,
+  TokenKind.kwStructure,
+  TokenKind.kwInstance,
+  TokenKind.kwLaw,
+  TokenKind.kwAxiom,
+  TokenKind.kwImport,
+  TokenKind.kwModule,
+};
+
+/// Recursive-descent parser for declarations with a Pratt parser for
+/// expressions (`doc/language_spec.md` §4–§5).
+final class Parser {
+  final SourceFile file;
+  final List<Token> tokens;
+  final List<Diagnostic> diagnostics = [];
+
+  int _index = 0;
+
+  /// Current block nesting: +1 per INDENT consumed, -1 per DEDENT. Recovery
+  /// uses it to find the end of the construct that failed.
+  int _depth = 0;
+
+  /// End offset of the last consumed *non-layout* token, so node spans never
+  /// include the zero-width layout tokens.
+  int _lastEnd = 0;
+
+  /// Kind of the last consumed token (layout included). A line whose
+  /// expression ended in a nested block has already consumed its DEDENT, so
+  /// it needs no NEWLINE (see [_expectLineEnd]).
+  TokenKind? _lastKind;
+
+  Parser(this.file, this.tokens);
+
+  // ---------------------------------------------------------------------
+  // Token helpers
+  // ---------------------------------------------------------------------
+
+  Token get _current => tokens[_index];
+
+  Token _peek([int ahead = 1]) {
+    final i = _index + ahead;
+    return i < tokens.length ? tokens[i] : tokens.last;
+  }
+
+  bool _at(TokenKind kind) => _current.kind == kind;
+
+  /// Whether the current token is the identifier [word] (soft keywords).
+  bool _atWord(String word, [int ahead = 0]) {
+    final t = ahead == 0 ? _current : _peek(ahead);
+    return t.kind == TokenKind.identifier && t.lexeme == word;
+  }
+
+  Token _advance() {
+    final t = _current;
+    if (t.kind != TokenKind.eof) _index++;
+    switch (t.kind) {
+      case TokenKind.indent:
+        _depth++;
+      case TokenKind.dedent:
+        _depth--;
+      case TokenKind.newline || TokenKind.eof:
+        break;
+      default:
+        _lastEnd = t.span.end;
+    }
+    _lastKind = t.kind;
+    return t;
+  }
+
+  bool _accept(TokenKind kind) {
+    if (!_at(kind)) return false;
+    _advance();
+    return true;
+  }
+
+  SourceSpan _spanFrom(int start) =>
+      file.span(start, _lastEnd < start ? start : _lastEnd);
+
+  _Mark _mark() => (
+    index: _index,
+    depth: _depth,
+    lastEnd: _lastEnd,
+    lastKind: _lastKind,
+    diagnosticCount: diagnostics.length,
+  );
+
+  void _reset(_Mark m) {
+    _index = m.index;
+    _depth = m.depth;
+    _lastEnd = m.lastEnd;
+    _lastKind = m.lastKind;
+    diagnostics.removeRange(m.diagnosticCount, diagnostics.length);
+  }
+
+  /// Describes the current token for "found …" messages.
+  String _found() {
+    final t = _current;
+    return switch (t.kind) {
+      TokenKind.identifier ||
+      TokenKind.nat ||
+      TokenKind.decimal ||
+      TokenKind.duration => "'${t.lexeme}'",
+      TokenKind.string => 'a string',
+      _ when canonicalSpelling.containsKey(t.kind) => "'${t.lexeme}'",
+      _ => describeKind(t.kind),
+    };
+  }
+
+  /// Records a diagnostic at the current token and unwinds.
+  Never _fail(
+    DiagnosticCode code,
+    String message, {
+    List<String> hints = const [],
+  }) {
+    _error(code, _current.span, message, hints: hints);
+    throw const _ParseError();
+  }
+
+  void _error(
+    DiagnosticCode code,
+    SourceSpan span,
+    String message, {
+    List<String> hints = const [],
+  }) {
+    diagnostics.add(Diagnostic(code, span, message, hints: hints));
+  }
+
+  Token _expect(
+    TokenKind kind,
+    String context, {
+    DiagnosticCode code = ParseCodes.unexpectedToken,
+    List<String> hints = const [],
+  }) {
+    if (_at(kind)) return _advance();
+    _fail(
+      code,
+      'expected ${describeKind(kind)} $context, found ${_found()}',
+      hints: hints,
+    );
+  }
+
+  Token _expectColon(String context, {List<String> hints = const []}) =>
+      _expect(
+        TokenKind.colon,
+        context,
+        code: ParseCodes.expectedColon,
+        hints: hints,
+      );
+
+  Identifier _expectIdentifier(String context) {
+    if (_at(TokenKind.identifier)) {
+      final t = _advance();
+      return Identifier(t.span, t.lexeme);
+    }
+    final isKeyword =
+        canonicalSpelling.containsKey(_current.kind) &&
+        RegExp(r'^[a-z]').hasMatch(_current.lexeme);
+    _fail(
+      ParseCodes.expectedIdentifier,
+      'expected an identifier $context, found ${isKeyword ? 'the keyword ' : ''}${_found()}',
+      hints: [
+        if (isKeyword) "'${_current.lexeme}' is reserved; choose another name",
+      ],
+    );
+  }
+
+  /// Ends a logical line. A line whose last construct was an indented block
+  /// already consumed that block's DEDENT, which ends the line too.
+  void _expectLineEnd(String context) {
+    if (_lastKind == TokenKind.dedent) return;
+    if (_accept(TokenKind.newline)) return;
+    _fail(
+      ParseCodes.unexpectedToken,
+      'expected end of line $context, found ${_found()}',
+    );
+  }
+
+  void _expectIndent(String context) {
+    if (_accept(TokenKind.indent)) return;
+    _fail(
+      ParseCodes.expectedBlock,
+      'expected an indented block $context',
+      hints: ['indent the following lines more than this one'],
+    );
+  }
+
+  void _expectDedent(String context) {
+    if (_accept(TokenKind.dedent)) return;
+    _fail(
+      ParseCodes.unexpectedToken,
+      'expected end of block $context, found ${_found()}',
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Recovery
+  // ---------------------------------------------------------------------
+
+  /// Skips to the next top-level declaration (or EOF).
+  void _synchronizeTopLevel() {
+    while (!_at(TokenKind.eof)) {
+      if (_depth <= 0 &&
+          _declarationStarts.contains(_current.kind) &&
+          _current.firstOnLine) {
+        _depth = 0;
+        return;
+      }
+      _advance();
+    }
+    _depth = 0;
+  }
+
+  /// Skips the rest of the current line of a block at [depth] (including any
+  /// nested block), so the next item of the block can be parsed. Stops early
+  /// if the block itself ends.
+  void _synchronizeLine(int depth) {
+    while (!_at(TokenKind.eof)) {
+      if (_depth < depth) return;
+      if (_depth == depth && _at(TokenKind.dedent)) return;
+      if (_depth == depth && _at(TokenKind.newline)) {
+        _advance();
+        return;
+      }
+      final t = _advance();
+      // A nested block that closed back at our depth also ends the line.
+      if (t.kind == TokenKind.dedent && _depth == depth) return;
+    }
+  }
+
+  /// Parses the items of an indented block (after its INDENT), recovering
+  /// line by line, until the block's DEDENT (consumed).
+  void _parseBlockItems(String context, void Function() parseItem) {
+    final depth = _depth;
+    while (!_at(TokenKind.dedent) && !_at(TokenKind.eof)) {
+      if (_accept(TokenKind.newline)) continue;
+      try {
+        parseItem();
+      } on _ParseError {
+        _synchronizeLine(depth);
+      }
+      if (_depth < depth) return; // recovery consumed the block end
+    }
+    if (_at(TokenKind.dedent)) {
+      _advance();
+    } else {
+      _expectDedent(context);
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Module
+  // ---------------------------------------------------------------------
+
+  AstModule parseModule() {
+    ModuleHeader? header;
+    final imports = <ImportDecl>[];
+    final declarations = <Declaration>[];
+    var seenAny = false;
+
+    while (!_at(TokenKind.eof)) {
+      if (_accept(TokenKind.newline)) continue;
+      final t = _current;
+      try {
+        switch (t.kind) {
+          case TokenKind.indent:
+            _error(
+              ParseCodes.unexpectedToken,
+              _peek().span,
+              'unexpected indentation at the top level',
+              hints: ['top-level declarations start at column 1'],
+            );
+            _advance();
+            _synchronizeTopLevel();
+          case TokenKind.kwModule:
+            final h = _parseModuleHeader();
+            if (seenAny || header != null) {
+              _error(
+                ParseCodes.misplacedModuleHeader,
+                h.span,
+                'the module header must be the first line of the file',
+              );
+            } else {
+              header = h;
+            }
+            seenAny = true;
+          case TokenKind.kwImport:
+            final i = _parseImport();
+            if (declarations.isNotEmpty) {
+              _error(
+                ParseCodes.misplacedImport,
+                i.span,
+                'imports must come before all declarations',
+                hints: ['move this import to the top of the file'],
+              );
+            }
+            imports.add(i);
+            seenAny = true;
+          case _ when _declarationStarts.contains(t.kind):
+            declarations.add(_parseDeclaration());
+            seenAny = true;
+          default:
+            _fail(
+              ParseCodes.expectedDeclaration,
+              'expected a declaration, found ${_found()}',
+              hints: [
+                'declarations start with definition, theorem, proof, '
+                    'structure, instance, law or axiom',
+              ],
+            );
+        }
+      } on _ParseError {
+        _synchronizeTopLevel();
+      }
+    }
+    return AstModule(
+      file.span(0, file.text.length),
+      header: header,
+      imports: imports,
+      declarations: declarations,
+    );
+  }
+
+  /// Parses one expression filling the whole input (see
+  /// [parseExpressionString]).
+  Expr? parseStandaloneExpression() {
+    try {
+      final e = _parseExpr();
+      _expectLineEnd('after the expression');
+      if (!_at(TokenKind.eof)) {
+        _fail(
+          ParseCodes.unexpectedToken,
+          'expected end of input, found ${_found()}',
+        );
+      }
+      return e;
+    } on _ParseError {
+      return null;
+    }
+  }
+
+  QualifiedName _parseQualifiedName(String context) {
+    final start = _current.span.start;
+    final parts = [_expectIdentifier(context)];
+    while (_accept(TokenKind.dot)) {
+      parts.add(_expectIdentifier(context));
+    }
+    return QualifiedName(_spanFrom(start), parts);
+  }
+
+  ModuleHeader _parseModuleHeader() {
+    final start = _advance().span.start;
+    final name = _parseQualifiedName('after module');
+    _expectLineEnd('after the module name');
+    return ModuleHeader(_spanFrom(start), name);
+  }
+
+  ImportDecl _parseImport() {
+    final start = _advance().span.start;
+    final name = _parseQualifiedName('after import');
+    _expectLineEnd('after the imported module name');
+    return ImportDecl(_spanFrom(start), name);
+  }
+
+  // ---------------------------------------------------------------------
+  // Declarations
+  // ---------------------------------------------------------------------
+
+  Declaration _parseDeclaration() {
+    final keyword = _advance();
+    final start = keyword.span.start;
+    final what = keyword.lexeme;
+    final name = _expectIdentifier('after $what');
+    switch (keyword.kind) {
+      case TokenKind.kwDefinition:
+        final params = _parseOptionalParams();
+        Expr? resultType;
+        if (_accept(TokenKind.implies)) {
+          resultType = _parseExpr();
+        }
+        _expectColon(
+          "before the definition's body",
+          hints: ['write `definition ${name.name}(…) → Type: body`'],
+        );
+        final body = _parseBody('after the definition body');
+        return DefinitionDecl(
+          _spanFrom(start),
+          name,
+          params: params,
+          resultType: resultType,
+          body: body,
+        );
+
+      case TokenKind.kwTheorem:
+        final params = _parseOptionalParams();
+        _expectColon(
+          'after the theorem name',
+          hints: ['write `theorem ${name.name}: statement`'],
+        );
+        if (_at(TokenKind.newline) &&
+            _peek().kind == TokenKind.indent &&
+            _atWord('given', 2) &&
+            _peek(3).kind == TokenKind.colon) {
+          return _parseGivenProve(start, name, params);
+        }
+        final statement = _parseBody('after the theorem statement');
+        return TheoremDecl(
+          _spanFrom(start),
+          name,
+          params: params,
+          statement: statement,
+        );
+
+      case TokenKind.kwAxiom || TokenKind.kwLaw:
+        final params = _parseOptionalParams();
+        _expectColon('after the $what name');
+        final statement = _parseBody('after the $what statement');
+        return keyword.kind == TokenKind.kwAxiom
+            ? AxiomDecl(
+                _spanFrom(start),
+                name,
+                params: params,
+                statement: statement,
+              )
+            : LawDecl(
+                _spanFrom(start),
+                name,
+                params: params,
+                statement: statement,
+              );
+
+      case TokenKind.kwProof:
+        _expectColon('after the proof name');
+        final step = _parseProofBody();
+        return ProofDecl(_spanFrom(start), name, step);
+
+      case TokenKind.kwStructure:
+        return _parseStructure(start, name);
+
+      case TokenKind.kwInstance:
+        return _parseInstance(start, name);
+
+      default:
+        throw StateError('not a declaration keyword: ${keyword.kind}');
+    }
+  }
+
+  /// `given:` / `prove:` form, starting at the NEWLINE after `theorem t:`.
+  TheoremDecl _parseGivenProve(
+    int start,
+    Identifier name,
+    List<Binder>? params,
+  ) {
+    _advance(); // NEWLINE
+    _advance(); // INDENT
+    final givenStart = _advance().span; // 'given'
+    _advance(); // ':'
+    _expectLineEnd("after 'given:'");
+    _expectIndent("after 'given:'");
+    final items = <GivenItem>[];
+    _parseBlockItems('of the given block', () {
+      items.add(_parseGivenItem());
+      _expectLineEnd('after the given item');
+    });
+    if (items.isEmpty) {
+      _error(
+        ParseCodes.malformedGivenProve,
+        givenStart,
+        "the 'given:' block is empty",
+      );
+    }
+    if (!_atWord('prove') || _peek().kind != TokenKind.colon) {
+      // Reported at `given`, not at the current token: when `prove:` is
+      // missing, the current token is usually the next declaration or EOF.
+      _error(
+        ParseCodes.malformedGivenProve,
+        givenStart,
+        "this 'given:' block has no 'prove:' block after it",
+        hints: [
+          "state the goal under 'prove:' at the same indentation as 'given:'",
+        ],
+      );
+      throw const _ParseError();
+    }
+    _advance(); // 'prove'
+    _advance(); // ':'
+    final statement = _parseBody("after 'prove:'");
+    _expectDedent('after the prove block');
+    return TheoremDecl(
+      _spanFrom(start),
+      name,
+      params: params,
+      given: items,
+      statement: statement,
+    );
+  }
+
+  /// A `given:` line: a binder if it has binder shape and fills the whole
+  /// line, otherwise an anonymous hypothesis (language spec §4.1).
+  GivenItem _parseGivenItem() {
+    final start = _current.span.start;
+    if (_looksLikeBinder()) {
+      final mark = _mark();
+      try {
+        final binder = _parseBinder(allowUntyped: false);
+        if (_at(TokenKind.newline) || _lastKind == TokenKind.dedent) {
+          return GivenBinder(_spanFrom(start), binder);
+        }
+      } on _ParseError {
+        // Fall through: reparse the line as a proposition.
+      }
+      _reset(mark);
+    }
+    final prop = _parseExpr();
+    return GivenHypothesis(_spanFrom(start), prop);
+  }
+
+  StructureDecl _parseStructure(int start, Identifier name) {
+    final params = _parseOptionalParams();
+    final parents = <Expr>[];
+    if (_atWord('extends')) {
+      _advance();
+      parents.add(_parseExpr());
+      while (_accept(TokenKind.comma)) {
+        parents.add(_parseExpr());
+      }
+    }
+    _expectColon('after the structure header');
+    _expectLineEnd('after the structure header');
+    _expectIndent('with the structure fields');
+    final fields = <FieldDecl>[];
+    final laws = <LawItem>[];
+    var sawLaws = false;
+    _parseBlockItems('of the structure', () {
+      if (_isLawsBlockStart()) {
+        final lawsToken = _advance();
+        _advance(); // ':'
+        if (sawLaws) {
+          _error(
+            ParseCodes.invalidStructureMember,
+            lawsToken.span,
+            "a structure has at most one 'laws:' block",
+          );
+        }
+        sawLaws = true;
+        _expectLineEnd("after 'laws:'");
+        _expectIndent("after 'laws:'");
+        _parseBlockItems('of the laws block', () {
+          laws.add(_parseLawItem());
+          _expectLineEnd('after the law');
+        });
+        return;
+      }
+      if (!_at(TokenKind.identifier)) {
+        _fail(
+          ParseCodes.invalidStructureMember,
+          "expected a field 'name: type' or 'laws:', found ${_found()}",
+        );
+      }
+      final fieldStart = _current.span.start;
+      final fieldName = _expectIdentifier('as a field name');
+      _expectColon(
+        'after the field name',
+        hints: ['fields are written `name: type`'],
+      );
+      final type = _parseExpr();
+      _expectLineEnd('after the field type');
+      fields.add(FieldDecl(_spanFrom(fieldStart), fieldName, type));
+    });
+    return StructureDecl(
+      _spanFrom(start),
+      name,
+      params: params,
+      parents: parents,
+      fieldDecls: fields,
+      laws: laws,
+    );
+  }
+
+  /// `laws:` followed by a line break (a field named `laws` has a type on the
+  /// same line instead).
+  bool _isLawsBlockStart() =>
+      _atWord('laws') &&
+      _peek().kind == TokenKind.colon &&
+      _peek(2).kind == TokenKind.newline;
+
+  LawItem _parseLawItem() {
+    final start = _current.span.start;
+    final name = _expectIdentifier('as a law name');
+    List<Expr>? args;
+    if (_accept(TokenKind.lParen)) {
+      args = _parseExprList(TokenKind.rParen);
+      _expect(TokenKind.rParen, 'after the law arguments');
+    }
+    Expr? statement;
+    if (_accept(TokenKind.colon)) {
+      statement = _parseBlockOrInlineExpr('after the law statement');
+    }
+    return LawItem(_spanFrom(start), name, args: args, statement: statement);
+  }
+
+  InstanceDecl _parseInstance(int start, Identifier name) {
+    _expectColon(
+      'after the instance name',
+      hints: ['write `instance ${name.name}: Structure:`'],
+    );
+    final target = _parseExpr();
+    _expectColon('after the instance target');
+    _expectLineEnd('after the instance header');
+    _expectIndent('with the instance fields');
+    final assignments = <FieldAssignment>[];
+    final lawProofs = <LawProof>[];
+    _parseBlockItems('of the instance', () {
+      if (_isLawsBlockStart()) {
+        _advance();
+        _advance();
+        _expectLineEnd("after 'laws:'");
+        _expectIndent("after 'laws:'");
+        _parseBlockItems('of the laws block', () {
+          final lawStart = _current.span.start;
+          final lawName = _expectIdentifier('as a law name');
+          _expectColon(
+            'after the law name',
+            hints: [
+              'write `${lawName.name}: strategy automatic` or `${lawName.name}: by: …`',
+            ],
+          );
+          final step = _parseProofBody();
+          lawProofs.add(LawProof(_spanFrom(lawStart), lawName, step));
+        });
+        return;
+      }
+      final fieldStart = _current.span.start;
+      final fieldName = _expectIdentifier('as a field name');
+      _expect(
+        TokenKind.assign,
+        'after the field name',
+        code: ParseCodes.invalidStructureMember,
+        hints: ['instance fields are written `name := value`'],
+      );
+      final value = _parseExpr();
+      _expectLineEnd('after the field value');
+      assignments.add(FieldAssignment(_spanFrom(fieldStart), fieldName, value));
+    });
+    return InstanceDecl(
+      _spanFrom(start),
+      name,
+      target: target,
+      assignments: assignments,
+      lawProofs: lawProofs,
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Proofs
+  // ---------------------------------------------------------------------
+
+  /// A proof step on the same line or in an indented block, through the end
+  /// of its line.
+  ProofStep _parseProofBody() {
+    if (_accept(TokenKind.newline)) {
+      _expectIndent('with the proof');
+      final step = _parseProofStep();
+      _expectLineEnd('after the proof step');
+      _expectDedent('after the proof step');
+      return step;
+    }
+    final step = _parseProofStep();
+    _expectLineEnd('after the proof step');
+    return step;
+  }
+
+  ProofStep _parseProofStep() {
+    final start = _current.span.start;
+    if (_atWord('strategy')) {
+      _advance();
+      final name = _expectIdentifier("after 'strategy'");
+      List<NamedArgument>? args;
+      if (_accept(TokenKind.lParen)) {
+        args = [];
+        if (!_at(TokenKind.rParen)) {
+          do {
+            final argStart = _current.span.start;
+            final argName = _expectIdentifier('as a strategy argument name');
+            _expect(
+              TokenKind.eq,
+              'after the argument name',
+              hints: ['strategy arguments are written `name = value`'],
+            );
+            final value = _parseExpr();
+            args.add(NamedArgument(_spanFrom(argStart), argName, value));
+          } while (_accept(TokenKind.comma));
+        }
+        _expect(TokenKind.rParen, 'after the strategy arguments');
+      }
+      return StrategyStep(_spanFrom(start), name, args: args);
+    }
+    if (_at(TokenKind.kwBy)) {
+      final byToken = _advance();
+      _expectColon("after 'by'");
+      final raw = _expect(TokenKind.rawTactic, "after 'by:'");
+      final inline =
+          file.lineOf(raw.span.start) == file.lineOf(byToken.span.start);
+      return TacticStep(
+        _spanFrom(start),
+        raw.value as String,
+        inline: inline,
+        textSpan: raw.span,
+      );
+    }
+    _fail(
+      ParseCodes.expectedProofStep,
+      "expected 'strategy …' or 'by:', found ${_found()}",
+      hints: ['write `strategy automatic` or `by:` followed by Lean tactics'],
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Binders and parameters
+  // ---------------------------------------------------------------------
+
+  List<Binder>? _parseOptionalParams() {
+    if (!_accept(TokenKind.lParen)) return null;
+    final params = <Binder>[];
+    if (!_at(TokenKind.rParen)) {
+      do {
+        params.add(_parseBinder(allowUntyped: true));
+      } while (_accept(TokenKind.comma));
+    }
+    _expect(TokenKind.rParen, 'after the parameters');
+    return params;
+  }
+
+  /// Whether the tokens ahead have binder shape: `ident (, ident)* (∈|:)`.
+  bool _looksLikeBinder() {
+    var i = 0;
+    if (_peek(i).kind != TokenKind.identifier) return false;
+    i++;
+    while (_peek(i).kind == TokenKind.comma &&
+        _peek(i + 1).kind == TokenKind.identifier) {
+      i += 2;
+    }
+    final k = _peek(i).kind;
+    return k == TokenKind.mem || k == TokenKind.colon;
+  }
+
+  /// `a, b ∈ D`, `x: T` or (if [allowUntyped]) `x`.
+  ///
+  /// In a list of binder groups (`a ∈ ℕ, b: ℝ`), names after a comma join the
+  /// current group only until a domain is seen; the caller loops on commas
+  /// for further groups.
+  Binder _parseBinder({required bool allowUntyped}) {
+    final start = _current.span.start;
+    final names = [_expectIdentifier('in the binder')];
+    while (_at(TokenKind.comma) && _peek().kind == TokenKind.identifier) {
+      // `a, b ∈ S`: another name of this group — unless what follows is a
+      // new group, which we cannot know yet; groups are only split after a
+      // domain, so keep collecting names.
+      _advance();
+      names.add(_expectIdentifier('in the binder'));
+    }
+    if (_accept(TokenKind.mem)) {
+      final domain = _parseExpr(membershipDomainPower);
+      return Binder(_spanFrom(start), names, BinderKind.membership, domain);
+    }
+    if (_accept(TokenKind.colon)) {
+      final domain = _parseExpr();
+      return Binder(_spanFrom(start), names, BinderKind.typed, domain);
+    }
+    if (!allowUntyped) {
+      _fail(
+        ParseCodes.invalidBinder,
+        "expected '∈' or ':' after the bound names, found ${_found()}",
+      );
+    }
+    return Binder(_spanFrom(start), names, BinderKind.untyped, null);
+  }
+
+  // ---------------------------------------------------------------------
+  // Expressions
+  // ---------------------------------------------------------------------
+
+  /// An expression on the same line, or an indented block holding exactly
+  /// one expression. Does not consume the end of the enclosing line.
+  Expr _parseBlockOrInlineExpr(String context) {
+    if (_accept(TokenKind.newline)) {
+      _expectIndent(context);
+      final e = _parseExpr();
+      _expectLineEnd(context);
+      _expectDedent(context);
+      return e;
+    }
+    return _parseExpr();
+  }
+
+  /// [_parseBlockOrInlineExpr] followed by the end of the line.
+  Expr _parseBody(String context) {
+    final e = _parseBlockOrInlineExpr(context);
+    _expectLineEnd(context);
+    return e;
+  }
+
+  List<Expr> _parseExprList(TokenKind closer) {
+    final items = <Expr>[];
+    if (_at(closer)) return items;
+    do {
+      items.add(_parseExpr());
+    } while (_accept(TokenKind.comma));
+    return items;
+  }
+
+  /// Pratt loop: parses an expression whose infix operators all bind at
+  /// least as tightly as [minPower].
+  Expr _parseExpr([int minPower = 0]) {
+    final start = _current.span.start;
+    var left = _parsePrefix();
+    while (true) {
+      final op = binaryOperatorForToken[_current.kind];
+      if (op == null || op.bindingPower < minPower) break;
+      final opToken = _advance();
+      final rightPower = switch (op.associativity) {
+        Associativity.right => op.bindingPower,
+        Associativity.left || Associativity.none => op.bindingPower + 1,
+      };
+      final right = _parseExpr(rightPower);
+      left = BinaryExpr(_spanFrom(start), op, left, right);
+      if (op.associativity == Associativity.none) {
+        final next = binaryOperatorForToken[_current.kind];
+        if (next != null && next.bindingPower == op.bindingPower) {
+          _error(
+            ParseCodes.chainedRelation,
+            _current.span,
+            op.isRelation
+                ? "relations cannot be chained: '${opToken.lexeme}' followed by '${_current.lexeme}'"
+                : "'${opToken.lexeme}' is not associative; add parentheses",
+            hints: [
+              if (op.isRelation)
+                'write a conjunction, e.g. `0 < x ∧ x < 1`'
+              else
+                'write `(a ↔ b) ↔ c` or `a ↔ (b ↔ c)`',
+            ],
+          );
+          // Keep parsing as if left-nested so later errors are still found.
+        }
+      }
+    }
+    return left;
+  }
+
+  Expr _parsePrefix() {
+    final start = _current.span.start;
+    switch (_current.kind) {
+      case TokenKind.not:
+        _advance();
+        final operand = _parseExpr(UnaryOperator.not.bindingPower);
+        return UnaryExpr(_spanFrom(start), UnaryOperator.not, operand);
+      case TokenKind.minus:
+        _advance();
+        final operand = _parseExpr(UnaryOperator.neg.bindingPower);
+        return UnaryExpr(_spanFrom(start), UnaryOperator.neg, operand);
+      case TokenKind.forall || TokenKind.exists || TokenKind.existsUnique:
+        return _parseQuantifier();
+      case TokenKind.lambda:
+        return _parseLambda();
+      case TokenKind.kwIf:
+        _advance();
+        final cond = _parseExpr();
+        _expect(TokenKind.kwThen, 'after the condition');
+        final thenBranch = _parseExpr();
+        _expect(TokenKind.kwElse, "after the 'then' branch");
+        final elseBranch = _parseExpr();
+        return IfExpr(_spanFrom(start), cond, thenBranch, elseBranch);
+      case TokenKind.kwMatch:
+        return _parseMatch();
+      default:
+        return _parsePostfix(_parseAtom());
+    }
+  }
+
+  Expr _parsePostfix(Expr atom) {
+    final start = atom.span.start;
+    var e = atom;
+    while (true) {
+      if (_accept(TokenKind.lParen)) {
+        final args = _parseExprList(TokenKind.rParen);
+        _expect(TokenKind.rParen, 'after the arguments');
+        e = CallExpr(_spanFrom(start), e, args);
+      } else if (_accept(TokenKind.lBracket)) {
+        final index = _parseExpr();
+        _expect(TokenKind.rBracket, 'after the index');
+        e = IndexExpr(_spanFrom(start), e, index);
+      } else if (_at(TokenKind.dot)) {
+        _advance();
+        if (_at(TokenKind.nat)) {
+          // `p.1` — a numeric projection is a field named by its index.
+          final t = _advance();
+          e = FieldAccessExpr(
+            _spanFrom(start),
+            e,
+            Identifier(t.span, t.lexeme),
+          );
+        } else {
+          final field = _expectIdentifier("after '.'");
+          e = FieldAccessExpr(_spanFrom(start), e, field);
+        }
+      } else {
+        return e;
+      }
+    }
+  }
+
+  Expr _parseAtom() {
+    final t = _current;
+    switch (t.kind) {
+      case TokenKind.identifier:
+        _advance();
+        return NameExpr(t.span, t.lexeme);
+      case TokenKind.nat:
+        _advance();
+        return NatLiteral(t.span, t.value as BigInt);
+      case TokenKind.decimal:
+        _advance();
+        return DecimalLiteral(t.span, t.value as String);
+      case TokenKind.string:
+        _advance();
+        return StringLiteral(t.span, t.value as String);
+      case TokenKind.duration:
+        _advance();
+        final (amount, unit) = t.value as (BigInt, DurationUnit);
+        return DurationLiteral(t.span, amount, unit);
+      case TokenKind.kwTrue || TokenKind.kwFalse:
+        _advance();
+        return BoolLiteral(t.span, t.kind == TokenKind.kwTrue);
+      case TokenKind.lParen:
+        return _parseParenthesized();
+      case TokenKind.lBrace:
+        return _parseBraces();
+      case TokenKind.bar:
+        _advance();
+        final operand = _parseExpr();
+        _expect(TokenKind.bar, 'to close the absolute value');
+        return AbsExpr(_spanFrom(t.span.start), operand);
+      default:
+        _fail(
+          ParseCodes.expectedExpression,
+          'expected an expression, found ${_found()}',
+        );
+    }
+  }
+
+  /// `( … )`: grouping, tuple, type ascription, or a dependent Π/Σ binder.
+  Expr _parseParenthesized() {
+    final start = _advance().span.start; // '('
+    // `(x, y: A) → B` / `(x: A) × B` / `(x: A)` ascription.
+    if (_looksLikeTypedBinderGroup()) {
+      final binderStart = _current.span.start;
+      final names = [_expectIdentifier('in the binder')];
+      while (_accept(TokenKind.comma)) {
+        names.add(_expectIdentifier('in the binder'));
+      }
+      _advance(); // ':'
+      final type = _parseExpr();
+      final binder = Binder(
+        _spanFrom(binderStart),
+        names,
+        BinderKind.typed,
+        type,
+      );
+      _expect(TokenKind.rParen, 'after the binder');
+      if (_at(TokenKind.implies) || _at(TokenKind.product)) {
+        final kind = _at(TokenKind.implies)
+            ? DependentKind.pi
+            : DependentKind.sigma;
+        final power = kind == DependentKind.pi
+            ? BinaryOperator.implies.bindingPower
+            : BinaryOperator.product.bindingPower;
+        _advance();
+        final body = _parseExpr(power);
+        return DependentTypeExpr(_spanFrom(start), kind, binder, body);
+      }
+      if (names.length == 1) {
+        return AscriptionExpr(
+          _spanFrom(start),
+          NameExpr(names.single.span, names.single.name),
+          type,
+        );
+      }
+      _error(
+        ParseCodes.invalidBinder,
+        binder.span,
+        'a parenthesised binder with several names must be followed by '
+        "'→' or '×'",
+        hints: ['for a type ascription, name a single expression: `(x : T)`'],
+      );
+      throw const _ParseError();
+    }
+    final first = _parseExpr();
+    if (_accept(TokenKind.colon)) {
+      final type = _parseExpr();
+      _expect(TokenKind.rParen, 'after the type ascription');
+      return AscriptionExpr(_spanFrom(start), first, type);
+    }
+    if (_at(TokenKind.comma)) {
+      final elements = [first];
+      while (_accept(TokenKind.comma)) {
+        elements.add(_parseExpr());
+      }
+      _expect(TokenKind.rParen, 'after the tuple');
+      return TupleExpr(_spanFrom(start), elements);
+    }
+    _expect(TokenKind.rParen, 'to close the parenthesis');
+    return first;
+  }
+
+  /// `ident (, ident)* :` right after `(`.
+  bool _looksLikeTypedBinderGroup() {
+    var i = 0;
+    if (_peek(i).kind != TokenKind.identifier) return false;
+    i++;
+    while (_peek(i).kind == TokenKind.comma &&
+        _peek(i + 1).kind == TokenKind.identifier) {
+      i += 2;
+    }
+    return _peek(i).kind == TokenKind.colon;
+  }
+
+  /// `{}`, `{a, b}` or `{x ∈ S | P}` / `{x | P}` / `{x: T | P}`.
+  Expr _parseBraces() {
+    final start = _advance().span.start; // '{'
+    if (_accept(TokenKind.rBrace)) {
+      return SetLiteralExpr(_spanFrom(start), const []);
+    }
+    final looksLikeBuilder =
+        _looksLikeBinder() ||
+        (_at(TokenKind.identifier) && _peek().kind == TokenKind.bar);
+    if (looksLikeBuilder) {
+      final mark = _mark();
+      try {
+        final binder = _parseBinder(allowUntyped: true);
+        if (_accept(TokenKind.bar)) {
+          final predicate = _parseExpr();
+          _expect(TokenKind.rBrace, 'to close the set');
+          return SetBuilderExpr(_spanFrom(start), binder, predicate);
+        }
+      } on _ParseError {
+        // Not a builder after all; reparse as a literal.
+      }
+      _reset(mark);
+    }
+    final elements = _parseExprList(TokenKind.rBrace);
+    _expect(TokenKind.rBrace, 'to close the set');
+    return SetLiteralExpr(_spanFrom(start), elements);
+  }
+
+  /// `∀ binders: body`, deciding for each `x: E` whether `E` was a type or
+  /// already the body (language spec §5.2).
+  Expr _parseQuantifier() {
+    final qToken = _advance();
+    final start = qToken.span.start;
+    final quantifier = switch (qToken.kind) {
+      TokenKind.forall => Quantifier.forall,
+      TokenKind.exists => Quantifier.exists,
+      _ => Quantifier.existsUnique,
+    };
+    final binders = <Binder>[];
+    while (true) {
+      final binderStart = _current.span.start;
+      final names = [_expectIdentifier('after ${quantifier.symbol}')];
+      while (_at(TokenKind.comma) && _peek().kind == TokenKind.identifier) {
+        _advance();
+        names.add(_expectIdentifier('in the binder'));
+      }
+      if (_accept(TokenKind.mem)) {
+        final domain = _parseExpr(membershipDomainPower);
+        binders.add(
+          Binder(_spanFrom(binderStart), names, BinderKind.membership, domain),
+        );
+        if (_accept(TokenKind.comma)) continue;
+        _expectColon('before the quantifier body');
+        break;
+      }
+      if (_accept(TokenKind.colon)) {
+        if (_at(TokenKind.newline)) {
+          // `∀ x:` then a body block: untyped binder.
+          binders.add(
+            Binder(_spanFrom(binderStart), names, BinderKind.untyped, null),
+          );
+          final body = _parseBlockOrInlineExpr('as the quantifier body');
+          return QuantifierExpr(_spanFrom(start), quantifier, binders, body);
+        }
+        final binderEnd = _lastEnd;
+        final e = _parseExpr();
+        if (_at(TokenKind.colon) || _at(TokenKind.comma)) {
+          binders.add(
+            Binder(_spanFrom(binderStart), names, BinderKind.typed, e),
+          );
+          if (_accept(TokenKind.comma)) continue;
+          _advance(); // ':'
+          break;
+        }
+        // `e` was the body; the names are untyped.
+        binders.add(
+          Binder(
+            file.span(binderStart, binderEnd),
+            names,
+            BinderKind.untyped,
+            null,
+          ),
+        );
+        return QuantifierExpr(_spanFrom(start), quantifier, binders, e);
+      }
+      _fail(
+        ParseCodes.invalidBinder,
+        "expected '∈', ':' or ',' after the bound names, found ${_found()}",
+      );
+    }
+    final body = _parseBlockOrInlineExpr('as the quantifier body');
+    return QuantifierExpr(_spanFrom(start), quantifier, binders, body);
+  }
+
+  Expr _parseLambda() {
+    final start = _advance().span.start;
+    final binders = <Binder>[];
+    do {
+      final binderStart = _current.span.start;
+      final names = [_expectIdentifier('after λ')];
+      while (_at(TokenKind.comma) && _peek().kind == TokenKind.identifier) {
+        _advance();
+        names.add(_expectIdentifier('in the binder'));
+      }
+      if (_accept(TokenKind.mem)) {
+        final domain = _parseExpr(membershipDomainPower);
+        binders.add(
+          Binder(_spanFrom(binderStart), names, BinderKind.membership, domain),
+        );
+      } else if (_accept(TokenKind.colon)) {
+        final domain = _parseExpr();
+        binders.add(
+          Binder(_spanFrom(binderStart), names, BinderKind.typed, domain),
+        );
+      } else {
+        binders.add(
+          Binder(_spanFrom(binderStart), names, BinderKind.untyped, null),
+        );
+      }
+    } while (_accept(TokenKind.comma));
+    _expect(
+      TokenKind.mapsTo,
+      'before the λ body',
+      hints: ['write `λ x ↦ body` (or `fun x => body`)'],
+    );
+    final body = _parseBlockOrInlineExpr('as the λ body');
+    return LambdaExpr(_spanFrom(start), binders, body);
+  }
+
+  Expr _parseMatch() {
+    final start = _advance().span.start;
+    final scrutinees = [_parseExpr()];
+    while (_accept(TokenKind.comma)) {
+      scrutinees.add(_parseExpr());
+    }
+    _expectColon('after the match scrutinee');
+    _expectLineEnd('after the match header');
+    _expectIndent('with the match arms');
+    final arms = <MatchArm>[];
+    _parseBlockItems('of the match', () {
+      final armStart = _current.span.start;
+      final pattern = _parseExpr();
+      _expect(
+        TokenKind.mapsTo,
+        'after the pattern',
+        hints: ['match arms are written `pattern ↦ result`'],
+      );
+      final body = _parseBlockOrInlineExpr('as the match arm');
+      arms.add(MatchArm(_spanFrom(armStart), pattern, body));
+      _expectLineEnd('after the match arm');
+    });
+    if (arms.isEmpty) {
+      _fail(ParseCodes.expectedExpression, 'a match needs at least one arm');
+    }
+    return MatchExpr(_spanFrom(start), scrutinees, arms);
+  }
+}

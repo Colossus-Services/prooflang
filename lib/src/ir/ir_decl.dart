@@ -1,0 +1,306 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+/// IR declarations, proofs and obligations (`doc/ir_spec.md` §2.4–§3).
+///
+/// Telescopes: a declaration's parameters / context are a list of entries in
+/// which entry `i` may refer to entries `0..i-1` as bound variables (the
+/// nearest earlier entry is BVar 0). Everything after the telescope (a
+/// statement, a field list, a value) is under all of its entries.
+library;
+
+import 'package:meta/meta.dart';
+
+import '../source/source_file.dart';
+import 'ir_term.dart';
+
+/// Whether a telescope entry is data, an assumption, or a class instance.
+enum ContextKind {
+  /// `x : T` where `T` is a type.
+  variable,
+
+  /// `h : P` where `P` is a proposition — an assumption.
+  hypothesis,
+
+  /// `[inst : Group G]` — found by Lean's typeclass search.
+  instance,
+}
+
+@immutable
+final class IrContextEntry {
+  final IrBinder binder;
+  final ContextKind kind;
+  final SourceSpan? span;
+
+  const IrContextEntry(this.binder, this.kind, {this.span});
+
+  @override
+  bool operator ==(Object other) =>
+      other is IrContextEntry && other.kind == kind && other.binder == binder;
+
+  @override
+  int get hashCode => Object.hash(kind, binder);
+}
+
+/// How a proof was requested. Phase 2 only records it; running it is the
+/// proof engine's job (Phase 3).
+@immutable
+sealed class IrProofSpec {
+  final SourceSpan? span;
+
+  const IrProofSpec({this.span});
+}
+
+/// `strategy name(arg = value, …)`.
+final class IrStrategyProof extends IrProofSpec {
+  final String name;
+  final Map<String, IrStrategyArg> args;
+
+  IrStrategyProof(this.name, Map<String, IrStrategyArg> args, {super.span})
+    : args = Map.unmodifiable(args);
+}
+
+/// A strategy argument value (`language_spec.md` §6: naturals, durations,
+/// identifiers).
+@immutable
+sealed class IrStrategyArg {
+  const IrStrategyArg();
+}
+
+final class IrNatArg extends IrStrategyArg {
+  final BigInt value;
+
+  const IrNatArg(this.value);
+}
+
+final class IrDurationArg extends IrStrategyArg {
+  final Duration value;
+
+  const IrDurationArg(this.value);
+}
+
+final class IrNameArg extends IrStrategyArg {
+  final String value;
+
+  const IrNameArg(this.value);
+}
+
+/// `by:` — opaque Lean tactic text (the `LeanRaw` of `ir_spec.md` §3.3).
+final class IrTacticProof extends IrProofSpec {
+  final String text;
+
+  const IrTacticProof(this.text, {super.span});
+}
+
+/// Where an obligation comes from.
+@immutable
+sealed class IrOrigin {
+  const IrOrigin();
+}
+
+final class TheoremOrigin extends IrOrigin {
+  final ConstRef theorem;
+
+  const TheoremOrigin(this.theorem);
+}
+
+final class InstanceLawOrigin extends IrOrigin {
+  final ConstRef instance;
+  final String law;
+
+  const InstanceLawOrigin(this.instance, this.law);
+}
+
+enum ObligationStatus {
+  /// No proof was given.
+  open,
+
+  /// A proof spec is attached but has not been checked by Lean.
+  candidate,
+}
+
+/// `context ⊢ goal`. [id] is the semantic hash of the closed goal, so equal
+/// goals share an id (and, later, a proof).
+@immutable
+final class IrObligation {
+  final String id;
+  final IrOrigin origin;
+  final List<IrContextEntry> context;
+  final IrTerm goal;
+  final IrProofSpec? proof;
+  final SourceSpan? span;
+
+  IrObligation({
+    required this.id,
+    required this.origin,
+    required List<IrContextEntry> context,
+    required this.goal,
+    this.proof,
+    this.span,
+  }) : context = List.unmodifiable(context);
+
+  ObligationStatus get status =>
+      proof == null ? ObligationStatus.open : ObligationStatus.candidate;
+}
+
+@immutable
+sealed class IrDecl {
+  final ConstRef ref;
+  final SourceSpan? span;
+
+  const IrDecl(this.ref, {this.span});
+}
+
+/// `definition`: `value : type` under [params].
+final class IrDefinition extends IrDecl {
+  final List<IrContextEntry> params;
+  final IrTerm type;
+  final IrTerm value;
+
+  /// Whether [value] refers to the definition itself.
+  final bool recursive;
+
+  IrDefinition(
+    super.ref, {
+    required List<IrContextEntry> params,
+    required this.type,
+    required this.value,
+    this.recursive = false,
+    super.span,
+  }) : params = List.unmodifiable(params);
+}
+
+final class IrTheorem extends IrDecl {
+  final List<IrContextEntry> context;
+  final IrTerm statement;
+  final IrProofSpec? proof;
+
+  IrTheorem(
+    super.ref, {
+    required List<IrContextEntry> context,
+    required this.statement,
+    this.proof,
+    super.span,
+  }) : context = List.unmodifiable(context);
+
+  IrTheorem withProof(IrProofSpec proof) => IrTheorem(
+    ref,
+    context: context,
+    statement: statement,
+    proof: proof,
+    span: span,
+  );
+}
+
+final class IrAxiom extends IrDecl {
+  final List<IrContextEntry> context;
+  final IrTerm statement;
+
+  IrAxiom(
+    super.ref, {
+    required List<IrContextEntry> context,
+    required this.statement,
+    super.span,
+  }) : context = List.unmodifiable(context);
+}
+
+/// A reusable proposition template.
+final class IrLaw extends IrDecl {
+  final List<IrContextEntry> params;
+  final IrTerm statement;
+
+  IrLaw(
+    super.ref, {
+    required List<IrContextEntry> params,
+    required this.statement,
+    super.span,
+  }) : params = List.unmodifiable(params);
+}
+
+enum FieldKind { data, law }
+
+/// A structure field. Its [type] is under the structure's parameters and all
+/// earlier fields (the nearest earlier field is BVar 0).
+@immutable
+final class IrField {
+  final String name;
+  final IrTerm type;
+  final FieldKind kind;
+
+  const IrField(this.name, this.type, this.kind);
+}
+
+final class IrStructure extends IrDecl {
+  final List<IrContextEntry> params;
+
+  /// Parent structures (closed under [params]); their fields come first in
+  /// [fields], already instantiated.
+  final List<IrTerm> parents;
+  final List<IrField> fields;
+
+  /// The universe the structure lives in.
+  final IrSort sort;
+
+  IrStructure(
+    super.ref, {
+    required List<IrContextEntry> params,
+    required List<IrTerm> parents,
+    required List<IrField> fields,
+    required this.sort,
+    super.span,
+  }) : params = List.unmodifiable(params),
+       parents = List.unmodifiable(parents),
+       fields = List.unmodifiable(fields);
+
+  IrField? field(String name) {
+    for (final f in fields) {
+      if (f.name == name) return f;
+    }
+    return null;
+  }
+}
+
+/// An instance: closed field values for [target], whose laws are proved by
+/// the obligations of [IrModule.obligations] with an [InstanceLawOrigin].
+final class IrInstance extends IrDecl {
+  final IrTerm target;
+
+  /// Data field values, in field order.
+  final List<(String, IrTerm)> fieldValues;
+
+  /// Law name → proof, as written.
+  final Map<String, IrProofSpec> lawProofs;
+
+  IrInstance(
+    super.ref, {
+    required this.target,
+    required List<(String, IrTerm)> fieldValues,
+    required Map<String, IrProofSpec> lawProofs,
+    super.span,
+  }) : fieldValues = List.unmodifiable(fieldValues),
+       lawProofs = Map.unmodifiable(lawProofs);
+}
+
+/// One elaborated module.
+@immutable
+final class IrModule {
+  final String name;
+  final List<String> imports;
+  final List<IrDecl> decls;
+  final List<IrObligation> obligations;
+
+  /// Semantic hash of each declaration (`semantic_model.md` §5).
+  final Map<ConstRef, String> hashes;
+
+  IrModule({
+    required this.name,
+    required List<String> imports,
+    required List<IrDecl> decls,
+    required List<IrObligation> obligations,
+    required Map<ConstRef, String> hashes,
+  }) : imports = List.unmodifiable(imports),
+       decls = List.unmodifiable(decls),
+       obligations = List.unmodifiable(obligations),
+       hashes = Map.unmodifiable(hashes);
+}

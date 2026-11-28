@@ -1,0 +1,30 @@
+error[PL1113]: unclosed '('
+ --> test/golden/invalid/layout_errors.prooflang:1:20
+  |
+1 | theorem unclosed: f(a, b
+  |                    ^
+  = hint: add the matching closing bracket
+  = phase: parse
+
+error[PL1100]: expected ')' after the arguments, found end of line
+ --> test/golden/invalid/layout_errors.prooflang:1:25
+  |
+1 | theorem unclosed: f(a, b
+  |                         ^
+  = phase: parse
+
+error[PL1005]: this line is indented to column 7, which matches no enclosing block
+ --> test/golden/invalid/layout_errors.prooflang:6:7
+  |
+6 |       ∧ P
+  |       ^
+  = hint: align it with an enclosing block
+  = phase: parse
+
+error[PL1007]: empty `by:` block
+ --> test/golden/invalid/layout_errors.prooflang:9:7
+  |
+9 |     by:
+  |       ^
+  = hint: write Lean tactics on the same line or in an indented block below
+  = phase: parse

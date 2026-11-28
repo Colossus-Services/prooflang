@@ -1,0 +1,256 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+part of 'ast.dart';
+
+/// A top-level declaration (`doc/language_spec.md` §4).
+sealed class Declaration extends AstNode {
+  final Identifier name;
+
+  const Declaration(super.span, this.name);
+}
+
+/// `definition Name(params) → T: body`.
+///
+/// [params] is `null` when no parameter list was written (a constant), and
+/// empty for `Name()`. The two are kept apart so the printer reproduces the
+/// author's form.
+final class DefinitionDecl extends Declaration {
+  final List<Binder>? params;
+  final Expr? resultType;
+  final Expr body;
+
+  DefinitionDecl(
+    super.span,
+    super.name, {
+    List<Binder>? params,
+    this.resultType,
+    required this.body,
+  }) : params = params == null ? null : _frozen(params);
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'params': params,
+    'resultType': resultType,
+    'body': body,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitDefinition(this);
+}
+
+/// `theorem name(params): statement` or the `given:` / `prove:` form.
+///
+/// [given] is `null` for the inline form; in the given/prove form it holds
+/// at least one item.
+final class TheoremDecl extends Declaration {
+  final List<Binder>? params;
+  final List<GivenItem>? given;
+  final Expr statement;
+
+  TheoremDecl(
+    super.span,
+    super.name, {
+    List<Binder>? params,
+    List<GivenItem>? given,
+    required this.statement,
+  }) : params = params == null ? null : _frozen(params),
+       given = given == null ? null : _frozen(given);
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'params': params,
+    'given': given,
+    'statement': statement,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitTheorem(this);
+}
+
+/// `axiom name(params): statement` — the only way to assume something
+/// globally; always reported in dependants' verification records.
+final class AxiomDecl extends Declaration {
+  final List<Binder>? params;
+  final Expr statement;
+
+  AxiomDecl(
+    super.span,
+    super.name, {
+    List<Binder>? params,
+    required this.statement,
+  }) : params = params == null ? null : _frozen(params);
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'params': params,
+    'statement': statement,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitAxiom(this);
+}
+
+/// `law name(params): statement` — a reusable proposition template that
+/// structures reference from `laws:`.
+final class LawDecl extends Declaration {
+  final List<Binder>? params;
+  final Expr statement;
+
+  LawDecl(
+    super.span,
+    super.name, {
+    List<Binder>? params,
+    required this.statement,
+  }) : params = params == null ? null : _frozen(params);
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'params': params,
+    'statement': statement,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitLaw(this);
+}
+
+/// `proof name: step` — separate from the theorem it proves.
+final class ProofDecl extends Declaration {
+  final ProofStep step;
+
+  const ProofDecl(super.span, super.name, this.step);
+
+  @override
+  Map<String, Object?> get fields => {'name': name, 'step': step};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitProof(this);
+}
+
+/// `structure Name(params) extends P: fields… laws: …`.
+final class StructureDecl extends Declaration {
+  final List<Binder>? params;
+  final List<Expr> parents;
+  final List<FieldDecl> fieldDecls;
+
+  /// Laws in declaration order; empty when there is no `laws:` block.
+  final List<LawItem> laws;
+
+  StructureDecl(
+    super.span,
+    super.name, {
+    List<Binder>? params,
+    List<Expr> parents = const [],
+    List<FieldDecl> fieldDecls = const [],
+    List<LawItem> laws = const [],
+  }) : params = params == null ? null : _frozen(params),
+       parents = _frozen(parents),
+       fieldDecls = _frozen(fieldDecls),
+       laws = _frozen(laws);
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'params': params,
+    'parents': parents,
+    'fields': fieldDecls,
+    'laws': laws,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitStructure(this);
+}
+
+/// A structure field `name: type`.
+final class FieldDecl extends AstNode {
+  final Identifier name;
+  final Expr type;
+
+  const FieldDecl(super.span, this.name, this.type);
+
+  @override
+  Map<String, Object?> get fields => {'name': name, 'type': type};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitFieldDecl(this);
+}
+
+/// A law of a structure: `name`, `name(args)` (a reference to a `law`
+/// declaration) or `name: statement` (stated inline).
+final class LawItem extends AstNode {
+  final Identifier name;
+  final List<Expr>? args;
+  final Expr? statement;
+
+  LawItem(super.span, this.name, {List<Expr>? args, this.statement})
+    : args = args == null ? null : _frozen(args);
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'args': args,
+    'statement': statement,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitLawItem(this);
+}
+
+/// `instance name: Target: field := value … laws: law: proof …`.
+final class InstanceDecl extends Declaration {
+  final Expr target;
+  final List<FieldAssignment> assignments;
+  final List<LawProof> lawProofs;
+
+  InstanceDecl(
+    super.span,
+    super.name, {
+    required this.target,
+    List<FieldAssignment> assignments = const [],
+    List<LawProof> lawProofs = const [],
+  }) : assignments = _frozen(assignments),
+       lawProofs = _frozen(lawProofs);
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'target': target,
+    'assignments': assignments,
+    'lawProofs': lawProofs,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitInstance(this);
+}
+
+final class FieldAssignment extends AstNode {
+  final Identifier name;
+  final Expr value;
+
+  const FieldAssignment(super.span, this.name, this.value);
+
+  @override
+  Map<String, Object?> get fields => {'name': name, 'value': value};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitFieldAssignment(this);
+}
+
+/// The proof that an instance satisfies one law.
+final class LawProof extends AstNode {
+  final Identifier name;
+  final ProofStep step;
+
+  const LawProof(super.span, this.name, this.step);
+
+  @override
+  Map<String, Object?> get fields => {'name': name, 'step': step};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitLawProof(this);
+}

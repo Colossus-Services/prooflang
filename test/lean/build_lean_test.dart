@@ -1,0 +1,199 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@Tags(['lean'])
+@TestOn('vm')
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:prooflang/src/cli/cli.dart';
+import 'package:prooflang/src/cli/lean_commands.dart';
+import 'package:prooflang/src/lean/lean_project.dart';
+import 'package:test/test.dart';
+
+/// End-to-end tests against the real Lean toolchain (`doc/testing.md` §1).
+///
+/// They need `lake`/`lean` on PATH and a built Mathlib at the pinned
+/// revision, found exactly as `prooflang build` finds it: from
+/// `PROOFLANG_LEAN_PACKAGES`, or automatically in a cache folder
+/// (`<cache>/prooflang/mathlib-v4.36.0`). Without one they are skipped
+/// (never silently passed). Run with `dart test -t lean`.
+void main() {
+  String? packages;
+  String? skip;
+  try {
+    packages = hostMathlibLocator().locate().packagesDir;
+  } on LeanSetupError catch (e) {
+    skip = 'no Mathlib v4.36.0 available: ${e.message.split('\n').first}';
+  }
+
+  Future<(int, String)> run(List<String> args) async {
+    final out = StringBuffer();
+    final err = StringBuffer();
+    final code = await runCli(
+      [...args, '--lean-packages', packages!],
+      out: out,
+      err: err,
+    );
+    return (code, '$out$err');
+  }
+
+  Future<Map<String, Map<String, Object?>>> records(List<String> args) async {
+    final out = StringBuffer();
+    await runCli(
+      [...args, '--format', 'json', '--lean-packages', packages!],
+      out: out,
+      err: StringBuffer(),
+    );
+    final text = out.toString();
+    final json =
+        jsonDecode(text.substring(text.lastIndexOf('{\n  "version"'))) as Map;
+    return {
+      for (final r in (json['records'] as List).cast<Map<String, Object?>>())
+        (r['declaration'] as String).split('.').last: r,
+    };
+  }
+
+  group('acceptance (first release)', skip: skip, () {
+    test('all benchmark obligations are kernel-verified', () async {
+      final (code, out) = await run(['verify', 'example/benchmark']);
+      expect(code, 0, reason: out);
+      expect(out, contains('23 obligations: 23 verified, 0 failed, 0 open'));
+    }, timeout: const Timeout(Duration(minutes: 20)));
+
+    test('the multi-module example project is verified', () async {
+      final (code, out) = await run(['verify', 'example/prooflang_project']);
+      expect(code, 0, reason: out);
+      expect(out, contains('4 verified, 0 failed, 0 open'));
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('a no-op rebuild runs no Lean at all', () async {
+      await run(['build', 'example/benchmark']);
+      final watch = Stopwatch()..start();
+      final (_, out) = await run(['build', 'example/benchmark']);
+      watch.stop();
+      expect(out, contains('(Lean: 0 compiled, 20 cached)'));
+      expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+    }, timeout: const Timeout(Duration(minutes: 20)));
+
+    test('the generated project builds with plain `lake build`', () async {
+      await run(['build', 'example/prooflang_project']);
+      final r = await Process.run('lake', [
+        'build',
+      ], workingDirectory: leanOutputDir('example/prooflang_project'));
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  });
+
+  group('negative suite: nothing false is ever verified', skip: skip, () {
+    late Directory tmp;
+    setUp(() => tmp = Directory.systemTemp.createTempSync('prooflang_neg_'));
+    tearDown(() => tmp.deleteSync(recursive: true));
+
+    test('false, incomplete, unproved and axiom-dependent theorems', () async {
+      File('${tmp.path}/Neg.prooflang').writeAsStringSync('''
+module Neg
+
+theorem false_auto: 1 = 2
+proof false_auto: strategy automatic
+
+theorem false_tactic(n ∈ ℕ): n + 1 = n
+proof false_tactic: by: simp
+
+theorem uses_sorry: 1 = 1
+proof uses_sorry: by: sorry
+
+theorem unproved: 2 = 2
+
+axiom big: ∀ n ∈ ℕ: n ≥ 0
+
+theorem uses_axiom(n ∈ ℕ): n ≥ 0
+proof uses_axiom: by: exact big n
+
+theorem first_copy(n ∈ ℕ): n + 0 = n
+proof first_copy: strategy automatic
+
+theorem second_copy(m ∈ ℕ): m + 0 = m
+proof second_copy: strategy automatic
+''');
+      final r = await records(['build', tmp.path]);
+      String status(String d) => r[d]!['status'] as String;
+
+      expect(status('false_auto'), 'failed');
+      expect(status('false_tactic'), 'failed');
+      expect(status('uses_sorry'), 'failed');
+      expect(r['uses_sorry']!['reason'], contains('sorry'));
+      expect(status('unproved'), 'open');
+      expect(status('uses_axiom'), 'verified');
+      expect(r['uses_axiom']!['axioms'], contains('Neg.big'));
+      expect(status('first_copy'), 'verified');
+      // Same semantic hash as `first_copy`: proved by direct resolution.
+      expect(status('second_copy'), 'verified');
+      final lean = File(
+        '${tmp.path}/generated/lean/ProofLangGenerated/Neg.lean',
+      ).readAsStringSync();
+      expect(lean, contains('exact Neg.first_copy m'));
+
+      // `verify` fails unless everything is verified; `build` fails on the
+      // Lean errors.
+      expect((await run(['verify', tmp.path])).$1, 1);
+      expect((await run(['build', tmp.path])).$1, 1);
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('a module importing a failed module is not verified', () async {
+      File('${tmp.path}/prooflang.toml')
+          .writeAsStringSync('[project]\nname = "neg"\n');
+      File('${tmp.path}/A.prooflang').writeAsStringSync(
+        'definition k → ℕ: 1\ntheorem broken: k = 2\n'
+        'proof broken: by: rfl\n',
+      );
+      File('${tmp.path}/B.prooflang').writeAsStringSync(
+        'import A\ntheorem fine: A.k = A.k\nproof fine: by: rfl\n',
+      );
+      final (code, out) = await run(['build', tmp.path]);
+      expect(code, 1);
+      expect(out, contains("imported module 'ProofLangGenerated.A' failed"));
+      expect(out, contains('✗ failed    B.fine'));
+      expect(out, isNot(contains('✓ verified  B.fine')));
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  });
+
+  group('std prelude', skip: skip, () {
+    late Directory tmp;
+    setUp(() => tmp = Directory.systemTemp.createTempSync('prooflang_std_'));
+    tearDown(() => tmp.deleteSync(recursive: true));
+
+    // Uses every std entry, so their Lean names and imports are checked by
+    // Lean itself — the `#check` job of `doc/lean_backend.md` §7.
+    test('every entry compiles through its Lean name and imports', () async {
+      File('${tmp.path}/Std.prooflang').writeAsStringSync('''
+module StdCheck
+
+theorem numbers(n ∈ ℕ, z ∈ ℤ, q ∈ ℚ, r ∈ ℝ, c ∈ ℂ): n = n ∧ z = z ∧ q = q ∧ r = r ∧ c = c
+proof numbers: by: exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+theorem functions(x ∈ ℝ): max(sqrt(x), min(x, x)) = max(sqrt(x), min(x, x))
+proof functions: by: rfl
+
+theorem containers(s: Set(ℕ), l: List(ℕ), f: Fin(3), t: String): s = s ∧ l = l ∧ f = f ∧ t = t
+proof containers: by: exact ⟨rfl, rfl, rfl, rfl⟩
+
+theorem classes(G: Type, g: Group(G), a: G): inv(inv(a)) = a
+proof classes: by: exact inv_inv a
+
+theorem more_classes(R: Type, i: CommRing(R), F: Type, j: Field(F), L: Type, k: LinearOrder(L), x: R): x = x
+proof more_classes: by: rfl
+''');
+      final (code, out) = await run(['verify', tmp.path]);
+      expect(code, 0, reason: out);
+      // The regression this guards: a std import that Mathlib deprecated
+      // (it still resolves, so only the warning shows it). Other warnings —
+      // e.g. this file's deliberately unused instance binders — are fine.
+      expect(out, isNot(contains('deprecated')), reason: out);
+      expect(out, contains('5 verified, 0 failed, 0 open'));
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  });
+}

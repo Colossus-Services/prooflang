@@ -1,0 +1,93 @@
+# ProofLang type system
+
+Deliverable 3, part 2.
+
+## 1. The central decision: Lean is the authority
+
+ProofLang's type theory **is** Lean 4's: the Calculus of Inductive
+Constructions with a universe hierarchy, `Prop`, inductive types and
+quotients. ProofLang does not define a weaker or different theory. Brief
+§8.2 requires that verification semantics never be weaker than Lean's.
+
+The Dart-side checker has two jobs:
+
+1. **Early, readable diagnostics** in ProofLang terms ("`a` is a set, but `+`
+   expects a number"), before generating any Lean.
+2. **Inference that the surface syntax relies on.** It decides whether `x ∈ S`
+   binds over a type or over a set, inserts implicit arguments that Lean
+   cannot infer from ProofLang's curried calls, and chooses coercions.
+
+It is **sound to under-approximate**. When the Dart checker cannot decide, it
+emits the Lean term with the type left as `_` and lets Lean's elaborator
+decide. Lean's errors are then mapped back (`PL5xxx`). The Dart checker must
+never *accept* a term and then generate Lean that means something else. When
+in doubt, it defers or rejects.
+
+## 2. Type language
+
+```
+T ::= Sort u | Type u | Prop                    -- universes (Prop = Sort 0)
+    | C(args)                                   -- constants: ℕ, ℝ, Set α, Group …
+    | (x : A) → B | A → B                       -- Π, non-dependent →
+    | (x : A) × B | A × B                       -- Σ, product
+    | {x : A // P}                              -- subtype (written {x ∈ A | P} in a type position)
+    | α                                         -- type variable / metavariable
+```
+
+## 3. Features by release
+
+| Feature | Release 1 (Phases 2–3) | Later |
+|---|---|---|
+| `Prop`, `Type`, `Type u` | yes. Universe *variables* are inferred and printed as `u`, `v`. | explicit universe polymorphism syntax |
+| Dependent functions (Π) | yes | — |
+| Dependent pairs (Σ) | yes | — |
+| Type variables | yes, declared as parameters: `(α: Type, …)` | **auto-bound** implicit variables: an unbound Greek letter in a signature becoming `{α : Type u}`. Planned but *not* implemented in Phase 2. Until then an unbound `α` is `PL2006` |
+| Implicit arguments | inserted for std signatures (`max`, `inv`: `{α : Type} → …`). Display printers hide them | `{}` syntax in ProofLang |
+| Typeclass constraints | yes, for std classes (`Group`, `Field`, `LinearOrder` …) via `[inst]` in generated Lean | user-declared classes (`structure … as class`) |
+| Subtypes | yes | — |
+| Coercions | ℕ → ℤ → ℚ → ℝ → ℂ only, inserted as `↑` | user coercions |
+| Inductive types | used (ℕ, lists, from std); **declaring** them is Phase 2 stretch | `inductive` declarations |
+| Propositions as types | yes. Hypotheses are binders of `Prop` type | — |
+| Structures | yes, as Lean `structure`s whose laws are `Prop` fields | `class` and instance search for user structures |
+
+## 4. Inference
+
+The Dart checker uses bidirectional checking with first-order unification
+over metavariables. That is enough for what the surface syntax needs:
+
+- binder domain classification (`Type` versus `Set α`)
+- numeric literal typing: from the expected type if there is one, otherwise from the
+  other operand. A natural literal that nothing constrains defaults to `ℕ`, as
+  in Lean. A decimal defaults to `ℝ`; Lean would pick `Float`, so Phase 3
+  emits `(2.5 : ℝ)` explicitly. *(This replaces the plan's earlier "ambiguous
+  literal is an error": following Lean's default is less surprising and loses
+  nothing, because the chosen type is recorded on the literal and is visible
+  in the IR.)*
+- arithmetic operator resolution through the std operator table
+  (`+ : α → α → α` given `[Add α]`)
+- coercion insertion along the numeric tower when the operands' types differ
+
+Higher-order unification, typeclass resolution beyond lookup in the std table, and
+definitional unfolding are **left to Lean**. The Dart checker gives up locally:
+it emits `_` (an `IrHole`) and a `PL3900` *info* diagnostic, which
+`prooflang check --info` shows.
+
+Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborator.dart`):
+
+- **Locally nameless terms.** Locals are free variables while elaboration is
+  under a binder, and are abstracted to de Bruijn indices when the binder
+  closes. Metavariables are always instantiated *before* abstraction.
+  Otherwise a metavariable solved with a type that mentions a local, such as
+  `1 : ?m` with `?m := G`, would let that local leak out of its binder.
+- **Weak-head normalization is β only.** Definitions are never unfolded, which
+  is what keeps the checker an under-approximation of Lean.
+- **Instance law goals are β-normalized**, so they read `∀ a: ℕ: 0 + a = a`
+  and not `(λ a b ↦ a + b)(0, a) = a`. This is definitional, so the
+  proposition is unchanged.
+
+## 5. Universes
+
+The generated Lean uses `universe u v` declarations whenever a structure or
+definition is universe-polymorphic. The Dart model represents levels as
+`zero | succ ℓ | max ℓ ℓ | imax ℓ ℓ | param u`, the same as Lean's `Level`. This
+keeps the importer (Phase 4) lossless.

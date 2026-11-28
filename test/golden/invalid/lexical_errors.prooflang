@@ -1,0 +1,5 @@
+theorem bad_char: a ! b
+
+definition bad_string: "unterminated
+
+definition bad_escape: "a\qb"

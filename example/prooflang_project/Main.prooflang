@@ -1,0 +1,12 @@
+-- Entry module of the example project (brief §4).
+module Main
+
+import Foundations.Logic
+import Foundations.Sets
+import Algebra.Groups
+
+theorem main_result:
+    ∀ n ∈ ℕ: n + 0 = n
+
+proof main_result:
+    strategy automatic

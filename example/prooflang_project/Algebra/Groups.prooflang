@@ -1,0 +1,12 @@
+module Algebra.Groups
+
+theorem inverse_of_inverse:
+    given:
+        G: Type
+        inst: Group(G)
+        a: G
+    prove:
+        inv(inv(a)) = a
+
+proof inverse_of_inverse:
+    by: exact inv_inv a

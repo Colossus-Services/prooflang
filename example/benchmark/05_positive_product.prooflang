@@ -1,0 +1,13 @@
+-- Arithmetic: contextual assumptions with given/prove (brief §5.5).
+module Benchmark.PositiveProduct
+
+theorem positive_product:
+    given:
+        a, b ∈ RealNumbers
+        a > 0
+        b > 0
+    prove:
+        a * b > 0
+
+proof positive_product:
+    strategy automatic

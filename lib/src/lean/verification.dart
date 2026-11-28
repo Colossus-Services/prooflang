@@ -1,0 +1,273 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'package:meta/meta.dart';
+
+import '../diagnostics/diagnostic.dart';
+import '../diagnostics/diagnostic_codes.dart';
+import '../ir/ir_decl.dart';
+import '../proof/proof_planner.dart';
+import '../source/source_file.dart';
+import 'lean_codegen.dart';
+import 'lean_messages.dart';
+import 'toolchain.dart';
+
+enum VerificationStatus {
+  /// Compiled, audited, and depends only on allowed axioms.
+  verified,
+
+  /// A proof was given but Lean rejected it, or it is incomplete or uses an
+  /// undeclared axiom.
+  failed,
+
+  /// No proof was given (`sorry` was generated on purpose).
+  open,
+}
+
+/// The verdict for one obligation (`doc/lean_backend.md` §5). Only this
+/// file creates records, and [VerificationStatus.verified] is produced by
+/// exactly one rule ([verifyModule]) — there is no other way to obtain it.
+@immutable
+final class VerificationRecord {
+  final String obligationId;
+
+  /// The ProofLang declaration: `Module.theorem` or `Module.Instance.law`.
+  final String declaration;
+  final String leanName;
+  final VerificationStatus status;
+
+  /// Axioms the proof depends on, as Lean reports them (empty if unknown).
+  final List<String> axioms;
+
+  /// Why the status is not `verified`.
+  final String? reason;
+  final String toolchain;
+
+  VerificationRecord({
+    required this.obligationId,
+    required this.declaration,
+    required this.leanName,
+    required this.status,
+    List<String> axioms = const [],
+    this.reason,
+    String? toolchain,
+  }) : axioms = List.unmodifiable(axioms),
+       toolchain = toolchain ?? LeanToolchain.identity;
+
+  /// User-declared ProofLang axioms this verdict assumes.
+  List<String> get assumedAxioms => [
+    for (final a in axioms)
+      if (!LeanToolchain.allowedAxioms.contains(a)) a,
+  ];
+
+  Map<String, Object?> toJson() => {
+    'declaration': declaration,
+    'obligation': obligationId,
+    'lean': leanName,
+    'status': status.name,
+    'axioms': axioms,
+    'reason': ?reason,
+    'toolchain': toolchain,
+  };
+
+  static VerificationRecord fromJson(Map<String, Object?> j) =>
+      VerificationRecord(
+        obligationId: j['obligation'] as String,
+        declaration: j['declaration'] as String,
+        leanName: j['lean'] as String,
+        status: VerificationStatus.values.byName(j['status'] as String),
+        axioms: [for (final a in j['axioms'] as List) a as String],
+        reason: j['reason'] as String?,
+        toolchain: j['toolchain'] as String,
+      );
+}
+
+/// What running Lean on one module produced.
+@immutable
+final class ModuleCompileResult {
+  final List<LeanMessage> messages;
+  final int exitCode;
+  final bool timedOut;
+
+  /// Set when the module was not run because a module it imports failed.
+  final String? failedImport;
+
+  ModuleCompileResult({
+    required List<LeanMessage> messages,
+    required this.exitCode,
+    this.timedOut = false,
+    this.failedImport,
+  }) : messages = List.unmodifiable(messages);
+
+  /// Lean wrote the module's `.olean` (it does so only without errors), so
+  /// modules importing it can be compiled.
+  bool get producedOlean => exitCode == 0 && !timedOut && failedImport == null;
+}
+
+@immutable
+final class ModuleVerification {
+  final List<VerificationRecord> records;
+  final List<Diagnostic> diagnostics;
+
+  ModuleVerification(
+    List<VerificationRecord> records,
+    List<Diagnostic> diagnostics,
+  ) : records = List.unmodifiable(records),
+      diagnostics = List.unmodifiable(diagnostics);
+}
+
+/// Applies the verification rules to one compiled module:
+///
+/// An obligation is **verified** iff
+/// 1. no Lean error falls inside its generated lines, and the module has no
+///    error outside any declaration (e.g. an import);
+/// 2. the audit reports its axioms, and they do not include `sorryAx`;
+/// 3. its axioms ⊆ {propext, Classical.choice, Quot.sound} ∪
+///    [declaredAxioms] (axioms written as ProofLang `axiom`s).
+///
+/// Lean messages become diagnostics at ProofLang positions through the
+/// source map: errors `PL5001`, warnings `PL5002`; audit failures `PL6xxx`.
+ModuleVerification verifyModule(
+  LeanModuleOutput module,
+  ModuleCompileResult result, {
+  required SourceFile source,
+  required Set<String> declaredAxioms,
+}) {
+  final diagnostics = <Diagnostic>[];
+  final moduleSpan = source.span(0, 0);
+
+  String declarationOf(AuditTarget a) => switch (a.obligation.origin) {
+    TheoremOrigin(:final theorem) => theorem.qualified,
+    InstanceLawOrigin(:final instance, :final law) =>
+      '${instance.qualified}.$law',
+  };
+
+  VerificationRecord record(
+    AuditTarget a,
+    VerificationStatus status, {
+    List<String> axioms = const [],
+    String? reason,
+  }) => VerificationRecord(
+    obligationId: a.obligation.id,
+    declaration: declarationOf(a),
+    leanName: a.leanName,
+    status: status,
+    axioms: axioms,
+    reason: reason,
+  );
+
+  // A module that could not run at all fails every obligation in it.
+  final whole = switch (result) {
+    ModuleCompileResult(:final failedImport?) => (
+      LeanCodes.importFailed,
+      "not checked: imported module '$failedImport' failed to compile",
+    ),
+    ModuleCompileResult(timedOut: true) => (
+      LeanCodes.timeout,
+      'Lean did not finish within the time limit',
+    ),
+    _ => null,
+  };
+  if (whole != null) {
+    diagnostics.add(Diagnostic(whole.$1, moduleSpan, whole.$2));
+    return ModuleVerification([
+      for (final a in module.audits)
+        record(a, VerificationStatus.failed, reason: whole.$2),
+    ], diagnostics);
+  }
+
+  final axiomsOf = <String, List<String>>{};
+  final errorsOf = <String, List<LeanMessage>>{};
+  final moduleErrors = <LeanMessage>[];
+  for (final m in result.messages) {
+    if (m.isInfo) {
+      final report = parseAxiomReport(m.text);
+      if (report != null) axiomsOf[report.$1] = report.$2;
+      continue;
+    }
+    // `hasSorry` duplicates what the audit reports as `sorryAx`; the audit
+    // is the authority, with a clearer PL6001.
+    if (m.kind == 'hasSorry') continue;
+    final span = module.sourceMap.map(m.line, m.column) ?? moduleSpan;
+    final lines = m.text.trim().split('\n');
+    diagnostics.add(
+      Diagnostic(
+        m.isError ? LeanCodes.leanError : LeanCodes.leanWarning,
+        span,
+        'Lean: ${lines.first}',
+        hints: [
+          if (lines.length > 1 && lines.skip(1).join('\n').trim().isNotEmpty)
+            lines.skip(1).join('\n').trim(),
+        ],
+      ),
+    );
+    if (m.isError) {
+      final decl = module.sourceMap.declarationAt(m.line);
+      if (decl == null) {
+        moduleErrors.add(m);
+      } else {
+        (errorsOf[decl] ??= []).add(m);
+      }
+    }
+  }
+
+  final records = <VerificationRecord>[];
+  for (final a in module.audits) {
+    final span = a.obligation.span ?? moduleSpan;
+    final errors = [...?errorsOf[a.leanName], ...moduleErrors];
+    final axioms = axiomsOf[a.leanName];
+    if (errors.isNotEmpty) {
+      records.add(
+        record(
+          a,
+          VerificationStatus.failed,
+          axioms: axioms ?? const [],
+          reason: 'Lean: ${errors.first.text.trim().split('\n').first}',
+        ),
+      );
+      continue;
+    }
+    if (axioms == null) {
+      const reason = 'the axiom audit did not report on this declaration';
+      diagnostics.add(Diagnostic(KernelCodes.missingAudit, span, reason));
+      records.add(record(a, VerificationStatus.failed, reason: reason));
+      continue;
+    }
+    if (axioms.contains('sorryAx')) {
+      if (a.plan is SorryPlan) {
+        records.add(
+          record(
+            a,
+            VerificationStatus.open,
+            axioms: axioms,
+            reason: 'no proof',
+          ),
+        );
+      } else {
+        const reason = 'the proof is incomplete: it uses sorry';
+        diagnostics.add(Diagnostic(KernelCodes.usesSorry, span, reason));
+        records.add(
+          record(a, VerificationStatus.failed, axioms: axioms, reason: reason),
+        );
+      }
+      continue;
+    }
+    final undeclared = [
+      for (final ax in axioms)
+        if (!LeanToolchain.allowedAxioms.contains(ax) &&
+            !declaredAxioms.contains(ax))
+          ax,
+    ];
+    if (undeclared.isNotEmpty) {
+      final reason = 'depends on undeclared axioms: ${undeclared.join(', ')}';
+      diagnostics.add(Diagnostic(KernelCodes.undeclaredAxiom, span, reason));
+      records.add(
+        record(a, VerificationStatus.failed, axioms: axioms, reason: reason),
+      );
+      continue;
+    }
+    records.add(record(a, VerificationStatus.verified, axioms: axioms));
+  }
+  return ModuleVerification(records, diagnostics);
+}

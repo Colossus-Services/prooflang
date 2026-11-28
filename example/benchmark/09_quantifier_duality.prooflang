@@ -1,0 +1,8 @@
+-- Logic: duality of ∀ and ∃ over an arbitrary type.
+module Benchmark.QuantifierDuality
+
+theorem not_exists_iff_forall_not(α: Type, p: α → Prop):
+    (¬ ∃ x: α: p(x)) ↔ ∀ x: α: ¬p(x)
+
+proof not_exists_iff_forall_not:
+    by: exact not_exists

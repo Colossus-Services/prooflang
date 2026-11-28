@@ -1,0 +1,14 @@
+-- Sets: transitivity of inclusion.
+module Benchmark.SubsetTransitive
+
+theorem subset_transitive:
+    given:
+        α: Type
+        A, B, C: Set(α)
+        hab: A ⊆ B
+        hbc: B ⊆ C
+    prove:
+        A ⊆ C
+
+proof subset_transitive:
+    by: exact Set.Subset.trans hab hbc

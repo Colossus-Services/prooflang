@@ -1,0 +1,13 @@
+-- Logic: modus ponens, with named hypotheses (propositions as types).
+module Benchmark.ModusPonens
+
+theorem modus_ponens:
+    given:
+        P, Q: Prop
+        hp: P
+        hpq: P → Q
+    prove:
+        Q
+
+proof modus_ponens:
+    by: exact hpq hp

@@ -1,0 +1,11 @@
+-- Functions: lambda notation and the identity law of composition.
+module Benchmark.IdentityFunction
+
+definition identity(α: Type) → (α → α):
+    λ x ↦ x
+
+theorem identity_left(α, β: Type, f: α → β):
+    identity(β) ∘ f = f
+
+proof identity_left:
+    by: rfl

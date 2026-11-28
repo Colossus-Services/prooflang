@@ -1,0 +1,8 @@
+-- Sets: an intersection is contained in each side.
+module Benchmark.IntersectionSubset
+
+theorem inter_subset_left(α: Type, A, B: Set(α)):
+    A ∩ B ⊆ A
+
+proof inter_subset_left:
+    by: exact Set.inter_subset_left

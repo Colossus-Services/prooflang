@@ -1,0 +1,19 @@
+-- Sets: a set-builder definition and membership.
+module Benchmark.EvenNumbers
+
+definition Evens → Set(ℕ):
+    {n ∈ ℕ | ∃ k ∈ ℕ: n = 2 * k}
+
+theorem four_is_even:
+    4 ∈ Evens
+
+proof four_is_even:
+    by: exact ⟨2, by norm_num⟩
+
+theorem evens_closed_under_addition:
+    ∀ m, n ∈ Evens: m + n ∈ Evens
+
+proof evens_closed_under_addition:
+    by:
+        rintro m ⟨a, rfl⟩ n ⟨b, rfl⟩
+        exact ⟨a + b, by ring⟩

@@ -1,0 +1,14 @@
+-- Arithmetic: definitions plus a theorem that uses them (brief §5.1).
+module Benchmark.SquareNonnegative
+
+definition Square(x: RealNumbers):
+    x * x
+
+theorem square_is_nonnegative:
+    ∀ x ∈ ℝ: Square(x) ≥ 0
+
+proof square_is_nonnegative:
+    by:
+        intro x
+        unfold Square
+        exact mul_self_nonneg x

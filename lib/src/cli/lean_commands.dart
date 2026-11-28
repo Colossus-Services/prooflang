@@ -1,0 +1,478 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../diagnostics/diagnostic.dart';
+import '../diagnostics/diagnostic_renderer.dart';
+import '../ir/ir_decl.dart';
+import '../ir/ir_printer.dart';
+import '../lean/lean_build.dart';
+import '../lean/lean_codegen.dart';
+import '../lean/lean_names.dart';
+import '../lean/lean_project.dart';
+import '../lean/mathlib_locator.dart';
+import '../lean/verification.dart';
+import '../proof/proof_planner.dart';
+import '../semantics/compilation.dart';
+import '../source/source_file.dart';
+import 'cli.dart';
+
+export '../lean/mathlib_locator.dart' show leanPackagesEnv;
+
+/// The locator for this machine: the real platform, environment and home.
+MathlibLocator hostMathlibLocator() => MathlibLocator(
+  platform: Platform.isMacOS
+      ? HostPlatform.macos
+      : Platform.isLinux
+      ? HostPlatform.linux
+      : Platform.isWindows
+      ? HostPlatform.windows
+      : HostPlatform.other,
+  environment: Platform.environment,
+  home: Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'],
+  exists: (path) => Directory(path).existsSync(),
+);
+
+/// Where a project's generated Lake project and verification records live.
+String leanOutputDir(String root) => p.join(root, 'generated', 'lean');
+
+String recordsPath(String root) =>
+    p.join(root, '.prooflang', 'verification.json');
+
+/// Commands that run the pipeline into Lean.
+abstract base class _LeanCommand extends SourceCommand {
+  _LeanCommand(super.out, super.err) {
+    argParser.addOption(
+      'lean-packages',
+      help:
+          'A .lake/packages directory holding a built Mathlib '
+          '(default: \$$leanPackagesEnv, then prooflang.toml [lean] packages, '
+          'then the cache folders <cache>/prooflang/$mathlibCacheFolderName).',
+    );
+  }
+
+  /// The Mathlib to use for [c]; throws [LeanSetupError] if none is found.
+  /// Notes about skipped stale copies are printed, so they are never
+  /// silently ignored.
+  MathlibLocation locateMathlib(Compilation c) {
+    final location = hostMathlibLocator().locate(
+      flag: argResults!['lean-packages'] as String?,
+      configured: c.graph.config?.leanPackages,
+      projectRoot: c.graph.root,
+    );
+    for (final s in location.skipped) {
+      out.writeln('note: skipped Mathlib $s');
+    }
+    return location;
+  }
+
+  /// Compiles [paths] through the front end; reports and returns null if
+  /// anything fails, since Lean must never see input an earlier phase
+  /// rejected.
+  List<Compilation>? frontEnd(List<String> paths, {bool showInfo = false}) {
+    final files = collectSources(paths);
+    if (files == null) return null;
+    final compilations = compileAll(files);
+    final problems = [
+      for (final c in compilations)
+        for (final d in c.diagnostics)
+          if (d.severity != Severity.info || showInfo) d,
+    ];
+    printDiagnostics(problems);
+    if (compilations.any((c) => c.hasErrors)) {
+      out.writeln('Stopped before Lean: fix the errors above first.');
+      return null;
+    }
+    return compilations;
+  }
+
+  void printDiagnostics(Iterable<Diagnostic> diagnostics) {
+    const renderer = TextDiagnosticRenderer();
+    for (final d in diagnostics) {
+      out.writeln(renderer.render(d));
+    }
+  }
+
+  Map<String, SourceFile> sourcesOf(Compilation c) => {
+    for (final m in c.graph.modules) m.name: m.parsed.file,
+  };
+
+  /// Runs the Lean stage. [mathlib] is required when [run] is true (Lean
+  /// needs it); `export-lean` may pass null and get a plain lakefile.
+  Future<LeanBuildResult> lean(
+    Compilation c, {
+    required bool run,
+    MathlibLocation? mathlib,
+  }) => buildLean(
+    modules: c.elaboration.modules,
+    sources: sourcesOf(c),
+    typeOf: (r) => c.environment[r]?.type,
+    structureOf: c.environment.structure,
+    options: LeanBuildOptions(
+      outputDir: leanOutputDir(c.graph.root),
+      sharedPackages: mathlib?.packagesDir,
+      runLean: run,
+      extraImports: c.graph.config?.leanImports ?? const [],
+      parallelism: Platform.numberOfProcessors > 2
+          ? Platform.numberOfProcessors ~/ 2
+          : 1,
+    ),
+  );
+}
+
+/// `prooflang build` (and `prooflang verify`): every phase, through Lean
+/// compilation and the kernel axiom audit.
+final class BuildCommand extends _LeanCommand {
+  /// `verify` also fails unless *every* obligation is verified; `build`
+  /// fails only on errors (an open obligation is not an error).
+  final bool strict;
+
+  @override
+  String get name => strict ? 'verify' : 'build';
+
+  @override
+  String get description => strict
+      ? 'Build and fail unless every proof obligation is kernel-verified.'
+      : 'Check, generate Lean, compile it and audit every proof.';
+
+  BuildCommand(super.out, super.err, {required this.strict}) {
+    argParser
+      ..addOption(
+        'format',
+        allowed: ['text', 'json'],
+        defaultsTo: 'text',
+        help: 'Output format for the verification report.',
+      )
+      ..addFlag(
+        'info',
+        defaultsTo: false,
+        help: 'Also print informational diagnostics.',
+      );
+  }
+
+  @override
+  String get invocation => 'prooflang $name [<file-or-directory>...]';
+
+  @override
+  Future<bool> run() async {
+    final paths = argResults!.rest.isEmpty ? ['.'] : argResults!.rest;
+    final showInfo = argResults!['info'] as bool;
+    final compilations = frontEnd(paths, showInfo: showInfo);
+    if (compilations == null) return false;
+
+    final records = <VerificationRecord>[];
+    var hasErrors = false;
+    var compiled = 0, reused = 0, modules = 0;
+    for (final c in compilations) {
+      final LeanBuildResult result;
+      try {
+        final mathlib = locateMathlib(c);
+        out.writeln(
+          'Mathlib: ${mathlib.workspace} (${mathlib.source.description})',
+        );
+        result = await lean(c, run: true, mathlib: mathlib);
+      } on LeanSetupError catch (e) {
+        err.writeln('prooflang: $e');
+        return false;
+      }
+      printDiagnostics([
+        for (final d in result.diagnostics)
+          if (d.severity != Severity.info || showInfo) d,
+      ]);
+      hasErrors |= result.diagnostics.any((d) => d.isError);
+      records.addAll(result.records);
+      compiled += result.compiled;
+      reused += result.reused;
+      modules += result.outputs.length;
+      _saveRecords(c.graph.root, result.records);
+    }
+
+    final counts = {
+      for (final s in VerificationStatus.values)
+        s: records.where((r) => r.status == s).length,
+    };
+    if (argResults!['format'] == 'json') {
+      out.writeln(
+        const JsonEncoder.withIndent('  ').convert({
+          'version': 1,
+          'records': [for (final r in records) r.toJson()],
+          'summary': {for (final e in counts.entries) e.key.name: e.value},
+        }),
+      );
+    } else {
+      for (final r in records) {
+        final assumed = r.assumedAxioms;
+        out.writeln(switch (r.status) {
+          VerificationStatus.verified =>
+            '✓ verified  ${r.declaration}'
+                '${assumed.isEmpty ? '' : '  (assuming axioms: ${assumed.join(', ')})'}',
+          VerificationStatus.failed =>
+            '✗ failed    ${r.declaration} — ${r.reason}',
+          VerificationStatus.open => '○ open      ${r.declaration} — no proof',
+        });
+      }
+      out.writeln(
+        '$modules module${modules == 1 ? '' : 's'}, ${records.length} '
+        'obligation${records.length == 1 ? '' : 's'}: '
+        '${counts[VerificationStatus.verified]} verified, '
+        '${counts[VerificationStatus.failed]} failed, '
+        '${counts[VerificationStatus.open]} open '
+        '(Lean: $compiled compiled, $reused cached).',
+      );
+    }
+    if (hasErrors) return false;
+    return !strict ||
+        records.every((r) => r.status == VerificationStatus.verified);
+  }
+
+  void _saveRecords(String root, List<VerificationRecord> records) {
+    final sorted = [...records]
+      ..sort((a, b) => a.declaration.compareTo(b.declaration));
+    final file = File(recordsPath(root))..parent.createSync(recursive: true);
+    file.writeAsStringSync(
+      '${const JsonEncoder.withIndent('  ').convert({
+        'version': 1,
+        'records': [for (final r in sorted) r.toJson()],
+      })}\n',
+    );
+  }
+}
+
+/// `prooflang compile <file> --target lean`: print the generated Lean.
+final class CompileCommand extends _LeanCommand {
+  @override
+  final name = 'compile';
+
+  @override
+  final description = 'Print the code generated for one source file.';
+
+  CompileCommand(super.out, super.err) {
+    argParser.addOption(
+      'target',
+      allowed: ['lean'],
+      defaultsTo: 'lean',
+      help: 'Target language.',
+    );
+  }
+
+  @override
+  String get invocation => 'prooflang compile <file> --target lean';
+
+  @override
+  Future<bool> run() async {
+    final rest = argResults!.rest;
+    if (rest.length != 1) usageException('Give exactly one source file.');
+    final compilations = frontEnd(rest);
+    if (compilations == null) return false;
+    final c = compilations.single;
+    final path = p.normalize(rest.single);
+    final module = c.moduleForPath(path);
+    if (module == null) return false;
+    final codegen = LeanCodegen(
+      typeOf: (r) => c.environment[r]?.type,
+      structureOf: c.environment.structure,
+      planner: ProofPlanner(),
+      extraImports: c.graph.config?.leanImports ?? const [],
+    );
+    // Modules before this one are generated too, so direct resolution sees
+    // the theorems they state, exactly as in a build.
+    LeanModuleOutput? target;
+    for (final m in c.elaboration.modules) {
+      final generated = codegen.generate(
+        m,
+        sourcePath: c.graph[m.name]!.parsed.file.uri,
+      );
+      if (m.name == module.name) target = generated;
+    }
+    out.write(target!.text);
+    return true;
+  }
+}
+
+/// `prooflang export-lean [paths] [-o dir]`: write the Lake project only.
+final class ExportLeanCommand extends _LeanCommand {
+  @override
+  final name = 'export-lean';
+
+  @override
+  final description = 'Generate the Lean 4 Lake project without running Lean.';
+
+  ExportLeanCommand(super.out, super.err);
+
+  @override
+  String get invocation => 'prooflang export-lean [<file-or-directory>...]';
+
+  @override
+  Future<bool> run() async {
+    final paths = argResults!.rest.isEmpty ? ['.'] : argResults!.rest;
+    final compilations = frontEnd(paths);
+    if (compilations == null) return false;
+    for (final c in compilations) {
+      try {
+        // Exporting does not run Lean, so a missing Mathlib is not an error:
+        // the project then gets a plain lakefile (`lake update` fetches
+        // Mathlib). `locate` only throws when nothing was set or found; an
+        // explicit setting with the wrong version still fails when written.
+        MathlibLocation? mathlib;
+        try {
+          mathlib = locateMathlib(c);
+        } on LeanSetupError {
+          out.writeln(
+            'note: no shared Mathlib found; the project will fetch its own '
+            'with `lake update`',
+          );
+        }
+        final result = await lean(c, run: false, mathlib: mathlib);
+        out.writeln(
+          'Wrote ${result.outputs.length} Lean module(s) to '
+          '${leanOutputDir(c.graph.root)}',
+        );
+      } on LeanSetupError catch (e) {
+        err.writeln('prooflang: $e');
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+/// `prooflang explain <name> [paths]`: a declaration's statement, identity,
+/// dependencies, generated Lean and last verification record.
+final class ExplainCommand extends _LeanCommand {
+  @override
+  final name = 'explain';
+
+  @override
+  final description =
+      'Explain a declaration: statement, hash, dependencies, Lean, status.';
+
+  ExplainCommand(super.out, super.err);
+
+  @override
+  String get invocation => 'prooflang explain <name> [<file-or-directory>...]';
+
+  @override
+  Future<bool> run() async {
+    final rest = argResults!.rest;
+    if (rest.isEmpty) usageException('Give the name of a declaration.');
+    final wanted = rest.first;
+    final compilations = frontEnd(rest.length > 1 ? rest.sublist(1) : ['.']);
+    if (compilations == null) return false;
+
+    final matches = <(Compilation, IrModule, IrDecl)>[];
+    for (final c in compilations) {
+      for (final m in c.elaboration.modules) {
+        for (final d in m.decls) {
+          if (d.ref.name == wanted || d.ref.qualified == wanted) {
+            matches.add((c, m, d));
+          }
+        }
+      }
+    }
+    if (matches.isEmpty) {
+      err.writeln("prooflang: no declaration named '$wanted'");
+      return false;
+    }
+    if (matches.length > 1) {
+      err.writeln("prooflang: '$wanted' is ambiguous:");
+      for (final (_, _, d) in matches) {
+        err.writeln('  ${d.ref.qualified}');
+      }
+      return false;
+    }
+    final (c, module, decl) = matches.single;
+    final printer = IrPrinter(implicitArity: c.environment.implicitArity);
+    final deps = dependenciesOf(decl, c.environment);
+    out.writeln('${_kind(decl)} ${decl.ref.qualified}');
+    final statement = switch (decl) {
+      IrTheorem(:final context, :final statement) ||
+      IrAxiom(
+        :final context,
+        :final statement,
+      ) => printer.sequent(context, statement),
+      IrLaw(:final params, :final statement) => printer.sequent(
+        params,
+        statement,
+      ),
+      IrDefinition(:final params, :final type) => () {
+        final (ctx, names) = printer.context(params);
+        return '($ctx) : ${printer.term(type, names)}';
+      }(),
+      IrStructure(:final fields) => fields.map((f) => f.name).join(', '),
+      IrInstance(:final target) => printer.term(target),
+    };
+    out.writeln('  statement:  $statement');
+    out.writeln('  hash:       ${module.hashes[decl.ref]}');
+    final depList = deps.statementDeps.map((r) => r.qualified).toList()..sort();
+    out.writeln(
+      '  depends on: ${depList.isEmpty ? '(nothing)' : depList.join(', ')}',
+    );
+    if (decl is IrTheorem) {
+      out.writeln(
+        '  proof:      ${switch (decl.proof) {
+          null => 'none (open obligation)',
+          IrStrategyProof(:final name) => 'strategy $name',
+          IrTacticProof() => 'Lean tactics (by:)',
+        }}',
+      );
+    }
+
+    // The generated Lean for exactly this declaration, from the source map.
+    final codegen = LeanCodegen(
+      typeOf: (r) => c.environment[r]?.type,
+      structureOf: c.environment.structure,
+      planner: ProofPlanner(),
+    );
+    LeanModuleOutput? generated;
+    for (final m in c.elaboration.modules) {
+      final g = codegen.generate(
+        m,
+        sourcePath: c.graph[m.name]!.parsed.file.uri,
+      );
+      if (m.name == module.name) generated = g;
+    }
+    final leanName = LeanNames.declaration(decl.ref);
+    final lines = generated!.text.split('\n');
+    for (final e in generated.sourceMap.entries) {
+      if (e.declaration == leanName && e.kind.name == 'declaration') {
+        out.writeln('  Lean:');
+        for (var i = e.leanStartLine; i <= e.leanEndLine; i++) {
+          out.writeln('    ${lines[i - 1]}');
+        }
+      }
+    }
+
+    final records = File(recordsPath(c.graph.root));
+    if (records.existsSync()) {
+      final j = jsonDecode(records.readAsStringSync()) as Map;
+      for (final r in (j['records'] as List).cast<Map<String, Object?>>()) {
+        final record = VerificationRecord.fromJson(r);
+        if (record.declaration == decl.ref.qualified ||
+            record.declaration.startsWith('${decl.ref.qualified}.')) {
+          out.writeln(
+            '  status:     ${record.declaration}: ${record.status.name}'
+            '${record.reason == null ? '' : ' — ${record.reason}'}'
+            '${record.axioms.isEmpty ? '' : ' (axioms: ${record.axioms.join(', ')})'}',
+          );
+        }
+      }
+    } else {
+      out.writeln('  status:     not built yet (run `prooflang build`)');
+    }
+    return true;
+  }
+
+  static String _kind(IrDecl d) => switch (d) {
+    IrDefinition() => 'definition',
+    IrTheorem() => 'theorem',
+    IrAxiom() => 'axiom',
+    IrLaw() => 'law',
+    IrStructure() => 'structure',
+    IrInstance() => 'instance',
+  };
+}

@@ -1,0 +1,105 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import '../ir/ir_decl.dart';
+import '../ir/ir_term.dart';
+import '../source/source_file.dart';
+import '../std/prelude.dart';
+
+enum ConstKind { std, definition, theorem, axiom, law, structure, instance }
+
+/// What the elaborator knows about one constant.
+final class ConstInfo {
+  final ConstRef ref;
+  final ConstKind kind;
+
+  /// The constant's type, closed: parameters become Π binders.
+  final IrTerm type;
+
+  /// The elaborated declaration (null for std entries).
+  final IrDecl? decl;
+  final SourceSpan? span;
+
+  ConstInfo({
+    required this.ref,
+    required this.kind,
+    required this.type,
+    this.decl,
+    this.span,
+  });
+}
+
+/// Every declaration elaborated so far, across modules, plus the prelude.
+/// Modules are elaborated in dependency order, so when a module is
+/// elaborated the environment already holds everything it can import.
+final class Environment {
+  final Map<ConstRef, ConstInfo> _consts = {
+    for (final e in Prelude.entries)
+      e.ref: ConstInfo(ref: e.ref, kind: ConstKind.std, type: e.type),
+  };
+
+  /// module name → (declaration name → ref), in declaration order.
+  final Map<String, Map<String, ConstRef>> _modules = {};
+
+  /// Semantic hash of each user declaration (`semantic_model.md` §5).
+  final Map<ConstRef, String> hashes = {};
+
+  /// Declarations whose elaboration failed. References to them are not
+  /// reported again (the declaration already has an error), they just make
+  /// the referencing declaration fail quietly.
+  final Set<ConstRef> poisoned = {};
+
+  ConstInfo? operator [](ConstRef ref) => _consts[ref];
+
+  void add(ConstInfo info) {
+    _consts[info.ref] = info;
+    (_modules[info.ref.module] ??= {})[info.ref.name] = info.ref;
+  }
+
+  void poison(ConstRef ref, SourceSpan span) {
+    poisoned.add(ref);
+    (_modules[ref.module] ??= {})[ref.name] = ref;
+  }
+
+  bool hasModule(String name) => _modules.containsKey(name);
+
+  /// The declarations of [module] by name.
+  Map<String, ConstRef> exportsOf(String module) =>
+      _modules[module] ?? const {};
+
+  /// Leading implicit or instance parameters of [ref]'s type, which display
+  /// printers hide (see `IrPrinter.implicitArity`).
+  int implicitArity(ConstRef ref) {
+    var type = _consts[ref]?.type;
+    var n = 0;
+    while (type is IrPi && type.binder.info != BinderInfo.explicit) {
+      n++;
+      type = type.body;
+    }
+    return n;
+  }
+
+  IrStructure? structure(ConstRef ref) {
+    final d = _consts[ref]?.decl;
+    return d is IrStructure ? d : null;
+  }
+
+  /// Identity used by the semantic hasher (`ir_canonical.dart`).
+  String identity(ConstRef ref) => ref.isStd
+      ? 'std:${ref.name}'
+      : (hashes[ref] ?? 'unhashed:${ref.qualified}');
+}
+
+/// `(x₁ : T₁) → … → body` from a telescope (instance entries become
+/// instance-implicit binders).
+IrTerm closePi(List<IrContextEntry> entries, IrTerm body) {
+  var result = body;
+  for (final e in entries.reversed) {
+    final info = e.kind == ContextKind.instance
+        ? BinderInfo.instance
+        : e.binder.info;
+    result = IrPi(IrBinder(e.binder.name, e.binder.type, info: info), result);
+  }
+  return result;
+}

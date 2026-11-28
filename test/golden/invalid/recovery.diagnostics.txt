@@ -1,0 +1,47 @@
+error[PL1103]: expected ':' after the theorem name, found 'a'
+ --> test/golden/invalid/recovery.prooflang:2:23
+  |
+2 | theorem missing_colon a = a
+  |                       ^
+  = hint: write `theorem missing_colon: statement`
+  = phase: parse
+
+error[PL1101]: relations cannot be chained: '<' followed by '<'
+ --> test/golden/invalid/recovery.prooflang:4:24
+  |
+4 | theorem chained: 0 < x < 1
+  |                        ^
+  = hint: write a conjunction, e.g. `0 < x ∧ x < 1`
+  = phase: parse
+
+error[PL1111]: expected 'strategy …' or 'by:', found 'apply'
+ --> test/golden/invalid/recovery.prooflang:9:5
+  |
+9 |     apply foo
+  |     ^^^^^
+  = hint: write `strategy automatic` or `by:` followed by Lean tactics
+  = phase: parse
+
+error[PL1103]: expected ':' after the field name, found 'Type'
+  --> test/golden/invalid/recovery.prooflang:12:7
+   |
+12 |     a Type
+   |       ^^^^
+   = hint: fields are written `name: type`
+   = phase: parse
+
+error[PL1112]: expected an identifier after ∀, found the keyword 'theorem'
+  --> test/golden/invalid/recovery.prooflang:15:25
+   |
+15 | theorem keyword_name: ∀ theorem ∈ ℕ: P
+   |                         ^^^^^^^
+   = hint: 'theorem' is reserved; choose another name
+   = phase: parse
+
+error[PL1107]: this 'given:' block has no 'prove:' block after it
+  --> test/golden/invalid/recovery.prooflang:18:5
+   |
+18 |     given:
+   |     ^^^^^
+   = hint: state the goal under 'prove:' at the same indentation as 'given:'
+   = phase: parse

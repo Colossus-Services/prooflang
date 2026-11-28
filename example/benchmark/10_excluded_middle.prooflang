@@ -1,0 +1,11 @@
+-- Logic: double negation elimination (classical; uses Classical.choice).
+module Benchmark.ExcludedMiddle
+
+theorem double_negation(P: Prop):
+    ¬¬P → P
+
+proof double_negation:
+    by:
+        intro h
+        by_contra hn
+        exact h hn

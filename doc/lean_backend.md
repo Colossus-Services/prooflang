@@ -1,0 +1,310 @@
+# Lean 4 backend and interoperability
+
+Deliverables 6 (Lean backend integration) and 7 (importer and exporter strategy).
+
+## 1. Toolchain (inspected on 2026-11-28)
+
+| Tool | Version | Source |
+|---|---|---|
+| elan | 4.4.0 | Homebrew (`/opt/homebrew/bin/elan`) |
+| Lean | 4.36.0 (`leanprover/lean4:v4.36.0`, the elan default `stable`) | elan |
+| Lake | 5.0.0-src+611c117 | bundled with Lean 4.36.0 |
+| Mathlib | tag `v4.36.0` | `github.com/leanprover-community/mathlib4` |
+
+Mathlib `master` currently pins `v4.37.0-rc1`. ProofLang pins **Mathlib's
+release tag that matches the installed stable Lean**, here `v4.36.0`. This
+needs no extra toolchain download and keeps builds reproducible.
+
+The pin lives in one place, `lib/src/lean/toolchain.dart` (Phase 3). That file
+is the source for the generated `lean-toolchain` and the `rev` in `lakefile.toml`.
+Changing the pin is a deliberate, changelogged version bump.
+
+Probe result: see §8.
+
+## 2. Code generation
+
+### 2.1 Mapping
+
+| ProofLang / IR | Lean |
+|---|---|
+| module `A.B` | `ProofLang/Generated/A/B.lean`, `namespace A.B` |
+| `definition f(x ∈ ℝ) → ℝ: e` | `def f (x : ℝ) : ℝ := e` (`noncomputable` when needed; Lean reports this and we add it) |
+| recursive definition | `def` with `match`, structural recursion; `termination_by` from IR |
+| `theorem t(a ∈ ℕ): P` | `theorem t (a : ℕ) : P := <proof>` |
+| `given: h: P …` | named explicit hypothesis `(h : P)`; anonymous → `(h₁ : P)` |
+| `axiom a: P` | `axiom a : P` (and it is reported as a dependency of everything that uses it) |
+| `structure S: fields; laws:` | `structure S where` data fields, then each law as a `Prop` field |
+| `instance i: S: …` | `def i : S where field := …; law := <proof>` |
+| `ℕ ℤ ℚ ℝ ℂ`, `NaturalNumbers` … | `ℕ ℤ ℚ ℝ ℂ` via std mapping table |
+| `Set α`, `{x ∈ S \| P}` | `Set α`, `{x ∈ S \| P}` / `{x : α \| P}` |
+| `∀ x ∈ S: P` (S a set) | `∀ x ∈ S, P` (Mathlib binder predicate notation) |
+| `\|x\|` | `\|x\|` (`abs`) |
+| logic nodes | `∀ ∃ ∃! ∧ ∨ ¬ → ↔ = ≠ < ≤ ∈ ⊆ ∣` |
+| `strategy automatic` | `by first \| rfl \| simp \| omega \| norm_num \| linarith \| positivity \| (simp; ring)` (see `proof_engine.md`) |
+| `by:` block | the block verbatim, re-indented under `by` |
+
+The generator follows ApolloVM's contract (`ApolloGenerator`): an IR construct
+with no faithful Lean rendering throws `UnsupportedConstructError` naming the
+node. It never approximates.
+
+### 2.2 Determinism
+
+Declarations are emitted in source order. Imports are sorted. Generated
+hypothesis names are positional. Whitespace is fixed. The header contains the
+ProofLang version and the source path relative to the project, and no
+timestamp. Golden tests compare the output byte for byte.
+
+## 3. Lake project integration
+
+Two modes:
+
+1. **Standalone (default).** `prooflang build` maintains `generated/lean/`:
+   ```
+   generated/lean/
+   ├── lean-toolchain        -- leanprover/lean4:v4.36.0
+   ├── lakefile.toml         -- require mathlib @ v4.36.0; lean_lib ProofLangGenerated
+   ├── ProofLangGenerated.lean        -- imports every generated module
+   └── ProofLangGenerated/…           -- one file per .prooflang module
+   ```
+   The first build runs `lake exe cache get`. Later builds run `lake build`.
+2. **Embedded.** `prooflang.toml` with `[lean] project = "../my-lean-project"`
+   writes into a `lean_lib` of an existing Lake project and does not touch its
+   lakefile beyond an optional, documented snippet.
+
+## 4. Source maps and Lean diagnostics
+
+- For every generated file, the generator writes a `<file>.prooflang.map.json`
+  sidecar:
+  `[{leanStart:{line,col}, leanEnd:{…}, source:{file, startOffset, endOffset}, irNode: <kind>}]`.
+- The Lean driver runs `lake env lean --json <file>`. Lean 4 prints one JSON
+  message per line, containing `severity`, `pos`, `endPos` and `data`. Each
+  message is mapped to the innermost enclosing source-map range. Messages that
+  map nowhere attach to the declaration that contains them.
+- Mapped messages become `PL5xxx` diagnostics (phase `leanCompile`). The
+  original Lean text and position go in `related`.
+
+## 5. Verification records
+
+After `lake build` succeeds, the driver generates a check file containing
+`#print axioms <decl>` for every theorem and instance, and runs it. A
+declaration is **verified** only if all of these hold:
+
+1. Its module compiles with no `error` messages.
+2. It produced no `declaration uses 'sorry'` warning.
+3. Its axioms ⊆ {`propext`, `Classical.choice`, `Quot.sound`} ∪ {axioms
+   *declared in ProofLang* that the user has acknowledged}.
+
+```
+VerificationRecord(decl, semanticHash, dependencyHash, toolchain: {lean, mathlib},
+                   axioms: List<String>, status: verified|failed|open,
+                   leanFile, durationMs)
+```
+
+Records go into `.prooflang/verification.json`, which is sorted and
+deterministic apart from `durationMs`. Records are the only way a proof
+reaches `verified` (`ir_spec.md` §3.2). If the semantic hash, the dependency
+hash or the toolchain changes, the record is invalidated.
+
+## 5a. As implemented (Phase 3)
+
+Implemented in `lib/src/lean/` (`proof/` for the planner). Measurements and
+Lean's actual behaviour changed parts of the design above, as follows.
+
+**Generated file shape.** Each module produces one `.lean` file containing,
+in order:
+- the `-- Generated by ProofLang …` header, with no timestamps or absolute paths
+- the imports, sorted
+- `set_option autoImplicit false`, so an unknown name is an error and never a
+  silently introduced variable (brief §17)
+- `set_option` lines turning off the unused-tactic, unreachable-tactic and
+  duplicate-namespace linters (see below)
+- `noncomputable section`, then `namespace <Module>` with the declarations
+- the audit block
+
+Specific choices:
+- **Instance laws are separate theorems** (`theorem Inst.law : goal := …`),
+  which the instance refers to (`law := Inst.law`). This gives one audit
+  result per law obligation instead of one per instance.
+- **Numerals** are written `(0 : ℝ)` unless they are ℕ, which is Lean's
+  default.
+- **Operands** of infix operators are parenthesized unless atomic or an
+  application. That is deliberately safer than reproducing Lean's
+  precedences.
+- **Binder names** are made unique in scope (`x`, `x'`), so nothing can be
+  captured. Std constants that are shadowed by a local are qualified with
+  `_root_`.
+- **Implicit and instance arguments** are omitted, as Lean infers them.
+- **The linters that are turned off** are all ones the generated code trips by
+  construction:
+  - the `first | (intros; tac; done) | …` portfolio is unused and unreachable
+    by design
+  - a structure named like its module (`Benchmark.Monoid.Monoid`) is a
+    consequence of ProofLang's naming
+
+**Imports are targeted (§7), not `import Mathlib`.** Measured on this
+machine with a warm cache:
+- `import Mathlib` costs about 40 s per Lean run.
+- The targeted set (`baseLeanImports` plus each std entry's `leanImports`)
+  costs about 1.5 s.
+
+Two Mathlib v4.36.0 details matter:
+- `Mathlib.Logic.Basic` has no `.olean`; `Mathlib.Order.Basic` covers it.
+- `Mathlib.Data.Real.Basic` is deprecated in favour of `Mathlib.Basic.Real.Basic`.
+  It still resolves, so only Lean's warning reveals it.
+
+The `lean`-tagged std test compiles every entry and fails on any
+deprecation. Projects whose `by:` blocks need more lemmas add modules with
+`prooflang.toml` `[lean] imports = "Mathlib.X, Mathlib.Y"`.
+
+**Driver: `lean` per module, not `lake build`.** `lake env printenv LEAN_PATH`
+is run once per build. Then each module is compiled with
+`lean --json -o … -i …`:
+- Modules run in dependency order and in parallel (half the cores).
+- A module's previous `.olean` is deleted first, so a failed compile can never
+  leave a stale one for importers.
+- Starting Lake per module would add about 4 s each (measured).
+- `lean --json` gives structured messages, where `lake build` output is text.
+
+The generated project is still an ordinary Lake project, and a test checks
+that plain `lake build` succeeds on it.
+
+**The audit is inline, at the end of each module**, not in a separate file.
+Lean writes no `.olean` for a file with errors, so a separate audit file
+would fail wholesale when any one theorem failed. Inline, Lean
+error-recovers the failed declaration with `sorryAx` and still reports the
+axioms of every other declaration. Observed with Lean 4.36:
+- `'A.bad' depends on axioms: [propext, sorryAx]` after a failed tactic
+- `[sorryAx]` for an explicit `sorry`
+- `[A.myAx]` for a declared axiom
+
+The axiom list is therefore the ground truth. The `hasSorry` warning is
+redundant with it and is not reported separately.
+
+**Shared Mathlib.** The project's `packagesDir` points at an existing
+workspace's `.lake/packages`. That workspace is chosen by
+`lib/src/lean/mathlib_locator.dart`. Explicit settings come first and are
+used as given: `--lean-packages`, then `PROOFLANG_LEAN_PACKAGES`, then
+`[lean] packages`.
+
+Otherwise the cache folders `<cache>/prooflang/mathlib-<pin>` are tried,
+platform-native first:
+
+| Platform | Order |
+|---|---|
+| macOS | `~/Library/Caches`, `$XDG_CACHE_HOME`, `~/.cache` |
+| Linux and other | `$XDG_CACHE_HOME`, `~/.cache` |
+| Windows | `%LOCALAPPDATA%` |
+
+A cache folder whose Mathlib is another version is skipped with a printed
+note. If none is found, the error lists every folder checked. `export-lean`,
+which does not run Lean, falls back to a plain lakefile. The folder name
+carries the pin, so a future pin looks for a new folder and older copies
+stay usable.
+
+Whichever workspace is chosen, the project copies its
+`lake-manifest.json`, after checking that its Mathlib is the pinned
+`v4.36.0`, and refuses otherwise. Nothing is cloned or rebuilt.
+
+**Source maps** are written as `<file>.lean.prooflang.map.json`. Lines of a
+`by:` block map line-for-line and column-for-column, so a Lean error inside
+an author's tactic is reported at the exact token, e.g. `hxy` in
+`exact hg (hf hxy)`. Everything else maps to the declaration.
+
+**Incremental builds (task 3.7).** `generated/lean/.prooflang-build.json`
+stores Lean's messages per module. Each entry is keyed by a SHA-256 over:
+- the toolchain identity, which includes the portfolio
+- the module's generated text
+- the keys of the modules it imports
+
+A no-op rebuild of the benchmark runs no Lean at all (*0 compiled, 20 cached*)
+and finishes in about 3 s, including `dart run` startup. Timeouts are never
+cached.
+
+**Known noise.** Lake (not Lean) warns that Mathlib "is designed for use with
+the module system; consider adding `module`". Opting generated files into the
+Lean module system would change declaration visibility, and it is not needed
+for verification. It is deferred.
+
+## 6. Lean → ProofLang import (Phase 4)
+
+### 6.1 Parsing strategy
+
+We do not write a Lean parser in Dart. Lean's syntax is extensible: Mathlib
+defines new notation constantly, so a Dart parser would always be incomplete.
+Instead:
+
+- A small **Lean-side exporter** (`tool/lean/ProofLangExport.lean`, run via
+  `lake env lean --run`) walks the elaborated `Environment` and writes
+  declarations as JSON. It covers names, universe parameters, types and values as
+  `Expr` trees, binder info, structure info, and source ranges from the
+  declaration ranges extension.
+- The Dart importer reads that JSON into IR. `Expr` maps almost 1-to-1 onto
+  Expression IR. Known Mathlib constants (`HAdd.hAdd`, `Membership.mem`, …)
+  map back onto logic and operator nodes through the std table, read in reverse.
+
+### 6.2 Fidelity levels
+
+| Level | Output | Guarantee |
+|---|---|---|
+| 1 Exact preservation | each declaration as `LeanRaw` + its original source text | byte-identical regeneration |
+| 2 Structural | IR from `Expr`; ProofLang printed with Lean-like names | elaborates to the same `Expr` (`==` after instantiation) |
+| 3 Semantic | std names, binders recognized (`∀ x, x ∈ S → P` → `∀ x ∈ S: P`), given/prove | same semantic hash as level 2 |
+| 4 Simplified | structure recognition, law extraction, theorem-parameter folding | Lean `Expr` of the re-export is defeq to the original (checked by Lean) |
+
+A construct that cannot be represented at the requested level falls back to
+the highest level that can represent it, ultimately level 1. The fallback is
+reported per declaration. Proofs are always preserved as `LeanRaw` tactic or
+term text. In Phase 4 the importer never re-proves anything.
+
+### 6.3 Round-trip tests
+
+- `lean → PL(level k) → lean`: the regenerated declaration's type must be
+  `Expr`-equal for k ≤ 3. For k = 4 it must be defeq, which Lean checks with
+  `example : T_orig = T_new := rfl` for types.
+- `PL → lean → PL(level 3)`: the resulting semantic hash must equal the original.
+
+## 7. Mathlib compatibility requirements
+
+- Generated code depends only on `Mathlib` imports listed in the std modules
+  that are actually used. The default `import Mathlib` is used only in the
+  standalone probe. Phase 3 computes minimal imports from the std table.
+- There is no `set_option` that weakens checking. `maxHeartbeats` may be *raised*
+  per declaration through a strategy argument.
+- The std mapping table is versioned with the Mathlib pin. A CI job, tagged
+  `lean`, checks each table entry with `#check`.
+
+## 8. Probe
+
+A scratch Lake project (`lakefile.toml` requiring Mathlib `v4.36.0`,
+`lean-toolchain` `v4.36.0`) compiles:
+
+```lean
+import Mathlib
+theorem addition_is_commutative : ∀ a b : ℕ, a + b = b + a := by
+  intro a b; exact Nat.add_comm a b
+theorem positive_product (a b : ℝ) (ha : a > 0) (hb : b > 0) : a * b > 0 := by
+  positivity
+#print axioms addition_is_commutative
+#print axioms positive_product
+```
+
+Result on 2026-11-28:
+
+- `lake update` resolved Mathlib `v4.36.0` to commit
+  `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`. Its transitive dependencies are
+  batteries, aesop, Qq, proofwidgets, plausible, importGraph,
+  LeanSearchClient and Cli.
+- `lake exe cache get` downloaded 5,802 prebuilt files in about 14 s. The
+  project's `.lake` takes **7.8 GB** on disk. This is the R5 cost in `risks.md`:
+  generated projects should share one Mathlib checkout, not clone it per
+  project.
+- `lake build` succeeded, 18,252 jobs in 54 s wall time, all from the cache
+  except `Probe`.
+- The axiom audit printed exactly what §5 relies on:
+  - `'addition_is_commutative' does not depend on any axioms`
+  - `'positive_product' depends on axioms: [propext, Classical.choice, Quot.sound]`
+- Lean 4.36 warns: *"imports `Mathlib` … which is designed for use with the
+  module system; consider adding `module` to the start of this file"*.
+  Generated files should therefore start with `module` (Phase 3, task 3.2), so
+  that builds stay warning-free. A warning-free build is needed because
+  warnings are parsed for the `sorry` check.

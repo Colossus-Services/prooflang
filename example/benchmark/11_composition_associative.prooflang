@@ -1,0 +1,8 @@
+-- Functions: composition is associative.
+module Benchmark.CompositionAssociative
+
+theorem composition_is_associative(α, β, γ, δ: Type, f: γ → δ, g: β → γ, h: α → β):
+    (f ∘ g) ∘ h = f ∘ (g ∘ h)
+
+proof composition_is_associative:
+    by: rfl

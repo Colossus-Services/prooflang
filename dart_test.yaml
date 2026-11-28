@@ -1,0 +1,13 @@
+# Test tags.
+#
+#   lean — tests that need a Lean 4 toolchain (elan/lake on PATH) and the
+#          pinned Mathlib. Used from Phase 3 onward (code generation and
+#          kernel verification; see doc/testing.md). They are slow and need
+#          several GB of Mathlib cache, so they are excluded locally by default:
+#
+#   dart test -x lean      # everything except Lean-backed tests
+#   dart test -t lean      # only Lean-backed tests (CI)
+
+tags:
+  lean:
+    timeout: 10x

@@ -1,0 +1,10 @@
+-- Logic: contraposition.
+module Benchmark.Contrapositive
+
+theorem contrapositive(P, Q: Prop):
+    (P → Q) → (¬Q → ¬P)
+
+proof contrapositive:
+    by:
+        intro hpq hnq hp
+        exact hnq (hpq hp)

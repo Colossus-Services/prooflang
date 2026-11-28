@@ -1,0 +1,106 @@
+AstModule @1:1-11:1
+  header: null
+  imports: []
+  declarations:
+    - TheoremDecl @3:1-4:86
+        name: Identifier(name: "ascii_logic") @3:9-3:20
+        params:
+          - Binder @3:21-3:31
+              names:
+                - Identifier(name: "P") @3:21-3:22
+                - Identifier(name: "Q") @3:24-3:25
+              kind: typed
+              domain: NameExpr(name: "Prop") @3:27-3:31
+        given: null
+        statement: QuantifierExpr @4:5-4:86
+          quantifier: forall
+          binders:
+            - Binder @4:12-4:18
+                names:
+                  - Identifier(name: "x") @4:12-4:13
+                kind: membership
+                domain: NameExpr(name: "S") @4:17-4:18
+          body: BinaryExpr @4:20-4:86
+            op: iff
+            left: BinaryExpr @4:20-4:45
+              op: or
+              left: BinaryExpr @4:21-4:32
+                op: and
+                left: UnaryExpr @4:21-4:26
+                  op: not
+                  operand: NameExpr(name: "P") @4:25-4:26
+                right: NameExpr(name: "Q") @4:31-4:32
+              right: BinaryExpr @4:38-4:44
+                op: implies
+                left: NameExpr(name: "P") @4:38-4:39
+                right: NameExpr(name: "Q") @4:43-4:44
+            right: QuantifierExpr @4:50-4:86
+              quantifier: existsUnique
+              binders:
+                - Binder @4:58-4:64
+                    names:
+                      - Identifier(name: "y") @4:58-4:59
+                    kind: membership
+                    domain: NameExpr(name: "T") @4:63-4:64
+              body: BinaryExpr @4:66-4:86
+                op: and
+                left: BinaryExpr @4:66-4:72
+                  op: neq
+                  left: NameExpr(name: "x") @4:66-4:67
+                  right: NameExpr(name: "y") @4:71-4:72
+                right: BinaryExpr @4:77-4:86
+                  op: notMem
+                  left: NameExpr(name: "y") @4:77-4:78
+                  right: NameExpr(name: "U") @4:85-4:86
+    - DefinitionDecl @6:1-6:50
+        name: Identifier(name: "ascii_sets") @6:12-6:22
+        params: null
+        resultType: null
+        body: BinaryExpr @6:24-6:50
+          op: subset
+          left: BinaryExpr @6:24-6:41
+            op: union
+            left: NameExpr(name: "A") @6:24-6:25
+            right: BinaryExpr @6:32-6:41
+              op: inter
+              left: NameExpr(name: "B") @6:32-6:33
+              right: NameExpr(name: "C") @6:40-6:41
+          right: NameExpr(name: "D") @6:49-6:50
+    - DefinitionDecl @8:1-8:51
+        name: Identifier(name: "ascii_fun") @8:12-8:21
+        params: null
+        resultType: null
+        body: LambdaExpr @8:23-8:51
+          binders:
+            - Binder @8:27-8:28
+                names:
+                  - Identifier(name: "x") @8:27-8:28
+                kind: untyped
+                domain: null
+          body: BinaryExpr @8:32-8:51
+            op: product
+            left: NameExpr(name: "x") @8:32-8:33
+            right: BinaryExpr @8:40-8:51
+              op: compose
+              left: NameExpr(name: "x") @8:40-8:41
+              right: NameExpr(name: "g") @8:50-8:51
+    - TheoremDecl @10:1-10:59
+        name: Identifier(name: "ascii_relations") @10:9-10:24
+        params: null
+        given: null
+        statement: BinaryExpr @10:26-10:59
+          op: and
+          left: BinaryExpr @10:26-10:32
+            op: le
+            left: NameExpr(name: "a") @10:26-10:27
+            right: NameExpr(name: "b") @10:31-10:32
+          right: BinaryExpr @10:37-10:59
+            op: and
+            left: BinaryExpr @10:37-10:43
+              op: ge
+              left: NameExpr(name: "b") @10:37-10:38
+              right: NameExpr(name: "c") @10:42-10:43
+            right: BinaryExpr @10:48-10:59
+              op: divides
+              left: NameExpr(name: "d") @10:48-10:49
+              right: NameExpr(name: "e") @10:58-10:59

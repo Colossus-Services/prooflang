@@ -1,0 +1,25 @@
+name: prooflang
+description: >-
+  ProofLang: a higher-level formal mathematics language that compiles to
+  Lean 4 + Mathlib for kernel-checked verification.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  args: ^2.7.0
+  collection: ^1.19.1
+  crypto: ^3.0.8
+  meta: ^1.16.0
+  path: ^1.9.1
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6
+  # Only used by test/meta/version_test.dart to read the pubspec version.
+  yaml: ^3.1.3
+
+executables:
+  prooflang:

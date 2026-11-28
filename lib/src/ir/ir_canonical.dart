@@ -1,0 +1,367 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+
+import 'ir_decl.dart';
+import 'ir_ops.dart';
+import 'ir_term.dart';
+
+/// Canonical form and semantic hashing (`doc/semantic_model.md` §5).
+///
+/// The canonical form erases what does not change meaning:
+/// - the context/∀ split: a context `[x : T, h : P] ⊢ Q` becomes `∀ x : T, P → Q`
+/// - bound-variable names (already de Bruijn indices; display names are
+///   never encoded)
+/// - definitional sugar: `∀ x ∈ S, P` ↦ `∀ x, x ∈ S → P`, and
+///   `∃ x ∈ S, P` ↦ `∃ x, x ∈ S ∧ P` (Mathlib's own unfolding)
+/// - `≠` ↦ `¬ =`, `∉` ↦ `¬ ∈`, `a > b` ↦ `b < a`, `a ≥ b` ↦ `b ≤ a`
+///
+/// It deliberately normalizes nothing further: `a + b` and `b + a` are
+/// different statements, because their equality is a theorem, not an
+/// identity.
+abstract final class Canonical {
+  /// Hoists a telescope into the statement: variables and instances become
+  /// `∀`, hypotheses become `→` (or `∀` if something later depends on the
+  /// hypothesis itself).
+  static IrTerm closeTelescope(List<IrContextEntry> entries, IrTerm body) {
+    var result = body;
+    for (final entry in entries.reversed) {
+      if (entry.kind == ContextKind.hypothesis && !hasLooseBVar(result, 0)) {
+        result = IrBinary(
+          IrBinaryOp.implies,
+          entry.binder.type,
+          shiftLooseBVars(result, -1),
+        );
+      } else {
+        result = IrQuant(IrQuantKind.forall, entry.binder, null, result);
+      }
+    }
+    return result;
+  }
+
+  /// The canonical form of [term] (bottom-up rewrite).
+  static IrTerm term(IrTerm term) {
+    final withCanonicalChildren = transformTerm(
+      term,
+      (t, depth) => identical(t, term) ? null : Canonical.term(t),
+    );
+    return _rewriteTop(withCanonicalChildren);
+  }
+
+  static final _bvar0 = const IrBVar(0, 'x');
+
+  static IrTerm _rewriteTop(IrTerm t) {
+    switch (t) {
+      case IrQuant(
+        :final kind,
+        :final binder,
+        bound: final bound?,
+        :final body,
+      ):
+        // The set moves from outside the binder to inside it: shift it.
+        final mem = IrBinary(IrBinaryOp.mem, _bvar0, shiftLooseBVars(bound, 1));
+        final joined = kind == IrQuantKind.forall
+            ? IrBinary(IrBinaryOp.implies, mem, body)
+            : IrBinary(IrBinaryOp.and, mem, body);
+        return IrQuant(kind, binder, null, joined);
+      case IrSetOf(:final binder, bound: final bound?, :final predicate):
+        final mem = IrBinary(IrBinaryOp.mem, _bvar0, shiftLooseBVars(bound, 1));
+        return IrSetOf(binder, null, IrBinary(IrBinaryOp.and, mem, predicate));
+      case IrBinary(op: IrBinaryOp.ne, :final left, :final right):
+        return IrUnary(IrUnaryOp.not, IrBinary(IrBinaryOp.eq, left, right));
+      case IrBinary(op: IrBinaryOp.notMem, :final left, :final right):
+        return IrUnary(IrUnaryOp.not, IrBinary(IrBinaryOp.mem, left, right));
+      case IrBinary(op: IrBinaryOp.gt, :final left, :final right):
+        return IrBinary(IrBinaryOp.lt, right, left);
+      case IrBinary(op: IrBinaryOp.ge, :final left, :final right):
+        return IrBinary(IrBinaryOp.le, right, left);
+      default:
+        return t;
+    }
+  }
+}
+
+/// Resolves a referenced constant to its identity string for hashing: a std
+/// constant by its name, a user constant by its own semantic hash (so that
+/// renaming a definition does not change the identity of what uses it).
+typedef ConstIdentity = String Function(ConstRef ref);
+
+/// Computes semantic hashes, written `pl1:<sha-256 hex>`. The `pl1` prefix
+/// versions the encoding: any change to it must change the prefix.
+final class SemanticHasher {
+  static const prefix = 'pl1:';
+
+  final ConstIdentity identity;
+
+  const SemanticHasher(this.identity);
+
+  String hashTerm(IrTerm term) => _digest((w) => w.term(Canonical.term(term)));
+
+  /// Hash of a closed proposition under a context, e.g. an obligation goal.
+  String hashSequent(List<IrContextEntry> context, IrTerm goal) =>
+      hashTerm(Canonical.closeTelescope(context, goal));
+
+  String hashDecl(IrDecl decl) => _digest((w) {
+    switch (decl) {
+      case IrTheorem(:final context, :final statement):
+        w.tag(_Tag.declTheorem);
+        w.term(Canonical.term(Canonical.closeTelescope(context, statement)));
+      case IrAxiom(:final context, :final statement):
+        w.tag(_Tag.declAxiom);
+        w.term(Canonical.term(Canonical.closeTelescope(context, statement)));
+      case IrLaw(:final params, :final statement):
+        w.tag(_Tag.declLaw);
+        w.term(Canonical.term(Canonical.closeTelescope(params, statement)));
+      case IrDefinition(:final params, :final type, :final value):
+        w.tag(_Tag.declDefinition);
+        w.telescope(params);
+        w.term(Canonical.term(type));
+        w.term(Canonical.term(value));
+      case IrStructure(:final params, :final parents, :final fields):
+        w.tag(_Tag.declStructure);
+        w.telescope(params);
+        w.list(parents, (p) => w.term(Canonical.term(p)));
+        // Field names are part of a structure's interface (projections are
+        // by name), so unlike bound variables they are hashed.
+        w.list(fields, (f) {
+          w.string(f.name);
+          w.string(f.kind.name);
+          w.term(Canonical.term(f.type));
+        });
+      case IrInstance(:final target, :final fieldValues):
+        w.tag(_Tag.declInstance);
+        w.term(Canonical.term(target));
+        w.list(fieldValues, (fv) {
+          w.string(fv.$1);
+          w.term(Canonical.term(fv.$2));
+        });
+    }
+  });
+
+  String _digest(void Function(_Writer w) write) {
+    final w = _Writer(identity);
+    write(w);
+    return '$prefix${sha256.convert(w.bytes())}';
+  }
+}
+
+/// Node tags of the canonical encoding. **Append-only**: never renumber or
+/// reuse a value (`doc/ir_spec.md` §7); a change here changes every hash and
+/// must bump [SemanticHasher.prefix].
+abstract final class _Tag {
+  static const sort = 1;
+  static const bvar = 2;
+  static const hole = 3;
+  static const constant = 4;
+  static const app = 5;
+  static const lam = 6;
+  static const pi = 7;
+  static const sigma = 8;
+  static const natLit = 9;
+  static const decLit = 10;
+  static const strLit = 11;
+  static const proj = 12;
+  static const ite = 13;
+  static const match = 14;
+  static const quant = 15;
+  static const binary = 16;
+  static const unary = 17;
+  static const setOf = 18;
+  static const setLit = 19;
+  static const tuple = 20;
+  static const coe = 21;
+  static const boolProp = 22;
+  static const levelNat = 23;
+  static const levelSucc = 24;
+  static const levelMax = 25;
+  static const levelParam = 26;
+  static const declTheorem = 40;
+  static const declAxiom = 41;
+  static const declLaw = 42;
+  static const declDefinition = 43;
+  static const declStructure = 44;
+  static const declInstance = 45;
+}
+
+/// Deterministic binary pre-order writer: tags and lengths as unsigned
+/// LEB128, strings as UTF-8 with a length prefix, enums by *name* (so
+/// reordering an enum never changes a hash).
+final class _Writer {
+  final ConstIdentity identity;
+  final BytesBuilder _out = BytesBuilder(copy: false);
+
+  _Writer(this.identity);
+
+  List<int> bytes() => _out.takeBytes();
+
+  void uint(int value) {
+    assert(value >= 0);
+    var v = value;
+    while (true) {
+      final byte = v & 0x7F;
+      v >>= 7;
+      if (v == 0) {
+        _out.addByte(byte);
+        return;
+      }
+      _out.addByte(byte | 0x80);
+    }
+  }
+
+  void tag(int t) => uint(t);
+
+  void string(String s) {
+    final b = utf8.encode(s);
+    uint(b.length);
+    _out.add(b);
+  }
+
+  void list<T>(List<T> items, void Function(T) write) {
+    uint(items.length);
+    items.forEach(write);
+  }
+
+  void level(IrLevel l) {
+    switch (l) {
+      case LevelNat(:final value):
+        tag(_Tag.levelNat);
+        uint(value);
+      case LevelSucc(:final of):
+        tag(_Tag.levelSucc);
+        level(of);
+      case LevelMax(:final a, :final b):
+        tag(_Tag.levelMax);
+        level(a);
+        level(b);
+      case LevelParam(:final name):
+        tag(_Tag.levelParam);
+        string(name);
+    }
+  }
+
+  void binder(IrBinder b) {
+    string(b.info.name);
+    term(b.type);
+  }
+
+  void telescope(List<IrContextEntry> entries) {
+    list(entries, (e) {
+      string(e.kind.name);
+      binder(e.binder);
+    });
+  }
+
+  void optional(IrTerm? t) {
+    if (t == null) {
+      uint(0);
+    } else {
+      uint(1);
+      term(t);
+    }
+  }
+
+  void term(IrTerm t) {
+    switch (t) {
+      case IrSort(level: final l):
+        tag(_Tag.sort);
+        level(l);
+      case IrBVar(:final index):
+        tag(_Tag.bvar);
+        uint(index);
+      case IrFVar() || IrMVar():
+        throw StateError(
+          'cannot hash an open term (${t.runtimeType}); close it first',
+        );
+      case IrHole():
+        tag(_Tag.hole);
+      case IrConst(:final ref):
+        tag(_Tag.constant);
+        string(identity(ref));
+      case IrApp(:final fn, :final arg):
+        tag(_Tag.app);
+        term(fn);
+        term(arg);
+      case IrLam(binder: final b, :final body):
+        tag(_Tag.lam);
+        binder(b);
+        term(body);
+      case IrPi(binder: final b, :final body):
+        tag(_Tag.pi);
+        binder(b);
+        term(body);
+      case IrSigma(binder: final b, :final body):
+        tag(_Tag.sigma);
+        binder(b);
+        term(body);
+      case IrNatLit(:final value, :final type):
+        tag(_Tag.natLit);
+        string(value.toString());
+        term(type);
+      case IrDecLit(:final text, :final type):
+        tag(_Tag.decLit);
+        string(text);
+        term(type);
+      case IrStrLit(:final value):
+        tag(_Tag.strLit);
+        string(value);
+      case IrProj(:final structure, :final field, :final target):
+        tag(_Tag.proj);
+        string(identity(structure));
+        string(field);
+        term(target);
+      case IrIte(:final condition, :final thenBranch, :final elseBranch):
+        tag(_Tag.ite);
+        term(condition);
+        term(thenBranch);
+        term(elseBranch);
+      case IrMatch(:final scrutinees, :final arms, :final resultType):
+        tag(_Tag.match);
+        list(scrutinees, term);
+        list(arms, (arm) {
+          list(arm.vars, binder);
+          list(arm.patterns, term);
+          term(arm.body);
+        });
+        term(resultType);
+      case IrQuant(:final kind, binder: final b, :final bound, :final body):
+        tag(_Tag.quant);
+        string(kind.name);
+        binder(b);
+        optional(bound);
+        term(body);
+      case IrBinary(:final op, :final left, :final right):
+        tag(_Tag.binary);
+        string(op.name);
+        term(left);
+        term(right);
+      case IrUnary(:final op, :final operand):
+        tag(_Tag.unary);
+        string(op.name);
+        term(operand);
+      case IrSetOf(binder: final b, :final bound, :final predicate):
+        tag(_Tag.setOf);
+        binder(b);
+        optional(bound);
+        term(predicate);
+      case IrSetLit(:final elementType, :final elements):
+        tag(_Tag.setLit);
+        term(elementType);
+        list(elements, term);
+      case IrTuple(:final elements):
+        tag(_Tag.tuple);
+        list(elements, term);
+      case IrCoe(term: final inner, :final targetType):
+        tag(_Tag.coe);
+        term(inner);
+        term(targetType);
+      case IrBoolProp(:final value):
+        tag(_Tag.boolProp);
+        uint(value ? 1 : 0);
+    }
+  }
+}

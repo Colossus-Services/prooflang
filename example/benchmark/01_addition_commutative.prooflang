@@ -1,0 +1,11 @@
+-- Arithmetic: commutativity of addition on the naturals (brief §5.2, §5.3).
+module Benchmark.AdditionCommutative
+
+theorem addition_is_commutative:
+    forall a, b ∈ NaturalNumbers:
+        a + b = b + a
+
+proof addition_is_commutative:
+    by:
+        intro a b
+        exact Nat.add_comm a b

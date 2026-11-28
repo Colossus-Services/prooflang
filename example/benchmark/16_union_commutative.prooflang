@@ -1,0 +1,8 @@
+-- Sets: commutativity of union, ASCII spelling.
+module Benchmark.UnionCommutative
+
+theorem union_commutative(α: Type, A, B: Set(α)):
+    A union B = B union A
+
+proof union_commutative:
+    by: exact Set.union_comm A B

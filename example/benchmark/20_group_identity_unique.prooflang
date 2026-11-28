@@ -1,0 +1,14 @@
+-- Algebra: uniqueness of the identity in a group (Mathlib's Group class).
+module Benchmark.GroupIdentityUnique
+
+theorem identity_is_unique:
+    given:
+        G: Type
+        inst: Group(G)
+        e: G
+        h: ∀ a ∈ G: e * a = a
+    prove:
+        e = 1
+
+proof identity_is_unique:
+    strategy search(depth = 5, timeout = 30s)

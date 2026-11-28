@@ -1,0 +1,24 @@
+-- Algebra: a reusable law, a structure with laws, and an instance that must
+-- discharge each law as a proof obligation (brief §5.4).
+module Benchmark.Monoid
+
+law associative(α: Type, op: α → α → α):
+    ∀ a, b, c ∈ α: op(op(a, b), c) = op(a, op(b, c))
+
+structure Monoid:
+    carrier: Type
+    op: carrier → carrier → carrier
+    unit: carrier
+    laws:
+        associative(carrier, op)
+        left_unit: ∀ a ∈ carrier: op(unit, a) = a
+        right_unit: ∀ a ∈ carrier: op(a, unit) = a
+
+instance NatAddMonoid: Monoid:
+    carrier := ℕ
+    op := λ a, b ↦ a + b
+    unit := 0
+    laws:
+        associative: by: exact Nat.add_assoc
+        left_unit: by: exact Nat.zero_add
+        right_unit: strategy automatic

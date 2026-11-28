@@ -1,0 +1,8 @@
+-- Arithmetic: left distributivity on the integers, stated with parameters.
+module Benchmark.MultiplicationDistributes
+
+theorem mul_distributes_over_add(a, b, c ∈ ℤ):
+    a * (b + c) = a * b + a * c
+
+proof mul_distributes_over_add:
+    strategy automatic

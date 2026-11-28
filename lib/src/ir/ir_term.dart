@@ -1,0 +1,562 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+/// ProofLang IR terms (`doc/ir_spec.md` §2).
+///
+/// Representation: *locally nameless*. Bound variables inside a closed term
+/// are de Bruijn indices ([IrBVar]); while the elaborator works under a
+/// binder it uses named free variables ([IrFVar]) and abstracts them back to
+/// indices when the binder is closed. Substituting a closed value therefore
+/// never needs index shifting (see `ir_ops.dart`).
+///
+/// Equality is structural and ignores display names and spans, so
+/// alpha-equivalent terms are equal (invariant I4) and provenance never
+/// affects identity (invariant I5).
+library;
+
+import 'package:collection/collection.dart';
+import 'package:meta/meta.dart';
+
+import '../source/source_file.dart';
+
+/// Deep, not shallow: some terms' [IrTerm.props] contain lists (a match's
+/// arms, a set literal's elements), which must compare element-wise rather
+/// than by identity.
+const DeepCollectionEquality _listEquality = DeepCollectionEquality();
+
+/// A universe level. Edition 1 only produces concrete levels, but the shape
+/// matches Lean's `Level` so the importer can be lossless (type_system §5).
+@immutable
+sealed class IrLevel {
+  const IrLevel();
+
+  /// The concrete value of this level, or null if it mentions a parameter.
+  int? get concrete;
+
+  static const IrLevel zero = LevelNat(0);
+  static const IrLevel one = LevelNat(1);
+
+  /// The larger of two levels, folding concrete ones.
+  static IrLevel max(IrLevel a, IrLevel b) {
+    final ca = a.concrete, cb = b.concrete;
+    if (ca != null && cb != null) return LevelNat(ca > cb ? ca : cb);
+    if (a == b) return a;
+    return LevelMax(a, b);
+  }
+
+  IrLevel succ() {
+    final c = concrete;
+    return c != null ? LevelNat(c + 1) : LevelSucc(this);
+  }
+}
+
+final class LevelNat extends IrLevel {
+  final int value;
+
+  const LevelNat(this.value);
+
+  @override
+  int? get concrete => value;
+
+  @override
+  bool operator ==(Object other) => other is LevelNat && other.value == value;
+
+  @override
+  int get hashCode => value.hashCode;
+
+  @override
+  String toString() => '$value';
+}
+
+final class LevelSucc extends IrLevel {
+  final IrLevel of;
+
+  const LevelSucc(this.of);
+
+  @override
+  int? get concrete => null;
+
+  @override
+  bool operator ==(Object other) => other is LevelSucc && other.of == of;
+
+  @override
+  int get hashCode => Object.hash('succ', of);
+
+  @override
+  String toString() => '($of+1)';
+}
+
+final class LevelMax extends IrLevel {
+  final IrLevel a;
+  final IrLevel b;
+
+  const LevelMax(this.a, this.b);
+
+  @override
+  int? get concrete => null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LevelMax && other.a == a && other.b == b;
+
+  @override
+  int get hashCode => Object.hash('max', a, b);
+
+  @override
+  String toString() => 'max($a, $b)';
+}
+
+final class LevelParam extends IrLevel {
+  final String name;
+
+  const LevelParam(this.name);
+
+  @override
+  int? get concrete => null;
+
+  @override
+  bool operator ==(Object other) => other is LevelParam && other.name == name;
+
+  @override
+  int get hashCode => name.hashCode;
+
+  @override
+  String toString() => name;
+}
+
+/// A reference to a declared constant: a std prelude entry (module
+/// [stdModule]) or a user declaration (`Foundations.Sets` + `Disjoint`).
+@immutable
+final class ConstRef {
+  static const stdModule = 'std';
+
+  final String module;
+  final String name;
+
+  const ConstRef(this.module, this.name);
+
+  const ConstRef.std(this.name) : module = stdModule;
+
+  bool get isStd => module == stdModule;
+
+  String get qualified => '$module.$name';
+
+  @override
+  bool operator ==(Object other) =>
+      other is ConstRef && other.module == module && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(module, name);
+
+  @override
+  String toString() => qualified;
+}
+
+/// How a binder's argument is supplied (Lean's `BinderInfo`).
+enum BinderInfo {
+  explicit,
+
+  /// `{α : Type}` — inferred from other arguments.
+  implicit,
+
+  /// `[Group G]` — found by typeclass search (in Lean).
+  instance,
+}
+
+/// A binder: display name, type and how its argument is passed. The name is
+/// for printing only and is excluded from equality.
+@immutable
+final class IrBinder {
+  final String name;
+  final IrTerm type;
+  final BinderInfo info;
+
+  const IrBinder(this.name, this.type, {this.info = BinderInfo.explicit});
+
+  IrBinder withType(IrTerm newType) => IrBinder(name, newType, info: info);
+
+  @override
+  bool operator ==(Object other) =>
+      other is IrBinder && other.info == info && other.type == type;
+
+  @override
+  int get hashCode => Object.hash(info, type);
+}
+
+/// Base of all terms. [span] is provenance only (excluded from equality).
+@immutable
+sealed class IrTerm {
+  final SourceSpan? span;
+
+  const IrTerm({this.span});
+
+  /// The term's content for equality and hashing: excludes names and spans.
+  List<Object?> get props;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is IrTerm &&
+          other.runtimeType == runtimeType &&
+          _listEquality.equals(props, other.props));
+
+  @override
+  int get hashCode => Object.hash(runtimeType, _listEquality.hash(props));
+}
+
+/// `Sort u`: `Prop` is `Sort 0`, `Type` is `Sort 1`.
+final class IrSort extends IrTerm {
+  final IrLevel level;
+
+  const IrSort(this.level, {super.span});
+
+  static const prop = IrSort(IrLevel.zero);
+  static const type = IrSort(IrLevel.one);
+
+  bool get isProp => level.concrete == 0;
+
+  @override
+  List<Object?> get props => [level];
+}
+
+/// A bound variable: de Bruijn [index] (0 = innermost binder).
+final class IrBVar extends IrTerm {
+  final int index;
+  final String name;
+
+  const IrBVar(this.index, this.name, {super.span});
+
+  @override
+  List<Object?> get props => [index];
+}
+
+/// A free variable of the elaborator's local context, compared by [id].
+final class IrFVar extends IrTerm {
+  final int id;
+  final String name;
+
+  const IrFVar(this.id, this.name, {super.span});
+
+  @override
+  List<Object?> get props => [id];
+}
+
+/// A metavariable: an unknown the type checker solves by unification. None
+/// remain in an elaborated module (invariant: see `IrValidator`).
+final class IrMVar extends IrTerm {
+  final int id;
+
+  const IrMVar(this.id, {super.span});
+
+  @override
+  List<Object?> get props => [id];
+}
+
+/// An explicit `_`: something the Dart checker could not determine and
+/// deliberately leaves to Lean's elaborator (`doc/type_system.md` §1).
+final class IrHole extends IrTerm {
+  const IrHole({super.span});
+
+  @override
+  List<Object?> get props => const [];
+}
+
+final class IrConst extends IrTerm {
+  final ConstRef ref;
+
+  const IrConst(this.ref, {super.span});
+
+  @override
+  List<Object?> get props => [ref];
+}
+
+/// Curried application `fn arg`.
+final class IrApp extends IrTerm {
+  final IrTerm fn;
+  final IrTerm arg;
+
+  const IrApp(this.fn, this.arg, {super.span});
+
+  @override
+  List<Object?> get props => [fn, arg];
+}
+
+final class IrLam extends IrTerm {
+  final IrBinder binder;
+  final IrTerm body;
+
+  const IrLam(this.binder, this.body, {super.span});
+
+  @override
+  List<Object?> get props => [binder, body];
+}
+
+/// Dependent function type `(x : A) → B`; non-dependent when [body] does not
+/// mention bound variable 0.
+final class IrPi extends IrTerm {
+  final IrBinder binder;
+  final IrTerm body;
+
+  const IrPi(this.binder, this.body, {super.span});
+
+  @override
+  List<Object?> get props => [binder, body];
+}
+
+/// Dependent pair type `(x : A) × B`.
+final class IrSigma extends IrTerm {
+  final IrBinder binder;
+  final IrTerm body;
+
+  const IrSigma(this.binder, this.body, {super.span});
+
+  @override
+  List<Object?> get props => [binder, body];
+}
+
+/// A natural-number literal elaborated at [type] (`OfNat` in Lean).
+final class IrNatLit extends IrTerm {
+  final BigInt value;
+  final IrTerm type;
+
+  const IrNatLit(this.value, this.type, {super.span});
+
+  @override
+  List<Object?> get props => [value, type];
+}
+
+/// A decimal literal kept exactly as written, at [type].
+final class IrDecLit extends IrTerm {
+  final String text;
+  final IrTerm type;
+
+  const IrDecLit(this.text, this.type, {super.span});
+
+  @override
+  List<Object?> get props => [text, type];
+}
+
+final class IrStrLit extends IrTerm {
+  final String value;
+
+  const IrStrLit(this.value, {super.span});
+
+  @override
+  List<Object?> get props => [value];
+}
+
+/// Projection of [field] out of [target], whose type is [structure].
+final class IrProj extends IrTerm {
+  final ConstRef structure;
+  final String field;
+  final IrTerm target;
+
+  const IrProj(this.structure, this.field, this.target, {super.span});
+
+  @override
+  List<Object?> get props => [structure, field, target];
+}
+
+final class IrIte extends IrTerm {
+  final IrTerm condition;
+  final IrTerm thenBranch;
+  final IrTerm elseBranch;
+
+  const IrIte(this.condition, this.thenBranch, this.elseBranch, {super.span});
+
+  @override
+  List<Object?> get props => [condition, thenBranch, elseBranch];
+}
+
+/// One arm of an [IrMatch]. [vars] are the pattern variables, bound (in
+/// order) over [patterns] and [body]: the last variable is BVar 0.
+@immutable
+final class IrMatchArm {
+  final List<IrBinder> vars;
+  final List<IrTerm> patterns;
+  final IrTerm body;
+
+  IrMatchArm(List<IrBinder> vars, List<IrTerm> patterns, this.body)
+    : vars = List.unmodifiable(vars),
+      patterns = List.unmodifiable(patterns);
+
+  @override
+  bool operator ==(Object other) =>
+      other is IrMatchArm &&
+      _listEquality.equals(vars, other.vars) &&
+      _listEquality.equals(patterns, other.patterns) &&
+      other.body == body;
+
+  @override
+  int get hashCode =>
+      Object.hash(_listEquality.hash(vars), _listEquality.hash(patterns), body);
+}
+
+final class IrMatch extends IrTerm {
+  final List<IrTerm> scrutinees;
+  final List<IrMatchArm> arms;
+
+  /// The type of every arm's body.
+  final IrTerm resultType;
+
+  IrMatch(
+    List<IrTerm> scrutinees,
+    List<IrMatchArm> arms,
+    this.resultType, {
+    super.span,
+  }) : scrutinees = List.unmodifiable(scrutinees),
+       arms = List.unmodifiable(arms);
+
+  @override
+  List<Object?> get props => [scrutinees, arms, resultType];
+}
+
+enum IrQuantKind {
+  forall('∀'),
+  exists('∃'),
+  existsUnique('∃!');
+
+  final String symbol;
+
+  const IrQuantKind(this.symbol);
+}
+
+/// A quantified proposition. When [bound] is set, the quantifier ranges over
+/// that set (`∀ x ∈ S, P`); [bound] lives *outside* the binder (it cannot
+/// mention the bound variable).
+final class IrQuant extends IrTerm {
+  final IrQuantKind kind;
+  final IrBinder binder;
+  final IrTerm? bound;
+  final IrTerm body;
+
+  const IrQuant(this.kind, this.binder, this.bound, this.body, {super.span});
+
+  @override
+  List<Object?> get props => [kind, binder, bound, body];
+}
+
+/// Binary operators. Logic and relations produce propositions; arithmetic,
+/// set and function operators produce values; [prod] builds a type.
+enum IrBinaryOp {
+  and('∧', IrOpClass.logic),
+  or('∨', IrOpClass.logic),
+  implies('→', IrOpClass.logic),
+  iff('↔', IrOpClass.logic),
+  eq('=', IrOpClass.relation),
+  ne('≠', IrOpClass.relation),
+  lt('<', IrOpClass.relation),
+  le('≤', IrOpClass.relation),
+  gt('>', IrOpClass.relation),
+  ge('≥', IrOpClass.relation),
+  mem('∈', IrOpClass.relation),
+  notMem('∉', IrOpClass.relation),
+  subset('⊆', IrOpClass.relation),
+  dvd('∣', IrOpClass.relation),
+  add('+', IrOpClass.arithmetic),
+  sub('-', IrOpClass.arithmetic),
+  mul('*', IrOpClass.arithmetic),
+  div('/', IrOpClass.arithmetic),
+  mod('%', IrOpClass.arithmetic),
+  pow('^', IrOpClass.arithmetic),
+  union('∪', IrOpClass.set),
+  inter('∩', IrOpClass.set),
+  setMinus('\\', IrOpClass.set),
+  compose('∘', IrOpClass.function),
+  prod('×', IrOpClass.type);
+
+  final String symbol;
+  final IrOpClass opClass;
+
+  const IrBinaryOp(this.symbol, this.opClass);
+}
+
+enum IrOpClass { logic, relation, arithmetic, set, function, type }
+
+final class IrBinary extends IrTerm {
+  final IrBinaryOp op;
+  final IrTerm left;
+  final IrTerm right;
+
+  const IrBinary(this.op, this.left, this.right, {super.span});
+
+  @override
+  List<Object?> get props => [op, left, right];
+}
+
+enum IrUnaryOp {
+  not('¬'),
+  neg('-'),
+  abs('|·|');
+
+  final String symbol;
+
+  const IrUnaryOp(this.symbol);
+}
+
+final class IrUnary extends IrTerm {
+  final IrUnaryOp op;
+  final IrTerm operand;
+
+  const IrUnary(this.op, this.operand, {super.span});
+
+  @override
+  List<Object?> get props => [op, operand];
+}
+
+/// `{x : α | P}` or, with [bound], `{x ∈ S | P}`.
+final class IrSetOf extends IrTerm {
+  final IrBinder binder;
+  final IrTerm? bound;
+  final IrTerm predicate;
+
+  const IrSetOf(this.binder, this.bound, this.predicate, {super.span});
+
+  @override
+  List<Object?> get props => [binder, bound, predicate];
+}
+
+/// `{a, b, …}` of element type [elementType].
+final class IrSetLit extends IrTerm {
+  final IrTerm elementType;
+  final List<IrTerm> elements;
+
+  IrSetLit(this.elementType, List<IrTerm> elements, {super.span})
+    : elements = List.unmodifiable(elements);
+
+  @override
+  List<Object?> get props => [elementType, elements];
+}
+
+/// `(a, b, …)`: right-nested pairs.
+final class IrTuple extends IrTerm {
+  final List<IrTerm> elements;
+
+  IrTuple(List<IrTerm> elements, {super.span})
+    : elements = List.unmodifiable(elements);
+
+  @override
+  List<Object?> get props => [elements];
+}
+
+/// A numeric coercion `↑term : targetType` inserted along ℕ → ℤ → ℚ → ℝ → ℂ.
+final class IrCoe extends IrTerm {
+  final IrTerm term;
+  final IrTerm targetType;
+
+  const IrCoe(this.term, this.targetType, {super.span});
+
+  @override
+  List<Object?> get props => [term, targetType];
+}
+
+/// The propositions `True` and `False`.
+final class IrBoolProp extends IrTerm {
+  final bool value;
+
+  const IrBoolProp(this.value, {super.span});
+
+  @override
+  List<Object?> get props => [value];
+}

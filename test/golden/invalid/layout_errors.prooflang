@@ -1,0 +1,11 @@
+theorem unclosed: f(a, b
+
+theorem dedent_mismatch:
+        ∀ x ∈ ℕ:
+            x = x
+      ∧ P
+
+proof empty_tactics:
+    by:
+
+theorem after: P

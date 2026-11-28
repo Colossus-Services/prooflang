@@ -1,0 +1,1834 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import '../ast/ast.dart';
+import '../diagnostics/diagnostic.dart';
+import '../diagnostics/diagnostic_codes.dart';
+import '../ir/ir_canonical.dart';
+import '../ir/ir_decl.dart';
+import '../ir/ir_ops.dart';
+import '../ir/ir_printer.dart';
+import '../ir/ir_term.dart';
+import '../source/source_file.dart';
+import '../std/prelude.dart';
+import '../types/unifier.dart';
+import 'environment.dart';
+import 'project.dart';
+
+/// Result of elaborating a module graph.
+final class ElaborationResult {
+  final List<IrModule> modules;
+  final List<Diagnostic> diagnostics;
+  final Environment environment;
+
+  /// Modules not elaborated because they (or a module they import) failed
+  /// to parse. Their errors are already among the parse diagnostics.
+  final List<String> skipped;
+
+  ElaborationResult({
+    required List<IrModule> modules,
+    required List<Diagnostic> diagnostics,
+    required this.environment,
+    required List<String> skipped,
+  }) : modules = List.unmodifiable(modules),
+       diagnostics = List.unmodifiable(diagnostics),
+       skipped = List.unmodifiable(skipped);
+
+  bool get hasErrors => diagnostics.any((d) => d.isError);
+}
+
+/// Elaborates every module of [graph] in dependency order.
+ElaborationResult elaborate(ModuleGraph graph) {
+  final env = Environment();
+  final sink = DiagnosticSink();
+  final modules = <IrModule>[];
+  final skipped = <String>[];
+  final failed = <String>{};
+  for (final m in graph.modules) {
+    // A later stage never runs on input an earlier stage rejected: a module
+    // with parse errors (or importing one) is not elaborated, so its
+    // half-recovered AST cannot cause confusing semantic errors.
+    if (m.parsed.hasErrors || m.imports.any(failed.contains)) {
+      failed.add(m.name);
+      skipped.add(m.name);
+      continue;
+    }
+    modules.add(_ModuleElaborator(env, sink, m).run());
+  }
+  return ElaborationResult(
+    modules: modules,
+    diagnostics: sink.toList(),
+    environment: env,
+    skipped: skipped,
+  );
+}
+
+/// Unwinds the current declaration after its diagnostic was reported.
+final class _ElabError implements Exception {
+  const _ElabError();
+}
+
+typedef _Typed = ({IrTerm term, IrTerm type});
+
+/// A variable of the local context while elaborating under binders.
+final class _Local {
+  final IrFVar fvar;
+  final IrTerm type;
+  final ContextKind kind;
+  final SourceSpan? span;
+
+  /// The set a membership binder ranges over (`x ∈ S`), if any; only used
+  /// by quantifiers and set builders, which keep it as the IR `bound`.
+  final IrTerm? bound;
+
+  _Local(this.fvar, this.type, this.kind, {this.span, this.bound});
+
+  String get name => fvar.name;
+}
+
+/// The strategies edition 1 knows (`doc/proof_engine.md` §3) and the
+/// arguments each accepts.
+const Map<String, Set<String>> _strategyArguments = {
+  'automatic': {},
+  'search': {'depth', 'timeout'},
+};
+
+final class _ModuleElaborator {
+  final Environment env;
+  final DiagnosticSink sink;
+  final LoadedModule module;
+
+  /// This module's declarations elaborated so far (name → ref).
+  final Map<String, ConstRef> _own = {};
+
+  /// Spans of this module's declarations, for duplicate reports.
+  final Map<String, SourceSpan> _ownSpans = {};
+
+  /// Every declaration name in the module, to explain a forward reference.
+  late final Set<String> _allNames = {
+    for (final d in module.parsed.module.declarations)
+      if (d is! ProofDecl) d.name.name,
+  };
+
+  final List<IrDecl> _decls = [];
+  final List<IrObligation> _obligations = [];
+
+  // Per-declaration state, reset by [_begin].
+  late MetaContext _meta;
+  late Unifier _unifier;
+  final List<_Local> _locals = [];
+  ConstRef? _selfRef;
+  IrTerm? _selfType;
+  bool _usedSelf = false;
+  bool _deferredReported = false;
+  String? _currentName;
+
+  /// Span of the declaration being elaborated: the fallback position for
+  /// diagnostics about generated parts that have no span of their own.
+  late SourceSpan _declSpan;
+
+  static int _nextFVarId = 0;
+
+  _ModuleElaborator(this.env, this.sink, this.module);
+
+  String get _moduleName => module.name;
+
+  late final SemanticHasher _hasher = SemanticHasher(env.identity);
+
+  late final IrPrinter _printer = IrPrinter(implicitArity: env.implicitArity);
+
+  IrModule run() {
+    final ast = module.parsed.module;
+    final proofs = <ProofDecl>[];
+    for (final d in ast.declarations) {
+      if (d is ProofDecl) {
+        proofs.add(d);
+        continue;
+      }
+      final name = d.name.name;
+      final ref = ConstRef(_moduleName, name);
+      if (_ownSpans.containsKey(name)) {
+        sink.add(
+          Diagnostic(
+            SemanticCodes.duplicateDeclaration,
+            d.name.span,
+            "'$name' is already declared in this module",
+            related: [
+              RelatedInformation(_ownSpans[name]!, 'first declared here'),
+            ],
+          ),
+        );
+        continue;
+      }
+      _ownSpans[name] = d.name.span;
+      try {
+        _begin(d.name.name);
+        _declSpan = d.span;
+        final decl = _elabDecl(d, ref);
+        _register(decl);
+      } on _ElabError {
+        env.poison(ref, d.name.span);
+        _own[name] = ref;
+      }
+    }
+    _attachProofs(proofs);
+    return IrModule(
+      name: _moduleName,
+      imports: module.imports,
+      decls: _decls,
+      obligations: _obligations,
+      hashes: {for (final d in _decls) d.ref: ?env.hashes[d.ref]},
+    );
+  }
+
+  void _begin(String name) {
+    _meta = MetaContext();
+    _unifier = Unifier(_meta);
+    _locals.clear();
+    _selfRef = null;
+    _selfType = null;
+    _usedSelf = false;
+    _deferredReported = false;
+    _currentName = name;
+  }
+
+  void _register(IrDecl decl) {
+    final (kind, type) = switch (decl) {
+      IrDefinition(:final params, :final type) => (
+        ConstKind.definition,
+        closePi(params, type),
+      ),
+      IrTheorem(:final context, :final statement) => (
+        ConstKind.theorem,
+        closePi(context, statement),
+      ),
+      IrAxiom(:final context, :final statement) => (
+        ConstKind.axiom,
+        closePi(context, statement),
+      ),
+      IrLaw(:final params) => (ConstKind.law, closePi(params, IrSort.prop)),
+      IrStructure(:final params, :final sort) => (
+        ConstKind.structure,
+        closePi(params, sort),
+      ),
+      IrInstance(:final target) => (ConstKind.instance, target),
+    };
+    env.add(
+      ConstInfo(
+        ref: decl.ref,
+        kind: kind,
+        type: type,
+        decl: decl,
+        span: decl.span,
+      ),
+    );
+    env.hashes[decl.ref] = _hasher.hashDecl(decl);
+    _own[decl.ref.name] = decl.ref;
+    _decls.add(decl);
+  }
+
+  // =====================================================================
+  // Diagnostics helpers
+  // =====================================================================
+
+  Never _fail(
+    DiagnosticCode code,
+    SourceSpan span,
+    String message, {
+    List<String> hints = const [],
+  }) {
+    sink.report(code, span, message, hints: hints);
+    throw const _ElabError();
+  }
+
+  String _pp(IrTerm t) => _printer.term(_meta.instantiate(t));
+
+  // =====================================================================
+  // Declarations
+  // =====================================================================
+
+  IrDecl _elabDecl(Declaration d, ConstRef ref) => switch (d) {
+    DefinitionDecl() => _elabDefinition(d, ref),
+    TheoremDecl() => _elabTheorem(d, ref),
+    AxiomDecl() => _elabAxiom(d, ref),
+    LawDecl() => _elabLaw(d, ref),
+    StructureDecl() => _elabStructure(d, ref),
+    InstanceDecl() => _elabInstance(d, ref),
+    ProofDecl() => throw StateError('proofs are attached separately'),
+  };
+
+  IrDefinition _elabDefinition(DefinitionDecl d, ConstRef ref) {
+    final params = _pushParams(d.params);
+    IrTerm? resultType;
+    if (d.resultType != null) {
+      resultType = _elabType(d.resultType!).term;
+      // The definition may refer to itself only through its declared type.
+      _selfRef = ref;
+      _selfType = closePi(_telescope(params), resultType);
+    }
+    final body = _elab(d.body, expected: resultType);
+    final type = resultType ?? body.type;
+    _defaultLiterals();
+    final ids = [for (final l in params) l.fvar.id];
+    return IrDefinition(
+      ref,
+      params: _finishTelescope(params),
+      type: _finish(_abstractAll(type, ids), d.span),
+      value: _finish(_abstractAll(body.term, ids), d.span),
+      recursive: _usedSelf,
+      span: d.name.span,
+    );
+  }
+
+  IrTheorem _elabTheorem(TheoremDecl d, ConstRef ref) {
+    final context = [..._pushParams(d.params)];
+    var anonymous = 0;
+    for (final item in d.given ?? const <GivenItem>[]) {
+      switch (item) {
+        case GivenBinder(:final binder)
+            when binder.kind == BinderKind.membership &&
+                binder.names.every((n) => _lookupLocal(n.name) != null):
+          // `a ∈ S` with `a` already bound is a hypothesis, not a binder
+          // (`doc/language_spec.md` §4.1).
+          for (final n in binder.names) {
+            final mem = _elabMembership(
+              NameExpr(n.span, n.name),
+              binder.domain!,
+              binder.span,
+            );
+            anonymous++;
+            context.add(
+              _push(
+                'h${_subscript(anonymous)}',
+                mem,
+                ContextKind.hypothesis,
+                span: binder.span,
+              ),
+            );
+          }
+        case GivenBinder(:final binder):
+          context.addAll(_pushBinder(binder, hypothesesForSets: true));
+        case GivenHypothesis(:final proposition):
+          final p = _elab(proposition, expected: IrSort.prop);
+          _expectProp(p, proposition);
+          anonymous++;
+          context.add(
+            _push(
+              'h${_subscript(anonymous)}',
+              p.term,
+              ContextKind.hypothesis,
+              span: proposition.span,
+            ),
+          );
+      }
+    }
+    final statement = _elab(d.statement, expected: IrSort.prop);
+    _expectProp(statement, d.statement);
+    _defaultLiterals();
+    return IrTheorem(
+      ref,
+      context: _finishTelescope(context),
+      statement: _finish(
+        _abstractAll(statement.term, [for (final l in context) l.fvar.id]),
+        d.span,
+      ),
+      span: d.name.span,
+    );
+  }
+
+  IrAxiom _elabAxiom(AxiomDecl d, ConstRef ref) {
+    final params = _pushParams(d.params);
+    final statement = _elab(d.statement, expected: IrSort.prop);
+    _expectProp(statement, d.statement);
+    _defaultLiterals();
+    return IrAxiom(
+      ref,
+      context: _finishTelescope(params),
+      statement: _finish(
+        _abstractAll(statement.term, [for (final l in params) l.fvar.id]),
+        d.span,
+      ),
+      span: d.name.span,
+    );
+  }
+
+  IrLaw _elabLaw(LawDecl d, ConstRef ref) {
+    final params = _pushParams(d.params);
+    final statement = _elab(d.statement, expected: IrSort.prop);
+    _expectProp(statement, d.statement);
+    _defaultLiterals();
+    return IrLaw(
+      ref,
+      params: _finishTelescope(params),
+      statement: _finish(
+        _abstractAll(statement.term, [for (final l in params) l.fvar.id]),
+        d.span,
+      ),
+      span: d.name.span,
+    );
+  }
+
+  IrStructure _elabStructure(StructureDecl d, ConstRef ref) {
+    final params = _pushParams(d.params);
+    final parents = <IrTerm>[];
+    // Each field is a local while later fields and laws are elaborated, so
+    // `op: carrier → carrier → carrier` can mention `carrier`.
+    final fieldLocals = <(_Local, FieldKind)>[];
+    var level = IrLevel.one;
+
+    for (final parentExpr in d.parents) {
+      final parent = _elabType(parentExpr).term;
+      final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(parent)));
+      final parentDecl = head is IrConst ? env.structure(head.ref) : null;
+      if (parentDecl == null) {
+        _fail(
+          SemanticCodes.notAStructure,
+          parentExpr.span,
+          "'${parentExpr.span.text}' is not a structure, so it cannot be "
+          'extended',
+        );
+      }
+      parents.add(parent);
+      final values = [...args];
+      for (final f in parentDecl.fields) {
+        final type = instantiateTelescope(f.type, values);
+        final local = _push(
+          f.name,
+          type,
+          f.kind == FieldKind.law
+              ? ContextKind.hypothesis
+              : ContextKind.variable,
+          span: parentExpr.span,
+        );
+        fieldLocals.add((local, f.kind));
+        values.add(local.fvar);
+      }
+      level = IrLevel.max(level, parentDecl.sort.level);
+    }
+
+    for (final f in d.fieldDecls) {
+      final (:term, :sort) = _elabType(f.type);
+      final kind = sort.isProp ? FieldKind.law : FieldKind.data;
+      final local = _push(
+        f.name.name,
+        term,
+        kind == FieldKind.law ? ContextKind.hypothesis : ContextKind.variable,
+        span: f.name.span,
+      );
+      fieldLocals.add((local, kind));
+      if (!sort.isProp) level = IrLevel.max(level, sort.level);
+    }
+
+    for (final law in d.laws) {
+      final statement = _elabLawItem(law);
+      final local = _push(
+        law.name.name,
+        statement,
+        ContextKind.hypothesis,
+        span: law.name.span,
+      );
+      fieldLocals.add((local, FieldKind.law));
+    }
+
+    _defaultLiterals();
+    final paramIds = [for (final l in params) l.fvar.id];
+    final fields = <IrField>[];
+    for (var i = 0; i < fieldLocals.length; i++) {
+      final (local, kind) = fieldLocals[i];
+      final ids = [
+        ...paramIds,
+        for (var j = 0; j < i; j++) fieldLocals[j].$1.fvar.id,
+      ];
+      fields.add(
+        IrField(
+          local.name,
+          _finish(_abstractAll(local.type, ids), d.span),
+          kind,
+        ),
+      );
+    }
+    return IrStructure(
+      ref,
+      params: _finishTelescope(params),
+      parents: [
+        for (final p in parents) _finish(_abstractAll(p, paramIds), d.span),
+      ],
+      fields: fields,
+      sort: IrSort(level),
+      span: d.name.span,
+    );
+  }
+
+  /// A structure law: an inline statement, or a reference to a `law`
+  /// declaration (applied to arguments, or bare if it has no parameters).
+  IrTerm _elabLawItem(LawItem law) {
+    if (law.statement != null) {
+      if (law.args != null) {
+        _fail(
+          SemanticCodes.invalidLawReference,
+          law.span,
+          'a law is either a reference with arguments or an inline '
+          'statement, not both',
+        );
+      }
+      final s = _elab(law.statement!, expected: IrSort.prop);
+      _expectProp(s, law.statement!);
+      return s.term;
+    }
+    final target = _resolveName(law.name.name, law.name.span);
+    final info = target is _ResolvedConst ? env[target.ref] : null;
+    if (info == null || info.kind != ConstKind.law) {
+      _fail(
+        SemanticCodes.invalidLawReference,
+        law.name.span,
+        "'${law.name.name}' is not a law",
+        hints: [
+          'declare it with `law ${law.name.name}(…): …`, or state the law '
+              'inline: `${law.name.name}: proposition`',
+        ],
+      );
+    }
+    final lawDecl = info.decl as IrLaw;
+    final args = law.args ?? const <Expr>[];
+    if (args.length != lawDecl.params.length) {
+      _fail(
+        SemanticCodes.invalidLawReference,
+        law.span,
+        "law '${law.name.name}' takes ${lawDecl.params.length} "
+        'argument${lawDecl.params.length == 1 ? '' : 's'}, '
+        'given ${args.length}',
+        hints: [
+          if (law.args == null)
+            'write `${law.name.name}(${lawDecl.params.map((p) => p.binder.name).join(', ')})`',
+        ],
+      );
+    }
+    final applied = _elabCall(
+      (term: IrConst(info.ref, span: law.name.span), type: info.type),
+      args,
+      law.span,
+    );
+    return applied.term;
+  }
+
+  IrInstance _elabInstance(InstanceDecl d, ConstRef ref) {
+    final target = _elabType(d.target).term;
+    final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(target)));
+    final structure = head is IrConst ? env.structure(head.ref) : null;
+    if (structure == null) {
+      _fail(
+        SemanticCodes.notAStructure,
+        d.target.span,
+        "'${d.target.span.text}' is not a ProofLang structure",
+        hints: [
+          'instances of Mathlib classes are written in Lean in edition 1',
+        ],
+      );
+    }
+    if (args.length != structure.params.length) {
+      _fail(
+        TypeCodes.typeMismatch,
+        d.target.span,
+        "structure '${structure.ref.name}' takes "
+        '${structure.params.length} argument(s), given ${args.length}',
+      );
+    }
+
+    final assignments = {for (final a in d.assignments) a.name.name: a};
+    final lawProofs = {for (final l in d.lawProofs) l.name.name: l};
+    for (final a in d.assignments) {
+      final f = structure.field(a.name.name);
+      if (f == null || f.kind == FieldKind.law) {
+        _fail(
+          SemanticCodes.unknownField,
+          a.name.span,
+          f == null
+              ? "structure '${structure.ref.name}' has no field "
+                    "'${a.name.name}'"
+              : "'${a.name.name}' is a law; prove it under 'laws:'",
+        );
+      }
+    }
+    for (final l in d.lawProofs) {
+      final f = structure.field(l.name.name);
+      if (f == null || f.kind != FieldKind.law) {
+        _fail(
+          SemanticCodes.unknownField,
+          l.name.span,
+          "structure '${structure.ref.name}' has no law '${l.name.name}'",
+        );
+      }
+    }
+
+    final values = <IrTerm>[...args];
+    final fieldValues = <(String, IrTerm)>[];
+    final lawGoals = <(IrField, IrTerm)>[];
+    for (final f in structure.fields) {
+      // Field values are substituted into later field types; β-reducing
+      // presents `op := λ a, b ↦ a + b` in a law as `0 + a`, not as an
+      // applied λ (definitional, so the goal is the same proposition).
+      final type = betaReduce(
+        _meta.instantiate(instantiateTelescope(f.type, values)),
+      );
+      if (f.kind == FieldKind.law) {
+        lawGoals.add((f, type));
+        // A later field never depends on a law's proof in edition 1.
+        values.add(const IrHole());
+        continue;
+      }
+      final a = assignments[f.name];
+      if (a == null) {
+        _fail(
+          SemanticCodes.missingField,
+          d.name.span,
+          "instance '${d.name.name}' does not define field '${f.name}'",
+          hints: ['add `${f.name} := …`'],
+        );
+      }
+      final value = _elab(a.value, expected: type);
+      fieldValues.add((f.name, value.term));
+      values.add(value.term);
+    }
+    _defaultLiterals();
+    final finishedValues = [
+      for (final (name, v) in fieldValues) (name, _finish(v, d.span)),
+    ];
+    final specs = <String, IrProofSpec>{};
+    for (final (field, goal) in lawGoals) {
+      final proof = lawProofs[field.name];
+      final spec = proof == null ? null : _proofSpec(proof.step);
+      if (spec != null) specs[field.name] = spec;
+      final closedGoal = _finish(goal, d.span);
+      _obligations.add(
+        IrObligation(
+          id: _hasher.hashSequent(const [], closedGoal),
+          origin: InstanceLawOrigin(ref, field.name),
+          context: const [],
+          goal: closedGoal,
+          proof: spec,
+          span: proof?.name.span ?? d.name.span,
+        ),
+      );
+    }
+    return IrInstance(
+      ref,
+      target: _finish(target, d.span),
+      fieldValues: finishedValues,
+      lawProofs: specs,
+      span: d.name.span,
+    );
+  }
+
+  // =====================================================================
+  // Proofs
+  // =====================================================================
+
+  void _attachProofs(List<ProofDecl> proofs) {
+    final byName = <String, ProofDecl>{};
+    for (final p in proofs) {
+      final name = p.name.name;
+      final ref = _own[name];
+      if (ref == null || env.poisoned.contains(ref)) {
+        if (ref == null) {
+          sink.add(
+            Diagnostic(
+              SemanticCodes.proofWithoutTheorem,
+              p.name.span,
+              "no theorem named '$name' in this module",
+              hints: ['a proof must be in the same module as its theorem'],
+            ),
+          );
+        }
+        continue;
+      }
+      if (env[ref]?.kind != ConstKind.theorem) {
+        sink.add(
+          Diagnostic(
+            SemanticCodes.proofWithoutTheorem,
+            p.name.span,
+            "'$name' is not a theorem, so it cannot be proved",
+          ),
+        );
+        continue;
+      }
+      if (byName.containsKey(name)) {
+        sink.add(
+          Diagnostic(
+            SemanticCodes.duplicateProof,
+            p.name.span,
+            "theorem '$name' already has a proof",
+            related: [
+              RelatedInformation(byName[name]!.name.span, 'first proof here'),
+            ],
+          ),
+        );
+        continue;
+      }
+      byName[name] = p;
+    }
+
+    for (var i = 0; i < _decls.length; i++) {
+      final d = _decls[i];
+      if (d is! IrTheorem) continue;
+      final proofDecl = byName[d.ref.name];
+      IrProofSpec? spec;
+      if (proofDecl != null) {
+        spec = _proofSpec(proofDecl.step);
+        if (spec != null) {
+          _decls[i] = d.withProof(spec);
+          env.add(
+            ConstInfo(
+              ref: d.ref,
+              kind: ConstKind.theorem,
+              type: env[d.ref]!.type,
+              decl: _decls[i],
+              span: d.span,
+            ),
+          );
+        }
+      } else {
+        sink.add(
+          Diagnostic(
+            SemanticCodes.openObligation,
+            d.span!,
+            "theorem '${d.ref.name}' has no proof; it remains an open "
+            'obligation and will not be marked verified',
+            hints: ['add `proof ${d.ref.name}:` with a strategy or `by:`'],
+          ),
+        );
+      }
+      _obligations.add(
+        IrObligation(
+          id: _hasher.hashSequent(d.context, d.statement),
+          origin: TheoremOrigin(d.ref),
+          context: d.context,
+          goal: d.statement,
+          proof: spec,
+          span: d.span,
+        ),
+      );
+    }
+  }
+
+  /// Validates and converts a proof step; reports and returns null if the
+  /// strategy or its arguments are invalid.
+  IrProofSpec? _proofSpec(ProofStep step) {
+    switch (step) {
+      case TacticStep(:final text, :final textSpan):
+        // The text's own span, so Lean errors map to the tactic's lines.
+        return IrTacticProof(text, span: textSpan);
+      case StrategyStep(:final name, :final args, :final span):
+        final allowed = _strategyArguments[name.name];
+        if (allowed == null) {
+          sink.add(
+            Diagnostic(
+              SemanticCodes.unknownStrategy,
+              name.span,
+              "unknown strategy '${name.name}'",
+              hints: [
+                'edition 1 strategies: ${_strategyArguments.keys.join(', ')}',
+              ],
+            ),
+          );
+          return null;
+        }
+        final values = <String, IrStrategyArg>{};
+        for (final a in args ?? const <NamedArgument>[]) {
+          final arg = a.name.name;
+          final value = switch (a.value) {
+            NatLiteral(:final value) => IrNatArg(value),
+            DurationLiteral(:final amount, :final unit) => IrDurationArg(
+              _duration(amount, unit),
+            ),
+            NameExpr(:final name) => IrNameArg(name),
+            _ => null,
+          };
+          final valid =
+              allowed.contains(arg) &&
+              value != null &&
+              !values.containsKey(arg) &&
+              switch (arg) {
+                'depth' => value is IrNatArg,
+                'timeout' => value is IrDurationArg,
+                _ => true,
+              };
+          if (!valid) {
+            sink.add(
+              Diagnostic(
+                SemanticCodes.invalidStrategyArgument,
+                a.span,
+                allowed.contains(arg)
+                    ? (values.containsKey(arg)
+                          ? "argument '$arg' given twice"
+                          : "invalid value for '$arg'")
+                    : "strategy '${name.name}' has no argument '$arg'",
+                hints: [
+                  if (allowed.isEmpty)
+                    "'${name.name}' takes no arguments"
+                  else
+                    'arguments: depth = <natural>, timeout = <duration>',
+                ],
+              ),
+            );
+            return null;
+          }
+          values[arg] = value;
+        }
+        return IrStrategyProof(name.name, values, span: span);
+    }
+  }
+
+  static Duration _duration(BigInt amount, DurationUnit unit) {
+    final n = amount.toInt();
+    return switch (unit) {
+      DurationUnit.ms => Duration(milliseconds: n),
+      DurationUnit.s => Duration(seconds: n),
+      DurationUnit.m => Duration(minutes: n),
+      DurationUnit.h => Duration(hours: n),
+    };
+  }
+
+  // =====================================================================
+  // Local context and telescopes
+  // =====================================================================
+
+  _Local _push(
+    String name,
+    IrTerm type,
+    ContextKind kind, {
+    SourceSpan? span,
+    IrTerm? bound,
+  }) {
+    if (span != null && _lookupLocal(name) != null && name != '_') {
+      sink.add(
+        Diagnostic(
+          SemanticCodes.shadowedName,
+          span,
+          "'$name' shadows an outer variable of the same name",
+        ),
+      );
+    }
+    final local = _Local(
+      IrFVar(_nextFVarId++, name, span: span),
+      type,
+      kind,
+      span: span,
+      bound: bound,
+    );
+    _locals.add(local);
+    return local;
+  }
+
+  _Local? _lookupLocal(String name) {
+    for (var i = _locals.length - 1; i >= 0; i--) {
+      if (_locals[i].name == name) return _locals[i];
+    }
+    return null;
+  }
+
+  /// Runs [body] with the locals pushed inside it removed afterwards.
+  T _scoped<T>(T Function() body) {
+    final mark = _locals.length;
+    try {
+      return body();
+    } finally {
+      _locals.removeRange(mark, _locals.length);
+    }
+  }
+
+  List<_Local> _pushParams(List<Binder>? params) => [
+    for (final b in params ?? const <Binder>[])
+      ..._pushBinder(b, hypothesesForSets: true),
+  ];
+
+  /// Pushes the locals a binder introduces. With [hypothesesForSets], a
+  /// membership binder over a *set* adds a hypothesis `hx : x ∈ S` after
+  /// each variable (declaration parameters and `given:`), whereas
+  /// quantifiers keep the set as their bound instead.
+  List<_Local> _pushBinder(
+    Binder b, {
+    required bool hypothesesForSets,
+    IrTerm? expectedType,
+  }) {
+    final pushed = <_Local>[];
+    switch (b.kind) {
+      case BinderKind.membership:
+        final (:type, :bound) = _membershipDomain(b.domain!);
+        for (final n in b.names) {
+          final v = _push(
+            n.name,
+            type,
+            ContextKind.variable,
+            span: n.span,
+            bound: hypothesesForSets ? null : bound,
+          );
+          pushed.add(v);
+          if (bound != null && hypothesesForSets) {
+            pushed.add(
+              _push(
+                'h${n.name}',
+                IrBinary(IrBinaryOp.mem, v.fvar, bound, span: b.span),
+                ContextKind.hypothesis,
+              ),
+            );
+          }
+        }
+      case BinderKind.typed:
+        final (:term, :sort) = _elabType(b.domain!);
+        final kind = sort.isProp
+            ? ContextKind.hypothesis
+            : (_isClassApp(term) ? ContextKind.instance : ContextKind.variable);
+        for (final n in b.names) {
+          pushed.add(_push(n.name, term, kind, span: n.span));
+        }
+      case BinderKind.untyped:
+        for (final n in b.names) {
+          pushed.add(
+            _push(
+              n.name,
+              expectedType ?? _meta.fresh(),
+              ContextKind.variable,
+              span: n.span,
+            ),
+          );
+        }
+    }
+    return pushed;
+  }
+
+  /// `x ∈ D`: if `D` is a type, `x : D`; if `D : Set α`, `x : α` bounded by
+  /// `D` (`doc/semantic_model.md` §3).
+  ({IrTerm type, IrTerm? bound}) _membershipDomain(Expr domain) {
+    final d = _elab(domain);
+    final dt = _unifier.whnf(_meta.instantiate(d.type));
+    if (dt is IrSort) return (type: d.term, bound: null);
+    final element = _setElement(dt);
+    if (element != null) return (type: element, bound: d.term);
+    _fail(
+      TypeCodes.notASetOrType,
+      domain.span,
+      "'${domain.span.text}' has type ${_pp(d.type)}, which is neither a "
+      'type nor a set',
+      hints: ['write `x ∈ T` for a type T, or `x ∈ S` for S : Set(α)'],
+    );
+  }
+
+  /// `α` if [type] is `Set α`.
+  IrTerm? _setElement(IrTerm type) {
+    final t = _unifier.whnf(type);
+    if (t is IrApp) {
+      final fn = _unifier.whnf(t.fn);
+      if (fn is IrConst && fn.ref == Prelude.set.ref) return t.arg;
+    }
+    return null;
+  }
+
+  IrTerm _setOf(IrTerm element) => IrApp(Prelude.set.term, element);
+
+  bool _isClassApp(IrTerm type) {
+    final (head, _) = appSpine(_unifier.whnf(_meta.instantiate(type)));
+    return head is IrConst &&
+        Prelude.byRef(head.ref)?.kind == StdKind.typeClass;
+  }
+
+  /// Abstracts locals out of [term] — always after instantiating solved
+  /// metavariables. Abstraction cannot see inside an unsolved `?m`, so if
+  /// `?m` was solved with a type mentioning a local (`1 : ?m`, `?m := G`),
+  /// abstracting first would let `G` leak back in as a free variable when
+  /// `?m` is instantiated later. Every binder the elaborator closes goes
+  /// through these two methods, so the rule holds everywhere.
+  IrTerm _abstractAll(IrTerm term, List<int> fvarIds) =>
+      abstractFVars(_meta.instantiate(term), fvarIds);
+
+  IrTerm _abstractOne(IrTerm term, int fvarId) =>
+      abstractFVar(_meta.instantiate(term), fvarId);
+
+  /// The telescope of [locals]: each entry's type abstracted over the
+  /// entries before it.
+  List<IrContextEntry> _telescope(List<_Local> locals) => [
+    for (var i = 0; i < locals.length; i++)
+      IrContextEntry(
+        IrBinder(
+          locals[i].name,
+          _abstractAll(locals[i].type, [
+            for (var j = 0; j < i; j++) locals[j].fvar.id,
+          ]),
+        ),
+        locals[i].kind,
+        span: locals[i].span,
+      ),
+  ];
+
+  List<IrContextEntry> _finishTelescope(List<_Local> locals) => [
+    for (final e in _telescope(locals))
+      IrContextEntry(
+        e.binder.withType(_finish(e.binder.type, e.span)),
+        e.kind,
+        span: e.span,
+      ),
+  ];
+
+  // =====================================================================
+  // Finalization
+  // =====================================================================
+
+  /// Defaults literals nothing constrained: naturals to ℕ (as Lean does) and
+  /// decimals to ℝ (`MVarOrigin.decimal`).
+  void _defaultLiterals() {
+    for (final id in _meta.unassigned(MVarOrigin.numeral).toList()) {
+      _meta.assign(id, Prelude.nat.term);
+    }
+    for (final id in _meta.unassigned(MVarOrigin.decimal).toList()) {
+      _meta.assign(id, Prelude.real.term);
+    }
+  }
+
+  /// Instantiates solved metavariables; any left unsolved become `_` for
+  /// Lean to infer, with one PL3900 info per declaration.
+  IrTerm _finish(IrTerm term, SourceSpan? span) {
+    final t = _meta.instantiate(term);
+    if (!containsMVar(t)) return t;
+    if (!_deferredReported) {
+      _deferredReported = true;
+      sink.add(
+        Diagnostic(
+          TypeCodes.deferredToLean,
+          span ?? _declSpan,
+          'some types in this declaration could not be determined here and '
+          'are left for Lean to infer',
+        ),
+      );
+    }
+    return transformTerm(t, (x, _) => x is IrMVar ? const IrHole() : null);
+  }
+
+  // =====================================================================
+  // Name resolution (`doc/semantic_model.md` §4)
+  // =====================================================================
+
+  _Resolved _resolveName(String name, SourceSpan span) {
+    final local = _lookupLocal(name);
+    if (local != null) return _ResolvedLocal(local);
+    if (name == _currentName) {
+      if (_selfRef != null) {
+        _usedSelf = true;
+        return _ResolvedSelf(_selfRef!, _selfType!);
+      }
+      _fail(
+        TypeCodes.recursionNeedsType,
+        span,
+        "'$name' refers to itself, so its result type must be declared",
+        hints: ['write `definition $name(…) → Type: …`'],
+      );
+    }
+    final own = _own[name];
+    if (own != null) return _const(own, span);
+    final candidates = <ConstRef>{
+      for (final m in module.imports) ?env.exportsOf(m)[name],
+    };
+    if (candidates.length > 1) {
+      final list = candidates.map((r) => r.qualified).toList()..sort();
+      _fail(
+        SemanticCodes.ambiguousName,
+        span,
+        "'$name' is ambiguous: it is declared in ${list.join(' and ')}",
+        hints: ['qualify it, e.g. `${list.first}`'],
+      );
+    }
+    if (candidates.length == 1) return _const(candidates.single, span);
+    final sort = Prelude.sorts[name];
+    if (sort != null) return _ResolvedSort(sort);
+    final std = Prelude.lookup(name);
+    if (std != null) return _ResolvedConst(std.ref, std.type);
+    _fail(
+      SemanticCodes.unknownName,
+      span,
+      "unknown name '$name'",
+      hints: [
+        if (_allNames.contains(name))
+          "'$name' is declared later in this module; declarations must "
+              'come before their uses',
+      ],
+    );
+  }
+
+  _Resolved _const(ConstRef ref, SourceSpan span) {
+    if (env.poisoned.contains(ref)) throw const _ElabError();
+    return _ResolvedConst(ref, env[ref]!.type);
+  }
+
+  /// Resolves a dotted chain `A.B.name` as a qualified constant, if its
+  /// prefix names this module or an imported one.
+  _Resolved? _resolveQualified(FieldAccessExpr e) {
+    final parts = <String>[];
+    Expr cur = e;
+    while (cur is FieldAccessExpr) {
+      parts.insert(0, cur.field.name);
+      cur = cur.target;
+    }
+    if (cur is! NameExpr || _lookupLocal(cur.name) != null) return null;
+    parts.insert(0, cur.name);
+    final moduleName = parts.sublist(0, parts.length - 1).join('.');
+    if (moduleName != _moduleName && !module.imports.contains(moduleName)) {
+      return null;
+    }
+    final name = parts.last;
+    final ref = moduleName == _moduleName
+        ? _own[name]
+        : env.exportsOf(moduleName)[name];
+    if (ref == null) {
+      _fail(
+        SemanticCodes.unknownName,
+        e.field.span,
+        "module '$moduleName' has no declaration '$name'",
+      );
+    }
+    return _const(ref, e.span);
+  }
+
+  // =====================================================================
+  // Expressions
+  // =====================================================================
+
+  /// Elaborates [e], checking it against [expected] (with numeric coercion)
+  /// when given.
+  _Typed _elab(Expr e, {IrTerm? expected}) {
+    final t = _elabCore(e, expected);
+    return expected == null ? t : _coerceTo(t, expected, e);
+  }
+
+  _Typed _coerceTo(_Typed t, IrTerm expected, Expr source) {
+    if (_unifier.unify(t.type, expected)) {
+      return (term: t.term, type: expected);
+    }
+    final from = _numericRank(t.type);
+    final to = _numericRank(expected);
+    if (from != null && to != null && from < to) {
+      final target = _meta.instantiate(expected);
+      return (term: IrCoe(t.term, target, span: source.span), type: target);
+    }
+    final want = _unifier.whnf(_meta.instantiate(expected));
+    if (want is IrSort && want.isProp) {
+      // Clearer than "Prop is expected" for the most common case: a
+      // statement or hypothesis that is not a proposition at all.
+      _fail(
+        TypeCodes.expectedProposition,
+        source.span,
+        "expected a proposition, but '${source.span.text}' has type "
+        '${_pp(t.type)}',
+      );
+    }
+    _fail(
+      TypeCodes.typeMismatch,
+      source.span,
+      "type mismatch: '${source.span.text}' has type ${_pp(t.type)}, "
+      'but ${_pp(expected)} is expected',
+    );
+  }
+
+  int? _numericRank(IrTerm type) {
+    final t = _unifier.whnf(_meta.instantiate(type));
+    return t is IrConst ? Prelude.byRef(t.ref)?.numericRank : null;
+  }
+
+  /// Elaborates [e] as a type; returns the type and the sort it lives in.
+  ({IrTerm term, IrSort sort}) _elabType(Expr e) {
+    final t = _elabCore(e, null);
+    var ty = _unifier.whnf(_meta.instantiate(t.type));
+    if (ty is IrMVar) {
+      _unifier.unify(ty, IrSort.type);
+      ty = IrSort.type;
+    }
+    if (ty is! IrSort) {
+      _fail(
+        TypeCodes.notAType,
+        e.span,
+        "expected a type, but '${e.span.text}' has type ${_pp(t.type)}",
+      );
+    }
+    return (term: t.term, sort: ty);
+  }
+
+  void _expectProp(_Typed t, Expr source) {
+    final ty = _unifier.whnf(_meta.instantiate(t.type));
+    if (ty is IrSort && ty.isProp) return;
+    if (ty is IrMVar && _unifier.unify(ty, IrSort.prop)) return;
+    _fail(
+      TypeCodes.expectedProposition,
+      source.span,
+      "expected a proposition, but '${source.span.text}' has type ${_pp(t.type)}",
+    );
+  }
+
+  _Typed _prop(IrTerm term) => (term: term, type: IrSort.prop);
+
+  _Typed _elabCore(Expr e, IrTerm? expected) {
+    final s = e.span;
+    switch (e) {
+      case NameExpr(:final name):
+        return _instantiateImplicits(_resolvedTerm(_resolveName(name, s), s));
+      case NatLiteral(:final value):
+        final type = _meta.fresh(MVarOrigin.numeral);
+        return (term: IrNatLit(value, type, span: s), type: type);
+      case DecimalLiteral(:final text):
+        final type = _meta.fresh(MVarOrigin.decimal);
+        return (term: IrDecLit(text, type, span: s), type: type);
+      case StringLiteral(:final value):
+        return (term: IrStrLit(value, span: s), type: Prelude.string.term);
+      case BoolLiteral(:final value):
+        return _prop(IrBoolProp(value, span: s));
+      case DurationLiteral():
+        _fail(
+          SemanticCodes.unsupportedConstruct,
+          s,
+          'a duration is only meaningful as a strategy argument',
+        );
+      case BinaryExpr():
+        return _elabBinary(e);
+      case UnaryExpr(op: UnaryOperator.not, :final operand):
+        final p = _elab(operand, expected: IrSort.prop);
+        _expectProp(p, operand);
+        return _prop(IrUnary(IrUnaryOp.not, p.term, span: s));
+      case UnaryExpr(op: UnaryOperator.neg, :final operand):
+        final x = _elab(operand, expected: expected);
+        return (term: IrUnary(IrUnaryOp.neg, x.term, span: s), type: x.type);
+      case AbsExpr(:final operand):
+        final x = _elab(operand, expected: expected);
+        return (term: IrUnary(IrUnaryOp.abs, x.term, span: s), type: x.type);
+      case CallExpr(:final callee, :final args):
+        final fn = _elabCallee(callee);
+        return _elabCall(fn, args, s);
+      case FieldAccessExpr():
+        final qualified = _resolveQualified(e);
+        if (qualified != null) {
+          return _instantiateImplicits(_resolvedTerm(qualified, s));
+        }
+        return _elabProjection(e);
+      case IndexExpr():
+        _fail(
+          SemanticCodes.unsupportedConstruct,
+          s,
+          'indexing `a[i]` is not supported in edition 1',
+          hints: ['apply the sequence as a function: `a(i)`'],
+        );
+      case TupleExpr(:final elements):
+        final items = [for (final x in elements) _elab(x)];
+        var type = items.last.type;
+        for (var i = items.length - 2; i >= 0; i--) {
+          type = IrBinary(IrBinaryOp.prod, items[i].type, type);
+        }
+        return (
+          term: IrTuple([for (final i in items) i.term], span: s),
+          type: type,
+        );
+      case SetLiteralExpr(:final elements):
+        final element =
+            (expected == null
+                ? null
+                : _setElement(_meta.instantiate(expected))) ??
+            _meta.fresh();
+        final items = [for (final x in elements) _elab(x, expected: element)];
+        return (
+          term: IrSetLit(element, [for (final i in items) i.term], span: s),
+          type: _setOf(element),
+        );
+      case SetBuilderExpr(:final binder, :final predicate):
+        return _elabSetBuilder(binder, predicate, s);
+      case QuantifierExpr(:final quantifier, :final binders, :final body):
+        return _elabQuantifier(quantifier, binders, body, s);
+      case LambdaExpr(:final binders, :final body):
+        return _elabLambda(binders, body, expected, s);
+      case IfExpr(:final condition, :final thenBranch, :final elseBranch):
+        final c = _elab(condition, expected: IrSort.prop);
+        _expectProp(c, condition);
+        final t = _elab(thenBranch, expected: expected);
+        final f = _elab(elseBranch, expected: t.type);
+        return (term: IrIte(c.term, t.term, f.term, span: s), type: t.type);
+      case MatchExpr():
+        return _elabMatch(e, expected);
+      case AscriptionExpr(expr: final inner, :final type):
+        final ty = _elabType(type).term;
+        return _elab(inner, expected: ty);
+      case DependentTypeExpr(:final kind, :final binder, :final body):
+        return _scoped(() {
+          final locals = _pushBinder(binder, hypothesesForSets: false);
+          final b = _elabType(body);
+          var result = b.term;
+          var level = b.sort.level;
+          for (final l in locals.reversed) {
+            final sort = _sortOf(l.type);
+            final ib = IrBinder(l.name, l.type);
+            final closed = _abstractOne(result, l.fvar.id);
+            result = kind == DependentKind.pi
+                ? IrPi(ib, closed, span: s)
+                : IrSigma(ib, closed, span: s);
+            level = kind == DependentKind.pi && b.sort.isProp
+                ? IrLevel.zero
+                : IrLevel.max(level, sort.level);
+          }
+          return (term: result, type: IrSort(level));
+        });
+      case ErrorExpr():
+        throw StateError('ErrorExpr reached elaboration');
+    }
+  }
+
+  /// The sort of a type already elaborated (best effort: `Type` if unknown).
+  IrSort _sortOf(IrTerm type) {
+    final t = _unifier.whnf(_meta.instantiate(type));
+    if (t is IrSort) return IrSort(t.level.succ());
+    if (t is IrConst) {
+      final info = env[t.ref];
+      final ty = info == null ? null : _unifier.whnf(info.type);
+      if (ty is IrSort) return ty;
+    }
+    final (head, _) = appSpine(t);
+    if (head is IrConst) {
+      var ty = env[head.ref]?.type;
+      while (ty is IrPi) {
+        ty = ty.body;
+      }
+      if (ty is IrSort) return ty;
+    }
+    if (t is IrBinary && t.op.opClass == IrOpClass.relation) {
+      return IrSort.prop;
+    }
+    return IrSort.type;
+  }
+
+  _Typed _resolvedTerm(_Resolved r, SourceSpan span) => switch (r) {
+    _ResolvedLocal(:final local) => (
+      term: IrFVar(local.fvar.id, local.name, span: span),
+      type: local.type,
+    ),
+    _ResolvedConst(:final ref, :final type) => (
+      term: IrConst(ref, span: span),
+      type: type,
+    ),
+    _ResolvedSelf(:final ref, :final type) => (
+      term: IrConst(ref, span: span),
+      type: type,
+    ),
+    _ResolvedSort(:final sort) => (term: sort, type: IrSort(sort.level.succ())),
+  };
+
+  /// Applies leading implicit (`{α}`) and instance (`[inst]`) arguments of
+  /// [t], as Lean does when a constant is used.
+  _Typed _instantiateImplicits(_Typed t) {
+    var term = t.term;
+    var type = _unifier.whnf(_meta.instantiate(t.type));
+    while (type is IrPi && type.binder.info != BinderInfo.explicit) {
+      final arg = type.binder.info == BinderInfo.implicit
+          ? _meta.fresh()
+          : const IrHole();
+      term = IrApp(term, arg, span: term.span);
+      type = _unifier.whnf(instantiate(type.body, arg));
+    }
+    return (term: term, type: type);
+  }
+
+  _Typed _elabCallee(Expr callee) => switch (callee) {
+    NameExpr() || FieldAccessExpr() => _elabCore(callee, null),
+    _ => _elab(callee),
+  };
+
+  _Typed _elabCall(_Typed fn, List<Expr> args, SourceSpan span) {
+    var term = fn.term;
+    var type = fn.type;
+    for (var i = 0; i < args.length; i++) {
+      final t = _instantiateImplicits((term: term, type: type));
+      term = t.term;
+      type = _unifier.whnf(_meta.instantiate(t.type));
+      if (type is! IrPi) {
+        if (i == 0) {
+          _fail(
+            TypeCodes.notAFunction,
+            span,
+            "'${_calleeText(span, args)}' has type ${_pp(type)}, so it cannot "
+            'be applied to arguments',
+          );
+        }
+        _fail(
+          TypeCodes.tooManyArguments,
+          args[i].span,
+          'too many arguments: expected $i, given ${args.length}',
+        );
+      }
+      final arg = _elab(args[i], expected: type.binder.type);
+      term = IrApp(term, arg.term, span: span);
+      type = instantiate(type.body, arg.term);
+    }
+    return (term: term, type: type);
+  }
+
+  static String _calleeText(SourceSpan callSpan, List<Expr> args) {
+    final text = callSpan.text;
+    final paren = text.indexOf('(');
+    return paren > 0 ? text.substring(0, paren) : text;
+  }
+
+  _Typed _elabProjection(FieldAccessExpr e) {
+    final target = _elab(e.target);
+    final type = _unifier.whnf(_meta.instantiate(target.type));
+    final (head, args) = appSpine(type);
+    final structure = head is IrConst ? env.structure(head.ref) : null;
+    if (structure == null) {
+      _fail(
+        TypeCodes.noSuchField,
+        e.field.span,
+        "'${e.target.span.text}' has type ${_pp(target.type)}, which has no "
+        "field '${e.field.name}'",
+      );
+    }
+    final values = <IrTerm>[...args];
+    for (final f in structure.fields) {
+      if (f.name == e.field.name) {
+        return (
+          term: IrProj(structure.ref, f.name, target.term, span: e.span),
+          type: instantiateTelescope(f.type, values),
+        );
+      }
+      values.add(IrProj(structure.ref, f.name, target.term));
+    }
+    _fail(
+      TypeCodes.noSuchField,
+      e.field.span,
+      "structure '${structure.ref.name}' has no field '${e.field.name}'",
+      hints: ['fields: ${structure.fields.map((f) => f.name).join(', ')}'],
+    );
+  }
+
+  /// Membership `x ∈ S` as a proposition.
+  IrTerm _elabMembership(Expr element, Expr set, SourceSpan span) {
+    final s = _elab(set);
+    final element_ = _requireSet(s, set);
+    final x = _elab(element, expected: element_);
+    return IrBinary(IrBinaryOp.mem, x.term, s.term, span: span);
+  }
+
+  /// The element type of [s], which must be a set.
+  IrTerm _requireSet(_Typed s, Expr source) {
+    var ty = _unifier.whnf(_meta.instantiate(s.type));
+    if (ty is IrMVar) {
+      final element = _meta.fresh();
+      _unifier.unify(ty, _setOf(element));
+      return element;
+    }
+    final element = _setElement(ty);
+    if (element != null) return element;
+    _fail(
+      TypeCodes.notASet,
+      source.span,
+      "expected a set, but '${source.span.text}' has type ${_pp(s.type)}",
+      hints: [
+        if (ty is IrSort)
+          "'${source.span.text}' is a type; bind with `x ∈ ${source.span.text}` "
+              'in a quantifier or parameter instead',
+      ],
+    );
+  }
+
+  /// Unifies the types of two operands, inserting a numeric coercion on the
+  /// lower one if they are different numeric types.
+  (IrTerm, IrTerm, IrTerm) _sameType(_Typed l, _Typed r, Expr rightSource) {
+    if (_unifier.unify(l.type, r.type)) return (l.term, r.term, l.type);
+    final lr = _numericRank(l.type);
+    final rr = _numericRank(r.type);
+    if (lr != null && rr != null) {
+      if (lr < rr) {
+        final t = _meta.instantiate(r.type);
+        return (IrCoe(l.term, t), r.term, t);
+      }
+      final t = _meta.instantiate(l.type);
+      return (l.term, IrCoe(r.term, t), t);
+    }
+    _fail(
+      TypeCodes.typeMismatch,
+      rightSource.span,
+      "type mismatch: '${rightSource.span.text}' has type ${_pp(r.type)}, "
+      'but the other side has type ${_pp(l.type)}',
+    );
+  }
+
+  _Typed _elabBinary(BinaryExpr e) {
+    final s = e.span;
+    switch (e.op) {
+      case BinaryOperator.and || BinaryOperator.or || BinaryOperator.iff:
+        final l = _elab(e.left, expected: IrSort.prop);
+        _expectProp(l, e.left);
+        final r = _elab(e.right, expected: IrSort.prop);
+        _expectProp(r, e.right);
+        final op = switch (e.op) {
+          BinaryOperator.and => IrBinaryOp.and,
+          BinaryOperator.or => IrBinaryOp.or,
+          _ => IrBinaryOp.iff,
+        };
+        return _prop(IrBinary(op, l.term, r.term, span: s));
+
+      case BinaryOperator.implies:
+        // `→` is implication between propositions and the function type
+        // between types — one construct under propositions-as-types.
+        final l = _elab(e.left);
+        var lt = _unifier.whnf(_meta.instantiate(l.type));
+        if (lt is IrMVar) {
+          _unifier.unify(lt, IrSort.prop);
+          lt = IrSort.prop;
+        }
+        if (lt is IrSort && lt.isProp) {
+          final r = _elab(e.right, expected: IrSort.prop);
+          _expectProp(r, e.right);
+          return _prop(IrBinary(IrBinaryOp.implies, l.term, r.term, span: s));
+        }
+        if (lt is IrSort) {
+          final r = _elabType(e.right);
+          final level = r.sort.isProp
+              ? IrLevel.zero
+              : IrLevel.max(lt.level, r.sort.level);
+          return (
+            term: IrPi(IrBinder('_', l.term), r.term, span: s),
+            type: IrSort(level),
+          );
+        }
+        _fail(
+          TypeCodes.expectedProposition,
+          e.left.span,
+          "'→' needs a proposition or a type on its left, but "
+          "'${e.left.span.text}' has type ${_pp(l.type)}",
+        );
+
+      case BinaryOperator.eq ||
+          BinaryOperator.neq ||
+          BinaryOperator.lt ||
+          BinaryOperator.le ||
+          BinaryOperator.gt ||
+          BinaryOperator.ge ||
+          BinaryOperator.divides:
+        final l = _elab(e.left);
+        final r = _elab(e.right);
+        final (lt, rt, _) = _sameType(l, r, e.right);
+        final op = switch (e.op) {
+          BinaryOperator.eq => IrBinaryOp.eq,
+          BinaryOperator.neq => IrBinaryOp.ne,
+          BinaryOperator.lt => IrBinaryOp.lt,
+          BinaryOperator.le => IrBinaryOp.le,
+          BinaryOperator.gt => IrBinaryOp.gt,
+          BinaryOperator.ge => IrBinaryOp.ge,
+          _ => IrBinaryOp.dvd,
+        };
+        return _prop(IrBinary(op, lt, rt, span: s));
+
+      case BinaryOperator.mem || BinaryOperator.notMem:
+        final mem = _elabMembership(e.left, e.right, s);
+        if (e.op == BinaryOperator.mem) return _prop(mem);
+        final m = mem as IrBinary;
+        return _prop(IrBinary(IrBinaryOp.notMem, m.left, m.right, span: s));
+
+      case BinaryOperator.subset:
+        final l = _elab(e.left);
+        final element = _requireSet(l, e.left);
+        final r = _elab(e.right, expected: _setOf(element));
+        return _prop(IrBinary(IrBinaryOp.subset, l.term, r.term, span: s));
+
+      case BinaryOperator.union ||
+          BinaryOperator.inter ||
+          BinaryOperator.setMinus:
+        final l = _elab(e.left);
+        final element = _requireSet(l, e.left);
+        final r = _elab(e.right, expected: _setOf(element));
+        final op = switch (e.op) {
+          BinaryOperator.union => IrBinaryOp.union,
+          BinaryOperator.inter => IrBinaryOp.inter,
+          _ => IrBinaryOp.setMinus,
+        };
+        return (
+          term: IrBinary(op, l.term, r.term, span: s),
+          type: _setOf(element),
+        );
+
+      case BinaryOperator.add ||
+          BinaryOperator.sub ||
+          BinaryOperator.mul ||
+          BinaryOperator.div ||
+          BinaryOperator.mod:
+        final l = _elab(e.left);
+        final r = _elab(e.right);
+        final (lt, rt, type) = _sameType(l, r, e.right);
+        final op = switch (e.op) {
+          BinaryOperator.add => IrBinaryOp.add,
+          BinaryOperator.sub => IrBinaryOp.sub,
+          BinaryOperator.mul => IrBinaryOp.mul,
+          BinaryOperator.div => IrBinaryOp.div,
+          _ => IrBinaryOp.mod,
+        };
+        return (term: IrBinary(op, lt, rt, span: s), type: type);
+
+      case BinaryOperator.pow:
+        // The exponent has its own type (ℕ by default), as `Monoid.npow`.
+        final l = _elab(e.left);
+        final r = _elab(e.right);
+        return (
+          term: IrBinary(IrBinaryOp.pow, l.term, r.term, span: s),
+          type: l.type,
+        );
+
+      case BinaryOperator.compose:
+        final f = _elab(e.left);
+        final g = _elab(e.right);
+        final ft = _unifier.whnf(_meta.instantiate(f.type));
+        final gt = _unifier.whnf(_meta.instantiate(g.type));
+        if (ft is! IrPi || hasLooseBVar(ft.body, 0)) {
+          _fail(
+            TypeCodes.notAFunction,
+            e.left.span,
+            "'${e.left.span.text}' has type ${_pp(f.type)}, which is not a "
+            'function type',
+          );
+        }
+        if (gt is! IrPi || hasLooseBVar(gt.body, 0)) {
+          _fail(
+            TypeCodes.notAFunction,
+            e.right.span,
+            "'${e.right.span.text}' has type ${_pp(g.type)}, which is not a "
+            'function type',
+          );
+        }
+        if (!_unifier.unify(gt.body, ft.binder.type)) {
+          _fail(
+            TypeCodes.typeMismatch,
+            s,
+            "cannot compose: '${e.right.span.text}' returns ${_pp(gt.body)}, "
+            "but '${e.left.span.text}' takes ${_pp(ft.binder.type)}",
+          );
+        }
+        return (
+          term: IrBinary(IrBinaryOp.compose, f.term, g.term, span: s),
+          type: IrPi(IrBinder('_', gt.binder.type), ft.body),
+        );
+
+      case BinaryOperator.product:
+        final l = _elabType(e.left);
+        final r = _elabType(e.right);
+        return (
+          term: IrBinary(IrBinaryOp.prod, l.term, r.term, span: s),
+          type: IrSort(IrLevel.max(l.sort.level, r.sort.level)),
+        );
+    }
+  }
+
+  _Typed _elabQuantifier(
+    Quantifier q,
+    List<Binder> binders,
+    Expr body,
+    SourceSpan span,
+  ) => _scoped(() {
+    final locals = [
+      for (final b in binders) ..._pushBinder(b, hypothesesForSets: false),
+    ];
+    final p = _elab(body, expected: IrSort.prop);
+    _expectProp(p, body);
+    final kind = switch (q) {
+      Quantifier.forall => IrQuantKind.forall,
+      Quantifier.exists => IrQuantKind.exists,
+      Quantifier.existsUnique => IrQuantKind.existsUnique,
+    };
+    var result = p.term;
+    for (final l in locals.reversed) {
+      result = IrQuant(
+        kind,
+        IrBinder(
+          l.name,
+          l.type,
+          info: l.kind == ContextKind.instance
+              ? BinderInfo.instance
+              : BinderInfo.explicit,
+        ),
+        l.bound,
+        _abstractOne(result, l.fvar.id),
+        span: span,
+      );
+    }
+    return _prop(result);
+  });
+
+  _Typed _elabSetBuilder(Binder binder, Expr predicate, SourceSpan span) =>
+      _scoped(() {
+        if (binder.names.length != 1) {
+          _fail(
+            SemanticCodes.unsupportedConstruct,
+            binder.span,
+            'a set builder binds exactly one variable',
+          );
+        }
+        final local = _pushBinder(binder, hypothesesForSets: false).single;
+        final p = _elab(predicate, expected: IrSort.prop);
+        _expectProp(p, predicate);
+        return (
+          term: IrSetOf(
+            IrBinder(local.name, local.type),
+            local.bound,
+            _abstractOne(p.term, local.fvar.id),
+            span: span,
+          ),
+          type: _setOf(local.type),
+        );
+      });
+
+  _Typed _elabLambda(
+    List<Binder> binders,
+    Expr body,
+    IrTerm? expected,
+    SourceSpan span,
+  ) => _scoped(() {
+    var expectedType = expected == null
+        ? null
+        : _unifier.whnf(_meta.instantiate(expected));
+    final locals = <_Local>[];
+    for (final b in binders) {
+      for (final name in b.names) {
+        final single = Binder(b.span, [name], b.kind, b.domain);
+        final pi = expectedType is IrPi ? expectedType : null;
+        final local = _pushBinder(
+          single,
+          hypothesesForSets: false,
+          expectedType: pi?.binder.type,
+        ).single;
+        if (pi != null) {
+          if (!_unifier.unify(local.type, pi.binder.type)) {
+            _fail(
+              TypeCodes.typeMismatch,
+              name.span,
+              "parameter '${name.name}' has type ${_pp(local.type)}, but "
+              '${_pp(pi.binder.type)} is expected',
+            );
+          }
+          expectedType = _unifier.whnf(instantiate(pi.body, local.fvar));
+        } else {
+          expectedType = null;
+        }
+        locals.add(local);
+      }
+    }
+    final b = _elab(body, expected: expectedType);
+    var term = b.term;
+    var type = b.type;
+    for (final l in locals.reversed) {
+      final binder = IrBinder(l.name, l.type);
+      term = IrLam(binder, _abstractOne(term, l.fvar.id), span: span);
+      type = IrPi(binder, _abstractOne(type, l.fvar.id));
+    }
+    return (term: term, type: type);
+  });
+
+  _Typed _elabMatch(MatchExpr e, IrTerm? expected) {
+    final scrutinees = [for (final x in e.scrutinees) _elab(x)];
+    final resultType = expected ?? _meta.fresh();
+    final arms = <IrMatchArm>[];
+    for (final arm in e.arms) {
+      final patternExprs = scrutinees.length > 1 && arm.pattern is TupleExpr
+          ? (arm.pattern as TupleExpr).elements
+          : [arm.pattern];
+      if (patternExprs.length != scrutinees.length) {
+        _fail(
+          SemanticCodes.invalidPattern,
+          arm.pattern.span,
+          'expected ${scrutinees.length} patterns, one per matched value',
+        );
+      }
+      arms.add(
+        _scoped(() {
+          final mark = _locals.length;
+          final patterns = [
+            for (var i = 0; i < patternExprs.length; i++)
+              _elabPattern(patternExprs[i], scrutinees[i].type),
+          ];
+          final body = _elab(arm.body, expected: resultType);
+          final vars = _locals.sublist(mark);
+          final ids = [for (final v in vars) v.fvar.id];
+          return IrMatchArm(
+            [
+              for (var i = 0; i < vars.length; i++)
+                IrBinder(
+                  vars[i].name,
+                  _abstractAll(vars[i].type, ids.sublist(0, i)),
+                ),
+            ],
+            [for (final p in patterns) _abstractAll(p, ids)],
+            _abstractAll(body.term, ids),
+          );
+        }),
+      );
+    }
+    return (
+      term: IrMatch(
+        [for (final x in scrutinees) x.term],
+        arms,
+        resultType,
+        span: e.span,
+      ),
+      type: resultType,
+    );
+  }
+
+  /// Edition-1 patterns: a variable, a natural literal, or `p + n` (the
+  /// successor patterns of ℕ, as Lean accepts them).
+  IrTerm _elabPattern(Expr p, IrTerm type) {
+    switch (p) {
+      case NameExpr(:final name):
+        return _push(name, type, ContextKind.variable, span: p.span).fvar;
+      case NatLiteral():
+        return _elab(p, expected: type).term;
+      case BinaryExpr(
+        op: BinaryOperator.add,
+        :final left,
+        right: final NatLiteral right,
+      ):
+        final l = _elabPattern(left, type);
+        final r = _elab(right, expected: type);
+        return IrBinary(IrBinaryOp.add, l, r.term, span: p.span);
+      default:
+        _fail(
+          SemanticCodes.invalidPattern,
+          p.span,
+          "'${p.span.text}' is not a valid pattern",
+          hints: ['patterns are variables, naturals, or `k + n`'],
+        );
+    }
+  }
+}
+
+sealed class _Resolved {
+  const _Resolved();
+}
+
+final class _ResolvedLocal extends _Resolved {
+  final _Local local;
+
+  const _ResolvedLocal(this.local);
+}
+
+final class _ResolvedConst extends _Resolved {
+  final ConstRef ref;
+  final IrTerm type;
+
+  const _ResolvedConst(this.ref, this.type);
+}
+
+/// A recursive reference to the definition being elaborated.
+final class _ResolvedSelf extends _Resolved {
+  final ConstRef ref;
+  final IrTerm type;
+
+  const _ResolvedSelf(this.ref, this.type);
+}
+
+final class _ResolvedSort extends _Resolved {
+  final IrSort sort;
+
+  const _ResolvedSort(this.sort);
+}
+
+/// `1` → `₁`, for generated hypothesis names `h₁, h₂, …`.
+String _subscript(int n) => String.fromCharCodes(
+  n.toString().codeUnits.map((c) => 0x2080 + (c - 0x30)),
+);

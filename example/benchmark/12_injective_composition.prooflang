@@ -1,0 +1,20 @@
+-- Functions: a predicate definition and its closure under composition.
+module Benchmark.InjectiveComposition
+
+definition Injective(α, β: Type, f: α → β) → Prop:
+    ∀ x, y: α: f(x) = f(y) → x = y
+
+theorem injective_comp:
+    given:
+        α, β, γ: Type
+        f: β → γ
+        g: α → β
+        hf: Injective(β, γ, f)
+        hg: Injective(α, β, g)
+    prove:
+        Injective(α, γ, f ∘ g)
+
+proof injective_comp:
+    by:
+        intro x y hxy
+        exact hg x y (hf (g x) (g y) hxy)

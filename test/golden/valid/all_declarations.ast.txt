@@ -1,0 +1,251 @@
+AstModule @1:1-47:1
+  header: ModuleHeader @1:1-1:30
+    name: QualifiedName @1:8-1:30
+      parts:
+        - Identifier(name: "Golden") @1:8-1:14
+        - Identifier(name: "AllDeclarations") @1:15-1:30
+  imports:
+    - ImportDecl @3:1-3:16
+        name: QualifiedName @3:8-3:16
+          parts:
+            - Identifier(name: "Std") @3:8-3:11
+            - Identifier(name: "Sets") @3:12-3:16
+    - ImportDecl @4:1-4:19
+        name: QualifiedName @4:8-4:19
+          parts:
+            - Identifier(name: "Std") @4:8-4:11
+            - Identifier(name: "Algebra") @4:12-4:19
+  declarations:
+    - DefinitionDecl @6:1-6:47
+        name: Identifier(name: "golden_ratio") @6:12-6:24
+        params: null
+        resultType: NameExpr(name: "ℝ") @6:27-6:28
+        body: BinaryExpr @6:30-6:47
+          op: div
+          left: BinaryExpr @6:31-6:42
+            op: add
+            left: NatLiteral(value: 1) @6:31-6:32
+            right: CallExpr @6:35-6:42
+              callee: NameExpr(name: "sqrt") @6:35-6:39
+              args:
+                - NatLiteral(value: 5) @6:40-6:41
+          right: NatLiteral(value: 2) @6:46-6:47
+    - DefinitionDecl @8:1-9:23
+        name: Identifier(name: "Even") @8:12-8:16
+        params:
+          - Binder @8:17-8:22
+              names:
+                - Identifier(name: "n") @8:17-8:18
+              kind: membership
+              domain: NameExpr(name: "ℕ") @8:21-8:22
+        resultType: NameExpr(name: "Prop") @8:26-8:30
+        body: QuantifierExpr @9:5-9:23
+          quantifier: exists
+          binders:
+            - Binder @9:7-9:12
+                names:
+                  - Identifier(name: "k") @9:7-9:8
+                kind: membership
+                domain: NameExpr(name: "ℕ") @9:11-9:12
+          body: BinaryExpr @9:14-9:23
+            op: eq
+            left: NameExpr(name: "n") @9:14-9:15
+            right: BinaryExpr @9:18-9:23
+              op: mul
+              left: NatLiteral(value: 2) @9:18-9:19
+              right: NameExpr(name: "k") @9:22-9:23
+    - TheoremDecl @11:1-11:27
+        name: Identifier(name: "even_four") @11:9-11:18
+        params: null
+        given: null
+        statement: CallExpr @11:20-11:27
+          callee: NameExpr(name: "Even") @11:20-11:24
+          args:
+            - NatLiteral(value: 4) @11:25-11:26
+    - TheoremDecl @13:1-19:18
+        name: Identifier(name: "positive_product") @13:9-13:25
+        params: null
+        given:
+          - GivenBinder @15:9-15:17
+              binder: Binder @15:9-15:17
+                names:
+                  - Identifier(name: "a") @15:9-15:10
+                  - Identifier(name: "b") @15:12-15:13
+                kind: membership
+                domain: NameExpr(name: "ℝ") @15:16-15:17
+          - GivenBinder @16:9-16:18
+              binder: Binder @16:9-16:18
+                names:
+                  - Identifier(name: "ha") @16:9-16:11
+                kind: typed
+                domain: BinaryExpr @16:13-16:18
+                  op: gt
+                  left: NameExpr(name: "a") @16:13-16:14
+                  right: NatLiteral(value: 0) @16:17-16:18
+          - GivenHypothesis @17:9-17:14
+              proposition: BinaryExpr @17:9-17:14
+                op: gt
+                left: NameExpr(name: "b") @17:9-17:10
+                right: NatLiteral(value: 0) @17:13-17:14
+        statement: BinaryExpr @19:9-19:18
+          op: gt
+          left: BinaryExpr @19:9-19:14
+            op: mul
+            left: NameExpr(name: "a") @19:9-19:10
+            right: NameExpr(name: "b") @19:13-19:14
+          right: NatLiteral(value: 0) @19:17-19:18
+    - AxiomDecl @21:1-21:39
+        name: Identifier(name: "excluded_middle") @21:7-21:22
+        params:
+          - Binder @21:23-21:30
+              names:
+                - Identifier(name: "P") @21:23-21:24
+              kind: typed
+              domain: NameExpr(name: "Prop") @21:26-21:30
+        statement: BinaryExpr @21:33-21:39
+          op: or
+          left: NameExpr(name: "P") @21:33-21:34
+          right: UnaryExpr @21:37-21:39
+            op: not
+            operand: NameExpr(name: "P") @21:38-21:39
+    - LawDecl @23:1-24:36
+        name: Identifier(name: "commutative") @23:5-23:16
+        params:
+          - Binder @23:17-23:24
+              names:
+                - Identifier(name: "α") @23:17-23:18
+              kind: typed
+              domain: NameExpr(name: "Type") @23:20-23:24
+          - Binder @23:26-23:39
+              names:
+                - Identifier(name: "op") @23:26-23:28
+              kind: typed
+              domain: BinaryExpr @23:30-23:39
+                op: implies
+                left: NameExpr(name: "α") @23:30-23:31
+                right: BinaryExpr @23:34-23:39
+                  op: implies
+                  left: NameExpr(name: "α") @23:34-23:35
+                  right: NameExpr(name: "α") @23:38-23:39
+        statement: QuantifierExpr @24:5-24:36
+          quantifier: forall
+          binders:
+            - Binder @24:7-24:15
+                names:
+                  - Identifier(name: "a") @24:7-24:8
+                  - Identifier(name: "b") @24:10-24:11
+                kind: membership
+                domain: NameExpr(name: "α") @24:14-24:15
+          body: BinaryExpr @24:17-24:36
+            op: eq
+            left: CallExpr @24:17-24:25
+              callee: NameExpr(name: "op") @24:17-24:19
+              args:
+                - NameExpr(name: "a") @24:20-24:21
+                - NameExpr(name: "b") @24:23-24:24
+            right: CallExpr @24:28-24:36
+              callee: NameExpr(name: "op") @24:28-24:30
+              args:
+                - NameExpr(name: "b") @24:31-24:32
+                - NameExpr(name: "a") @24:34-24:35
+    - StructureDecl @26:1-31:42
+        name: Identifier(name: "Semigroup") @26:11-26:20
+        params:
+          - Binder @26:21-26:28
+              names:
+                - Identifier(name: "α") @26:21-26:22
+              kind: typed
+              domain: NameExpr(name: "Type") @26:24-26:28
+        parents:
+          - CallExpr @26:38-26:46
+              callee: NameExpr(name: "Magma") @26:38-26:43
+              args:
+                - NameExpr(name: "α") @26:44-26:45
+        fields:
+          - FieldDecl @27:5-27:18
+              name: Identifier(name: "op") @27:5-27:7
+              type: BinaryExpr @27:9-27:18
+                op: implies
+                left: NameExpr(name: "α") @27:9-27:10
+                right: BinaryExpr @27:13-27:18
+                  op: implies
+                  left: NameExpr(name: "α") @27:13-27:14
+                  right: NameExpr(name: "α") @27:17-27:18
+        laws:
+          - LawItem @29:9-29:20
+              name: Identifier(name: "associative") @29:9-29:20
+              args: null
+              statement: null
+          - LawItem @30:9-30:27
+              name: Identifier(name: "commutative") @30:9-30:20
+              args:
+                - NameExpr(name: "α") @30:21-30:22
+                - NameExpr(name: "op") @30:24-30:26
+              statement: null
+          - LawItem @31:9-31:42
+              name: Identifier(name: "idempotent") @31:9-31:19
+              args: null
+              statement: QuantifierExpr @31:21-31:42
+                quantifier: forall
+                binders:
+                  - Binder @31:23-31:28
+                      names:
+                        - Identifier(name: "a") @31:23-31:24
+                      kind: membership
+                      domain: NameExpr(name: "α") @31:27-31:28
+                body: BinaryExpr @31:30-31:42
+                  op: eq
+                  left: CallExpr @31:30-31:38
+                    callee: NameExpr(name: "op") @31:30-31:32
+                    args:
+                      - NameExpr(name: "a") @31:33-31:34
+                      - NameExpr(name: "a") @31:36-31:37
+                  right: NameExpr(name: "a") @31:41-31:42
+    - InstanceDecl @33:1-40:17
+        name: Identifier(name: "MaxSemigroup") @33:10-33:22
+        target: CallExpr @33:24-33:36
+          callee: NameExpr(name: "Semigroup") @33:24-33:33
+          args:
+            - NameExpr(name: "ℕ") @33:34-33:35
+        assignments:
+          - FieldAssignment @34:5-34:29
+              name: Identifier(name: "op") @34:5-34:7
+              value: LambdaExpr @34:11-34:29
+                binders:
+                  - Binder @34:13-34:17
+                      names:
+                        - Identifier(name: "a") @34:13-34:14
+                        - Identifier(name: "b") @34:16-34:17
+                      kind: untyped
+                      domain: null
+                body: CallExpr @34:20-34:29
+                  callee: NameExpr(name: "max") @34:20-34:23
+                  args:
+                    - NameExpr(name: "a") @34:24-34:25
+                    - NameExpr(name: "b") @34:27-34:28
+        lawProofs:
+          - LawProof @36:9-36:40
+              name: Identifier(name: "associative") @36:9-36:20
+              step: StrategyStep @36:22-36:40
+                name: Identifier(name: "automatic") @36:31-36:40
+                args: null
+          - LawProof @37:9-37:44
+              name: Identifier(name: "commutative") @37:9-37:20
+              step: TacticStep(text: "exact Nat.max_comm", inline: true) @37:22-37:44
+          - LawProof @38:9-40:17
+              name: Identifier(name: "idempotent") @38:9-38:19
+              step: TacticStep(text: "intro a\nsimp", inline: false) @38:21-40:17
+    - ProofDecl @42:1-43:23
+        name: Identifier(name: "even_four") @42:7-42:16
+        step: TacticStep(text: "exact ⟨2, rfl⟩", inline: true) @43:5-43:23
+    - ProofDecl @45:1-46:48
+        name: Identifier(name: "positive_product") @45:7-45:23
+        step: StrategyStep @46:5-46:48
+          name: Identifier(name: "search") @46:14-46:20
+          args:
+            - NamedArgument @46:21-46:30
+                name: Identifier(name: "depth") @46:21-46:26
+                value: NatLiteral(value: 3) @46:29-46:30
+            - NamedArgument @46:32-46:47
+                name: Identifier(name: "timeout") @46:32-46:39
+                value: DurationLiteral(amount: 500, unit: ms) @46:42-46:47

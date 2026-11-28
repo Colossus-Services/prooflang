@@ -1,0 +1,16 @@
+-- Functions: a structure of points and the Euclidean distance (brief §5.1).
+module Benchmark.Distance
+
+structure Point:
+    x: ℝ
+    y: ℝ
+
+definition Distance(a: Point, b: Point) → ℝ:
+    sqrt((a.x - b.x)^2 + (a.y - b.y)^2)
+
+theorem distance_nonnegative(a, b ∈ Point):
+    Distance(a, b) ≥ 0
+
+proof distance_nonnegative:
+    by:
+        exact Real.sqrt_nonneg _

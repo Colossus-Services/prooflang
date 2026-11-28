@@ -1,0 +1,112 @@
+# Roadmap and implementation task breakdown
+
+Deliverables 9 (phased roadmap) and 12 (task breakdown with dependencies).
+
+**First release** means Phases 1 to 3, judged by the criteria in `testing.md` §4.
+Every task below is tagged either **R1** (needed for the first release) or
+**Later**. Nothing tagged Later is started before the R1 criteria are met.
+
+## Phase 0: architecture and planning ✅
+
+These documents: `architecture.md`, `language_spec.md`, `semantic_model.md`,
+`type_system.md`, `ir_spec.md`, `lean_backend.md`, `proof_engine.md`,
+`testing.md`, `risks.md`, `roadmap.md`.
+
+## Phase 1: language foundation (R1)
+
+| Task | Objective | Layer | Prereq | Output | Acceptance |
+|---|---|---|---|---|---|
+| 1.1 | Source model | `source/` | — | `SourceFile`, `SourceSpan`, `SourceLocation` | Unit tests pass, including code-point columns for multi-unit characters |
+| 1.2 | Diagnostics | `diagnostics/` | 1.1 | `Diagnostic`, codes, `CompilerPhase`, text and JSON renderers | Rendering golden tests pass |
+| 1.3 | Lexer + layout | `syntax/` | 1.2 | tokens, INDENT/DEDENT, aliases, raw tactics | `lexer_test` covers every alias pair and layout rule |
+| 1.4 | AST | `ast/` | 1.1 | immutable nodes, visitor, structural equality, dump | Equality ignores spans |
+| 1.5 | Parser | `syntax/` | 1.3, 1.4 | Pratt parser + declarations + recovery | Goldens pass; several errors reported per file |
+| 1.6 | Printer | `ast/` | 1.4 | canonical ProofLang printer | Round-trip holds on all goldens and the benchmark |
+| 1.7 | CLI `check` and `inspect` | `cli/` | 1.5 | `prooflang check`, `inspect --format tokens\|ast` | CLI tests: exit codes and phase labels |
+| 1.8 | Benchmark sources | `example/` | 1.5 | 20 `.prooflang` files + an example project | All parse cleanly |
+
+## Phase 2: semantic model and IR (R1) ✅
+
+Status: done, except where noted. Every benchmark module and the example
+project elaborate to typed IR with no diagnostics. The independent
+`IrValidator` passes on all of them, and the equivalence suite pins which
+sources share a semantic hash. Deviations from the plan:
+- **2.3:** binary `.plir` deferred to 3.7, because only the build cache needs
+  it. JSON decoding covers terms; declarations are decoded in Phase 4.
+- **2.7:** auto-bound implicit type variables are not implemented yet
+  (`type_system.md` §3). Unconstrained literals default to ℕ (or ℝ) instead of
+  being an error.
+
+| Task | Objective | Layer | Prereq | Output | Acceptance |
+|---|---|---|---|---|---|
+| 2.1 | IR nodes + validator | `ir/` | — | `ir_spec.md` §2–4 | Invariant tests |
+| 2.2 | Canonical encoding + hash | `ir/` | 2.1 | `semanticHash` | Equivalence suite: equal and unequal pairs |
+| 2.3 | IR JSON (+ binary) serialization | `ir/` | 2.1 | `.pl-ir.json`, `.plir` | Round-trip; version-skip test |
+| 2.4 | Project + module system | `semantics/` | 1.5 | `prooflang.toml`, module graph, cycle detection | Multi-file tests |
+| 2.5 | Std prelude v0 | `std/` | 2.1 | names, operator signatures, Mathlib names for numbers, sets, logic, functions | Table loads; `lean`-tagged `#check` |
+| 2.6 | Name resolution + scopes | `semantics/` | 2.4, 2.5 | resolved references | Ambiguity and shadowing goldens |
+| 2.7 | Type checker + inference | `types/` | 2.1, 2.6 | bidirectional checker, numeric coercions | Type goldens; benchmark elaborates |
+| 2.8 | Elaboration to IR | `semantics/` | 2.7 | `IrModule` + obligations | Validator passes on the benchmark |
+| 2.9 | `inspect --format ir\|dependencies\|obligations` | `cli/` | 2.8 | JSON output | CLI tests |
+
+## Phase 3: Lean backend (R1, completes the first release) ✅
+
+Status: done. All 23 obligations of the 20-file benchmark and all 4 of the
+example project are **kernel-verified** (`prooflang verify` exits 0).
+
+The negative suite never reports *verified* for:
+- a false theorem
+- a `sorry`
+- a theorem with no proof
+- a module whose import failed
+
+A declared axiom is reported as an assumption. The details of what was built
+are in `lean_backend.md` §5a.
+
+Deviations:
+- **3.2:** Lean is driven per module (`lean --json`), not through `lake build`.
+  `lake build` of the generated project is tested separately.
+- **3.3:** `search` falls back to the portfolio until Phase 5 (`PL4002`).
+- **3.8:** `explain` shows the generated Lean for the declaration itself; the
+  proof lines of theorems are not included.
+
+| Task | Objective | Layer | Prereq | Output | Acceptance |
+|---|---|---|---|---|---|
+| 3.1 | Toolchain pin + Lake project writer | `lean/` | — | `toolchain.dart`, generated lakefile | `lean`-tagged probe build |
+| 3.2 | Lean codegen + source maps | `lean/` | 2.8 | `.lean` + `.map.json` | Byte-exact goldens |
+| 3.3 | Proof engine v0 | `proof/` | 2.8 | `by:` pass-through, `automatic` (direct resolution + portfolio), open obligations | Unit tests with a fake oracle |
+| 3.4 | Lake driver + Lean message mapping | `lean/` | 3.1, 3.2 | `PL5xxx` diagnostics at ProofLang spans | Injected-error tests |
+| 3.5 | Axiom audit + verification records | `lean/` | 3.4 | `.prooflang/verification.json` | Negative suite: no false "verified" |
+| 3.6 | CLI `build`, `compile --target lean`, `export-lean`, `verify` | `cli/` | 3.5 | commands | 20/20 benchmark verified |
+| 3.7 | Incremental cache | `lean/`, `cli/` | 3.5, 2.2 | dependency-hash cache | No-op rebuild under 1 s |
+| 3.8 | `explain` | `cli/` | 3.6 | statement + deps + Lean form | CLI test |
+
+## Phase 4: Lean importer (Later)
+
+The importer is built in this order:
+1. the Lean-side exporter (`ProofLangExport.lean`)
+2. the JSON → IR reader
+3. fidelity levels 1 → 4
+4. the `import-lean` command
+5. the round-trip suite (`lean_backend.md` §6)
+
+## Phase 5: proof automation (Later)
+
+The order is: lemma index → `rewrite` and `simplify` → `induction` → `search(depth, timeout)` with a Lean oracle. Each step is gated by a benchmark of obligations it must close, so features are not added speculatively.
+
+## Phase 6: standard library (Later)
+
+The std library grows from the v0 prelude in dependency order: Logic, Foundations, Numbers,
+Sets, Functions → Algebra → LinearAlgebra, NumberTheory, Combinatorics →
+Analysis, Topology, Geometry, Probability, Sequences. Each module is a set of
+mapping-table entries plus ProofLang-level `law` and `structure` declarations
+over Mathlib. Nothing in it duplicates Mathlib.
+
+## Phase 7: AI integration (Later)
+
+This phase adds:
+- an obligation JSON API and the `submit` command
+- an MCP server exposing `check`, `inspect`, `obligations`, `submit` and `verify`.
+  It follows the structure of ApolloVM's `lib/src/mcp/`, built on `dart_mcp`
+- `search` (semantic search over the theorem index)
+- incremental verification for agents

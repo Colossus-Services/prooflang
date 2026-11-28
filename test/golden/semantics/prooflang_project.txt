@@ -1,0 +1,13 @@
+== module Algebra.Groups
+theorem inverse_of_inverse: G: Type, [inst: Group(G)], a: G ⊢ inv(inv(a)) = a  {pl1:68759beea74f}
+  obligation inverse_of_inverse [by]: G: Type, [inst: Group(G)], a: G ⊢ inv(inv(a)) = a
+== module Foundations.Logic
+theorem and_commutative: P: Prop, Q: Prop ⊢ P ∧ Q ↔ Q ∧ P  {pl1:ef3f37f23989}
+  obligation and_commutative [by]: P: Prop, Q: Prop ⊢ P ∧ Q ↔ Q ∧ P
+== module Foundations.Sets
+definition Disjoint(α: Type, A: Set(α), B: Set(α)) : Prop := A ∩ B = {}  {pl1:bb22bb9a54f9}
+theorem disjoint_symmetric: α: Type, A: Set(α), B: Set(α), h: Disjoint(α, A, B) ⊢ Disjoint(α, B, A)  {pl1:f0310876e368}
+  obligation disjoint_symmetric [by]: α: Type, A: Set(α), B: Set(α), h: Disjoint(α, A, B) ⊢ Disjoint(α, B, A)
+== module Main
+theorem main_result: ⊢ ∀ n: ℕ: n + 0 = n  {pl1:6e094ff58d94}
+  obligation main_result [strategy automatic]: ⊢ ∀ n: ℕ: n + 0 = n

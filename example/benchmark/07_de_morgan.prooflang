@@ -1,0 +1,8 @@
+-- Logic: De Morgan's law, written with ASCII operator spellings.
+module Benchmark.DeMorgan
+
+theorem de_morgan_or(P, Q: Prop):
+    not (P or Q) iff (not P and not Q)
+
+proof de_morgan_or:
+    by: exact not_or
