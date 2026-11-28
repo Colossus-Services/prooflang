@@ -93,8 +93,11 @@ abstract final class LeanNames {
       '${LeanToolchain.libraryName}/${module.split('.').join('/')}.lean';
 
   /// Fully qualified Lean name of a user declaration.
+  ///
+  /// Only class fields (`Monoid.op`, Lean's projection) have a dotted
+  /// name; each part is escaped on its own.
   static String declaration(ConstRef ref) =>
-      '${namespaceOf(ref.module)}.${component(ref.name)}';
+      '${namespaceOf(ref.module)}.${dotted(ref.name)}';
 
   /// Lean name of the theorem generated for an instance law obligation.
   static String instanceLaw(ConstRef instance, String law) =>

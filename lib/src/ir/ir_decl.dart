@@ -266,12 +266,17 @@ final class IrStructure extends IrDecl {
   /// The universe the structure lives in.
   final IrSort sort;
 
+  /// A typeclass (`class Name: …`): Lean `class`, instances found by
+  /// instance search, fields usable as global functions.
+  final bool isClass;
+
   IrStructure(
     super.ref, {
     required List<IrContextEntry> params,
     required List<IrTerm> parents,
     required List<IrField> fields,
     required this.sort,
+    this.isClass = false,
     super.span,
   }) : params = List.unmodifiable(params),
        parents = List.unmodifiable(parents),

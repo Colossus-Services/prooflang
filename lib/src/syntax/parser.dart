@@ -311,7 +311,9 @@ final class Parser {
   void _synchronizeTopLevel() {
     while (!_at(TokenKind.eof)) {
       if (_depth <= 0 &&
-          (_declarationStarts.contains(_current.kind) || _atExternStart()) &&
+          (_declarationStarts.contains(_current.kind) ||
+              _atExternStart() ||
+              _atClassStart()) &&
           _current.firstOnLine) {
         _depth = 0;
         return;
@@ -412,6 +414,11 @@ final class Parser {
           case _ when _atExternStart():
             declarations.add(_parseExtern());
             seenAny = true;
+          case _ when _atClassStart():
+            final start = _advance().span.start; // 'class'
+            final name = _expectIdentifier('after class');
+            declarations.add(_parseStructure(start, name, isClass: true));
+            seenAny = true;
           default:
             _fail(
               ParseCodes.expectedDeclaration,
@@ -490,6 +497,14 @@ final class Parser {
   /// identifier everywhere else.
   bool _atExternStart() =>
       _atWord('extern') &&
+      _current.firstOnLine &&
+      _peek().kind == TokenKind.identifier;
+
+  /// `class Name(params): …` — a structure whose instances Lean finds by
+  /// typeclass search. A soft keyword, like `extern`: only at the start of
+  /// a top-level line and followed by a name.
+  bool _atClassStart() =>
+      _atWord('class') &&
       _current.firstOnLine &&
       _peek().kind == TokenKind.identifier;
 
@@ -682,7 +697,11 @@ final class Parser {
     return GivenHypothesis(_spanFrom(start), prop);
   }
 
-  StructureDecl _parseStructure(int start, Identifier name) {
+  StructureDecl _parseStructure(
+    int start,
+    Identifier name, {
+    bool isClass = false,
+  }) {
     final params = _parseOptionalParams();
     final parents = <Expr>[];
     if (_atWord('extends')) {
@@ -741,6 +760,7 @@ final class Parser {
       parents: parents,
       fieldDecls: fields,
       laws: laws,
+      isClass: isClass,
     );
   }
 

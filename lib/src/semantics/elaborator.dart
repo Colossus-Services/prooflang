@@ -180,6 +180,7 @@ final class _ModuleElaborator {
         _declSpan = d.span;
         final decl = _elabDecl(d, ref);
         _register(decl);
+        if (decl is IrStructure && decl.isClass) _registerClassFields(decl);
       } on _ElabError {
         env.poison(ref, d.name.span);
         _own[name] = ref;
@@ -501,9 +502,59 @@ final class _ModuleElaborator {
       ],
       fields: fields,
       sort: IrSort(level),
+      isClass: d.isClass,
       span: d.name.span,
     );
   }
+
+  /// Registers each field of class [s] as a global function, Lean's class
+  /// projection `Class.field : {params} → [self : Class params] → T`. In
+  /// T, earlier fields are those projections applied to the same instance,
+  /// so `op(unit, a)` elaborates against whichever instance Lean finds.
+  /// Each field is also exported under its bare name unless the module
+  /// already declares that name (then only `Class.field` reaches it).
+  void _registerClassFields(IrStructure s) => _scoped(() {
+    final paramLocals = <_Local>[];
+    final values = <IrTerm>[];
+    for (final p in s.params) {
+      final local = _push(
+        p.binder.name,
+        instantiateTelescope(p.binder.type, values),
+        p.kind,
+      )..implicit = p.kind != ContextKind.instance;
+      paramLocals.add(local);
+      values.add(local.fvar);
+    }
+    final self = _push(
+      'self',
+      _apply(IrConst(s.ref), values),
+      ContextKind.instance,
+    );
+    final telescope = [...paramLocals, self];
+    final ids = [for (final l in telescope) l.fvar.id];
+    final fieldValues = [...values];
+    for (final f in s.fields) {
+      final ref = ConstRef(_moduleName, '${s.ref.name}.${f.name}');
+      final type = instantiateTelescope(f.type, fieldValues);
+      env.add(
+        ConstInfo(
+          ref: ref,
+          kind: ConstKind.classField,
+          type: closePi(_telescope(telescope), _abstractAll(type, ids)),
+          span: s.span,
+        ),
+      );
+      // A field's identity is its class's plus its name (fields are
+      // projections by name; see the structure hash).
+      env.hashes[ref] = '${env.hashes[s.ref]}.${f.name}';
+      if (!_allNames.contains(f.name) && !_own.containsKey(f.name)) {
+        env.alias(f.name, ref);
+        _own[f.name] = ref;
+      }
+      _own['${s.ref.name}.${f.name}'] = ref;
+      fieldValues.add(_apply(IrConst(ref), [...values, self.fvar]));
+    }
+  });
 
   /// A structure law: an inline statement, or a reference to a `law`
   /// declaration (applied to arguments, or bare if it has no parameters).
@@ -1090,7 +1141,8 @@ final class _ModuleElaborator {
   bool _isClassApp(IrTerm type) {
     final (head, _) = appSpine(_unifier.whnf(_meta.instantiate(type)));
     return head is IrConst &&
-        Prelude.byRef(head.ref)?.kind == StdKind.typeClass;
+        (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
+            (env.structure(head.ref)?.isClass ?? false));
   }
 
   /// Abstracts locals out of [term] — always after instantiating solved
@@ -1234,6 +1286,14 @@ final class _ModuleElaborator {
     }
     if (cur is! NameExpr || _lookupLocal(cur.name) != null) return null;
     parts.insert(0, cur.name);
+    // `MyMonoid.op`: a class field, of this module or an imported one.
+    final joined = parts.join('.');
+    final field =
+        _own[joined] ??
+        [for (final m in module.imports) ?env.exportsOf(m)[joined]].firstOrNull;
+    if (field != null && env[field]?.kind == ConstKind.classField) {
+      return _const(field, e.span);
+    }
     final moduleName = parts.sublist(0, parts.length - 1).join('.');
     if (moduleName != _moduleName && !module.imports.contains(moduleName)) {
       return null;

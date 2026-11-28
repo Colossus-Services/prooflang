@@ -177,6 +177,11 @@ final class StructureDecl extends Declaration {
   /// Laws in declaration order; empty when there is no `laws:` block.
   final List<LawItem> laws;
 
+  /// Declared with `class` instead of `structure`: a typeclass, whose
+  /// instances Lean finds by instance search and whose fields are global
+  /// functions (`op(a, b)` for the instance in scope).
+  final bool isClass;
+
   StructureDecl(
     super.span,
     super.name, {
@@ -184,6 +189,7 @@ final class StructureDecl extends Declaration {
     List<Expr> parents = const [],
     List<FieldDecl> fieldDecls = const [],
     List<LawItem> laws = const [],
+    this.isClass = false,
   }) : params = params == null ? null : _frozen(params),
        parents = _frozen(parents),
        fieldDecls = _frozen(fieldDecls),
@@ -196,6 +202,8 @@ final class StructureDecl extends Declaration {
     'parents': parents,
     'fields': fieldDecls,
     'laws': laws,
+    // Only present for classes, so structure dumps are unchanged.
+    if (isClass) 'class': true,
   };
 
   @override

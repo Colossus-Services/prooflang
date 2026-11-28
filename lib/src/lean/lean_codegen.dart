@@ -382,7 +382,8 @@ final class _ModuleWriter {
     }
     final ext = parents.isEmpty ? '' : ' extends ${parents.join(', ')}';
     final own = s.fields.sublist(inherited);
-    _line('structure $name$binders$ext${own.isEmpty ? '' : ' where'}');
+    final keyword = s.isClass ? 'class' : 'structure';
+    _line('$keyword $name$binders$ext${own.isEmpty ? '' : ' where'}');
     for (var i = 0; i < s.fields.length; i++) {
       final f = s.fields[i];
       if (i >= inherited) {
@@ -422,7 +423,10 @@ final class _ModuleWriter {
     }
     _line();
     _region(span: inst.span, declaration: LeanNames.declaration(inst.ref), () {
-      _line('def $name : ${_term(inst.target, _Scope())} where');
+      // An instance of a class is a Lean `instance`, so instance search
+      // finds it; of a plain structure, an ordinary value.
+      final keyword = structure.isClass ? 'instance' : 'def';
+      _line('$keyword $name : ${_term(inst.target, _Scope())} where');
       final values = {for (final (n, v) in inst.fieldValues) n: v};
       for (final f in structure.fields) {
         final field = LeanNames.component(f.name);

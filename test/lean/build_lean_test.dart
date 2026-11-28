@@ -210,6 +210,35 @@ proof second_copy: strategy automatic
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );
+
+    test(
+      'a user class: generic theorems and instance search are verified',
+      () async {
+        File('${tmp.path}/Cls.prooflang').writeAsStringSync(
+          'module Cls\n'
+          'class MyMonoid(α: Type):\n'
+          '    op: α → α → α\n'
+          '    unit: α\n'
+          '    laws:\n'
+          '        left_unit: ∀ a ∈ α: op(unit, a) = a\n'
+          'instance NatAdd: MyMonoid(ℕ):\n'
+          '    op := λ a, b ↦ a + b\n'
+          '    unit := 0\n'
+          '    laws:\n'
+          '        left_unit: strategy automatic\n'
+          'theorem twice(α: Type, inst: MyMonoid(α), a ∈ α): '
+          'op(unit, op(unit, a)) = a\n'
+          'proof twice: by: simp [MyMonoid.left_unit]\n'
+          // Only true through the instance Lean finds for ℕ.
+          'theorem at_nat(n ∈ ℕ): op(unit, n) = n\n'
+          'proof at_nat: by: exact MyMonoid.left_unit n\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['twice']!['status'], 'verified');
+        expect(r['at_nat']!['status'], 'verified');
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
   });
 
   group('std prelude', skip: skip, () {

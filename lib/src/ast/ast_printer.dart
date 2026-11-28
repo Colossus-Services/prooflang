@@ -97,7 +97,9 @@ final class AstPrinter {
   }
 
   String _structure(StructureDecl d) {
-    final out = StringBuffer('structure ${d.name.name}${_params(d.params)}');
+    final out = StringBuffer(
+      '${d.isClass ? 'class' : 'structure'} ${d.name.name}${_params(d.params)}',
+    );
     if (d.parents.isNotEmpty) {
       out.write(' extends ${d.parents.map(_list).join(', ')}');
     }
