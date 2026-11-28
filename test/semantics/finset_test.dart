@@ -65,6 +65,55 @@ void main() {
     expectClean(c);
   });
 
+  group('set image {f(x) | x ∈ S}', () {
+    test('round-trips, and is not confused with a builder or literal', () {
+      for (final src in [
+        'definition D(n ∈ ℕ) → Finset(ℕ): {2 * i | i ∈ range(n)}\n',
+        'definition B(n ∈ ℕ) → Finset(ℕ): {i ∈ range(n) | i > 1}\n',
+        'definition L → Set(ℕ): {1, 2}\n',
+        'definition A(n ∈ ℕ) → Finset(ℕ): {|i - n| | i ∈ range(n)}\n',
+      ]) {
+        final r = parseString(src);
+        expect(r.diagnostics, isEmpty, reason: src);
+        final printed = const AstPrinter().printModule(r.module);
+        expect(printed, src);
+        expect(parseString(printed).module, r.module);
+      }
+      final d =
+          parseString('definition D → Finset(ℕ): {2 * i | i ∈ range(3)}\n')
+                  .module
+                  .declarations
+                  .single
+              as DefinitionDecl;
+      expect(d.body, isA<SetImageExpr>());
+    });
+
+    test('over a Finset it is a Finset, over a Set a Set', () {
+      expectClean(
+        compileOne('definition D(n ∈ ℕ) → Finset(ℕ): {2 * i | i ∈ range(n)}\n'),
+      );
+      expectClean(
+        compileOne(
+          'definition S → Set(ℕ): {1}\n'
+          'definition T → Set(ℕ): {x + 1 | x ∈ S}\n',
+        ),
+      );
+    });
+
+    test('the value type sets the element type', () {
+      expectClean(
+        compileOne(
+          'definition R(n ∈ ℕ) → Finset(ℤ): {(i : ℤ) - 1 | i ∈ range(n)}\n',
+        ),
+      );
+    });
+
+    test('an image over a type is an error with a hint', () {
+      final c = compileOne('definition T → Set(ℕ): {2 * x | x ∈ ℕ}\n');
+      expect(errorCodes(c), [TypeCodes.notASet.id]);
+    });
+  });
+
   test('a big operator over a Set is an error', () {
     final c = compileOne(
       'definition S → Set(ℕ): {1}\n'

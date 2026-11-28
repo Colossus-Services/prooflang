@@ -42,9 +42,27 @@ final class ImportPrinter {
 
   /// The ProofLang source of [m], headed by [comment] lines.
   String print(ImportedModule m, {List<String> comment = const []}) {
+    // Leading non-explicit parameters of the module's externs and
+    // definitions, and of std constants.
+    final types = <ConstRef, IrTerm>{
+      for (final e in m.externs) e.ref: _pi(e.params, e.type),
+      for (final d in m.definitions) d.ref: _pi(d.params, d.type),
+    };
+    int implicitArity(ConstRef ref) {
+      var t = types[ref] ?? Prelude.byRef(ref)?.type;
+      var n = 0;
+      while (t is IrPi && t.binder.info != BinderInfo.explicit) {
+        n++;
+        t = t.body;
+      }
+      return n;
+    }
+
+    _Scope scope() => _Scope(implicitArity);
     final decls = <Declaration>[
-      for (final e in m.externs) _extern(e),
-      for (final t in m.theorems) ...[_theorem(t), _proof(t)],
+      for (final e in m.externs) _extern(e, scope()),
+      for (final d in m.definitions) _definition(d, scope()),
+      for (final t in m.theorems) ...[_theorem(t, scope()), _proof(t)],
     ];
     final ast = AstModule(
       _s,
@@ -75,8 +93,22 @@ final class ImportPrinter {
 
   static Identifier _id(String name) => Identifier(_s, name);
 
-  ExternDecl _extern(IrExtern e) {
-    final scope = _Scope();
+  /// `(x₁ : T₁) → … → body`, keeping each binder's implicitness (only the
+  /// binder infos are read, to count leading implicit parameters). As in
+  /// the elaborator's `closePi`, an instance entry is an instance binder:
+  /// its binder info stays explicit, only its kind marks it.
+  static IrTerm _pi(List<IrContextEntry> params, IrTerm body) {
+    var t = body;
+    for (final p in params.reversed) {
+      final info = p.kind == ContextKind.instance
+          ? BinderInfo.instance
+          : p.binder.info;
+      t = IrPi(IrBinder(p.binder.name, p.binder.type, info: info), t);
+    }
+    return t;
+  }
+
+  ExternDecl _extern(IrExtern e, _Scope scope) {
     return ExternDecl(
       _s,
       _id(e.ref.name),
@@ -87,8 +119,19 @@ final class ImportPrinter {
     );
   }
 
-  TheoremDecl _theorem(IrTheorem t) {
-    final scope = _Scope();
+  /// `definition name(params) → T: body` (the value converted from Lean's).
+  DefinitionDecl _definition(IrDefinition d, _Scope scope) {
+    final params = _params(d.params, scope);
+    return DefinitionDecl(
+      _s,
+      _id(d.ref.name),
+      params: params.isEmpty ? null : params,
+      resultType: _expr(d.type, scope),
+      body: _expr(d.value, scope),
+    );
+  }
+
+  TheoremDecl _theorem(IrTheorem t, _Scope scope) {
     final params = _params(t.context, scope);
     return TheoremDecl(
       _s,
@@ -107,20 +150,39 @@ final class ImportPrinter {
           textSpan: _s,
         ),
         IrStrategyProof(:final name) => StrategyStep(_s, _id(name)),
+        // Imports always cite the original Lean theorem (a tactic proof).
+        IrStructuredProof() => throw UnprintableIrError(
+          'imported theorem with a structured proof',
+        ),
         null => throw UnprintableIrError('imported theorem without a proof'),
       });
 
   /// A telescope as parameters, pushing each onto [scope] (a telescope's
   /// later entries see the earlier ones).
   List<Binder> _params(List<IrContextEntry> entries, _Scope scope) => [
-    for (final e in entries) _binder(e.binder.name, e.binder.type, scope),
+    for (final e in entries)
+      _binder(
+        e.binder.name,
+        e.binder.type,
+        scope,
+        implicit: e.binder.info == BinderInfo.implicit,
+      ),
   ];
 
   /// One binder, pushed onto [scope]: `n ∈ ℕ` for number types, `x: T`
-  /// otherwise. The type is printed in the scope *before* the push.
-  Binder _binder(String name, IrTerm type, _Scope scope) {
+  /// otherwise, `{α: T}` if [implicit]. The type is printed in the scope
+  /// *before* the push.
+  Binder _binder(
+    String name,
+    IrTerm type,
+    _Scope scope, {
+    bool implicit = false,
+  }) {
     final domain = _expr(type, scope);
     scope.push(name, type);
+    if (implicit) {
+      return Binder(_s, [_id(name)], BinderKind.typed, domain, implicit: true);
+    }
     final kind = _isNumberType(type) ? BinderKind.membership : BinderKind.typed;
     return Binder(_s, [_id(name)], kind, domain);
   }
@@ -153,8 +215,11 @@ final class ImportPrinter {
         return BoolLiteral(_s, value);
       case IrApp():
         final (head, args) = appSpine(t);
+        final hidden = head is IrConst ? scope.implicitArity(head.ref) : 0;
+        final shown = args.skip(hidden).toList();
+        if (shown.isEmpty) return _expr(head, scope);
         return CallExpr(_s, _expr(head, scope), [
-          for (final a in args) _expr(a, scope),
+          for (final a in shown) _expr(a, scope),
         ]);
       case IrBinary(:final op, :final left, :final right):
         return BinaryExpr(
@@ -326,7 +391,12 @@ final class _Scope {
   final List<String> _names;
   final List<IrTerm> _types;
 
-  _Scope([List<String>? names, List<IrTerm>? types])
+  /// Leading implicit/instance parameters of a constant, which a ProofLang
+  /// call never writes (they are inferred): the IR keeps those arguments
+  /// for hashing, the printed call drops them.
+  final int Function(ConstRef ref) implicitArity;
+
+  _Scope(this.implicitArity, [List<String>? names, List<IrTerm>? types])
     : _names = names ?? [],
       _types = types ?? [];
 
@@ -335,7 +405,7 @@ final class _Scope {
     _types.add(type);
   }
 
-  _Scope copy() => _Scope([..._names], [..._types]);
+  _Scope copy() => _Scope(implicitArity, [..._names], [..._types]);
 
   String nameOf(int index) => _names[_names.length - 1 - index];
 

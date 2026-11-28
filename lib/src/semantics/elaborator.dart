@@ -91,6 +91,10 @@ final class _Local {
   /// elaborates to `Finset.filter` and the big operators require it.
   bool boundIsFinite = false;
 
+  /// A declaration parameter written `{α: Type}`, or an auto-bound type
+  /// variable: its telescope binder is implicit, so callers never pass it.
+  bool implicit = false;
+
   _Local(this.fvar, this.type, this.kind, {this.span, this.bound});
 
   String get name => fvar.name;
@@ -98,9 +102,20 @@ final class _Local {
 
 /// The strategies edition 1 knows (`doc/proof_engine.md` §3) and the
 /// arguments each accepts.
-const Map<String, Set<String>> _strategyArguments = {
+///
+/// Each argument maps to the form of its value, for hints.
+const Map<String, Map<String, String>> _strategyArguments = {
   'automatic': {},
-  'search': {'depth', 'timeout'},
+  'search': {'depth': '<natural>', 'timeout': '<duration>'},
+  'induction': {'on': '<variable>'},
+  'simplify': {'using': '[lemma, …]'},
+  'rewrite': {'using': '[lemma, …]'},
+};
+
+/// Arguments a strategy cannot do without.
+const Map<String, Set<String>> _requiredStrategyArguments = {
+  'induction': {'on'},
+  'rewrite': {'using'},
 };
 
 final class _ModuleElaborator {
@@ -176,6 +191,8 @@ final class _ModuleElaborator {
         _declSpan = d.span;
         final decl = _elabDecl(d, ref);
         _register(decl);
+        if (decl is IrStructure && decl.isClass) _registerClassFields(decl);
+        if (decl is IrInductive) _registerConstructors(decl);
       } on _ElabError {
         env.poison(ref, d.name.span);
         _own[name] = ref;
@@ -229,6 +246,10 @@ final class _ModuleElaborator {
         ConstKind.structure,
         closePi(params, sort),
       ),
+      IrInductive(:final params) => (
+        ConstKind.inductive,
+        closePi(params, IrSort.type),
+      ),
       IrInstance(:final target) => (ConstKind.instance, target),
     };
     env.add(
@@ -240,9 +261,25 @@ final class _ModuleElaborator {
         span: decl.span,
       ),
     );
-    env.hashes[decl.ref] = _hasher.hashDecl(decl);
+    env.hashes[decl.ref] =
+        _stdIdentityOfExtern(decl, type) ?? _hasher.hashDecl(decl);
     _own[decl.ref.name] = decl.ref;
     _decls.add(decl);
+  }
+
+  /// An extern naming the same Lean constant as a std entry, with the same
+  /// type, *is* that std constant: it gets the std identity, so
+  /// `extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime` and the prelude's `Prime`
+  /// give equal hashes to equal statements (as two externs naming one Lean
+  /// constant already do).
+  static String? _stdIdentityOfExtern(IrDecl decl, IrTerm type) {
+    if (decl is! IrExtern) return null;
+    for (final e in Prelude.entries) {
+      if (e.leanName == decl.leanName && e.type == type) {
+        return 'std:${e.ref.name}';
+      }
+    }
+    return null;
   }
 
   // =====================================================================
@@ -272,6 +309,7 @@ final class _ModuleElaborator {
     LawDecl() => _elabLaw(d, ref),
     ExternDecl() => _elabExtern(d, ref),
     StructureDecl() => _elabStructure(d, ref),
+    InductiveDecl() => _elabInductive(d, ref),
     InstanceDecl() => _elabInstance(d, ref),
     ProofDecl() => throw StateError('proofs are attached separately'),
   };
@@ -280,7 +318,7 @@ final class _ModuleElaborator {
   /// that the Lean constant really has this type is checked by Lean
   /// (`lean_codegen.dart` emits the check).
   IrExtern _elabExtern(ExternDecl d, ConstRef ref) {
-    final params = _pushParams(d.params);
+    final params = _pushParams(d.params, signature: [d.type]);
     final type = _elabType(d.type).term;
     _defaultLiterals();
     return IrExtern(
@@ -297,7 +335,8 @@ final class _ModuleElaborator {
   }
 
   IrDefinition _elabDefinition(DefinitionDecl d, ConstRef ref) {
-    final params = _pushParams(d.params);
+    // Not the body: a variable used there must be bound by the signature.
+    final params = _pushParams(d.params, signature: [d.resultType]);
     IrTerm? resultType;
     if (d.resultType != null) {
       resultType = _elabType(d.resultType!).term;
@@ -320,7 +359,9 @@ final class _ModuleElaborator {
   }
 
   IrTheorem _elabTheorem(TheoremDecl d, ConstRef ref) {
-    final context = [..._pushParams(d.params)];
+    final context = [
+      ..._pushParams(d.params, signature: [d.given, d.statement]),
+    ];
     var anonymous = 0;
     for (final item in d.given ?? const <GivenItem>[]) {
       switch (item) {
@@ -376,7 +417,7 @@ final class _ModuleElaborator {
   }
 
   IrAxiom _elabAxiom(AxiomDecl d, ConstRef ref) {
-    final params = _pushParams(d.params);
+    final params = _pushParams(d.params, signature: [d.statement]);
     final statement = _elab(d.statement, expected: IrSort.prop);
     _expectProp(statement, d.statement);
     _defaultLiterals();
@@ -392,7 +433,7 @@ final class _ModuleElaborator {
   }
 
   IrLaw _elabLaw(LawDecl d, ConstRef ref) {
-    final params = _pushParams(d.params);
+    final params = _pushParams(d.params, signature: [d.statement]);
     final statement = _elab(d.statement, expected: IrSort.prop);
     _expectProp(statement, d.statement);
     _defaultLiterals();
@@ -494,9 +535,157 @@ final class _ModuleElaborator {
       ],
       fields: fields,
       sort: IrSort(level),
+      isClass: d.isClass,
       span: d.name.span,
     );
   }
+
+  /// An inductive type. Its constructors may mention the type itself
+  /// (`node(left: Tree(α), …)`), through the same self-reference a
+  /// recursive definition uses; Lean checks strict positivity.
+  IrInductive _elabInductive(InductiveDecl d, ConstRef ref) {
+    final params = _pushParams(d.params);
+    _selfRef = ref;
+    _selfType = closePi(_telescope(params), IrSort.type);
+    final constructors = <IrConstructor>[];
+    final seen = <String>{};
+    for (final c in d.constructors) {
+      if (!seen.add(c.name.name)) {
+        _fail(
+          SemanticCodes.duplicateDeclaration,
+          c.name.span,
+          "constructor '${c.name.name}' is declared twice",
+        );
+      }
+      constructors.add(
+        _scoped(() {
+          final fields = [
+            for (final b in c.params ?? const <Binder>[])
+              ..._pushBinder(b, hypothesesForSets: true),
+          ];
+          _defaultLiterals();
+          // Telescope over the parameters and fields; keep the fields.
+          final telescope = _finishTelescope([...params, ...fields]);
+          return IrConstructor(c.name.name, telescope.sublist(params.length));
+        }),
+      );
+    }
+    if (constructors.isEmpty) {
+      _fail(
+        SemanticCodes.unsupportedConstruct,
+        d.name.span,
+        "inductive '${d.name.name}' has no constructors",
+      );
+    }
+    return IrInductive(
+      ref,
+      params: _finishTelescope(params),
+      constructors: constructors,
+      span: d.name.span,
+    );
+  }
+
+  /// Registers each constructor of [t] as a global function, Lean's
+  /// `Type.ctor : {params} → fields → Type params`, exported under its bare
+  /// name too unless the module already declares that name.
+  void _registerConstructors(IrInductive t) => _scoped(() {
+    final paramLocals = <_Local>[];
+    final values = <IrTerm>[];
+    for (final p in t.params) {
+      final local = _push(
+        p.binder.name,
+        instantiateTelescope(p.binder.type, values),
+        p.kind,
+      )..implicit = p.kind != ContextKind.instance;
+      paramLocals.add(local);
+      values.add(local.fvar);
+    }
+    final result = _apply(IrConst(t.ref), values);
+    for (final c in t.constructors) {
+      _scoped(() {
+        final fieldLocals = <_Local>[];
+        final fieldValues = [...values];
+        for (final f in c.fields) {
+          final local = _push(
+            f.binder.name,
+            instantiateTelescope(f.binder.type, fieldValues),
+            f.kind,
+          );
+          fieldLocals.add(local);
+          fieldValues.add(local.fvar);
+        }
+        final telescope = [...paramLocals, ...fieldLocals];
+        final ref = ConstRef(_moduleName, '${t.ref.name}.${c.name}');
+        env.add(
+          ConstInfo(
+            ref: ref,
+            kind: ConstKind.constructor,
+            type: closePi(
+              _telescope(telescope),
+              _abstractAll(result, [for (final l in telescope) l.fvar.id]),
+            ),
+            span: t.span,
+          ),
+        );
+        // Constructors are by name (see the inductive's hash).
+        env.hashes[ref] = '${env.hashes[t.ref]}.${c.name}';
+        if (!_allNames.contains(c.name) && !_own.containsKey(c.name)) {
+          env.alias(c.name, ref);
+          _own[c.name] = ref;
+        }
+        _own['${t.ref.name}.${c.name}'] = ref;
+      });
+    }
+  });
+
+  /// Registers each field of class [s] as a global function, Lean's class
+  /// projection `Class.field : {params} → [self : Class params] → T`. In
+  /// T, earlier fields are those projections applied to the same instance,
+  /// so `op(unit, a)` elaborates against whichever instance Lean finds.
+  /// Each field is also exported under its bare name unless the module
+  /// already declares that name (then only `Class.field` reaches it).
+  void _registerClassFields(IrStructure s) => _scoped(() {
+    final paramLocals = <_Local>[];
+    final values = <IrTerm>[];
+    for (final p in s.params) {
+      final local = _push(
+        p.binder.name,
+        instantiateTelescope(p.binder.type, values),
+        p.kind,
+      )..implicit = p.kind != ContextKind.instance;
+      paramLocals.add(local);
+      values.add(local.fvar);
+    }
+    final self = _push(
+      'self',
+      _apply(IrConst(s.ref), values),
+      ContextKind.instance,
+    );
+    final telescope = [...paramLocals, self];
+    final ids = [for (final l in telescope) l.fvar.id];
+    final fieldValues = [...values];
+    for (final f in s.fields) {
+      final ref = ConstRef(_moduleName, '${s.ref.name}.${f.name}');
+      final type = instantiateTelescope(f.type, fieldValues);
+      env.add(
+        ConstInfo(
+          ref: ref,
+          kind: ConstKind.classField,
+          type: closePi(_telescope(telescope), _abstractAll(type, ids)),
+          span: s.span,
+        ),
+      );
+      // A field's identity is its class's plus its name (fields are
+      // projections by name; see the structure hash).
+      env.hashes[ref] = '${env.hashes[s.ref]}.${f.name}';
+      if (!_allNames.contains(f.name) && !_own.containsKey(f.name)) {
+        env.alias(f.name, ref);
+        _own[f.name] = ref;
+      }
+      _own['${s.ref.name}.${f.name}'] = ref;
+      fieldValues.add(_apply(IrConst(ref), [...values, self.fvar]));
+    }
+  });
 
   /// A structure law: an inline statement, or a reference to a `law`
   /// declaration (applied to arguments, or bare if it has no parameters).
@@ -712,7 +901,7 @@ final class _ModuleElaborator {
       final proofDecl = byName[d.ref.name];
       IrProofSpec? spec;
       if (proofDecl != null) {
-        spec = _proofSpec(proofDecl.step);
+        spec = _proofSpec(proofDecl.step, theorem: d);
         if (spec != null) {
           _decls[i] = d.withProof(spec);
           env.add(
@@ -750,12 +939,26 @@ final class _ModuleElaborator {
   }
 
   /// Validates and converts a proof step; reports and returns null if the
-  /// strategy or its arguments are invalid.
-  IrProofSpec? _proofSpec(ProofStep step) {
+  /// strategy or its arguments are invalid. [theorem] is the theorem being
+  /// proved (absent for instance laws), which a structured proof needs.
+  IrProofSpec? _proofSpec(ProofStep step, {IrTheorem? theorem}) {
     switch (step) {
       case TacticStep(:final text, :final textSpan):
         // The text's own span, so Lean errors map to the tactic's lines.
         return IrTacticProof(text, span: textSpan);
+      case StructuredProof():
+        if (theorem == null) {
+          sink.add(
+            Diagnostic(
+              SemanticCodes.unsupportedConstruct,
+              step.span,
+              'structured proofs (`have`) are for theorems; prove a law with '
+              'a strategy or `by:`',
+            ),
+          );
+          return null;
+        }
+        return _structuredProof(step, theorem);
       case StrategyStep(:final name, :final args, :final span):
         final allowed = _strategyArguments[name.name];
         if (allowed == null) {
@@ -771,6 +974,10 @@ final class _ModuleElaborator {
           );
           return null;
         }
+        final hint = allowed.isEmpty
+            ? "'${name.name}' takes no arguments"
+            : 'arguments: '
+                  '${allowed.entries.map((e) => '${e.key} = ${e.value}').join(', ')}';
         final values = <String, IrStrategyArg>{};
         for (final a in args ?? const <NamedArgument>[]) {
           final arg = a.name.name;
@@ -780,15 +987,18 @@ final class _ModuleElaborator {
               _duration(amount, unit),
             ),
             NameExpr(:final name) => IrNameArg(name),
+            ListExpr(:final elements) => _lemmasArg(elements),
             _ => null,
           };
           final valid =
-              allowed.contains(arg) &&
+              allowed.containsKey(arg) &&
               value != null &&
               !values.containsKey(arg) &&
               switch (arg) {
                 'depth' => value is IrNatArg,
                 'timeout' => value is IrDurationArg,
+                'on' => value is IrNameArg,
+                'using' => value is IrLemmasArg,
                 _ => true,
               };
           if (!valid) {
@@ -796,25 +1006,173 @@ final class _ModuleElaborator {
               Diagnostic(
                 SemanticCodes.invalidStrategyArgument,
                 a.span,
-                allowed.contains(arg)
+                allowed.containsKey(arg)
                     ? (values.containsKey(arg)
                           ? "argument '$arg' given twice"
-                          : "invalid value for '$arg'")
+                          : "invalid value for '$arg': expected "
+                                '${allowed[arg]}')
                     : "strategy '${name.name}' has no argument '$arg'",
-                hints: [
-                  if (allowed.isEmpty)
-                    "'${name.name}' takes no arguments"
-                  else
-                    'arguments: depth = <natural>, timeout = <duration>',
-                ],
+                hints: [hint],
               ),
             );
             return null;
           }
           values[arg] = value;
         }
+        for (final required
+            in _requiredStrategyArguments[name.name] ?? const <String>{}) {
+          if (!values.containsKey(required)) {
+            sink.add(
+              Diagnostic(
+                SemanticCodes.invalidStrategyArgument,
+                span,
+                "strategy '${name.name}' needs the argument '$required'",
+                hints: [
+                  'write `strategy ${name.name}($required = '
+                      '${allowed[required]})`',
+                ],
+              ),
+            );
+            return null;
+          }
+        }
+        if (values['on'] case IrNameArg(value: final variable)
+            when theorem != null && !_bindsVariable(theorem, variable)) {
+          sink.add(
+            Diagnostic(
+              SemanticCodes.invalidStrategyArgument,
+              span,
+              "induction on '$variable', but the theorem has no variable "
+              "'$variable'",
+              hints: [
+                'name a parameter of the theorem or a variable of its '
+                    'leading ∀',
+              ],
+            ),
+          );
+          return null;
+        }
         return IrStrategyProof(name.name, values, span: span);
     }
+  }
+
+  /// The lemmas of `using = [l₁, …]`, or null if an element is not a name.
+  /// A name that is a ProofLang declaration (own, imported, or a class
+  /// field) refers to it; any other name — `Nat.add_comm`, `mul_comm` — is
+  /// taken as a Lean constant, which Lean itself checks.
+  IrLemmasArg? _lemmasArg(List<Expr> elements) {
+    final lemmas = <IrLemmaRef>[];
+    for (final e in elements) {
+      final dotted = _dottedName(e);
+      if (dotted == null) return null;
+      final parts = dotted.split('.');
+      // `Algebra.Groups.mul_one`: everything before the last part is the
+      // module (module names may contain dots).
+      final qualifier = parts.sublist(0, parts.length - 1).join('.');
+      final ref =
+          _own[dotted] ??
+          [for (final m in module.imports) ?env.exportsOf(m)[dotted]]
+              .firstOrNull ??
+          (parts.length > 1 &&
+                  (qualifier == _moduleName ||
+                      module.imports.contains(qualifier))
+              ? (qualifier == _moduleName
+                    ? _own[parts.last]
+                    : env.exportsOf(qualifier)[parts.last])
+              : null);
+      lemmas.add(
+        ref != null ? IrLemmaRef.proofLang(ref) : IrLemmaRef.lean(dotted),
+      );
+    }
+    return IrLemmasArg(lemmas);
+  }
+
+  /// `a`, `A.b.c` as a dotted string; null for any other expression.
+  static String? _dottedName(Expr e) => switch (e) {
+    NameExpr(:final name) => name,
+    FieldAccessExpr(:final target, :final field) => switch (_dottedName(
+      target,
+    )) {
+      final prefix? => '$prefix.${field.name}',
+      null => null,
+    },
+    _ => null,
+  };
+
+  /// Whether [variable] is a parameter of [theorem] or bound by one of the
+  /// leading `∀` of its statement (what `induction` can work on).
+  static bool _bindsVariable(IrTheorem theorem, String variable) {
+    if (theorem.context.any((e) => e.binder.name == variable)) return true;
+    var s = theorem.statement;
+    while (s is IrQuant && s.kind == IrQuantKind.forall) {
+      if (s.binder.name == variable) return true;
+      s = s.body;
+    }
+    return false;
+  }
+
+  /// `have` claims are elaborated in [theorem]'s context, reopened as
+  /// locals, each claim then joining it as a hypothesis for the next ones —
+  /// so they are type-checked ProofLang statements, not opaque text.
+  /// Reports and returns null if a claim or a step is invalid.
+  IrStructuredProof? _structuredProof(StructuredProof p, IrTheorem theorem) {
+    _begin(theorem.ref.name);
+    final locals = <_Local>[];
+    for (final e in theorem.context) {
+      locals.add(
+        _push(
+          e.binder.name,
+          instantiateTelescope(e.binder.type, [for (final l in locals) l.fvar]),
+          e.kind,
+        )..implicit = e.binder.info == BinderInfo.implicit,
+      );
+    }
+    final haves = <IrHave>[];
+    var ok = true;
+    for (final s in p.steps) {
+      try {
+        final claim = _elab(s.statement, expected: IrSort.prop);
+        _expectProp(claim, s.statement);
+        _defaultLiterals();
+        final statement = _finish(
+          _abstractAll(claim.term, [for (final l in locals) l.fvar.id]),
+          s.span,
+        );
+        final proof = s.justification == null
+            ? IrStrategyProof('automatic', const {}, span: s.span)
+            : _proofSpec(s.justification!);
+        if (proof == null) {
+          ok = false;
+        } else {
+          haves.add(
+            IrHave(
+              s.name.name,
+              statement,
+              proof,
+              id: _hasher.hashSequent(_finishTelescope(locals), statement),
+              span: s.span,
+            ),
+          );
+        }
+        // Later claims may use this one, as a hypothesis named after it.
+        locals.add(
+          _push(
+            s.name.name,
+            claim.term,
+            ContextKind.hypothesis,
+            span: s.name.span,
+          ),
+        );
+      } on _ElabError {
+        // Reported; later claims that use this one fail quietly with it.
+        return null;
+      }
+    }
+    final conclusion = p.conclusion == null
+        ? IrStrategyProof('automatic', const {}, span: p.span)
+        : _proofSpec(p.conclusion!);
+    if (!ok || conclusion == null) return null;
+    return IrStructuredProof(haves, conclusion, span: p.span);
   }
 
   static Duration _duration(BigInt amount, DurationUnit unit) {
@@ -875,10 +1233,66 @@ final class _ModuleElaborator {
     }
   }
 
-  List<_Local> _pushParams(List<Binder>? params) => [
+  /// Pushes a declaration's parameters, preceded by its auto-bound type
+  /// variables: a Greek letter (`α`, `β₁`, `γ'`) used in the signature
+  /// [signature] but bound nowhere in it and not a global name becomes an
+  /// implicit `{α: Type}` parameter, as Lean's auto-bound implicits do
+  /// (`doc/type_system.md` §3). Restricting it to Greek letters keeps a
+  /// misspelt ordinary name an error (`PL2006`), never a silent variable.
+  List<_Local> _pushParams(
+    List<Binder>? params, {
+    List<Object?> signature = const [],
+  }) => [
+    for (final name in _autoBound([params, ...signature]))
+      _push(name, IrSort.type, ContextKind.variable)..implicit = true,
     for (final b in params ?? const <Binder>[])
       ..._pushBinder(b, hypothesesForSets: true),
   ];
+
+  /// The auto-bound type variables of [nodes], in order of first use.
+  List<String> _autoBound(List<Object?> nodes) {
+    final used = <String>[];
+    final bound = <String>{};
+    void walk(Object? node) {
+      switch (node) {
+        case NameExpr(:final name):
+          if (!used.contains(name)) used.add(name);
+        case Binder(:final names):
+          bound.addAll(names.map((n) => n.name));
+          walk(node.domain);
+        case AstNode():
+          node.fields.values.forEach(walk);
+        case List():
+          node.forEach(walk);
+      }
+    }
+
+    nodes.forEach(walk);
+    return [
+      for (final name in used)
+        if (_isGreekTypeVariable(name) &&
+            !bound.contains(name) &&
+            _lookupLocal(name) == null &&
+            !_isGlobalName(name))
+          name,
+    ];
+  }
+
+  /// One Greek lower-case letter (λ excepted: it is the lambda token),
+  /// optionally followed by digits, subscripts or primes.
+  static final _greekTypeVariable = RegExp(
+    r"^[α-κμ-ω][0-9₀-₉']*$",
+    unicode: true,
+  );
+
+  static bool _isGreekTypeVariable(String name) =>
+      _greekTypeVariable.hasMatch(name);
+
+  /// Whether [name] resolves to a module-level, imported or std name.
+  bool _isGlobalName(String name) =>
+      _own.containsKey(name) ||
+      module.imports.any((m) => env.exportsOf(m).containsKey(name)) ||
+      Prelude.provides(name);
 
   /// Pushes the locals a binder introduces. With [hypothesesForSets], a
   /// membership binder over a *set* adds a hypothesis `hx : x ∈ S` after
@@ -918,7 +1332,9 @@ final class _ModuleElaborator {
             ? ContextKind.hypothesis
             : (_isClassApp(term) ? ContextKind.instance : ContextKind.variable);
         for (final n in b.names) {
-          pushed.add(_push(n.name, term, kind, span: n.span));
+          pushed.add(
+            _push(n.name, term, kind, span: n.span)..implicit = b.implicit,
+          );
         }
       case BinderKind.untyped:
         for (final n in b.names) {
@@ -1025,7 +1441,8 @@ final class _ModuleElaborator {
   bool _isClassApp(IrTerm type) {
     final (head, _) = appSpine(_unifier.whnf(_meta.instantiate(type)));
     return head is IrConst &&
-        Prelude.byRef(head.ref)?.kind == StdKind.typeClass;
+        (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
+            (env.structure(head.ref)?.isClass ?? false));
   }
 
   /// Abstracts locals out of [term] — always after instantiating solved
@@ -1050,6 +1467,10 @@ final class _ModuleElaborator {
           _abstractAll(locals[i].type, [
             for (var j = 0; j < i; j++) locals[j].fvar.id,
           ]),
+          // Instance entries keep `explicit` info (their kind already prints
+          // them as `[…]` in Lean); changing that would change existing
+          // signatures and hashes.
+          info: locals[i].implicit ? BinderInfo.implicit : BinderInfo.explicit,
         ),
         locals[i].kind,
         span: locals[i].span,
@@ -1165,6 +1586,14 @@ final class _ModuleElaborator {
     }
     if (cur is! NameExpr || _lookupLocal(cur.name) != null) return null;
     parts.insert(0, cur.name);
+    // `MyMonoid.op`: a class field, of this module or an imported one.
+    final joined = parts.join('.');
+    final field =
+        _own[joined] ??
+        [for (final m in module.imports) ?env.exportsOf(m)[joined]].firstOrNull;
+    if (field != null && env[field]?.kind == ConstKind.classField) {
+      return _const(field, e.span);
+    }
     final moduleName = parts.sublist(0, parts.length - 1).join('.');
     if (moduleName != _moduleName && !module.imports.contains(moduleName)) {
       return null;
@@ -1280,8 +1709,33 @@ final class _ModuleElaborator {
           s,
           'a duration is only meaningful as a strategy argument',
         );
+      case ListExpr():
+        _fail(
+          SemanticCodes.unsupportedConstruct,
+          s,
+          'a list `[…]` is only meaningful as a strategy argument',
+          hints: ['for a finite set, write `{a, b}`'],
+        );
       case BinaryExpr():
         return _elabBinary(e);
+      case RelationChainExpr(:final operands, :final ops):
+        // `a < b ≤ c` means `a < b ∧ b ≤ c` (right-nested, as `∧` is), so it
+        // has the same meaning and hash as that spelled-out conjunction.
+        Expr conj = BinaryExpr(
+          s,
+          ops.last,
+          operands[ops.length - 1],
+          operands[ops.length],
+        );
+        for (var i = ops.length - 2; i >= 0; i--) {
+          conj = BinaryExpr(
+            s,
+            BinaryOperator.and,
+            BinaryExpr(s, ops[i], operands[i], operands[i + 1]),
+            conj,
+          );
+        }
+        return _elab(conj, expected: expected);
       case UnaryExpr(op: UnaryOperator.not, :final operand):
         final p = _elab(operand, expected: IrSort.prop);
         _expectProp(p, operand);
@@ -1301,13 +1755,21 @@ final class _ModuleElaborator {
           return _instantiateImplicits(_resolvedTerm(qualified, s));
         }
         return _elabProjection(e);
-      case IndexExpr():
-        _fail(
-          SemanticCodes.unsupportedConstruct,
-          s,
-          'indexing `a[i]` is not supported in edition 1',
-          hints: ['apply the sequence as a function: `a(i)`'],
-        );
+      case IndexExpr(:final target, :final index):
+        // `a[i]` for a sequence `a: ℕ → α` (any function, in fact) is the
+        // application `a(i)`: same IR, so the same meaning and hash.
+        final f = _elab(target);
+        final ft = _unifier.whnf(_meta.instantiate(f.type));
+        if (ft is! IrPi) {
+          _fail(
+            SemanticCodes.unsupportedConstruct,
+            s,
+            "'${target.span.text}' has type ${_pp(f.type)}; `a[i]` indexes "
+            'a sequence (a function such as ℕ → ℝ)',
+            hints: ['write the sequence as a function: `a: ℕ → ℝ`'],
+          );
+        }
+        return _elabCall(f, [index], s);
       case TupleExpr(:final elements):
         final items = [for (final x in elements) _elab(x)];
         var type = items.last.type;
@@ -1331,6 +1793,8 @@ final class _ModuleElaborator {
         );
       case SetBuilderExpr(:final binder, :final predicate):
         return _elabSetBuilder(binder, predicate, s);
+      case SetImageExpr(:final value, :final binder):
+        return _elabSetImage(value, binder, s);
       case QuantifierExpr(:final quantifier, :final binders, :final body):
         return _elabQuantifier(quantifier, binders, body, s);
       case BigOperatorExpr(:final op, :final binder, :final body):
@@ -1798,6 +2262,41 @@ final class _ModuleElaborator {
     );
   });
 
+  /// `{f(x) | x ∈ S}` is `Finset.image (λ x ↦ f(x)) S` for a finite S and
+  /// `Set.image (λ x ↦ f(x)) S` for a set; the result is a collection of
+  /// the value's type, of the same kind as S.
+  _Typed _elabSetImage(Expr value, Binder binder, SourceSpan span) =>
+      _scoped(() {
+        final local = _pushBinder(binder, hypothesesForSets: false).single;
+        if (local.bound == null) {
+          _fail(
+            TypeCodes.notASet,
+            binder.domain!.span,
+            "a set image ranges over a set, but '${binder.domain!.span.text}' "
+            'is a type',
+            hints: ['write `{f(x) | x ∈ S}` with S : Set(α) or Finset(α)'],
+          );
+        }
+        final v = _elab(value);
+        final valueType = _meta.instantiate(v.type);
+        final fn = IrLam(
+          IrBinder(local.name, local.type),
+          _abstractOne(v.term, local.fvar.id),
+        );
+        final (entry, former) = local.boundIsFinite
+            ? (Prelude.finsetImage, Prelude.finset)
+            : (Prelude.setImage, Prelude.set);
+        return (
+          term: _apply(entry.term, [
+            local.type,
+            valueType,
+            fn,
+            local.bound!,
+          ], span: span),
+          type: IrApp(former.term, valueType),
+        );
+      });
+
   _Typed _elabSetBuilder(Binder binder, Expr predicate, SourceSpan span) =>
       _scoped(() {
         if (binder.names.length != 1) {
@@ -1929,9 +2428,21 @@ final class _ModuleElaborator {
     );
   }
 
-  /// Edition-1 patterns: a variable, a natural literal, or `p + n` (the
-  /// successor patterns of ℕ, as Lean accepts them).
+  /// Patterns: a variable, a natural literal, `p + n` (the successor
+  /// patterns of ℕ, as Lean accepts them), or a constructor of an
+  /// inductive type applied to sub-patterns (`leaf`, `node(l, v, r)`).
   IrTerm _elabPattern(Expr p, IrTerm type) {
+    // A constructor, bare (`leaf`) or applied (`node(l, v, r)`).
+    final (head, args) = switch (p) {
+      CallExpr(:final callee, :final args) => (_dottedName(callee), args),
+      NameExpr(:final name) => (name, const <Expr>[]),
+      _ => (null, const <Expr>[]),
+    };
+    if (head != null) {
+      if (_constructorNamed(head) case final ctor?) {
+        return _constructorPattern(ctor, args, type, p);
+      }
+    }
     switch (p) {
       case NameExpr(:final name):
         return _push(name, type, ContextKind.variable, span: p.span).fvar;
@@ -1950,9 +2461,68 @@ final class _ModuleElaborator {
           SemanticCodes.invalidPattern,
           p.span,
           "'${p.span.text}' is not a valid pattern",
-          hints: ['patterns are variables, naturals, or `k + n`'],
+          hints: [
+            'patterns are variables, naturals, `k + n`, or constructors '
+                '`c(p₁, …)`',
+          ],
         );
     }
+  }
+
+  /// The constructor [name] (bare or `Type.ctor`) refers to, if any — in
+  /// a pattern, such a name matches the constructor instead of binding a
+  /// variable (as in Lean).
+  ConstRef? _constructorNamed(String name) {
+    if (_lookupLocal(name) != null) return null;
+    final ref =
+        _own[name] ??
+        [for (final m in module.imports) ?env.exportsOf(m)[name]].firstOrNull;
+    return ref != null && env[ref]?.kind == ConstKind.constructor ? ref : null;
+  }
+
+  /// `ctor(p₁, …, pₙ)` as a pattern of [type]: the constructor's implicit
+  /// parameters are inferred, each sub-pattern gets its field's type, and
+  /// the result must be [type].
+  IrTerm _constructorPattern(
+    ConstRef ctor,
+    List<Expr> args,
+    IrTerm type,
+    Expr source,
+  ) {
+    final t = _instantiateImplicits((
+      term: IrConst(ctor, span: source.span),
+      type: env[ctor]!.type,
+    ));
+    var term = t.term;
+    var ty = _unifier.whnf(_meta.instantiate(t.type));
+    for (final a in args) {
+      if (ty is! IrPi) {
+        _fail(
+          SemanticCodes.invalidPattern,
+          a.span,
+          "constructor '${ctor.name}' takes fewer arguments",
+        );
+      }
+      final sub = _elabPattern(a, ty.binder.type);
+      term = IrApp(term, sub, span: source.span);
+      ty = _unifier.whnf(_meta.instantiate(instantiate(ty.body, sub)));
+    }
+    if (ty is IrPi) {
+      _fail(
+        SemanticCodes.invalidPattern,
+        source.span,
+        "constructor '${ctor.name}' needs more arguments",
+      );
+    }
+    if (!_unifier.unify(ty, type)) {
+      _fail(
+        TypeCodes.typeMismatch,
+        source.span,
+        "pattern '${source.span.text}' has type ${_pp(ty)}, but the matched "
+        'value has type ${_pp(type)}',
+      );
+    }
+    return term;
   }
 }
 

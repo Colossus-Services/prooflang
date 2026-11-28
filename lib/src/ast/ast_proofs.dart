@@ -67,6 +67,56 @@ final class TacticStep extends ProofStep {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitTacticStep(this);
 }
 
+/// A structured proof: intermediate claims in ProofLang, each justified on
+/// its own, then the goal (language spec §6.1):
+///
+/// ```
+/// proof t:
+///     have h1: P            -- justified by `strategy automatic`
+///     have h2: Q
+///         by: …             -- or an explicit step
+///     strategy automatic    -- closes the goal (optional: automatic)
+/// ```
+///
+/// Each claim is elaborated and type-checked like any statement, and may
+/// use the theorem's parameters and the earlier claims.
+final class StructuredProof extends ProofStep {
+  final List<HaveStep> steps;
+
+  /// How the goal is closed once every claim is proved; `null` means
+  /// `strategy automatic`.
+  final ProofStep? conclusion;
+
+  StructuredProof(super.span, List<HaveStep> steps, this.conclusion)
+    : steps = _frozen(steps);
+
+  @override
+  Map<String, Object?> get fields => {'steps': steps, 'conclusion': conclusion};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitStructuredProof(this);
+}
+
+/// `have name: statement`, optionally followed by an indented step that
+/// proves it (`null` means `strategy automatic`).
+final class HaveStep extends AstNode {
+  final Identifier name;
+  final Expr statement;
+  final ProofStep? justification;
+
+  const HaveStep(super.span, this.name, this.statement, this.justification);
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'statement': statement,
+    'justification': justification,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitHaveStep(this);
+}
+
 /// How a binder's domain was written (language spec §4.1).
 enum BinderKind {
   /// `x ∈ D` — D may be a type or a set; semantic analysis decides.
@@ -95,15 +145,21 @@ final class Binder extends AstNode {
   /// The relation of a [BinderKind.relation] binder, else null.
   final BinaryOperator? relation;
 
+  /// `{α: Type}` in a parameter list: an implicit parameter, which callers
+  /// never pass (it is inferred, as in Lean). Always [BinderKind.typed].
+  final bool implicit;
+
   Binder(
     super.span,
     List<Identifier> names,
     this.kind,
     this.domain, {
     this.relation,
+    this.implicit = false,
   }) : names = _frozen(names),
        assert((kind == BinderKind.untyped) == (domain == null)),
-       assert((kind == BinderKind.relation) == (relation != null));
+       assert((kind == BinderKind.relation) == (relation != null)),
+       assert(!implicit || kind == BinderKind.typed);
 
   /// The relations a binder may use (`∀ x > 0`), as Lean's binder
   /// predicates allow; `=` is excluded, as in Lean.
@@ -125,6 +181,8 @@ final class Binder extends AstNode {
     // Only present for relation binders, so other binders' dumps (and the
     // goldens pinning them) are unchanged.
     'relation': ?relation,
+    // Likewise only present when set.
+    if (implicit) 'implicit': true,
   };
 
   @override

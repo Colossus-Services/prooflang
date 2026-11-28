@@ -146,6 +146,12 @@ String _render(Compilation c) {
             'extern ${d.ref.name}($ctx) : ${printer.term(type, names)}'
             ' = $leanName  {$hash}',
           );
+        case IrInductive(:final params, :final constructors):
+          final (ctx, _) = printer.context(params);
+          out.writeln(
+            'inductive ${d.ref.name}($ctx): '
+            '${constructors.map((c) => c.name).join(' | ')}  {$hash}',
+          );
         case IrStructure(:final params, :final fields, :final sort):
           final (ctx, names) = printer.context(params);
           out.writeln(
@@ -177,6 +183,7 @@ String _render(Compilation c) {
         null => 'open',
         IrStrategyProof(:final name) => 'strategy $name',
         IrTacticProof() => 'by',
+        IrStructuredProof() => 'structured',
       };
       out.writeln(
         '  obligation $origin [$proof]: ${printer.sequent(o.context, o.goal)}',

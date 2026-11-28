@@ -1,3 +1,76 @@
+## 0.4.0
+
+Proof automation (Phase 5), a richer language, more of the standard
+library, and an importer for whole Mathlib modules.
+
+- **Proofs.**
+  - **Structured proofs.** `have name: P` claims are stated in ProofLang and
+    type-checked, each justified by an indented step (default
+    `strategy automatic`), with an optional closing step. Each claim is its
+    own obligation; in Lean it becomes a `have … := by …`.
+  - **`strategy induction(on = n)`**, on a parameter or a leading-`∀`
+    variable. Each case unfolds the user definitions in the goal first.
+  - **`strategy simplify(using = [l…])`** and **`rewrite(using = [l…])`**.
+    Lemmas are ProofLang declarations or Lean names. List arguments `[…]`
+    are new.
+  - **The lemma index.** `simplify` without `using` uses earlier theorems
+    whose left side is headed by a constant that occurs in the goal.
+  - **`strategy search(depth, timeout)` is a real search.** It is a
+    best-first tactic search inside Lean (`ProofLangSearch.lean`, shipped
+    as a support module), over a tactic alphabet plus the indexed lemmas.
+    It is ranked by remaining goals, and steps that close a goal cost no
+    depth. The script it finds is reported (`PL4003`, with a `by:` hint)
+    and stored in the verification record. Finding nothing is an error,
+    never a `sorry`. `PL4002` (the old fallback) is retired.
+- **Language.**
+  - **Implicit parameters** `{α: Type}` are inferred at each use.
+    **Auto-bound type variables:** an unbound Greek letter in a signature
+    becomes `{α: Type}`.
+  - **User typeclasses**, written `class Name(params): …`. Instances become
+    Lean `instance`s, found by instance search. Fields are global functions
+    (`op(unit, a)`, or `MyMonoid.op`), and a binder of class type is an
+    instance binder.
+  - **`inductive` declarations** with constructors (`leaf`,
+    `node(l: Tree(α), v ∈ α, r: Tree(α))`). Constructors are functions with
+    implicit parameters, and `match` takes constructor patterns.
+  - **Relation chains**: `0 < x ≤ 1` means `0 < x ∧ x ≤ 1`, for chains that
+    point one way.
+  - **Set image** `{f(x) | x ∈ S}` maps to `Finset.image` / `Set.image`.
+  - **Sequence indexing** `a[i]` means `a(i)`.
+  - `class`, `inductive`, `have`, `prod` and `sum` are soft keywords.
+- **Standard library.**
+  - **NumberTheory:** `Prime`, `Coprime`, `ModEq`, `totient`/`φ`,
+    `divisors`, `factorial`.
+  - **Analysis:** `Filter`, `atTop`, `nhds`, `Tendsto`, plus the `Preorder`
+    and `TopologicalSpace` classes.
+  - An `extern` naming the same Lean constant, with the same type, as a std
+    entry has that entry's identity.
+- **Importer.**
+  - **Definitions:** a convertible body becomes a ProofLang `definition`.
+    Lean's compiled recursion or matching falls back to an `extern`, and a
+    definition the prelude provides is not redeclared.
+  - Externs keep **implicit parameters**, and instance parameters of prelude
+    classes.
+  - **`import-lean <Module> --all`** imports every theorem and definition
+    the module declares, skipping generated declarations.
+  - **The Lean → ProofLang → Lean round-trip suite** covers
+    `Mathlib.Data.Nat.Dist` (20 theorems) and `Mathlib.Data.Nat.Factorial.
+    Basic` (71). Every theorem kernel-verifies through ProofLang.
+  - A mismatched self-check now prints the generated text, and unprintable
+    names are reported instead of crashing.
+- **Fixes.**
+  - Finite filters and images over user-defined predicates compile
+    (`open Classical`).
+  - The importer classified hypotheses over std predicates
+    (`h: Coprime(x, n)`) as data; the self-check caught it.
+  - Constants applied only to implicit arguments print without
+    parentheses in Lean.
+- **Examples.**
+  - The Euclid and Euler imports now use the standard library. The Euclid
+    hash moved to `pl1:1f55b3e1…2231`, with the identity it pins unchanged.
+  - Euler states its permutation step with set image, and uses the
+    prelude's `Prime`.
+
 ## 0.3.0
 
 Finite sets and big operators, demonstrated on Euler's theorem

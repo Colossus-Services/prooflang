@@ -41,14 +41,14 @@ T ::= Sort u | Type u | Prop                    -- universes (Prop = Sort 0)
 | `Prop`, `Type`, `Type u` | yes. Universe *variables* are inferred and printed as `u`, `v`. | explicit universe polymorphism syntax |
 | Dependent functions (Π) | yes | — |
 | Dependent pairs (Σ) | yes | — |
-| Type variables | yes, declared as parameters: `(α: Type, …)` | **auto-bound** implicit variables: an unbound Greek letter in a signature becoming `{α : Type u}`. Planned but *not* implemented in Phase 2. Until then an unbound `α` is `PL2006` |
-| Implicit arguments | inserted for std signatures (`max`, `inv`: `{α : Type} → …`). Display printers hide them | `{}` syntax in ProofLang |
-| Typeclass constraints | yes, for std classes (`Group`, `Field`, `LinearOrder` …) via `[inst]` in generated Lean | user-declared classes (`structure … as class`) |
+| Type variables | yes, declared as parameters: `(α: Type, …)`. **Auto-bound** since 0.4.0: an unbound Greek letter in a signature becomes `{α : Type}` (universe 0; `language_spec.md` §4). Any other unbound name is still `PL2006` | universe-polymorphic auto-binding (`Type u`) |
+| Implicit arguments | inserted for std signatures (`max`, `inv`: `{α : Type} → …`). Since 0.4.0, also `{α: Type}` parameters in ProofLang, inferred at every use | — |
+| Typeclass constraints | yes, for std classes (`Group`, `Field`, `LinearOrder` …) via `[inst]` in generated Lean. Since 0.4.0, also user classes (`class Name(…):`), found by Lean's instance search | — |
 | Subtypes | yes | — |
 | Coercions | ℕ → ℤ → ℚ → ℝ → ℂ only, inserted as `↑` | user coercions |
-| Inductive types | used (ℕ, lists, from std); **declaring** them is Phase 2 stretch | `inductive` declarations |
+| Inductive types | used (ℕ, lists, from std). Since 0.4.0, also `inductive` declarations, with constructor patterns in `match`; positivity and termination are checked by Lean | indexed families, mutual inductives |
 | Propositions as types | yes. Hypotheses are binders of `Prop` type | — |
-| Structures | yes, as Lean `structure`s whose laws are `Prop` fields | `class` and instance search for user structures |
+| Structures | yes, as Lean `structure`s whose laws are `Prop` fields. A `class` is a structure found by instance search | — |
 
 ## 4. Inference
 

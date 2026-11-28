@@ -103,6 +103,24 @@ final class BinaryExpr extends Expr {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitBinary(this);
 }
 
+/// `a < b ≤ c`: a chain of relations all pointing the same way (`< ≤ =` or
+/// `> ≥ =`), meaning `a < b ∧ b ≤ c`. [operands] has one more element than
+/// [ops].
+final class RelationChainExpr extends Expr {
+  final List<Expr> operands;
+  final List<BinaryOperator> ops;
+
+  RelationChainExpr(super.span, List<Expr> operands, List<BinaryOperator> ops)
+    : operands = _frozen(operands),
+      ops = _frozen(ops);
+
+  @override
+  Map<String, Object?> get fields => {'operands': operands, 'ops': ops};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitRelationChain(this);
+}
+
 final class UnaryExpr extends Expr {
   final UnaryOperator op;
   final Expr operand;
@@ -171,6 +189,20 @@ final class TupleExpr extends Expr {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitTuple(this);
 }
 
+/// `[a, b, …]`: a list — only meaningful as a strategy argument
+/// (`strategy simplify(using = [add_zero, mul_comm])`).
+final class ListExpr extends Expr {
+  final List<Expr> elements;
+
+  ListExpr(super.span, List<Expr> elements) : elements = _frozen(elements);
+
+  @override
+  Map<String, Object?> get fields => {'elements': elements};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitList(this);
+}
+
 /// `{a, b, …}` (possibly empty).
 final class SetLiteralExpr extends Expr {
   final List<Expr> elements;
@@ -197,6 +229,23 @@ final class SetBuilderExpr extends Expr {
 
   @override
   R accept<R>(AstVisitor<R> visitor) => visitor.visitSetBuilder(this);
+}
+
+/// `{f(x) | x ∈ S}`: the image of S under `x ↦ f(x)` (Mathlib's
+/// `Finset.image` for a finite S, `Set.image` for a set).
+final class SetImageExpr extends Expr {
+  final Expr value;
+
+  /// A membership binder `x ∈ S` (one name).
+  final Binder binder;
+
+  const SetImageExpr(super.span, this.value, this.binder);
+
+  @override
+  Map<String, Object?> get fields => {'value': value, 'binder': binder};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitSetImage(this);
 }
 
 /// `|x|`.

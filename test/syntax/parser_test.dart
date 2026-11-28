@@ -15,6 +15,8 @@ String sx(Expr e) => switch (e) {
   BoolLiteral(:final value) => '$value',
   BinaryExpr(:final op, :final left, :final right) =>
     '(${op.symbol} ${sx(left)} ${sx(right)})',
+  RelationChainExpr(:final operands, :final ops) =>
+    '(chain ${sx(operands.first)}${[for (var i = 0; i < ops.length; i++) ' ${ops[i].symbol} ${sx(operands[i + 1])}'].join()})',
   UnaryExpr(:final op, :final operand) => '(${op.symbol} ${sx(operand)})',
   CallExpr(:final callee, :final args) =>
     '(call ${sx(callee)}${args.map((a) => ' ${sx(a)}').join()})',
@@ -23,8 +25,11 @@ String sx(Expr e) => switch (e) {
     '(. ${sx(target)} ${field.name})',
   TupleExpr(:final elements) => '(tuple ${elements.map(sx).join(' ')})',
   SetLiteralExpr(:final elements) => '(set ${elements.map(sx).join(' ')})',
+  ListExpr(:final elements) => '(list ${elements.map(sx).join(' ')})',
   SetBuilderExpr(:final binder, :final predicate) =>
     '(setOf ${sb(binder)} ${sx(predicate)})',
+  SetImageExpr(:final value, :final binder) =>
+    '(image ${sx(value)} ${sb(binder)})',
   AbsExpr(:final operand) => '(abs ${sx(operand)})',
   QuantifierExpr(:final quantifier, :final binders, :final body) =>
     '(${quantifier.symbol} ${binders.map(sb).join(' ')} ${sx(body)})',
@@ -317,11 +322,18 @@ void main() {
   });
 
   group('diagnostics and recovery', () {
-    test('chained relations are rejected with a hint', () {
-      final r = parseString('theorem t: 0 < x < 1\n');
+    test('mixed-direction chains are rejected with a hint', () {
+      final r = parseString('theorem t: 0 < x > 1\n');
       final d = r.diagnostics.single;
       expect(d.code, ParseCodes.chainedRelation);
-      expect(d.hints.single, contains('0 < x ∧ x < 1'));
+      expect(d.hints.single, contains('all one way'));
+    });
+
+    test('same-direction chains parse as one chain', () {
+      final r = parseString('theorem t: 0 < x ≤ 1\n');
+      expect(r.diagnostics, isEmpty);
+      final t = r.module.declarations.single as TheoremDecl;
+      expect(sx(t.statement), '(chain 0 < x ≤ 1)');
     });
 
     test('missing colon after theorem name', () {

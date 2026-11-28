@@ -64,6 +64,9 @@ final class AstPrinter {
     ProofDecl() =>
       'proof ${d.name.name}:\n$_step${_proofStep(d.step, _step)}\n',
     StructureDecl() => _structure(d),
+    InductiveDecl(:final name, :final params, :final constructors) =>
+      'inductive ${name.name}${_params(params)}:\n'
+          '${constructors.map((c) => '$_step${c.name.name}${_params(c.params)}\n').join()}',
     InstanceDecl() => _instance(d),
   };
 
@@ -97,7 +100,9 @@ final class AstPrinter {
   }
 
   String _structure(StructureDecl d) {
-    final out = StringBuffer('structure ${d.name.name}${_params(d.params)}');
+    final out = StringBuffer(
+      '${d.isClass ? 'class' : 'structure'} ${d.name.name}${_params(d.params)}',
+    );
     if (d.parents.isNotEmpty) {
       out.write(' extends ${d.parents.map(_list).join(', ')}');
     }
@@ -148,6 +153,14 @@ final class AstPrinter {
     TacticStep(:final text, inline: true) => 'by: $text',
     TacticStep(:final text) =>
       'by:\n${text.split('\n').map((l) => l.isEmpty ? '' : '$lineIndent$_step$l').join('\n')}',
+    // One claim per line, each justification indented under its claim;
+    // the caller has already written [lineIndent] before the first line.
+    StructuredProof(:final steps, :final conclusion) => [
+      for (final s in steps)
+        'have ${s.name.name}: ${printExpr(s.statement, indent: lineIndent)}'
+            '${s.justification == null ? '' : '\n$lineIndent$_step${_proofStep(s.justification!, '$lineIndent$_step')}'}',
+      if (conclusion != null) _proofStep(conclusion, lineIndent),
+    ].join('\n$lineIndent'),
   };
 
   String _params(List<Binder>? params) =>
@@ -159,6 +172,9 @@ final class AstPrinter {
   /// in them are parenthesised.
   String _binder(Binder b, {String indent = ''}) {
     final names = b.names.map((n) => n.name).join(', ');
+    if (b.implicit) {
+      return '{$names: ${_expr(b.domain!, 0, tail: true, indent: indent)}}';
+    }
     return switch (b.kind) {
       BinderKind.membership =>
         '$names ∈ ${_expr(b.domain!, BinaryOperator.relationPower + 1, tail: false, indent: indent)}',
@@ -186,6 +202,7 @@ final class AstPrinter {
   /// forms bind tightest.
   static int _power(Expr e) => switch (e) {
     BinaryExpr(:final op) => op.bindingPower,
+    RelationChainExpr(:final ops) => ops.first.bindingPower,
     UnaryExpr(:final op) => op.bindingPower,
     QuantifierExpr() ||
     BigOperatorExpr() ||
@@ -246,6 +263,20 @@ final class AstPrinter {
         final l = _expr(left, lp, tail: false, indent: indent);
         final r = _expr(right, rp, tail: tail, indent: indent);
         return '$l ${op.symbol} $r';
+      case RelationChainExpr(:final operands, :final ops):
+        // Relations are non-associative, so every operand binds tighter.
+        final p = ops.first.bindingPower + 1;
+        final out = StringBuffer(
+          _expr(operands.first, p, tail: false, indent: indent),
+        );
+        for (var i = 0; i < ops.length; i++) {
+          final last = i == ops.length - 1;
+          out.write(' ${ops[i].symbol} ');
+          out.write(
+            _expr(operands[i + 1], p, tail: last && tail, indent: indent),
+          );
+        }
+        return out.toString();
       case UnaryExpr(:final op, :final operand):
         final inner = _expr(
           operand,
@@ -269,8 +300,14 @@ final class AstPrinter {
         return '(${elements.map(_list).join(', ')})';
       case SetLiteralExpr(:final elements):
         return '{${elements.map(_list).join(', ')}}';
+      case ListExpr(:final elements):
+        return '[${elements.map(_list).join(', ')}]';
       case SetBuilderExpr(:final binder, :final predicate):
         return '{${_binder(binder)} | ${printExpr(predicate)}}';
+      case SetImageExpr(:final value, :final binder):
+        // No parentheses needed: `|` is never a binary operator, so every
+        // expression form stops before it.
+        return '{${printExpr(value)} | ${_binder(binder)}}';
       case AbsExpr(:final operand):
         return '|${printExpr(operand)}|';
       case QuantifierExpr(:final quantifier, :final binders, :final body):

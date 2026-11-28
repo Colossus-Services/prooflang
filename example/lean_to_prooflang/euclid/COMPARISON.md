@@ -56,8 +56,9 @@ prooflang import-lean Mathlib.Data.Nat.Prime.Infinite \
    plus the type and defining module of every constant it uses.
 2. **It is converted to ProofLang IR.** The constants Lean elaborates notation
    into (`LE.le`, `And`, `Exists`, instance arguments) become ProofLang
-   operators. The foreign constant `Nat.Prime` becomes an
-   [`extern`](../../../doc/language_spec.md).
+   operators. `Nat.Prime` becomes the standard library's `Prime` (since 0.4.0).
+   Before that, it was an [`extern`](../../../doc/language_spec.md), which is
+   still what any constant outside the standard library becomes.
 3. **It is printed as ProofLang**, with meaning-preserving rewrites:
    `n ≤ p ∧ …` under `∃ p` becomes the binder `∃ p ≥ n`.
 4. **It is checked twice.**
@@ -73,12 +74,10 @@ The result:
 ```
 import lean Mathlib.Data.Nat.Prime.Infinite
 
-extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime from Mathlib.Data.Nat.Prime.Defs
-
-theorem exists_infinite_primes(n ∈ ℕ): ∃ p ≥ n: NatPrime(p)
+theorem exists_infinite_primes(n ∈ ℕ): ∃ p ≥ n: Prime(p)
 ```
 
-`∃ p ≥ n: NatPrime(p)` reads closer to the mathematics than Lean's
+`∃ p ≥ n: Prime(p)` reads closer to the mathematics than Lean's
 `∃ p, n ≤ p ∧ Prime p`, and the semantic hash confirms it is the same statement.
 
 ## 2. Re-expressing it: `Euclid.prooflang`
@@ -113,9 +112,16 @@ theorem euclid_mathlib(n ∈ ℕ): ∃ p ≥ n: NatPrime(p)
 ```
 
 **`euclid_mathlib` and the imported `exists_infinite_primes` have the same
-semantic hash**, `pl1:cc609a9a…dc0f`. ProofLang identifies them as the same
-statement, across different names, modules and proofs. Lean independently
-kernel-verifies both, one by citing Mathlib and the other self-contained.
+semantic hash**, `pl1:1f55b3e1…2231`. ProofLang identifies them as the same
+statement, across different names, modules and proofs, and across spellings:
+the extern `NatPrime` names the same Lean constant, with the same type, as
+the standard library's `Prime`, so it has the same identity. Lean
+independently kernel-verifies both, one by citing Mathlib and the other
+self-contained.
+
+(Before 0.4.0 the import produced an extern too, and the hash was
+`pl1:cc609a9a…dc0f`. The standard library's `Prime` changed the identity of
+`Nat.Prime`, not the meaning of the statement.)
 
 ## 3. Measured: is it shorter?
 

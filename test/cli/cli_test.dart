@@ -51,6 +51,17 @@ void main() {
       expect(out, contains('#print axioms Benchmark.PositiveProduct.'));
     });
 
+    test('import-lean takes either --decl or --all, not both', () async {
+      for (final args in [
+        ['import-lean', 'Mathlib.Data.Nat.Dist'],
+        ['import-lean', 'Mathlib.Data.Nat.Dist', '--all', '--decl', 'Nat.dist'],
+      ]) {
+        final (code, _, err) = await run(args);
+        expect(code, 64, reason: args.join(' '));
+        expect(err, contains('Give either --decl (one or more) or --all.'));
+      }
+    });
+
     test('export-lean writes a Lake project without running Lean', () async {
       write('T.prooflang', 'module T\ntheorem t: 1 = 1\nproof t: by: rfl\n');
       final (code, out, _) = await run(['export-lean', tmp.path]);
@@ -156,7 +167,7 @@ void main() {
     });
 
     test('errors exit 1 and are labelled with their phase', () async {
-      final f = write('bad.prooflang', 'theorem t: 0 < x < 1\n');
+      final f = write('bad.prooflang', 'theorem t: 0 < x > 1\n');
       final (code, out, _) = await run(['check', f.path]);
       expect(code, 1);
       expect(out, contains('error[PL1101]'));

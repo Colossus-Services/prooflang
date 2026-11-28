@@ -37,9 +37,7 @@ module Imported
 
 import lean Mathlib.Data.Nat.Prime.Infinite
 
-extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime from Mathlib.Data.Nat.Prime.Defs
-
-theorem exists_infinite_primes(n ∈ ℕ): ∃ p ≥ n: NatPrime(p)
+theorem exists_infinite_primes(n ∈ ℕ): ∃ p ≥ n: Prime(p)
 
 proof exists_infinite_primes:
     by: exact @Nat.exists_infinite_primes n
@@ -53,6 +51,37 @@ proof exists_infinite_primes:
     for (final d in [...imported.externs, ...imported.theorems]) {
       expect(m.hashes[d.ref], imported.hashes[d.ref], reason: d.ref.name);
     }
+  });
+
+  test('Euler: std predicates are hypotheses, and the round trip holds', () {
+    // Mathlib's `Nat.ModEq.pow_totient` (exporter output, v4.36.0). Its
+    // `h : Nat.Coprime x n` maps to the std `Coprime` and must stay a
+    // hypothesis, or re-elaboration would change the hash.
+    final export = LeanExport.fromJson(
+      jsonDecode(
+        File('test/importer/fixtures/pow_totient.json').readAsStringSync(),
+      ) as Map<String, Object?>,
+    );
+    final euler = LeanToIr(export, module: 'Imported').convert();
+    expect(euler.problems, isEmpty);
+    expect(euler.externs, isEmpty);
+    final t = euler.theorems.single;
+    expect(t.context.map((e) => e.kind), [
+      ContextKind.variable,
+      ContextKind.variable,
+      ContextKind.hypothesis,
+    ]);
+    final printed = const ImportPrinter().print(euler);
+    expect(
+      printed,
+      contains(
+        'theorem pow_totient(x ∈ ℕ, n ∈ ℕ, h: Coprime(x, n)): '
+        'ModEq(n, x ^ totient(n), 1)',
+      ),
+    );
+    final c = compileSources({'proj/Imported.prooflang': printed});
+    expectClean(c);
+    expect(moduleNamed(c, 'Imported').hashes[t.ref], euler.hashes[t.ref]);
   });
 
   test('comment lines head the file', () {

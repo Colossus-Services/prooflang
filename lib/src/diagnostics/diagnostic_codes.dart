@@ -241,10 +241,20 @@ abstract final class SemanticCodes {
 
 /// Codes emitted by the proof engine (PL4xxx).
 abstract final class ProofCodes {
+  /// Retired in 0.4.0, when every strategy was implemented; kept so the
+  /// code is never reused for another meaning.
   static const strategyFallback = DiagnosticCode(
     'PL4002',
     CompilerPhase.proofGeneration,
     'strategy not yet implemented; using the automatic portfolio',
+    defaultSeverity: Severity.info,
+  );
+
+  /// `strategy search` found a proof; the message carries the script.
+  static const searchFound = DiagnosticCode(
+    'PL4003',
+    CompilerPhase.proofGeneration,
+    'search found a proof',
     defaultSeverity: Severity.info,
   );
 }

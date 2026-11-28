@@ -88,13 +88,26 @@ abstract final class LeanNames {
   static String leanModuleOf(String module) =>
       '${LeanToolchain.libraryName}.$module';
 
+  /// The support module holding the `prooflang_search` tactic
+  /// (`lib/src/lean/ProofLangSearch.lean`), written into the generated
+  /// project when a module uses `strategy search`. The ProofLang module
+  /// name `ProofLangSearch` is therefore reserved.
+  static String get searchModule => leanModuleOf('ProofLangSearch');
+
+  /// [searchModule]'s file, relative to the project root.
+  static String get searchModuleFile =>
+      '${LeanToolchain.libraryName}/ProofLangSearch.lean';
+
   /// Path of that module's file, relative to the Lean project root.
   static String leanFileOf(String module) =>
       '${LeanToolchain.libraryName}/${module.split('.').join('/')}.lean';
 
   /// Fully qualified Lean name of a user declaration.
+  ///
+  /// Only class fields (`Monoid.op`, Lean's projection) have a dotted
+  /// name; each part is escaped on its own.
   static String declaration(ConstRef ref) =>
-      '${namespaceOf(ref.module)}.${component(ref.name)}';
+      '${namespaceOf(ref.module)}.${dotted(ref.name)}';
 
   /// Lean name of the theorem generated for an instance law obligation.
   static String instanceLaw(ConstRef instance, String law) =>

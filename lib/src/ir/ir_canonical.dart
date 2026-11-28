@@ -122,8 +122,13 @@ final class SemanticHasher {
         w.telescope(params);
         w.term(Canonical.term(type));
         w.term(Canonical.term(value));
-      case IrStructure(:final params, :final parents, :final fields):
-        w.tag(_Tag.declStructure);
+      case IrStructure(
+        :final params,
+        :final parents,
+        :final fields,
+        :final isClass,
+      ):
+        w.tag(isClass ? _Tag.declClass : _Tag.declStructure);
         w.telescope(params);
         w.list(parents, (p) => w.term(Canonical.term(p)));
         // Field names are part of a structure's interface (projections are
@@ -132,6 +137,15 @@ final class SemanticHasher {
           w.string(f.name);
           w.string(f.kind.name);
           w.term(Canonical.term(f.type));
+        });
+      case IrInductive(:final params, :final constructors):
+        // Constructor names are its interface (matched and applied by
+        // name), so like structure field names they are hashed.
+        w.tag(_Tag.declInductive);
+        w.telescope(params);
+        w.list(constructors, (c) {
+          w.string(c.name);
+          w.telescope(c.fields);
         });
       case IrExtern(:final params, :final type, :final leanName):
         // Identity is the Lean constant plus its declared type — not the
@@ -195,6 +209,11 @@ abstract final class _Tag {
   static const declStructure = 44;
   static const declInstance = 45;
   static const declExtern = 46;
+
+  /// A `class`: hashed like a structure under its own tag, because being
+  /// found by instance search is part of its meaning.
+  static const declClass = 47;
+  static const declInductive = 48;
 }
 
 /// Deterministic binary pre-order writer: tags and lengths as unsigned

@@ -311,7 +311,10 @@ final class Parser {
   void _synchronizeTopLevel() {
     while (!_at(TokenKind.eof)) {
       if (_depth <= 0 &&
-          (_declarationStarts.contains(_current.kind) || _atExternStart()) &&
+          (_declarationStarts.contains(_current.kind) ||
+              _atExternStart() ||
+              _atClassStart() ||
+              _atInductiveStart()) &&
           _current.firstOnLine) {
         _depth = 0;
         return;
@@ -412,6 +415,14 @@ final class Parser {
           case _ when _atExternStart():
             declarations.add(_parseExtern());
             seenAny = true;
+          case _ when _atClassStart():
+            final start = _advance().span.start; // 'class'
+            final name = _expectIdentifier('after class');
+            declarations.add(_parseStructure(start, name, isClass: true));
+            seenAny = true;
+          case _ when _atInductiveStart():
+            declarations.add(_parseInductive());
+            seenAny = true;
           default:
             _fail(
               ParseCodes.expectedDeclaration,
@@ -492,6 +503,47 @@ final class Parser {
       _atWord('extern') &&
       _current.firstOnLine &&
       _peek().kind == TokenKind.identifier;
+
+  /// `class Name(params): …` — a structure whose instances Lean finds by
+  /// typeclass search. A soft keyword, like `extern`: only at the start of
+  /// a top-level line and followed by a name.
+  bool _atClassStart() =>
+      _atWord('class') &&
+      _current.firstOnLine &&
+      _peek().kind == TokenKind.identifier;
+
+  /// `inductive Name(params):` — a soft keyword, like `class`.
+  bool _atInductiveStart() =>
+      _atWord('inductive') &&
+      _current.firstOnLine &&
+      _peek().kind == TokenKind.identifier;
+
+  /// `inductive Name(params):` then one constructor per indented line,
+  /// `name` or `name(fields)`.
+  InductiveDecl _parseInductive() {
+    final start = _advance().span.start; // 'inductive'
+    final name = _expectIdentifier('after inductive');
+    final params = _parseOptionalParams();
+    _expectColon('after the inductive header');
+    _expectLineEnd('after the inductive header');
+    _expectIndent('with the constructors');
+    final constructors = <ConstructorDecl>[];
+    _parseBlockItems('of the inductive type', () {
+      final ctorStart = _current.span.start;
+      final ctorName = _expectIdentifier('as a constructor name');
+      final fields = _parseOptionalParams();
+      _expectLineEnd('after the constructor');
+      constructors.add(
+        ConstructorDecl(_spanFrom(ctorStart), ctorName, params: fields),
+      );
+    });
+    return InductiveDecl(
+      _spanFrom(start),
+      name,
+      params: params,
+      constructors: constructors,
+    );
+  }
 
   /// `extern Name(params) → Type = Lean.Name [from Lean.Module]`.
   ///
@@ -682,7 +734,11 @@ final class Parser {
     return GivenHypothesis(_spanFrom(start), prop);
   }
 
-  StructureDecl _parseStructure(int start, Identifier name) {
+  StructureDecl _parseStructure(
+    int start,
+    Identifier name, {
+    bool isClass = false,
+  }) {
     final params = _parseOptionalParams();
     final parents = <Expr>[];
     if (_atWord('extends')) {
@@ -741,6 +797,7 @@ final class Parser {
       parents: parents,
       fieldDecls: fields,
       laws: laws,
+      isClass: isClass,
     );
   }
 
@@ -827,6 +884,7 @@ final class Parser {
   ProofStep _parseProofBody() {
     if (_accept(TokenKind.newline)) {
       _expectIndent('with the proof');
+      if (_atHaveStart()) return _parseStructuredProof();
       final step = _parseProofStep();
       _expectLineEnd('after the proof step');
       _expectDedent('after the proof step');
@@ -835,6 +893,58 @@ final class Parser {
     final step = _parseProofStep();
     _expectLineEnd('after the proof step');
     return step;
+  }
+
+  /// `[a, b, …]` as a strategy argument value (lists exist nowhere else in
+  /// edition 1, so `[` is unambiguous here).
+  ListExpr _parseListArgument() {
+    final start = _advance().span.start; // '['
+    final elements = _parseExprList(TokenKind.rBracket);
+    _expect(TokenKind.rBracket, 'to close the list');
+    return ListExpr(_spanFrom(start), elements);
+  }
+
+  /// `have name:` — a soft keyword, only at the start of a proof line and
+  /// followed by a name and `:`.
+  bool _atHaveStart() =>
+      _atWord('have') &&
+      _peek().kind == TokenKind.identifier &&
+      _peek(2).kind == TokenKind.colon;
+
+  /// The block of a [StructuredProof], after its INDENT: `have` lines, then
+  /// optionally one closing step, then the block's DEDENT.
+  StructuredProof _parseStructuredProof() {
+    final start = _current.span.start;
+    final steps = <HaveStep>[];
+    ProofStep? conclusion;
+    _parseBlockItems('of the proof', () {
+      if (conclusion != null) {
+        _fail(
+          ParseCodes.expectedProofStep,
+          'the closing step must be the last line of the proof',
+          hints: ['move the `have` lines above it'],
+        );
+      }
+      if (!_atHaveStart()) {
+        conclusion = _parseProofStep();
+        _expectLineEnd('after the closing step');
+        return;
+      }
+      final haveStart = _advance().span.start; // 'have'
+      final name = _expectIdentifier("after 'have'");
+      _expectColon('after the claim name');
+      final statement = _parseExpr();
+      ProofStep? justification;
+      _expectLineEnd('after the claim');
+      if (_accept(TokenKind.indent)) {
+        // `have h: P` followed by an indented step that proves P.
+        justification = _parseProofStep();
+        _expectLineEnd('after the step proving the claim');
+        _expectDedent('after the step proving the claim');
+      }
+      steps.add(HaveStep(_spanFrom(haveStart), name, statement, justification));
+    });
+    return StructuredProof(_spanFrom(start), steps, conclusion);
   }
 
   ProofStep _parseProofStep() {
@@ -854,7 +964,9 @@ final class Parser {
               'after the argument name',
               hints: ['strategy arguments are written `name = value`'],
             );
-            final value = _parseExpr();
+            final value = _at(TokenKind.lBracket)
+                ? _parseListArgument()
+                : _parseExpr();
             args.add(NamedArgument(_spanFrom(argStart), argName, value));
           } while (_accept(TokenKind.comma));
         }
@@ -891,11 +1003,38 @@ final class Parser {
     final params = <Binder>[];
     if (!_at(TokenKind.rParen)) {
       do {
-        params.add(_parseBinder(allowUntyped: true));
+        params.add(
+          _at(TokenKind.lBrace)
+              ? _parseImplicitBinder()
+              : _parseBinder(allowUntyped: true),
+        );
       } while (_accept(TokenKind.comma));
     }
     _expect(TokenKind.rParen, 'after the parameters');
     return params;
+  }
+
+  /// `{α, β: Type}` in a parameter list: implicit parameters, inferred at
+  /// each use (Lean's `{α : Type}`).
+  Binder _parseImplicitBinder() {
+    final start = _advance().span.start; // '{'
+    final names = [_expectIdentifier('in the implicit parameter')];
+    while (_accept(TokenKind.comma)) {
+      names.add(_expectIdentifier('in the implicit parameter'));
+    }
+    _expectColon(
+      'after the implicit parameter names',
+      hints: ['write `{α: Type}`'],
+    );
+    final domain = _parseExpr();
+    _expect(TokenKind.rBrace, 'to close the implicit parameter');
+    return Binder(
+      _spanFrom(start),
+      names,
+      BinderKind.typed,
+      domain,
+      implicit: true,
+    );
   }
 
   /// Whether the tokens ahead have binder shape: `ident (, ident)* (∈|:)`.
@@ -992,7 +1131,31 @@ final class Parser {
       final right = _parseExpr(rightPower);
       left = BinaryExpr(_spanFrom(start), op, left, right);
       if (op.associativity == Associativity.none) {
-        final next = binaryOperatorForToken[_current.kind];
+        var next = binaryOperatorForToken[_current.kind];
+        // `a < b ≤ c`: relations pointing the same way chain into one
+        // node, each link sharing its left operand with the previous
+        // link's right one. Anything else falls through to the error.
+        var direction = _chainDirection(op);
+        bool continuesChain(BinaryOperator? n) {
+          if (n == null || direction == null) return false;
+          final d = _chainDirection(n);
+          if (d == null) return false;
+          return d == 0 || direction == 0 || d == direction;
+        }
+
+        if (continuesChain(next)) {
+          final operands = [(left as BinaryExpr).left, right];
+          final ops = [op];
+          while (continuesChain(next)) {
+            final d = _chainDirection(next!)!;
+            if (direction == 0) direction = d;
+            _advance();
+            ops.add(next);
+            operands.add(_parseExpr(rightPower));
+            next = binaryOperatorForToken[_current.kind];
+          }
+          left = RelationChainExpr(_spanFrom(start), operands, ops);
+        }
         if (next != null && next.bindingPower == op.bindingPower) {
           _error(
             ParseCodes.chainedRelation,
@@ -1002,7 +1165,8 @@ final class Parser {
                 : "'${opToken.lexeme}' is not associative; add parentheses",
             hints: [
               if (op.isRelation)
-                'write a conjunction, e.g. `0 < x ∧ x < 1`'
+                'only `< ≤ =` or `> ≥ =` chain (all one way); otherwise '
+                    'write a conjunction, e.g. `0 < x ∧ x > y`'
               else
                 'write `(a ↔ b) ↔ c` or `a ↔ (b ↔ c)`',
             ],
@@ -1013,6 +1177,17 @@ final class Parser {
     }
     return left;
   }
+
+  /// How [op] may take part in a relation chain: `+1` for `< ≤`, `-1` for
+  /// `> ≥`, `0` for `=` (fits either direction), `null` if it cannot chain
+  /// (`≠ ∈ ∉ ⊆ ∣`: `a ≠ b ≠ c` does not say `a ≠ c`, so it is not sugar
+  /// mathematicians read the same way).
+  static int? _chainDirection(BinaryOperator op) => switch (op) {
+    BinaryOperator.lt || BinaryOperator.le => 1,
+    BinaryOperator.gt || BinaryOperator.ge => -1,
+    BinaryOperator.eq => 0,
+    _ => null,
+  };
 
   Expr _parsePrefix() {
     final start = _current.span.start;
@@ -1230,7 +1405,8 @@ final class Parser {
     return _peek(i).kind == TokenKind.colon;
   }
 
-  /// `{}`, `{a, b}` or `{x ∈ S | P}` / `{x | P}` / `{x: T | P}`.
+  /// `{}`, `{a, b}`, `{x ∈ S | P}` / `{x | P}` / `{x: T | P}`, or the image
+  /// `{f(x) | x ∈ S}`.
   Expr _parseBraces() {
     final start = _advance().span.start; // '{'
     if (_accept(TokenKind.rBrace)) {
@@ -1253,7 +1429,31 @@ final class Parser {
       }
       _reset(mark);
     }
-    final elements = _parseExprList(TokenKind.rBrace);
+    final first = _parseExpr();
+    if (_accept(TokenKind.bar)) {
+      // `{f(x) | x ∈ S}`: `|` after a whole expression (a builder's binder
+      // was ruled out above) can only start the image's binder.
+      final binderStart = _current.span.start;
+      final name = _expectIdentifier('after `|` in a set image');
+      _expect(
+        TokenKind.mem,
+        'after the bound variable',
+        hints: ['write `{f(x) | x ∈ S}` with S a set or finite set'],
+      );
+      final domain = _parseExpr(membershipDomainPower);
+      final binder = Binder(
+        _spanFrom(binderStart),
+        [name],
+        BinderKind.membership,
+        domain,
+      );
+      _expect(TokenKind.rBrace, 'to close the set image');
+      return SetImageExpr(_spanFrom(start), first, binder);
+    }
+    final elements = [first];
+    while (_accept(TokenKind.comma)) {
+      elements.add(_parseExpr());
+    }
     _expect(TokenKind.rBrace, 'to close the set');
     return SetLiteralExpr(_spanFrom(start), elements);
   }

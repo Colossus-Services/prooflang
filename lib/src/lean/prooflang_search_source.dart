@@ -1,0 +1,162 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+/// The `prooflang_search` support module, embedded so a build never has to
+/// locate a package file at run time (which fails in a compiled
+/// executable). The editable original is `ProofLangSearch.lean` next to
+/// this file; `test/lean/search_source_test.dart` keeps the two identical.
+const String proofLangSearchSource = r'''
+/-
+ProofLang `strategy search(depth, timeout)` (doc/proof_engine.md §3).
+
+A best-first search over a tactic alphabet, with Lean itself as the oracle:
+every candidate step is *run* on the real goal state, and the states it
+reaches are ranked by how much is left to prove (number of goals, then the
+size of their statements). The search stops at the first state with no
+goals, logs the script it found, and leaves that state in place — so the
+proof is an ordinary Lean proof, checked by the kernel like any other.
+Nothing found within the depth and time limits is an error, never a `sorry`.
+
+The generated Lean project includes this file as a module; ProofLang emits
+`prooflang_search <depth> <timeout-ms> [lemmas]` for each `search`
+obligation. The lemmas are the ones the lemma index offers for the goal.
+-/
+import Lean
+import Aesop
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
+
+open Lean Elab Tactic Meta
+
+namespace ProofLangSearch
+
+/-- A state reached by [script] (tactic texts, in order), with its [score]
+(lower is closer to done) and [cost]: the steps that did not close a goal.
+Depth limits the cost, not the script length — closing a goal is free —
+so a proof that splits into cases (induction) is not penalised for having
+to finish each case. -/
+structure Node where
+  state : Tactic.SavedState
+  script : Array String
+  score : Nat
+  cost : Nat
+
+/-- Tactics tried at every state, cheap and specific first. -/
+def fixedSteps : List String :=
+  [ "rfl", "assumption", "decide", "omega", "norm_num", "simp", "simp_all",
+    "ring", "ring_nf", "linarith", "nlinarith", "positivity", "constructor",
+    "left", "right", "exfalso", "aesop" ]
+
+/-- The goals, pretty-printed: the key that detects repeated states. -/
+def goalsKey : TacticM String := do
+  let parts ← (← getGoals).mapM fun g => do return toString (← ppGoal g)
+  return String.intercalate "\n---\n" parts
+
+/-- How much is left to prove: goals first, then their printed size. -/
+def score : TacticM Nat := do
+  let gs ← getGoals
+  let mut s := gs.length * 100000
+  for g in gs do
+    s := s + (toString (← ppGoal g)).length
+  return s
+
+/-- Steps that depend on the main goal: `intro` with an accessible name
+(so later steps can refer to it), and `induction` on each local ℕ. -/
+def goalSteps : TacticM (Array String) := do
+  let some g := (← getGoals).head? | return #[]
+  g.withContext do
+    let mut steps := #[]
+    let t ← whnfR (← instantiateMVars (← g.getType))
+    if let .forallE n _ _ _ := t then
+      let base := if n.eraseMacroScopes.isAnonymous then `h else n.eraseMacroScopes
+      let name := (← getLCtx).getUnusedName base
+      steps := steps.push s!"intro {name}"
+    for d in ← getLCtx do
+      if d.isImplementationDetail || d.userName.hasMacroScopes then continue
+      if (← instantiateMVars d.type).isConstOf ``Nat then
+        steps := steps.push s!"induction {d.userName}"
+    return steps
+
+/-- Steps built from the lemma index: rewrite, simplify, apply. -/
+def lemmaSteps (lemmas : Array String) : Array String := Id.run do
+  if lemmas.isEmpty then return #[]
+  let mut steps := #[s!"simp_all [{String.intercalate ", " lemmas.toList}]"]
+  for l in lemmas do
+    steps := steps ++ #[s!"rw [{l}]", s!"simp only [{l}]", s!"apply {l}"]
+  return steps
+
+/-- Parses and runs one tactic, with its own heartbeat budget (so one slow
+step cannot exhaust the declaration's), on the current state. -/
+def runStep (text : String) : TacticM Unit := do
+  match Parser.runParserCategory (← getEnv) `tactic text with
+  | .error e => throwError e
+  | .ok stx =>
+    let start ← IO.getNumHeartbeats
+    withTheReader Core.Context
+      (fun c => { c with initHeartbeats := start, maxHeartbeats := 40000 * 1000 })
+      (evalTactic stx)
+
+/-- Best-first search from the current state; see the file header. -/
+def search (depth timeoutMs : Nat) (lemmas : Array String) : TacticM Unit := do
+  let deadline := (← IO.monoMsNow) + timeoutMs
+  let root ← saveState
+  let mut frontier : Array Node :=
+    #[{ state := root, script := #[], score := ← score, cost := 0 }]
+  -- Closing steps are free, so the script length needs its own cap.
+  let maxScript := depth * 4
+  let mut seen : Std.HashSet String := {}
+  seen := seen.insert (← goalsKey)
+  let mut tried : Nat := 0
+  while !frontier.isEmpty do
+    if (← IO.monoMsNow) > deadline then break
+    -- Pop the node closest to done.
+    let mut best : Option (Nat × Nat) := none -- (index, score)
+    for i in [0:frontier.size] do
+      if let some n := frontier[i]? then
+        match best with
+        | some (_, s) => if n.score < s then best := some (i, n.score)
+        | none => best := some (i, n.score)
+    let some (bi, _) := best | break
+    let some node := frontier[bi]? | break
+    frontier := frontier.eraseIdxIfInBounds bi
+    if node.script.size ≥ maxScript then continue
+    node.state.restore
+    let goalsBefore := (← getGoals).length
+    let steps := fixedSteps.toArray ++ (← goalSteps) ++ lemmaSteps lemmas
+    for step in steps do
+      if (← IO.monoMsNow) > deadline then break
+      node.state.restore
+      tried := tried + 1
+      let ok ← tryCatchRuntimeEx (do runStep step; pure true) (fun _ => pure false)
+      if !ok then continue
+      let script := node.script.push step
+      if (← getGoals).isEmpty then
+        logInfo m!"ProofLang search found: {String.intercalate "; " script.toList}"
+        return
+      let closed := (← getGoals).length < goalsBefore
+      let cost := if closed then node.cost else node.cost + 1
+      if cost > depth then continue
+      let key ← goalsKey
+      if seen.contains key then continue
+      seen := seen.insert key
+      frontier := frontier.push { state := ← saveState, script, score := ← score, cost }
+  root.restore
+  throwError "ProofLang search: no proof within depth {depth} and {timeoutMs} ms \
+    ({tried} steps tried)"
+
+/-- `prooflang_search depth timeoutMs [lemma, …]`. -/
+syntax (name := prooflangSearch)
+  "prooflang_search " num ppSpace num (" [" ident,* "]")? : tactic
+
+elab_rules : tactic
+  | `(tactic| prooflang_search $d:num $t:num $[[$ls,*]]?) => do
+    let lemmas := match ls with
+      | some ls => ls.getElems.map (·.getId.toString)
+      | none => #[]
+    search d.getNat t.getNat lemmas
+
+end ProofLangSearch
+''';

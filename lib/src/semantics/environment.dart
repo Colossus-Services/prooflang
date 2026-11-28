@@ -18,6 +18,18 @@ enum ConstKind {
 
   /// A Lean/Mathlib constant given a ProofLang name and type.
   extern,
+
+  /// A field of a `class`, as a global function
+  /// `{params} → [Class params] → field type` (Lean's class projection,
+  /// which Lean generates; nothing is emitted for it).
+  classField,
+
+  /// An `inductive` type.
+  inductive,
+
+  /// A constructor of an inductive type, as a global function
+  /// `{params} → fields → Type params` (Lean generates it).
+  constructor,
 }
 
 /// What the elaborator knows about one constant.
@@ -67,6 +79,11 @@ final class Environment {
     _consts[info.ref] = info;
     (_modules[info.ref.module] ??= {})[info.ref.name] = info.ref;
   }
+
+  /// Exports [ref] under an extra [name] in its module (a class field's bare
+  /// name, `op` for `Monoid.op`).
+  void alias(String name, ConstRef ref) =>
+      (_modules[ref.module] ??= {})[name] = ref;
 
   void poison(ConstRef ref, SourceSpan span) {
     poisoned.add(ref);

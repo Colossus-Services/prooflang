@@ -45,11 +45,11 @@ void main() {
     final optimized = hashOf('Euclid', 'euclid_mathlib');
     expect(optimized, hashOf('Imported', 'exists_infinite_primes'));
     // The value COMPARISON.md quotes.
-    expect(optimized, startsWith('pl1:cc609a9a'));
-    expect(optimized, endsWith('dc0f'));
+    expect(optimized, startsWith('pl1:1f55b3e1'));
+    expect(optimized, endsWith('2231'));
     expect(
       File('$dir/COMPARISON.md').readAsStringSync(),
-      contains('`pl1:cc609a9a…dc0f`'),
+      contains('`pl1:1f55b3e1…2231`'),
     );
   });
 }

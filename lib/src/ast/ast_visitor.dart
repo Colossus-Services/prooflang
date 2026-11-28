@@ -21,6 +21,8 @@ abstract interface class AstVisitor<R> {
   R visitExtern(ExternDecl node);
   R visitProof(ProofDecl node);
   R visitStructure(StructureDecl node);
+  R visitInductive(InductiveDecl node);
+  R visitConstructor(ConstructorDecl node);
   R visitFieldDecl(FieldDecl node);
   R visitLawItem(LawItem node);
   R visitInstance(InstanceDecl node);
@@ -30,6 +32,8 @@ abstract interface class AstVisitor<R> {
   R visitStrategyStep(StrategyStep node);
   R visitNamedArgument(NamedArgument node);
   R visitTacticStep(TacticStep node);
+  R visitStructuredProof(StructuredProof node);
+  R visitHaveStep(HaveStep node);
   R visitBinder(Binder node);
   R visitGivenBinder(GivenBinder node);
   R visitGivenHypothesis(GivenHypothesis node);
@@ -41,13 +45,16 @@ abstract interface class AstVisitor<R> {
   R visitDurationLiteral(DurationLiteral node);
   R visitBoolLiteral(BoolLiteral node);
   R visitBinary(BinaryExpr node);
+  R visitRelationChain(RelationChainExpr node);
   R visitUnary(UnaryExpr node);
   R visitCall(CallExpr node);
   R visitIndex(IndexExpr node);
   R visitFieldAccess(FieldAccessExpr node);
   R visitTuple(TupleExpr node);
+  R visitList(ListExpr node);
   R visitSetLiteral(SetLiteralExpr node);
   R visitSetBuilder(SetBuilderExpr node);
+  R visitSetImage(SetImageExpr node);
   R visitAbs(AbsExpr node);
   R visitQuantifier(QuantifierExpr node);
   R visitBigOperator(BigOperatorExpr node);

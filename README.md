@@ -21,13 +21,20 @@ proof positive_product:
 
 ## Status
 
-Version 0.1.0 is the first release, covering Phases 0–3. See
-[`doc/roadmap.md`](doc/roadmap.md).
+Version 0.4.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+[`CHANGELOG.md`](CHANGELOG.md).
 
-- **Phase 0:** the specification.
-- **Phase 1:** the front end.
-- **Phase 2:** semantic analysis, elaborating into a typed IR.
-- **Phase 3:** Lean 4 code generation and **kernel verification**.
+- **Phases 0–3, done:**
+  - Phase 0, the specification.
+  - Phase 1, the front end.
+  - Phase 2, semantic analysis into a typed IR.
+  - Phase 3, Lean 4 code generation and **kernel verification**.
+- **Phase 4, the Lean importer:** theorems, definitions and whole modules,
+  each import self-checked, with a Lean → ProofLang → Lean round-trip suite.
+- **Phase 5, proof automation:** structured `have` proofs, and the
+  `induction`, `simplify`, `rewrite` and `search` strategies.
+- **Phase 6, the standard library, started:** finite sets, NumberTheory and
+  Analysis.
 
 All 20 benchmark examples (23 proof obligations) are verified by Lean 4.36.0
 with Mathlib `v4.36.0`.
@@ -78,9 +85,10 @@ dart run bin/prooflang.dart compile example/benchmark/05_positive_product.proofl
 dart run bin/prooflang.dart explain positive_product example/benchmark
 
 # Import a Lean/Mathlib theorem as ProofLang (statement converted and
-# self-checked; the proof cites the original)
+# self-checked; the proof cites the original), or a whole module
 dart run bin/prooflang.dart import-lean Mathlib.Data.Nat.Prime.Infinite \
     --decl Nat.exists_infinite_primes
+dart run bin/prooflang.dart import-lean Mathlib.Data.Nat.Dist --all -o Dist.prooflang
 
 # Check sources through the front-end phases only (parse, semantic, type)
 dart run bin/prooflang.dart check example/benchmark
@@ -97,31 +105,55 @@ dart run bin/prooflang.dart inspect example/benchmark/19_monoid.prooflang --form
 `a: ℝ, b: ℝ, h₁: a > 0, h₂: b > 0 ⊢ a * b > 0`, together with its IR. An
 external tool or AI agent can work on a goal without reading Lean.
 
-## Example: from Mathlib to ProofLang
+## Examples: from Mathlib to ProofLang
 
-[`example/lean_to_prooflang/euclid/`](example/lean_to_prooflang/euclid/COMPARISON.md)
-takes Euclid's theorem from Mathlib and works through it in four steps:
+Each example imports a Mathlib theorem with `import-lean`, re-proves it in
+ProofLang with textbook definitions, and connects the two by a
+kernel-checked bridge. Each is measured against a like-for-like plain Lean 4
+proof.
 
-1. Imports it automatically with `import-lean`.
-2. Writes the same argument in ProofLang with the textbook definition of prime.
-3. Proves that definition equivalent to Mathlib's.
-4. Shows the two statements have the same semantic hash.
+- **Euclid's theorem**
+  ([`example/lean_to_prooflang/euclid/`](example/lean_to_prooflang/euclid/COMPARISON.md)).
+  The textbook definition of prime is proved equivalent to Mathlib's, and
+  the two statements have the same semantic hash.
+- **Euler's theorem**
+  ([`example/lean_to_prooflang/euler/`](example/lean_to_prooflang/euler/COMPARISON.md)).
+  Mathlib proves it through group theory. The ProofLang version uses the
+  elementary residue argument, built on finite sets, products and set
+  images, then derives Fermat's little theorem.
 
-All of it is kernel-verified. The measured comparison with a plain Lean 4
-version is reported honestly: ProofLang's statements and definitions read
-closer to the mathematics, but this example is *not* shorter. Its proofs need
-induction, which proof automation does not do yet (Phase 5).
+All of it is kernel-verified, and the comparisons are reported honestly.
+ProofLang's statements and definitions read closer to the mathematics, but
+neither example is shorter than plain Lean, because both keep Lean `by:`
+proofs to stay like-for-like.
 
 ## The language at a glance
 
-- **Declarations:** `definition`, `theorem` (written inline or as
-  `given:`/`prove:`), `proof` (`strategy automatic`, `strategy search(…)`, or a
-  verbatim Lean `by:` block), `structure` with `laws:`, `instance`, `law` and
-  `axiom`.
-- **Notation:** `∀ ∃ ∃! λ ∧ ∨ ¬ → ↔ = ≠ < ≤ ∈ ∉ ⊆ ∪ ∩ × ∘ ∣`. Each has an ASCII
-  alias (`forall`, `->`, `in`, `<=`, `union`, …).
-- **Notation forms:** set builder `{x ∈ S | P}`, absolute value `|x|`, and
-  dependent types `(x: A) → B(x)`.
+- **Declarations:**
+  - `definition`
+  - `theorem`, written inline or as `given:`/`prove:`
+  - `structure` with `laws:`, and `class`, for instance search
+  - `inductive`, with constructor patterns in `match`
+  - `instance`, `law`, `axiom`
+  - `extern`, which names a Lean constant
+- **Parameters:** `x ∈ ℝ`, `h: x > 0` and `{α: Type}` (implicit). Unbound
+  Greek letters are auto-bound as type variables.
+- **Proofs:**
+  - `strategy automatic`, `induction(on = n)`, `simplify(using = […])`,
+    `rewrite(using = […])` or `search(depth, timeout)`
+  - a verbatim Lean `by:` block
+  - a structured proof made of `have` claims, each one justified
+- **Notation:** `∀ ∃ ∃! λ ∧ ∨ ¬ → ↔ = ≠ < ≤ ∈ ∉ ⊆ ∪ ∩ × ∘ ∣ ∏ ∑`. Each has an
+  ASCII alias (`forall`, `->`, `in`, `<=`, `union`, `prod`, `sum`, …).
+- **Notation forms:**
+  - set builder `{x ∈ S | P}` and set image `{f(x) | x ∈ S}`
+  - relation chains `0 < x ≤ 1`, and binders `∀ ε > 0`
+  - `∏ x ∈ S: f(x)`
+  - `|x|`, `a[i]`
+  - dependent types `(x: A) → B(x)`
+- **Standard library:** the number types, `Set` and `Finset`, NumberTheory
+  (`Prime`, `Coprime`, `ModEq`, `φ`, …), and limits (`Tendsto`, `atTop`,
+  `nhds`). Each entry is Mathlib's own definition.
 - **Structure:** indentation is significant. Laws of a structure are proof
   obligations that each instance must discharge.
 

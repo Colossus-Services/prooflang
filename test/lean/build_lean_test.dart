@@ -75,7 +75,9 @@ void main() {
       final watch = Stopwatch()..start();
       final (_, out) = await run(['build', 'example/benchmark']);
       watch.stop();
-      expect(out, contains('(Lean: 0 compiled, 20 cached)'));
+      // 20 benchmark modules, plus the `prooflang_search` support module
+      // (benchmark 20 uses `strategy search`).
+      expect(out, contains('(Lean: 0 compiled, 21 cached)'));
       expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
     }, timeout: const Timeout(Duration(minutes: 20)));
 
@@ -191,6 +193,160 @@ proof second_copy: strategy automatic
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );
+
+    test(
+      'a finite filter over a user-defined predicate compiles (decidability)',
+      () async {
+        // A user `definition … → Prop` has no Decidable instance; the
+        // generated `open Classical` must supply one for Finset.filter.
+        File('${tmp.path}/Dec.prooflang').writeAsStringSync(
+          'module Dec\n'
+          'definition Coprime(a ∈ ℕ, b ∈ ℕ) → Prop: gcd(a, b) = 1\n'
+          'definition Residues(n ∈ ℕ) → Finset(ℕ): '
+          '{r ∈ range(n) | Coprime(n, r)}\n'
+          'theorem sub(n ∈ ℕ): Residues(n) ⊆ range(n)\n'
+          'proof sub: by: exact Finset.filter_subset _ _\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['sub']!['status'], 'verified');
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
+    test(
+      'a user class: generic theorems and instance search are verified',
+      () async {
+        File('${tmp.path}/Cls.prooflang').writeAsStringSync(
+          'module Cls\n'
+          'class MyMonoid(α: Type):\n'
+          '    op: α → α → α\n'
+          '    unit: α\n'
+          '    laws:\n'
+          '        left_unit: ∀ a ∈ α: op(unit, a) = a\n'
+          'instance NatAdd: MyMonoid(ℕ):\n'
+          '    op := λ a, b ↦ a + b\n'
+          '    unit := 0\n'
+          '    laws:\n'
+          '        left_unit: strategy automatic\n'
+          'theorem twice(α: Type, inst: MyMonoid(α), a ∈ α): '
+          'op(unit, op(unit, a)) = a\n'
+          'proof twice: by: simp [MyMonoid.left_unit]\n'
+          // Only true through the instance Lean finds for ℕ.
+          'theorem at_nat(n ∈ ℕ): op(unit, n) = n\n'
+          'proof at_nat: by: exact MyMonoid.left_unit n\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['twice']!['status'], 'verified');
+        expect(r['at_nat']!['status'], 'verified');
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
+    test(
+      'a structured proof: each claim and the goal are kernel-checked',
+      () async {
+        File('${tmp.path}/Steps.prooflang').writeAsStringSync(
+          'module Steps\n'
+          'theorem sq_sum_le(a ∈ ℝ, b ∈ ℝ): (a + b) ^ 2 ≤ 2 * (a ^ 2 + b ^ 2)\n'
+          'proof sq_sum_le:\n'
+          '    have diff: 2 * (a ^ 2 + b ^ 2) - (a + b) ^ 2 = (a - b) ^ 2\n'
+          '    have nonneg: (a - b) ^ 2 ≥ 0\n'
+          '        by: positivity\n'
+          '    strategy automatic\n'
+          // A false claim must fail the theorem, even if the goal is true.
+          'theorem bad(n ∈ ℕ): n = n\n'
+          'proof bad:\n'
+          '    have wrong: n + 1 = n\n'
+          '    by: rfl\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['sq_sum_le']!['status'], 'verified');
+        expect(r['bad']!['status'], isNot('verified'));
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
+    test(
+      'induction, simplify (explicit and indexed) and rewrite are verified',
+      () async {
+        File('${tmp.path}/Strat.prooflang').writeAsStringSync(
+          'module Strat\n'
+          'definition sum_to(n ∈ ℕ) → ℕ:\n'
+          '    match n:\n'
+          '        0 ↦ 0\n'
+          '        k + 1 ↦ sum_to(k) + (k + 1)\n'
+          'theorem gauss(n ∈ ℕ): 2 * sum_to(n) = n * (n + 1)\n'
+          'proof gauss: strategy induction(on = n)\n'
+          'theorem ge: ∀ n ∈ ℕ: sum_to(n) ≥ n\n'
+          'proof ge: strategy induction(on = n)\n'
+          'definition double(n ∈ ℕ) → ℕ: n + n\n'
+          'theorem d(n ∈ ℕ): double(n) = 2 * n\n'
+          'proof d: strategy simplify(using = [double])\n'
+          'theorem p(n ∈ ℕ): double(n) + n = 3 * n\n'
+          'proof p: strategy simplify\n'
+          'theorem c(a ∈ ℕ, b ∈ ℕ): a * b + 0 = b * a\n'
+          'proof c: strategy rewrite(using = [Nat.add_zero, Nat.mul_comm])\n',
+        );
+        final r = await records(['build', tmp.path]);
+        for (final t in ['gauss', 'ge', 'd', 'p', 'c']) {
+          expect(r[t]!['status'], 'verified', reason: t);
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
+    test(
+      'an inductive type: recursion by constructor patterns and induction',
+      () async {
+        File('${tmp.path}/Trees.prooflang').writeAsStringSync(
+          'module Trees\n'
+          'inductive Tree(α: Type):\n'
+          '    leaf\n'
+          '    node(left: Tree(α), value ∈ α, right: Tree(α))\n'
+          'definition size(t: Tree(α)) → ℕ:\n'
+          '    match t:\n'
+          '        leaf ↦ 0\n'
+          '        node(l, v, r) ↦ size(l) + 1 + size(r)\n'
+          'definition mirror(t: Tree(α)) → Tree(α):\n'
+          '    match t:\n'
+          '        leaf ↦ leaf\n'
+          '        node(l, v, r) ↦ node(mirror(r), v, mirror(l))\n'
+          'theorem single(x ∈ ℕ): size(node(leaf, x, leaf)) = 1\n'
+          'proof single: by: rfl\n'
+          'theorem size_mirror(t: Tree(ℕ)): size(mirror(t)) = size(t)\n'
+          'proof size_mirror: strategy induction(on = t)\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['single']!['status'], 'verified');
+        expect(r['size_mirror']!['status'], 'verified');
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
+    test(
+      'search finds a multi-step induction proof, and fails on a false goal',
+      () async {
+        File('${tmp.path}/Srch.prooflang').writeAsStringSync(
+          'module Srch\n'
+          'definition sum_to(n ∈ ℕ) → ℕ:\n'
+          '    match n:\n'
+          '        0 ↦ 0\n'
+          '        k + 1 ↦ sum_to(k) + (k + 1)\n'
+          'theorem gauss(n ∈ ℕ): 2 * sum_to(n) = n * (n + 1)\n'
+          'proof gauss: strategy search(depth = 3, timeout = 60s)\n'
+          'theorem false_claim: (1 : ℕ) = 2\n'
+          'proof false_claim: strategy search(depth = 2, timeout = 5s)\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['gauss']!['status'], 'verified');
+        // The script the search found is reported, and contains induction.
+        final scripts = (r['gauss']!['search'] as List).cast<String>();
+        expect(scripts.single, contains('induction n'));
+        expect(r['false_claim']!['status'], 'failed');
+        expect(r['false_claim']!['reason'], contains('ProofLang search'));
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
   });
 
   group('std prelude', skip: skip, () {
@@ -218,6 +374,18 @@ proof classes: by: exact inv_inv a
 
 theorem more_classes(R: Type, i: CommRing(R), F: Type, j: Field(F), L: Type, k: LinearOrder(L), x: R): x = x
 proof more_classes: by: rfl
+
+theorem finite(n ∈ ℕ): (∑ i ∈ range(n): i) + (∏ i ∈ range(n): i) + card({r ∈ range(n) | gcd(n, r) = 1}) + card({2 * i | i ∈ range(n)}) = (∑ i ∈ range(n): i) + (∏ i ∈ range(n): i) + card({r ∈ range(n) | gcd(n, r) = 1}) + card({2 * i | i ∈ range(n)})
+proof finite: by: rfl
+
+theorem set_image(s: Set(ℕ)): {x + 1 | x ∈ s} = {x + 1 | x ∈ s}
+proof set_image: by: rfl
+
+theorem number_theory(n, a, b, p ∈ ℕ): (Prime(p) → Prime(p)) ∧ (Coprime(a, b) → Coprime(a, b)) ∧ (ModEq(n, a, b) → ModEq(n, a, b)) ∧ φ(n) = totient(n) ∧ divisors(n) = divisors(n) ∧ factorial(n) = factorial(n)
+proof number_theory: by: exact ⟨id, id, id, rfl, rfl, rfl⟩
+
+theorem analysis(a: ℕ → ℝ, L ∈ ℝ, P: Type, p: Preorder(P), X: Type, t: TopologicalSpace(X), f: Filter(X)): (Tendsto(a, atTop, nhds(L)) → Tendsto(a, atTop, nhds(L))) ∧ a[0] = a(0)
+proof analysis: by: exact ⟨id, rfl⟩
 ''');
       final (code, out) = await run(['verify', tmp.path]);
       expect(code, 0, reason: out);
@@ -225,7 +393,7 @@ proof more_classes: by: rfl
       // (it still resolves, so only the warning shows it). Other warnings —
       // e.g. this file's deliberately unused instance binders — are fine.
       expect(out, isNot(contains('deprecated')), reason: out);
-      expect(out, contains('5 verified, 0 failed, 0 open'));
+      expect(out, contains('9 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
 }

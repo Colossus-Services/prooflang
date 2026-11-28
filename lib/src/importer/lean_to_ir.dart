@@ -37,6 +37,10 @@ final class _Unsupported implements Exception {
 final class ImportedModule {
   final String module;
   final List<IrExtern> externs;
+
+  /// Lean definitions whose bodies convert faithfully (the others are
+  /// imported as externs instead).
+  final List<IrDefinition> definitions;
   final List<IrTheorem> theorems;
   final Map<ConstRef, String> hashes;
   final List<ImportProblem> problems;
@@ -51,12 +55,14 @@ final class ImportedModule {
   ImportedModule({
     required this.module,
     required List<IrExtern> externs,
+    List<IrDefinition> definitions = const [],
     required List<IrTheorem> theorems,
     required Map<ConstRef, String> hashes,
     required List<ImportProblem> problems,
     required Map<ConstRef, String> origins,
     List<String> leanImports = const [],
   }) : externs = List.unmodifiable(externs),
+       definitions = List.unmodifiable(definitions),
        theorems = List.unmodifiable(theorems),
        hashes = Map.unmodifiable(hashes),
        problems = List.unmodifiable(problems),
@@ -109,17 +115,55 @@ final class LeanToIr {
     _ => leanName,
   };
 
+  /// Lean name → the ProofLang definition imported from it, so statements
+  /// that mention an imported definition refer to it, not to an extern.
+  final Map<String, ConstRef> _definitionByLean = {};
+
   ImportedModule convert() {
+    final definitions = <IrDefinition>[];
     final theorems = <IrTheorem>[];
     final problems = <ImportProblem>[];
     final origins = <ConstRef, String>{};
     final leanImports = <String>{};
+    // Definitions first: theorems may mention them.
+    for (final d in export.declarations.where((d) => d.kind == 'definition')) {
+      if (_stdByLean[d.name] case final std?) {
+        // Already in the prelude (statements map it there): nothing to
+        // declare, and an extern of it would be a second spelling.
+        problems.add(
+          ImportProblem(
+            d.name,
+            "provided by the prelude as '${std.ref.name}'; not redeclared",
+          ),
+        );
+        continue;
+      }
+      try {
+        final def = _definition(d);
+        if (def != null) {
+          definitions.add(def);
+          _definitionParams[def.ref] = def.params;
+          origins[def.ref] = d.name;
+          _hashes[def.ref] = _hasher.hashDecl(def);
+          _definitionByLean[d.name] = def.ref;
+        } else {
+          // Not convertible: still importable as an extern, so statements
+          // using it can be imported.
+          final ref = _extern(d.name, decl: d);
+          origins[ref] = d.name;
+        }
+      } on _Unsupported catch (e) {
+        problems.add(ImportProblem(d.name, e.message));
+      }
+    }
     for (final d in export.declarations) {
+      if (d.kind == 'definition') continue;
       if (d.kind != 'theorem') {
         problems.add(
           ImportProblem(
             d.name,
-            'only theorems are imported (this is a ${d.kind})',
+            'only theorems and definitions are imported (this is a '
+            '${d.kind})',
           ),
         );
         continue;
@@ -137,6 +181,7 @@ final class LeanToIr {
     return ImportedModule(
       module: module,
       externs: _externs,
+      definitions: definitions,
       theorems: theorems,
       hashes: _hashes,
       problems: problems,
@@ -222,12 +267,141 @@ final class LeanToIr {
     );
   }
 
-  /// The extern for Lean constant [lean], creating it on first use.
-  ConstRef _extern(String lean) {
+  /// A Lean definition as a ProofLang definition: its leading λs (matched
+  /// with its type's Π) become parameters, the rest the body. Null when the
+  /// body is not faithfully expressible — it uses Lean's compilation
+  /// machinery (`match_`/`brecOn`/`rec`/`casesOn`/well-founded recursion,
+  /// i.e. recursion and pattern matching as Lean compiles them) — so the
+  /// caller imports it as an extern instead. Nothing is approximated.
+  IrDefinition? _definition(LeanDecl d) {
+    if (d.levelParams.isNotEmpty) {
+      throw const _Unsupported('universe-polymorphic definitions');
+    }
+    final value = d.value;
+    if (value == null) return null;
+    if (_usesCompilationMachinery(value, d.name)) return null;
+    // Conversion may create externs; undo them if it fails.
+    final externsBefore = _externs.length;
+    try {
+      final scope = _Scope();
+      final params = <IrContextEntry>[];
+      var type = d.type;
+      var body = value;
+      while (type is LeanPi && body is LeanLam) {
+        final pi = type;
+        final domain = _term(pi.type, scope);
+        // Classified before the push: [domain] is under the outer scope.
+        final isProp = _isProp(domain, scope);
+        final name = scope.push(body.name, domain);
+        params.add(_parameter(name, domain, pi.info, isProp, d.name));
+        type = pi.body;
+        body = body.body;
+      }
+      return IrDefinition(
+        ConstRef(module, _declName(d.name, keepNamespace: false)),
+        params: params,
+        type: _term(type, scope),
+        value: _term(body, scope),
+      );
+    } on _Unsupported {
+      for (final e in _externs.sublist(externsBefore)) {
+        _externByLean.remove(e.leanName);
+        _hashes.remove(e.ref);
+      }
+      _externs.removeRange(externsBefore, _externs.length);
+      return null;
+    }
+  }
+
+  /// Whether [e] mentions [self] or the auxiliary constants Lean compiles
+  /// recursion and pattern matching into.
+  static bool _usesCompilationMachinery(LeanExpr e, String self) {
+    final names = <String>{};
+    void walk(LeanExpr x) {
+      switch (x) {
+        case LeanConst(:final name):
+          names.add(name);
+        case LeanApp():
+          final (h, args) = x.spine;
+          walk(h);
+          args.forEach(walk);
+        case LeanLam(:final type, :final body) ||
+            LeanPi(:final type, :final body):
+          walk(type);
+          walk(body);
+        case LeanLet(:final type, :final value, :final body):
+          walk(type);
+          walk(value);
+          walk(body);
+        default:
+          break;
+      }
+    }
+
+    walk(e);
+    return names.any(
+      (n) =>
+          n == self ||
+          n.contains('.match_') ||
+          n.endsWith('.brecOn') ||
+          n.endsWith('.rec') ||
+          n.endsWith('.recOn') ||
+          n.endsWith('.casesOn') ||
+          n.endsWith('.below') ||
+          n.startsWith('WellFounded.') ||
+          n.contains('._private.') ||
+          n.contains('._unsafe_rec'),
+    );
+  }
+
+  /// A telescope entry for a Lean binder: implicit binders stay implicit
+  /// (`{α: Type}`), instance binders become instance entries — supported
+  /// for the prelude's classes, which ProofLang recognises as classes.
+  /// [isProp] is whether [domain] is a proposition, decided under the scope
+  /// *before* this binder is pushed (its de Bruijn indices are relative to
+  /// that scope).
+  IrContextEntry _parameter(
+    String name,
+    IrTerm domain,
+    LeanBinderInfo info,
+    bool isProp,
+    String owner,
+  ) {
+    if (info == LeanBinderInfo.instImplicit) {
+      final (head, _) = appSpine(domain);
+      if (head is! IrConst ||
+          Prelude.byRef(head.ref)?.kind != StdKind.typeClass) {
+        throw _Unsupported(
+          '$owner has an instance parameter of a class the prelude does '
+          'not provide',
+        );
+      }
+      return IrContextEntry(IrBinder(name, domain), ContextKind.instance);
+    }
+    if (!info.isExplicit) {
+      return IrContextEntry(
+        IrBinder(name, domain, info: BinderInfo.implicit),
+        ContextKind.variable,
+      );
+    }
+    return IrContextEntry(
+      IrBinder(name, domain),
+      isProp ? ContextKind.hypothesis : ContextKind.variable,
+    );
+  }
+
+  /// The extern for Lean constant [lean], creating it on first use. [decl]
+  /// supplies its type when it is an exported declaration rather than a
+  /// constant one mentions.
+  ConstRef _extern(String lean, {LeanDecl? decl}) {
     final existing = _externByLean[lean];
     if (existing != null) return existing;
-    final c = export.constants[lean];
+    final c = decl ?? export.constants[lean];
     if (c == null) throw _Unsupported('no type exported for $lean');
+    // `extern … = Lean.Name` spells the Lean name in ProofLang.
+    if (!lean.split('.').every(isProofLangIdentifier)) {
+      throw _Unsupported('$lean has no ProofLang spelling');
+    }
     if (c.levelParams.isNotEmpty) {
       throw _Unsupported('$lean is universe-polymorphic');
     }
@@ -236,22 +410,13 @@ final class LeanToIr {
     var type = c.type;
     while (type is LeanPi) {
       final pi = type;
-      if (!pi.info.isExplicit) {
-        throw _Unsupported('$lean has implicit or instance parameters');
-      }
       final domain = _term(pi.type, scope);
+      final isProp = _isProp(domain, scope);
       final name = scope.push(
         _binderName(pi.name) == 'x' ? 'a' : pi.name,
         domain,
       );
-      params.add(
-        IrContextEntry(
-          IrBinder(name, domain),
-          _isProp(domain, scope)
-              ? ContextKind.hypothesis
-              : ContextKind.variable,
-        ),
-      );
+      params.add(_parameter(name, domain, pi.info, isProp, lean));
       type = pi.body;
     }
     final result = _term(type, scope);
@@ -442,11 +607,40 @@ final class LeanToIr {
         return need(1, () => IrApp(Prelude.set.term, arg(0)));
     }
     final std = _stdByLean[head.name];
-    IrTerm fn = std != null ? std.term : IrConst(_extern(head.name));
-    for (final a in args) {
-      fn = IrApp(fn, _term(a, s));
+    final definition = _definitionByLean[head.name];
+    final ref = std?.ref ?? definition ?? _extern(head.name);
+    IrTerm fn = IrConst(ref);
+    // An instance argument is a hole, as the elaborator leaves it for Lean
+    // to infer: the Lean term's concrete instance (`instPreorderNat`) is
+    // not part of the statement's meaning.
+    final instances = _instancePositions(ref);
+    for (var i = 0; i < args.length; i++) {
+      final isInstance = i < instances.length && instances[i];
+      fn = IrApp(fn, isInstance ? const IrHole() : _term(args[i], s));
     }
     return fn;
+  }
+
+  /// Imported definitions' parameters, for [_instancePositions].
+  final Map<ConstRef, List<IrContextEntry>> _definitionParams = {};
+
+  /// For each leading parameter of [ref], whether it is an instance
+  /// parameter.
+  List<bool> _instancePositions(ConstRef ref) {
+    if (ref.isStd) {
+      final positions = <bool>[];
+      var t = Prelude.byRef(ref)?.type;
+      while (t is IrPi) {
+        positions.add(t.binder.info == BinderInfo.instance);
+        t = t.body;
+      }
+      return positions;
+    }
+    final params =
+        _definitionParams[ref] ??
+        _externs.where((e) => e.ref == ref).firstOrNull?.params ??
+        const <IrContextEntry>[];
+    return [for (final p in params) p.kind == ContextKind.instance];
   }
 
   // ===================================================================
@@ -469,7 +663,12 @@ final class LeanToIr {
       default:
         final (head, args) = appSpine(t);
         IrTerm? type;
-        if (head is IrConst && !head.ref.isStd) type = _externType(head.ref);
+        if (head is IrConst) {
+          // A std predicate (`Coprime(x, n)`) is a proposition too.
+          type = head.ref.isStd
+              ? Prelude.byRef(head.ref)?.type
+              : _externType(head.ref);
+        }
         if (head is IrBVar) type = s.typeOf(head.index);
         for (var i = 0; i < args.length && type is IrPi; i++) {
           type = type.body;

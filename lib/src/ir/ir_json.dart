@@ -154,6 +154,18 @@ abstract final class IrJson {
 
   static Map<String, Object?>? proof(IrProofSpec? p) => switch (p) {
     null => null,
+    IrStructuredProof(:final haves, :final conclusion) => {
+      'kind': 'structured',
+      'haves': [
+        for (final h in haves)
+          {
+            'name': h.name,
+            'statement': term(h.statement),
+            'proof': proof(h.proof),
+          },
+      ],
+      'conclusion': proof(conclusion),
+    },
     IrTacticProof(:final text) => {'kind': 'tactic', 'text': text},
     IrStrategyProof(:final name, :final args) => {
       'kind': 'strategy',
@@ -165,6 +177,12 @@ abstract final class IrJson {
               IrNatArg(:final value) => {'nat': value.toString()},
               IrDurationArg(:final value) => {'ms': value.inMilliseconds},
               IrNameArg(:final value) => {'name': value},
+              IrLemmasArg(:final lemmas) => {
+                'lemmas': [
+                  for (final l in lemmas)
+                    l.ref != null ? {'ref': ref(l.ref!)} : {'lean': l.leanName},
+                ],
+              },
             },
         },
     },
@@ -216,9 +234,24 @@ abstract final class IrJson {
         'params': telescope(params),
         'statement': term(statement),
       },
-      IrStructure(:final params, :final parents, :final fields, :final sort) =>
+      IrInductive(:final params, :final constructors) => {
+        'kind': 'inductive',
+        'params': telescope(params),
+        'constructors': [
+          for (final c in constructors)
+            {'name': c.name, 'fields': telescope(c.fields)},
+        ],
+      },
+      IrStructure(
+        :final params,
+        :final parents,
+        :final fields,
+        :final sort,
+        :final isClass,
+      ) =>
         {
           'kind': 'structure',
+          if (isClass) 'class': true,
           'params': telescope(params),
           'parents': [for (final p in parents) term(p)],
           'fields': [

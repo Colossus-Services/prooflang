@@ -6,9 +6,7 @@ module Imported
 
 import lean Mathlib.Data.Nat.Prime.Infinite
 
-extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime from Mathlib.Data.Nat.Prime.Defs
-
-theorem exists_infinite_primes(n ∈ ℕ): ∃ p ≥ n: NatPrime(p)
+theorem exists_infinite_primes(n ∈ ℕ): ∃ p ≥ n: Prime(p)
 
 proof exists_infinite_primes:
     by: exact @Nat.exists_infinite_primes n

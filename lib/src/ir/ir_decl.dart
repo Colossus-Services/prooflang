@@ -61,6 +61,39 @@ final class IrStrategyProof extends IrProofSpec {
     : args = Map.unmodifiable(args);
 }
 
+/// A structured proof: claims proved one by one, then the goal. Each
+/// [IrHave.statement] is under the obligation's context followed by the
+/// earlier claims (as hypotheses), like a telescope.
+final class IrStructuredProof extends IrProofSpec {
+  final List<IrHave> haves;
+  final IrProofSpec conclusion;
+
+  IrStructuredProof(List<IrHave> haves, this.conclusion, {super.span})
+    : haves = List.unmodifiable(haves);
+}
+
+/// `have name: statement`, proved by [proof].
+@immutable
+final class IrHave {
+  final String name;
+  final IrTerm statement;
+  final IrProofSpec proof;
+
+  /// The claim's obligation id: the semantic hash of its sequent (the
+  /// theorem's context, the earlier claims, ⊢ [statement]), so the planner
+  /// can resolve it directly against a theorem that states it.
+  final String id;
+  final SourceSpan? span;
+
+  const IrHave(
+    this.name,
+    this.statement,
+    this.proof, {
+    required this.id,
+    this.span,
+  });
+}
+
 /// A strategy argument value (`language_spec.md` §6: naturals, durations,
 /// identifiers).
 @immutable
@@ -72,6 +105,26 @@ final class IrNatArg extends IrStrategyArg {
   final BigInt value;
 
   const IrNatArg(this.value);
+}
+
+/// `using = [l₁, l₂]`: the lemmas a `simplify`/`rewrite` strategy uses.
+final class IrLemmasArg extends IrStrategyArg {
+  final List<IrLemmaRef> lemmas;
+
+  IrLemmasArg(List<IrLemmaRef> lemmas) : lemmas = List.unmodifiable(lemmas);
+}
+
+/// A lemma named in a strategy: a ProofLang declaration ([ref]), or a Lean
+/// constant written by its Lean name ([leanName], e.g. `Nat.add_comm`),
+/// which Lean checks.
+@immutable
+final class IrLemmaRef {
+  final ConstRef? ref;
+  final String? leanName;
+
+  const IrLemmaRef.proofLang(ConstRef this.ref) : leanName = null;
+
+  const IrLemmaRef.lean(String this.leanName) : ref = null;
 }
 
 final class IrDurationArg extends IrStrategyArg {
@@ -266,12 +319,17 @@ final class IrStructure extends IrDecl {
   /// The universe the structure lives in.
   final IrSort sort;
 
+  /// A typeclass (`class Name: …`): Lean `class`, instances found by
+  /// instance search, fields usable as global functions.
+  final bool isClass;
+
   IrStructure(
     super.ref, {
     required List<IrContextEntry> params,
     required List<IrTerm> parents,
     required List<IrField> fields,
     required this.sort,
+    this.isClass = false,
     super.span,
   }) : params = List.unmodifiable(params),
        parents = List.unmodifiable(parents),
@@ -283,6 +341,33 @@ final class IrStructure extends IrDecl {
     }
     return null;
   }
+}
+
+/// An inductive type (Lean's `inductive`): values are built only by
+/// [constructors]. Constructor fields are under [params] and the earlier
+/// fields of the same constructor; the type may occur in them (recursion),
+/// which Lean checks is strictly positive.
+final class IrInductive extends IrDecl {
+  final List<IrContextEntry> params;
+  final List<IrConstructor> constructors;
+
+  IrInductive(
+    super.ref, {
+    required List<IrContextEntry> params,
+    required List<IrConstructor> constructors,
+    super.span,
+  }) : params = List.unmodifiable(params),
+       constructors = List.unmodifiable(constructors);
+}
+
+/// One constructor: `name(fields) : Inductive params`.
+@immutable
+final class IrConstructor {
+  final String name;
+  final List<IrContextEntry> fields;
+
+  IrConstructor(this.name, List<IrContextEntry> fields)
+    : fields = List.unmodifiable(fields);
 }
 
 /// An instance: closed field values for [target], whose laws are proved by
