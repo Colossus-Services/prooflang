@@ -292,6 +292,21 @@ final class ConstructorDecl extends AstNode {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitConstructor(this);
 }
 
+/// `coercion f`: the one-argument function `f : A → B` is applied
+/// automatically wherever a `B` is expected and an `A` is given (as the
+/// number tower ℕ → ℤ → ℚ → ℝ → ℂ is). [name] is synthesized (`coe_f`).
+final class CoercionDecl extends Declaration {
+  final Expr function;
+
+  const CoercionDecl(super.span, super.name, this.function);
+
+  @override
+  Map<String, Object?> get fields => {'name': name, 'function': function};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitCoercion(this);
+}
+
 /// A structure field `name: type`.
 final class FieldDecl extends AstNode {
   final Identifier name;

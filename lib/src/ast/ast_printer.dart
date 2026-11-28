@@ -71,6 +71,7 @@ final class AstPrinter {
     ProofDecl() =>
       'proof ${d.name.name}:\n$_step${_proofStep(d.step, _step)}\n',
     StructureDecl() => _structure(d),
+    CoercionDecl(:final function) => 'coercion ${printExpr(function)}\n',
     InductiveDecl(
       :final name,
       :final params,

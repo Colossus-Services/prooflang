@@ -417,6 +417,22 @@ final class IrConstructor {
     : fields = List.unmodifiable(fields);
 }
 
+/// `coercion f`: [function] (a constant of type [source] → [target], both
+/// closed) is inserted where a [target] is expected and a [source] given.
+final class IrCoercion extends IrDecl {
+  final ConstRef function;
+  final IrTerm source;
+  final IrTerm target;
+
+  IrCoercion(
+    super.ref, {
+    required this.function,
+    required this.source,
+    required this.target,
+    super.span,
+  });
+}
+
 /// An instance: closed field values for [target], whose laws are proved by
 /// the obligations of [IrModule.obligations] with an [InstanceLawOrigin].
 final class IrInstance extends IrDecl {

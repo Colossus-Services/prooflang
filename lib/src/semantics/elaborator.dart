@@ -261,6 +261,10 @@ final class _ModuleElaborator {
         ConstKind.inductive,
         closePi(params, type),
       ),
+      IrCoercion(:final source, :final target) => (
+        ConstKind.coercion,
+        IrPi(IrBinder('_', source), target),
+      ),
       IrInstance(:final target) => (ConstKind.instance, target),
     };
     env.add(
@@ -321,6 +325,7 @@ final class _ModuleElaborator {
     ExternDecl() => _elabExtern(d, ref),
     StructureDecl() => _elabStructure(d, ref),
     InductiveDecl() => _elabInductive(d, ref),
+    CoercionDecl() => _elabCoercion(d, ref),
     InstanceDecl() => _elabInstance(d, ref),
     ProofDecl() => throw StateError('proofs are attached separately'),
   };
@@ -567,6 +572,42 @@ final class _ModuleElaborator {
   /// An inductive type. Its constructors may mention the type itself
   /// (`node(left: Tree(α), …)`), through the same self-reference a
   /// recursive definition uses; Lean checks strict positivity.
+  /// `coercion f`: [f] must be a constant whose type is a non-dependent
+  /// function `A → B` between closed types, with `A ≠ B`.
+  IrCoercion _elabCoercion(CoercionDecl d, ConstRef ref) {
+    final f = _elabCallee(d.function);
+    final type = _unifier.whnf(_meta.instantiate(f.type));
+    if (f.term is! IrConst ||
+        type is! IrPi ||
+        type.binder.info != BinderInfo.explicit ||
+        hasLooseBVar(type.body, 0) ||
+        hasLooseBVars(type.binder.type) ||
+        hasLooseBVars(type.body) ||
+        type.binder.type == shiftLooseBVars(type.body, -1)) {
+      _fail(
+        SemanticCodes.unsupportedConstruct,
+        d.function.span,
+        "a coercion must be a function A → B between two different types, "
+        "but '${d.function.span.text}' has type ${_pp(f.type)}",
+        hints: ['declare `definition f(x: A) → B: …`, then `coercion f`'],
+      );
+    }
+    final coercion = IrCoercion(
+      ref,
+      function: (f.term as IrConst).ref,
+      source: type.binder.type,
+      target: shiftLooseBVars(type.body, -1),
+      span: d.name.span,
+    );
+    env.coercions.add(coercion);
+    return coercion;
+  }
+
+  /// The coercions this module sees: its own and its imports'.
+  Iterable<IrCoercion> get _visibleCoercions => env.coercions.where(
+    (c) => c.ref.module == _moduleName || module.imports.contains(c.ref.module),
+  );
+
   /// An inductive's parameters (pushed) and its type after them (`Type`
   /// unless an indexed family declares `→ ℕ → Type`).
   (List<_Local>, IrTerm) _inductiveHeader(InductiveDecl d) {
@@ -1945,6 +1986,20 @@ final class _ModuleElaborator {
     if (from != null && to != null && from < to) {
       final target = _meta.instantiate(expected);
       return (term: IrCoe(t.term, target, span: source.span), type: target);
+    }
+    // A declared coercion from the value's type, possibly followed by the
+    // number tower (a coercion into ℤ also reaches ℝ).
+    final have = _meta.instantiate(t.type);
+    final goal = _meta.instantiate(expected);
+    for (final c in _visibleCoercions) {
+      if (c.source != have) continue;
+      final applied = IrApp(IrConst(c.function), t.term, span: source.span);
+      if (c.target == goal) return (term: applied, type: goal);
+      final mid = _numericRank(c.target);
+      final end = _numericRank(goal);
+      if (mid != null && end != null && mid < end) {
+        return (term: IrCoe(applied, goal, span: source.span), type: goal);
+      }
     }
     final want = _unifier.whnf(_meta.instantiate(expected));
     if (want is IrSort && want.isProp) {

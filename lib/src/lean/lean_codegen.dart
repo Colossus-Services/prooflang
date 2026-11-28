@@ -269,6 +269,10 @@ final class _ModuleWriter {
           yield* tele(params);
           yield* parents;
           yield* fields.map((f) => f.type);
+        case IrCoercion(:final function, :final source, :final target):
+          yield IrConst(function);
+          yield source;
+          yield target;
         case IrInductive(:final params, :final constructors, :final type):
           yield* tele(params);
           yield type;
@@ -404,6 +408,16 @@ final class _ModuleWriter {
           final binders = _binders(params, scope);
           _line('def $name$binders : Prop :=');
           _line('  ${_term(statement, scope)}');
+        });
+      case IrCoercion(:final function, :final source, :final target):
+        // ProofLang inserts the function itself; this instance lets
+        // hand-written Lean (`by:` blocks, `↑x`) use the coercion too.
+        _region(span: d.span, declaration: full, () {
+          final scope = _Scope();
+          _line(
+            'instance $name : Coe ${_arg(source, scope)} '
+            '${_arg(target, scope)} := ⟨${_const(function, scope)}⟩',
+          );
         });
       case IrInductive(:final params, :final constructors, :final type):
         _region(span: d.span, declaration: full, () {

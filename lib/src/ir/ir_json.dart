@@ -240,6 +240,12 @@ abstract final class IrJson {
         'params': telescope(params),
         'statement': term(statement),
       },
+      IrCoercion(:final function, :final source, :final target) => {
+        'kind': 'coercion',
+        'function': ref(function),
+        'source': term(source),
+        'target': term(target),
+      },
       IrInductive(
         :final params,
         :final constructors,

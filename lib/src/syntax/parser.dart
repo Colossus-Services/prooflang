@@ -314,7 +314,8 @@ final class Parser {
           (_declarationStarts.contains(_current.kind) ||
               _atExternStart() ||
               _atClassStart() ||
-              _atInductiveStart()) &&
+              _atInductiveStart() ||
+              _atCoercionStart()) &&
           _current.firstOnLine) {
         _depth = 0;
         return;
@@ -423,6 +424,9 @@ final class Parser {
           case _ when _atInductiveStart():
             declarations.add(_parseInductive());
             seenAny = true;
+          case _ when _atCoercionStart():
+            declarations.add(_parseCoercion());
+            seenAny = true;
           default:
             _fail(
               ParseCodes.expectedDeclaration,
@@ -511,6 +515,24 @@ final class Parser {
       _atWord('class') &&
       _current.firstOnLine &&
       _peek().kind == TokenKind.identifier;
+
+  /// `coercion f` — a soft keyword, like `extern`.
+  bool _atCoercionStart() =>
+      _atWord('coercion') &&
+      _current.firstOnLine &&
+      _peek().kind == TokenKind.identifier;
+
+  /// `coercion f` (or `coercion Module.f`) through the end of its line.
+  CoercionDecl _parseCoercion() {
+    final start = _advance().span.start; // 'coercion'
+    final fn = _parsePostfix(_parseAtom());
+    _expectLineEnd('after the coercion');
+    final name = Identifier(
+      fn.span,
+      'coe_${fn.span.text.replaceAll('.', '_')}',
+    );
+    return CoercionDecl(_spanFrom(start), name, fn);
+  }
 
   /// `inductive Name(params):` (or `mutual inductive …`) — soft keywords,
   /// like `class`.

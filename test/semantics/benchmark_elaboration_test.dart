@@ -146,6 +146,8 @@ String _render(Compilation c) {
             'extern ${d.ref.name}($ctx) : ${printer.term(type, names)}'
             ' = $leanName  {$hash}',
           );
+        case IrCoercion(:final function):
+          out.writeln('coercion ${function.name}  {$hash}');
         case IrInductive(:final params, :final constructors):
           final (ctx, _) = printer.context(params);
           out.writeln(

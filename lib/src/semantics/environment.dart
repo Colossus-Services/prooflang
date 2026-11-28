@@ -30,6 +30,9 @@ enum ConstKind {
   /// A constructor of an inductive type, as a global function
   /// `{params} → fields → Type params` (Lean generates it).
   constructor,
+
+  /// A `coercion` declaration.
+  coercion,
 }
 
 /// What the elaborator knows about one constant.
@@ -82,6 +85,10 @@ final class Environment {
 
   /// Constructor → the inductive type it builds.
   final Map<ConstRef, ConstRef> constructorOwners = {};
+
+  /// Every `coercion` declared so far (a module sees its own and its
+  /// imports').
+  final List<IrCoercion> coercions = [];
 
   /// Exports [ref] under an extra [name] in its module (a class field's bare
   /// name, `op` for `Monoid.op`).

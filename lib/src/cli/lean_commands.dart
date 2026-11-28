@@ -412,6 +412,8 @@ final class ExplainCommand extends _LeanCommand {
       IrStructure(:final fields) => fields.map((f) => f.name).join(', '),
       IrInductive(:final constructors) =>
         constructors.map((c) => c.name).join(' | '),
+      IrCoercion(:final function, :final source, :final target) =>
+        '${function.name}: ${printer.term(source)} → ${printer.term(target)}',
       IrInstance(:final target) => printer.term(target),
     };
     out.writeln('  statement:  $statement');
@@ -488,6 +490,7 @@ final class ExplainCommand extends _LeanCommand {
     IrStructure(isClass: true) => 'class',
     IrStructure() => 'structure',
     IrInductive() => 'inductive',
+    IrCoercion() => 'coercion',
     IrInstance() => 'instance',
   };
 }

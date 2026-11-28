@@ -156,6 +156,11 @@ final class SemanticHasher {
             w.term(Canonical.term(r));
           }
         });
+      case IrCoercion(:final function, :final source, :final target):
+        w.tag(_Tag.declCoercion);
+        w.term(Canonical.term(IrConst(function)));
+        w.term(Canonical.term(source));
+        w.term(Canonical.term(target));
       case IrExtern(:final params, :final type, :final leanName):
         // Identity is the Lean constant plus its declared type — not the
         // ProofLang name — so two externs naming `Nat.Prime` are one
@@ -229,6 +234,7 @@ abstract final class _Tag {
 
   /// A constructor's explicit result type (indexed families).
   static const constructorResult = 50;
+  static const declCoercion = 51;
 }
 
 /// Deterministic binary pre-order writer: tags and lengths as unsigned
