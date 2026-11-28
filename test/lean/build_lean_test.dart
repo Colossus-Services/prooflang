@@ -263,6 +263,35 @@ proof second_copy: strategy automatic
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );
+
+    test(
+      'induction, simplify (explicit and indexed) and rewrite are verified',
+      () async {
+        File('${tmp.path}/Strat.prooflang').writeAsStringSync(
+          'module Strat\n'
+          'definition sum_to(n ∈ ℕ) → ℕ:\n'
+          '    match n:\n'
+          '        0 ↦ 0\n'
+          '        k + 1 ↦ sum_to(k) + (k + 1)\n'
+          'theorem gauss(n ∈ ℕ): 2 * sum_to(n) = n * (n + 1)\n'
+          'proof gauss: strategy induction(on = n)\n'
+          'theorem ge: ∀ n ∈ ℕ: sum_to(n) ≥ n\n'
+          'proof ge: strategy induction(on = n)\n'
+          'definition double(n ∈ ℕ) → ℕ: n + n\n'
+          'theorem d(n ∈ ℕ): double(n) = 2 * n\n'
+          'proof d: strategy simplify(using = [double])\n'
+          'theorem p(n ∈ ℕ): double(n) + n = 3 * n\n'
+          'proof p: strategy simplify\n'
+          'theorem c(a ∈ ℕ, b ∈ ℕ): a * b + 0 = b * a\n'
+          'proof c: strategy rewrite(using = [Nat.add_zero, Nat.mul_comm])\n',
+        );
+        final r = await records(['build', tmp.path]);
+        for (final t in ['gauss', 'ge', 'd', 'p', 'c']) {
+          expect(r[t]!['status'], 'verified', reason: t);
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
   });
 
   group('std prelude', skip: skip, () {

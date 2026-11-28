@@ -858,6 +858,15 @@ final class Parser {
     return step;
   }
 
+  /// `[a, b, …]` as a strategy argument value (lists exist nowhere else in
+  /// edition 1, so `[` is unambiguous here).
+  ListExpr _parseListArgument() {
+    final start = _advance().span.start; // '['
+    final elements = _parseExprList(TokenKind.rBracket);
+    _expect(TokenKind.rBracket, 'to close the list');
+    return ListExpr(_spanFrom(start), elements);
+  }
+
   /// `have name:` — a soft keyword, only at the start of a proof line and
   /// followed by a name and `:`.
   bool _atHaveStart() =>
@@ -918,7 +927,9 @@ final class Parser {
               'after the argument name',
               hints: ['strategy arguments are written `name = value`'],
             );
-            final value = _parseExpr();
+            final value = _at(TokenKind.lBracket)
+                ? _parseListArgument()
+                : _parseExpr();
             args.add(NamedArgument(_spanFrom(argStart), argName, value));
           } while (_accept(TokenKind.comma));
         }

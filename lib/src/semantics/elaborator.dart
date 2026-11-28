@@ -102,9 +102,20 @@ final class _Local {
 
 /// The strategies edition 1 knows (`doc/proof_engine.md` §3) and the
 /// arguments each accepts.
-const Map<String, Set<String>> _strategyArguments = {
+///
+/// Each argument maps to the form of its value, for hints.
+const Map<String, Map<String, String>> _strategyArguments = {
   'automatic': {},
-  'search': {'depth', 'timeout'},
+  'search': {'depth': '<natural>', 'timeout': '<duration>'},
+  'induction': {'on': '<variable>'},
+  'simplify': {'using': '[lemma, …]'},
+  'rewrite': {'using': '[lemma, …]'},
+};
+
+/// Arguments a strategy cannot do without.
+const Map<String, Set<String>> _requiredStrategyArguments = {
+  'induction': {'on'},
+  'rewrite': {'using'},
 };
 
 final class _ModuleElaborator {
@@ -859,6 +870,10 @@ final class _ModuleElaborator {
           );
           return null;
         }
+        final hint = allowed.isEmpty
+            ? "'${name.name}' takes no arguments"
+            : 'arguments: '
+                  '${allowed.entries.map((e) => '${e.key} = ${e.value}').join(', ')}';
         final values = <String, IrStrategyArg>{};
         for (final a in args ?? const <NamedArgument>[]) {
           final arg = a.name.name;
@@ -868,15 +883,18 @@ final class _ModuleElaborator {
               _duration(amount, unit),
             ),
             NameExpr(:final name) => IrNameArg(name),
+            ListExpr(:final elements) => _lemmasArg(elements),
             _ => null,
           };
           final valid =
-              allowed.contains(arg) &&
+              allowed.containsKey(arg) &&
               value != null &&
               !values.containsKey(arg) &&
               switch (arg) {
                 'depth' => value is IrNatArg,
                 'timeout' => value is IrDurationArg,
+                'on' => value is IrNameArg,
+                'using' => value is IrLemmasArg,
                 _ => true,
               };
           if (!valid) {
@@ -884,25 +902,108 @@ final class _ModuleElaborator {
               Diagnostic(
                 SemanticCodes.invalidStrategyArgument,
                 a.span,
-                allowed.contains(arg)
+                allowed.containsKey(arg)
                     ? (values.containsKey(arg)
                           ? "argument '$arg' given twice"
-                          : "invalid value for '$arg'")
+                          : "invalid value for '$arg': expected "
+                                '${allowed[arg]}')
                     : "strategy '${name.name}' has no argument '$arg'",
-                hints: [
-                  if (allowed.isEmpty)
-                    "'${name.name}' takes no arguments"
-                  else
-                    'arguments: depth = <natural>, timeout = <duration>',
-                ],
+                hints: [hint],
               ),
             );
             return null;
           }
           values[arg] = value;
         }
+        for (final required
+            in _requiredStrategyArguments[name.name] ?? const <String>{}) {
+          if (!values.containsKey(required)) {
+            sink.add(
+              Diagnostic(
+                SemanticCodes.invalidStrategyArgument,
+                span,
+                "strategy '${name.name}' needs the argument '$required'",
+                hints: [
+                  'write `strategy ${name.name}($required = '
+                      '${allowed[required]})`',
+                ],
+              ),
+            );
+            return null;
+          }
+        }
+        if (values['on'] case IrNameArg(value: final variable)
+            when theorem != null && !_bindsVariable(theorem, variable)) {
+          sink.add(
+            Diagnostic(
+              SemanticCodes.invalidStrategyArgument,
+              span,
+              "induction on '$variable', but the theorem has no variable "
+              "'$variable'",
+              hints: [
+                'name a parameter of the theorem or a variable of its '
+                    'leading ∀',
+              ],
+            ),
+          );
+          return null;
+        }
         return IrStrategyProof(name.name, values, span: span);
     }
+  }
+
+  /// The lemmas of `using = [l₁, …]`, or null if an element is not a name.
+  /// A name that is a ProofLang declaration (own, imported, or a class
+  /// field) refers to it; any other name — `Nat.add_comm`, `mul_comm` — is
+  /// taken as a Lean constant, which Lean itself checks.
+  IrLemmasArg? _lemmasArg(List<Expr> elements) {
+    final lemmas = <IrLemmaRef>[];
+    for (final e in elements) {
+      final dotted = _dottedName(e);
+      if (dotted == null) return null;
+      final parts = dotted.split('.');
+      final ref =
+          _own[dotted] ??
+          [for (final m in module.imports) ?env.exportsOf(m)[dotted]]
+              .firstOrNull ??
+          (parts.length > 1 &&
+                  (parts.first == _moduleName ||
+                      module.imports.contains(
+                        parts.sublist(0, parts.length - 1).join('.'),
+                      ))
+              ? env.exportsOf(
+                  parts.sublist(0, parts.length - 1).join('.'),
+                )[parts.last]
+              : null);
+      lemmas.add(
+        ref != null ? IrLemmaRef.proofLang(ref) : IrLemmaRef.lean(dotted),
+      );
+    }
+    return IrLemmasArg(lemmas);
+  }
+
+  /// `a`, `A.b.c` as a dotted string; null for any other expression.
+  static String? _dottedName(Expr e) => switch (e) {
+    NameExpr(:final name) => name,
+    FieldAccessExpr(:final target, :final field) => switch (_dottedName(
+      target,
+    )) {
+      final prefix? => '$prefix.${field.name}',
+      null => null,
+    },
+    _ => null,
+  };
+
+  /// Whether [variable] is a parameter of [theorem] or bound by one of the
+  /// leading `∀` of its statement (what `induction` can work on).
+  static bool _bindsVariable(IrTheorem theorem, String variable) {
+    if (theorem.context.any((e) => e.binder.name == variable)) return true;
+    var s = theorem.statement;
+    while (s is IrQuant && s.kind == IrQuantKind.forall) {
+      if (s.binder.name == variable) return true;
+      s = s.body;
+    }
+    return false;
   }
 
   /// `have` claims are elaborated in [theorem]'s context, reopened as
@@ -1502,6 +1603,13 @@ final class _ModuleElaborator {
           SemanticCodes.unsupportedConstruct,
           s,
           'a duration is only meaningful as a strategy argument',
+        );
+      case ListExpr():
+        _fail(
+          SemanticCodes.unsupportedConstruct,
+          s,
+          'a list `[…]` is only meaningful as a strategy argument',
+          hints: ['for a finite set, write `{a, b}`'],
         );
       case BinaryExpr():
         return _elabBinary(e);

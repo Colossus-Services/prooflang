@@ -177,6 +177,12 @@ abstract final class IrJson {
               IrNatArg(:final value) => {'nat': value.toString()},
               IrDurationArg(:final value) => {'ms': value.inMilliseconds},
               IrNameArg(:final value) => {'name': value},
+              IrLemmasArg(:final lemmas) => {
+                'lemmas': [
+                  for (final l in lemmas)
+                    l.ref != null ? {'ref': ref(l.ref!)} : {'lean': l.leanName},
+                ],
+              },
             },
         },
     },

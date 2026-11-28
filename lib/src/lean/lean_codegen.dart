@@ -301,6 +301,7 @@ final class _ModuleWriter {
     final full = LeanNames.declaration(d.ref);
     switch (d) {
       case IrDefinition(:final params, :final type, :final value):
+        gen.planner.recordDefinition(d.ref);
         _region(span: d.span, declaration: full, () {
           final scope = _Scope();
           final binders = _binders(params, scope);
@@ -452,7 +453,10 @@ final class _ModuleWriter {
     };
     _audits.add(AuditTarget(leanName, o, plan));
     if (o.origin case TheoremOrigin(:final theorem)) {
-      gen.planner.recordTheorem(o.id, theorem);
+      // Recorded after planning, so a theorem is never its own lemma. An
+      // indexed lemma that is itself unproved shows up as `sorryAx` in the
+      // audit of every theorem using it, so it cannot fake a verification.
+      gen.planner.recordTheorem(o.id, theorem, statement: o.goal);
     }
     // A lone `by:` block keeps its historical 4-space indentation; every
     // other top-level plan starts at 2.
@@ -503,6 +507,54 @@ final class _ModuleWriter {
               leanIndent: indent,
             ),
           );
+        }
+      case InductionPlan(
+        :final variable,
+        :final intro,
+        :final alternatives,
+        :final unfold,
+      ):
+        // A parameter is already in scope under its (possibly renamed) Lean
+        // name; a leading-∀ variable is introduced by name first, since
+        // `intros` would make it inaccessible.
+        String target = variable;
+        if (intro.isEmpty) {
+          for (var i = 0; i < context.length; i++) {
+            if (context[i].binder.name == variable) {
+              target = scope.nameAt(scope.length - context.length + i);
+            }
+          }
+        } else {
+          _line('${pad}intro ${intro.map(LeanNames.component).join(' ')}');
+          target = LeanNames.component(variable);
+        }
+        _line('${pad}induction $target <;> first');
+        if (unfold.isNotEmpty) {
+          // The definitions' equations first, then the arithmetic closers
+          // that typically finish an inductive step.
+          final defs = unfold.map(LeanNames.declaration).join(', ');
+          for (final closer in const ['', 'ring', 'omega', 'nlinarith']) {
+            final then = closer.isEmpty ? '' : '; $closer';
+            _line('$pad  | (intros; simp_all [$defs]$then; done)');
+          }
+        }
+        for (final a in alternatives) {
+          _line('$pad  | (intros; $a; done)');
+        }
+      case LemmaPlan(:final tactic, :final lemmas, :final alternatives):
+        final names = [
+          for (final l in lemmas)
+            l.ref != null
+                ? LeanNames.declaration(l.ref!)
+                : LeanNames.dotted(l.leanName!),
+        ];
+        _line('${pad}intros');
+        _line('$pad${tactic.lean} [${names.join(', ')}]');
+        // Whatever the rewriting leaves (possibly nothing) is closed by the
+        // portfolio; `all_goals` is a no-op when no goal remains.
+        _line('${pad}all_goals first');
+        for (final a in alternatives) {
+          _line('$pad  | (intros; $a; done)');
         }
       case StepsPlan(:final haves, :final conclusion):
         // `have name : P := by …` per claim (each name joins the scope for

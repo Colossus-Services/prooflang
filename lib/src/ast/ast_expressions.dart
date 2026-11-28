@@ -189,6 +189,20 @@ final class TupleExpr extends Expr {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitTuple(this);
 }
 
+/// `[a, b, …]`: a list — only meaningful as a strategy argument
+/// (`strategy simplify(using = [add_zero, mul_comm])`).
+final class ListExpr extends Expr {
+  final List<Expr> elements;
+
+  ListExpr(super.span, List<Expr> elements) : elements = _frozen(elements);
+
+  @override
+  Map<String, Object?> get fields => {'elements': elements};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitList(this);
+}
+
 /// `{a, b, …}` (possibly empty).
 final class SetLiteralExpr extends Expr {
   final List<Expr> elements;

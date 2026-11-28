@@ -297,6 +297,8 @@ final class AstPrinter {
         return '(${elements.map(_list).join(', ')})';
       case SetLiteralExpr(:final elements):
         return '{${elements.map(_list).join(', ')}}';
+      case ListExpr(:final elements):
+        return '[${elements.map(_list).join(', ')}]';
       case SetBuilderExpr(:final binder, :final predicate):
         return '{${_binder(binder)} | ${printExpr(predicate)}}';
       case SetImageExpr(:final value, :final binder):

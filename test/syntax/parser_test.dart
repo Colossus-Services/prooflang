@@ -25,6 +25,7 @@ String sx(Expr e) => switch (e) {
     '(. ${sx(target)} ${field.name})',
   TupleExpr(:final elements) => '(tuple ${elements.map(sx).join(' ')})',
   SetLiteralExpr(:final elements) => '(set ${elements.map(sx).join(' ')})',
+  ListExpr(:final elements) => '(list ${elements.map(sx).join(' ')})',
   SetBuilderExpr(:final binder, :final predicate) =>
     '(setOf ${sb(binder)} ${sx(predicate)})',
   SetImageExpr(:final value, :final binder) =>

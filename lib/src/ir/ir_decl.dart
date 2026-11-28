@@ -107,6 +107,26 @@ final class IrNatArg extends IrStrategyArg {
   const IrNatArg(this.value);
 }
 
+/// `using = [l₁, l₂]`: the lemmas a `simplify`/`rewrite` strategy uses.
+final class IrLemmasArg extends IrStrategyArg {
+  final List<IrLemmaRef> lemmas;
+
+  IrLemmasArg(List<IrLemmaRef> lemmas) : lemmas = List.unmodifiable(lemmas);
+}
+
+/// A lemma named in a strategy: a ProofLang declaration ([ref]), or a Lean
+/// constant written by its Lean name ([leanName], e.g. `Nat.add_comm`),
+/// which Lean checks.
+@immutable
+final class IrLemmaRef {
+  final ConstRef? ref;
+  final String? leanName;
+
+  const IrLemmaRef.proofLang(ConstRef this.ref) : leanName = null;
+
+  const IrLemmaRef.lean(String this.leanName) : ref = null;
+}
+
 final class IrDurationArg extends IrStrategyArg {
   final Duration value;
 
