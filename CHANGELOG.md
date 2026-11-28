@@ -1,3 +1,44 @@
+## 0.7.0
+
+Building without Lean, for the natural-number fragment: ProofLang proves
+obligations itself, certifies them, and verifies the certificate with its
+own kernel, with no Lean installed.
+
+- **`prooflang build --native`.** For each obligation it either produces a
+  proof term, checked by the kernel, or reports why Lean is needed. It
+  writes a certificate in the `build --certify` format, then verifies it
+  exactly as `verify --offline` does.
+- **Native elaboration** (`lib/src/native/native_elaborator.dart`):
+  ProofLang IR to kernel terms.
+  - It covers ℕ with `+ - * / % ^` and `= ≠ < ≤ > ≥`; the connectives
+    `∧ ∨ ¬ → ↔`; `Prop` variables; and `∀`/`∃` over ℕ.
+  - The project's definitions compile natively too, structural recursion
+    on ℕ to `Nat.rec`.
+  - `verify --offline` links such a definition by compiling it again and
+    comparing digests. That covers the recursive definitions the importer
+    cannot convert back.
+- **Native proving** (`native_prover.dart`), with untrusted output, always
+  kernel-checked:
+  - assumptions, and the components of conjunctions;
+  - `rfl` by computation, and `≤` reflexivity;
+  - `decide`;
+  - linear arithmetic over ℕ by reflection (Init's `Nat.Internal.Linear`),
+    with project definitions unfolded;
+  - `∧`, `∨`, and `∃` with small witnesses;
+  - citation;
+  - induction on ℕ, closing steps also by congruence from the hypothesis.
+- **The `Init` snapshot** (`lib/src/native/init_snapshot.plcert`): 707
+  declarations, proofs included, re-checked by the kernel on every native
+  build.
+- **The certificate writer** (`lib/src/kernel/kernel_writer.dart`) writes
+  `PLCERT 1` from Dart. Terms are shared by identity, so binder infos are
+  never merged.
+- **Automation benchmark:** a native column. 16 of 41 obligations are
+  proved and verified with no Lean (`test/native/native_benchmark_test.dart`,
+  run in the non-Lean CI job).
+- **Manifest:** an `unproved` map says why each obligation needs Lean.
+  `verify --offline` reports it.
+
 ## 0.6.0
 
 Verification without Lean: proof certificates, re-checked down to `Init` by

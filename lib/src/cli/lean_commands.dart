@@ -21,6 +21,7 @@ import '../lean/verification.dart';
 import '../proof/proof_planner.dart';
 import '../semantics/compilation.dart';
 import '../source/source_file.dart';
+import '../native/native_build.dart';
 import '../verify/offline_verify.dart';
 import 'cli.dart';
 
@@ -166,6 +167,14 @@ final class BuildCommand extends _LeanCommand {
         help:
             'Also export a proof certificate of the verified obligations '
             '(generated/certificate/), for `verify --offline`.',
+      )
+      ..addFlag(
+        'native',
+        defaultsTo: false,
+        help:
+            'Build without Lean: prove what ProofLang can prove itself, '
+            'write a certificate of it, and check it with ProofLang\'s '
+            'kernel. The rest is reported as needing Lean.',
       );
     if (strict) {
       argParser
@@ -200,12 +209,41 @@ final class BuildCommand extends _LeanCommand {
     final records = <VerificationRecord>[];
     var hasErrors = false;
     var compiled = 0, reused = 0, modules = 0;
-    final offline = strict && argResults!['offline'] as bool;
+    final native = argResults!['native'] as bool;
+    // A native build ends by checking its certificate, exactly offline.
+    final offline = native || (strict && argResults!['offline'] as bool);
     final certify = argResults!['certify'] as bool;
     if (offline && certify) {
-      usageException('--offline checks a certificate; it cannot make one');
+      usageException(
+        '--certify makes a certificate with Lean; --offline and --native '
+        'do not use Lean',
+      );
     }
     for (final c in compilations) {
+      if (native) {
+        final dir = certificateDir(leanOutputDir(c.graph.root));
+        final generated = await lean(c, run: false);
+        printDiagnostics([
+          for (final d in generated.diagnostics)
+            if (d.severity != Severity.info || showInfo) d,
+        ]);
+        hasErrors |= generated.diagnostics.any((d) => d.isError);
+        final watch = Stopwatch()..start();
+        final n = buildNative(
+          modules: c.elaboration.modules,
+          outputs: [
+            for (final o in generated.outputs)
+              if (o.proofLangModule.isNotEmpty) o,
+          ],
+          certificateDir: dir,
+          scriptsUsed: generated.scriptsUsed,
+        );
+        out.writeln(
+          'Native: ${n.proved.length} proved without Lean, '
+          '${n.unproved.length} need Lean '
+          '(${watch.elapsedMilliseconds} ms); certificate in $dir',
+        );
+      }
       if (offline) {
         // No Lean: regenerate the Lean the certified build compiled (with
         // the search scripts it replayed, shipped in the certificate), to
@@ -230,7 +268,7 @@ final class BuildCommand extends _LeanCommand {
           typeOf: (r) => c.environment[r]?.type,
           identity: c.environment.identity,
           dir: dir,
-          trustElaboration: argResults!['trust-elaboration'] as bool,
+          trustElaboration: strict && argResults!['trust-elaboration'] as bool,
         );
         for (final n in v.notes) {
           out.writeln('note: $n');

@@ -56,10 +56,15 @@ final class CertificateManifest {
   /// Lean name of each certified obligation → its obligation id.
   final Map<String, String> obligations;
 
+  /// `build --native`: why each obligation it could not prove needs Lean
+  /// (informative only: what is not in [obligations] is never verified).
+  final Map<String, String> unproved;
+
   CertificateManifest({
     required this.toolchain,
     required this.modules,
     required this.obligations,
+    this.unproved = const {},
   });
 
   Map<String, Object?> toJson() => {
@@ -67,6 +72,7 @@ final class CertificateManifest {
     'toolchain': toolchain,
     'modules': modules,
     'obligations': obligations,
+    if (unproved.isNotEmpty) 'unproved': unproved,
   };
 
   static CertificateManifest fromJson(Map<String, Object?> j) {
@@ -77,6 +83,10 @@ final class CertificateManifest {
       toolchain: j['toolchain'] as String,
       modules: Map<String, String>.from(j['modules'] as Map),
       obligations: Map<String, String>.from(j['obligations'] as Map),
+      unproved: switch (j['unproved']) {
+        final Map m => Map<String, String>.from(m),
+        _ => const {},
+      },
     );
   }
 }
