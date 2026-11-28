@@ -717,7 +717,10 @@ final class _ModuleWriter {
         var inner = s;
         while (body is IrLam) {
           final type = _term(body.binder.type, inner);
-          inner = inner.child(body.binder.name);
+          inner = inner.childBinder(
+            body.binder.name,
+            referenced: hasLooseBVar(body.body, 0),
+          );
           parts.add('(${inner.last} : $type)');
           body = body.body;
         }
@@ -750,8 +753,12 @@ final class _ModuleWriter {
       case IrMatch(:final scrutinees, :final arms):
         final arm = arms.map((a) {
           var inner = s;
-          for (final v in a.vars) {
-            inner = inner.child(v.name);
+          for (var i = 0; i < a.vars.length; i++) {
+            // Var i is BVar (n-1-i) in the body.
+            inner = inner.childBinder(
+              a.vars[i].name,
+              referenced: hasLooseBVar(a.body, a.vars.length - 1 - i),
+            );
           }
           final pats = a.patterns.map((p) => _term(p, inner)).join(', ');
           return '| $pats => ${_term(a.body, inner)}';
@@ -871,5 +878,13 @@ final class _Scope {
     final c = _Scope([..._names]);
     c.push(name);
     return c;
+  }
+
+  /// Like [child], but a ProofLang wildcard `_` that nothing references
+  /// stays a Lean `_` (an unused pattern variable or λ binder) instead of
+  /// becoming a fresh name, which Lean would flag as unused.
+  _Scope childBinder(String name, {required bool referenced}) {
+    if (name != '_' || referenced) return child(name);
+    return _Scope([..._names, '_']);
   }
 }

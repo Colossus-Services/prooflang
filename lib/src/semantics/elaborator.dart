@@ -1217,6 +1217,8 @@ final class _ModuleElaborator {
   }
 
   _Local? _lookupLocal(String name) {
+    // `_` binds nothing nameable: a wildcard is never referenced.
+    if (name == '_') return null;
     for (var i = _locals.length - 1; i >= 0; i--) {
       if (_locals[i].name == name) return _locals[i];
     }
