@@ -271,6 +271,10 @@ final class AstPrinter {
         return '{${elements.map(_list).join(', ')}}';
       case SetBuilderExpr(:final binder, :final predicate):
         return '{${_binder(binder)} | ${printExpr(predicate)}}';
+      case SetImageExpr(:final value, :final binder):
+        // No parentheses needed: `|` is never a binary operator, so every
+        // expression form stops before it.
+        return '{${printExpr(value)} | ${_binder(binder)}}';
       case AbsExpr(:final operand):
         return '|${printExpr(operand)}|';
       case QuantifierExpr(:final quantifier, :final binders, :final body):

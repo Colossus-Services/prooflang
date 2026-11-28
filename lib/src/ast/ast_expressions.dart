@@ -199,6 +199,23 @@ final class SetBuilderExpr extends Expr {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitSetBuilder(this);
 }
 
+/// `{f(x) | x ∈ S}`: the image of S under `x ↦ f(x)` (Mathlib's
+/// `Finset.image` for a finite S, `Set.image` for a set).
+final class SetImageExpr extends Expr {
+  final Expr value;
+
+  /// A membership binder `x ∈ S` (one name).
+  final Binder binder;
+
+  const SetImageExpr(super.span, this.value, this.binder);
+
+  @override
+  Map<String, Object?> get fields => {'value': value, 'binder': binder};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitSetImage(this);
+}
+
 /// `|x|`.
 final class AbsExpr extends Expr {
   final Expr operand;

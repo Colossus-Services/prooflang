@@ -25,6 +25,8 @@ String sx(Expr e) => switch (e) {
   SetLiteralExpr(:final elements) => '(set ${elements.map(sx).join(' ')})',
   SetBuilderExpr(:final binder, :final predicate) =>
     '(setOf ${sb(binder)} ${sx(predicate)})',
+  SetImageExpr(:final value, :final binder) =>
+    '(image ${sx(value)} ${sb(binder)})',
   AbsExpr(:final operand) => '(abs ${sx(operand)})',
   QuantifierExpr(:final quantifier, :final binders, :final body) =>
     '(${quantifier.symbol} ${binders.map(sb).join(' ')} ${sx(body)})',

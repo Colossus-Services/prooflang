@@ -191,6 +191,25 @@ proof second_copy: strategy automatic
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );
+
+    test(
+      'a finite filter over a user-defined predicate compiles (decidability)',
+      () async {
+        // A user `definition … → Prop` has no Decidable instance; the
+        // generated `open Classical` must supply one for Finset.filter.
+        File('${tmp.path}/Dec.prooflang').writeAsStringSync(
+          'module Dec\n'
+          'definition Coprime(a ∈ ℕ, b ∈ ℕ) → Prop: gcd(a, b) = 1\n'
+          'definition Residues(n ∈ ℕ) → Finset(ℕ): '
+          '{r ∈ range(n) | Coprime(n, r)}\n'
+          'theorem sub(n ∈ ℕ): Residues(n) ⊆ range(n)\n'
+          'proof sub: by: exact Finset.filter_subset _ _\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['sub']!['status'], 'verified');
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
   });
 
   group('std prelude', skip: skip, () {

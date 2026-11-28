@@ -216,6 +216,50 @@ abstract final class Prelude {
     leanImports: const ['Mathlib.Algebra.BigOperators.Group.Finset.Defs'],
   );
 
+  /// The image behind `{f(x) | x ∈ S}`: `{α} → {β} → (α → β) → C α → C β`
+  /// for the collection former C (`Finset` or `Set`). Under α(0) β(1) f(2)
+  /// s(3): f's type sees α as BVar 1 and, inside its binder, β as BVar 1;
+  /// s's type sees α as BVar 2; the result sees β as BVar 2. Lean's
+  /// `Finset.image` also takes `DecidableEq β`, inferred at each use.
+  static StdEntry _image(String name, StdEntry former, String lean,
+      List<String> imports) {
+    IrTerm of(IrTerm element) => IrApp(former.term, element);
+    return StdEntry(
+      ref: ConstRef.std(name),
+      aliases: const [],
+      type: IrPi(
+        const IrBinder('α', _type, info: BinderInfo.implicit),
+        IrPi(
+          const IrBinder('β', _type, info: BinderInfo.implicit),
+          IrPi(
+            const IrBinder(
+              'f',
+              IrPi(IrBinder('_', IrBVar(1, 'α')), IrBVar(1, 'β')),
+            ),
+            IrPi(IrBinder('s', of(const IrBVar(2, 'α'))), of(const IrBVar(2, 'β'))),
+          ),
+        ),
+      ),
+      leanName: lean,
+      kind: StdKind.function,
+      leanImports: imports,
+    );
+  }
+
+  static final StdEntry finsetImage = _image(
+    'finsetImage',
+    finset,
+    'Finset.image',
+    const ['Mathlib.Data.Finset.Image'],
+  );
+
+  static final StdEntry setImage = _image(
+    'setImage',
+    set,
+    'Set.image',
+    const ['Mathlib.Data.Set.Image'],
+  );
+
   static final StdEntry bigProd = _bigOperator('∏', 'Finset.prod');
   static final StdEntry bigSum = _bigOperator('∑', 'Finset.sum');
 
@@ -238,6 +282,8 @@ abstract final class Prelude {
     range,
     card,
     filter,
+    finsetImage,
+    setImage,
     bigProd,
     bigSum,
     string,

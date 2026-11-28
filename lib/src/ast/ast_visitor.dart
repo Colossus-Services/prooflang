@@ -48,6 +48,7 @@ abstract interface class AstVisitor<R> {
   R visitTuple(TupleExpr node);
   R visitSetLiteral(SetLiteralExpr node);
   R visitSetBuilder(SetBuilderExpr node);
+  R visitSetImage(SetImageExpr node);
   R visitAbs(AbsExpr node);
   R visitQuantifier(QuantifierExpr node);
   R visitBigOperator(BigOperatorExpr node);

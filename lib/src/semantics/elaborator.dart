@@ -1331,6 +1331,8 @@ final class _ModuleElaborator {
         );
       case SetBuilderExpr(:final binder, :final predicate):
         return _elabSetBuilder(binder, predicate, s);
+      case SetImageExpr(:final value, :final binder):
+        return _elabSetImage(value, binder, s);
       case QuantifierExpr(:final quantifier, :final binders, :final body):
         return _elabQuantifier(quantifier, binders, body, s);
       case BigOperatorExpr(:final op, :final binder, :final body):
@@ -1797,6 +1799,41 @@ final class _ModuleElaborator {
       type: b.type,
     );
   });
+
+  /// `{f(x) | x ∈ S}` is `Finset.image (λ x ↦ f(x)) S` for a finite S and
+  /// `Set.image (λ x ↦ f(x)) S` for a set; the result is a collection of
+  /// the value's type, of the same kind as S.
+  _Typed _elabSetImage(Expr value, Binder binder, SourceSpan span) =>
+      _scoped(() {
+        final local = _pushBinder(binder, hypothesesForSets: false).single;
+        if (local.bound == null) {
+          _fail(
+            TypeCodes.notASet,
+            binder.domain!.span,
+            "a set image ranges over a set, but '${binder.domain!.span.text}' "
+            'is a type',
+            hints: ['write `{f(x) | x ∈ S}` with S : Set(α) or Finset(α)'],
+          );
+        }
+        final v = _elab(value);
+        final valueType = _meta.instantiate(v.type);
+        final fn = IrLam(
+          IrBinder(local.name, local.type),
+          _abstractOne(v.term, local.fvar.id),
+        );
+        final (entry, former) = local.boundIsFinite
+            ? (Prelude.finsetImage, Prelude.finset)
+            : (Prelude.setImage, Prelude.set);
+        return (
+          term: _apply(entry.term, [
+            local.type,
+            valueType,
+            fn,
+            local.bound!,
+          ], span: span),
+          type: IrApp(former.term, valueType),
+        );
+      });
 
   _Typed _elabSetBuilder(Binder binder, Expr predicate, SourceSpan span) =>
       _scoped(() {

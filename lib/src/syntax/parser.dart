@@ -1230,7 +1230,8 @@ final class Parser {
     return _peek(i).kind == TokenKind.colon;
   }
 
-  /// `{}`, `{a, b}` or `{x ∈ S | P}` / `{x | P}` / `{x: T | P}`.
+  /// `{}`, `{a, b}`, `{x ∈ S | P}` / `{x | P}` / `{x: T | P}`, or the image
+  /// `{f(x) | x ∈ S}`.
   Expr _parseBraces() {
     final start = _advance().span.start; // '{'
     if (_accept(TokenKind.rBrace)) {
@@ -1253,7 +1254,31 @@ final class Parser {
       }
       _reset(mark);
     }
-    final elements = _parseExprList(TokenKind.rBrace);
+    final first = _parseExpr();
+    if (_accept(TokenKind.bar)) {
+      // `{f(x) | x ∈ S}`: `|` after a whole expression (a builder's binder
+      // was ruled out above) can only start the image's binder.
+      final binderStart = _current.span.start;
+      final name = _expectIdentifier('after `|` in a set image');
+      _expect(
+        TokenKind.mem,
+        'after the bound variable',
+        hints: ['write `{f(x) | x ∈ S}` with S a set or finite set'],
+      );
+      final domain = _parseExpr(membershipDomainPower);
+      final binder = Binder(
+        _spanFrom(binderStart),
+        [name],
+        BinderKind.membership,
+        domain,
+      );
+      _expect(TokenKind.rBrace, 'to close the set image');
+      return SetImageExpr(_spanFrom(start), first, binder);
+    }
+    final elements = [first];
+    while (_accept(TokenKind.comma)) {
+      elements.add(_parseExpr());
+    }
     _expect(TokenKind.rBrace, 'to close the set');
     return SetLiteralExpr(_spanFrom(start), elements);
   }
