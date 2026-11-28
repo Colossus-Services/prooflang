@@ -26,6 +26,7 @@ import '../lean/lean_codegen.dart';
 import '../lean/lean_names.dart';
 import '../lean/toolchain.dart';
 import '../lean/verification.dart';
+import '../native/native_elaborator.dart';
 
 /// The outcome of `verify --offline`: one record per obligation, and notes
 /// about the certificate as a whole.
@@ -189,11 +190,14 @@ OfflineVerification verifyOffline({
       continue;
     }
     if (manifest.obligations[a.leanName] != a.obligation.id) {
+      final why = manifest.unproved[a.leanName];
       records.add(
         record(
           a,
           VerificationStatus.failed,
-          reason: 'not in the certificate (it was not verified by the build)',
+          reason: why != null
+              ? 'not proved natively (needs Lean): $why'
+              : 'not in the certificate (it was not verified by the build)',
         ),
       );
       continue;
@@ -391,6 +395,31 @@ final class _MeaningChecker {
     return (forged: null, unlinked: unlinked);
   }
 
+  /// Whether the certified definition [theirs] is exactly what the native
+  /// compiler (`build --native`) makes of the ProofLang definition [ours]:
+  /// compilation is deterministic, so equal digests tie its meaning to
+  /// ProofLang's — also for the recursive definitions (`Nat.rec`) the
+  /// importer cannot convert back.
+  bool _nativeLinked(IrDefinition ours, DefinitionDecl theirs) {
+    try {
+      final elaborator = NativeElaborator({
+        for (final MapEntry(:key, :value) in known.entries)
+          if (projectDecls[value] is IrDefinition) value: cert.name(key),
+      });
+      final (type, value) = elaborator.definition(ours, theirs.name);
+      final compiled = DefinitionDecl(
+        theirs.name,
+        const [],
+        type,
+        value,
+        nativeHints(value, cert.env),
+      );
+      return _digester.decl(compiled) == _digester.decl(theirs);
+    } on NativeUnsupported {
+      return false;
+    }
+  }
+
   /// Whether the certificate's project declaration [name] means the
   /// ProofLang one: a definition or axiom converted back has its hash.
   /// Other kinds (inductive types, structures, instances, constructors)
@@ -401,10 +430,8 @@ final class _MeaningChecker {
     final theirs = cert.env[cert.name(name)];
     if (ref == null || ours == null || theirs == null) return false;
     return switch ((ours, theirs)) {
-      (IrDefinition(), final DefinitionDecl def) => linker.linkDefinition(
-        def,
-        identity(ref),
-      ),
+      (final IrDefinition ourDef, final DefinitionDecl def) =>
+        linker.linkDefinition(def, identity(ref)) || _nativeLinked(ourDef, def),
       (final IrAxiom ax, final AxiomDecl theirAx) => linker.linkAxiom(
         theirAx,
         ax,

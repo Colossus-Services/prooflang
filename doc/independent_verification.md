@@ -177,18 +177,70 @@ Measured sizes, with Lean 4.36 and Mathlib v4.36:
   - `2 + 2 = 5` by `rfl`;
   - a tampered project certificate.
 
+## Building without Lean (`build --native`, since 0.7.0)
+
+```
+prooflang build --native       # no Lean anywhere: prove, certify, verify
+```
+
+ProofLang proves what it can itself, then writes a certificate into
+`generated/certificate-native/`, apart from the Lean-made one, which a
+native build never replaces. It uses the same format, and is checked by
+the same rules as `verify --offline`. The native prover is **not
+trusted**: everything it produces goes through the kernel,
+statement linking and pins like any certificate.
+
+- **The library: `lib/src/native/init_snapshot.plcert`.** A certificate of
+  the 707 `Init` declarations native proofs use (`Nat`, its instances,
+  `Decidable`, `Nat.rec`, the linear-arithmetic reflection), *proofs
+  included*. It was exported from Lean once and is re-checked by the kernel
+  on every native build (0.2 s), so nothing in it is trusted.
+- **Elaboration** (`native_elaborator.dart`): ProofLang IR to kernel terms,
+  for natural numbers with `+ - * / % ^`, the relations `= ≠ < ≤ > ≥`,
+  `∧ ∨ ¬ → ↔`, `Prop` variables, `∀` and `∃` over ℕ, and the project's own
+  definitions.
+  - Plain definitions translate directly.
+  - Structural recursion on ℕ (`match n: 0 ↦ …, k + 1 ↦ …`) compiles to
+    `Nat.rec`.
+  - Compilation is deterministic, so `verify --offline` links a native
+    definition by compiling the ProofLang definition again and comparing
+    digests. That covers the recursive definitions the importer cannot
+    convert back.
+- **Proving** (`native_prover.dart`) produces proof terms:
+  - an assumption, or a component of one;
+  - `rfl` by kernel computation, and `≤` reflexivity;
+  - `decide` for closed decidable goals;
+  - **linear arithmetic over ℕ**, by reflection through Init's
+    `Nat.Internal.Linear` (the engine of Lean's `simp_arith`), with the
+    project's definitions unfolded and everything non-linear as atoms;
+  - `∧`, `∨`, and `∃` with small witnesses;
+  - citation of an earlier native theorem;
+  - induction on ℕ (`Nat.rec`), whose step can also close by congruence
+    from the hypothesis.
+
+  Anything else is reported with the reason it needs Lean.
+
+On the automation benchmark, **16 of 41 obligations are proved, certified
+and verified with no Lean installed** (`example/automation/README.md`, pinned
+by `test/native/native_benchmark_test.dart`). The 20-module benchmark
+proves none natively: all of its proofs are hand-written Lean `by:` blocks,
+or about ℝ and sets.
+
+Next, by value:
+- linear arithmetic using hypotheses (Fourier–Motzkin certificates), for
+  most remaining induction steps;
+- a proof-producing `ring` normaliser;
+- ℤ;
+- user inductive types (recursors other than `Nat.rec`);
+- a Mathlib snapshot, for ℝ and sets.
+
+`by:` blocks are Lean tactic text, so they always need Lean, or a
+certificate made with it.
+
 ## Plan
 
 - **Stage 1 (0.6.0, done):** verification without Lean. Certificates, the
-  kernel, `verify --offline`, statement linking, and the no-Lean CI job.
-- **Stage 2:** building without Lean, which means producing proof terms in
-  ProofLang:
-  - elaborate statements to kernel terms in Dart: instances, numerals,
-    casts, `match` and recursion compilation;
-  - native strategies that produce terms: citations, `rfl`, `decide`,
-    `induction`, rewriting, then linear arithmetic and search;
-  - library snapshot certificates, so those terms can be checked against
-    Mathlib without Lean.
-
-  `by:` blocks are Lean tactic text, so they always need Lean (or a
-  certificate).
+  kernel, `verify --offline`, statement linking, pins, and the no-Lean CI
+  job.
+- **Stage 2 (0.7.0, first fragment done):** building without Lean, as
+  above. The fragment grows by the list above.

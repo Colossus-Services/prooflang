@@ -328,6 +328,44 @@ Expr instantiateRev(Expr e, List<Expr> subst) {
   return go(e, 0);
 }
 
+/// [e] with its loose bound variables at or above [cutoff] raised by [n]:
+/// what a term needs when a binder is inserted above it (an implication
+/// `P → Q`, which has no binder in ProofLang IR, becomes a Π here).
+Expr liftLooseBVars(Expr e, int n, [int cutoff = 0]) {
+  if (n == 0 || e.looseBVarRange <= cutoff) return e;
+  return switch (e) {
+    BVar(:final index) => index >= cutoff ? BVar(index + n) : e,
+    App(:final fn, :final arg) => App(
+      liftLooseBVars(fn, n, cutoff),
+      liftLooseBVars(arg, n, cutoff),
+    ),
+    Lam(:final name, :final type, :final body, :final info) => Lam(
+      name,
+      liftLooseBVars(type, n, cutoff),
+      liftLooseBVars(body, n, cutoff + 1),
+      info,
+    ),
+    Pi(:final name, :final type, :final body, :final info) => Pi(
+      name,
+      liftLooseBVars(type, n, cutoff),
+      liftLooseBVars(body, n, cutoff + 1),
+      info,
+    ),
+    Let(:final name, :final type, :final value, :final body) => Let(
+      name,
+      liftLooseBVars(type, n, cutoff),
+      liftLooseBVars(value, n, cutoff),
+      liftLooseBVars(body, n, cutoff + 1),
+    ),
+    Proj(:final struct, :final index, :final of) => Proj(
+      struct,
+      index,
+      liftLooseBVars(of, n, cutoff),
+    ),
+    _ => e,
+  };
+}
+
 /// `instantiateRev(body, [v])`: the body of a binder with its variable
 /// replaced by [v].
 Expr instantiate1(Expr body, Expr v) => instantiateRev(body, [v]);

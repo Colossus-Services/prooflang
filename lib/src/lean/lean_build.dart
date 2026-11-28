@@ -77,6 +77,10 @@ final class LeanBuildResult {
   final int? certified;
   final String? certificateError;
 
+  /// The search scripts code generation replayed (what a certificate of
+  /// [outputs] must ship).
+  final Map<String, String> scriptsUsed;
+
   LeanBuildResult({
     required this.outputs,
     required this.records,
@@ -85,6 +89,7 @@ final class LeanBuildResult {
     this.compiled = 0,
     this.certified,
     this.certificateError,
+    this.scriptsUsed = const {},
   });
 }
 
@@ -138,6 +143,7 @@ Future<LeanBuildResult> buildLean({
       outputs: outputs,
       records: const [],
       diagnostics: diagnostics,
+      scriptsUsed: scriptsUsed,
     );
   }
 
@@ -275,6 +281,7 @@ Future<LeanBuildResult> buildLean({
     diagnostics: diagnostics,
     reused: reused,
     compiled: compiled,
+    scriptsUsed: scriptsUsed,
     certified: certified,
     certificateError: certificateError,
   );

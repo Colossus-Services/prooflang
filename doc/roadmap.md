@@ -201,13 +201,17 @@ over Mathlib. Nothing in it duplicates Mathlib.
 - CI verifies the benchmark and both examples on a runner with no Lean
   installed.
 
-**Stage 2, next: building without Lean.** ProofLang produces the proof
-terms itself:
-- elaboration to kernel terms (instances, numerals, casts, `match` and
-  recursion compilation);
-- native strategies (citation, `rfl`, `decide`, induction, rewriting, then
-  linear arithmetic and search);
-- library snapshot certificates to check them against.
+**Stage 2, first fragment done in 0.7.0: building without Lean.**
+- `build --native` proves the natural-number fragment itself:
+  - literal arithmetic and `decide`;
+  - linear arithmetic by reflection;
+  - `∧`, `∨` and `∃`;
+  - induction over the project's (recursive) definitions.
+- Its certificate is checked by the same kernel and linking as any other.
+- 16/41 of the automation benchmark need no Lean at all.
+
+**Next:** linear arithmetic with hypotheses, a proof-producing `ring`, ℤ,
+user inductive types, and a Mathlib snapshot for ℝ and sets.
 
 ## Phase 7: AI integration (Later)
 

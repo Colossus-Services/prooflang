@@ -46,7 +46,12 @@ const Map<String, Set<String>> allowedImports = {
     'lean',
     'importer',
     'kernel',
+    // To link natively compiled definitions by compiling them again.
+    'native',
   },
+  // Building without Lean: IR elaborated to kernel terms, proved, and
+  // written as a certificate (checked by `verify` like any other).
+  'native': {'source', 'diagnostics', 'ir', 'std', 'proof', 'lean', 'kernel'},
   'cli': {
     'source',
     'diagnostics',
@@ -59,6 +64,7 @@ const Map<String, Set<String>> allowedImports = {
     'importer',
     'kernel',
     'verify',
+    'native',
   },
 };
 
