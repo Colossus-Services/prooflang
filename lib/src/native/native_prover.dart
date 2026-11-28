@@ -55,18 +55,27 @@ final class NativeProver {
       fvars.add(v);
       goal = instantiate1(w.body, v);
     }
-    Expr? proof;
+    final Expr? proof;
+    if (cite != null) {
+      proof = mkApp(Const(cite, const []), fvars);
+    } else {
+      proof =
+          _attempt(() => _close(tc, goal, fvars)) ??
+          (induction ? _attempt(() => _induction(tc, goal, fvars)) : null);
+    }
+    return proof == null ? null : tc.lamOver(fvars, proof);
+  }
+
+  /// [strategy]'s result, or null when it fails with a [KernelError] (fuel
+  /// exhaustion, an unknown constant): a failed attempt falls through to
+  /// the next strategy instead of abandoning the obligation. Used around
+  /// each strategy in [prove] and each induction variable in [_induction].
+  static Expr? _attempt(Expr? Function() strategy) {
     try {
-      if (cite != null) {
-        proof = mkApp(Const(cite, const []), fvars);
-      } else {
-        proof = _close(tc, goal, fvars);
-        if (proof == null && induction) proof = _induction(tc, goal, fvars);
-      }
+      return strategy();
     } on KernelError {
       return null;
     }
-    return proof == null ? null : tc.lamOver(fvars, proof);
   }
 
   /// The facts [hyps] provide: each hypothesis, and the components of a
@@ -354,6 +363,9 @@ final class NativeProver {
     return build(0, atoms.length);
   }
 
+  /// Whether [e] is the type `Nat` (names are interned, so identity is
+  /// enough). Guards every ℕ-specific closer: they must not fire on `Eq`
+  /// or `≤` at another type.
   bool _isNat(Expr e) => e is Const && identical(e.name, _natName);
 
   /// `of_decide_eq_true (Eq.refl true)`, when the instance evaluates to
@@ -419,30 +431,39 @@ final class NativeProver {
     for (var i = fvars.length - 1; i >= 0; i--) {
       final n = fvars[i];
       if (!_isNat(tc.localOf(n).type)) continue;
-      final later = fvars.sublist(i + 1);
-      // The motive abstracts n (and generalizes what follows it).
-      final body = tc.piOver(later, goal);
-      final motive = Lam(KName.parse('n'), _c('Nat'), abstractFVars(body, [n]));
-      final base = _caseProof(
-        tc,
-        instantiate1(motive.body, _c('Nat.zero')),
-        const [],
-      );
-      if (base == null) continue;
-      final k = tc.mkLocal(KName.parse('k'), _c('Nat'));
-      final ih = tc.mkLocal(KName.parse('ih'), instantiate1(motive.body, k));
-      final stepGoal = instantiate1(motive.body, App(_c('Nat.succ'), k));
-      final step = _caseProof(tc, stepGoal, [ih]);
-      if (step == null) continue;
-      final rec = mkApp(Const(KName.parse('Nat.rec'), [Level.zero]), [
-        motive,
-        base,
-        tc.lamOver([k, ih], step),
-        n,
-      ]);
-      return mkApp(rec, later);
+      final proof = _attempt(() => _inductionOn(tc, goal, fvars, i));
+      if (proof != null) return proof;
     }
     return null;
+  }
+
+  /// Induction on `fvars[i]`, for [_induction]. The binders before it stay
+  /// in scope in both cases, so they are offered as facts too.
+  Expr? _inductionOn(TypeChecker tc, Expr goal, List<FVar> fvars, int i) {
+    final n = fvars[i];
+    final earlier = fvars.sublist(0, i);
+    final later = fvars.sublist(i + 1);
+    // The motive abstracts n (and generalizes what follows it).
+    final body = tc.piOver(later, goal);
+    final motive = Lam(KName.parse('n'), _c('Nat'), abstractFVars(body, [n]));
+    final base = _caseProof(
+      tc,
+      instantiate1(motive.body, _c('Nat.zero')),
+      earlier,
+    );
+    if (base == null) return null;
+    final k = tc.mkLocal(KName.parse('k'), _c('Nat'));
+    final ih = tc.mkLocal(KName.parse('ih'), instantiate1(motive.body, k));
+    final stepGoal = instantiate1(motive.body, App(_c('Nat.succ'), k));
+    final step = _caseProof(tc, stepGoal, [...earlier, ih]);
+    if (step == null) return null;
+    final rec = mkApp(Const(KName.parse('Nat.rec'), [Level.zero]), [
+      motive,
+      base,
+      tc.lamOver([k, ih], step),
+      n,
+    ]);
+    return mkApp(rec, later);
   }
 
   /// A case of an induction: its own binders introduced, then [_close],
@@ -463,6 +484,10 @@ final class NativeProver {
     return p == null ? null : tc.lamOver(local, p);
   }
 
+  /// A proof of `succ x = succ y` (either side may also be a positive
+  /// literal) as `congrArg Nat.succ h`, from a hypothesis `h : x = y` in
+  /// [hyps]. Used by [_caseProof] for induction steps, whose goal is
+  /// typically the hypothesis under one `succ` once both sides compute.
   Expr? _congruence(TypeChecker tc, Expr goal, List<FVar> hyps) {
     final (head, args) = appSpine(goal);
     if (head is! Const || '${head.name}' != 'Eq' || args.length != 3) {

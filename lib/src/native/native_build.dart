@@ -14,6 +14,7 @@ import '../kernel/kernel_check.dart';
 import '../kernel/kernel_env.dart';
 import '../kernel/kernel_expr.dart';
 import '../kernel/kernel_name.dart';
+import '../kernel/kernel_type_checker.dart';
 import '../kernel/kernel_writer.dart';
 import '../lean/certificate_export.dart';
 import '../lean/lean_codegen.dart';
@@ -32,6 +33,17 @@ final class NativeBuildResult {
   NativeBuildResult(this.proved, this.unproved);
 }
 
+/// The `Init` snapshot is missing or does not check: `build --native`
+/// cannot run (reported as a plain error, not a crash).
+final class NativeSnapshotError implements Exception {
+  final String message;
+
+  NativeSnapshotError(this.message);
+
+  @override
+  String toString() => message;
+}
+
 /// The `Init` snapshot native proofs are checked against
 /// (`lib/src/native/init_snapshot.plcert`, a certificate exported from
 /// Lean once, proofs included, and re-checked by the kernel every time: it
@@ -40,8 +52,26 @@ List<String> loadInitSnapshot() {
   final uri = Isolate.resolvePackageUriSync(
     Uri.parse('package:prooflang/src/native/init_snapshot.plcert'),
   );
-  if (uri == null) throw StateError('cannot locate the native snapshot');
-  return File.fromUri(uri).readAsLinesSync();
+  if (uri == null) {
+    throw NativeSnapshotError('cannot locate the native snapshot');
+  }
+  try {
+    return File.fromUri(uri).readAsLinesSync();
+  } on FileSystemException catch (e) {
+    throw NativeSnapshotError('cannot read the native snapshot: ${e.message}');
+  }
+}
+
+/// The snapshot, checked by the kernel; [NativeSnapshotError] if it does
+/// not check.
+CheckedCertificate _checkedSnapshot() {
+  try {
+    return checkCertificate(loadInitSnapshot());
+  } on CertificateError catch (e) {
+    throw NativeSnapshotError('the native snapshot does not check: $e');
+  } on KernelError catch (e) {
+    throw NativeSnapshotError('the native snapshot does not check: $e');
+  }
 }
 
 /// Builds without Lean: proves what it can of [outputs]' obligations with
@@ -59,7 +89,7 @@ NativeBuildResult buildNative({
   required String certificateDir,
   Map<String, String> scriptsUsed = const {},
 }) {
-  final snapshot = checkCertificate(loadInitSnapshot());
+  final snapshot = _checkedSnapshot();
   final kernel = Kernel(snapshot.env);
   final prover = NativeProver(snapshot.env);
   final elaborator = NativeElaborator();
@@ -87,10 +117,13 @@ NativeBuildResult buildNative({
         );
         elaborator.constants[d.ref] = name;
         prover.projectDefinitions.add(name);
-      } on NativeUnsupported {
-        // Theorems mentioning it are then outside the fragment.
-      } on KernelError {
+      } on NativeUnsupported catch (e) {
+        // Theorems mentioning it are then outside the fragment, with this
+        // reason.
+        elaborator.failures[d.ref] = e.reason;
+      } on KernelError catch (e) {
         // Same: the compilation is untrusted, and did not check.
+        elaborator.failures[d.ref] = 'its compilation did not check ($e)';
       }
     }
     for (final a in o.audits) {
@@ -170,6 +203,17 @@ String? _proveOne(
     statement = elaborator.statement(a.obligation.context, a.obligation.goal);
   } on NativeUnsupported catch (e) {
     return 'outside the native fragment ($e)';
+  }
+  // The elaborator assumes ℕ for relations (`=`, `≤`, …); at another type
+  // (`p = p` for a `Prop` p) the statement is ill-typed. That is a gap in
+  // the fragment, not a bad proof, so say so before proving.
+  try {
+    final sort = TypeChecker(kernel.env)
+        .whnf(TypeChecker(kernel.env).infer(statement));
+    if (sort is! Sort) throw KernelError('not a proposition');
+  } on KernelError {
+    return 'outside the native fragment (its statement does not elaborate '
+        'at ℕ)';
   }
   final proof = prover.prove(statement, cite: cite, induction: induction);
   if (proof == null) return 'no native proof found';

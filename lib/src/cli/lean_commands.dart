@@ -173,8 +173,9 @@ final class BuildCommand extends _LeanCommand {
         defaultsTo: false,
         help:
             'Build without Lean: prove what ProofLang can prove itself, '
-            'write a certificate of it, and check it with ProofLang\'s '
-            'kernel. The rest is reported as needing Lean.',
+            'write a certificate of it (generated/certificate-native/, '
+            'apart from the one `--certify` makes), and check it with '
+            'ProofLang\'s kernel. The rest is reported as needing Lean.',
       );
     if (strict) {
       argParser
@@ -220,25 +221,32 @@ final class BuildCommand extends _LeanCommand {
       );
     }
     for (final c in compilations) {
+      // The native certificate lives apart from the Lean-made one, which a
+      // native build must never replace.
+      final dir = native
+          ? nativeCertificateDir(leanOutputDir(c.graph.root))
+          : certificateDir(leanOutputDir(c.graph.root));
+      LeanBuildResult? nativeGenerated;
       if (native) {
-        final dir = certificateDir(leanOutputDir(c.graph.root));
-        final generated = await lean(c, run: false);
-        printDiagnostics([
-          for (final d in generated.diagnostics)
-            if (d.severity != Severity.info || showInfo) d,
-        ]);
-        hasErrors |= generated.diagnostics.any((d) => d.isError);
+        final generated = nativeGenerated = await lean(c, run: false);
         final watch = Stopwatch()..start();
-        final n = buildNative(
-          modules: c.elaboration.modules,
-          outputs: [
-            for (final o in generated.outputs)
-              if (o.proofLangModule.isNotEmpty) o,
-          ],
-          certificateDir: dir,
-          scriptsUsed: generated.scriptsUsed,
-        );
-        out.writeln(
+        final NativeBuildResult n;
+        try {
+          n = buildNative(
+            modules: c.elaboration.modules,
+            outputs: [
+              for (final o in generated.outputs)
+                if (o.proofLangModule.isNotEmpty) o,
+            ],
+            certificateDir: dir,
+            scriptsUsed: generated.scriptsUsed,
+          );
+        } on NativeSnapshotError catch (e) {
+          err.writeln('prooflang: $e');
+          return false;
+        }
+        // Stdout stays one JSON document in JSON mode.
+        (argResults!['format'] == 'json' ? err : out).writeln(
           'Native: ${n.proved.length} proved without Lean, '
           '${n.unproved.length} need Lean '
           '(${watch.elapsedMilliseconds} ms); certificate in $dir',
@@ -247,13 +255,15 @@ final class BuildCommand extends _LeanCommand {
       if (offline) {
         // No Lean: regenerate the Lean the certified build compiled (with
         // the search scripts it replayed, shipped in the certificate), to
-        // match the manifest; then check the certificate.
-        final dir = certificateDir(leanOutputDir(c.graph.root));
-        final generated = await lean(
-          c,
-          run: false,
-          searchScriptsFrom: p.join(dir, searchScriptsFile),
-        );
+        // match the manifest; then check the certificate. A native build
+        // has just generated it, with exactly those scripts.
+        final generated =
+            nativeGenerated ??
+            await lean(
+              c,
+              run: false,
+              searchScriptsFrom: p.join(dir, searchScriptsFile),
+            );
         printDiagnostics([
           for (final d in generated.diagnostics)
             if (d.severity != Severity.info || showInfo) d,
@@ -271,7 +281,8 @@ final class BuildCommand extends _LeanCommand {
           trustElaboration: strict && argResults!['trust-elaboration'] as bool,
         );
         for (final n in v.notes) {
-          out.writeln('note: $n');
+          // Stdout stays one JSON document in JSON mode.
+          (argResults!['format'] == 'json' ? err : out).writeln('note: $n');
         }
         records.addAll(v.records);
         modules += generated.outputs.length;

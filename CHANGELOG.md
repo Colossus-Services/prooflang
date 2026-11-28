@@ -6,7 +6,9 @@ own kernel, with no Lean installed.
 
 - **`prooflang build --native`.** For each obligation it either produces a
   proof term, checked by the kernel, or reports why Lean is needed. It
-  writes a certificate in the `build --certify` format, then verifies it
+  writes a certificate in the `build --certify` format, into its own
+  `generated/certificate-native/` (a Lean-made certificate is never
+  replaced), then verifies it
   exactly as `verify --offline` does.
 - **Native elaboration** (`lib/src/native/native_elaborator.dart`):
   ProofLang IR to kernel terms.

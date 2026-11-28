@@ -183,9 +183,11 @@ Measured sizes, with Lean 4.36 and Mathlib v4.36:
 prooflang build --native       # no Lean anywhere: prove, certify, verify
 ```
 
-ProofLang proves what it can itself, then writes a certificate in the same
-format and checks it with the same `verify --offline` rules. The native
-prover is **not trusted**: everything it produces goes through the kernel,
+ProofLang proves what it can itself, then writes a certificate into
+`generated/certificate-native/`, apart from the Lean-made one, which a
+native build never replaces. It uses the same format, and is checked by
+the same rules as `verify --offline`. The native prover is **not
+trusted**: everything it produces goes through the kernel,
 statement linking and pins like any certificate.
 
 - **The library: `lib/src/native/init_snapshot.plcert`.** A certificate of

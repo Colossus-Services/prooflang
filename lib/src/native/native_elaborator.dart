@@ -41,6 +41,11 @@ final class NativeElaborator {
   /// constants statements may mention.
   final Map<ConstRef, KName> constants;
 
+  /// Why each project definition that failed to compile natively failed:
+  /// reported with every obligation that mentions it, which would otherwise
+  /// only say it is not compiled.
+  final Map<ConstRef, String> failures = {};
+
   NativeElaborator([Map<ConstRef, KName>? constants])
     : constants = constants ?? {};
 
@@ -163,6 +168,9 @@ final class NativeElaborator {
     ]);
   }
 
+  /// Whether [t] mentions the constant [ref] anywhere. [definition] and
+  /// [_natRec] use it to reject recursion outside the one compiled form
+  /// (the step of a `match` on ℕ) before translating.
   static bool _mentions(IrTerm t, ConstRef ref) {
     var found = false;
     ir.transformTerm(t, (x, _) {
@@ -172,6 +180,8 @@ final class NativeElaborator {
     return found;
   }
 
+  /// A binder's type (a context entry or definition parameter): ℕ, `Prop`,
+  /// or a proposition (a hypothesis). Anything else fails in [term].
   Expr _type(IrTerm t) {
     if (_isNat(t)) return nat;
     if (t is IrSort && t.isProp) return Sort(Level.zero);
@@ -179,6 +189,7 @@ final class NativeElaborator {
     return term(t);
   }
 
+  /// Whether the IR type [t] is ℕ: the only carrier of the fragment.
   bool _isNat(IrTerm t) => t is IrConst && t.ref == Prelude.nat.ref;
 
   Expr term(IrTerm t) => _t(t, 0, null);
@@ -243,8 +254,10 @@ final class NativeElaborator {
         }
         final name = constants[ref];
         if (name == null) {
+          final why = failures[ref];
           throw NativeUnsupported(
-            'it uses ${ref.qualified}, which is not compiled natively',
+            'it uses ${ref.qualified}, which is not compiled natively'
+            '${why == null ? '' : ': $why'}',
           );
         }
         return mkApp(Const(name, const []), [for (final a in args) go(a)]);

@@ -77,6 +77,19 @@ void main() {
       test(name, () => expect(provesNatively(source), isTrue));
     }
 
+    test('induction uses the hypotheses before its variable', () {
+      // The base case computes to `m = 7`: it needs `h`, bound before `n`
+      // (and no closer proves it at the top, where linear arithmetic does
+      // not use hypotheses).
+      expect(
+        provesNatively(
+          'theorem t(m ∈ ℕ, h: m = 7, n ∈ ℕ): m + (0 + n) = 7 + n',
+          induction: true,
+        ),
+        isTrue,
+      );
+    });
+
     test('induction: 0 + n = n', () {
       expect(
         provesNatively('theorem t(n ∈ ℕ): 0 + n = n', induction: true),

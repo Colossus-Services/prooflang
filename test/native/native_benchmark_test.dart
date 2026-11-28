@@ -48,9 +48,8 @@ void main() {
       out: out,
       err: StringBuffer(),
     );
-    final text = out.toString();
-    final json =
-        jsonDecode(text.substring(text.lastIndexOf('{\n  "version"'))) as Map;
+    // Stdout is exactly one JSON document (the summary goes to stderr).
+    final json = jsonDecode(out.toString()) as Map;
     final records = (json['records'] as List).cast<Map<String, Object?>>();
     final readme = File('example/automation/README.md').readAsStringSync();
     for (final MapEntry(key: module, value: expected) in native.entries) {

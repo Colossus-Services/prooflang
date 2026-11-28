@@ -28,14 +28,27 @@ List<String> writeCertificate(List<Decl> decls, List<KName> roots) {
   return w.lines;
 }
 
+/// Writes `PLCERT 1` records for [writeCertificate], hash-consing each name,
+/// level and term into one record, referenced by id afterwards.
 final class _Writer {
   final lines = <String>['PLCERT 1'];
 
-  /// Record ids of what has been written, so each is written once.
+  /// Name → its `N` record id. Keyed by identity: names are interned, so
+  /// identity is equality, and cheaper.
   final Map<KName, int> _nameIdsCache = Map.identity();
+
+  /// Level → its `U` record id. Keyed structurally: levels carry no binder
+  /// info or other data equality ignores, so equal levels may share one
+  /// record.
   final Map<Level, int> _levelIdsCache = {};
+
+  /// Term → its `E` record id. Keyed by *identity*, not equality: term
+  /// equality ignores binder names and infos, so an equality-keyed cache
+  /// would merge `λ {x}, …` with `λ x, …` and write the wrong binder info.
+  /// Shared subterms are still written once when they are the same object.
   final Map<Expr, int> _exprIdsCache = Map.identity();
 
+  /// The id of [n]'s `N` record, writing it (and its parents) first.
   int name(KName n) {
     if (n.isAnonymous) return 0;
     final hit = _nameIdsCache[n];
@@ -51,6 +64,7 @@ final class _Writer {
     return id;
   }
 
+  /// The id of [l]'s `U` record, writing it (and its parts) first.
   int level(Level l) {
     final hit = _levelIdsCache[l];
     if (hit != null) return hit;
@@ -74,6 +88,8 @@ final class _Writer {
     BinderInfo.instImplicit => 'c',
   };
 
+  /// The id of [e]'s `E` record, writing it (and its subterms) first. A
+  /// declaration's terms are closed, so a free variable is a bug.
   int expr(Expr e) {
     final hit = _exprIdsCache[e];
     if (hit != null) return hit;
@@ -107,6 +123,7 @@ final class _Writer {
   String _ids(List<KName> ns) =>
       '${ns.length}${ns.map((n) => ' ${name(n)}').join()}';
 
+  /// Writes [d]'s `D` record, after the records it references.
   void decl(Decl d) {
     final n = name(d.name);
     final t = expr(d.type);

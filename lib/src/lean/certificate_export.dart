@@ -18,6 +18,12 @@ import 'verification.dart';
 String certificateDir(String leanOutputDir) =>
     p.join(p.dirname(leanOutputDir), 'certificate');
 
+/// Where `build --native` writes its certificate: apart from the Lean-made
+/// one, which a native build must never replace (it would lose every proof
+/// only Lean could make).
+String nativeCertificateDir(String leanOutputDir) =>
+    p.join(p.dirname(leanOutputDir), 'certificate-native');
+
 const certificateFile = 'certificate.plcert';
 const manifestFile = 'manifest.json';
 
