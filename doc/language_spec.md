@@ -284,9 +284,13 @@ Consequences worth stating:
 - `-a^2` is `-(a^2)`.
 - `A → B → C` is `A → (B → C)`. `→` is both implication and the function type,
   which is the same thing under propositions-as-types.
-- **Chained relations are an error in edition 1** (`PL1101`). For example, `0 < x < 1`
-  is rejected with a hint to write `0 < x ∧ x < 1`. A future edition may accept
-  chains as sugar for that conjunction. Rejecting them now keeps that option open.
+- **Relation chains** that point one way are sugar for the conjunction of
+  their links. `0 < x < 1` means `0 < x ∧ x < 1`, and `a ≤ b < c = d` means
+  `a ≤ b ∧ b < c ∧ c = d`, with the same semantic hash. The chainable
+  relations are `< ≤ =` or `> ≥ =`, and `=` fits either direction. Any other
+  chain is `PL1101`. That covers mixed directions (`a < b > c`), `≠` (`a ≠ b ≠ c`
+  does not imply `a ≠ c`), and `∈ ∉ ⊆ ∣`. The canonical printer keeps the
+  chain as written.
 
 ### 5.2 Grammar
 

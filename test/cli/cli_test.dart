@@ -156,7 +156,7 @@ void main() {
     });
 
     test('errors exit 1 and are labelled with their phase', () async {
-      final f = write('bad.prooflang', 'theorem t: 0 < x < 1\n');
+      final f = write('bad.prooflang', 'theorem t: 0 < x > 1\n');
       final (code, out, _) = await run(['check', f.path]);
       expect(code, 1);
       expect(out, contains('error[PL1101]'));

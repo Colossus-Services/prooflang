@@ -103,6 +103,24 @@ final class BinaryExpr extends Expr {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitBinary(this);
 }
 
+/// `a < b ≤ c`: a chain of relations all pointing the same way (`< ≤ =` or
+/// `> ≥ =`), meaning `a < b ∧ b ≤ c`. [operands] has one more element than
+/// [ops].
+final class RelationChainExpr extends Expr {
+  final List<Expr> operands;
+  final List<BinaryOperator> ops;
+
+  RelationChainExpr(super.span, List<Expr> operands, List<BinaryOperator> ops)
+    : operands = _frozen(operands),
+      ops = _frozen(ops);
+
+  @override
+  Map<String, Object?> get fields => {'operands': operands, 'ops': ops};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitRelationChain(this);
+}
+
 final class UnaryExpr extends Expr {
   final UnaryOperator op;
   final Expr operand;

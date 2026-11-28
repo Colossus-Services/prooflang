@@ -1282,6 +1282,20 @@ final class _ModuleElaborator {
         );
       case BinaryExpr():
         return _elabBinary(e);
+      case RelationChainExpr(:final operands, :final ops):
+        // `a < b ≤ c` means `a < b ∧ b ≤ c` (right-nested, as `∧` is), so it
+        // has the same meaning and hash as that spelled-out conjunction.
+        Expr conj = BinaryExpr(s, ops.last, operands[ops.length - 1],
+            operands[ops.length]);
+        for (var i = ops.length - 2; i >= 0; i--) {
+          conj = BinaryExpr(
+            s,
+            BinaryOperator.and,
+            BinaryExpr(s, ops[i], operands[i], operands[i + 1]),
+            conj,
+          );
+        }
+        return _elab(conj, expected: expected);
       case UnaryExpr(op: UnaryOperator.not, :final operand):
         final p = _elab(operand, expected: IrSort.prop);
         _expectProp(p, operand);

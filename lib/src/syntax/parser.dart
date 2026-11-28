@@ -992,7 +992,31 @@ final class Parser {
       final right = _parseExpr(rightPower);
       left = BinaryExpr(_spanFrom(start), op, left, right);
       if (op.associativity == Associativity.none) {
-        final next = binaryOperatorForToken[_current.kind];
+        var next = binaryOperatorForToken[_current.kind];
+        // `a < b ≤ c`: relations pointing the same way chain into one
+        // node, each link sharing its left operand with the previous
+        // link's right one. Anything else falls through to the error.
+        var direction = _chainDirection(op);
+        bool continuesChain(BinaryOperator? n) {
+          if (n == null || direction == null) return false;
+          final d = _chainDirection(n);
+          if (d == null) return false;
+          return d == 0 || direction == 0 || d == direction;
+        }
+
+        if (continuesChain(next)) {
+          final operands = [(left as BinaryExpr).left, right];
+          final ops = [op];
+          while (continuesChain(next)) {
+            final d = _chainDirection(next!)!;
+            if (direction == 0) direction = d;
+            _advance();
+            ops.add(next);
+            operands.add(_parseExpr(rightPower));
+            next = binaryOperatorForToken[_current.kind];
+          }
+          left = RelationChainExpr(_spanFrom(start), operands, ops);
+        }
         if (next != null && next.bindingPower == op.bindingPower) {
           _error(
             ParseCodes.chainedRelation,
@@ -1002,7 +1026,8 @@ final class Parser {
                 : "'${opToken.lexeme}' is not associative; add parentheses",
             hints: [
               if (op.isRelation)
-                'write a conjunction, e.g. `0 < x ∧ x < 1`'
+                'only `< ≤ =` or `> ≥ =` chain (all one way); otherwise '
+                    'write a conjunction, e.g. `0 < x ∧ x > y`'
               else
                 'write `(a ↔ b) ↔ c` or `a ↔ (b ↔ c)`',
             ],
@@ -1013,6 +1038,17 @@ final class Parser {
     }
     return left;
   }
+
+  /// How [op] may take part in a relation chain: `+1` for `< ≤`, `-1` for
+  /// `> ≥`, `0` for `=` (fits either direction), `null` if it cannot chain
+  /// (`≠ ∈ ∉ ⊆ ∣`: `a ≠ b ≠ c` does not say `a ≠ c`, so it is not sugar
+  /// mathematicians read the same way).
+  static int? _chainDirection(BinaryOperator op) => switch (op) {
+    BinaryOperator.lt || BinaryOperator.le => 1,
+    BinaryOperator.gt || BinaryOperator.ge => -1,
+    BinaryOperator.eq => 0,
+    _ => null,
+  };
 
   Expr _parsePrefix() {
     final start = _current.span.start;

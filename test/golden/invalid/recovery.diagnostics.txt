@@ -6,12 +6,12 @@ error[PL1103]: expected ':' after the theorem name, found 'a'
   = hint: write `theorem missing_colon: statement`
   = phase: parse
 
-error[PL1101]: relations cannot be chained: '<' followed by '<'
+error[PL1101]: relations cannot be chained: '<' followed by '>'
  --> test/golden/invalid/recovery.prooflang:4:24
   |
-4 | theorem chained: 0 < x < 1
+4 | theorem chained: 0 < x > 1
   |                        ^
-  = hint: write a conjunction, e.g. `0 < x ∧ x < 1`
+  = hint: only `< ≤ =` or `> ≥ =` chain (all one way); otherwise write a conjunction, e.g. `0 < x ∧ x > y`
   = phase: parse
 
 error[PL1111]: expected 'strategy …' or 'by:', found 'apply'

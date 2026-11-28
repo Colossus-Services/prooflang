@@ -186,6 +186,7 @@ final class AstPrinter {
   /// forms bind tightest.
   static int _power(Expr e) => switch (e) {
     BinaryExpr(:final op) => op.bindingPower,
+    RelationChainExpr(:final ops) => ops.first.bindingPower,
     UnaryExpr(:final op) => op.bindingPower,
     QuantifierExpr() ||
     BigOperatorExpr() ||
@@ -246,6 +247,20 @@ final class AstPrinter {
         final l = _expr(left, lp, tail: false, indent: indent);
         final r = _expr(right, rp, tail: tail, indent: indent);
         return '$l ${op.symbol} $r';
+      case RelationChainExpr(:final operands, :final ops):
+        // Relations are non-associative, so every operand binds tighter.
+        final p = ops.first.bindingPower + 1;
+        final out = StringBuffer(
+          _expr(operands.first, p, tail: false, indent: indent),
+        );
+        for (var i = 0; i < ops.length; i++) {
+          final last = i == ops.length - 1;
+          out.write(' ${ops[i].symbol} ');
+          out.write(
+            _expr(operands[i + 1], p, tail: last && tail, indent: indent),
+          );
+        }
+        return out.toString();
       case UnaryExpr(:final op, :final operand):
         final inner = _expr(
           operand,

@@ -1,7 +1,7 @@
 -- Each declaration below has one error; all of them are reported.
 theorem missing_colon a = a
 
-theorem chained: 0 < x < 1
+theorem chained: 0 < x > 1
 
 theorem fine: x = x
 

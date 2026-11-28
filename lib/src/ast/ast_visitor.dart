@@ -41,6 +41,7 @@ abstract interface class AstVisitor<R> {
   R visitDurationLiteral(DurationLiteral node);
   R visitBoolLiteral(BoolLiteral node);
   R visitBinary(BinaryExpr node);
+  R visitRelationChain(RelationChainExpr node);
   R visitUnary(UnaryExpr node);
   R visitCall(CallExpr node);
   R visitIndex(IndexExpr node);
