@@ -118,6 +118,23 @@ void main() {
       ]);
     });
 
+    test('`p.1.2` is two projections, not `p . 1.2`', () {
+      expect(_lineKinds('p.1.2'), [
+        TokenKind.identifier,
+        TokenKind.dot,
+        TokenKind.nat,
+        TokenKind.dot,
+        TokenKind.nat,
+      ]);
+      // A number not right after a `.` is still a decimal.
+      expect(_lineKinds('x + 1.2'), [
+        TokenKind.identifier,
+        TokenKind.plus,
+        TokenKind.decimal,
+      ]);
+      expect(_lineKinds('p . 1.2').last, TokenKind.decimal);
+    });
+
     test('durations', () {
       final t = _lex('30s 500ms 2m 1h').tokens;
       expect(t.take(4).map((t) => t.kind), List.filled(4, TokenKind.duration));

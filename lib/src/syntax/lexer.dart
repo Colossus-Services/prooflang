@@ -406,9 +406,14 @@ final class _RawLexer {
     while (_isDigit(peekCode())) {
       pos++;
     }
-    // Decimal: a '.' followed by a digit. `x.1`-style projections never reach
-    // here because they start with an identifier.
-    if (peekCode() == 0x2E && _isDigit(peekCode(1))) {
+    // Decimal: a '.' followed by a digit — unless this number is itself a
+    // projection index (it directly follows a '.'), so `p.1.2` is `p`, `.`,
+    // `1`, `.`, `2` (Lean reads it the same way), not `p . 1.2`.
+    final isProjection =
+        tokens.isNotEmpty &&
+        tokens.last.kind == TokenKind.dot &&
+        tokens.last.span.end == start;
+    if (!isProjection && peekCode() == 0x2E && _isDigit(peekCode(1))) {
       pos++;
       while (_isDigit(peekCode())) {
         pos++;

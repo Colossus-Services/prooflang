@@ -29,7 +29,16 @@ Probe result: see §8.
 |---|---|
 | module `A.B` | `ProofLang/Generated/A/B.lean`, `namespace A.B` |
 | `definition f(x ∈ ℝ) → ℝ: e` | `def f (x : ℝ) : ℝ := e` (`noncomputable` when needed; Lean reports this and we add it) |
-| recursive definition | `def` with `match`, structural recursion; `termination_by` from IR |
+| recursive definition | `def` with `match`, structural recursion; `termination_by m` and `decreasing_by tac` when written |
+| `Type(u)`, `Sort(max(u, v))` | `Type u`, `Sort (max u v)`, with `universe u v` after `noncomputable section` |
+| `inductive V(α: Type) → ℕ → Type:` | `inductive V (α : Type) : ℕ → Type where`, constructors with their result types |
+| consecutive `mutual inductive` | one `mutual … end` block |
+| `coercion f` (`f : A → B`) | `instance coe_f : Coe A B := ⟨M.f⟩` |
+| `extern class C(α) → Type = L` | the type check of any extern; binders of type `C(α)` become `[inst : L α]` |
+| `a ≡ b (mod n)`, `n!` | `a ≡ b [MOD n]` (`Nat.ModEq`), `n !` (`Nat.factorial`) |
+| `p.1`, `p.2` | `p.1`, `p.2` (`Prod.fst`/`Prod.snd`) |
+| `let x := v: e` | `e` with `v` substituted (no Lean `let`) |
+| `calc:` | a Lean `calc`, each link `:= by` its own plan |
 | `theorem t(a ∈ ℕ): P` | `theorem t (a : ℕ) : P := <proof>` |
 | `given: h: P …` | named explicit hypothesis `(h : P)`; anonymous → `(h₁ : P)` |
 | `axiom a: P` | `axiom a : P` (and it is reported as a dependency of everything that uses it) |
@@ -40,7 +49,7 @@ Probe result: see §8.
 | `∀ x ∈ S: P` (S a set) | `∀ x ∈ S, P` (Mathlib binder predicate notation) |
 | `\|x\|` | `\|x\|` (`abs`) |
 | logic nodes | `∀ ∃ ∃! ∧ ∨ ¬ → ↔ = ≠ < ≤ ∈ ⊆ ∣` |
-| `strategy automatic` | `by first \| rfl \| simp \| omega \| norm_num \| linarith \| positivity \| (simp; ring)` (see `proof_engine.md`) |
+| strategies | see `proof_engine.md` §3 |
 | `by:` block | the block verbatim, re-indented under `by` |
 
 The generator follows ApolloVM's contract (`ApolloGenerator`): an IR construct
@@ -272,10 +281,18 @@ The steps:
      operations, `Membership.mem` (collection first in Lean 4), `OfNat.ofNat`,
      `Exists`, `ExistsUnique`, `Function.comp` and `Set`. The number types map
      to the std ones.
-   - Every other constant becomes an `extern` with its Lean type, provided it
-     has no universe parameters. Implicit parameters stay implicit
-     (`{α: Type}`), and instance parameters of prelude classes stay instance
-     parameters.
+   - Every other constant becomes an `extern` with its Lean type. Implicit
+     parameters stay implicit (`{α: Type}`), and instance parameters stay
+     instance parameters. The class of an instance parameter that the
+     prelude does not provide becomes an `extern class` (since 0.5.0).
+     The exporter closes over the constants' own types, so a class such as
+     `Max`, mentioned only in `Max.max`'s type, is exported too.
+   - **Universes** (since 0.5.0). Levels convert to `Type(u)` and
+     `Sort(max(u, v))`. Lean infers each universe-polymorphic use, so no
+     explicit instantiation is printed. A non-concrete `imax` is
+     unsupported (`type_system.md` §5).
+   - **`let`** (since 0.5.0) converts by substituting its value, which is
+     how ProofLang's own `let` elaborates, so the hashes agree.
    - A definition whose body converts becomes a ProofLang `definition`, its
      leading λs (matched with the type's Π) becoming parameters. A body that
      uses Lean's compiled recursion or matching (`brecOn`, `match_`, `rec`,
@@ -283,18 +300,27 @@ The steps:
      definition an `extern` instead. Externs that the failed attempt had
      created are rolled back.
    - A theorem's leading named binders become its parameters. Its proof is
-     `exact @Original <params>`, and the original's module becomes an
-     `import lean` line.
+     `exact @_root_.Original <params>`, and the original's module becomes an
+     `import lean` line. The `_root_.` matters: the generated theorem lives
+     in the module's namespace and often shares the original's last name
+     segment (`cast_inj`), which would otherwise resolve to itself.
+   - Names are made unique with a number before any trailing primes
+     (`of_comp_iff_2'`), since primes must end an identifier.
 3. **Print** (`ImportPrinter`). IR becomes AST, then the canonical printer.
    The rewrites `∀ x ∈ S`, `∀ x > e` and `∃ p ≥ n` are applied only when
    meaning-preserving.
 4. **Self-check.** The printed source is parsed and elaborated again. Every
-   declaration's semantic hash must equal the converted one, or nothing is
-   written and the command fails with an internal error.
+   declaration's semantic hash must equal the converted one.
+   - With `--decl`, a mismatch writes nothing, and the command fails with an
+     internal error.
+   - With `--all` (since 0.5.0), the declarations that do not re-elaborate
+     to their meaning are dropped, along with everything that mentions
+     them, transitively. Each is reported, and the rest is checked again.
+     One unprintable corner of a module no longer sinks the whole import.
 
 Anything unsupported is reported per declaration, never approximated. That
-covers universe polymorphism, instance parameters of non-prelude classes,
-Lean names with no ProofLang spelling, `let` and projections. The
+covers a non-concrete `imax`, Lean names with no ProofLang spelling (such as
+`Bool.not`), partially applied connectives, and structure projections. The
 round-trip suite (§6.3) measures coverage on whole Mathlib modules.
 
 ### 6.2 Fidelity levels
@@ -323,7 +349,13 @@ modules are imported with `--all`. The printed ProofLang must pass the
 self-check (hash equality with Lean's terms). Then `verify` compiles it
 back to Lean, where every theorem's proof cites its original, so the kernel
 checks that the regenerated statement is the original's. The imported
-counts are pinned.
+counts are pinned:
+
+| Module | Theorems | Definitions | Kernel-verified |
+|---|---|---|---|
+| `Mathlib.Data.Nat.Dist` | 21 (all) | 1 | 21/21 |
+| `Mathlib.Data.Nat.Factorial.Basic` | 71 | 2 | 71/71 |
+| `Mathlib.Logic.Function.Basic` (universe-polymorphic) | 100 | 4 | 100/100 |
 
 ## 7. Mathlib compatibility requirements
 

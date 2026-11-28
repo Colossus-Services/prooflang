@@ -49,6 +49,13 @@ void main() {
     );
   });
 
+  test('p.1.2 nests, as (p.1).2', () {
+    expect(
+      hashOf('theorem t(p: (ℕ × ℤ) × ℕ): p.1.2 = 0', 't'),
+      hashOf('theorem t(p: (ℕ × ℤ) × ℕ): (p.1).2 = 0', 't'),
+    );
+  });
+
   test('p.3 of a pair is an error', () {
     final c = compileOne('theorem t(p: ℕ × ℕ): p.3 = p.3\n');
     expect(errorCodes(c), contains(TypeCodes.noSuchField.id));

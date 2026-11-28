@@ -93,12 +93,20 @@ and or not implies iff in notin subset union inter times compose divides
 
 **Soft keywords** (keywords only where the grammar expects them, ordinary
 identifiers elsewhere): `given prove strategy laws extends extern from class
-inductive have prod sum`.
-- `extern`, `class` and `inductive` start a declaration only at the start of
-  a top-level line, followed by a name. They were added within edition 1,
-  which §10 allows for soft keywords only.
+inductive mutual coercion have calc let mod termination_by decreasing prod
+sum`.
+- `extern`, `class`, `inductive`, `mutual inductive` and `coercion` start a
+  declaration only at the start of a top-level line, followed by a name.
+  `extern class` is an extern of a Lean typeclass (§4). They were added
+  within edition 1, which §10 allows for soft keywords only.
 - `have` starts a claim only at the start of a proof line, followed by a
-  name and `:`.
+  name and `:`. `calc` starts a calculation only as a proof step followed
+  by `:` (§6.2).
+- `let` starts a local definition only when followed by a name and `:=` or
+  `:` (§5.2).
+- `mod` is a keyword only inside `≡ … (mod n)` (§5.1).
+- `termination_by` and `decreasing by:` are keywords only on the trailing
+  lines of a definition's block body (§4).
 - `prod` and `sum`, the ASCII spellings of `∏` and `∑` (§5.2), start a big
   operator only when followed by a name and `∈`, so `sum(a, b)` remains an
   ordinary call.
@@ -132,6 +140,8 @@ ordinary names that the standard prelude (Phase 2) resolves.
 | product | `×` | `times` |
 | compose | `∘` | `compose` |
 | divides | `∣` (U+2223) | `divides` |
+| congruent | `≡` | `===` |
+| factorial (postfix) | `!` | `!` |
 | mapsTo | `↦` | `=>` |
 | bigProd | `∏` | `prod` (soft, §3.3) |
 | bigSum | `∑` | `sum` (soft, §3.3) |
@@ -142,6 +152,9 @@ ASCII-only operators: `= < > + - * / % ^ \ :=` and punctuation
 `×` deliberately has no symbolic ASCII alias: `*` would be ambiguous between
 multiplication and product types, and the parser does not know which
 expressions are types.
+
+`!=` is still `≠`: the lexer reads the longest operator, so a postfix `!`
+directly followed by `=` needs a space (`n! = m` or `(n!) = m`).
 
 ### 3.5 Literals
 
@@ -178,16 +191,22 @@ is Lean's business, and its own indentation is meaningful to Lean.
 
 ```
 declaration ::= definition | theorem | proof | structure | class | inductive
-              | instance | law | axiom | extern
+              | instance | law | axiom | extern | coercion
 
-extern     ::= 'extern' IDENT params? '→' expr⁶¹ '=' qualifiedName ('from' qualifiedName)? NEWLINE
+extern     ::= 'extern' 'class'? IDENT params? '→' expr⁶¹ '=' qualifiedName ('from' qualifiedName)? NEWLINE
                -- expr⁶¹: parsed above the relations, so '=' ends the type
 class      ::= 'class' IDENT params? ('extends' expr (',' expr)*)? ':'
                NEWLINE INDENT structureMember+ DEDENT    -- soft keyword
-inductive  ::= 'inductive' IDENT params? ':'
-               NEWLINE INDENT (IDENT params? NEWLINE)+ DEDENT  -- soft keyword
+inductive  ::= 'mutual'? 'inductive' IDENT params? ('→' expr)? ':'
+               NEWLINE INDENT constructor+ DEDENT       -- soft keywords
+constructor ::= IDENT params? ('→' expr)? NEWLINE       -- result type: indexed families
+coercion   ::= 'coercion' expr NEWLINE                  -- soft keyword
 
-definition ::= 'definition' IDENT params? ('→' expr)? ':' body
+definition ::= 'definition' IDENT params? ('→' expr)? ':' (body | recursiveBody)
+recursiveBody ::= NEWLINE INDENT expr NEWLINE
+                  ('termination_by' expr NEWLINE)?
+                  ('decreasing' 'by' ':' RAW_TACTIC NEWLINE)?
+                DEDENT
 theorem    ::= 'theorem'    IDENT params? ':' (body | givenProve)
 axiom      ::= 'axiom'      IDENT params? ':' body
 law        ::= 'law'        IDENT params? ':' body
@@ -198,7 +217,7 @@ instance   ::= 'instance'   IDENT ':' expr ':'
                NEWLINE INDENT instanceMember+ DEDENT
 
 params     ::= '(' (param (',' param)*)? ')'
-param      ::= binder | '{' IDENT (',' IDENT)* ':' expr '}'   -- implicit
+param      ::= binder | '{' IDENT (',' IDENT)* (':' | '∈') expr '}'   -- implicit
 body       ::= expr NEWLINE                       -- inline
              | NEWLINE INDENT expr NEWLINE DEDENT -- block
 
@@ -213,6 +232,9 @@ proofBody  ::= proofStep NEWLINE | NEWLINE INDENT proofStep NEWLINE DEDENT
 haveStep   ::= 'have' IDENT ':' expr NEWLINE (INDENT proofStep NEWLINE DEDENT)?
 proofStep  ::= 'strategy' IDENT ('(' (namedArg (',' namedArg)*)? ')')?
              | 'by' ':' RAW_TACTIC
+             | 'calc' ':' NEWLINE INDENT expr NEWLINE calcLink+ DEDENT  -- §6.2
+calcLink   ::= relation expr⁶¹ NEWLINE (INDENT proofStep NEWLINE DEDENT)?
+relation   ::= '=' | '<' | '≤' | '>' | '≥' | '⊆' | '∣' | '↔'
 namedArg   ::= IDENT '=' (expr | '[' expr (',' expr)* ']')
 
 structureMember ::= IDENT ':' expr NEWLINE                 -- field
@@ -271,8 +293,40 @@ Notes:
     constructor pattern, unless a local variable has that name.
   - Lean checks strict positivity and the termination of recursive
     definitions over the type.
-- `class`, `inductive`, `extern`, `have`, `prod` and `sum` are soft keywords
-  (§3.3).
+- **Indexed families.** `inductive Vec(α: Type) → ℕ → Type:` declares a
+  type with an index after its parameters. A constructor says which index
+  it builds with a result type: `cons({n ∈ ℕ}, x ∈ α, xs: Vec(α, n)) →
+  Vec(α, n + 1)`. Without one, a constructor builds the type applied to its
+  parameters. In `match` on an indexed family, only the parameters are
+  unified with the scrutinee's type, and Lean refines the indices.
+- **Mutual inductives.** Consecutive `mutual inductive` declarations form
+  one group whose types may refer to each other (`Even`/`Odd` trees). They
+  are generated as one Lean `mutual … end` block. (Mutually recursive
+  *definitions* are not supported yet: a definition can only call what is
+  declared before it, or itself.)
+- **Termination.** A definition whose recursion is not structural states
+  what decreases, on the trailing lines of its block body:
+  `termination_by m - i`. When Lean's default proof of the decrease fails,
+  `decreasing by: tactics` gives it. Both pass to Lean unchanged
+  (`termination_by` / `decreasing_by`) and do not change the definition's
+  semantic hash.
+- **Universes.** `Type(u)` and `Sort(u)` take a level: a name (`u`, a
+  universe variable, bound implicitly by its first use), a natural, `l + n`
+  or `max(a, b)`. `Type` is `Type(0)` and `Prop` is `Sort(0)`. The generated
+  Lean declares `universe u v` for the names a module uses.
+- **`coercion f`** makes a one-argument function `f: A → B` apply
+  automatically wherever a `B` is expected and an `A` is given, as the
+  number tower ℕ → ℤ → ℚ → ℝ → ℂ does. It chains with the tower (an `A`
+  where a `ℝ` is expected becomes `↑f(a)` when `B` is ℕ). It is visible in
+  its own module and in the modules that import it, and becomes a Lean
+  `instance : Coe A B`.
+- **`extern class Name(params) → Type = Lean.Class`** names a Lean typeclass
+  that the prelude does not provide, such as Mathlib's `Max`. A parameter
+  whose type is that class is an instance parameter, as for a ProofLang
+  `class`. The importer writes these for the classes of instance
+  parameters.
+- `class`, `inductive`, `mutual`, `coercion`, `extern`, `have`, `calc`,
+  `let`, `prod` and `sum` are soft keywords (§3.3).
 
 ### 4.1 Binders
 
@@ -303,13 +357,13 @@ Pratt parser (`lib/src/syntax/precedence.dart`).
 
 | Power | Operators | Associativity |
 |---|---|---|
-| 0 | `∀ … :`, `∃ … :`, `∏ … :`, `∑ … :`, `λ … ↦`, `if … then … else`, `match` | prefix; the body extends as far right as possible |
+| 0 | `∀ … :`, `∃ … :`, `∏ … :`, `∑ … :`, `λ … ↦`, `let … := … :`, `if … then … else`, `match` | prefix; the body extends as far right as possible |
 | 10 | `↔` | non-associative |
 | 20 | `→` | right |
 | 30 | `∨` | right |
 | 40 | `∧` | right |
 | 50 | `¬` | prefix |
-| 60 | `= ≠ < ≤ > ≥ ∈ ∉ ⊆ ∣` | non-associative |
+| 60 | `= ≠ < ≤ > ≥ ∈ ∉ ⊆ ∣`, `a ≡ b (mod n)` | non-associative |
 | 65 | `×` | right |
 | 70 | `∪` | left |
 | 75 | `∩ \` | left |
@@ -318,7 +372,7 @@ Pratt parser (`lib/src/syntax/precedence.dart`).
 | 95 | unary `-` | prefix |
 | 100 | `^` | right |
 | 105 | `∘` | right |
-| 110 | call `f(x)`, index `a[i]`, field `a.x` | postfix |
+| 110 | call `f(x)`, index `a[i]`, field `a.x`, projection `p.1`, factorial `n!` | postfix |
 
 Consequences worth stating:
 
@@ -333,19 +387,26 @@ Consequences worth stating:
   chain is `PL1101`. That covers mixed directions (`a < b > c`), `≠` (`a ≠ b ≠ c`
   does not imply `a ≠ c`), and `∈ ∉ ⊆ ∣`. The canonical printer keeps the
   chain as written.
+- **Congruence.** `a ≡ b (mod n)` (ASCII `a === b (mod n)`) is Mathlib's
+  `Nat.ModEq`, on naturals (ℤ congruence is not provided yet). The
+  `(mod n)` is required. A call is never read into it: in `f(x) ≡ y (mod n)`, the
+  `(mod n)` belongs to the congruence, not to `y`.
+- **Factorial.** `n!` is Mathlib's `Nat.factorial`. It binds like a call,
+  so `2 * n!` is `2 * (n!)` and `(n + 1)!` needs its parentheses.
 
 ### 5.2 Grammar
 
 ```
 expr     ::= prefixForm | binary
-prefixForm ::= quantifier | bigOperator | lambda | ifExpr | matchExpr
+prefixForm ::= quantifier | bigOperator | lambda | letExpr | ifExpr | matchExpr
+letExpr  ::= 'let' IDENT (':' expr)? ':=' expr ':' (expr | NEWLINE INDENT expr NEWLINE DEDENT)
 quantifier ::= ('∀' | '∃' | '∃!') binder (',' binder)* ':' (expr | NEWLINE INDENT expr NEWLINE DEDENT)
 bigOperator ::= ('∏' | '∑') IDENT '∈' expr ':' (expr | NEWLINE INDENT expr NEWLINE DEDENT)
 lambda   ::= 'λ' binder (',' binder)* '↦' expr
 ifExpr   ::= 'if' expr 'then' expr 'else' expr
 matchExpr::= 'match' expr (',' expr)* ':' NEWLINE INDENT (expr '↦' expr NEWLINE)+ DEDENT
 
-postfix  ::= atom ( '(' args? ')' | '[' expr ']' | '.' IDENT )*
+postfix  ::= atom ( '(' args? ')' | '[' expr ']' | '.' IDENT | '.' NAT | '!' )*
 args     ::= expr (',' expr)*
 atom     ::= IDENT | NAT | DECIMAL | STRING | DURATION | 'true' | 'false'
            | '(' expr ')'                         -- grouping
@@ -384,6 +445,14 @@ How the parser decides ambiguous forms:
   type. A parenthesised typed binder that is not followed by `→` or `×` is a
   type ascription when it names exactly one identifier. With more names it is
   an error.
+- **`let x := v: body`** names a value inside an expression, with an
+  optional type (`let x: ℝ := 2: x * x`). It means `body` with `v` in place
+  of `x`, and has that semantic hash, so `let` is for readability only.
+- **Projections.** For a pair `p: A × B`, `p.1` and `p.2` are its
+  components (Lean's `Prod.fst`/`Prod.snd`). `p.1.2` nests.
+- **The wildcard `_`.** In a `match` arm, `_` matches anything and binds
+  nothing (`node(_, v, _) ↦ v`). A binder named `_` is never in scope, so
+  `_` can never be referred to.
 
 ## 6. Proof declarations
 
@@ -439,6 +508,44 @@ proof sq_sum_le:
 - In Lean, each claim becomes `have name : P := by …`. A false claim fails
   the theorem, even if the goal is true.
 - Structured proofs are for theorems. An instance law takes a single step.
+
+### 6.2 Calculations
+
+A `calc:` step proves a relation by a chain of links, each justified on
+its own, as written on paper:
+
+```
+theorem sq_bound(a, b ∈ ℝ, h: a ≤ b, ha: 0 ≤ a): a ^ 2 ≤ b ^ 2
+proof sq_bound:
+    calc:
+        a ^ 2
+        = a * a
+        ≤ a * b
+            by: exact mul_le_mul_of_nonneg_left h ha
+        ≤ b * b
+            strategy automatic
+        = b ^ 2
+```
+
+- **Shape.** The first line is a term. Each further line is a relation
+  (`= < ≤ > ≥ ⊆ ∣ ↔`) and the next term. A link without an indented step
+  is proved by `strategy automatic`.
+- **Typing.** All terms are elaborated together, each expected to have the
+  previous term's type. So in a real calculation the numerals are reals,
+  not naturals.
+- **What it proves.** The chain composes like the relations do:
+  - `=` keeps the other relation.
+  - `<` with `≤`, in either order, gives `<`, and `>` with `≥` gives `>`.
+  - `⊆`, `∣` and `↔` compose only with themselves.
+
+  Any other mix (`<` with `>`, `≤` with `⊆`) is `PL2017`. The composed
+  relation, from the first term to the last, must be exactly the goal
+  (`PL3001` otherwise): start at its left side and end at its right side.
+- **In proofs.** A calculation can be a whole proof, the closing step after
+  claims (§6.1), or a claim's justification. Each link is an obligation of
+  its own, so direct resolution and every strategy apply per link.
+- **In Lean.** It becomes a Lean `calc`, the first link written out and the
+  rest as `_ op term`, each `:= by` its own plan.
 
 ## 7. Structures and instances
 

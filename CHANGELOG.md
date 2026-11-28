@@ -1,3 +1,93 @@
+## 0.5.0
+
+Calculations, smarter search, a measured automation benchmark, the rest of
+the core type system (universes, indexed and mutual inductives, coercions),
+and an importer that handles universe-polymorphic Mathlib.
+
+- **Proofs.**
+  - **`calc:` chains.** Each line is a relation and a term, justified by an
+    indented step (default `strategy automatic`). The terms are elaborated
+    together, so numerals take the calculation's type. The chain must
+    compose to the goal. It becomes a Lean `calc`, one plan per link
+    (`language_spec.md` §6.2).
+  - **Lemma discovery by shape.** `search` is offered the theorems whose
+    conclusion matches the goal's (free variables as wildcards), for
+    `apply`.
+    - They are ranked by how many of their hypotheses the context supplies,
+      then by specificity, at most 6.
+    - A variables-only conclusion such as `p ≥ n` is offered only when the
+      goal supplies all its hypotheses.
+  - **Search script reuse.** `prooflang_search` echoes the obligation id in
+    its found-message. The build stores each script in
+    `generated/lean/.prooflang-search.json`, per toolchain, and the next
+    build emits `first | (script; done) | (search)`. A found proof is
+    replayed instead of searched again, and the search stays the fallback.
+  - **Fix:** the search restores info trees along with each state, so
+    linters no longer report on its abandoned trial steps.
+  - **The automation benchmark** (`example/automation/`). One module per
+    strategy, built from scratch in CI. The exact set each strategy closes
+    is pinned: automatic 10/12, induction 8/9, simplify 8/9, search 7/8.
+    The README table is checked by the test.
+- **Language.**
+  - **Notation:** `a ≡ b (mod n)` (`Nat.ModEq`, ASCII `===`) and postfix
+    `n!` (`Nat.factorial`).
+  - **`let x := v: body`**, with an optional type. It means the body with
+    `v` substituted, with the same hash.
+  - **Projections** `p.1`, `p.2` on pairs. `p.1.2` nests, because a number
+    right after `.` is lexed as an index, not a decimal.
+  - **The wildcard `_`** in `match` arms and binders: it matches and binds
+    nothing, and is never in scope.
+  - **Universes:** `Type(u)`, `Sort(max(u, v))`, `Type(u + 1)`. The
+    generated Lean declares `universe u v`.
+  - **Indexed families:** `inductive Vec(α: Type) → ℕ → Type:`, with
+    constructor result types (`→ Vec(α, n + 1)`). In `match`, only the
+    parameters are unified.
+  - **`mutual inductive`** groups, generated as one `mutual … end` block.
+  - **Termination:** `termination_by m` and `decreasing by: tactics` on a
+    definition's trailing lines. Neither changes the hash.
+  - **Implicit binders** accept `∈`: `{n ∈ ℕ}`.
+  - **User coercions:** `coercion f` applies `f: A → B` wherever a `B` is
+    expected and an `A` is given, chained into the number tower. It becomes
+    a Lean `Coe` instance.
+  - **`extern class`** names a Lean typeclass outside the prelude. Binders
+    of its type are instance binders.
+- **Standard library:** `choose`; `Injective`, `Surjective`, `Bijective`;
+  `Associative`, `Commutative`; `Continuous`, `ContinuousAt`;
+  `Matrix(m, n, R)`, `transpose` and `det`, with the `Fintype` and
+  `DecidableEq` classes.
+- **Importer.**
+  - **Universe-polymorphic declarations** import, with levels printed as
+    `Type(u)` / `Sort(…)`. A non-concrete `imax` is reported.
+  - **Lean `let`** converts by substitution.
+  - **Classes outside the prelude** import as `extern class`. The exporter
+    closes over the constants' types, so `Max` is exported along with
+    `Max.max`.
+  - **`--all` keeps what checks.** Declarations whose printed form does not
+    re-elaborate to their meaning are dropped and reported, with their
+    dependents, instead of the import writing nothing.
+  - **Fixes:**
+    - Proofs cite `@_root_.Original`. A same-named generated theorem used
+      to capture its own citation and fail as non-terminating.
+    - Disambiguated names keep trailing primes last (`of_comp_iff_2'`).
+    - Lean's `._unary`, `._mutual` and `._proof_` helpers are skipped.
+    - Implicit and instance parameters after explicit ones are hidden in
+      printed calls.
+  - **Round trips:** `Nat.Dist` now imports all 21 theorems,
+    `Nat.Factorial.Basic` 71 theorems and 2 definitions, and the
+    universe-polymorphic `Logic.Function.Basic` 100 theorems. All are
+    kernel-verified.
+- **Examples.** `EuclidAutomated.prooflang` and `EulerAutomated.prooflang`
+  state the same theorems as the hand-written versions (checked by hash)
+  and prove them with claims, strategies and search.
+  - Euclid is 32 lines against the Lean baseline's 50.
+  - Euler is no shorter: its Finset steps stay cited.
+  - Both COMPARISON.md tables gain an automated column and a proof-steps
+    row, pinned by tests.
+- **Docs:** the language spec (notation, `let`, projections, `_`,
+  universes, indexed and mutual inductives, termination, coercions,
+  `extern class`, `calc` §6.2), `proof_engine.md` (the shape index, script
+  reuse), `type_system.md`, `lean_backend.md`, the roadmap and the README.
+
 ## 0.4.0
 
 Proof automation (Phase 5), a richer language, more of the standard
