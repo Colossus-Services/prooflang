@@ -44,6 +44,10 @@ final class VerificationRecord {
   final String? reason;
   final String toolchain;
 
+  /// For `strategy search`: the tactic script the search found, which an
+  /// author can paste as `by:` to skip the search next time.
+  final String? searchScript;
+
   VerificationRecord({
     required this.obligationId,
     required this.declaration,
@@ -52,6 +56,7 @@ final class VerificationRecord {
     List<String> axioms = const [],
     this.reason,
     String? toolchain,
+    this.searchScript,
   }) : axioms = List.unmodifiable(axioms),
        toolchain = toolchain ?? LeanToolchain.identity;
 
@@ -68,6 +73,7 @@ final class VerificationRecord {
     'status': status.name,
     'axioms': axioms,
     'reason': ?reason,
+    'search': ?searchScript,
     'toolchain': toolchain,
   };
 
@@ -143,6 +149,9 @@ ModuleVerification verifyModule(
       '${instance.qualified}.$law',
   };
 
+  /// Lean name → the script `prooflang_search` reported finding.
+  final searchScripts = <String, String>{};
+
   VerificationRecord record(
     AuditTarget a,
     VerificationStatus status, {
@@ -155,6 +164,7 @@ ModuleVerification verifyModule(
     status: status,
     axioms: axioms,
     reason: reason,
+    searchScript: searchScripts[a.leanName],
   );
 
   // A module that could not run at all fails every obligation in it.
@@ -185,6 +195,20 @@ ModuleVerification verifyModule(
     if (m.isInfo) {
       final report = parseAxiomReport(m.text);
       if (report != null) axiomsOf[report.$1] = report.$2;
+      const found = 'ProofLang search found: ';
+      final decl = module.sourceMap.declarationAt(m.line);
+      if (m.text.startsWith(found) && decl != null) {
+        final script = m.text.substring(found.length).trim();
+        searchScripts[decl] = script;
+        diagnostics.add(
+          Diagnostic(
+            ProofCodes.searchFound,
+            module.sourceMap.map(m.line, m.column) ?? moduleSpan,
+            'search found: $script',
+            hints: ['to skip the search next time, write `by: $script`'],
+          ),
+        );
+      }
       continue;
     }
     // `hasSorry` duplicates what the audit reports as `sorryAx`; the audit

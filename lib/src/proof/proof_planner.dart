@@ -5,7 +5,6 @@
 import 'package:meta/meta.dart';
 
 import '../diagnostics/diagnostic.dart';
-import '../diagnostics/diagnostic_codes.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_ops.dart';
 import '../ir/ir_term.dart';
@@ -81,6 +80,21 @@ final class LemmaPlan extends ProofPlan {
   final List<String> alternatives;
 
   const LemmaPlan(this.tactic, this.lemmas, this.alternatives);
+}
+
+/// `strategy search(depth, timeout)`: Lean-side best-first search
+/// (`lib/src/lean/ProofLangSearch.lean`) over a tactic alphabet plus
+/// steps built from [lemmas] (the lemma index's offer for the goal, and
+/// the definitions it mentions, to unfold).
+final class SearchPlan extends ProofPlan {
+  final int depth;
+  final Duration timeout;
+  final List<IrLemmaRef> lemmas;
+
+  const SearchPlan(this.depth, this.timeout, this.lemmas);
+
+  static const defaultDepth = 3;
+  static const defaultTimeout = Duration(seconds: 30);
 }
 
 enum LemmaTactic {
@@ -253,7 +267,7 @@ final class ProofPlanner {
           span: o.span,
         );
         return StepsPlan(planned, plan(closing));
-      case IrStrategyProof(:final name, :final args, :final span):
+      case IrStrategyProof(:final name, :final args):
         final self = switch (o.origin) {
           TheoremOrigin(:final theorem) => theorem,
           InstanceLawOrigin() => null,
@@ -287,18 +301,27 @@ final class ProofPlanner {
               (args['using']! as IrLemmasArg).lemmas,
               automaticPortfolio,
             );
+          case 'search':
+            return SearchPlan(
+              switch (args['depth']) {
+                IrNatArg(:final value) => value.toInt(),
+                _ => SearchPlan.defaultDepth,
+              },
+              switch (args['timeout']) {
+                IrDurationArg(:final value) => value,
+                _ => SearchPlan.defaultTimeout,
+              },
+              [
+                ..._indexedLemmasFor(o.goal, self),
+                for (final c in _constantsOf(o.goal))
+                  if (_definitions.contains(c)) IrLemmaRef.proofLang(c),
+              ],
+            );
+          case 'automatic':
+            return const PortfolioPlan(automaticPortfolio);
         }
-        if (name != 'automatic' && span != null) {
-          _sink.add(
-            Diagnostic(
-              ProofCodes.strategyFallback,
-              span,
-              "strategy '$name' is not implemented yet (Phase 5); the "
-              'automatic portfolio is used instead',
-            ),
-          );
-        }
-        return const PortfolioPlan(automaticPortfolio);
+        // Strategy names are validated at elaboration, so this is a bug.
+        throw StateError('no plan for strategy $name');
     }
   }
 }

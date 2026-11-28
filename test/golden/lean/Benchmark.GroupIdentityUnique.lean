@@ -10,6 +10,7 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
+import ProofLangGenerated.ProofLangSearch
 
 set_option autoImplicit false
 set_option linter.unusedTactic false
@@ -22,17 +23,7 @@ namespace Benchmark.GroupIdentityUnique
 
 theorem identity_is_unique (G : Type) [inst : Group G] (e : G) (h : ∀ a : G, (e * a) = a) :
     e = (1 : G) := by
-  first
-    | (intros; rfl; done)
-    | (intros; assumption; done)
-    | (intros; simp_all; done)
-    | (intros; omega; done)
-    | (intros; norm_num; done)
-    | (intros; linarith; done)
-    | (intros; nlinarith; done)
-    | (intros; positivity; done)
-    | (intros; ring; done)
-    | (intros; aesop; done)
+  set_option maxHeartbeats 0 in prooflang_search 5 30000
 
 end Benchmark.GroupIdentityUnique
 

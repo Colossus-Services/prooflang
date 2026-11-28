@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
@@ -21,6 +22,7 @@ import 'lean_driver.dart';
 import 'lean_messages.dart';
 import 'lean_names.dart';
 import 'lean_project.dart';
+import 'source_map.dart';
 import 'toolchain.dart';
 import 'verification.dart';
 
@@ -91,10 +93,18 @@ Future<LeanBuildResult> buildLean({
     for (final m in modules)
       codegen.generate(m, sourcePath: sources[m.name]!.uri),
   ];
+  // The search tactic's module, compiled first (its dependents wait on it
+  // like on any import) but never verified: it holds no ProofLang
+  // declarations.
+  final support =
+      outputs.any((o) => o.generatedImports.contains(LeanNames.searchModule))
+      ? await _searchSupportOutput()
+      : null;
+  final allOutputs = [?support, ...outputs];
   LeanProjectWriter(
     options.outputDir,
     sharedPackages: options.sharedPackages,
-  ).write(outputs);
+  ).write(allOutputs);
 
   final diagnostics = <Diagnostic>[...codegen.diagnostics];
   if (!options.runLean) {
@@ -118,7 +128,7 @@ Future<LeanBuildResult> buildLean({
   var reused = 0;
   var compiled = 0;
 
-  for (final out in outputs) {
+  for (final out in allOutputs) {
     // The key covers the module's text, the keys of what it imports (so a
     // change anywhere upstream invalidates it) and the toolchain identity.
     final key = sha256
@@ -192,6 +202,26 @@ Future<LeanBuildResult> buildLean({
     diagnostics: diagnostics,
     reused: reused,
     compiled: compiled,
+  );
+}
+
+/// The `prooflang_search` support module, from the package's
+/// `ProofLangSearch.lean` (located like the importer's exporter script).
+Future<LeanModuleOutput> _searchSupportOutput() async {
+  final uri = await Isolate.resolvePackageUri(
+    Uri.parse('package:prooflang/src/lean/ProofLangSearch.lean'),
+  );
+  if (uri == null) {
+    throw LeanSetupError('cannot locate ProofLangSearch.lean in the package');
+  }
+  return LeanModuleOutput(
+    proofLangModule: '',
+    leanModule: LeanNames.searchModule,
+    path: LeanNames.searchModuleFile,
+    text: File.fromUri(uri).readAsStringSync(),
+    sourceMap: LeanSourceMap(const []),
+    audits: const [],
+    generatedImports: const [],
   );
 }
 

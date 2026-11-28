@@ -75,7 +75,9 @@ void main() {
       final watch = Stopwatch()..start();
       final (_, out) = await run(['build', 'example/benchmark']);
       watch.stop();
-      expect(out, contains('(Lean: 0 compiled, 20 cached)'));
+      // 20 benchmark modules, plus the `prooflang_search` support module
+      // (benchmark 20 uses `strategy search`).
+      expect(out, contains('(Lean: 0 compiled, 21 cached)'));
       expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
     }, timeout: const Timeout(Duration(minutes: 20)));
 
@@ -289,6 +291,30 @@ proof second_copy: strategy automatic
         for (final t in ['gauss', 'ge', 'd', 'p', 'c']) {
           expect(r[t]!['status'], 'verified', reason: t);
         }
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
+    test(
+      'search finds a multi-step induction proof, and fails on a false goal',
+      () async {
+        File('${tmp.path}/Srch.prooflang').writeAsStringSync(
+          'module Srch\n'
+          'definition sum_to(n ∈ ℕ) → ℕ:\n'
+          '    match n:\n'
+          '        0 ↦ 0\n'
+          '        k + 1 ↦ sum_to(k) + (k + 1)\n'
+          'theorem gauss(n ∈ ℕ): 2 * sum_to(n) = n * (n + 1)\n'
+          'proof gauss: strategy search(depth = 3, timeout = 60s)\n'
+          'theorem false_claim: (1 : ℕ) = 2\n'
+          'proof false_claim: strategy search(depth = 2, timeout = 5s)\n',
+        );
+        final r = await records(['build', tmp.path]);
+        expect(r['gauss']!['status'], 'verified');
+        // The script the search found is reported, and contains induction.
+        expect(r['gauss']!['search'], contains('induction n'));
+        expect(r['false_claim']!['status'], 'failed');
+        expect(r['false_claim']!['reason'], contains('ProofLang search'));
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );

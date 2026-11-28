@@ -88,6 +88,16 @@ abstract final class LeanNames {
   static String leanModuleOf(String module) =>
       '${LeanToolchain.libraryName}.$module';
 
+  /// The support module holding the `prooflang_search` tactic
+  /// (`lib/src/lean/ProofLangSearch.lean`), written into the generated
+  /// project when a module uses `strategy search`. The ProofLang module
+  /// name `ProofLangSearch` is therefore reserved.
+  static String get searchModule => leanModuleOf('ProofLangSearch');
+
+  /// [searchModule]'s file, relative to the project root.
+  static String get searchModuleFile =>
+      '${LeanToolchain.libraryName}/ProofLangSearch.lean';
+
   /// Path of that module's file, relative to the Lean project root.
   static String leanFileOf(String module) =>
       '${LeanToolchain.libraryName}/${module.split('.').join('/')}.lean';
