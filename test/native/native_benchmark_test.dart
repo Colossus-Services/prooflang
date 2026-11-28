@@ -22,16 +22,32 @@ void main() {
       'and_swap',
       'from_hypothesis',
     },
-    'Induction': {'sum_to_ge', 'sum_to_mono'},
+    'Induction': {
+      'gauss',
+      'sum_odd_square',
+      'pow2_pos',
+      'sum_to_ge',
+      'pow2_gt',
+      'sum_to_mono',
+    },
     'Simplify': {
       'triple_eq',
       'double_add_self',
       'triple_as_double',
       'double_add',
       'double_double',
+      'double_sq',
       'double_ne_odd',
+      'mul_comm_add_zero',
     },
-    'Search': {'or_left', 'le_double_succ', 'exists_gt_three'},
+    'Search': {
+      'gauss_search',
+      'sum_odd_search',
+      'or_left',
+      'le_double_succ',
+      'pow2_pos_search',
+      'exists_gt_three',
+    },
   };
 
   test('each module proves exactly its pinned obligations natively', () async {

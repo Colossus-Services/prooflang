@@ -210,8 +210,12 @@ over Mathlib. Nothing in it duplicates Mathlib.
 - Its certificate is checked by the same kernel and linking as any other.
 - 16/41 of the automation benchmark need no Lean at all.
 
-**Next:** linear arithmetic with hypotheses, a proof-producing `ring`, ℤ,
-user inductive types, and a Mathlib snapshot for ℝ and sets.
+**0.8.0:** ring identities by reflection, and linear combinations of
+hypotheses, so most induction steps close natively. 25/41 of the
+automation benchmark need no Lean.
+
+**Next:** `∣`, ℤ, induction from another base, user inductive types, and
+a Mathlib snapshot for ℝ and sets.
 
 ## Phase 7: AI integration (Later)
 
