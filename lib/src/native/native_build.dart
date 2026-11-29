@@ -59,7 +59,8 @@ List<String> loadInitSnapshot() => _loadSnapshot('init_snapshot.plcert');
 /// constants as Lean elaborates their terms with Mathlib, the `Set` lemmas
 /// `by:` blocks cite, and the facts of `NativeReal.lean`. Exported from
 /// Lean with Mathlib once, and re-checked by the kernel every time, like
-/// the `Init` one. It is several times larger (about 3 s to check), so
+/// the `Init` one. It is several times larger (11035 declarations, 3.8 s
+/// to check), so
 /// [buildNative] uses it only for projects that need it ([usesMathlib]).
 List<String> loadMathlibSnapshot() =>
     _loadSnapshot('mathlib_snapshot.plcert.gz');

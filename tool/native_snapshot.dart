@@ -132,7 +132,7 @@ const mathlibSnapshotRoots = [
 /// `mathlib_snapshot.plcert.gz` (from `NativeReal.lean`, which imports
 /// Mathlib: the workspace must have it).
 Future<void> main(List<String> args) async {
-  final real = args.contains('--mathlib');
+  final mathlib = args.contains('--mathlib');
   final rest = [
     for (final a in args)
       if (a != '--mathlib') a,
@@ -148,11 +148,11 @@ Future<void> main(List<String> args) async {
   // the tool works from any directory.
   final root = p.dirname(p.dirname(p.fromUri(Platform.script)));
   final native = p.join(root, 'lib', 'src', 'native');
-  // The Mathlib snapshot is gzipped below (12 MB of text, 7000
-  // declarations).
+  // The Mathlib snapshot is gzipped below (11000 declarations, about 20 MB
+  // of text).
   final out = p.join(
     native,
-    real ? 'mathlib_snapshot.plcert' : 'init_snapshot.plcert',
+    mathlib ? 'mathlib_snapshot.plcert' : 'init_snapshot.plcert',
   );
   final r = await Process.run('lake', [
     'env',
@@ -160,15 +160,15 @@ Future<void> main(List<String> args) async {
     '--run',
     p.join(root, 'lib', 'src', 'kernel', 'ProofLangCertify.lean'),
     out,
-    real ? p.join(native, 'NativeReal.lean') : 'Init',
+    mathlib ? p.join(native, 'NativeReal.lean') : 'Init',
     '--',
     ...snapshotRoots,
-    if (real) ...mathlibSnapshotRoots,
+    if (mathlib) ...mathlibSnapshotRoots,
   ], workingDirectory: rest.single);
   stdout.write(r.stdout);
   stderr.write(r.stderr);
   exitCode = r.exitCode;
-  if (real && r.exitCode == 0) {
+  if (mathlib && r.exitCode == 0) {
     // Shipped gzipped, as `loadMathlibSnapshot` reads it.
     final plain = File(out);
     File('$out.gz').writeAsBytesSync(gzip.encode(plain.readAsBytesSync()));

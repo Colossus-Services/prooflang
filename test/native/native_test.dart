@@ -249,8 +249,8 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
   /// source, so tests must not share one), then proves each theorem by
   /// the native prover, induction allowed. Theorem name → proved (and
   /// then accepted by the kernel). With [real], over the ℝ snapshot.
-  Map<String, bool> provesEach(String source, {bool real = false}) {
-    final m = NativeModule(source, real: real);
+  Map<String, bool> provesEach(String source, {bool mathlib = false}) {
+    final m = NativeModule(source, mathlib: mathlib);
     return {
       for (final MapEntry(key: name, value: (statement, _))
           in m.statements.entries)
@@ -297,7 +297,7 @@ theorem refl(x ∈ ℝ): x ≤ x
 theorem sum_of_squares(x, y ∈ ℝ): 0 ≤ x ^ 2 + y ^ 2
 theorem flipped(x, y ∈ ℝ, hx: x ≥ 0, hy: y ≥ 0): x * y ≥ 0
 theorem wrong(x ∈ ℝ): 0 ≤ x
-''', real: true),
+''', mathlib: true),
         {
           'sq': true,
           'self_mul': true,

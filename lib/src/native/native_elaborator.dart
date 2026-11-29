@@ -1025,7 +1025,15 @@ final class NativeElaborator {
   /// `set_option pp.all true`, so native statements match the numerals in
   /// `NativeReal.lean`'s facts.
   Expr _realNumeral(BigInt n) {
-    final real = _real;
+    _real; // The environment must declare ℝ.
+    return realNumeral(n);
+  }
+
+  /// [_realNumeral]'s term, without checking the environment: also how the
+  /// native tactics write a numeral at ℝ (`exact ⟨x * 2, …⟩`), so the two
+  /// agree.
+  static Expr realNumeral(BigInt n) {
+    final real = _c('Real');
     final Expr instance;
     if (n == BigInt.zero) {
       instance = mkApp(_c('Zero.toOfNat0', [Level.zero]), [
@@ -1610,7 +1618,7 @@ final class NativeElaborator {
 
   /// The element type and universe of the set [s] (`s : Set.{u} α` gives
   /// `(α, u)`), its type inferred by the kernel. For [_binary]'s set
-  /// operators.
+  /// operators and [_t]'s quantifiers bounded by a set.
   (Expr, Level) _setElement(Expr s) {
     if (env?[KName.parse('Set')] == null) {
       throw const NativeUnsupported('sets without the Mathlib snapshot');

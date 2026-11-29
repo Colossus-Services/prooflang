@@ -7,6 +7,7 @@ import '../kernel/kernel_expr.dart';
 import '../kernel/kernel_level.dart';
 import '../kernel/kernel_name.dart';
 import '../kernel/kernel_type_checker.dart';
+import 'native_elaborator.dart';
 import 'native_prover.dart';
 
 /// Runs a `by:` block's Lean tactic text natively, for a small subset of
@@ -223,6 +224,16 @@ final class _PatternParser {
 
   _PatternParser(this.s);
 
+  /// [s] as exactly one pattern (`obtain`'s, `rcases`'s): anything left
+  /// after it (`| alternatives`, a `: T` ascription) is outside the subset,
+  /// so the tactic goes to the prover rather than losing it.
+  _Pattern single() {
+    final p = _pattern();
+    _skip();
+    if (_i < s.length) throw const _Unsupported('a pattern outside the subset');
+    return p;
+  }
+
   /// The whitespace-separated patterns of [s] (`rintro`'s).
   List<_Pattern> all() {
     final out = <_Pattern>[];
@@ -240,6 +251,9 @@ final class _PatternParser {
     }
   }
 
+  /// One pattern: `⟨p, …⟩` a tuple (flattened to the right, see
+  /// [_PTuple]), `(p)` grouping, `_` and `rfl` the keywords, anything else
+  /// a name. For [single] and [all].
   _Pattern _pattern() {
     _skip();
     if (_i >= s.length) throw const _Unsupported('a missing pattern');
@@ -436,12 +450,13 @@ final class _TacticParser {
       case 'intro':
         return _Intro(names());
       case 'rintro':
+        // At least one pattern: a bare `rintro` is not Lean syntax.
         final patterns = _patternsOrNull(() => _PatternParser(rest).all());
-        if (patterns != null) return _RCases(patterns);
+        if (patterns != null && patterns.isNotEmpty) return _RCases(patterns);
       case 'obtain' when rest.contains(':='):
         final at = rest.indexOf(':=');
         final pattern = _patternsOrNull(
-          () => [_PatternParser(rest.substring(0, at).trim())._pattern()],
+          () => [_PatternParser(rest.substring(0, at).trim()).single()],
         );
         final term = _termOrNull(rest.substring(at + 2).trim());
         if (pattern != null && term != null) {
@@ -450,7 +465,7 @@ final class _TacticParser {
       case 'rcases' when rest.contains(' with '):
         final at = rest.indexOf(' with ');
         final pattern = _patternsOrNull(
-          () => [_PatternParser(rest.substring(at + 6).trim())._pattern()],
+          () => [_PatternParser(rest.substring(at + 6).trim()).single()],
         );
         final term = _termOrNull(rest.substring(0, at).trim());
         if (pattern != null && term != null) {
@@ -1088,13 +1103,9 @@ final class _Run {
     final alpha = xs[0];
     final FVar x;
     final Expr e, xEqE;
-    if (xs[1] is FVar &&
-        g.context.contains(xs[1]) &&
-        !_mentionsFVar(xs[2], xs[1] as FVar)) {
-      x = xs[1] as FVar;
-      e = xs[2];
-      xEqE = h;
-    } else if (xs[2] is FVar &&
+    // The right side first, as Lean's `subst` goes: on `x = y` it is `y`
+    // that goes, and `x` stays.
+    if (xs[2] is FVar &&
         g.context.contains(xs[2]) &&
         !_mentionsFVar(xs[1], xs[2] as FVar)) {
       x = xs[2] as FVar;
@@ -1105,6 +1116,12 @@ final class _Run {
         xs[2],
         h,
       ]);
+    } else if (xs[1] is FVar &&
+        g.context.contains(xs[1]) &&
+        !_mentionsFVar(xs[2], xs[1] as FVar)) {
+      x = xs[1] as FVar;
+      e = xs[2];
+      xEqE = h;
     } else {
       throw const _Unsupported('rfl: no side is a variable');
     }
@@ -1229,6 +1246,9 @@ final class _Run {
       case _Num(:final value):
         final e = expected == null ? null : tc.whnf(_subst(expected));
         if (e is Const && '${e.name}' == 'Int') return _intNumeral(value);
+        if (e is Const && '${e.name}' == 'Real') {
+          return NativeElaborator.realNumeral(value);
+        }
         return _natNumeral(value);
       case _ByTerm(:final text):
         if (expected == null) throw const _Unsupported('`by` without a type');
@@ -1270,6 +1290,14 @@ final class _Run {
     if (type is! Const) throw const _Unsupported('arithmetic at this type');
     final carrier = '${type.name}';
     final b = _elaborate(right, g, type);
+    // Both operands, and the result, at the one carrier: no coercions
+    // (`n + z` with `n : ℕ`, `z : ℤ` is Lean's job, not the subset's).
+    if (!_unify(tc.infer(_subst(b)), type)) {
+      throw const _Unsupported('arithmetic on operands of different types');
+    }
+    if (expected != null && !_unify(type, expected)) {
+      throw const _Unsupported('arithmetic at another type');
+    }
     final (cls, inst) = switch ((op, carrier)) {
       ('+', 'Nat') => ('HAdd', 'instAddNat'),
       ('-', 'Nat') => ('HSub', 'instSubNat'),
