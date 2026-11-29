@@ -743,6 +743,118 @@ theorem t(m ∈ ℕ, e: ∀ p ∈ ℕ: P(p) ↔ Q(p), h: ∃ p ∈ ℕ: Q(p) ∧
     });
   });
 
+  group('ring and linarith over ℝ (0.22.0)', () {
+    /// Whether theorem `t` of [source] is proved by [tactic] natively,
+    /// the prover behind it (Mathlib snapshot).
+    bool real(String source, String tactic) =>
+        runs(source, tactic, mathlib: true, fallback: true);
+
+    test('ring: the square and the cube of a sum', () {
+      expect(
+        real('theorem t(a, b ∈ ℝ): (a + b)^2 = a^2 + 2 * a * b + b^2', 'ring'),
+        isTrue,
+      );
+      expect(
+        real(
+          'theorem t(a, b ∈ ℝ): (a + b)^3 = a^3 + 3 * a^2 * b + 3 * a * b^2 + b^3',
+          'ring',
+        ),
+        isTrue,
+      );
+    });
+
+    test('ring: subtraction and negation', () {
+      expect(
+        real('theorem t(a, b ∈ ℝ): (a + b) * (a - b) = a^2 - b^2', 'ring'),
+        isTrue,
+      );
+      expect(real('theorem t(a ∈ ℝ): -(-a) - a = 0', 'ring'), isTrue);
+    });
+
+    test('ring: a false identity is not proved', () {
+      expect(
+        real('theorem t(a, b ∈ ℝ): (a + b)^2 = a^2 + b^2', 'ring'),
+        isFalse,
+      );
+    });
+
+    test('linarith: bounds from hypotheses', () {
+      expect(
+        real(
+          'theorem t(x, y ∈ ℝ, h1: x + y ≤ 10, h2: x - y ≤ 2): x ≤ 6',
+          'linarith',
+        ),
+        isTrue,
+      );
+      expect(
+        real(
+          'theorem t(a, b, c ∈ ℝ, h1: a < b, h2: b ≤ c): a < c + 1',
+          'linarith',
+        ),
+        isTrue,
+      );
+    });
+
+    test('linarith: an equation, and ≥ / >', () {
+      expect(
+        real(
+          'theorem t(x, y ∈ ℝ, h1: x + 2 * y = 4, h2: x - y = 1): x = 2',
+          'linarith',
+        ),
+        isTrue,
+      );
+      expect(
+        real(
+          'theorem t(a, b ∈ ℝ, ha: a > 0, hb: b ≥ 0): a + b > 0',
+          'linarith',
+        ),
+        isTrue,
+      );
+    });
+
+    test('linarith: contradictory hypotheses prove anything', () {
+      expect(
+        real('theorem t(x ∈ ℝ, h1: x > 1, h2: x < 0): x = 7', 'linarith'),
+        isTrue,
+      );
+    });
+
+    test('linarith: an unprovable bound is not proved', () {
+      expect(
+        real('theorem t(x, y ∈ ℝ, h: x ≤ y): x ≤ y - 1', 'linarith'),
+        isFalse,
+      );
+    });
+
+    test('nlinarith: two-variable AM–GM, with and without the hint', () {
+      expect(
+        real(
+          'theorem t(a, b ∈ ℝ): 2 * a * b ≤ a^2 + b^2',
+          'nlinarith [sq_nonneg (a - b)]',
+        ),
+        isTrue,
+      );
+      expect(
+        real('theorem t(a, b ∈ ℝ): 4 * a * b ≤ (a + b)^2', 'nlinarith'),
+        isTrue,
+      );
+    });
+
+    test('nlinarith: a product of hypotheses', () {
+      expect(
+        real(
+          'theorem t(a, b ∈ ℝ, ha: a > 0, hb: b > 0): a * b > 0',
+          'nlinarith',
+        ),
+        isTrue,
+      );
+    });
+
+    test('positivity: a square plus one', () {
+      expect(real('theorem t(x ∈ ℝ): x^2 + 1 > 0', 'positivity'), isTrue);
+    });
+  });
+
   group('as Lean runs them', () {
     test('a universe level only an implicit binder fixes', () {
       // `absurd.{v} {a : Prop} {b : Sort v}`: `?b := q` must fix `?v`.

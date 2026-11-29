@@ -7,6 +7,9 @@ import '../kernel/kernel_expr.dart';
 import '../kernel/kernel_level.dart';
 import '../kernel/kernel_name.dart';
 import '../kernel/kernel_type_checker.dart';
+import 'native_simplex.dart';
+
+part 'native_real.dart';
 
 /// Proves kernel statements without Lean, by producing proof *terms* —
 /// which ProofLang's kernel then checks like any other: this prover is not
@@ -466,6 +469,14 @@ final class NativeProver {
     if (integer != null) return integer;
     final intRing = _intRing(tc, goal);
     if (intRing != null) return intRing;
+    // ℝ (native_real.dart): ring identities, then linear arithmetic near
+    // the top only (a simplex per goal, with the nonlinear round).
+    final realRing = _realRing(tc, goal);
+    if (realRing != null) return realRing;
+    if (depth <= 1) {
+      final realLinear = _realLinarith(tc, goal, hyps);
+      if (realLinear != null) return realLinear;
+    }
     if (hyps.isNotEmpty) {
       final combined = _fromHypotheses(tc, goal, hyps);
       if (combined != null) return combined;

@@ -154,6 +154,35 @@ void main() {
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Inequalities: all of it, natively', () async {
+    // `example/lean_to_prooflang/inequalities` (since 0.22.0): ring
+    // identities and linear and nonlinear inequalities over ℝ, by
+    // ProofLang's own `ring` and `linarith` (v0.21.0 proved 2 of the 26:
+    // the two `a * b > 0`, by `mul_pos`).
+    expectAllNative(
+      await nativeRecords('example/lean_to_prooflang/inequalities'),
+      {
+        for (final m in ['Inequalities', 'InequalitiesAutomated'])
+          for (final t in [
+            'square_of_sum',
+            'difference_of_squares',
+            'cube_of_sum',
+            'linear_bound',
+            'strict_chain',
+            'linear_system',
+            'no_such_number',
+            'two_mul_le_add_sq',
+            'four_mul_le_sq_add',
+            'sum_of_squares',
+            'product_positive',
+            'square_plus_one',
+            'monotone_sum',
+          ])
+            '$m.$t',
+      },
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('proves exactly its pinned obligations natively', () async {
     final tmp = Directory.systemTemp.createTempSync('prooflang_examples_');
     addTearDown(() => tmp.deleteSync(recursive: true));

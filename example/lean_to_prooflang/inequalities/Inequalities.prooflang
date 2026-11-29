@@ -1,0 +1,82 @@
+module Inequalities
+
+-- Ring identities and inequalities over ℝ, proved with Lean's tactics:
+-- `ring`, `linarith`, `nlinarith` (with a square as a hint), `positivity`
+-- and `calc`. `build --native` runs each block without Lean: ProofLang's
+-- own `ring` and `linarith` (since 0.22.0) build the proofs, and its
+-- kernel checks them. Compare Baseline.lean and COMPARISON.md.
+
+-- Ring identities.
+
+theorem square_of_sum(a, b ∈ ℝ): (a + b)^2 = a^2 + 2 * a * b + b^2
+
+proof square_of_sum:
+    by: ring
+
+theorem difference_of_squares(a, b ∈ ℝ): (a + b) * (a - b) = a^2 - b^2
+
+proof difference_of_squares:
+    by: ring
+
+theorem cube_of_sum(a, b ∈ ℝ): (a + b)^3 = a^3 + 3 * a^2 * b + 3 * a * b^2 + b^3
+
+proof cube_of_sum:
+    by: ring
+
+-- Linear arithmetic from hypotheses.
+
+theorem linear_bound(x, y ∈ ℝ, h1: x + y ≤ 10, h2: x - y ≤ 2): x ≤ 6
+
+proof linear_bound:
+    by: linarith
+
+theorem strict_chain(a, b, c ∈ ℝ, h1: a < b, h2: b ≤ c): a < c + 1
+
+proof strict_chain:
+    by: linarith
+
+theorem linear_system(x, y ∈ ℝ, h1: x + 2 * y = 4, h2: x - y = 1): x = 2
+
+proof linear_system:
+    by: linarith
+
+theorem no_such_number(x ∈ ℝ, h1: x > 1, h2: x < 0): x = 7
+
+proof no_such_number:
+    by: linarith
+
+-- Nonlinear: squares and products.
+
+theorem two_mul_le_add_sq(a, b ∈ ℝ): 2 * a * b ≤ a^2 + b^2
+
+proof two_mul_le_add_sq:
+    by: nlinarith [sq_nonneg (a - b)]
+
+theorem four_mul_le_sq_add(a, b ∈ ℝ): 4 * a * b ≤ (a + b)^2
+
+proof four_mul_le_sq_add:
+    by: nlinarith [sq_nonneg (a - b)]
+
+theorem sum_of_squares(a, b, c ∈ ℝ): a * b + b * c + c * a ≤ a^2 + b^2 + c^2
+
+proof sum_of_squares:
+    by: nlinarith [sq_nonneg (a - b), sq_nonneg (b - c), sq_nonneg (c - a)]
+
+theorem product_positive(a, b ∈ ℝ, ha: a > 0, hb: b > 0): a * b > 0
+
+proof product_positive:
+    by: nlinarith
+
+theorem square_plus_one(x ∈ ℝ): x^2 + 1 > 0
+
+proof square_plus_one:
+    by: positivity
+
+-- A calculation, each step by `linarith`.
+
+theorem monotone_sum(a, b, c ∈ ℝ, h1: a ≤ b, h2: 0 ≤ c): a + c ≤ b + 2 * c
+
+proof monotone_sum:
+    by:
+        calc a + c ≤ b + c := by linarith
+          _ ≤ b + 2 * c := by linarith
