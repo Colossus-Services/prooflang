@@ -1,3 +1,34 @@
+## 0.14.0
+
+Native proving covers every obligation over ℕ, ℤ and the project's types
+in the automation benchmark.
+
+- **Case analysis on a remainder.** For a divisibility `d ∣ e(n)` by a
+  small numeral (up to 12), the proof splits `n = n % d + d·(n / d)`
+  (`Nat.mod_add_div`, with `n % d < d` from `Nat.mod_lt`).
+  - It proves `∀ r, r + i < d → ∀ q, G(r + i + d·q)` for i = d down to 0:
+    the last case is vacuous (refuted by `Nat.le_add_left`), each other
+    one a `Nat.rec` whose zero case `G(i + d·q)` is a polynomial
+    divisibility.
+  - The case at `n % d` and `n / d` is then carried back to `n` along
+    `Nat.mod_add_div`.
+- **`Init` lemmas, applied by first-order matching:** `Nat.le_of_dvd`,
+  `Nat.dvd_trans`, `Nat.dvd_add`, `Nat.dvd_mul_right`/`left`,
+  `Nat.dvd_refl` and `Nat.pos_of_ne_zero`.
+  - The lemma's conclusion is matched against the goal (its variables as
+    holes).
+  - Each premise is closed by any closer, or matched against a hypothesis,
+    which also fixes variables the conclusion leaves open
+    (`Nat.dvd_trans`'s middle term).
+- **Automation benchmark: 34 of 41** with no Lean (from 32), adding
+  `six_dvd_three_consecutive` and `le_of_dvd_pos`. Both are left open by
+  Lean's strategies, so native proving now closes **five** such
+  obligations.
+  - What remains needs ℝ (four obligations) or is a hand-written `by:`
+    block (three).
+- **Snapshot:** 1502 declarations, with the remainder and divisibility
+  lemmas.
+
 ## 0.13.0
 
 Native proving reaches instance laws and divisibility.

@@ -354,6 +354,30 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
         'a witness past 64 bits',
         'theorem t(n ∈ ℕ): 3 ∣ 30000000000000000000000 * n',
       ),
+      (
+        'by remainders: 6 ∣ n(n+1)(n+2)',
+        'theorem t(n ∈ ℕ): 6 ∣ n * (n + 1) * (n + 2)',
+      ),
+      (
+        'by remainders: 3 ∣ n(n+1)(n+2)',
+        'theorem t(n ∈ ℕ): 3 ∣ n * (n + 1) * (n + 2)',
+      ),
+      (
+        'a lemma: Nat.le_of_dvd',
+        'theorem t(a, b ∈ ℕ, h: a ∣ b, hb: 0 < b): a ≤ b',
+      ),
+      (
+        'a lemma with a middle term: Nat.dvd_trans',
+        'theorem t(a, b, c ∈ ℕ, h1: a ∣ b, h2: b ∣ c): a ∣ c',
+      ),
+      (
+        'a lemma past an unrelated hypothesis (backtracking)',
+        'theorem t(a, b, c, x ∈ ℕ, h0: a ∣ x, h1: a ∣ b, h2: b ∣ c): a ∣ c',
+      ),
+      (
+        'a remainder split after another variable',
+        'theorem t(m, n ∈ ℕ): 6 ∣ (m + 0) * 0 + n * (n + 1) * (n + 2)',
+      ),
     ]) {
       test(name, () => expect(provesEach(source), {'t': true}));
     }
@@ -364,6 +388,11 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
       (
         'false substitution',
         'theorem t(a, b, k ∈ ℕ, h: b = a * k): b * b = a * k',
+      ),
+      ('false by remainders', 'theorem t(n ∈ ℕ): 4 ∣ n * (n + 1)'),
+      (
+        'a lemma whose premise is missing (b may be 0)',
+        'theorem t(a, b ∈ ℕ, h: a ∣ b): a ≤ b',
       ),
     ]) {
       test(name, () => expect(provesEach(source), {'t': false}));

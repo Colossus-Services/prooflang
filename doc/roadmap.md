@@ -233,8 +233,13 @@ by polynomial division or from hypotheses), and substitution of equation
 hypotheses. 32/41 of the automation benchmark need no Lean, three of them
 obligations Lean's strategies leave open.
 
-**Next:** case analysis on remainders, indexed, mutual and nested types,
-and a Mathlib snapshot for ℝ and sets.
+**0.14.0:** case analysis on remainders, and `Init` lemmas applied by
+matching. 34/41 of the automation benchmark need no Lean: every obligation
+over ℕ, ℤ and the project's types, five of them left open by Lean's
+strategies.
+
+**Next:** a Mathlib snapshot for ℝ and sets, and indexed, mutual and
+nested types.
 
 ## Phase 7: AI integration (Later)
 
