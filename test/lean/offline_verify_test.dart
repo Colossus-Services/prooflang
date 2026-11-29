@@ -107,16 +107,40 @@ proof searched: strategy search(depth = 2, timeout = 20s)
     };
   }
 
-  group('offline verification', skip: skip, () {
-    late Directory tmp;
-    setUp(() async {
-      tmp = Directory.systemTemp.createTempSync('prooflang_offline_');
-      File('${tmp.path}/Off.prooflang').writeAsStringSync(source);
-      final (code, out) = await run(['build', tmp.path, '--certify']);
+  // [source] without its theorem about ℝ: a certificate of `Init` alone.
+  // Checking the ℝ one re-checks ~7000 Mathlib declarations (≈30 s per
+  // offline verification), which only the tests about library linking
+  // need; the rejection tests use this one.
+  final initOnly = source.replaceFirst(
+    'theorem squares(a, b ∈ ℝ): (a + b) ^ 2 = a ^ 2 + 2 * a * b + b ^ 2\n'
+        'proof squares: strategy automatic\n',
+    '',
+  );
+
+  late Directory tmp;
+
+  /// Sets up, in the enclosing group, one certified build of [src] (with
+  /// Lean, done once) and, for each test, a fresh copy of it in [tmp]:
+  /// several tests tamper with their copy.
+  void certifiedProject(String src, int certified) {
+    late Directory template;
+    setUpAll(() async {
+      template = Directory.systemTemp.createTempSync('prooflang_offline_');
+      File('${template.path}/Off.prooflang').writeAsStringSync(src);
+      final (code, out) = await run(['build', template.path, '--certify']);
       expect(code, 0, reason: out);
-      expect(out, contains('Certificate: 5 obligation(s)'));
+      expect(out, contains('Certificate: $certified obligation(s)'));
+    });
+    tearDownAll(() => template.deleteSync(recursive: true));
+    setUp(() {
+      tmp = Directory.systemTemp.createTempSync('prooflang_offline_');
+      _copyProject(template, tmp);
     });
     tearDown(() => tmp.deleteSync(recursive: true));
+  }
+
+  group('offline verification, with the library', skip: skip, () {
+    certifiedProject(source, 5);
 
     test(
       'fully linked proofs verify without Lean; the rest need trust',
@@ -196,6 +220,10 @@ proof searched: strategy search(depth = 2, timeout = 20s)
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );
+  });
+
+  group('offline verification refuses', skip: skip, () {
+    certifiedProject(initOnly, 4);
 
     test(
       'a certificate whose project axiom states something else fails',
@@ -265,7 +293,7 @@ proof searched: strategy search(depth = 2, timeout = 20s)
 
     test('a source edited after certifying is not verified by it', () async {
       File('${tmp.path}/Off.prooflang').writeAsStringSync(
-        source.replaceFirst(
+        initOnly.replaceFirst(
           'theorem size_leaf: size((leaf : Tree(ℕ))) = 0',
           'theorem size_leaf: size((leaf : Tree(ℕ))) = 0 + 0',
         ),
@@ -305,4 +333,23 @@ proof searched: strategy search(depth = 2, timeout = 20s)
       timeout: const Timeout(Duration(minutes: 10)),
     );
   });
+}
+
+/// Copies the certified project [from] into [to]: sources, the generated
+/// Lean (with its search store) and the certificate. Lake's build
+/// directories (`.lake`) are left out: the tests only verify offline or
+/// regenerate text, and never run Lean on the copy. Used by each test's
+/// `setUp`, so tests can tamper with their copy of the one build.
+void _copyProject(Directory from, Directory to) {
+  for (final e in from.listSync(recursive: true, followLinks: false)) {
+    final rel = e.path.substring(from.path.length + 1);
+    if (rel.split(Platform.pathSeparator).contains('.lake')) continue;
+    final target = '${to.path}${Platform.pathSeparator}$rel';
+    if (e is Directory) {
+      Directory(target).createSync(recursive: true);
+    } else if (e is File) {
+      File(target).parent.createSync(recursive: true);
+      e.copySync(target);
+    }
+  }
 }

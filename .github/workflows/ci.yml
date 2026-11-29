@@ -1,9 +1,22 @@
 name: CI
 
+# A change touching only these runs no CI: nothing reads them. (Tests do
+# read CHANGELOG.md, example READMEs and COMPARISON.md files, so those
+# still run it.)
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'doc/**'
+      - 'README.md'
+      - 'LICENSE'
+      - 'AUTHORS'
   pull_request:
+    paths-ignore:
+      - 'doc/**'
+      - 'README.md'
+      - 'LICENSE'
+      - 'AUTHORS'
   workflow_dispatch:
 
 concurrency:
@@ -39,12 +52,27 @@ jobs:
           sdk: 3.14.0
       - run: dart pub get
 
-      # Mathlib with its prebuilt cache takes ~8 GB; the runner image ships
-      # with toolchains this job does not use, so free some space first.
-      - name: Free disk space
+      # Mathlib with its prebuilt cache takes ~8 GB. Runners usually have
+      # ~20 GB free; deleting unused toolchains takes time, so delete them
+      # one at a time (largest first), only until 15 GB are free. Each
+      # removal logs what it freed and how long it took, to tune the list.
+      - name: Free disk space (if needed)
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
+          need_mb=$((15 * 1024))
+          avail_mb() { df --output=avail -BM / | tail -1 | tr -dc 0-9; }
+          start_mb=$(avail_mb)
+          echo "available: ${start_mb} MB (need ${need_mb} MB)"
+          for dir in /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; do
+            [ "$(avail_mb)" -ge "$need_mb" ] && break
+            before=$(avail_mb); t0=$(date +%s)
+            sudo rm -rf "$dir"
+            after=$(avail_mb)
+            echo "removed $dir: freed $((after - before)) MB in $(( $(date +%s) - t0 )) s (available: ${after} MB)"
+          done
+          echo "freed $(( $(avail_mb) - start_mb )) MB in total (available: $(avail_mb) MB)"
+          if [ "$(avail_mb)" -lt "$need_mb" ]; then
+            echo "only $(avail_mb) MB free after cleanup" >&2
+          fi
 
       - name: Install Lean (elan)
         run: |
@@ -57,13 +85,10 @@ jobs:
       - name: Set up Mathlib
         run: tool/setup_mathlib.sh "$HOME/.cache/prooflang/mathlib-v4.36.0"
 
+      # Also verifies the benchmark and the example project
+      # (test/lean/build_lean_test.dart).
       - name: Lean-backed tests
         run: dart test -t lean --concurrency=1
-
-      - name: Verify the benchmark and the example project
-        run: |
-          dart run bin/prooflang.dart verify example/benchmark
-          dart run bin/prooflang.dart verify example/prooflang_project
 
       # Certificates for the job below, which verifies them without Lean.
       - name: Certify the benchmark and the examples
