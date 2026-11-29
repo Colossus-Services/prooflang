@@ -67,8 +67,20 @@ An obligation is verified offline iff:
      - A **library** declaration must match its **library pin**. A
        mismatch means the certificate redefined Mathlib (for example
        `Nat.Prime := True`), and fails the theorem outright.
-     - A **project** definition or axiom must convert back to the
-       ProofLang declaration's hash.
+     - A **project** definition or axiom must mean the ProofLang one:
+       - **converted back**, it has the ProofLang declaration's hash;
+       - or it is exactly ProofLang's **native compilation** (equal
+         digests), as `build --native` makes it. Inductive types link this
+         way too, with their constructors; a recursor links with its type,
+         since the kernel generated it from the checked type;
+       - or, since 0.11.0, it is **proved** equal to the native
+         compilation at every argument. This is how Lean's compilation of
+         a recursive definition (`brecOn`, matchers) links. The proof is
+         built from the native compilation's shape: `T.rec`, each case the
+         native case body applied by `congr` to the induction hypotheses,
+         Lean's step being definitionally the native one. The kernel checks
+         it, and the meaning closure then follows the native value instead
+         of Lean's auxiliaries.
 6. **Otherwise the obligation fails.** When something cannot be linked,
    the record says what and why, with `link: source`: a recursive
    definition, an inductive type or structure, an instance law, or a
@@ -82,11 +94,10 @@ Measured:
 | Project | Offline, strict | With `--trust-elaboration` | What is not linked |
 |---|---|---|---|
 | Euler example | 18/18 | 18/18 | nothing |
-| Euclid example | 10/12 | 12/12 | the recursive `factorial` |
-| 20-module benchmark | 18/23 | 23/23 | a recursive definition, a structure, 3 instance laws |
+| Euclid example | **12/12** (10/12 before 0.11.0) | 12/12 | nothing: the recursive `factorial` links by proof |
+| 20-module benchmark | **19/23** (18/23 before 0.11.0) | 23/23 | a structure (`Point`), 3 instance laws |
 
-Linking recursive definitions (through their equation lemmas), inductive
-types and instances is the next step for strict coverage.
+Linking structures and instances is the next step for strict coverage.
 
 ## Library pins
 
@@ -226,6 +237,13 @@ statement linking and pins like any certificate.
   - **linear arithmetic over ℕ**, by reflection through Init's
     `Nat.Internal.Linear` (the engine of Lean's `simp_arith`), with the
     project's definitions unfolded and everything non-linear as atoms;
+  - **linear arithmetic over ℤ** (since 0.11.0), by reflection through
+    Init's `Int.Internal.Linear`, the engine of Lean's `grind`, which
+    *refutes*: `a ≤ b` holds when `b + 1 ≤ a` normalises to `p ≤ 0` with p
+    a positive constant (`norm_le`, then `le_unsat`, then `Int.not_lt`).
+    Hypotheses combine as over ℕ, scaled by repeated addition, and closed
+    goals are decided. Integers elaborate with `- ` and negation, at Lean's
+    instances, wherever the left operand's inferred type is ℤ;
   - **ring identities over ℕ** (since 0.8.0), by reflection through
     Init's `Nat.Internal.SOM` (sums of monomials). Powers with a literal
     exponent are expanded as `Nat.pow` computes;
@@ -256,8 +274,9 @@ statement linking and pins like any certificate.
   a "no" stays cheap; the kernel's check of the final proof is not
   budgeted that way.
 
-On the automation benchmark, **29 of 41 obligations are proved, certified
-and verified with no Lean installed** (16 in 0.7.0, 25 in 0.8.0; see
+On the automation benchmark, **30 of 41 obligations are proved, certified
+and verified with no Lean installed** (16 in 0.7.0, 25 in 0.8.0, 29 in
+0.9.0; see
 `example/automation/README.md`, pinned by
 `test/native/native_benchmark_test.dart`). Two of them, `pow2_ge_square`
 and its search variant, are obligations Lean's strategies leave open. The
@@ -265,7 +284,7 @@ and its search variant, are obligations Lean's strategies leave open. The
 hand-written Lean `by:` blocks, or about ℝ and sets.
 
 Next, by value:
-- ℤ, through Init's `Int.Internal.Linear`;
+- structures and instance laws, natively and for strict linking;
 - `∣` (divisibility, as `∃ k, b = a * k` with ring-checked witnesses, and
   case analysis on `n % 2` for parity);
 - indexed, mutual and nested inductive types;

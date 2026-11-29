@@ -26,7 +26,9 @@ import '../lean/lean_codegen.dart';
 import '../lean/lean_names.dart';
 import '../lean/toolchain.dart';
 import '../lean/verification.dart';
+import '../kernel/kernel_check.dart';
 import '../native/native_elaborator.dart';
+import '../native/native_linking.dart';
 
 /// The outcome of `verify --offline`: one record per obligation, and notes
 /// about the certificate as a whole.
@@ -373,11 +375,36 @@ final class _MeaningChecker {
   /// Per project declaration name: whether it links back by hash.
   final Map<String, bool> _projectCache = {};
 
+  /// Per project definition linked by proof ([_provedLinked]): the native
+  /// compilation it was proved equal to, which carries its meaning in
+  /// [check]'s closure.
+  final Map<KName, Decl> _provedMeaningsCache = {};
+
+  /// The meaning closure of [roots], following each definition linked by
+  /// proof through its native compilation ([_provedMeaningsCache]). Such
+  /// links are found while checking, so the closure is recomputed until
+  /// no new one appears (the meaning of a proved definition is the native
+  /// value's, not Lean's `brecOn` and matchers). For [check].
+  Set<KName> _closure(List<KName> roots) {
+    while (true) {
+      final before = _provedMeaningsCache.length;
+      final closure = meaningClosure(
+        cert.env,
+        roots,
+        meaningOf: _provedMeaningsCache,
+      );
+      for (final n in closure) {
+        if (known.containsKey('$n')) projectLinked('$n');
+      }
+      if (_provedMeaningsCache.length == before) return closure;
+    }
+  }
+
   ({String? forged, List<String> unlinked}) check(TheoremDecl decl) {
     final roots = <KName>[];
     _constants(decl.type, roots);
     final unlinked = <String>[];
-    for (final n in meaningClosure(cert.env, roots)) {
+    for (final n in _closure(roots)) {
       final name = '$n';
       if (known.containsKey(name)) {
         if (!projectLinked(name)) unlinked.add(name);
@@ -423,6 +450,35 @@ final class _MeaningChecker {
       );
       return _digester.decl(compiled) == _digester.decl(theirs);
     } on NativeUnsupported {
+      return false;
+    }
+  }
+
+  /// Whether the certified definition [theirs], as Lean compiled it
+  /// (`brecOn`, matchers: neither convertible back nor equal to the native
+  /// compilation), is *proved* equal to ProofLang's definition [ours] at
+  /// every argument: [ours] is compiled natively (under a fresh name, into
+  /// the certificate's environment), then [linkDefinitionByProof] builds
+  /// the proof and the kernel checks it. The compilation is ProofLang's
+  /// meaning, so [theirs] has it too.
+  bool _provedLinked(IrDefinition ours, DefinitionDecl theirs) {
+    try {
+      final name = KName.parse('_prooflang.native.${theirs.name}');
+      final (type, value) = _nativeElaborator().definition(ours, name);
+      final native = DefinitionDecl(
+        name,
+        const [],
+        type,
+        value,
+        nativeHints(value, cert.env),
+      );
+      Kernel(cert.env).add(native);
+      if (!linkDefinitionByProof(cert.env, theirs, native)) return false;
+      _provedMeaningsCache[theirs.name] = native;
+      return true;
+    } on NativeUnsupported {
+      return false;
+    } on KernelError {
       return false;
     }
   }
@@ -497,7 +553,9 @@ final class _MeaningChecker {
       (final IrInductive ourType, final InductiveDecl type) =>
         _nativeLinkedInductive(ourType, type),
       (final IrDefinition ourDef, final DefinitionDecl def) =>
-        linker.linkDefinition(def, identity(ref)) || _nativeLinked(ourDef, def),
+        linker.linkDefinition(def, identity(ref)) ||
+            _nativeLinked(ourDef, def) ||
+            _provedLinked(ourDef, def),
       (final IrAxiom ax, final AxiomDecl theirAx) => linker.linkAxiom(
         theirAx,
         ax,

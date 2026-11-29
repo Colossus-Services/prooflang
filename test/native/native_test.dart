@@ -244,66 +244,93 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
     });
   });
 
-  group('inductive types', () {
-    /// Compiles [source]'s inductive types and definitions natively, into
-    /// a fresh copy of the snapshot (constructor names come from the
-    /// source, so tests must not share one), then proves each theorem by
-    /// the native prover, induction allowed. Theorem name → proved (and
-    /// then accepted by the kernel).
-    Map<String, bool> provesEach(String source) {
-      final env = checkCertificate(
-        File('lib/src/native/init_snapshot.plcert').readAsLinesSync(),
-      ).env;
-      final kernel = Kernel(env);
-      final prover = NativeProver(env);
-      final elaborator = NativeElaborator(null, env);
-      final c = compileOne(source);
-      expectClean(c);
-      final m = moduleNamed(c, 'M');
-      for (final d in m.decls) {
-        final name = KName.parse(LeanNames.declaration(d.ref));
-        if (d is IrInductive) {
-          final (type, ctors) = elaborator.inductive(d, name);
-          kernel.addInductiveBlock([type], ctors);
+  /// Compiles [source]'s inductive types and definitions natively, into
+  /// a fresh copy of the snapshot (constructor names come from the
+  /// source, so tests must not share one), then proves each theorem by
+  /// the native prover, induction allowed. Theorem name → proved (and
+  /// then accepted by the kernel).
+  Map<String, bool> provesEach(String source) {
+    final env = checkCertificate(
+      File('lib/src/native/init_snapshot.plcert').readAsLinesSync(),
+    ).env;
+    final kernel = Kernel(env);
+    final prover = NativeProver(env);
+    final elaborator = NativeElaborator(null, env);
+    final c = compileOne(source);
+    expectClean(c);
+    final m = moduleNamed(c, 'M');
+    for (final d in m.decls) {
+      final name = KName.parse(LeanNames.declaration(d.ref));
+      if (d is IrInductive) {
+        final (type, ctors) = elaborator.inductive(d, name);
+        kernel.addInductiveBlock([type], ctors);
+        kernel.add(
+          (kernel.generatedRecursor(name.str('rec'), [KName.parse('u')]) ??
+              kernel.generatedRecursor(name.str('rec'), const []))!,
+        );
+      } else if (d is IrDefinition) {
+        final (type, value) = elaborator.definition(d, name);
+        kernel.add(
+          k.DefinitionDecl(
+            name,
+            const [],
+            type,
+            value,
+            nativeHints(value, env),
+          ),
+        );
+        elaborator.constants[d.ref] = name;
+        prover.projectDefinitions.add(name);
+        if (d.recursive) prover.recursiveDefinitions.add(name);
+      }
+    }
+    return {
+      for (final o in m.obligations)
+        (o.origin as TheoremOrigin).theorem.name: () {
+          final statement = elaborator.statement(o.context, o.goal);
+          final proof = prover.prove(statement, induction: true);
+          if (proof == null) return false;
           kernel.add(
-            (kernel.generatedRecursor(name.str('rec'), [KName.parse('u')]) ??
-                kernel.generatedRecursor(name.str('rec'), const []))!,
-          );
-        } else if (d is IrDefinition) {
-          final (type, value) = elaborator.definition(d, name);
-          kernel.add(
-            k.DefinitionDecl(
-              name,
+            k.TheoremDecl(
+              KName.parse('native_${counter++}'),
               const [],
-              type,
-              value,
-              nativeHints(value, env),
+              statement,
+              proof,
             ),
           );
-          elaborator.constants[d.ref] = name;
-          prover.projectDefinitions.add(name);
-          if (d.recursive) prover.recursiveDefinitions.add(name);
-        }
-      }
-      return {
-        for (final o in m.obligations)
-          (o.origin as TheoremOrigin).theorem.name: () {
-            final statement = elaborator.statement(o.context, o.goal);
-            final proof = prover.prove(statement, induction: true);
-            if (proof == null) return false;
-            kernel.add(
-              k.TheoremDecl(
-                KName.parse('native_${counter++}'),
-                const [],
-                statement,
-                proof,
-              ),
-            );
-            return true;
-          }(),
-      };
+          return true;
+        }(),
+    };
+  }
+
+  group('integers', () {
+    for (final (name, source) in [
+      ('closed arithmetic', 'theorem t: (3 : ℤ) - 5 = -2'),
+      ('a closed order', 'theorem t: (-3 : ℤ) < 2'),
+      ('linear identity', 'theorem t(a, b ∈ ℤ): a - b + b = a'),
+      ('negation', 'theorem t(a ∈ ℤ): -(-a) = a'),
+      ('linear order', 'theorem t(a ∈ ℤ): a - 1 < a'),
+      ('scaled', 'theorem t(a ∈ ℤ): 2 * a - a = a'),
+      (
+        'from hypotheses (the benchmark obligation)',
+        'theorem t(a, b, c ∈ ℤ, h1: a < b, h2: b ≤ c): a < c + 1',
+      ),
+      ('from an equation', 'theorem t(a, b ∈ ℤ, h: a = b + 3): a - b > 2'),
+      ('negative bounds', 'theorem t(x ∈ ℤ, h: x ≥ -5): -x ≤ 5'),
+    ]) {
+      test(name, () => expect(provesEach(source), {'t': true}));
     }
 
+    for (final (name, source) in [
+      ('false: below', 'theorem t(a ∈ ℤ): a < a - 1'),
+      ('false: unbounded', 'theorem t(a ∈ ℤ): a ≥ 0'),
+      ('false from a hypothesis', 'theorem t(a, b ∈ ℤ, h: a ≤ b): b ≤ a'),
+    ]) {
+      test(name, () => expect(provesEach(source), {'t': false}));
+    }
+  });
+
+  group('inductive types', () {
     const tree = '''
 inductive Tree(α: Type):
     leaf

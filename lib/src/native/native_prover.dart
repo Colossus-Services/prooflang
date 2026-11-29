@@ -198,6 +198,8 @@ final class NativeProver {
     if (lin != null) return lin;
     final ring = _ring(tc, goal);
     if (ring != null) return ring;
+    final integer = _intLinear(tc, goal, hyps);
+    if (integer != null) return integer;
     if (hyps.isNotEmpty) {
       final combined = _fromHypotheses(tc, goal, hyps);
       if (combined != null) return combined;
@@ -1065,24 +1067,28 @@ final class NativeProver {
 
   /// The atoms as a `Lean.RArray ℕ` (a balanced tree: `get i` finds atom
   /// i by comparing with the branch points).
-  Expr _context(List<Expr> atoms) {
+  ///
+  /// [element] is the atoms' type: ℕ (`Nat`), or ℤ for [_intLinear]
+  /// (`Int.Internal.Linear.Context` is `Lean.RArray Int`), with [zero]
+  /// its filler for an empty context.
+  Expr _context(List<Expr> atoms, {String element = 'Nat', Expr? zero}) {
     final rarray = KName.parse('Lean.RArray');
     if (atoms.isEmpty) {
       return mkApp(Const(rarray.str('leaf'), [Level.zero]), [
-        _c('Nat'),
-        NatLit(BigInt.zero),
+        _c(element),
+        zero ?? NatLit(BigInt.zero),
       ]);
     }
     Expr build(int lo, int hi) {
       if (hi - lo == 1) {
         return mkApp(Const(rarray.str('leaf'), [Level.zero]), [
-          _c('Nat'),
+          _c(element),
           atoms[lo],
         ]);
       }
       final mid = (lo + hi) ~/ 2;
       return mkApp(Const(rarray.str('branch'), [Level.zero]), [
-        _c('Nat'),
+        _c(element),
         NatLit(BigInt.from(mid)),
         build(lo, mid),
         build(mid, hi),
@@ -1091,6 +1097,321 @@ final class NativeProver {
 
     return build(0, atoms.length);
   }
+
+  // ===================================================================
+  // Linear arithmetic over ℤ, by reflection through Init's
+  // `Int.Internal.Linear` (the engine of Lean's `grind`), which refutes:
+  // `a ≤ b` holds when `b + 1 ≤ a` (that is, `b < a`) normalises to
+  // `p ≤ 0` with p a positive constant (`norm_le`, then `le_unsat`); then
+  // `Int.not_lt`. Hypotheses combine as over ℕ ([_leCombination]), scaled
+  // by repeated addition (no sign side conditions), with Int's lemmas.
+
+  static const _ilin = 'Int.Internal.Linear';
+  static final _intName = KName.parse('Int');
+
+  /// Whether [e] is the type `Int`. Guards the ℤ closers.
+  bool _isInt(Expr e) => e is Const && identical(e.name, _intName);
+
+  /// `a + b` and the numeral `n` over ℤ, as Lean elaborates them.
+  static Expr _iAdd(Expr a, Expr b) =>
+      mkApp(_c('HAdd.hAdd', [Level.zero, Level.zero, Level.zero]), [
+        _c('Int'),
+        _c('Int'),
+        _c('Int'),
+        mkApp(_c('instHAdd', [Level.zero]), [_c('Int'), _c('Int.instAdd')]),
+        a,
+        b,
+      ]);
+  static Expr _iNumeral(int n) => mkApp(_c('OfNat.ofNat', [Level.zero]), [
+    _c('Int'),
+    NatLit(BigInt.from(n)),
+    App(_c('instOfNat'), NatLit(BigInt.from(n))),
+  ]);
+
+  /// `a ≤ b` and `a < b` over ℤ.
+  static Expr _iLe(Expr a, Expr b) =>
+      mkApp(_c('LE.le', [Level.zero]), [_c('Int'), _c('Int.instLEInt'), a, b]);
+  static Expr _iLt(Expr a, Expr b) =>
+      mkApp(_c('LT.lt', [Level.zero]), [_c('Int'), _c('Int.instLTInt'), a, b]);
+
+  /// [goal] as a comparison over ℤ (see [_comparison]: `a < b` is
+  /// `a + 1 ≤ b`, definitionally, as `Int.lt` is), or null. For
+  /// [_intLinear], on goals and hypotheses.
+  (bool, Expr, Expr)? _intComparison(TypeChecker tc, Expr goal) {
+    final (head, args) = appSpine(tc.whnfCore(goal));
+    if (head is! Const) return null;
+    return switch ('${head.name}') {
+      'Eq' when args.length == 3 && _isInt(args[0]) => (true, args[1], args[2]),
+      'LE.le' when args.length == 4 && _isInt(args[0]) => (
+        false,
+        args[2],
+        args[3],
+      ),
+      'GE.ge' when args.length == 4 && _isInt(args[0]) => (
+        false,
+        args[3],
+        args[2],
+      ),
+      'LT.lt' when args.length == 4 && _isInt(args[0]) => (
+        false,
+        _iAdd(args[2], _iNumeral(1)),
+        args[3],
+      ),
+      'GT.gt' when args.length == 4 && _isInt(args[0]) => (
+        false,
+        _iAdd(args[3], _iNumeral(1)),
+        args[2],
+      ),
+      _ => null,
+    };
+  }
+
+  /// A proof of an integer comparison [goal] by linear arithmetic, from
+  /// [hyps] (combinations of one or two, as over ℕ) or none; an equation
+  /// as `≤` both ways. A closer of [_close].
+  Expr? _intLinear(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    final shape = _intComparison(tc, goal);
+    if (shape == null) return null;
+    final (isEq, l, r) = shape;
+    final les = <(Expr, Expr, Expr)>[];
+    final sources = <int>[];
+    final facts = _facts(tc, hyps);
+    for (var i = 0; i < facts.length; i++) {
+      final (proof, type) = facts[i];
+      final h = _intComparison(tc, type);
+      if (h == null) continue;
+      final (hEq, hl, hr) = h;
+      if (hEq) {
+        les.add((hl, hr, mkApp(_c('Int.le_of_eq'), [hl, hr, proof])));
+        final symm = mkApp(_c('Eq.symm', _one), [_c('Int'), hl, hr, proof]);
+        les.add((hr, hl, mkApp(_c('Int.le_of_eq'), [hr, hl, symm])));
+        sources.addAll([i, i]);
+      } else {
+        les.add((hl, hr, proof));
+        sources.add(i);
+      }
+    }
+    if (!isEq) return _intLeFrom(tc, l, r, les, sources);
+    final le = _intLeFrom(tc, l, r, les, sources);
+    final ge = le == null ? null : _intLeFrom(tc, r, l, les, sources);
+    if (le == null || ge == null) return null;
+    return mkApp(_c('Int.le_antisymm'), [l, r, le, ge]);
+  }
+
+  /// `l ≤ r` over ℤ: valid by itself, or from a combination of one or two
+  /// of [les] (as [_leFrom] over ℕ, newest facts first). For
+  /// [_intLinear].
+  Expr? _intLeFrom(
+    TypeChecker tc,
+    Expr l,
+    Expr r,
+    List<(Expr, Expr, Expr)> les,
+    List<int> sources,
+  ) {
+    final direct = _intValidLe(tc, l, r);
+    if (direct != null) return direct;
+    Iterable<List<(int, (Expr, Expr, Expr))>> picks() sync* {
+      for (var i = les.length - 1; i >= 0; i--) {
+        for (final c in _coefficients) {
+          yield [(c, les[i])];
+        }
+      }
+      for (var i = les.length - 1; i >= 0; i--) {
+        for (var j = i - 1; j >= 0; j--) {
+          if (sources[i] == sources[j]) continue;
+          for (final ci in _coefficients) {
+            for (final cj in _coefficients) {
+              yield [(ci, les[i]), (cj, les[j])];
+            }
+          }
+        }
+      }
+    }
+
+    for (final pick in picks().take(_maxCombinations)) {
+      final p = _intLeCombination(tc, l, r, pick);
+      if (p != null) return p;
+    }
+    return null;
+  }
+
+  /// `l ≤ r` over ℤ from the weighted hypotheses [pick], as
+  /// [_leCombination] over ℕ: each `lo ≤ hi` added to itself c times
+  /// (`Int.add_le_add`), then `l + Sr ≤ r + Sl` checked by [_intValidLe],
+  /// chained and cancelled. For [_intLeFrom].
+  Expr? _intLeCombination(
+    TypeChecker tc,
+    Expr l,
+    Expr r,
+    List<(int, (Expr, Expr, Expr))> pick,
+  ) {
+    Expr? sumLo, sumHi, combined;
+    void addLe(Expr lo, Expr hi, Expr proof) {
+      if (sumLo == null) {
+        (sumLo, sumHi, combined) = (lo, hi, proof);
+        return;
+      }
+      combined = mkApp(_c('Int.add_le_add'), [
+        sumLo!,
+        sumHi!,
+        lo,
+        hi,
+        combined!,
+        proof,
+      ]);
+      sumLo = _iAdd(sumLo!, lo);
+      sumHi = _iAdd(sumHi!, hi);
+    }
+
+    for (final (c, (lo, hi, proof)) in pick) {
+      for (var k = 0; k < c; k++) {
+        addLe(lo, hi, proof);
+      }
+    }
+    final left = _iAdd(l, sumHi!);
+    final key = _intValidLe(tc, left, _iAdd(r, sumLo!));
+    if (key == null) return null;
+    final step = mkApp(_c('Int.add_le_add'), [
+      r,
+      r,
+      sumLo!,
+      sumHi!,
+      App(_c('Int.le_refl'), r),
+      combined!,
+    ]);
+    final chained = mkApp(_c('Int.le_trans'), [
+      left,
+      _iAdd(r, sumLo!),
+      _iAdd(r, sumHi!),
+      key,
+      step,
+    ]);
+    return mkApp(_c('Int.le_of_add_le_add_right'), [l, sumHi!, r, chained]);
+  }
+
+  /// A proof of `a ≤ b` over ℤ by linear arithmetic alone, or null: the
+  /// refutation of `b < a` (see the section comment). For [_intLeFrom]
+  /// and [_intLeCombination].
+  Expr? _intValidLe(TypeChecker tc, Expr a, Expr b) {
+    final atoms = <Expr>[];
+    final lhs = _intReify(tc, _iAdd(b, _iNumeral(1)), atoms);
+    final rhs = _intReify(tc, a, atoms);
+    if (lhs == null || rhs == null) return null;
+    final ctx = _context(atoms, element: 'Int', zero: _iNumeral(0));
+    // The normal form the certificate is checked against, computed by the
+    // kernel: `(lhs - rhs).norm`.
+    final p = _normalForm(
+      tc,
+      App(_c('$_ilin.Expr.norm'), mkApp(_c('$_ilin.Expr.sub'), [lhs, rhs])),
+    );
+    final unsat = tc.whnf(App(_c('$_ilin.Poly.isUnsatLe'), p));
+    if (unsat is! Const || '${unsat.name}' != 'Bool.true') return null;
+    // λ (h : b < a), le_unsat ctx p rfl (Eq.mp (norm_le ctx lhs rhs p rfl) h)
+    final denoted = _iLe(
+      mkApp(_c('$_ilin.Expr.denote'), [ctx, lhs]),
+      mkApp(_c('$_ilin.Expr.denote'), [ctx, rhs]),
+    );
+    final normal = _iLe(
+      mkApp(_c("$_ilin.Poly.denote'"), [ctx, p]),
+      _iNumeral(0),
+    );
+    final normEq = mkApp(_c('$_ilin.norm_le'), [ctx, lhs, rhs, p, _rflTrue]);
+    final refuted = mkApp(_c('$_ilin.le_unsat'), [
+      ctx,
+      p,
+      _rflTrue,
+      mkApp(_c('Eq.mp', [Level.zero]), [denoted, normal, normEq, BVar(0)]),
+    ]);
+    final notLt = Lam(KName.parse('h'), _iLt(b, a), refuted);
+    return mkApp(_c('Iff.mp'), [
+      App(_c('Not'), _iLt(b, a)),
+      _iLe(a, b),
+      mkApp(_c('Int.not_lt'), [b, a]),
+      notLt,
+    ]);
+  }
+
+  /// The full normal form of the closed constructor term [e] (a `Poly`,
+  /// with its `Int` coefficients): its weak head normal form, with the
+  /// arguments of each constructor normalised in turn. For
+  /// [_intValidLe], whose certificate takes the polynomial itself.
+  Expr _normalForm(TypeChecker tc, Expr e) {
+    final w = tc.whnf(e);
+    final (head, args) = appSpine(w);
+    if (head is! Const || env[head.name] is! ConstructorDecl) return w;
+    return mkApp(head, [for (final a in args) _normalForm(tc, a)]);
+  }
+
+  /// [e] as an `Int.Internal.Linear.Expr` over [atoms] (shared, growing;
+  /// compared by bounded definitional equality): numerals, `+`, `-`,
+  /// negation, and products with a numeral; anything else is an atom.
+  /// For [_intValidLe].
+  Expr? _intReify(TypeChecker tc, Expr e, List<Expr> atoms) {
+    Expr num(BigInt k) => App(_c('$_ilin.Expr.num'), _intLiteral(k));
+    Expr atom(Expr x) {
+      var i = atoms.indexWhere((a) => _defEqWithin(tc, a, x));
+      if (i < 0) {
+        atoms.add(x);
+        i = atoms.length - 1;
+      }
+      return App(_c('$_ilin.Expr.var'), NatLit(BigInt.from(i)));
+    }
+
+    final k = _intValue(e);
+    if (k != null) return num(k);
+    final (h, xs) = appSpine(e);
+    if (h is! Const) return atom(e);
+    switch ('${h.name}') {
+      case 'HAdd.hAdd' || 'HSub.hSub' when xs.length == 6 && _isInt(xs[0]):
+        final a = _intReify(tc, xs[4], atoms), b = _intReify(tc, xs[5], atoms);
+        if (a == null || b == null) return null;
+        final op = '${h.name}' == 'HAdd.hAdd' ? 'add' : 'sub';
+        return mkApp(_c('$_ilin.Expr.$op'), [a, b]);
+      case 'Neg.neg' when xs.length == 3 && _isInt(xs[0]):
+        final a = _intReify(tc, xs[2], atoms);
+        return a == null ? null : App(_c('$_ilin.Expr.neg'), a);
+      case 'HMul.hMul' when xs.length == 6 && _isInt(xs[0]):
+        final kl = _intValue(xs[4]), kr = _intValue(xs[5]);
+        if (kl != null) {
+          final b = _intReify(tc, xs[5], atoms);
+          return b == null
+              ? null
+              : mkApp(_c('$_ilin.Expr.mulL'), [_intLiteral(kl), b]);
+        }
+        if (kr != null) {
+          final a = _intReify(tc, xs[4], atoms);
+          return a == null
+              ? null
+              : mkApp(_c('$_ilin.Expr.mulR'), [a, _intLiteral(kr)]);
+        }
+    }
+    return atom(e);
+  }
+
+  /// The value of the integer numeral [e] (`OfNat.ofNat ℤ n _`, its
+  /// negation, `Int.ofNat n`, `Int.negSucc n`), or null. For [_intReify].
+  static BigInt? _intValue(Expr e) {
+    final (h, xs) = appSpine(e);
+    if (h is! Const) return null;
+    switch ('${h.name}') {
+      case 'OfNat.ofNat' when xs.length == 3 && xs[1] is NatLit:
+        return (xs[1] as NatLit).value;
+      case 'Int.ofNat' when xs.length == 1 && xs[0] is NatLit:
+        return (xs[0] as NatLit).value;
+      case 'Int.negSucc' when xs.length == 1 && xs[0] is NatLit:
+        return -(xs[0] as NatLit).value - BigInt.one;
+      case 'Neg.neg' when xs.length == 3:
+        final v = _intValue(xs[2]);
+        return v == null ? null : -v;
+    }
+    return null;
+  }
+
+  /// The integer [k] as a kernel term (`Int.ofNat n`, or `Int.negSucc n`
+  /// for −(n + 1)): a coefficient of [_intReify]'s expressions.
+  static Expr _intLiteral(BigInt k) => k >= BigInt.zero
+      ? App(_c('Int.ofNat'), NatLit(k))
+      : App(_c('Int.negSucc'), NatLit(-k - BigInt.one));
 
   /// Whether [e] is the type `Nat` (names are interned, so identity is
   /// enough). Guards every ℕ-specific closer: they must not fire on `Eq`
@@ -1118,6 +1439,12 @@ final class NativeProver {
     switch ('${head.name}') {
       case 'Eq' when args.length == 3 && _isNat(args[0]):
         return mkApp(_c('instDecidableEqNat'), [args[1], args[2]]);
+      case 'Eq' when args.length == 3 && _isInt(args[0]):
+        return mkApp(_c('Int.decEq'), [args[1], args[2]]);
+      case 'LE.le' when args.length == 4 && _isInt(args[0]):
+        return mkApp(_c('Int.decLe'), [args[2], args[3]]);
+      case 'LT.lt' when args.length == 4 && _isInt(args[0]):
+        return mkApp(_c('Int.decLt'), [args[2], args[3]]);
       case 'Ne' when args.length == 3 && _isNat(args[0]):
         final eq = mkApp(_c('Eq', _one), args);
         return mkApp(_c('instDecidableNot'), [

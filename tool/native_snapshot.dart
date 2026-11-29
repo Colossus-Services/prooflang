@@ -47,6 +47,21 @@ const snapshotRoots = [
   'Nat.Internal.Linear.Expr.var', 'Nat.Internal.Linear.Expr.add',
   'Nat.Internal.Linear.Expr.mulL', 'Nat.Internal.Linear.Expr.mulR',
   'Lean.RArray.leaf', 'Lean.RArray.branch',
+  // Integers: the type, numerals, instances and decision procedures.
+  'Int', 'Int.ofNat', 'Int.negSucc', 'instOfNat', 'Int.instAdd',
+  'Int.instSub', 'Int.instMul', 'Int.instNegInt', 'Neg.neg', 'Int.instLEInt',
+  'Int.instLTInt', 'Int.decEq', 'Int.decLe', 'Int.decLt', 'Iff.mp',
+  // Integer order lemmas, for linear combinations of hypotheses.
+  'Int.not_lt', 'Int.add_le_add', 'Int.le_of_add_le_add_right',
+  'Int.le_trans', 'Int.le_refl', 'Int.le_of_eq', 'Int.le_antisymm',
+  // Integer linear arithmetic by reflection (`grind`'s cutsat engine):
+  // refute `p ≤ 0` for a normalised polynomial p.
+  'Int.Internal.Linear.norm_le', 'Int.Internal.Linear.le_unsat',
+  'Int.Internal.Linear.Expr.num', 'Int.Internal.Linear.Expr.var',
+  'Int.Internal.Linear.Expr.add', 'Int.Internal.Linear.Expr.sub',
+  'Int.Internal.Linear.Expr.neg', 'Int.Internal.Linear.Expr.mulL',
+  'Int.Internal.Linear.Expr.mulR', 'Int.Internal.Linear.Poly.num',
+  'Int.Internal.Linear.Poly.add', 'Int.Internal.Linear.Expr.norm',
   // Commutative-semiring normalisation by reflection (sums of monomials).
   'Nat.Internal.SOM.Expr.eq_of_toPoly_eq', 'Nat.Internal.SOM.Expr.num',
   'Nat.Internal.SOM.Expr.var', 'Nat.Internal.SOM.Expr.add',
