@@ -125,6 +125,22 @@ final class TypeChecker {
 
   LocalDecl localOf(FVar v) => _lctx[v.id] ?? fail('unknown free variable');
 
+  /// Gives the local [v] the type [type] instead (its name and value
+  /// kept), and forgets what was inferred under the old one. For an
+  /// *untrusted* elaborator's own checker, whose metavariables fix a
+  /// binder's type after the binder was made (the native tactics' `∀ d,
+  /// d ∣ m → …`, `d`'s type found from `m`'s); the kernel itself never
+  /// changes a local. What it builds is checked by a fresh checker anyway.
+  void retypeLocal(FVar v, Expr type) {
+    final d = localOf(v);
+    _lctx[v.id] = LocalDecl(d.name, type, d.value);
+    _inferCache.clear();
+    _inferOnlyCache.clear();
+    _whnfCoreCache.clear();
+    _whnfCache.clear();
+    _defEqCache.clear();
+  }
+
   /// `Π (x₁ : T₁) … , body` over the locals [fvars] (innermost last).
   Expr piOver(List<FVar> fvars, Expr body) {
     var acc = body;

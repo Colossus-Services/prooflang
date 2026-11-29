@@ -165,14 +165,98 @@ final class _Assumption extends _Tactic {
   const _Assumption();
 }
 
-/// `induction x with | c names => tactics …`.
+/// `induction x (using r) with | c names => tactics …`.
 final class _Induction extends _Tactic {
   final String variable;
 
-  /// Constructor name → its binder names and tactics.
+  /// Constructor (or minor premise) name → its binder names and tactics.
   final Map<String, (List<String>, List<_Tactic>)> cases;
 
-  const _Induction(this.variable, this.cases);
+  /// The eliminator of `using r` (`Nat.strongRecOn`), or null: the type's
+  /// recursor.
+  final String? using;
+
+  const _Induction(this.variable, this.cases, {this.using});
+}
+
+/// `have name : type := value` (`this` when unnamed; the type inferred
+/// from the value when omitted); [block] for `:= by` with the tactics on
+/// the following lines.
+final class _Have extends _Tactic {
+  final String name;
+  final _Term? type;
+  final _Term? value;
+  final List<_Tactic>? block;
+
+  const _Have(this.name, this.type, this.value, this.block);
+}
+
+/// `show T`: the goal, restated as a definitionally equal [type].
+final class _Show extends _Tactic {
+  final _Term type;
+
+  const _Show(this.type);
+}
+
+/// `refine t`: [term] with `?_` holes, each a new goal.
+final class _Refine extends _Tactic {
+  final _Term term;
+
+  const _Refine(this.term);
+}
+
+/// `· tactics`: the first goal, closed by [tactics].
+final class _Focus extends _Tactic {
+  final List<_Tactic> tactics;
+
+  const _Focus(this.tactics);
+}
+
+/// `subst h` (an equation, or a variable an equation defines).
+final class _Subst extends _Tactic {
+  final String name;
+
+  const _Subst(this.name);
+}
+
+/// `by_cases h : p`: one goal with `h : p`, one with `h : ¬p`.
+final class _ByCases extends _Tactic {
+  final String name;
+  final _Term proposition;
+
+  const _ByCases(this.name, this.proposition);
+}
+
+/// `rw [rules] (at locations)`, `rwa` ([assumption] after), and `simp only
+/// [rules] (at locations)` ([simp]: definitions among the rules unfold,
+/// and rewriting repeats while it changes something).
+final class _Rewrite extends _Tactic {
+  /// Each rule's term and whether it is reversed (`← h`).
+  final List<(_Term, bool)> rules;
+
+  /// The hypotheses rewritten; [goal] whether the goal is too (`⊢`, or no
+  /// `at`).
+  final List<String> hypotheses;
+  final bool goal;
+  final bool assumption;
+  final bool simp;
+
+  /// Whether the rewritten goal is closed when its sides are the same
+  /// (`rw` and `simp only` do; `rewrite` does not).
+  final bool rfl;
+
+  /// The rules' text, for [simp]'s definitions (`simp only [factorial]`).
+  final List<String> names;
+
+  const _Rewrite(
+    this.rules, {
+    this.hypotheses = const [],
+    this.goal = true,
+    this.assumption = false,
+    this.simp = false,
+    this.rfl = true,
+    this.names = const [],
+  });
 }
 
 /// `rintro p…` (intro, then destructure each binder by its pattern),
@@ -216,8 +300,29 @@ final class _PTuple extends _Pattern {
   const _PTuple(this.items);
 }
 
-/// Parses `rcases` patterns (see [_Pattern]); `|` alternatives are not in
-/// the subset.
+/// `p₁ | p₂ | …`: the cases of an `∨` (`a ∨ (b ∨ c)` for three, as Lean
+/// nests them), each destructured by its pattern.
+final class _PAlt extends _Pattern {
+  final List<_Pattern> items;
+
+  const _PAlt(this.items);
+}
+
+/// Goals and how their proofs make one proof: what a tactic step, or a
+/// destructuring, turns a goal into.
+typedef _Split = (List<_Goal>, Expr Function(List<Expr>));
+
+/// A snapshot of the elaboration's state (see [_Run._saveMetas]): the
+/// assignments of metavariables and of universe metavariables, the
+/// postponed `by` blocks, and how many binders were retyped.
+typedef _MetaState = (
+  Map<int, Expr?>,
+  Map<KName, Level?>,
+  List<(FVar, String, List<FVar>)>,
+  int,
+);
+
+/// Parses `rcases` patterns (see [_Pattern]).
 final class _PatternParser {
   final String s;
   var _i = 0;
@@ -239,7 +344,7 @@ final class _PatternParser {
     final out = <_Pattern>[];
     _skip();
     while (_i < s.length) {
-      out.add(_pattern());
+      out.add(_primary());
       _skip();
     }
     return out;
@@ -251,10 +356,26 @@ final class _PatternParser {
     }
   }
 
-  /// One pattern: `⟨p, …⟩` a tuple (flattened to the right, see
-  /// [_PTuple]), `(p)` grouping, `_` and `rfl` the keywords, anything else
-  /// a name. For [single] and [all].
+  /// One pattern, with `|` alternatives ([_PAlt]). For [single], and
+  /// inside tuples and parentheses.
   _Pattern _pattern() {
+    final first = _primary();
+    _skip();
+    if (_i >= s.length || s[_i] != '|') return first;
+    final items = [first];
+    while (_i < s.length && s[_i] == '|') {
+      _i++;
+      items.add(_primary());
+      _skip();
+    }
+    return _PAlt(items);
+  }
+
+  /// One pattern without alternatives: `⟨p, …⟩` a tuple (flattened to the
+  /// right, see [_PTuple]), `(p)` grouping, `_` and `rfl` the keywords,
+  /// anything else a name. For [_pattern] and [all] (`rintro`'s patterns,
+  /// whose alternatives need parentheses).
+  _Pattern _primary() {
     _skip();
     if (_i >= s.length) throw const _Unsupported('a missing pattern');
     final c = s[_i];
@@ -326,12 +447,45 @@ final class _Anonymous extends _Term {
   const _Anonymous(this.items);
 }
 
-/// `a + b`, `a - b`, `a * b` (on ℕ, ℤ or ℝ, by the left operand's type).
+/// `a op b`: arithmetic (`+ - * / % ^`, on ℕ, ℤ or ℝ by the operands'
+/// type), relations (`= ≠ < ≤ > ≥ ∣`) and connectives (`∧ ∨ → ↔`).
 final class _BinTerm extends _Term {
   final String op;
   final _Term left, right;
 
   const _BinTerm(this.op, this.left, this.right);
+}
+
+/// `¬ p`.
+final class _NotTerm extends _Term {
+  final _Term operand;
+
+  const _NotTerm(this.operand);
+}
+
+/// `∀ x y, body`, `∃ x, body` or `fun x y => body` ([kind] `∀`, `∃`,
+/// `fun`), the binders' type given (`∀ x : T, …`) or inferred from use.
+final class _BinderTerm extends _Term {
+  final String kind;
+  final List<String> names;
+  final _Term? type;
+  final _Term body;
+
+  const _BinderTerm(this.kind, this.names, this.type, this.body);
+}
+
+/// `(t).f`: dot notation on a term (`(Nat.dvd_add_right h).mp`), `f` in
+/// the namespace of the head of `t`'s type.
+final class _FieldTerm extends _Term {
+  final _Term object;
+  final String field;
+
+  const _FieldTerm(this.object, this.field);
+}
+
+/// `?_` in `refine`: a new goal.
+final class _GoalHole extends _Term {
+  const _GoalHole();
 }
 
 final class _ByTerm extends _Term {
@@ -372,10 +526,58 @@ final class _TacticParser {
       final line = lines[i].trim();
       final indent = _indent(lines[i]);
       i++;
+      // The lines after this one indented deeper: its continuation.
+      List<String> deeper() {
+        final body = <String>[];
+        while (i < lines.length && _indent(lines[i]) > indent) {
+          body.add(lines[i]);
+          i++;
+        }
+        return body;
+      }
+
+      // `· tactics`: a block for the first goal, on this line and deeper.
+      if (line.startsWith('·') || line.startsWith('. ')) {
+        final first = line.substring(1).trim();
+        out.add(
+          _Focus(
+            _block([
+              if (first.isNotEmpty) '${' ' * (indent + 2)}$first',
+              ...deeper(),
+            ]),
+          ),
+        );
+        continue;
+      }
+      // `have … := by`, its tactics on the deeper lines.
+      // (`have` as a whole word: `haveI` is another tactic.)
+      if (RegExp(r'^have(\s|:)').hasMatch(line) &&
+          RegExp(r':=\s*by$').hasMatch(line) &&
+          i < lines.length &&
+          _indent(lines[i]) > indent) {
+        final head = line.substring(0, line.lastIndexOf('by')).trim();
+        // (An empty block stands for the deeper lines, parsed below.)
+        final have = _have(head.substring(4).trim(), const []);
+        final body = deeper();
+        out.add(
+          have == null
+              // Outside the subset: one tactic for the prover, its block
+              // with it (not run on the main goal).
+              ? _Finish([line, for (final l in body) l.trim()].join(' '))
+              : _Have(have.name, have.type, null, _block(body)),
+        );
+        continue;
+      }
       if (line.startsWith('induction ') && line.endsWith(' with')) {
-        final variable = line
+        var variable = line
             .substring('induction '.length, line.length - ' with'.length)
             .trim();
+        String? using;
+        final at = variable.indexOf(' using ');
+        if (at >= 0) {
+          using = variable.substring(at + ' using '.length).trim();
+          variable = variable.substring(0, at).trim();
+        }
         final cases = <String, (List<String>, List<_Tactic>)>{};
         // `| case names => tactics`, its body continuing on the lines
         // indented deeper than the `|`.
@@ -397,14 +599,13 @@ final class _TacticParser {
           cases[binders.first] = (binders.sublist(1), _block(body));
         }
         if (cases.isEmpty) throw const _Unsupported('induction without cases');
-        out.add(_Induction(variable, cases));
+        out.add(_Induction(variable, cases, using: using));
         continue;
       }
       // A tactic continued on deeper-indented lines (`exact foo\n  bar`).
       var full = line;
-      while (i < lines.length && _indent(lines[i]) > indent) {
-        full = '$full ${lines[i].trim()}';
-        i++;
+      for (final l in deeper()) {
+        full = '$full ${l.trim()}';
       }
       // `t <;> u` (u on every goal t makes) is not a sequence: one tactic,
       // which the prover stands in for.
@@ -473,6 +674,56 @@ final class _TacticParser {
         }
       case 'intros':
         return _Intro(names(), all: rest.isEmpty);
+      case 'have':
+        final h = _have(rest, null);
+        if (h != null) return h;
+      case 'show':
+        final type = _termOrNull(rest);
+        if (type != null) return _Show(type);
+      case 'refine':
+        final term = _termOrNull(rest);
+        if (term != null) return _Refine(term);
+      case 'subst' when rest.isNotEmpty && !rest.contains(' '):
+        return _Subst(rest);
+      case 'by_cases' when rest.contains(':'):
+        final at = rest.indexOf(':');
+        final p = _termOrNull(rest.substring(at + 1).trim());
+        if (p != null) return _ByCases(rest.substring(0, at).trim(), p);
+      case 'rw' || 'rwa' || 'rewrite':
+        // `rewrite` never tries `rfl` after; `rw` and `rwa` do.
+        final r = _rewrite(
+          rest,
+          assumption: word == 'rwa',
+          rfl: word != 'rewrite',
+        );
+        if (r != null) return r;
+      case 'simp' when rest.startsWith('only '):
+        final r = _rewrite(rest.substring(5).trim(), simp: true);
+        if (r != null) return r;
+      // `simpa [rules] using t`: `have this := t`, the rules at `this` and
+      // the goal, then `this` closes it.
+      case 'simpa' when rest.contains('using '):
+        final at = rest.lastIndexOf('using ');
+        final term = _termOrNull(rest.substring(at + 6).trim());
+        final rulesText = rest.substring(0, at).trim();
+        final r = rulesText.isEmpty
+            ? const _Rewrite([])
+            : _rewrite(rulesText, simp: true);
+        if (term != null && r != null) {
+          return _Focus([
+            _Have('this', null, term, null),
+            if (r.rules.isEmpty)
+              const _Assumption()
+            else
+              _Rewrite(
+                r.rules,
+                hypotheses: const ['this'],
+                assumption: true,
+                simp: true,
+                names: r.names,
+              ),
+          ]);
+        }
       // A term outside the subset (`fun x => …`, `h ▸ rfl`) does not fail
       // the block: the tactic goes to the prover, as any unknown one.
       case 'exact':
@@ -497,6 +748,96 @@ final class _TacticParser {
         return const _Assumption();
     }
     return _Finish(t);
+  }
+
+  /// `have`'s text after the keyword (`name : T := value`, `name :=
+  /// value`, `: T := value`, `:= value`) as a [_Have], with the tactic
+  /// [block] in place of a value (`:= by` with the tactics on the next
+  /// lines); null when outside the subset.
+  static _Have? _have(String rest, List<_Tactic>? block) {
+    final at = _topLevelIndex(rest, ':=');
+    final head = (at < 0 ? rest : rest.substring(0, at)).trim();
+    final valueText = at < 0 ? '' : rest.substring(at + 2).trim();
+    if (block == null && valueText.isEmpty && at >= 0) return null;
+    final colon = _topLevelIndex(head, ':');
+    final name = (colon < 0 ? head : head.substring(0, colon)).trim();
+    if (name.contains(' ')) return null;
+    final type = colon < 0 ? null : _termOrNull(head.substring(colon + 1));
+    if (colon >= 0 && type == null) return null;
+    final value = valueText.isEmpty ? null : _termOrNull(valueText);
+    if (valueText.isNotEmpty && value == null) return null;
+    // A bare `have h : T` (its proof the next goal) is not in the subset.
+    if (value == null && block == null && at < 0) return null;
+    return _Have(name.isEmpty ? 'this' : name, type, value, block);
+  }
+
+  /// The first index of [token] in [s] outside brackets, or -1.
+  static int _topLevelIndex(String s, String token) {
+    var depth = 0;
+    for (var i = 0; i < s.length; i++) {
+      final c = s[i];
+      if ('([{⟨'.contains(c)) depth++;
+      if (')]}⟩'.contains(c)) depth--;
+      // `:` of `:=` is not a type ascription.
+      if (depth == 0 && s.startsWith(token, i)) {
+        if (token == ':' && s.startsWith(':=', i)) continue;
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /// `rw`'s (or `simp only`'s) text after the keyword: `[r₁, ← r₂, …]`,
+  /// then `at h₁ h₂ ⊢` optionally; null when outside the subset (`at *`,
+  /// a rule that is not a term).
+  static _Rewrite? _rewrite(
+    String rest, {
+    bool assumption = false,
+    bool simp = false,
+    bool rfl = true,
+  }) {
+    if (!rest.startsWith('[')) return null;
+    final close = rest.indexOf(']');
+    if (close < 0) return null;
+    final rulesText = rest.substring(1, close);
+    final after = rest.substring(close + 1).trim();
+    final rules = <(_Term, bool)>[];
+    final names = <String>[];
+    for (final r in _splitTopLevel(rulesText, ',')) {
+      var text = r.trim();
+      var reverse = false;
+      for (final arrow in const ['←', '<-']) {
+        if (text.startsWith(arrow)) {
+          reverse = true;
+          text = text.substring(arrow.length).trim();
+        }
+      }
+      final term = _termOrNull(text);
+      if (term == null) return null;
+      rules.add((term, reverse));
+      names.add(text);
+    }
+    var hypotheses = const <String>[];
+    var goal = true;
+    if (after.isNotEmpty) {
+      if (!after.startsWith('at ')) return null;
+      final locations = after.substring(3).trim().split(RegExp(r'\s+'));
+      if (locations.contains('*')) return null;
+      goal = locations.contains('⊢') || locations.contains('|-');
+      hypotheses = [
+        for (final l in locations)
+          if (l != '⊢' && l != '|-') l,
+      ];
+    }
+    return _Rewrite(
+      rules,
+      hypotheses: hypotheses,
+      goal: goal,
+      assumption: assumption,
+      simp: simp,
+      rfl: rfl,
+      names: names,
+    );
   }
 
   /// [parse]'s patterns, or null when they are outside the subset (the
@@ -528,7 +869,7 @@ final class _TermParser {
   _TermParser(this.s);
 
   _Term parse() {
-    final t = _sum();
+    final t = _expr(0);
     _skip();
     if (_i < s.length) throw _Unsupported('unparsed term text at $_i');
     return t;
@@ -540,42 +881,130 @@ final class _TermParser {
     }
   }
 
-  bool _atStop() {
-    _skip();
-    return _i >= s.length || ',)⟩+-*'.contains(s[_i]);
-  }
+  /// The binary operators, longest first, with Lean's binding powers and
+  /// associativity (`right`): `↔` 20, `→` 25, `∨` 30, `∧` 35, relations
+  /// 50, `+ -` 65, `* / %` 70, `^` 75.
+  static const _operators = [
+    ('<->', '↔', 20, false),
+    ('->', '→', 25, true),
+    ('↔', '↔', 20, false),
+    ('→', '→', 25, true),
+    ('∨', '∨', 30, true),
+    ('∧', '∧', 35, true),
+    ('≠', '≠', 50, false),
+    ('≤', '≤', 50, false),
+    ('≥', '≥', 50, false),
+    ('<=', '≤', 50, false),
+    ('>=', '≥', 50, false),
+    ('=', '=', 50, false),
+    ('<', '<', 50, false),
+    ('>', '>', 50, false),
+    ('∣', '∣', 50, false),
+    ('+', '+', 65, false),
+    ('-', '-', 65, false),
+    ('*', '*', 70, false),
+    ('/', '/', 70, false),
+    ('%', '%', 70, false),
+    ('^', '^', 75, true),
+  ];
 
-  /// `a + b - c`: left-associative, looser than `*`.
-  _Term _sum() {
-    var t = _product();
+  /// The operator at the cursor: (its spelling's length, its canonical
+  /// symbol, binding power, right-associative), or null.
+  (int, String, int, bool)? _operator() {
     _skip();
-    while (_i < s.length && (s[_i] == '+' || s[_i] == '-')) {
-      final op = s[_i++];
-      t = _BinTerm(op, t, _product());
-      _skip();
+    for (final (spelling, op, bp, right) in _operators) {
+      // `=>` ends a `fun`'s binders, `:=` belongs to the tactic.
+      if (s.startsWith(spelling, _i) &&
+          !(spelling == '=' && s.startsWith('=>', _i))) {
+        return (spelling.length, op, bp, right);
+      }
     }
-    return t;
+    return null;
   }
 
-  /// `a * b`: left-associative, looser than application.
-  _Term _product() {
-    var t = _application();
+  /// A term whose operators bind tighter than [minBp] (Pratt parsing).
+  _Term _expr(int minBp) {
     _skip();
-    while (_i < s.length && s[_i] == '*') {
+    _Term left;
+    if (_i < s.length && s[_i] == '¬') {
       _i++;
-      t = _BinTerm('*', t, _application());
-      _skip();
+      // `¬ a = b` is `¬ (a = b)`; `¬ p ∧ q` is `(¬ p) ∧ q`.
+      left = _NotTerm(_expr(40));
+    } else {
+      left = _application();
     }
-    return t;
+    while (true) {
+      final o = _operator();
+      if (o == null) break;
+      final (length, op, bp, right) = o;
+      // Left-associative operators parse their right side at their own
+      // power (an equal one stops it); right-associative at one less.
+      if (bp <= minBp) break;
+      _i += length;
+      left = _BinTerm(op, left, _expr(right ? bp - 1 : bp));
+    }
+    return left;
+  }
+
+  /// Whether an application argument starts at the cursor.
+  bool _atArgument() {
+    _skip();
+    if (_i >= s.length) return false;
+    final c = s[_i];
+    if ('(⟨'.contains(c) || RegExp(r'\d').hasMatch(c)) return true;
+    if (s.startsWith('?_', _i)) return true;
+    final m = _ident.matchAsPrefix(s, _i);
+    if (m == null) return false;
+    // A binder or `by` takes the rest as the last argument; other
+    // keywords end the application.
+    return !const {'with', 'at', 'using', 'then', 'else'}.contains(m[0]);
   }
 
   _Term _application() {
     final head = _atom();
     final args = <_Term>[];
-    while (!_atStop()) {
+    while (_atArgument()) {
       args.add(_atom());
     }
     return args.isEmpty ? head : _AppTerm(head, args);
+  }
+
+  /// `∀ x y, body`, `∃ x, body`, `fun x y => body`, after the keyword:
+  /// names, an optional `: T`, then the body (as far right as it goes).
+  _Term _binder(String kind) {
+    final names = <String>[];
+    _Term? type;
+    var parenthesised = false;
+    _skip();
+    if (_i < s.length && s[_i] == '(') {
+      // `fun (x : T) => …`
+      parenthesised = true;
+      _i++;
+    }
+    while (true) {
+      _skip();
+      final m = _ident.matchAsPrefix(s, _i);
+      if (m == null) break;
+      names.add(m[0]!);
+      _i = m.end;
+    }
+    if (names.isEmpty) throw _Unsupported('a `$kind` without binders');
+    _skip();
+    if (_i < s.length && s[_i] == ':' && !s.startsWith(':=', _i)) {
+      _i++;
+      type = _expr(0);
+    }
+    if (parenthesised) _expect(')');
+    _skip();
+    final separator = kind == 'fun' ? '=>' : ',';
+    if (kind == 'fun' && s.startsWith('↦', _i)) {
+      _i++;
+    } else if (s.startsWith(separator, _i)) {
+      _i += separator.length;
+    } else {
+      throw _Unsupported('expected `$separator` after the binders');
+    }
+    return _BinderTerm(kind, names, type, _expr(0));
   }
 
   static final _ident = RegExp(r"[A-Za-z_À-ɏͰ-Ͽ][\w'.!?₀-₉Ͱ-Ͽ]*");
@@ -586,21 +1015,47 @@ final class _TermParser {
     final c = s[_i];
     if (c == '(') {
       _i++;
-      final t = _sum();
+      _Term t = _expr(0);
       _expect(')');
+      // `(t).f.g`: dot notation on the parenthesised term.
+      while (_i < s.length && s[_i] == '.') {
+        final m = _ident.matchAsPrefix(s, _i + 1);
+        if (m == null) break;
+        var field = m[0]!;
+        if (field.endsWith('.')) field = field.substring(0, field.length - 1);
+        for (final part in field.split('.')) {
+          t = _FieldTerm(t, part);
+        }
+        _i = _i + 1 + field.length;
+      }
       return t;
     }
     if (c == '⟨') {
       _i++;
-      final items = <_Term>[_sum()];
+      final items = <_Term>[_expr(0)];
       _skip();
       while (_i < s.length && s[_i] == ',') {
         _i++;
-        items.add(_sum());
+        items.add(_expr(0));
         _skip();
       }
       _expect('⟩');
       return _Anonymous(items);
+    }
+    if (c == '∀' || c == '∃' || c == 'λ') {
+      _i++;
+      return _binder(c == 'λ' ? 'fun' : c);
+    }
+    if (s.startsWith('?_', _i)) {
+      _i += 2;
+      return const _GoalHole();
+    }
+    // `@f`: every argument explicit (kept on the name, for [_Run]).
+    if (c == '@') {
+      _i++;
+      final inner = _atom();
+      if (inner is! _Name) throw const _Unsupported('`@` on a non-name');
+      return _Name('@${inner.name}');
     }
     final digits = RegExp(r'\d+').matchAsPrefix(s, _i);
     if (digits != null) {
@@ -628,15 +1083,8 @@ final class _TermParser {
       }
       return _ByTerm(s.substring(start, _i).trim());
     }
-    if (const {
-      'fun',
-      'λ',
-      'show',
-      'have',
-      'let',
-      'match',
-      'if',
-    }.contains(word)) {
+    if (word == 'fun') return _binder('fun');
+    if (const {'show', 'have', 'let', 'match', 'if'}.contains(word)) {
       throw _Unsupported('`$word` terms');
     }
     return _Name(word);
@@ -725,7 +1173,9 @@ final class _Run {
     // assigned metavariables in it (`?y` of `apply lt_trans`).
     final g = _Goal(first.context, _subst(first.type), meta: first.meta);
     goals = [g, ...goals.skip(1)];
-    if (ts.isEmpty) return null;
+    // Tactics run out with goals left: those (as the tactics left them,
+    // `simp only` having rewritten one) go to the prover.
+    if (ts.isEmpty) return _fallback(goals);
     final (List<_Goal>, Expr Function(List<Expr>))? step;
     try {
       step = _step(ts.first, g);
@@ -749,20 +1199,148 @@ final class _Run {
     ];
   }
 
-  /// The native prover on [goals]' only goal (the tactics left for it are
-  /// dropped), or null. A tactic block's last resort.
+  /// The native prover on each of [goals] (the tactics left for them are
+  /// dropped; a goal a sibling solved is closed by its assignment), or
+  /// null. A tactic block's last resort.
   List<Expr>? _fallback(List<_Goal> goals) {
-    if (!tactics.fallback || goals.length != 1) return null;
-    final p = _finish(goals.single);
-    return p == null ? null : [p];
+    if (!tactics.fallback) return null;
+    final proofs = <Expr>[];
+    for (final g in goals) {
+      if (g.meta != null && _metasResolved[g.meta!.id] != null) {
+        proofs.add(_subst(g.meta!));
+        continue;
+      }
+      final p = _finish(_Goal(g.context, _subst(g.type)));
+      if (p == null) return null;
+      proofs.add(p);
+    }
+    return proofs;
   }
 
   /// A proof of [g] by the native prover (its hypotheses as the
   /// statement's context), or null.
-  Expr? _finish(_Goal g) {
+  Expr? _finish(_Goal g, [Set<FVar> split = const {}]) {
+    // The same goal (statement and hypotheses) is asked again as the
+    // fallback unwinds a block: answered once.
+    final key = (g.type, [for (final h in g.context) h.id].join(','));
+    if (_finishCache.containsKey(key)) return _finishCache[key];
+    final proof = _finishUncached(g, split);
+    _finishCache[key] = proof;
+    return proof;
+  }
+
+  /// [_finish]'s answers in this run, by goal (its type and hypotheses):
+  /// the prover is the costly part of a block, and a failing block asks
+  /// for the same goals at each level of [_runAll] it unwinds through.
+  final Map<(Expr, String), Expr?> _finishCache = {};
+
+  /// How many times this run has called the prover ([_prove]).
+  var _proverCalls = 0;
+
+  /// The prover calls a run may make: past them, goals are left (to the
+  /// prover at the top, or to Lean), so a failing block with many `≠`
+  /// hypotheses (each split twice, three deep) cannot stall a build.
+  static const _maxProverCalls = 48;
+
+  /// The prover on [statement], counted against [_maxProverCalls]; null
+  /// once they are spent. For [_finishDirect].
+  Expr? _prove(Expr statement, {bool induction = false}) {
+    if (_proverCalls >= _maxProverCalls) return null;
+    _proverCalls++;
+    return tactics.prover.prove(statement, induction: induction);
+  }
+
+  /// [_finish] without its cache.
+  Expr? _finishUncached(_Goal g, Set<FVar> split) {
+    final direct = _finishDirect(g) ?? _finishBySplitting(g, split);
+    if (direct != null) return direct;
+    // A goal `a ≠ b` (or `p → q`, `¬p`): its premise as a hypothesis, the
+    // rest closed so (`m ≠ 1` from `m ≥ 2`: `m = 1` then contradiction).
+    final pi = _asPi(g.type);
+    if (pi == null || pi.body.hasLooseBVars) return null;
+    final h = tc.mkLocal(_inaccessible(KName.parse('h')), pi.type);
+    final body = _finish(_Goal([...g.context, h], pi.body), split);
+    return body == null ? null : tc.lamOver([h], body);
+  }
+
+  /// [_finish] by a disequality: a hypothesis `a ≠ b` on ℕ (`¬ a = b`)
+  /// split into `a < b` and `a > b` (`Nat.lt_or_gt_of_ne`), each case
+  /// closed on its own, what `omega` does with `≠` and the linear closers
+  /// cannot (`d ≤ m`, `d ≠ m` ⊢ `d < m`). At most three splits deep.
+  Expr? _finishBySplitting(_Goal g, Set<FVar> split) {
+    if (split.length >= 3) return null;
+    for (final h in g.context) {
+      if (split.contains(h)) continue;
+      final type = tc.whnfCore(_subst(tc.localOf(h).type));
+      var (head, xs) = appSpine(type);
+      // `a ≠ b` (`Ne a b`, as ProofLang elaborates it) or `¬ (a = b)`.
+      if (head is Const && '${head.name}' == 'Not' && xs.length == 1) {
+        (head, xs) = appSpine(tc.whnfCore(xs.single));
+        if (head is! Const || '${head.name}' != 'Eq' || xs.length != 3) {
+          continue;
+        }
+      } else if (head is! Const || '${head.name}' != 'Ne' || xs.length != 3) {
+        continue;
+      }
+      if (!_isNat(tc.whnf(xs[0]))) continue;
+      final a = xs[1], b = xs[2];
+      Expr lt(Expr x, Expr y) =>
+          mkApp(_c('LT.lt', [Level.zero]), [_c('Nat'), _c('instLTNat'), x, y]);
+      final l = tc.mkLocal(_inaccessible(KName.parse('h')), lt(a, b));
+      final r = tc.mkLocal(
+        _inaccessible(KName.parse('h')),
+        mkApp(_c('GT.gt', [Level.zero]), [_c('Nat'), _c('instLTNat'), a, b]),
+      );
+      final more = {...split, h};
+      final pl = _finish(_Goal([...g.context, l], g.type), more);
+      if (pl == null) continue;
+      final pr = _finish(_Goal([...g.context, r], g.type), more);
+      if (pr == null) continue;
+      return mkApp(_c('Or.elim'), [
+        lt(a, b),
+        mkApp(_c('GT.gt', [Level.zero]), [_c('Nat'), _c('instLTNat'), a, b]),
+        g.type,
+        mkApp(_c('Nat.lt_or_gt_of_ne'), [a, b, h]),
+        tc.lamOver([l], pl),
+        tc.lamOver([r], pr),
+      ]);
+    }
+    return null;
+  }
+
+  /// [_finish] without case splits: the prover on the goal, then on `1 ≤
+  /// 0` from contradictory hypotheses.
+  Expr? _finishDirect(_Goal g) {
     final statement = tc.piOver(g.context, _betaHead(g.type));
-    final proof = tactics.prover.prove(statement, induction: true);
-    return proof == null ? null : mkApp(proof, g.context);
+    // Without induction first (cheaper), then with; each proof checked
+    // here, since the prover returns some untyped (an induction on a
+    // hypothesis of a structure type) and one bad goal must not sink the
+    // whole block at the kernel.
+    for (final induction in const [false, true]) {
+      final proof = _prove(statement, induction: induction);
+      if (proof != null && _checks(proof, statement)) {
+        return mkApp(proof, g.context);
+      }
+    }
+    // Contradictory hypotheses (`d > 0`, `d ≤ 0`: what `omega` closes any
+    // goal with): `1 ≤ 0` from them, then `Nat.not_succ_le_zero`.
+    if (g.context.isEmpty) return null;
+    final absurd = mkApp(_c('LE.le', [Level.zero]), [
+      _c('Nat'),
+      _c('instLENat'),
+      _natNumeral(BigInt.one),
+      _natNumeral(BigInt.zero),
+    ]);
+    final absurdStatement = tc.piOver(g.context, absurd);
+    final refuted = _prove(absurdStatement);
+    if (refuted == null || !_checks(refuted, absurdStatement)) return null;
+    return mkApp(_c('False.elim', [Level.zero]), [
+      g.type,
+      mkApp(_c('Nat.not_succ_le_zero'), [
+        _natNumeral(BigInt.zero),
+        mkApp(refuted, g.context),
+      ]),
+    ]);
   }
 
   /// [t] on [g]: its subgoals, and how their proofs make [g]'s.
@@ -857,11 +1435,42 @@ final class _Run {
         return _induction(t, g);
       case _RCases(:final patterns, :final term):
         if (term != null) {
-          final h = _elaborateClosed(term, g, null);
-          final (goal, build) = _destruct(g, h, patterns.single);
-          return ([goal], (ps) => build(ps.single));
+          return _destruct(g, _elaborateClosed(term, g, null), patterns.single);
         }
         return _rintro(g, patterns);
+      case _Have(:final name, :final type, :final value, :final block):
+        return _have(g, name, type, value, block);
+      case _Show(:final type):
+        final t = _proposition(type, g);
+        if (!_unify(t, g.type)) throw const _Unsupported('show: another goal');
+        return ([_Goal(g.context, _subst(t))], (ps) => ps.single);
+      case _Refine(:final term):
+        return _refine(g, term);
+      case _Focus(:final tactics):
+        // The first goal, closed by its own block (and nothing else).
+        final proofs = _runAll([g], tactics);
+        if (proofs == null) throw const _Unsupported('a `·` block not closed');
+        return (const [], (_) => proofs.single);
+      case _Subst(:final name):
+        return _substTactic(g, name);
+      case _ByCases(:final name, :final proposition):
+        final p = _proposition(proposition, g);
+        final yes = tc.mkLocal(KName.parse(name), p);
+        final no = tc.mkLocal(KName.parse(name), App(_c('Not'), p));
+        return (
+          [
+            _Goal([...g.context, yes], g.type),
+            _Goal([...g.context, no], g.type),
+          ],
+          (ps) => mkApp(_c('Classical.byCases'), [
+            p,
+            g.type,
+            tc.lamOver([yes], ps[0]),
+            tc.lamOver([no], ps[1]),
+          ]),
+        );
+      case _Rewrite():
+        return _rewriteTactic(g, t);
       case _Finish():
         // The prover is the finishing tactics' engine: off with the
         // fallback.
@@ -881,11 +1490,13 @@ final class _Run {
   (List<_Goal>, Expr Function(List<Expr>)) _apply(_Term term, _Goal g) {
     final saved = _saveMetas();
     var f = _elaborate(term, g, null);
-    var type = tc.infer(_subst(f));
+    var type = _inferType(_subst(f));
     final premises = <FVar>[];
     for (var k = 0; k < 16; k++) {
       final snapshot = _saveMetas();
       if (_unify(type, g.type)) {
+        // `apply f (by tac)`: the postponed blocks, their types now known.
+        _runPostponed();
         final p = _subst(f);
         final open = [
           for (final m in premises)
@@ -977,67 +1588,609 @@ final class _Run {
     );
   }
 
-  /// `rintro p₁ … pₙ`: one binder per pattern, introduced (under the
-  /// pattern's name, or inaccessibly) and destructured by it.
-  (List<_Goal>, Expr Function(List<Expr>)) _rintro(
+  /// `have name : type := value` (or `:= by` [block]): [value] elaborated
+  /// at [type] (or [type] inferred from it), then the goal with `name` as
+  /// a hypothesis, the proof a β-redex `(λ name, rest) value`.
+  _Split _have(
     _Goal g,
-    List<_Pattern> patterns,
+    String name,
+    _Term? type,
+    _Term? value,
+    List<_Tactic>? block,
   ) {
-    var goal = g;
-    final builders = <Expr Function(Expr)>[];
-    for (final p in patterns) {
-      final pi = _asPi(goal.type);
-      if (pi == null) throw const _Unsupported('rintro: nothing to intro');
-      final name = p is _PName ? KName.parse(p.name) : _inaccessible(pi.name);
-      final x = tc.mkLocal(name, pi.type);
-      goal = _Goal([...goal.context, x], instantiate1(pi.body, x));
-      builders.add((q) => tc.lamOver([x], q));
-      if (p is! _PName && p is! _PHole) {
-        final (next, build) = _destruct(goal, x, p);
-        goal = next;
-        builders.add(build);
-      }
+    var t = type == null ? null : _proposition(type, g);
+    final Expr proof;
+    if (block != null) {
+      if (t == null) throw const _Unsupported('`have … := by` without a type');
+      final proofs = _runAll([_Goal(g.context, t)], block);
+      if (proofs == null) throw const _Unsupported('a `have` not closed');
+      proof = proofs.single;
+    } else {
+      proof = _elaborateClosed(value!, g, t);
+      t ??= _subst(_inferType(proof));
     }
+    final h = tc.mkLocal(KName.parse(name), t);
     return (
-      [goal],
+      [
+        _Goal([...g.context, h], g.type),
+      ],
+      (ps) => App(tc.lamOver([h], ps.single), proof),
+    );
+  }
+
+  /// `refine t`: [term] at the goal, its `?_` holes the new goals (in
+  /// order; a hole another solves is closed already).
+  _Split _refine(_Goal g, _Term term) {
+    _goalHoles.clear();
+    final e = _elaborate(term, g, g.type);
+    if (!_unify(_inferType(_subst(e)), g.type)) {
+      throw const _Unsupported('refine: a term of another type');
+    }
+    _runPostponed();
+    final holes = [..._goalHoles];
+    return (
+      [for (final m in holes) _premiseGoal(g, m)],
       (ps) {
-        var q = ps.single;
-        for (final b in builders.reversed) {
-          q = b(q);
+        for (var i = 0; i < holes.length; i++) {
+          _metasResolved[holes[i].id] ??= ps[i];
         }
-        return q;
+        return _subst(e);
       },
     );
   }
 
-  /// [g] with the hypothesis proof [h] destructured by [p]: the goal left
-  /// (the same statement, other hypotheses), and how a proof of it makes
-  /// one of [g]. The one-goal patterns of the subset:
+  /// `subst h`: [name] an equation `x = e` (or `e = x`), or a variable some
+  /// hypothesis equates; substituted as the `rfl` pattern does.
+  _Split _substTactic(_Goal g, String name) {
+    final local = _local(name, g);
+    if (local == null) throw _Unsupported('subst: no $name');
+    final type = _subst(tc.localOf(local).type);
+    final (head, _) = appSpine(tc.whnfCore(type));
+    if (head is Const && '${head.name}' == 'Eq') {
+      final (goal, build) = _substitute(g, local, type);
+      return ([goal], (ps) => build(ps.single));
+    }
+    // A variable: the latest equation with it on one side.
+    for (final h in g.context.reversed) {
+      final ht = _subst(tc.localOf(h).type);
+      final (eq, xs) = appSpine(tc.whnfCore(ht));
+      if (eq is Const &&
+          '${eq.name}' == 'Eq' &&
+          xs.length == 3 &&
+          (xs[1] == local || xs[2] == local)) {
+        final (goal, build) = _substitute(g, h, ht);
+        return ([goal], (ps) => build(ps.single));
+      }
+    }
+    throw _Unsupported('subst: no equation for $name');
+  }
+
+  /// `rw [rules] at locations` (and `rwa`, and `simp only`, see
+  /// [_Rewrite]): each location rewritten by each rule in turn, then the
+  /// goal closed by `rfl` when it can be (as `rw` does), or by an
+  /// assumption (`rwa`).
+  _Split _rewriteTactic(_Goal g, _Rewrite t) {
+    var goal = g;
+    final hypothesisProofs = <Expr Function(Expr)>[];
+    for (final name in t.hypotheses) {
+      final h = _local(name, goal);
+      if (h == null) throw _Unsupported('rw: no hypothesis $name');
+      var type = _subst(tc.localOf(h).type);
+      Expr proof = h;
+      var changed = false;
+      for (var i = 0; i < t.rules.length; i++) {
+        final r = _rewriteBy(t, i, type, goal);
+        if (r == null) continue;
+        final (next, congr) = r;
+        if (congr != null) {
+          proof = mkApp(_c('Eq.mp', [Level.zero]), [type, next, congr, proof]);
+        }
+        type = next;
+        changed = true;
+      }
+      if (!changed) throw _Unsupported('rw: nothing to rewrite in $name');
+      final h2 = tc.mkLocal(KName.parse(name), type);
+      goal = _Goal([for (final x in goal.context) x == h ? h2 : x], goal.type);
+      final value = proof;
+      hypothesisProofs.add((q) => App(tc.lamOver([h2], q), value));
+    }
+    var target = goal.type;
+    final congruences = <(Expr, Expr, Expr)>[];
+    if (t.goal) {
+      var changed = false;
+      for (var i = 0; i < t.rules.length; i++) {
+        final r = _rewriteBy(t, i, target, goal);
+        if (r == null) continue;
+        final (next, congr) = r;
+        if (congr != null) congruences.add((target, next, congr));
+        target = next;
+        changed = true;
+      }
+      if (!changed && t.hypotheses.isEmpty) {
+        throw const _Unsupported('rw: nothing to rewrite in the goal');
+      }
+    }
+    // The goal's proof, back through each rewrite (`Eq.mpr`), then the
+    // rewritten hypotheses' β-redexes around it.
+    Expr finish(Expr q) {
+      for (final (before, after, congr) in congruences.reversed) {
+        q = mkApp(_c('Eq.mpr', [Level.zero]), [before, after, congr, q]);
+      }
+      for (final b in hypothesisProofs.reversed) {
+        q = b(q);
+      }
+      return q;
+    }
+
+    final rewritten = _Goal(goal.context, target);
+    // `rw` closes the goal by `rfl` when it can; `rwa` by an assumption;
+    // `simp only` also on `True`.
+    // `simp only` closes up to definitional unfolding (its normal forms
+    // make `p ≥ 2` and `2 ≤ p` one), `rw` only syntactically.
+    final closed =
+        (t.rfl ? _closeBySyntacticRfl(rewritten) : null) ??
+        (t.simp ? _closeByRfl(rewritten) : null) ??
+        (t.simp ? _closeTrue(rewritten) : null) ??
+        (t.assumption ? _closeByAssumption(rewritten) : null);
+    if (closed != null) return (const [], (_) => finish(closed));
+    if (t.assumption) throw const _Unsupported('rwa: no assumption closes it');
+    return ([rewritten], (ps) => finish(ps.single));
+  }
+
+  /// [target] rewritten by the [i]-th rule of [t]: the new target, and the
+  /// proof `target = new` (null when the change is definitional: a
+  /// definition `simp only` unfolds); null when the rule does not apply.
+  /// `simp only` rewrites with a rule while it applies (a few times).
+  (Expr, Expr?)? _rewriteBy(_Rewrite t, int i, Expr target, _Goal g) {
+    final (term, reverse) = t.rules[i];
+    if (t.simp && term is _Name && !reverse) {
+      final c = _local(term.name, g) == null ? _constant(term.name) : null;
+      final d = c == null ? null : env[c];
+      if (d is DefinitionDecl) {
+        final unfolded = _reduceRecursors(_unfold(target, c!));
+        return unfolded == target ? null : (unfolded, null);
+      }
+    }
+    final saved = _saveMetas();
+    try {
+      var current = target;
+      Expr? proof;
+      final times = t.simp ? 8 : 1;
+      for (var n = 0; n < times; n++) {
+        final step = _rewriteOnce(current, term, reverse, g);
+        if (step == null) break;
+        final (next, congr) = step;
+        proof = proof == null
+            ? congr
+            : mkApp(Const(KName.parse('Eq.trans'), [Level.zero.succ()]), [
+                Sort(Level.zero),
+                target,
+                current,
+                next,
+                proof,
+                congr,
+              ]);
+        current = next;
+      }
+      return proof == null ? null : (current, proof);
+    } on _Unsupported {
+      _restoreMetas(saved);
+      return null;
+    }
+  }
+
+  /// One rewrite of [target] by the equation (or `↔`, through `propext`)
+  /// [term] states: its left side (right, [reverse]) matched against the
+  /// first subterm it unifies with (outermost first), every occurrence of
+  /// that instance abstracted into a motive, and `congrArg motive eq :
+  /// target = target'`. Null when no subterm matches.
+  (Expr, Expr)? _rewriteOnce(Expr target, _Term term, bool reverse, _Goal g) {
+    var eq = _elaborate(term, g, null);
+    var type = _subst(_inferType(_subst(eq)));
+    // Arguments not given are metavariables (`rw [Nat.gcd_comm]`).
+    while (true) {
+      final t = _subst(type);
+      if (t is! Pi) break;
+      final m = _newMeta(t.type);
+      eq = App(eq, m);
+      type = instantiate1(t.body, m);
+    }
+    var (head, xs) = appSpine(tc.whnfCore(_subst(type)));
+    Expr alpha, l, r;
+    Level u;
+    if (head is Const && '${head.name}' == 'Iff' && xs.length == 2) {
+      // `propext : (a ↔ b) → a = b`.
+      eq = mkApp(_c('propext'), [xs[0], xs[1], eq]);
+      (alpha, l, r, u) = (Sort(Level.zero), xs[0], xs[1], Level.zero.succ());
+    } else if (head is Const && '${head.name}' == 'Eq' && xs.length == 3) {
+      (alpha, l, r, u) = (xs[0], xs[1], xs[2], head.levels.single);
+    } else {
+      throw const _Unsupported('rw: not an equation');
+    }
+    if (reverse) {
+      eq = mkApp(Const(KName.parse('Eq.symm'), [u]), [alpha, l, r, eq]);
+      (l, r) = (r, l);
+    }
+    // The first subterm (without loose variables) the left side unifies
+    // with.
+    Expr? instance;
+    final seen = <Expr>{};
+    // Keyed matching, as Lean's `kabstract`: a candidate has the pattern's
+    // head (constant or variable) and number of arguments before any
+    // unification, so `a` does not match `a + 0` (which only unfolds to
+    // it).
+    final (lHead, lArgs) = appSpine(_subst(l));
+    bool keyed(Expr e) {
+      final (h, xs) = appSpine(e);
+      if (xs.length != lArgs.length) return false;
+      return switch ((lHead, h)) {
+        (Const(name: final a), Const(name: final b)) => identical(a, b),
+        (FVar(), FVar()) => _isMeta(lHead) || lHead == h,
+        _ => _isMeta(lHead),
+      };
+    }
+
+    bool find(Expr e) {
+      if (!seen.add(e)) return false;
+      // A subterm with loose variables is no instance itself, but closed
+      // instances may sit inside it, under its binders too (`∀ m, n ≤ m →
+      // f a = m`), as Lean's `kabstract` finds them.
+      if (e.hasLooseBVars) {
+        return switch (e) {
+          App(:final fn, :final arg) => find(fn) || find(arg),
+          Lam(:final type, :final body) ||
+          Pi(:final type, :final body) => find(type) || find(body),
+          _ => false,
+        };
+      }
+      if (keyed(e) && _unify(l, e)) {
+        instance = _subst(e);
+        return true;
+      }
+      return switch (e) {
+        App(:final fn, :final arg) => find(fn) || find(arg),
+        Lam(:final type, :final body) ||
+        Pi(:final type, :final body) => find(type) || find(body),
+        _ => false,
+      };
+    }
+
+    if (!find(target) || instance == null) {
+      // No closed instance: occurrences under binders (`∃ p, Prime p ∧ …`)
+      // need the function itself rewritten.
+      return _rewriteFunction(target, eq, l, r, alpha, u);
+    }
+    // The subterm matched is what gets abstracted: the instantiated left
+    // side may differ from it by β (a pattern `?p x` solved as `λ x, …`),
+    // which the kernel accepts in `congrArg`'s type but `==` would not.
+    // `rw [f (by tac)]`: the postponed blocks, now that matching fixed
+    // their types.
+    _runPostponed();
+    final lhs = instance!, rhs = _betaAll(_subst(r));
+    final proof = _subst(eq);
+    if (_hasMeta(proof) || _hasLevelMeta(proof)) {
+      throw const _Unsupported('rw: a rule with unsolved arguments');
+    }
+    final body = _abstractTerm(target, lhs);
+    final next = instantiate1(body, rhs);
+    final congr = mkApp(
+      Const(KName.parse('congrArg'), [u, Level.zero.succ()]),
+      [
+        _subst(alpha),
+        Sort(Level.zero),
+        lhs,
+        rhs,
+        Lam(KName.parse('x'), _subst(alpha), body),
+        proof,
+      ],
+    );
+    return (next, congr);
+  }
+
+  /// A rewrite of [target] by a rule `f x = r x` (or `↔`, turned to `=`
+  /// by `propext` already: [eq] its proof at the metavariable `x`, [l] and
+  /// [r] its sides, [alpha] their type) whose left side is a function `f`
+  /// applied to exactly its quantified variable: `f` itself rewritten to
+  /// `λ x, r x` by `funext`, so every occurrence `f t` changes, under
+  /// binders too (`∃ p, Prime p ∧ …` by `prime_iff`), as `simp` rewrites
+  /// there. Null when the rule has another shape, or `f` does not occur.
+  (Expr, Expr)? _rewriteFunction(
+    Expr target,
+    Expr eq,
+    Expr l,
+    Expr r,
+    Expr alpha,
+    Level u,
+  ) {
+    final (f, xs) = appSpine(_subst(l));
+    if (xs.length != 1 || !_isMeta(xs.single)) return null;
+    final x = xs.single as FVar;
+    if (_metasResolved[x.id] != null || _hasMeta(f)) return null;
+    // `f` must occur, and the rule's proof depend on nothing else open.
+    if (_abstractTerm(target, f) == target) return null;
+    final domain = _subst(tc.localOf(x).type);
+    final carrier = _subst(alpha);
+    final rhs = _subst(r), proof = _subst(eq);
+    final others =
+        _hasMeta(tc.lamOver([x], proof)) || _hasMeta(tc.lamOver([x], rhs));
+    if (others) return null;
+    Level sortOf(Expr t) {
+      final s = tc.whnf(_inferType(t));
+      if (s is! Sort) throw const _Unsupported('rw: a rule at a non-type');
+      return s.level;
+    }
+
+    final g = tc.lamOver([x], rhs);
+    final fnType = Pi(KName.parse('x'), domain, carrier);
+    // `funext.{u, v} {α} {β := λ _, carrier} {f} {g} (λ x, eq x) : f = g`.
+    final funext = mkApp(Const(KName.parse('funext'), [sortOf(domain), u]), [
+      domain,
+      Lam(KName.parse('x'), domain, carrier),
+      f,
+      g,
+      tc.lamOver([x], proof),
+    ]);
+    final body = _abstractTerm(target, f);
+    final next = _betaAll(instantiate1(body, g));
+    final congr = mkApp(
+      Const(KName.parse('congrArg'), [sortOf(fnType), Level.zero.succ()]),
+      [
+        fnType,
+        Sort(Level.zero),
+        f,
+        g,
+        Lam(KName.parse('F'), fnType, body),
+        funext,
+      ],
+    );
+    return (next, congr);
+  }
+
+  /// [e] with every occurrence of [pattern] (closed: no loose variables)
+  /// replaced by a new bound variable 0, for a rewrite's motive (see
+  /// [_rewriteOnce]); under binders, the index rises.
+  static Expr _abstractTerm(Expr e, Expr pattern) {
+    Expr go(Expr x, int depth) {
+      if (x == pattern) return BVar(depth);
+      return switch (x) {
+        App(:final fn, :final arg) => App(go(fn, depth), go(arg, depth)),
+        Lam(:final name, :final type, :final body, :final info) => Lam(
+          name,
+          go(type, depth),
+          go(body, depth + 1),
+          info,
+        ),
+        Pi(:final name, :final type, :final body, :final info) => Pi(
+          name,
+          go(type, depth),
+          go(body, depth + 1),
+          info,
+        ),
+        _ => x.hasLooseBVars ? x : liftLooseBVars(x, 1),
+      };
+    }
+
+    // Loose variables of [e] (none: goals are closed over locals) would
+    // need lifting; leaves are lifted above for safety.
+    return go(e, 0);
+  }
+
+  /// [e] with each recursor application whose major premise reduces to a
+  /// constructor taken one step (`Nat.rec z s (k + 1)` → `s k (Nat.rec z s
+  /// k)`): what a definition's equation lemma says, after `simp only`
+  /// unfolds it.
+  Expr _reduceRecursors(Expr e) {
+    final (h, xs) = appSpine(e);
+    if (h is Const && env[h.name] is RecursorDecl) {
+      final reduced = tc.whnfCore(
+        mkApp(h, [
+          for (var i = 0; i < xs.length; i++)
+            i == xs.length - 1 ? tc.whnf(xs[i]) : xs[i],
+        ]),
+      );
+      if (reduced != e) return reduced;
+    }
+    return switch (e) {
+      App(:final fn, :final arg) => App(
+        _reduceRecursors(fn),
+        _reduceRecursors(arg),
+      ),
+      Lam(:final name, :final type, :final body, :final info) => Lam(
+        name,
+        _reduceRecursors(type),
+        _reduceRecursors(body),
+        info,
+      ),
+      Pi(:final name, :final type, :final body, :final info) => Pi(
+        name,
+        _reduceRecursors(type),
+        _reduceRecursors(body),
+        info,
+      ),
+      _ => e,
+    };
+  }
+
+  /// A proof of [g] by `rfl` (bounded definitional equality), or null.
+  /// For `simp only`'s closing step.
+  Expr? _closeByRfl(_Goal g) {
+    try {
+      return _subst(_rfl(g));
+    } on _Unsupported {
+      return null;
+    } on KernelError {
+      return null;
+    }
+  }
+
+  /// `Eq.refl`/`Iff.refl` when [g]'s two sides are the same term, or null:
+  /// `rw`'s closing `rfl`, which Lean runs at reducible transparency, so
+  /// it must not close what only unfolding shows (`b + 0 = b`: the next
+  /// tactic is meant for that).
+  Expr? _closeBySyntacticRfl(_Goal g) {
+    final (h, xs) = appSpine(tc.whnfCore(g.type));
+    if (h is! Const) return null;
+    switch ('${h.name}') {
+      case 'Eq' when xs.length == 3 && _subst(xs[1]) == _subst(xs[2]):
+        return mkApp(Const(KName.parse('Eq.refl'), h.levels), [xs[0], xs[1]]);
+      case 'Iff' when xs.length == 2 && _subst(xs[0]) == _subst(xs[1]):
+        return App(_c('Iff.refl'), xs[0]);
+    }
+    return null;
+  }
+
+  /// `True.intro` when [g] is `True`. For `simp only`'s closing step.
+  Expr? _closeTrue(_Goal g) {
+    final t = tc.whnfCore(g.type);
+    return t is Const && '${t.name}' == 'True' ? _c('True.intro') : null;
+  }
+
+  /// A hypothesis of [g] that is its goal, or null. For `rwa`.
+  Expr? _closeByAssumption(_Goal g) {
+    for (final h in g.context.reversed) {
+      if (_defEq(_subst(tc.localOf(h).type), g.type)) return h;
+    }
+    return null;
+  }
+
+  /// `rintro p₁ … pₙ`: one binder per pattern, introduced (under the
+  /// pattern's name, or inaccessibly) and destructured by it.
+  _Split _rintro(_Goal g, List<_Pattern> patterns) {
+    var acc = _one(g);
+    for (final p in patterns) {
+      acc = _andThen(acc, (goal) {
+        final pi = _asPi(goal.type);
+        if (pi == null) throw const _Unsupported('rintro: nothing to intro');
+        final name = p is _PName ? KName.parse(p.name) : _inaccessible(pi.name);
+        final x = tc.mkLocal(name, pi.type);
+        final introduced = _Goal([
+          ...goal.context,
+          x,
+        ], instantiate1(pi.body, x));
+        final inner = p is _PName || p is _PHole
+            ? _one(introduced)
+            : _destruct(introduced, x, p);
+        return _wrap(inner, (q) => tc.lamOver([x], q));
+      });
+    }
+    return acc;
+  }
+
+  /// One goal, proved by its own proof: the start of a [_Split].
+  static _Split _one(_Goal g) => ([g], (ps) => ps.single);
+
+  /// [s] with its one proof (of the goal [s] was made for) passed through
+  /// [f]: `intro`'s λ around a destructuring.
+  static _Split _wrap(_Split s, Expr Function(Expr) f) {
+    final (goals, build) = s;
+    return (goals, (ps) => f(build(ps)));
+  }
+
+  /// [s], then [next] on each of its goals: the goals [next] leaves, in
+  /// order, and their proofs assembled back through both. For sequences
+  /// of destructurings ([_rintro], `⟨a, b⟩` on `∧`).
+  static _Split _andThen(_Split s, _Split Function(_Goal) next) {
+    final (goals, build) = s;
+    final subs = [for (final g in goals) next(g)];
+    return (
+      [for (final (gs, _) in subs) ...gs],
+      (ps) {
+        var i = 0;
+        final inner = <Expr>[];
+        for (final (gs, b) in subs) {
+          inner.add(b(ps.sublist(i, i + gs.length)));
+          i += gs.length;
+        }
+        return build(inner);
+      },
+    );
+  }
+
+  /// [g] with the hypothesis proof [h] destructured by [p]: the goals left
+  /// (the same statement, other hypotheses), and how their proofs make one
+  /// of [g]. The patterns of the subset:
   /// - a name: [h] as a hypothesis of that name;
   /// - `⟨a, h'⟩` on `∃`: by `Exists.elim`; on `∧`, by its projections;
   ///   the destructured hypothesis leaves the context, as Lean clears it;
+  /// - `p | q` on `∨`: two goals, by `Or.elim`;
   /// - `rfl` on `x = e` (or `e = x`) with `x` a variable: `x` replaced by
   ///   `e` in the goal (by `Eq.mpr` along `congrArg`), and both gone.
-  (_Goal, Expr Function(Expr)) _destruct(_Goal g, Expr h, _Pattern p) {
-    final hType = _subst(tc.infer(h));
+  _Split _destruct(_Goal g, Expr h, _Pattern p) {
+    final hType = _subst(_inferType(h));
     final without = [
       for (final x in g.context)
         if (x != h) x,
     ];
+    // A hypothesis for [pattern] of [type]: under its name, else
+    // inaccessible and destructured by it.
+    _Split bind(
+      _Pattern pattern,
+      Expr type,
+      List<FVar> context,
+      Expr goal,
+      Expr Function(Expr local, Expr proof) build,
+    ) {
+      final x = tc.mkLocal(
+        pattern is _PName
+            ? KName.parse(pattern.name)
+            : _inaccessible(KName.parse('h')),
+        type,
+      );
+      final introduced = _Goal([...context, x], goal);
+      final inner = pattern is _PName || pattern is _PHole
+          ? _one(introduced)
+          : _destruct(introduced, x, pattern);
+      return _wrap(inner, (q) => build(x, q));
+    }
+
     switch (p) {
       case _PHole():
-        return (g, (q) => q);
+        return _one(g);
       case _PName(:final name):
         final x = tc.mkLocal(KName.parse(name), hType);
-        return (
-          _Goal([...without, x], g.type),
+        return _wrap(
+          _one(_Goal([...without, x], g.type)),
           (q) => App(tc.lamOver([x], q), h),
         );
       case _PRfl():
-        return _substitute(g, h, hType);
+        final (goal, build) = _substitute(g, h, hType);
+        return ([goal], (ps) => build(ps.single));
+      case _PAlt(:final items):
+        final (head, args) = appSpine(tc.whnf(hType));
+        if (head is! Const || '${head.name}' != 'Or' || args.length != 2) {
+          throw const _Unsupported('`|` on this type');
+        }
+        final rest = items.length == 2 ? items[1] : _PAlt(items.sublist(1));
+        final left = bind(
+          items.first,
+          args[0],
+          without,
+          g.type,
+          (x, q) => tc.lamOver([x as FVar], q),
+        );
+        final right = bind(
+          rest,
+          args[1],
+          without,
+          g.type,
+          (x, q) => tc.lamOver([x as FVar], q),
+        );
+        return (
+          [...left.$1, ...right.$1],
+          (ps) => mkApp(_c('Or.elim'), [
+            args[0],
+            args[1],
+            g.type,
+            h,
+            left.$2(ps.sublist(0, left.$1.length)),
+            right.$2(ps.sublist(left.$1.length)),
+          ]),
+        );
       case _PTuple(:final items):
         final (head, args) = appSpine(tc.whnf(hType));
-        if (head is! Const) throw const _Unsupported('⟨…⟩ on this type');
+        if (head is! Const) {
+          throw const _Unsupported('a ⟨…⟩ pattern on a non-structure');
+        }
         final rest = items.length == 2 ? items[1] : _PTuple(items.sublist(1));
         switch ('${head.name}') {
           case 'Exists' when args.length == 2 && items.length >= 2:
@@ -1051,44 +2204,54 @@ final class _Run {
                   : _inaccessible(KName.parse('w')),
               args[0],
             );
-            final ha = tc.mkLocal(
-              _inaccessible(KName.parse('h')),
-              _betaHead(App(args[1], a)),
-            );
-            final (inner, build) = _destruct(
-              _Goal([...without, a, ha], g.type),
-              ha,
+            final inner = bind(
               rest,
+              _betaHead(App(args[1], a)),
+              [...without, a],
+              g.type,
+              (ha, q) => tc.lamOver([a, ha as FVar], q),
             );
-            return (
+            return _wrap(
               inner,
-              (q) => mkApp(Const(KName.parse('Exists.elim'), head.levels), [
+              (body) => mkApp(Const(KName.parse('Exists.elim'), head.levels), [
                 args[0],
                 args[1],
                 g.type,
                 h,
-                tc.lamOver([a, ha], build(q)),
+                body,
               ]),
             );
           case 'And' when args.length == 2 && items.length >= 2:
             final l = tc.mkLocal(_inaccessible(KName.parse('left')), args[0]);
             final r = tc.mkLocal(_inaccessible(KName.parse('right')), args[1]);
-            final (g1, b1) = _destruct(
-              _Goal([...without, l, r], g.type),
-              l,
-              items.first,
+            final both = _andThen(
+              _destruct(_Goal([...without, l, r], g.type), l, items.first),
+              // An `rfl` on the left (`⟨rfl, hx⟩`) re-introduces `r`,
+              // rewritten: the later pattern destructures that one.
+              (goal) => _destruct(goal, _current(goal, r), rest),
             );
-            final (g2, b2) = _destruct(g1, r, rest);
-            return (
-              g2,
-              (q) => mkApp(tc.lamOver([l, r], b1(b2(q))), [
+            return _wrap(
+              both,
+              (q) => mkApp(tc.lamOver([l, r], q), [
                 mkApp(_c('And.left'), [args[0], args[1], h]),
                 mkApp(_c('And.right'), [args[0], args[1], h]),
               ]),
             );
         }
-        throw const _Unsupported('⟨…⟩ on this type');
+        throw _Unsupported('a ⟨…⟩ pattern on ${head.name}');
     }
+  }
+
+  /// [x] as it stands in [g]: itself, or (after a substitution re-introduced
+  /// it, rewritten, under its name; see [_substitute]) the latest local of
+  /// that name. For a pattern's later components ([_destruct]).
+  FVar _current(_Goal g, FVar x) {
+    if (g.context.contains(x)) return x;
+    final name = '${tc.localOf(x).name}';
+    for (final y in g.context.reversed) {
+      if ('${tc.localOf(y).name}' == name) return y;
+    }
+    return x;
   }
 
   /// `rfl` on the equation [h] : [hType] (`x = e` or `e = x`, `x` a
@@ -1125,14 +2288,21 @@ final class _Run {
     } else {
       throw const _Unsupported('rfl: no side is a variable');
     }
+    // The hypotheses that mention `x` (or such a one) are rewritten too, as
+    // Lean's `subst` does: reverted into the goal, the goal substituted,
+    // then introduced again (at `e`) under their names.
+    final deps = <FVar>[];
+    for (final y in g.context) {
+      if (y == x || y == h) continue;
+      final type = _subst(tc.localOf(y).type);
+      if ([x, ...deps].any((d) => _mentionsFVar(type, d))) deps.add(y);
+    }
     final context = [
       for (final y in g.context)
-        if (y != x && y != h) y,
+        if (y != x && y != h && !deps.contains(y)) y,
     ];
-    if (context.any((y) => _mentionsFVar(_subst(tc.localOf(y).type), x))) {
-      throw const _Unsupported('rfl: other hypotheses mention the variable');
-    }
-    final body = abstractFVars(g.type, [x]);
+    final reverted = tc.piOver(deps, g.type);
+    final body = abstractFVars(reverted, [x]);
     final motive = Lam(KName.parse('y'), alpha, body);
     final substituted = instantiate1(body, e);
     // `congrArg.{u, 1} {α : Sort u} {β := Prop} {x} {e} motive (x = e)`.
@@ -1141,9 +2311,26 @@ final class _Run {
       Const(KName.parse('congrArg'), [u, Level.zero.succ()]),
       [alpha, Sort(Level.zero), x, e, motive, xEqE],
     );
+    // The reverted hypotheses again, now about `e`.
+    var goal = substituted;
+    final fresh = <FVar>[];
+    for (final d in deps) {
+      final pi = goal as Pi;
+      final y = tc.mkLocal(tc.localOf(d).name, pi.type);
+      fresh.add(y);
+      goal = instantiate1(pi.body, y);
+    }
     return (
-      _Goal(context, substituted),
-      (q) => mkApp(_c('Eq.mpr', [Level.zero]), [g.type, substituted, congr, q]),
+      _Goal([...context, ...fresh], goal),
+      (q) => mkApp(
+        mkApp(_c('Eq.mpr', [Level.zero]), [
+          reverted,
+          substituted,
+          congr,
+          tc.lamOver(fresh, q),
+        ]),
+        deps,
+      ),
     );
   }
 
@@ -1173,65 +2360,181 @@ final class _Run {
   _Goal _premiseGoal(_Goal g, FVar m) =>
       _Goal(g.context, _subst(tc.localOf(m).type), meta: m);
 
-  /// `induction n with | zero => … | succ k ih => …`, for a natural
-  /// number `n` no other hypothesis depends on: `Nat.rec` with the goal as
-  /// its motive, each case's tactics run on its own goal.
-  (List<_Goal>, Expr Function(List<Expr>)) _induction(_Induction t, _Goal g) {
+  /// `induction n with | zero => … | succ k ih => …` on a natural number
+  /// `n` (by `Nat.rec`), or `induction n using r with | c names => …` (by
+  /// the eliminator `r`, `Nat.strongRecOn`: its motive first, its major
+  /// premise the binder at ℕ, and one case per minor premise, by name).
+  ///
+  /// Hypotheses that mention `n` are reverted into the motive and
+  /// introduced again in each case under their names, as Lean's
+  /// `induction` generalizes them: the induction hypothesis then takes
+  /// them as premises (`ih : d ≤ k → d ∣ k!`).
+  _Split _induction(_Induction t, _Goal g) {
     final x = _local(t.variable, g);
-    if (x == null || !_isNat(tc.whnf(tc.localOf(x).type))) {
+    if (x == null || !_isNat(tc.whnf(_subst(tc.localOf(x).type)))) {
       throw const _Unsupported('induction on this variable');
     }
     final at = g.context.indexOf(x);
+    // The hypotheses after `n` that depend on it (or on such a one).
+    final deps = <FVar>[];
     for (final h in g.context.skip(at + 1)) {
-      if (_mentionsFVar(tc.localOf(h).type, x)) {
-        throw const _Unsupported('induction on a variable others mention');
-      }
-    }
-    final zero = t.cases['zero'], succ = t.cases['succ'];
-    if (zero == null || succ == null || t.cases.length != 2) {
-      throw const _Unsupported('induction cases other than zero and succ');
+      final type = _subst(tc.localOf(h).type);
+      if ([x, ...deps].any((d) => _mentionsFVar(type, d))) deps.add(h);
     }
     final others = [
       for (final h in g.context)
-        if (h != x) h,
+        if (h != x && !deps.contains(h)) h,
     ];
-    final body = abstractFVars(g.type, [x]);
+    // The motive: `λ n, Π deps(n), goal(n)`.
+    final body = abstractFVars(tc.piOver(deps, g.type), [x]);
     final motive = Lam(KName.parse('n'), _c('Nat'), body);
-    // zero: the goal at 0.
-    final zeroProof = _runAll([
-      _Goal(others, instantiate1(body, _natNumeral(BigInt.zero))),
-    ], zero.$2);
-    if (zeroProof == null) throw const _Unsupported('the zero case');
-    // succ k ih: the goal at k + 1, with ih at k.
-    final names = succ.$1;
-    final k = tc.mkLocal(
-      KName.parse(names.isNotEmpty ? names[0] : 'n'),
-      _c('Nat'),
-    );
-    final ih = tc.mkLocal(
-      KName.parse(names.length > 1 ? names[1] : 'ih'),
-      instantiate1(body, k),
-    );
-    final succProof = _runAll([
-      _Goal([...others, k, ih], instantiate1(body, _natSucc(k))),
-    ], succ.$2);
-    if (succProof == null) throw const _Unsupported('the succ case');
-    final proof = mkApp(_c('Nat.rec', [Level.zero]), [
-      motive,
-      zeroProof.single,
-      tc.lamOver([k, ih], succProof.single),
-      x,
-    ]);
-    return (const [], (_) => proof);
+
+    // A case whose goal is [target] (`Π deps(v), goal(v)`): the reverted
+    // hypotheses introduced again under their names, then [tactics].
+    Expr runCase(List<FVar> context, Expr target, List<_Tactic> tactics) {
+      var type = target;
+      final fresh = <FVar>[];
+      for (final d in deps) {
+        final pi = _betaAll(type);
+        if (pi is! Pi) throw const _Unsupported('induction: a case goal');
+        final y = tc.mkLocal(tc.localOf(d).name, pi.type);
+        fresh.add(y);
+        type = instantiate1(pi.body, y);
+      }
+      final proofs = _runAll([
+        _Goal([...context, ...fresh], _betaAll(type)),
+      ], tactics);
+      if (proofs == null) throw const _Unsupported('an induction case');
+      return tc.lamOver(fresh, proofs.single);
+    }
+
+    if (t.using == null) {
+      final zero = t.cases['zero'], succ = t.cases['succ'];
+      if (zero == null || succ == null || t.cases.length != 2) {
+        throw const _Unsupported('induction cases other than zero and succ');
+      }
+      // zero: the goal at 0; succ k ih: at k + 1, ih at k.
+      final zeroProof = runCase(
+        others,
+        instantiate1(body, _natNumeral(BigInt.zero)),
+        zero.$2,
+      );
+      final names = succ.$1;
+      final k = tc.mkLocal(
+        KName.parse(names.isNotEmpty ? names[0] : 'n'),
+        _c('Nat'),
+      );
+      final ih = tc.mkLocal(
+        KName.parse(names.length > 1 ? names[1] : 'ih'),
+        instantiate1(body, k),
+      );
+      final succProof = runCase(
+        [...others, k, ih],
+        instantiate1(body, _natSucc(k)),
+        succ.$2,
+      );
+      final proof = mkApp(_c('Nat.rec', [Level.zero]), [
+        motive,
+        zeroProof,
+        tc.lamOver([k, ih], succProof),
+        x,
+      ]);
+      return (const [], (_) => mkApp(proof, deps));
+    }
+
+    // `using r`: r's binders in order.
+    final name = _constant(t.using!);
+    final decl = name == null ? null : env[name];
+    if (decl == null) throw _Unsupported('induction using ${t.using}');
+    final levels = [for (final _ in decl.levelParams) Level.zero];
+    Expr f = Const(name!, levels);
+    var type = instantiateLevels(decl.type, decl.levelParams, levels);
+    var motiveGiven = false, majorGiven = false;
+    while (type is Pi) {
+      final pi = type;
+      final Expr arg;
+      if (!motiveGiven) {
+        arg = motive;
+        motiveGiven = true;
+      } else if (!majorGiven && _defEq(pi.type, _c('Nat'))) {
+        arg = x;
+        majorGiven = true;
+      } else {
+        // A minor premise: its case's binders, then the motive's goal.
+        final c = t.cases['${pi.name}'];
+        if (c == null) throw _Unsupported('induction: no case ${pi.name}');
+        var minor = _betaAll(pi.type);
+        final locals = <FVar>[];
+        for (final n in c.$1) {
+          final p = minor is Pi ? minor : null;
+          if (p == null) throw const _Unsupported('induction: case binders');
+          final y = tc.mkLocal(KName.parse(n), _betaAll(p.type));
+          locals.add(y);
+          minor = _betaAll(instantiate1(p.body, y));
+        }
+        arg = tc.lamOver(locals, runCase([...others, ...locals], minor, c.$2));
+      }
+      f = App(f, arg);
+      type = instantiate1(pi.body, arg);
+    }
+    if (!majorGiven) throw const _Unsupported('induction: no major premise');
+    final proof = f;
+    return (const [], (_) => mkApp(proof, deps));
+  }
+
+  /// [e] with every β-redex reduced (`(λ x, b) a` anywhere): the case goals
+  /// of an eliminator applied to a motive (`motive (n + 1)`). For
+  /// [_induction].
+  static Expr _betaAll(Expr e) {
+    final b = _betaHead(e);
+    return switch (b) {
+      App(:final fn, :final arg) => _betaHead(App(_betaAll(fn), _betaAll(arg))),
+      Lam(:final name, :final type, :final body, :final info) => Lam(
+        name,
+        _betaAll(type),
+        _betaAll(body),
+        info,
+      ),
+      Pi(:final name, :final type, :final body, :final info) => Pi(
+        name,
+        _betaAll(type),
+        _betaAll(body),
+        info,
+      ),
+      _ => b,
+    };
   }
 
   // -------------------------------------------------------------------
   // Elaboration
 
+  /// The `by` blocks postponed until their type is known: each one's
+  /// metavariable, tactic text and hypotheses. [_runPostponed] runs them.
+  final List<(FVar, String, List<FVar>)> _postponed = [];
+
+  /// Runs the postponed `by` blocks ([_postponed]), now that the term
+  /// around them is elaborated: each at its (now closed) type, its proof
+  /// assigned to its metavariable.
+  void _runPostponed() {
+    while (_postponed.isNotEmpty) {
+      final (m, text, context) = _postponed.removeAt(0);
+      if (_metasResolved[m.id] != null) continue;
+      final type = _subst(tc.localOf(m).type);
+      if (_hasMeta(type)) throw const _Unsupported('`by` at an open type');
+      final proofs = _runAll([
+        _Goal(context, _betaHead(type)),
+      ], _TacticParser(text).parse());
+      if (proofs == null) throw const _Unsupported('a nested `by`');
+      _metasResolved[m.id] = proofs.single;
+    }
+  }
+
   /// [term] elaborated against [expected], with every metavariable solved.
   Expr _elaborateClosed(_Term term, _Goal g, Expr? expected) {
     final saved = _saveMetas();
-    final e = _subst(_elaborate(term, g, expected));
+    final elaborated = _elaborate(term, g, expected);
+    _runPostponed();
+    final e = _subst(elaborated);
     if (_hasMeta(e) || _hasLevelMeta(e)) {
       _restoreMetas(saved);
       throw const _Unsupported('a term with unsolved arguments');
@@ -1253,7 +2556,13 @@ final class _Run {
       case _ByTerm(:final text):
         if (expected == null) throw const _Unsupported('`by` without a type');
         final goal = _subst(expected);
-        if (_hasMeta(goal)) throw const _Unsupported('`by` at an open type');
+        if (_hasMeta(goal)) {
+          // Postponed, as Lean does: run when the rest of the term has
+          // fixed its type (`Nat.le_of_dvd (by omega) h`).
+          final m = _newMeta(goal);
+          _postponed.add((m, text, g.context));
+          return m;
+        }
         final proofs = _runAll([
           _Goal(g.context, _betaHead(goal)),
         ], _TacticParser(text).parse());
@@ -1264,62 +2573,254 @@ final class _Run {
           throw const _Unsupported('⟨…⟩ without a type');
         }
         return _anonymous(items, g, expected);
-      case _Name():
+      case _Name() || _FieldTerm():
         return _application(term, const [], g, expected);
       case _AppTerm(:final fn, :final args):
         return _application(fn, args, g, expected);
       case _BinTerm(:final op, :final left, :final right):
-        return _arithmetic(op, left, right, g, expected);
+        return _operation(op, left, right, g, expected);
+      case _NotTerm(:final operand):
+        return App(_c('Not'), _proposition(operand, g));
+      case _GoalHole():
+        if (expected == null) throw const _Unsupported('`?_` without a type');
+        final m = _newMeta(_subst(expected));
+        _goalHoles.add(m);
+        return m;
+      case _BinderTerm():
+        return _binderTerm(term, g, expected);
     }
   }
 
-  /// `a op b` (`+`, `-`, `*`) at the type of `a` (or [expected], when `a`
-  /// is a numeral), with the instances the native elaborator writes for
-  /// ℕ, ℤ and ℝ: `@HAdd.hAdd T T T (@instHAdd T inst) a b`. Other types
-  /// would need instance search: not in the subset.
-  Expr _arithmetic(
-    String op,
-    _Term left,
-    _Term right,
-    _Goal g,
-    Expr? expected,
-  ) {
-    final hint = expected == null ? null : tc.whnf(_subst(expected));
-    final a = _elaborate(left, g, left is _Num ? hint : null);
-    final type = tc.whnf(_subst(tc.infer(_subst(a))));
-    if (type is! Const) throw const _Unsupported('arithmetic at this type');
-    final carrier = '${type.name}';
-    final b = _elaborate(right, g, type);
-    // Both operands, and the result, at the one carrier: no coercions
-    // (`n + z` with `n : ℕ`, `z : ℤ` is Lean's job, not the subset's).
-    if (!_unify(tc.infer(_subst(b)), type)) {
-      throw const _Unsupported('arithmetic on operands of different types');
+  /// The `?_` holes of the term being elaborated, in order: the new goals
+  /// of `refine` ([_refine]).
+  final List<FVar> _goalHoles = [];
+
+  /// [t] elaborated as a proposition (at `Prop`).
+  Expr _proposition(_Term t, _Goal g) {
+    final e = _elaborate(t, g, Sort(Level.zero));
+    if (!_unify(_inferType(_subst(e)), Sort(Level.zero))) {
+      throw const _Unsupported('not a proposition');
     }
-    if (expected != null && !_unify(type, expected)) {
+    return e;
+  }
+
+  /// `∀ x y, body`, `∃ x, body` or `fun x y => body`: each binder a local
+  /// (its type the annotation, [expected]'s domain for `fun`, or a
+  /// metavariable unification fixes from the body), then the body under
+  /// them.
+  Expr _binderTerm(_BinderTerm t, _Goal g, Expr? expected) {
+    final locals = <FVar>[];
+    var context = g.context;
+    var target = expected == null ? null : _subst(expected);
+    for (final name in t.names) {
+      Expr type;
+      if (t.type != null) {
+        type = _elaborate(t.type!, _Goal(context, Sort(Level.zero)), null);
+      } else if (t.kind == 'fun' && target != null && _asPi(target) != null) {
+        type = _asPi(target)!.type;
+      } else {
+        type = _newMeta(Sort(_newLevelMeta()));
+      }
+      final x = tc.mkLocal(KName.parse(name), type);
+      // Its type is fixed later, by unification in the body: [_assign]
+      // retypes it then.
+      if (_hasMeta(type)) _openTypedLocals.add(x);
+      if (t.kind == 'fun' && target != null) {
+        final pi = _asPi(target);
+        target = pi == null ? null : instantiate1(pi.body, x);
+      }
+      locals.add(x);
+      context = [...context, x];
+    }
+    final inner = _Goal(context, Sort(Level.zero));
+    switch (t.kind) {
+      case 'fun':
+        final body = _elaborate(t.body, inner, target);
+        return _subst(tc.lamOver(locals, _subst(body)));
+      case '∀':
+        return _subst(tc.piOver(locals, _subst(_proposition(t.body, inner))));
+      default:
+        // `∃ x y, p` is `∃ x, ∃ y, p`.
+        var body = _subst(_proposition(t.body, inner));
+        for (final x in locals.reversed) {
+          final type = _subst(tc.localOf(x).type);
+          final sort = tc.whnf(_inferType(type));
+          if (sort is! Sort) throw const _Unsupported('∃ over a non-type');
+          body = mkApp(Const(KName.parse('Exists'), [sort.level]), [
+            type,
+            tc.lamOver([x], body),
+          ]);
+        }
+        return body;
+    }
+  }
+
+  /// `a op b`: connectives at `Prop`; `=`/`≠` at the operands' type;
+  /// order, divisibility and arithmetic at ℕ, ℤ or ℝ, with the instances
+  /// the native elaborator writes (`@HAdd.hAdd T T T (@instHAdd T inst)`,
+  /// `@LE.le T inst`). The carrier is the type of the operand that is not
+  /// a numeral (numerals then take it), or [expected]'s for arithmetic
+  /// between numerals. No coercions, no other types: those need Lean.
+  Expr _operation(String op, _Term left, _Term right, _Goal g, Expr? expected) {
+    switch (op) {
+      case '∧' || '∨' || '↔':
+        final a = _proposition(left, g), b = _proposition(right, g);
+        return mkApp(_c(const {'∧': 'And', '∨': 'Or', '↔': 'Iff'}[op]!), [
+          a,
+          b,
+        ]);
+      case '→':
+        final a = _proposition(left, g), b = _proposition(right, g);
+        return Pi(KName.anonymous, a, b);
+    }
+    final arithmetic = const {'+', '-', '*', '/', '%', '^'}.contains(op);
+    // The carrier: from the non-numeral side (left first).
+    Expr? carrier;
+    Expr? a, b;
+    Expr typeOf(Expr e) => tc.whnf(_subst(_inferType(_subst(e))));
+    if (left is! _Num) {
+      a = _elaborate(left, g, null);
+      carrier = typeOf(a);
+    }
+    if (op == '^') {
+      // The exponent is a natural number.
+      b = _elaborate(right, g, _c('Nat'));
+    } else if (carrier == null && right is! _Num) {
+      b = _elaborate(right, g, null);
+      carrier = typeOf(b);
+    }
+    carrier ??= arithmetic && expected != null
+        ? tc.whnf(_subst(expected))
+        : _c('Nat');
+    a ??= _elaborate(left, g, carrier);
+    b ??= _elaborate(right, g, carrier);
+    if (!_unify(typeOf(a), carrier) ||
+        (op != '^' && !_unify(typeOf(b), carrier))) {
+      throw const _Unsupported('an operation on operands of different types');
+    }
+    carrier = _subst(carrier);
+    switch (op) {
+      case '=' || '≠':
+        final sort = tc.whnf(_inferType(carrier));
+        if (sort is! Sort) throw const _Unsupported('= at a non-type');
+        return mkApp(
+          Const(KName.parse(op == '=' ? 'Eq' : 'Ne'), [sort.level]),
+          [carrier, a, b],
+        );
+    }
+    final name = carrier is Const ? '${carrier.name}' : '';
+    final instance = _instances[(name, op)];
+    if (instance == null) throw _Unsupported('`$op` at this type');
+    final result = instance(carrier, a, b);
+    if (arithmetic && expected != null && !_unify(carrier, expected)) {
       throw const _Unsupported('arithmetic at another type');
     }
-    final (cls, inst) = switch ((op, carrier)) {
-      ('+', 'Nat') => ('HAdd', 'instAddNat'),
-      ('-', 'Nat') => ('HSub', 'instSubNat'),
-      ('*', 'Nat') => ('HMul', 'instMulNat'),
-      ('+', 'Int') => ('HAdd', 'Int.instAdd'),
-      ('-', 'Int') => ('HSub', 'Int.instSub'),
-      ('*', 'Int') => ('HMul', 'Int.instMul'),
-      ('+', 'Real') => ('HAdd', 'Real.instAdd'),
-      ('-', 'Real') => ('HSub', 'Real.instSub'),
-      ('*', 'Real') => ('HMul', 'Real.instMul'),
-      _ => throw _Unsupported('`$op` at $carrier'),
-    };
-    final method = '$cls.h${cls.substring(1)}';
-    return mkApp(_c(method, [Level.zero, Level.zero, Level.zero]), [
-      type,
-      type,
-      type,
-      mkApp(_c('inst$cls', [Level.zero]), [type, _c(inst)]),
-      a,
-      b,
-    ]);
+    return result;
   }
+
+  /// `@HAdd.hAdd T T T (@instHAdd T inst) a b` and the like: Lean's
+  /// homogeneous operator [cls] (`HAdd`) at [type], by [inst].
+  static Expr _homogeneous(String cls, Expr type, Expr inst, Expr a, Expr b) =>
+      mkApp(
+        _c('$cls.h${cls.substring(1)}', [Level.zero, Level.zero, Level.zero]),
+        [
+          type,
+          type,
+          type,
+          mkApp(_c('inst$cls', [Level.zero]), [type, inst]),
+          a,
+          b,
+        ],
+      );
+
+  /// `@R T inst a b` (`LE.le`, `LT.lt`, `GE.ge`, `GT.gt`, `Dvd.dvd`).
+  static Expr _relation(String r, Expr type, Expr inst, Expr a, Expr b) =>
+      mkApp(_c(r, [Level.zero]), [type, inst, a, b]);
+
+  /// `a ^ n` at [type] by the `Pow T ℕ` instance [pow]: `@HPow.hPow T ℕ T
+  /// (@instHPow T ℕ pow) a n`.
+  static Expr _power(Expr type, Expr pow, Expr a, Expr n) =>
+      mkApp(_c('HPow.hPow', [Level.zero, Level.zero, Level.zero]), [
+        type,
+        _c('Nat'),
+        type,
+        mkApp(_c('instHPow', [Level.zero, Level.zero]), [type, _c('Nat'), pow]),
+        a,
+        n,
+      ]);
+
+  /// The operators [_operation] writes at each carrier (ℕ, ℤ, ℝ), as the
+  /// native elaborator writes them (`native_elaborator.dart`'s `_binary`,
+  /// `_intBinary`, `_realBinary`): the two must agree, or a hypothesis a
+  /// tactic states would not unify with the statement's.
+  static final Map<(String, String), Expr Function(Expr, Expr, Expr)>
+  _instances = {
+    for (final (carrier, add, sub, mul, div, mod, le, lt, dvd, pow) in [
+      (
+        'Nat',
+        _c('instAddNat'),
+        _c('instSubNat'),
+        _c('instMulNat'),
+        _c('Nat.instDiv'),
+        _c('Nat.instMod'),
+        _c('instLENat'),
+        _c('instLTNat'),
+        _c('Nat.instDvd'),
+        mkApp(_c('instPowNat', [Level.zero]), [_c('Nat'), _c('instNatPowNat')]),
+      ),
+      (
+        'Int',
+        _c('Int.instAdd'),
+        _c('Int.instSub'),
+        _c('Int.instMul'),
+        null,
+        null,
+        _c('Int.instLEInt'),
+        _c('Int.instLTInt'),
+        null,
+        mkApp(_c('instPowNat', [Level.zero]), [
+          _c('Int'),
+          _c('Int.instNatPow'),
+        ]),
+      ),
+      (
+        'Real',
+        _c('Real.instAdd'),
+        _c('Real.instSub'),
+        _c('Real.instMul'),
+        mkApp(_c('DivInvMonoid.toDiv', [Level.zero]), [
+          _c('Real'),
+          _c('Real.instDivInvMonoid'),
+        ]),
+        null,
+        _c('Real.instLE'),
+        _c('Real.instLT'),
+        null,
+        mkApp(_c('NPow.toPow', [Level.zero]), [
+          _c('Real'),
+          mkApp(_c('Monoid.toNPow', [Level.zero]), [
+            _c('Real'),
+            _c('Real.instMonoid'),
+          ]),
+        ]),
+      ),
+    ]) ...{
+      (carrier, '+'): (t, a, b) => _homogeneous('HAdd', t, add, a, b),
+      (carrier, '-'): (t, a, b) => _homogeneous('HSub', t, sub, a, b),
+      (carrier, '*'): (t, a, b) => _homogeneous('HMul', t, mul, a, b),
+      if (div != null)
+        (carrier, '/'): (t, a, b) => _homogeneous('HDiv', t, div, a, b),
+      if (mod != null)
+        (carrier, '%'): (t, a, b) => _homogeneous('HMod', t, mod, a, b),
+      (carrier, '≤'): (t, a, b) => _relation('LE.le', t, le, a, b),
+      (carrier, '<'): (t, a, b) => _relation('LT.lt', t, lt, a, b),
+      (carrier, '≥'): (t, a, b) => _relation('GE.ge', t, le, a, b),
+      (carrier, '>'): (t, a, b) => _relation('GT.gt', t, lt, a, b),
+      if (dvd != null)
+        (carrier, '∣'): (t, a, b) => _relation('Dvd.dvd', t, dvd, a, b),
+      (carrier, '^'): (t, a, b) => _power(t, pow, a, b),
+    },
+  };
 
   /// `⟨a, b, …⟩` at [expected]: its one constructor, the parameters from
   /// [expected], the fields from the items (the last field taking the rest
@@ -1329,7 +2830,9 @@ final class _Run {
     final (h, xs) = appSpine(target);
     final ind = h is Const ? env[h.name] : null;
     if (h is! Const || ind is! InductiveDecl || ind.ctors.length != 1) {
-      throw const _Unsupported('⟨…⟩ at this type');
+      throw _Unsupported(
+        'a ⟨…⟩ term at ${h is Const ? h.name : 'a non-structure'}',
+      );
     }
     final ctor = env[ind.ctors.single] as ConstructorDecl;
     var type = instantiateLevels(ctor.type, ctor.levelParams, h.levels);
@@ -1348,7 +2851,7 @@ final class _Run {
       rest = last ? const [] : rest.sublist(1);
       final fieldType = _betaHead(_subst(pi.type));
       final a = _elaborate(item, g, fieldType);
-      if (!_unify(tc.infer(_subst(a)), fieldType)) {
+      if (!_unify(_inferType(_subst(a)), fieldType)) {
         throw const _Unsupported('⟨…⟩: an item of another type');
       }
       e = App(e, a);
@@ -1363,22 +2866,42 @@ final class _Run {
   /// at the binder's type, and unified with it), and the result type is
   /// unified with [expected].
   Expr _application(_Term fn, List<_Term> args, _Goal g, Expr? expected) {
-    if (fn is! _Name) throw const _Unsupported('a non-name function');
-    // Each thing the name may denote, in order, until one elaborates: a
-    // Mathlib lemma with instance arguments (`mul_self_nonneg`, no
-    // instance search here) gives way to its ℝ fact.
-    final candidates = _resolve(fn.name, g);
+    final List<(Expr, Expr, Expr?)> candidates;
+    final String label;
+    var explicit = false;
+    if (fn is _FieldTerm) {
+      // `(t).f args`: dot notation on the elaborated term.
+      final object = _subst(_elaborate(fn.object, g, null));
+      candidates = _dot(object, _subst(_inferType(object)), fn.field);
+      if (candidates.isEmpty) throw _Unsupported('no field ${fn.field}');
+      label = '.${fn.field}';
+    } else if (fn is _Name) {
+      // `@f`: every binder takes an argument; `_root_.` names the root.
+      explicit = fn.name.startsWith('@');
+      var name = explicit ? fn.name.substring(1) : fn.name;
+      if (name.startsWith('_root_.')) name = name.substring(7);
+      // Each thing the name may denote, in order, until one elaborates: a
+      // Mathlib lemma with instance arguments (`mul_self_nonneg`, no
+      // instance search here) gives way to its ℝ fact.
+      candidates = _resolve(name, g);
+      label = fn.name;
+    } else {
+      throw const _Unsupported('a function that is not a name');
+    }
     _Unsupported? last;
     for (final c in candidates) {
       final saved = _saveMetas();
       try {
-        return _applyTo(c, args, g, expected);
+        return _applyTo(c, args, g, expected, explicit: explicit);
       } on _Unsupported catch (e) {
         _restoreMetas(saved);
-        last = e;
+        // Which application failed, for the message.
+        last = e.reason.startsWith('`')
+            ? e
+            : _Unsupported('`$label`: ${e.reason}');
       }
     }
-    throw last ?? _Unsupported('unknown name ${fn.name}');
+    throw last ?? _Unsupported('unknown name $label');
   }
 
   /// [_application] with the head [resolved] (one of [_resolve]'s).
@@ -1386,8 +2909,10 @@ final class _Run {
     (Expr, Expr, Expr?) resolved,
     List<_Term> args,
     _Goal g,
-    Expr? expected,
-  ) {
+    Expr? expected, {
+    bool explicit = false,
+  }) {
+    final allExplicit = explicit;
     var (f, type, explicitFirst) = resolved;
     final queue = [...args];
     // Dot notation: the object goes in as the first explicit argument.
@@ -1412,7 +2937,9 @@ final class _Run {
             : null;
       }
       if (pi == null) break;
-      final explicit = pi.info == BinderInfo.defaultInfo;
+      // With `@f`, every binder takes the next argument (while any).
+      final explicit =
+          pi.info == BinderInfo.defaultInfo || (allExplicit && more);
       if (!explicit) {
         final m = _newMeta(pi.type);
         f = App(f, m);
@@ -1428,7 +2955,7 @@ final class _Run {
       } else {
         break;
       }
-      if (!_unify(tc.infer(_subst(a)), _subst(pi.type))) {
+      if (!_unify(_inferType(_subst(a)), _subst(pi.type))) {
         throw const _Unsupported('an argument of another type');
       }
       f = App(f, a);
@@ -1470,40 +2997,68 @@ final class _Run {
       final object = _local(name.substring(0, dot), g);
       final field = name.substring(dot + 1);
       if (object != null && !field.contains('.')) {
-        final index = int.tryParse(field);
-        if (index != null && index > 0) {
-          // `h.1`: a field of the structure the type reduces to.
-          final (h, _) = appSpine(tc.whnf(_subst(tc.localOf(object).type)));
-          if (h is Const) {
-            final p = Proj(h.name, index - 1, object);
-            return [(p, tc.infer(p), null)];
-          }
+        final found = _dot(object, _subst(tc.localOf(object).type), field);
+        if (found.isNotEmpty) return found;
+      }
+    }
+    // `c.f` on a constant (`Nat.prime_def.symm`): the constant's leading
+    // implicit arguments as metavariables, then dot notation on it.
+    final last = name.lastIndexOf('.');
+    if (last > 0) {
+      final prefix = name.substring(0, last);
+      for (final c in _constants(prefix)) {
+        final d = env[c]!;
+        final levels = [for (final _ in d.levelParams) _newLevelMeta()];
+        Expr object = Const(c, levels);
+        var type = instantiateLevels(d.type, d.levelParams, levels);
+        while (type is Pi && type.info != BinderInfo.defaultInfo) {
+          final m = _newMeta(type.type);
+          object = App(object, m);
+          type = instantiate1(type.body, m);
         }
-        // `h.f`: the type's head as written first (`h : a ≠ b` finds
-        // `Ne.symm`, before `Ne` unfolds to a Π), then one unfolding at a
-        // time, as Lean's lookup goes.
-        Expr? t = _subst(tc.localOf(object).type);
-        for (var i = 0; t != null && i < 8; i++) {
-          final (h, _) = appSpine(tc.whnfCore(t));
-          if (h is Const) {
-            final c = h.name.str(field);
-            final d = env[c];
-            if (d != null) {
-              final levels = [for (final _ in d.levelParams) _newLevelMeta()];
-              return [
-                (
-                  Const(c, levels),
-                  instantiateLevels(d.type, d.levelParams, levels),
-                  object,
-                ),
-              ];
-            }
-          }
-          t = _unfoldHead(t);
-        }
+        final found = _dot(object, type, name.substring(last + 1));
+        if (found.isNotEmpty) return found;
       }
     }
     throw _Unsupported('unknown name $name');
+  }
+
+  /// Dot notation `o.f` on [object] of [objectType]: `o.1` a field of the
+  /// structure the type reduces to; `o.f` the constant `T.f` in the
+  /// namespace of the type's head, looked up as written first (`h : a ≠ b`
+  /// finds `Ne.symm`, before `Ne` unfolds to a Π), then one unfolding at a
+  /// time, as Lean's lookup goes; [object] is its first explicit argument.
+  /// Empty when none is found. For [_resolve] and `(t).f` ([_FieldTerm]).
+  List<(Expr, Expr, Expr?)> _dot(Expr object, Expr objectType, String field) {
+    final index = int.tryParse(field);
+    if (index != null && index > 0) {
+      final (h, _) = appSpine(tc.whnf(objectType));
+      if (h is Const) {
+        final p = Proj(h.name, index - 1, object);
+        return [(p, _inferType(p), null)];
+      }
+      return const [];
+    }
+    Expr? t = objectType;
+    for (var i = 0; t != null && i < 8; i++) {
+      final (h, _) = appSpine(tc.whnfCore(t));
+      if (h is Const) {
+        final c = h.name.str(field);
+        final d = env[c];
+        if (d != null) {
+          final levels = [for (final _ in d.levelParams) _newLevelMeta()];
+          return [
+            (
+              Const(c, levels),
+              instantiateLevels(d.type, d.levelParams, levels),
+              object,
+            ),
+          ];
+        }
+      }
+      t = _unfoldHead(t);
+    }
+    return const [];
   }
 
   /// The hypothesis of [g] named [name] (the latest), or null.
@@ -1557,18 +3112,40 @@ final class _Run {
 
   /// A copy of every assignment, to undo a failed attempt with
   /// [_restoreMetas] (unification, an `apply` arity, a name's candidates).
-  (Map<int, Expr?>, Map<KName, Level?>) _saveMetas() =>
-      (Map.of(_metasResolved), Map.of(_levelMetasResolved));
+  ///
+  /// The snapshot covers everything an attempt changes: the assignments,
+  /// the postponed `by` blocks, and the binders retyped in [tc]
+  /// ([_retypes], undone in reverse).
+  _MetaState _saveMetas() => (
+    Map.of(_metasResolved),
+    Map.of(_levelMetasResolved),
+    [..._postponed],
+    _retypes.length,
+  );
 
-  /// The assignments back to [s] (from [_saveMetas]).
-  void _restoreMetas((Map<int, Expr?>, Map<KName, Level?>) s) {
+  /// The assignments back to [s] (from [_saveMetas]), with the postponed
+  /// blocks and the binders' types as they were then.
+  void _restoreMetas(_MetaState s) {
     _metasResolved
       ..clear()
       ..addAll(s.$1);
     _levelMetasResolved
       ..clear()
       ..addAll(s.$2);
+    _postponed
+      ..clear()
+      ..addAll(s.$3);
+    while (_retypes.length > s.$4) {
+      final (x, type) = _retypes.removeLast();
+      tc.retypeLocal(x, type);
+    }
   }
+
+  /// Each binder retyped in [tc] once its metavariable type was solved
+  /// ([_assign]), with its type before: what [_restoreMetas] undoes when
+  /// the attempt that solved it is abandoned (the checker's context is
+  /// not rolled back by itself).
+  final List<(FVar, Expr)> _retypes = [];
 
   /// Whether [e] is a metavariable (assigned or not; [_subst] first to
   /// see an assigned one's value). For [_unifyCore] and [_pattern].
@@ -1829,16 +3406,52 @@ final class _Run {
     _metasResolved[m.id] = v;
     final Expr vType;
     try {
-      vType = tc.infer(_subst(v));
+      vType = _inferType(_subst(v));
     } on KernelError {
       // Not typable yet (other metavariables pending): the kernel checks
       // the finished term anyway.
       return true;
     }
-    if (_unifyCore(_subst(tc.localOf(m).type), vType, 0)) return true;
+    if (_unifyCore(_subst(tc.localOf(m).type), vType, 0)) {
+      // Binders whose type mentioned it now have their real type.
+      for (final x in _openTypedLocals) {
+        final type = tc.localOf(x).type;
+        if (_mentionsFVar(type, m)) {
+          _retypes.add((x, type));
+          tc.retypeLocal(x, _subst(type));
+        }
+      }
+      return true;
+    }
     _metasResolved[m.id] = null;
     return false;
   }
+
+  /// Whether the closed [proof] proves the closed [statement], by a fresh
+  /// checking type checker (bounded). For [_finish]: the prover is
+  /// untrusted, and its occasional ill-typed proof must not stand for a
+  /// goal (the kernel would reject the whole block at the end).
+  bool _checks(Expr proof, Expr statement) {
+    final checker = TypeChecker(env, fuel: 20000000);
+    try {
+      return checker.isDefEq(checker.infer(proof), statement);
+    } on KernelError {
+      return false;
+    } on StackOverflowError {
+      return false;
+    }
+  }
+
+  /// The type of [e], inferred without checking it (`inferOnly`): terms
+  /// here carry universe metavariables (`?u`), which a checking inference
+  /// rejects as undeclared parameters, and nothing here is trusted (the
+  /// finished proof goes to the kernel). Every inference of the engine.
+  Expr _inferType(Expr e) => tc.infer(e, inferOnly: true);
+
+  /// The binders made with a metavariable type (`∀ d, …` without `: T`):
+  /// [_assign] gives them their type as it is solved, so the checker can
+  /// type the terms that mention them.
+  final List<FVar> _openTypedLocals = [];
 
   /// Unifies universe levels: equal ones (normalised), a level
   /// metavariable assigned, or successors of unifiable levels. For
@@ -1932,12 +3545,60 @@ final class _Run {
     return go(e);
   }
 
-  /// [e] with its head β-redexes reduced (`(λ x, b) a` → `b[a]`).
+  /// [body] (under one binder) with its bound variable 0 replaced by
+  /// [value], which may have loose bound variables of its own: unlike the
+  /// kernel's `instantiate1` (closed values only), [value] is lifted past
+  /// each binder it goes under. A β-redex inside a binder (`motive m` in
+  /// an eliminator's `∀ m, …`) needs it, or its variables are captured.
+  static Expr _instantiateOpen(Expr body, Expr value) {
+    if (!value.hasLooseBVars) return instantiate1(body, value);
+    Expr go(Expr x, int depth) {
+      if (x.looseBVarRange <= depth) return x;
+      return switch (x) {
+        BVar(:final index) =>
+          index < depth
+              ? x
+              : index == depth
+              ? liftLooseBVars(value, depth)
+              : BVar(index - 1),
+        App(:final fn, :final arg) => App(go(fn, depth), go(arg, depth)),
+        Lam(:final name, :final type, :final body, :final info) => Lam(
+          name,
+          go(type, depth),
+          go(body, depth + 1),
+          info,
+        ),
+        Pi(:final name, :final type, :final body, :final info) => Pi(
+          name,
+          go(type, depth),
+          go(body, depth + 1),
+          info,
+        ),
+        Let(:final name, :final type, :final value, :final body) => Let(
+          name,
+          go(type, depth),
+          go(value, depth),
+          go(body, depth + 1),
+        ),
+        Proj(:final struct, :final index, :final of) => Proj(
+          struct,
+          index,
+          go(of, depth),
+        ),
+        _ => x,
+      };
+    }
+
+    return go(body, 0);
+  }
+
+  /// [e] with its head β-redexes reduced (`(λ x, b) a` → `b[a]`; [a] may
+  /// be open, see [_instantiateOpen]).
   static Expr _betaHead(Expr e) {
     var (h, xs) = appSpine(e);
     var changed = false;
     while (h is Lam && xs.isNotEmpty) {
-      h = instantiate1(h.body, xs.first);
+      h = _instantiateOpen(h.body, xs.first);
       xs = xs.sublist(1);
       changed = true;
     }

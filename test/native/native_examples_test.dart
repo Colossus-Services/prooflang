@@ -42,6 +42,49 @@ void main() {
     'Monoid.NatAddMonoid.right_unit',
   };
 
+  test('Euclid: its hand-written proofs, natively', () async {
+    // `example/lean_to_prooflang/euclid`: Euclid's theorem and its lemmas,
+    // their Lean tactic proofs run natively (`have`, `rcases`, `rw … at`,
+    // `induction … using Nat.strongRecOn`, …). Left to Lean: the three
+    // `strategy automatic` claims that chain implications.
+    final tmp = Directory.systemTemp.createTempSync('prooflang_euclid_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    for (final f in Directory('example/lean_to_prooflang/euclid').listSync()) {
+      if (f is File && f.path.endsWith('.prooflang')) {
+        f.copySync('${tmp.path}/${f.uri.pathSegments.last}');
+      }
+    }
+    final out = StringBuffer();
+    await runCli(
+      ['build', tmp.path, '--native', '--format', 'json'],
+      out: out,
+      err: StringBuffer(),
+    );
+    final json = jsonDecode(out.toString()) as Map;
+    final records = (json['records'] as List).cast<Map<String, Object?>>();
+    expect(
+      {
+        for (final r in records)
+          if (r['status'] == 'verified') r['declaration'],
+      },
+      {
+        'Euclid.factorial_pos',
+        'Euclid.dvd_factorial',
+        'Euclid.exists_prime_factor',
+        'Euclid.euclid',
+        'Euclid.prime_iff',
+        'Euclid.euclid_mathlib',
+        'EuclidAutomated.prime_iff',
+        'EuclidAutomated.exists_prime_factor',
+        'Imported.exists_infinite_primes',
+      },
+    );
+    for (final r in records.where((r) => r['status'] == 'verified')) {
+      expect(r['checker'], 'prooflangKernel');
+      expect(r['link'], 'hash');
+    }
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('proves exactly its pinned obligations natively', () async {
     final tmp = Directory.systemTemp.createTempSync('prooflang_examples_');
     addTearDown(() => tmp.deleteSync(recursive: true));

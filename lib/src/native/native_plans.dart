@@ -1,0 +1,346 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import '../ir/ir_decl.dart';
+import '../ir/ir_ops.dart' as ir;
+import '../ir/ir_term.dart';
+import '../kernel/kernel_env.dart';
+import '../kernel/kernel_expr.dart';
+import '../kernel/kernel_name.dart';
+import '../kernel/kernel_type_checker.dart';
+import '../lean/lean_names.dart';
+import '../proof/proof_planner.dart';
+import 'native_elaborator.dart';
+import 'native_prover.dart';
+import 'native_tactics.dart';
+
+/// Why a plan (or a part of it) is not proved natively: the message
+/// `build --native` reports for the obligation.
+final class NotNative implements Exception {
+  final String reason;
+
+  const NotNative(this.reason);
+
+  @override
+  String toString() => reason;
+}
+
+/// Proves an obligation's [ProofPlan] natively, as a closed proof of its
+/// statement (the context as Πs over the goal), for `build --native`:
+/// - a strategy (`automatic`, `induction`, …) by the [NativeProver];
+/// - a `by:` block by [NativeTactics];
+/// - a citation of an earlier theorem, by the prover applying it;
+/// - **claims** ([StepsPlan]): each claim proved on its own, under the
+///   context and the claims before it, then the conclusion under them
+///   all; assembled as `λ ctx, (λ c₁, … conclusion) (proof₁ ctx)`;
+/// - **a calculation** ([CalcPlan]): each link proved on its own, then
+///   chained: `=` by `Eq.subst`, `≤`/`<` by the carrier's transitivity
+///   (ℕ, ℤ, ℝ).
+///
+/// Nothing here is trusted: the assembled proof goes to the kernel with
+/// the obligation's statement, like every native proof.
+final class NativePlanProver {
+  final NativeElaborator elaborator;
+  final NativeProver prover;
+  final KernelEnv env;
+
+  /// The obligations already proved natively (Lean names), which a
+  /// citation may use.
+  final List<String> proved;
+
+  /// The obligation's Lean name: `by:` blocks resolve names in its
+  /// namespaces.
+  final String leanName;
+
+  NativePlanProver({
+    required this.elaborator,
+    required this.prover,
+    required this.env,
+    required this.proved,
+    required this.leanName,
+  });
+
+  /// A closed proof of `Π context, goal` by [plan]; [NotNative] when it is
+  /// not found natively.
+  Expr prove(ProofPlan plan, List<IrContextEntry> context, IrTerm goal) {
+    switch (plan) {
+      case SorryPlan():
+        throw const NotNative('no proof given');
+      case TacticPlan(:final text):
+        final statement = _statement(context, goal);
+        final tactics = NativeTactics(env, prover);
+        final proof = tactics.prove(statement, context.length, text, leanName);
+        if (proof == null) {
+          throw NotNative(
+            'a `by:` block not run natively '
+            '(${tactics.lastFailure ?? 'not closed'})',
+          );
+        }
+        return proof;
+      case ReferencePlan(:final theorem):
+        final name = LeanNames.declaration(theorem);
+        if (!proved.contains(name)) {
+          throw NotNative(
+            'it cites ${theorem.qualified}, which was not proved natively',
+          );
+        }
+        return _byProver(_statement(context, goal), cite: KName.parse(name));
+      case StepsPlan():
+        return _steps(plan, context, goal);
+      case CalcPlan():
+        return _calc(plan, context);
+      case LemmaPlan(:final tactic, :final lemmas) when lemmas.isNotEmpty:
+        // `strategy simplify(using = [l…])` / `rewrite(…)`: the lemmas
+        // through the native tactics (`simp only [l…]`, `rw [l…]`), what
+        // they leave to the prover; else the prover alone.
+        final statement = _statement(context, goal);
+        final names = [
+          for (final l in lemmas)
+            l.ref != null ? LeanNames.declaration(l.ref!) : l.leanName!,
+        ];
+        final text = tactic == LemmaTactic.simp
+            ? 'simp only [${names.join(', ')}]'
+            : 'rw [${names.join(', ')}]';
+        final tactics = NativeTactics(env, prover);
+        final proof = tactics.prove(statement, context.length, text, leanName);
+        if (proof != null) return proof;
+        final byProver = prover.prove(statement, induction: true);
+        if (byProver != null) return byProver;
+        throw NotNative(
+          'no native proof found (`$text`: '
+          '${tactics.lastFailure ?? 'not closed'})',
+        );
+      default:
+        // `automatic`, `simplify`, `rewrite`, `search`, `induction`: the
+        // native closers, and induction as a last resort.
+        return _byProver(_statement(context, goal), induction: true);
+    }
+  }
+
+  /// `Π context, goal` as a kernel term; [NotNative] outside the fragment.
+  Expr _statement(List<IrContextEntry> context, IrTerm goal) {
+    try {
+      return elaborator.statement(context, goal);
+    } on NativeUnsupported catch (e) {
+      throw NotNative('outside the native fragment ($e)');
+    }
+  }
+
+  Expr _byProver(Expr statement, {KName? cite, bool induction = false}) {
+    final proof = prover.prove(statement, cite: cite, induction: induction);
+    if (proof == null) throw const NotNative('no native proof found');
+    return proof;
+  }
+
+  /// Claims, then the conclusion with them all as hypotheses: each proved
+  /// as a closed statement of its own, then put together under the
+  /// context, each claim a β-redex (`(λ cᵢ, rest) (proofᵢ ctx c₁ …)`) so
+  /// that no proof is repeated.
+  Expr _steps(StepsPlan plan, List<IrContextEntry> context, IrTerm goal) {
+    final haves = plan.haves;
+    final claimProofs = [
+      for (final h in haves) prove(h.plan, h.context, h.statement),
+    ];
+    // The conclusion's context: the theorem's and every claim.
+    final full = haves.isEmpty
+        ? context
+        : [
+            ...haves.last.context,
+            IrContextEntry(
+              IrBinder(haves.last.name, haves.last.statement),
+              ContextKind.hypothesis,
+            ),
+          ];
+    // The goal is under the context alone: past the claims, its variables
+    // shift by their number.
+    final conclusionGoal = ir.shiftLooseBVars(goal, haves.length);
+    final conclusion = prove(plan.conclusion, full, conclusionGoal);
+
+    final tc = TypeChecker(env);
+    final statement = _statement(full, conclusionGoal);
+    final ctx = <FVar>[];
+    var type = statement;
+    // The statement's Πs as built (one per context entry, then per claim).
+    for (var i = 0; i < context.length; i++) {
+      final pi = type as Pi;
+      final x = tc.mkLocal(pi.name, pi.type);
+      ctx.add(x);
+      type = instantiate1(pi.body, x);
+    }
+    final claims = <FVar>[];
+    final values = <Expr>[];
+    for (var i = 0; i < haves.length; i++) {
+      final pi = type as Pi;
+      final c = tc.mkLocal(KName.parse(haves[i].name), pi.type);
+      values.add(mkApp(claimProofs[i], [...ctx, ...claims]));
+      claims.add(c);
+      type = instantiate1(pi.body, c);
+    }
+    var body = mkApp(conclusion, [...ctx, ...claims]);
+    for (var i = haves.length - 1; i >= 0; i--) {
+      body = App(tc.lamOver([claims[i]], body), values[i]);
+    }
+    return tc.lamOver(ctx, body);
+  }
+
+  /// A calculation: each link `tᵢ opᵢ tᵢ₊₁` proved under its context, then
+  /// chained from the left (see [_chain]).
+  Expr _calc(CalcPlan plan, List<IrContextEntry> context) {
+    if (plan.context.length != context.length) {
+      throw const NotNative('a calculation under another context');
+    }
+    final links = [
+      for (var i = 0; i < plan.links.length; i++)
+        (
+          prove(
+            plan.links[i],
+            plan.context,
+            IrBinary(plan.ops[i], plan.terms[i], plan.terms[i + 1]),
+          ),
+          _statement(
+            plan.context,
+            IrBinary(plan.ops[i], plan.terms[i], plan.terms[i + 1]),
+          ),
+        ),
+    ];
+    if (links.isEmpty) throw const NotNative('an empty calculation');
+    final tc = TypeChecker(env);
+    final ctx = <FVar>[];
+    var first = links.first.$2;
+    for (var i = 0; i < context.length; i++) {
+      final pi = first as Pi;
+      final x = tc.mkLocal(pi.name, pi.type);
+      ctx.add(x);
+      first = instantiate1(pi.body, x);
+    }
+    // Each link's statement at the context's locals.
+    Expr at(Expr statement) =>
+        instantiateRev(_strip(statement, context.length), ctx);
+    var acc = mkApp(links.first.$1, ctx);
+    var accType = at(links.first.$2);
+    for (final (proof, statement) in links.skip(1)) {
+      final (p, t) = _chain(acc, accType, mkApp(proof, ctx), at(statement));
+      acc = p;
+      accType = t;
+    }
+    return tc.lamOver(ctx, acc);
+  }
+
+  /// [statement] without its first [n] Πs (their variables loose, for
+  /// `instantiateRev`). For [_calc].
+  static Expr _strip(Expr statement, int n) {
+    var s = statement;
+    for (var i = 0; i < n; i++) {
+      s = (s as Pi).body;
+    }
+    return s;
+  }
+
+  /// `a R b` ([p] : [pType]) and `b S c` ([q] : [qType]) as `a T c`, with
+  /// its type: by `Eq.subst` when either is `=` (along the other's
+  /// relation, built from its own head and arguments), else by the
+  /// carrier's transitivity lemma (`≤`/`<`, on ℕ, ℤ and ℝ).
+  (Expr, Expr) _chain(Expr p, Expr pType, Expr q, Expr qType) {
+    final (rh, rxs) = appSpine(pType);
+    final (sh, sxs) = appSpine(qType);
+    if (rh is! Const || sh is! Const) {
+      throw const NotNative('a calculation step that is no relation');
+    }
+    final a = rxs[rxs.length - 2], c = sxs.last;
+    final r = '${rh.name}', s = '${sh.name}';
+    if (s == 'Eq') {
+      // a R b, b = c: (λ x, a R x) along b = c.
+      final (alpha, b) = (sxs[0], sxs[1]);
+      final motive = Lam(
+        KName.parse('x'),
+        alpha,
+        mkApp(rh, [
+          for (final x in rxs.sublist(0, rxs.length - 1)) liftLooseBVars(x, 1),
+          BVar(0),
+        ]),
+      );
+      final result = mkApp(rh, [...rxs.sublist(0, rxs.length - 1), c]);
+      return (
+        mkApp(Const(KName.parse('Eq.subst'), sh.levels), [
+          alpha,
+          motive,
+          b,
+          c,
+          q,
+          p,
+        ]),
+        result,
+      );
+    }
+    if (r == 'Eq') {
+      // a = b, b S c: (λ x, x S c) along b = a (the symmetric of p).
+      final (alpha, b) = (rxs[0], rxs[2]);
+      final motive = Lam(
+        KName.parse('x'),
+        alpha,
+        mkApp(sh, [
+          for (final x in sxs.sublist(0, sxs.length - 2)) liftLooseBVars(x, 1),
+          BVar(0),
+          liftLooseBVars(c, 1),
+        ]),
+      );
+      final symm = mkApp(Const(KName.parse('Eq.symm'), rh.levels), [
+        alpha,
+        a,
+        b,
+        p,
+      ]);
+      final result = mkApp(sh, [...sxs.sublist(0, sxs.length - 2), a, c]);
+      return (
+        mkApp(Const(KName.parse('Eq.subst'), rh.levels), [
+          alpha,
+          motive,
+          b,
+          a,
+          symm,
+          q,
+        ]),
+        result,
+      );
+    }
+    // Order relations: `LE.le`/`LT.lt` at one carrier.
+    final carrier = TypeChecker(env).whnf(rxs[0]);
+    final lemma = _transitivity[(_carrierName(carrier), r, s)];
+    if (lemma == null || env[KName.parse(lemma)] == null) {
+      throw NotNative('a calculation chaining $r and $s here');
+    }
+    final b = rxs.last;
+    // The result's relation is the strict one when either is: built from
+    // that link's own head *and* its type and instance arguments (`LT.lt`
+    // takes `instLTNat`, not the `≤` link's `instLENat`).
+    final strict = r == 'LT.lt' || s == 'LT.lt';
+    final (head, prefix) = !strict || r == 'LT.lt'
+        ? (rh, rxs.sublist(0, rxs.length - 2))
+        : (sh, sxs.sublist(0, sxs.length - 2));
+    final result = mkApp(head, [...prefix, a, c]);
+    return (
+      mkApp(Const(KName.parse(lemma), const []), [a, b, c, p, q]),
+      result,
+    );
+  }
+
+  static String? _carrierName(Expr e) => e is Const ? '${e.name}' : null;
+
+  /// The transitivity lemma for (carrier, first relation, second), each
+  /// taking its three terms implicitly, then the two proofs. For [_chain].
+  static const _transitivity = {
+    ('Nat', 'LE.le', 'LE.le'): 'Nat.le_trans',
+    ('Nat', 'LE.le', 'LT.lt'): 'Nat.lt_of_le_of_lt',
+    ('Nat', 'LT.lt', 'LE.le'): 'Nat.lt_of_lt_of_le',
+    ('Nat', 'LT.lt', 'LT.lt'): 'Nat.lt_trans',
+    ('Int', 'LE.le', 'LE.le'): 'Int.le_trans',
+    ('Int', 'LE.le', 'LT.lt'): 'Int.lt_of_le_of_lt',
+    ('Int', 'LT.lt', 'LE.le'): 'Int.lt_of_lt_of_le',
+    ('Int', 'LT.lt', 'LT.lt'): 'Int.lt_trans',
+    ('Real', 'LE.le', 'LE.le'): 'ProofLang.Native.Real.le_trans',
+    ('Real', 'LE.le', 'LT.lt'): 'ProofLang.Native.Real.lt_of_le_of_lt',
+    ('Real', 'LT.lt', 'LE.le'): 'ProofLang.Native.Real.lt_of_lt_of_le',
+    ('Real', 'LT.lt', 'LT.lt'): 'ProofLang.Native.Real.lt_trans',
+  };
+}

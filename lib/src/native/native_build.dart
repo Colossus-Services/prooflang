@@ -26,7 +26,7 @@ import '../proof/proof_planner.dart';
 import '../std/prelude.dart';
 import 'native_elaborator.dart';
 import 'native_prover.dart';
-import 'native_tactics.dart';
+import 'native_plans.dart';
 
 /// What `build --native` did: per obligation (by Lean name), proved
 /// natively, or why not (it then needs Lean).
@@ -138,7 +138,10 @@ NativeBuildResult buildNative({
   required String certificateDir,
   Map<String, String> scriptsUsed = const {},
 }) {
-  final snapshot = _checkedSnapshot(mathlib: usesMathlib(outputs));
+  // Library constants a project names itself (`extern … = Nat.Prime`) are
+  // Mathlib's: the Mathlib snapshot too.
+  final externs = modules.any((m) => m.decls.any((d) => d is IrExtern));
+  final snapshot = _checkedSnapshot(mathlib: externs || usesMathlib(outputs));
   final kernel = Kernel(snapshot.env);
   final prover = NativeProver(snapshot.env);
   final elaborator = NativeElaborator(null, snapshot.env);
@@ -155,6 +158,19 @@ NativeBuildResult buildNative({
     for (final d in decls) {
       if (d is IrStructure) {
         _addStructure(d, elaborator, kernel);
+        continue;
+      }
+      // `extern Name = Lean.name`: the library's constant itself, when the
+      // snapshot has it (`Nat.Prime`); its meaning is checked against the
+      // pins like any library constant.
+      if (d is IrExtern && !d.isClass) {
+        final name = KName.parse(d.leanName);
+        if (kernel.env[name] != null) {
+          elaborator.constants[d.ref] = name;
+        } else {
+          elaborator.failures[d.ref] =
+              '${d.leanName} is not in the native snapshot';
+        }
         continue;
       }
       if (d is IrInductive) {
@@ -381,32 +397,7 @@ String? _proveOne(
 ) {
   // Theorems and instance laws alike: a law's obligation is its statement
   // at the instance's fields.
-  final plan = a.plan;
-  KName? cite;
-  var induction = false;
-  String? tacticText;
-  switch (plan) {
-    case SorryPlan():
-      return 'no proof given';
-    case TacticPlan(:final text):
-      // Run natively when its tactics are in the native subset
-      // ([NativeTactics]); else it is left to Lean.
-      tacticText = text;
-    case StepsPlan() || CalcPlan():
-      return 'claims and calculations are not proved natively yet';
-    case ReferencePlan(:final theorem):
-      final name = LeanNames.declaration(theorem);
-      if (!proved.contains(name)) {
-        return 'it cites ${theorem.qualified}, which was not proved natively';
-      }
-      cite = KName.parse(name);
-    case InductionPlan():
-      induction = true;
-    default:
-      // `automatic`, `simplify`, `rewrite`, `search`: the native closers,
-      // and induction as a last resort.
-      induction = true;
-  }
+  if (a.plan is SorryPlan) return 'no proof given';
   final Expr statement;
   try {
     statement = elaborator.statement(a.obligation.context, a.obligation.goal);
@@ -424,22 +415,21 @@ String? _proveOne(
     return 'outside the native fragment (its statement does not elaborate '
         'at ℕ)';
   }
-  final Expr? proof;
-  if (tacticText != null) {
-    final tactics = NativeTactics(kernel.env, prover);
-    proof = tactics.prove(
-      statement,
-      a.obligation.context.length,
-      tacticText,
-      a.leanName,
-    );
-    if (proof == null) {
-      return 'a `by:` block not run natively '
-          '(${tactics.lastFailure ?? 'not closed'})';
-    }
-  } else {
-    proof = prover.prove(statement, cite: cite, induction: induction);
-    if (proof == null) return 'no native proof found';
+  // The plan (strategy, `by:` block, citation, claims, calculation), each
+  // part proved natively ([NativePlanProver]).
+  final Expr proof;
+  try {
+    proof = NativePlanProver(
+      elaborator: elaborator,
+      prover: prover,
+      env: kernel.env,
+      proved: proved,
+      leanName: a.leanName,
+    ).prove(a.plan, a.obligation.context, a.obligation.goal);
+  } on NotNative catch (e) {
+    return e.reason;
+  } on KernelError catch (e) {
+    return 'its native proof did not assemble ($e)';
   }
   try {
     kernel.add(
