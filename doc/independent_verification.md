@@ -338,25 +338,36 @@ statement linking and pins like any certificate.
   a "no" stays cheap; the kernel's check of the final proof is not
   budgeted that way.
 
-On the automation benchmark, **38 of 41 obligations are proved, certified
+On the automation benchmark, **all 41 obligations are proved, certified
 and verified with no Lean installed** (16 in 0.7.0, 25 in 0.8.0, 29 in
-0.9.0, 30 in 0.11.0, 32 in 0.13.0, 34 in 0.14.0; see
+0.9.0, 30 in 0.11.0, 32 in 0.13.0, 34 in 0.14.0, 38 in 0.16.0; see
 `example/automation/README.md`, pinned by
-`test/native/native_benchmark_test.dart`). That is every obligation that
-is not a hand-written `by:` block, over ℕ, ℤ, ℝ and the project's types.
-Five of them are obligations Lean's strategies leave open:
+`test/native/native_benchmark_test.dart`), its hand-written `by:` blocks
+included. Five of them are obligations Lean's strategies leave open:
 `pow2_ge_square` and its search variant, `two_dvd_consecutive`,
 `six_dvd_three_consecutive` and `le_of_dvd_pos`. The 20-module benchmark
-proves one natively, the instance law `right_unit`. The rest of its
-proofs are hand-written Lean `by:` blocks, or about sets.
+proves **16 of 23** natively (from 2 in 0.16.0), most of them `by:`
+blocks (pinned by `test/native/native_examples_test.dart`). The rest are
+about sets, a structure with `sqrt`, or have instance parameters.
+
+**`by:` blocks** (since 0.17.0, `native_tactics.dart`) run natively for a
+subset of Lean's tactics: `intro`, `exact` and `apply` (terms with
+implicit arguments solved by unification, `⟨…⟩`, dot notation, nested
+`by`), `rfl`, `unfold`, `by_contra`, `constructor`, `exfalso`,
+`assumption`, and `induction … with` on ℕ. Any other tactic (`simp`,
+`omega`, `ring`, `norm_num`, …) hands its goal to the native prover. A
+block it does not manage is left to Lean, as before. Nothing in it is
+trusted: the proof term is checked by the kernel against the statement.
+Names resolve as in the generated Lean: hypotheses, then the theorem's
+namespaces, then the root; a Mathlib lemma at ℝ falls back to its fact
+in `NativeReal.lean`, as no instance search is done.
 
 Next, by value:
+- sets, through the same kind of snapshot (five of the 20-module
+  benchmark's remaining seven);
 - more of ℝ: linear arithmetic over ordered fields (`linarith`'s job),
   and ring identities over ℝ;
-- sets, through the same kind of snapshot.
-
-`by:` blocks are Lean tactic text, so they always need Lean, or a
-certificate made with it.
+- more tactics: `rw`, `cases`/`rcases`/`obtain`, `simp` with lemmas.
 
 ## Plan
 

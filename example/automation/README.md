@@ -52,9 +52,9 @@ and its statement linked back by hash (`doc/independent_verification.md`).
   All of these also work over the project's own definitions and types,
   recursive ones included. That is how the `gauss`, `sum_odd`, `pow2` and
   `Tree` induction steps close.
-- **What still needs Lean:** only the `Support` lemmas' `by:` blocks,
-  which are Lean tactic text. Every other obligation, over ℕ, ℤ, ℝ and
-  the project's own types, is proved natively.
+- **Nothing needs Lean:** all 41 obligations are proved natively, the
+  `Support` lemmas' `by:` blocks included (since 0.17.0 a subset of
+  Lean's tactics runs natively: `lib/src/native/native_tactics.dart`).
 
 Native proving closes five obligations Lean's strategies leave open:
 - `pow2_ge_square` and `pow2_ge_square_search`. Their step

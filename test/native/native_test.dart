@@ -11,13 +11,12 @@ import 'package:prooflang/src/kernel/kernel_env.dart' as k;
 import 'package:prooflang/src/kernel/kernel_expr.dart' as k;
 import 'package:prooflang/src/kernel/kernel_name.dart';
 import 'package:prooflang/src/kernel/kernel_writer.dart';
-import 'package:prooflang/src/lean/lean_names.dart';
-import 'package:prooflang/src/native/native_build.dart';
 import 'package:prooflang/src/native/native_elaborator.dart';
 import 'package:prooflang/src/native/native_prover.dart';
 import 'package:test/test.dart';
 
 import '../semantics/support.dart';
+import 'native_support.dart';
 
 /// Proving without Lean: ProofLang statements elaborated to kernel terms
 /// (`NativeElaborator`), proved by `NativeProver`, and the proofs checked
@@ -251,55 +250,15 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
   /// the native prover, induction allowed. Theorem name → proved (and
   /// then accepted by the kernel). With [real], over the ℝ snapshot.
   Map<String, bool> provesEach(String source, {bool real = false}) {
-    final env = checkCertificate(
-      real
-          ? loadRealSnapshot()
-          : File('lib/src/native/init_snapshot.plcert').readAsLinesSync(),
-    ).env;
-    final kernel = Kernel(env);
-    final prover = NativeProver(env);
-    final elaborator = NativeElaborator(null, env);
-    final c = compileOne(source);
-    expectClean(c);
-    final m = moduleNamed(c, 'M');
-    for (final d in m.decls) {
-      final name = KName.parse(LeanNames.declaration(d.ref));
-      if (d is IrInductive) {
-        // As the native build adds them: a mutual group once, together.
-        final group = NativeElaborator.mutualGroupOf(m.decls, d);
-        if (!identical(group.first, d)) continue;
-        final failure = addNativeInductives(group, elaborator, kernel);
-        if (failure != null) fail('${d.ref.name}: $failure');
-      } else if (d is IrDefinition) {
-        final (type, value) = elaborator.definition(d, name);
-        kernel.add(
-          k.DefinitionDecl(
-            name,
-            const [],
-            type,
-            value,
-            nativeHints(value, env),
-          ),
-        );
-        elaborator.constants[d.ref] = name;
-        prover.projectDefinitions.add(name);
-        if (d.recursive) prover.recursiveDefinitions.add(name);
-      }
-    }
+    final m = NativeModule(source, real: real);
     return {
-      for (final o in m.obligations)
-        (o.origin as TheoremOrigin).theorem.name: () {
-          final statement = elaborator.statement(o.context, o.goal);
-          final proof = prover.prove(statement, induction: true);
+      for (final MapEntry(key: name, value: (statement, _))
+          in m.statements.entries)
+        name: () {
+          final proof = m.prover.prove(statement, induction: true);
           if (proof == null) return false;
-          kernel.add(
-            k.TheoremDecl(
-              KName.parse('native_${counter++}'),
-              const [],
-              statement,
-              proof,
-            ),
-          );
+          // The kernel must accept it (else the test fails loudly).
+          expect(m.accepts(statement, proof), isTrue, reason: name);
           return true;
         }(),
     };

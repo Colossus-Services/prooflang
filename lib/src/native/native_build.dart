@@ -26,6 +26,7 @@ import '../proof/proof_planner.dart';
 import '../std/prelude.dart';
 import 'native_elaborator.dart';
 import 'native_prover.dart';
+import 'native_tactics.dart';
 
 /// What `build --native` did: per obligation (by Lean name), proved
 /// natively, or why not (it then needs Lean).
@@ -335,11 +336,14 @@ String? _proveOne(
   final plan = a.plan;
   KName? cite;
   var induction = false;
+  String? tacticText;
   switch (plan) {
     case SorryPlan():
       return 'no proof given';
-    case TacticPlan():
-      return 'a `by:` block is Lean tactic text';
+    case TacticPlan(:final text):
+      // Run natively when its tactics are in the native subset
+      // ([NativeTactics]); else it is left to Lean.
+      tacticText = text;
     case StepsPlan() || CalcPlan():
       return 'claims and calculations are not proved natively yet';
     case ReferencePlan(:final theorem):
@@ -372,8 +376,23 @@ String? _proveOne(
     return 'outside the native fragment (its statement does not elaborate '
         'at ℕ)';
   }
-  final proof = prover.prove(statement, cite: cite, induction: induction);
-  if (proof == null) return 'no native proof found';
+  final Expr? proof;
+  if (tacticText != null) {
+    final tactics = NativeTactics(kernel.env, prover);
+    proof = tactics.prove(
+      statement,
+      a.obligation.context.length,
+      tacticText,
+      a.leanName,
+    );
+    if (proof == null) {
+      return 'a `by:` block not run natively '
+          '(${tactics.lastFailure ?? 'not closed'})';
+    }
+  } else {
+    proof = prover.prove(statement, cite: cite, induction: induction);
+    if (proof == null) return 'no native proof found';
+  }
   try {
     kernel.add(
       TheoremDecl(KName.parse(a.leanName), const [], statement, proof),
