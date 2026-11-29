@@ -25,6 +25,11 @@ import Mathlib.Basic.Real.Basic
 -- Sets and `Real.sqrt`, as `Prelude.set` and `sqrt` import them.
 import Mathlib.Data.Set.Basic
 import Mathlib.Analysis.Real.Sqrt
+-- `Nat.Prime`, for projects naming it (`extern NatPrime = Nat.Prime`),
+-- with factorials and the infinitude of primes.
+import Mathlib.Data.Nat.Prime.Defs
+import Mathlib.Data.Nat.Prime.Infinite
+import Mathlib.Data.Nat.Factorial.Basic
 
 namespace ProofLang.Native.Real
 

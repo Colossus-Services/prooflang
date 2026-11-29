@@ -363,14 +363,39 @@ subset of Lean's tactics: `intro`, `exact` and `apply` (terms with
 implicit arguments solved by unification, `⟨…⟩`, dot notation, nested
 `by`, `+ - *`), `rfl`, `unfold`, `by_contra`, `constructor`, `exfalso`,
 `assumption`, `induction … with` on ℕ, and (since 0.18.0) `rintro`,
-`obtain` and `rcases` with `⟨…⟩`, names, `_` and `rfl` patterns. Any
-other tactic (`simp`,
-`omega`, `ring`, `norm_num`, …) hands its goal to the native prover. A
+`obtain` and `rcases` with `⟨…⟩`, names, `_` and `rfl` patterns. Since
+0.19.0 also:
+- `have` (named, `this`, `:= by` blocks), `show`, `refine` with `?_`,
+  bullets `·`, `subst`, `by_cases`, and `|` alternatives in patterns;
+- `rw`/`rwa`/`simp only` with rules (`←`, `at h ⊢`). A rule is matched by
+  unification, its occurrences abstracted into a motive, and the rewrite
+  proved by `congrArg` (`propext` for `↔`). Under binders, a rule `f x =
+  …` rewrites `f` itself by `funext`. `simp only` unfolds the definitions
+  among its rules;
+- `induction` that generalizes the hypotheses mentioning its variable, as
+  Lean's does, and `induction … using r` (`Nat.strongRecOn`);
+- Lean propositions in terms: `∀`/`∃`/`fun` binders (their types found by
+  unification), `¬`, `∧ ∨ → ↔`, relations, `∣`, arithmetic, `@f`,
+  `(t).f`;
+- `by` inside a term postponed until its type is known.
+
+Any other tactic (`simp`, `omega`, `ring`, `norm_num`, …) hands its goal
+to the native prover, which also splits a disequality `a ≠ b` into `a <
+b` and `a > b`, and refutes contradictory hypotheses, as `omega` would. A
 block it does not manage is left to Lean, as before. Nothing in it is
 trusted: the proof term is checked by the kernel against the statement.
 Names resolve as in the generated Lean: hypotheses, then the theorem's
 namespaces, then the root; a Mathlib lemma at ℝ falls back to its fact
 in `NativeReal.lean`, as no instance search is done.
+
+**Claims and calculations** (since 0.19.0, `native_plans.dart`):
+ProofLang's own structured proofs. Each claim and each link of a `calc:`
+is proved natively by its own step, then they are assembled. The claims
+become β-redexes under the context, and the links are chained by
+`Eq.subst` or the carrier's transitivity. **Euclid**
+(`example/lean_to_prooflang/euclid`) proves 9 of its 12 obligations
+natively, Euclid's theorem included, pinned by
+`test/native/native_examples_test.dart`.
 
 Next, by value:
 - type classes: instance parameters, and class operations through their

@@ -243,14 +243,183 @@ theorem t: 6 ∈ Evens
       );
     });
 
-    test('obtain with more than one pattern is not taken for one', () {
-      // `h | h` (alternatives) is outside the subset: not run as `h`.
+    test('obtain with alternatives makes a goal per case', () {
+      // `h | h` on `p ∨ q`: two goals, closed in order.
       expect(
         runs(
-          'theorem t(p: Prop, h: p ∨ p): p',
-          'obtain h | h := h\nexact h\nexact h',
+          'theorem t(p, q: Prop, h: p ∨ q): q ∨ p',
+          'obtain hp | hq := h\nexact Or.inr hp\nexact Or.inl hq',
+        ),
+        isTrue,
+      );
+      // An ascription is still outside the subset: not dropped.
+      expect(
+        runs(
+          'theorem t(p: Prop, h: p ∧ p): p',
+          'obtain ⟨a, b⟩ : p ∧ p := h\nexact a',
         ),
         isFalse,
+      );
+    });
+  });
+
+  group('have, show, refine, bullets, by_cases, subst', () {
+    test('have (named, `this`, `:= by`) and show', () {
+      const source = 'theorem t(p, q: Prop, hp: p, hpq: p → q): q';
+      expect(runs(source, 'have h : q := hpq hp\nexact h'), isTrue);
+      expect(runs(source, 'have := hpq hp\nexact this'), isTrue);
+      expect(runs(source, 'have h : q := by\n  exact hpq hp\nexact h'), isTrue);
+      expect(runs(source, 'show q\nexact hpq hp'), isTrue);
+    });
+
+    test('refine with ?_ holes, and bullets', () {
+      expect(
+        runs(
+          'theorem t(p, q: Prop, hp: p, hq: q): p ∧ q',
+          'refine ⟨?_, hq⟩\nexact hp',
+        ),
+        isTrue,
+      );
+      expect(
+        runs(
+          'theorem t(p: Prop): p ∨ ¬p',
+          'by_cases h : p\n· exact Or.inl h\n· exact Or.inr h',
+        ),
+        isTrue,
+      );
+    });
+
+    test('subst rewrites the other hypotheses too', () {
+      expect(
+        runs(
+          'theorem t(a, b ∈ ℕ, h: a = b, hb: b = 3): a = 3',
+          'subst h\nexact hb',
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('rw and simp only', () {
+    const source = 'theorem t(a, b ∈ ℕ, h: a = b, h2: a = 3): b = 3';
+
+    test('rw at the goal (then rfl), at a hypothesis, rwa, ←', () {
+      expect(
+        runs('theorem t(a, b ∈ ℕ, h: a = b): a + 0 = b', 'rw [h]'),
+        isTrue,
+      );
+      expect(runs(source, 'rw [h] at h2\nexact h2'), isTrue);
+      expect(runs(source, 'rwa [h] at h2'), isTrue);
+      expect(runs(source, 'rw [← h]\nexact h2'), isTrue);
+    });
+
+    test('simp only unfolds definitions; simpa', () {
+      const double = '''
+definition double(n ∈ ℕ) → ℕ:
+    n + n
+''';
+      expect(
+        runs(
+          '${double}theorem t(n ∈ ℕ): double(n) = n + n',
+          'simp only [double]',
+        ),
+        isTrue,
+      );
+      expect(
+        runs(
+          '${double}theorem t(n ∈ ℕ, h: double(n) = 4): n + n = 4',
+          'simpa [double] using h',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a rule rewrites under binders, through funext', () {
+      // `∀ p, P p ↔ Q p` rewrites `P p` under `∃ p`.
+      expect(
+        runs('''
+definition P(p ∈ ℕ) → Prop:
+    p ≥ 2
+
+definition Q(p ∈ ℕ) → Prop:
+    2 ≤ p
+
+theorem t(m ∈ ℕ, e: ∀ p ∈ ℕ: P(p) ↔ Q(p), h: ∃ p ∈ ℕ: Q(p) ∧ p ∣ m):
+    ∃ p ∈ ℕ: P(p) ∧ p ∣ m
+''', 'simp only [e]\nexact h'),
+        isTrue,
+      );
+    });
+  });
+
+  group('Lean terms', () {
+    test('propositions with inferred binders, ¬, ∣ and fun', () {
+      expect(
+        runs(
+          'theorem t(m ∈ ℕ, h: ¬ ∀ d ∈ ℕ: d ∣ m): ∃ d ∈ ℕ: ¬ d ∣ m',
+          'have h2 : ¬ ∀ d, d ∣ m := h\n'
+              'rw [Classical.not_forall] at h2\nexact h2',
+        ),
+        isTrue,
+      );
+      expect(runs('theorem t(p: Prop): p → p', 'exact fun h => h'), isTrue);
+    });
+
+    test('dot notation on constants and terms, and @', () {
+      const source = 'theorem t(p, q: Prop, h: ¬ (p ∨ q)): ¬ p ∧ ¬ q';
+      expect(runs(source, 'exact not_or.mp h'), isTrue);
+      expect(runs(source, 'exact (not_or).mp h'), isTrue);
+      expect(
+        runs('theorem t(p, q: Prop, hp: p): p ∨ q', 'exact @Or.inl p q hp'),
+        isTrue,
+      );
+    });
+  });
+
+  group('induction, generalized and by an eliminator', () {
+    test('a hypothesis on the variable is generalized', () {
+      // `h : d ≤ n` reverted, then introduced again in each case.
+      expect(
+        runs(
+          'theorem t(d, n ∈ ℕ, h: d ≤ n): d ≤ n + 0',
+          'induction n with\n| zero => exact h\n| succ k ih => exact h',
+        ),
+        isTrue,
+      );
+    });
+
+    test('using Nat.strongRecOn', () {
+      expect(
+        runs(
+          'theorem t(n ∈ ℕ): n = n',
+          'induction n using Nat.strongRecOn with\n| ind n ih => rfl',
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('the prover behind tactics', () {
+    test('a disequality is split (what omega does with ≠)', () {
+      expect(
+        runs(
+          'theorem t(d, m ∈ ℕ, h1: d ≤ m, h2: d ≠ m): d < m',
+          'omega',
+          fallback: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('a `by` waits until its type is known', () {
+      // `Nat.le_trans h ?_`: the middle term from `h`, then `by omega`.
+      expect(
+        runs(
+          'theorem t(a, b ∈ ℕ, h: a ≤ b): a ≤ b + 1',
+          'exact Nat.le_trans h (by omega)',
+          fallback: true,
+        ),
+        isTrue,
       );
     });
   });

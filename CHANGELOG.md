@@ -1,3 +1,52 @@
+## 0.19.0
+
+ProofLang's own structured proofs run natively, and the tactic subset
+grows to cover Euclid: 9 of its 12 obligations need no Lean, Euclid's
+theorem included.
+
+- **Claims and calculations natively** (`native_plans.dart`). Every
+  plan goes through one prover: strategies, `by:` blocks, citations,
+  claims and `calc:` links.
+  - Each claim and link is proved as a closed statement of its own.
+  - Claims are assembled as β-redexes under the context, so no proof is
+    repeated.
+  - Links are chained by `Eq.subst`, or by the carrier's transitivity for
+    `≤`/`<` (ℕ, ℤ, ℝ).
+  - `strategy simplify/rewrite(using = […])` runs as `simp only`/`rw`
+    through the tactics, then the prover.
+- **Tactics:**
+  - `have` (named, `this`, `:= by` blocks), `show`, `refine` with `?_`,
+    bullets `·`, `subst`, `by_cases`, `simpa … using`;
+  - `rcases`/`obtain` with `|` alternatives;
+  - `rw`/`rwa`/`simp only` with rules (`←`, `at h ⊢`). Matches are found
+    by unification and proved through `congrArg` (`propext` for `↔`). A
+    rule `f x = …` rewrites under binders through `funext`, and `simp
+    only` unfolds definitions;
+  - `induction` generalizing the hypotheses on its variable, and
+    `induction … using Nat.strongRecOn`.
+- **Lean terms:** a Pratt parser with Lean's precedences.
+  - `∀`/`∃`/`fun` binders, their types found by unification (a local is
+    retyped once its type is solved).
+  - `¬`, connectives, relations, `∣`, arithmetic, `@f`, `(t).f`, and dot
+    notation on constants.
+  - A `by` inside a term is postponed until its type is known.
+- **The prover behind tactics** splits `a ≠ b` into `a < b` and `a > b`,
+  refutes contradictory hypotheses (`1 ≤ 0`, then
+  `Nat.not_succ_le_zero`), and introduces a goal's premises. Each proof
+  it returns is checked before it stands for a goal.
+- **`extern` constants** (`NatPrime = Nat.Prime`) elaborate to the
+  library constant, and the Mathlib snapshot gains `Nat.Prime`,
+  `Nat.factorial` and the lemmas Euclid cites.
+- **Fixes:**
+  - β-reduction with an open argument (inside an eliminator's binders) no
+    longer captures variables;
+  - when a block's tactics run out with goals left, those goals go to the
+    prover as the tactics left them;
+  - the engine's inferences do not check universe parameters, since its
+    terms carry universe metavariables.
+- **Tests:** tactic tests for each addition (fallback off where possible),
+  claims and `calc` through `build --native`, and a pin of Euclid's 9.
+
 ## 0.18.0
 
 Sets, structures and `sqrt` natively, and destructuring patterns in `by:`

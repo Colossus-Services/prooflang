@@ -35,6 +35,16 @@ const snapshotRoots = [
   'Nat.mul_zero', 'Nat.zero_mul', 'Nat.left_distrib', 'Nat.right_distrib',
   'Nat.mul_add', 'Nat.add_mul', 'Nat.le_refl', 'Nat.succ_le_succ',
   'Nat.lt_irrefl', 'Nat.zero_lt_succ', 'Nat.succ_ne_zero', 'Nat.le_succ',
+  // The tactics' rewriting and case splits, and the lemmas Euclid's
+  // proofs cite.
+  'propext', 'Eq.mp', 'Classical.byCases', 'Nat.not_succ_le_zero',
+  'Nat.lt_or_gt_of_ne', 'funext',
+  'Nat.strongRecOn', 'Classical.not_forall', 'Classical.not_imp',
+  'Nat.zero_dvd', 'Nat.lt_or_eq_of_le', 'Nat.mul_pos', 'Nat.succ_pos',
+  'Nat.le_of_not_lt', 'Nat.dvd_add_right', 'Nat.dvd_refl',
+  // Chaining a calculation (native_plans.dart, _transitivity).
+  'Nat.lt_of_le_of_lt', 'Nat.lt_of_lt_of_le', 'Nat.lt_trans',
+  'Int.le_trans', 'Int.lt_of_le_of_lt', 'Int.lt_of_lt_of_le', 'Int.lt_trans',
   // Natural numbers, their instances and decision procedures.
   'Decidable.decide', 'Nat.rec', 'Nat.succ', 'Nat.zero', 'Nat.decEq',
   'Nat.decLe', 'Nat.decLt', 'instDecidableEqNat', 'Nat.le', 'Nat.le.refl',
@@ -111,6 +121,11 @@ const mathlibSnapshotRoots = [
   'Set.mem_setOf_eq',
   // ℝ functions.
   'Real.sqrt', 'Real.sqrt_nonneg',
+  // Primes (Euclid's `extern NatPrime = Nat.Prime`), factorials (`n!`),
+  // and the lemmas Euclid's proofs cite.
+  'Nat.Prime', 'Nat.prime_def', 'Nat.factorial', 'Nat.factorial_pos',
+  'Nat.dvd_factorial', 'Nat.dvd_one', 'Nat.exists_prime_and_dvd',
+  'Nat.exists_infinite_primes',
   // The type, its arithmetic, order and numerals.
   'Real', 'Real.instAdd', 'Real.instSub', 'Real.instMul', 'Real.instNeg',
   'Real.instLE', 'Real.instLT', 'Real.instZero', 'Real.instOne',

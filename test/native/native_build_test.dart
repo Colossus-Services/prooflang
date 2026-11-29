@@ -41,6 +41,35 @@ void main() {
     return (j['unproved'] as Map<String, Object?>?) ?? const {};
   }
 
+  test('claims and calculations are proved natively', () async {
+    // Each claim and link proved on its own, then assembled; the kernel
+    // checks the result against the statement.
+    final (out, _) = await build('''
+module M
+
+theorem steps(a, b ∈ ℕ, h: a ≤ b): a + 1 ≤ b + 2
+proof steps:
+    have one: a + 1 ≤ b + 1
+    have two: b + 1 ≤ b + 2
+    strategy automatic
+
+theorem chain(a, b ∈ ℕ, h: a ≤ b): a * 2 < b + b + 1
+proof chain:
+    calc:
+        a * 2
+        = a + a
+        ≤ b + b
+        < b + b + 1
+''', json: true);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    final status = {
+      for (final r in records.cast<Map<String, Object?>>())
+        r['declaration']: r['status'],
+    };
+    expect(status['M.steps'], 'verified', reason: '${unproved()}');
+    expect(status['M.chain'], 'verified', reason: '${unproved()}');
+  });
+
   test('never replaces the Lean-made certificate', () async {
     // What `build --certify` wrote stands for a Lean-made certificate.
     final lean = Directory(p.join(tmp.path, 'generated', 'certificate'))
