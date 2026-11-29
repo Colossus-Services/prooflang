@@ -80,10 +80,13 @@ jobs:
           sh elan-init.sh -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      # Into ~/.cache/prooflang/mathlib-v4.36.0: the folder ProofLang finds
-      # automatically on Linux, so this job also exercises that lookup.
+      # With the command users run, into its Linux default
+      # (~/.cache/prooflang/mathlib-v4.36.0): the folder build and verify
+      # find automatically, so this job tests the command and that lookup.
       - name: Set up Mathlib
-        run: tool/setup_mathlib.sh "$HOME/.cache/prooflang/mathlib-v4.36.0"
+        run: |
+          dart run bin/prooflang.dart setup-mathlib --list
+          dart run bin/prooflang.dart setup-mathlib
 
       # Also verifies the benchmark and the example project
       # (test/lean/build_lean_test.dart). Test files run in parallel, one

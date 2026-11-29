@@ -50,5 +50,19 @@ void main() {
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );
+
+    test('the kernel checks the library certificate quickly', () async {
+      // ~7000 Mathlib declarations: 2.7 s locally since the lazy-δ failure
+      // cache (25 s before it, all but 3 s in one `simp` proof). A generous
+      // bound, so a regression shows and a slow runner does not fail it.
+      final (code, out) = await f.run(['verify', f.tmp.path, '--offline']);
+      expect(code, 1, reason: out); // strict: some theorems are not linked
+      final m = RegExp(
+        r'(\d+) declarations checked by the ProofLang kernel in (\d+) ms',
+      ).firstMatch(out);
+      expect(m, isNotNull, reason: out);
+      expect(int.parse(m!.group(1)!), greaterThan(5000));
+      expect(int.parse(m.group(2)!), lessThan(20000), reason: m.group(0));
+    }, timeout: const Timeout(Duration(minutes: 10)));
   });
 }

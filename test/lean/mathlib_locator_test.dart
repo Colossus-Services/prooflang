@@ -156,6 +156,8 @@ void main() {
               contains(cache(p.join(home(), '.cache'))),
               contains('Skipped (unusable)'),
               contains('--lean-packages'),
+              // How to set one up, with the command.
+              contains('prooflang setup-mathlib'),
             ),
           ),
         ),

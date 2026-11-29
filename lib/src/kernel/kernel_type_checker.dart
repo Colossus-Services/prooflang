@@ -99,6 +99,13 @@ final class TypeChecker {
   /// Pairs already found definitionally equal.
   final Set<(Expr, Expr)> _defEqCache = {};
 
+  /// Pairs of applications with the same head definition whose arguments
+  /// were found *not* definitionally equal in lazy δ-reduction
+  /// ([_lazyDelta]): that shortcut is not tried again for them (Lean's
+  /// kernel keeps the same failure cache). Sound: it only skips a
+  /// shortcut, and unfolding still decides.
+  final Set<(Expr, Expr)> _argsFailureCache = {};
+
   Decl? lookup(KName n) => pending[n] ?? env[n];
 
   Never fail(String message) => throw KernelError(message);
@@ -731,12 +738,17 @@ final class TypeChecker {
         } else if (hs > ht) {
           s = whnfCore(_unfold(s)!, cheapProj: true);
         } else {
+          // Same head: try the arguments before unfolding, unless that
+          // already failed for this pair (as Lean's kernel does: without
+          // the cache, the same failing comparison is retried at every
+          // level of a deep unfolding — exponential on `Rat.normalize`).
           if (t is App &&
               s is App &&
               identical(dt, ds) &&
               _sameHeadLevels(t, s) &&
-              _argsDefEq(t, s)) {
-            return (true, t, s);
+              !_argsFailureCache.contains((t, s))) {
+            if (_argsDefEq(t, s)) return (true, t, s);
+            _argsFailureCache.add((t, s));
           }
           t = whnfCore(_unfold(t)!, cheapProj: true);
           s = whnfCore(_unfold(s)!, cheapProj: true);

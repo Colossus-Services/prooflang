@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.9.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.10.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -57,7 +57,27 @@ with Mathlib `v4.36.0`.
 
 You need Lean via [elan](https://lean-lang.org/install), and a built Mathlib
 at `v4.36.0`, meaning a Lake workspace that requires it and has run
-`lake exe cache get`. One copy (~8 GB) serves every project.
+`lake exe cache get`. One copy serves every project: about 3 GB once set
+up, and leave about 8 GB free for the download.
+
+Set it up with:
+
+```sh
+prooflang setup-mathlib            # into this platform's default folder (below)
+prooflang setup-mathlib --list     # the folders it can use, numbered, with their state
+prooflang setup-mathlib -i         # list them and ask (a number, or a folder of your own)
+prooflang setup-mathlib --select 2 # into the 2nd folder of --list
+prooflang setup-mathlib --dir PATH # anywhere else (it says how to point ProofLang there)
+```
+
+It writes a Lake workspace pinned to ProofLang's Mathlib, then runs `lake
+update` and `lake exe cache get`. That downloads the prebuilt files, so
+nothing is compiled. It also checks that Lean is installed (if not, it
+prints the install command for your OS) and warns when disk space is
+short. A folder that already holds the Mathlib is left as it is
+(`--force` redoes it), a folder holding anything else (your own Lean
+project, say) is refused unless `--force`, and `--dry-run` shows the steps
+without running them. Afterwards it says which Mathlib `build` will use.
 
 ProofLang uses the first Mathlib it finds:
 
@@ -66,7 +86,7 @@ ProofLang uses the first Mathlib it finds:
 3. `prooflang.toml`: `[lean] packages = "…"`
 4. A cache folder named `prooflang/mathlib-v4.36.0`, checked automatically:
 
-   | Platform | Folders checked, in order |
+   | Platform | Folders checked, in order (the first is `setup-mathlib`'s default) |
    |---|---|
    | macOS | `~/Library/Caches`, then `$XDG_CACHE_HOME`, then `~/.cache` |
    | Linux | `$XDG_CACHE_HOME`, then `~/.cache` |
@@ -75,13 +95,6 @@ ProofLang uses the first Mathlib it finds:
 A cache folder holding a different Mathlib version is skipped with a note.
 If nothing is found, `build` reports every folder it checked. Everything
 except `build` and `verify` works without Lean.
-
-To set up the shared Mathlib on a fresh machine (in the cache folder above;
-it downloads the prebuilt files, so nothing is compiled):
-
-```sh
-tool/setup_mathlib.sh
-```
 
 ## Usage
 

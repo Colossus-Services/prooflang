@@ -1,3 +1,50 @@
+## 0.10.0
+
+Setting up Mathlib is a ProofLang command.
+
+- **`prooflang setup-mathlib`** installs the Mathlib that `build` and
+  `verify` use. It writes a Lake workspace pinned to ProofLang's Mathlib,
+  generated from the toolchain pins, then runs `lake update` and `lake exe
+  cache get`, which downloads the prebuilt files, so nothing is compiled.
+  - The default folder is the platform's native cache, the first folder
+    builds look in, so no configuration is needed afterwards:
+    `~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux,
+    `%LOCALAPPDATA%` on Windows.
+  - `--list` shows the folders ProofLang looks in, numbered, with their
+    state: ready, unusable (another version, or the prebuilt files
+    missing), or not set up.
+  - `-i` / `--interactive` lists them and asks: a number, a folder of your
+    own, or Enter for the default.
+  - `--select <n>` installs into the n-th listed folder, and `--dir
+    <folder>` anywhere else. For a folder ProofLang does not look in, it
+    says how to point ProofLang there, in this platform's shell syntax.
+  - It checks that Lean is installed first (if not, it prints elan's
+    install command for the OS) and warns when less than 8 GB is free.
+  - A folder already holding the Mathlib is left as it is; `--force` redoes
+    it, and `--dry-run` shows the steps without running them.
+  - A folder holding anything other than a ProofLang Mathlib workspace (a
+    Lean project of your own, say) is refused unless `--force`, so its
+    lakefile and toolchain are never replaced by accident.
+  - Afterwards, it says which Mathlib `build` will actually use, as the
+    locator decides: `$PROOFLANG_LEAN_PACKAGES`, or an earlier folder,
+    takes precedence over a new one.
+  - A `~` typed at the interactive prompt is the home directory.
+- **The kernel is about 9× faster on Mathlib proofs.**
+  - Lazy δ-reduction now keeps a failure cache, as Lean's kernel does.
+    When two applications with the same head definition have arguments
+    that are not equal, that comparison is not retried at each further
+    unfolding.
+  - Without the cache, one `simp` proof (`Rat.neg_divInt_neg`) took 21.7 s
+    of the 25.5 s that checking a certificate with Mathlib's reals took.
+    That certificate (6958 declarations) now checks in 2.7 s.
+  - This speeds up `verify --offline`, and the Lean test suite drops from
+    167 s to 96 s locally (52 s on two cores).
+- **"No Mathlib found"** errors now point to `prooflang setup-mathlib`.
+- **CI installs its Mathlib with `prooflang setup-mathlib`**, so every run
+  tests the command with the real Lake.
+- `tool/setup_mathlib.sh` and `tool/mathlib-workspace/` are removed; the
+  command replaces them.
+
 ## 0.9.0
 
 Native building reaches the project's own inductive types and polynomial
