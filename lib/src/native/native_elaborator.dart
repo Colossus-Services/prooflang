@@ -1349,6 +1349,8 @@ final class NativeElaborator {
       case IrBinaryOp.implies:
         // IR implications have no binder; the kernel Π does.
         return Pi(KName.anonymous, a, liftLooseBVars(b(), 1));
+      case IrBinaryOp.compose:
+        return _compose(a, b());
       default:
         throw NativeUnsupported('the operator ${op.symbol}');
     }
@@ -1472,6 +1474,34 @@ final class NativeElaborator {
       default:
         throw NativeUnsupported('the operator ${op.symbol} on ℝ');
     }
+  }
+
+  /// `f ∘ g` as Lean elaborates it, `@Function.comp α β δ f g` with
+  /// `g : α → β` and `f : β → δ` (non-dependent: their types are read off
+  /// the kernel's inference), each universe the level of its type's sort.
+  /// For [_binary].
+  Expr _compose(Expr f, Expr g) {
+    final tc = TypeChecker(env ?? (throw const NativeUnsupported('∘')));
+    final fType = tc.whnf(_typeOf(f)), gType = tc.whnf(_typeOf(g));
+    // Non-dependent: a body may mention the scope (loose variables from 1
+    // on), not the Π's own binder (0).
+    if (fType is! Pi ||
+        gType is! Pi ||
+        _hasLooseBVarBelow(fType.body, 1) ||
+        _hasLooseBVarBelow(gType.body, 1)) {
+      throw const NativeUnsupported('∘ of dependent or non-functions');
+    }
+    // The codomain, out from under the binder it does not use.
+    final delta = instantiate1(fType.body, _c('Nat'));
+    final alpha = gType.type, beta = fType.type;
+    return mkApp(
+      _c('Function.comp', [
+        _sortLevel(alpha),
+        _sortLevel(beta),
+        _sortLevel(delta),
+      ]),
+      [alpha, beta, delta, f, g],
+    );
   }
 
   /// The exponent [b] of a power on ℤ or ℝ, which must be a natural number

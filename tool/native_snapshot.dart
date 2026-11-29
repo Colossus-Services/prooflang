@@ -25,6 +25,16 @@ const snapshotRoots = [
   'Eq.refl', 'Eq.symm', 'Eq.trans', 'Eq.mpr', 'Eq.mp', 'congrArg', 'congr', //
   'of_decide_eq_true', 'of_eq_true', 'True.intro', 'And.intro', 'Or.inl',
   'Or.inr', 'Iff.intro', 'Exists.intro', 'Ne', 'Not', 'absurd', 'trivial',
+  // What `by:` blocks run natively use (native_tactics.dart): its own
+  // constants, and common `Init` lemmas the blocks cite.
+  'Function.comp', 'Classical.byContradiction', 'False.elim', 'Iff.refl',
+  'Classical.em', 'Or.elim', 'And.left', 'And.right', 'Iff.mpr',
+  'Eq.subst', 'not_exists', 'not_or', 'not_and', 'Ne.symm',
+  'Nat.add_comm', 'Nat.mul_comm', 'Nat.add_assoc', 'Nat.mul_assoc',
+  'Nat.zero_add', 'Nat.add_zero', 'Nat.mul_one', 'Nat.one_mul',
+  'Nat.mul_zero', 'Nat.zero_mul', 'Nat.left_distrib', 'Nat.right_distrib',
+  'Nat.mul_add', 'Nat.add_mul', 'Nat.le_refl', 'Nat.succ_le_succ',
+  'Nat.lt_irrefl', 'Nat.zero_lt_succ', 'Nat.succ_ne_zero', 'Nat.le_succ',
   // Natural numbers, their instances and decision procedures.
   'Decidable.decide', 'Nat.rec', 'Nat.succ', 'Nat.zero', 'Nat.decEq',
   'Nat.decLe', 'Nat.decLt', 'instDecidableEqNat', 'Nat.le', 'Nat.le.refl',
@@ -102,6 +112,9 @@ const realSnapshotRoots = [
   'ProofLang.Native.Real.le_trans', 'ProofLang.Native.Real.le_refl',
   'ProofLang.Native.Real.add_nonneg',
   'ProofLang.Native.Real.mul_self_nonneg',
+  'ProofLang.Native.Real.mul_pos', 'ProofLang.Native.Real.add_pos',
+  'ProofLang.Native.Real.lt_trans', 'ProofLang.Native.Real.lt_of_lt_of_le',
+  'ProofLang.Native.Real.lt_of_le_of_lt',
 ];
 
 /// Writes `init_snapshot.plcert` (from `Init`), or with `--real`

@@ -109,6 +109,15 @@ void main() {
         reason: 'README row for $module',
       );
     }
+    // The `Support` lemmas are hand-written `by:` blocks (no strategy, so
+    // no README row): since 0.17.0 they run natively too.
+    final support = {
+      for (final r in records)
+        if ((r['declaration'] as String).startsWith('Automation.Support.') &&
+            r['status'] == 'verified')
+          (r['declaration'] as String).substring('Automation.Support.'.length),
+    };
+    expect(support, {'double_eq', 'le_double', 'dvd_mul_of'});
   }, timeout: const Timeout(Duration(minutes: 5)));
 }
 

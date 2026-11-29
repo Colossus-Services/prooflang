@@ -38,4 +38,19 @@ theorem add_nonneg {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) : 0 ≤ x + y :=
 
 theorem mul_self_nonneg (x : ℝ) : 0 ≤ x * x := _root_.mul_self_nonneg x
 
+theorem mul_pos {x y : ℝ} (hx : 0 < x) (hy : 0 < y) : 0 < x * y :=
+  _root_.mul_pos hx hy
+
+theorem add_pos {x y : ℝ} (hx : 0 < x) (hy : 0 < y) : 0 < x + y :=
+  _root_.add_pos hx hy
+
+theorem lt_trans {x y z : ℝ} (h1 : x < y) (h2 : y < z) : x < z :=
+  _root_.lt_trans h1 h2
+
+theorem lt_of_lt_of_le {x y z : ℝ} (h1 : x < y) (h2 : y ≤ z) : x < z :=
+  _root_.lt_of_lt_of_le h1 h2
+
+theorem lt_of_le_of_lt {x y z : ℝ} (h1 : x ≤ y) (h2 : y < z) : x < z :=
+  _root_.lt_of_le_of_lt h1 h2
+
 end ProofLang.Native.Real

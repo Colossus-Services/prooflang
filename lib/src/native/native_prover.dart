@@ -1136,7 +1136,12 @@ final class NativeProver {
     'ProofLang.Native.Real.mul_self_nonneg',
     'ProofLang.Native.Real.mul_nonneg',
     'ProofLang.Native.Real.add_nonneg',
+    'ProofLang.Native.Real.mul_pos',
+    'ProofLang.Native.Real.add_pos',
     'ProofLang.Native.Real.le_trans',
+    'ProofLang.Native.Real.lt_trans',
+    'ProofLang.Native.Real.lt_of_lt_of_le',
+    'ProofLang.Native.Real.lt_of_le_of_lt',
   ];
 
   /// A proof of [goal] by one of [_lemmas], or null. A closer of

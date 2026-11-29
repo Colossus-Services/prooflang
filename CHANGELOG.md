@@ -1,3 +1,51 @@
+## 0.17.0
+
+Hand-written `by:` blocks run natively, for a subset of Lean's tactics.
+
+- **A native tactic engine** (`lib/src/native/native_tactics.dart`) runs
+  a `by:` block's Lean tactic text and builds a kernel proof term. It
+  covers:
+  - `intro`, through `¬` and definitions that unfold to `∀`/`→`;
+  - `exact` and `apply`, with terms built from hypotheses and library
+    constants, `_`, numerals, `⟨…⟩`, dot notation (`h.symm`, `h.1`) and
+    nested `by`;
+  - `rfl`, `unfold`, `by_contra`, `constructor`, `exfalso` and
+    `assumption`;
+  - `induction n with | zero => … | succ k ih => …` on ℕ.
+- **How terms elaborate.** Implicit arguments and universe levels are
+  metavariables, solved by first-order unification. That includes
+  higher-order patterns (`?p x`) and unfolding a head definition one step.
+  There is no instance search. A Mathlib lemma whose instances only search
+  would find, such as `mul_self_nonneg`, gives way to its ℝ fact.
+- **As Lean runs them:**
+  - goals come in Lean's order, with dependent premises (an `∃`'s witness)
+    last, and a goal a sibling's tactics solved is closed already;
+  - unnamed hypotheses are inaccessible;
+  - bare `intros` introduces every binder;
+  - `by_contra` on `¬q` introduces `q`;
+  - dot notation looks at the type as written first (`h.symm` on `a ≠ b`
+    is `Ne.symm`);
+  - universe levels are fixed through the types of assigned
+    metavariables (`absurd`, `False.elim`).
+- **Any other tactic,** or one that fails, hands its goal to the native
+  prover. That includes terms outside the subset, `<;>`, and trailing
+  comments. So `simp`, `omega`, `ring` and `norm_num` close what the native
+  closers close. What neither manages is left to Lean, with the first
+  tactic that did not run in the reason.
+- **`f ∘ g`** elaborates natively, as `Function.comp`.
+- **More ℝ facts:** `mul_pos`, `add_pos`, `lt_trans`, and transitivity
+  across `<` and `≤`.
+- **The `Init` snapshot** has the tactics' constants (`Function.comp`,
+  `Classical.byContradiction`, …) and common lemmas `by:` blocks cite
+  (`Nat.add_comm`, `not_or`, `not_exists`, …).
+- **Benchmarks:** the automation benchmark proves **41 of 41** natively
+  (from 38), its `Support` `by:` blocks included. The 20-module benchmark
+  proves **16 of 23** (from 2), pinned by
+  `test/native/native_examples_test.dart`.
+- **Tests:** `native_tactics_test.dart` runs each tactic with the prover
+  fallback off, so the tactics themselves are tested. The native tests
+  share a module fixture (`native_support.dart`).
+
 ## 0.16.0
 
 Native proving reaches ℝ, and ring identities over ℤ: every obligation of

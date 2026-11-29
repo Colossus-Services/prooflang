@@ -1,0 +1,65 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:prooflang/src/cli/cli.dart';
+import 'package:test/test.dart';
+
+/// The 20-module benchmark (`example/benchmark`) built *without Lean*
+/// (`build --native`): the exact set of obligations ProofLang proves
+/// itself, most of them hand-written `by:` blocks run by the native tactic
+/// subset (`native_tactics.dart`). Each is checked by ProofLang's kernel
+/// and linked back by hash.
+void main() {
+  /// Proved natively (the rest need Lean: sets, a structure with `sqrt`,
+  /// instance parameters).
+  const native = {
+    'AdditionCommutative.addition_is_commutative',
+    'MultiplicationDistributes.mul_distributes_over_add',
+    'SquareNonnegative.square_is_nonnegative',
+    'SumFirstNaturals.gauss_sum',
+    'PositiveProduct.positive_product',
+    'ModusPonens.modus_ponens',
+    'DeMorgan.de_morgan_or',
+    'Contrapositive.contrapositive',
+    'QuantifierDuality.not_exists_iff_forall_not',
+    'ExcludedMiddle.double_negation',
+    'CompositionAssociative.composition_is_associative',
+    'InjectiveComposition.injective_comp',
+    'IdentityFunction.identity_left',
+    'Monoid.NatAddMonoid.associative',
+    'Monoid.NatAddMonoid.left_unit',
+    'Monoid.NatAddMonoid.right_unit',
+  };
+
+  test('proves exactly its pinned obligations natively', () async {
+    final tmp = Directory.systemTemp.createTempSync('prooflang_examples_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    for (final f in Directory('example/benchmark').listSync()) {
+      if (f is File && f.path.endsWith('.prooflang')) {
+        f.copySync('${tmp.path}/${f.uri.pathSegments.last}');
+      }
+    }
+    final out = StringBuffer();
+    await runCli(
+      ['build', tmp.path, '--native', '--format', 'json'],
+      out: out,
+      err: StringBuffer(),
+    );
+    final json = jsonDecode(out.toString()) as Map;
+    final records = (json['records'] as List).cast<Map<String, Object?>>();
+    final verified = {
+      for (final r in records)
+        if (r['status'] == 'verified')
+          (r['declaration'] as String).substring('Benchmark.'.length),
+    };
+    expect(verified, native);
+    for (final r in records.where((r) => r['status'] == 'verified')) {
+      expect(r['checker'], 'prooflangKernel');
+      expect(r['link'], 'hash');
+    }
+  }, timeout: const Timeout(Duration(minutes: 5)));
+}
