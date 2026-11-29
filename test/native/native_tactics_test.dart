@@ -304,8 +304,23 @@ theorem t: 6 ∈ Evens
     const source = 'theorem t(a, b ∈ ℕ, h: a = b, h2: a = 3): b = 3';
 
     test('rw at the goal (then rfl), at a hypothesis, rwa, ←', () {
+      // `rw` closes a goal whose sides are the same.
       expect(
-        runs('theorem t(a, b ∈ ℕ, h: a = b): a + 0 = b', 'rw [h]'),
+        runs('theorem t(a, b ∈ ℕ, h: a = b, c ∈ ℕ): a + c = b + c', 'rw [h]'),
+        isTrue,
+      );
+      // Not one only unfolding closes (`b + 0 = b`), as Lean's
+      // reducible `rfl`: the next tactic is meant for it. `rewrite`
+      // never closes.
+      expect(
+        runs('theorem t(a, b ∈ ℕ, h: a = b): a + 0 = b', 'rw [h]\nrfl'),
+        isTrue,
+      );
+      expect(
+        runs(
+          'theorem t(a, b ∈ ℕ, h: a = b, c ∈ ℕ): a + c = b + c',
+          'rewrite [h]\nrfl',
+        ),
         isTrue,
       );
       expect(runs(source, 'rw [h] at h2\nexact h2'), isTrue);
@@ -393,6 +408,39 @@ theorem t(m ∈ ℕ, e: ∀ p ∈ ℕ: P(p) ↔ Q(p), h: ∃ p ∈ ℕ: Q(p) ∧
         runs(
           'theorem t(n ∈ ℕ): n = n',
           'induction n using Nat.strongRecOn with\n| ind n ih => rfl',
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('review fixes (0.19.0)', () {
+    test('⟨rfl, h⟩: the later component sees the substitution', () {
+      expect(
+        runs(
+          'theorem t(x ∈ ℕ, h: x = 5 ∧ x > 3): 5 > 3',
+          'obtain ⟨rfl, hx⟩ := h\nexact hx',
+        ),
+        isTrue,
+      );
+    });
+
+    test('apply runs a postponed `by`', () {
+      expect(
+        runs(
+          'theorem t(a, b ∈ ℕ, h: a ≤ b): a ≤ b + 1',
+          'apply Nat.le_trans h (by omega)',
+          fallback: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('rw finds an instance under a binder that uses its variable', () {
+      expect(
+        runs(
+          'theorem t(a ∈ ℕ, h: a = 0): ∀ n ∈ ℕ: n ≤ n + a',
+          'rw [h]\nintro n\nexact Nat.le_refl n',
         ),
         isTrue,
       );

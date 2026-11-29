@@ -241,6 +241,10 @@ final class _Rewrite extends _Tactic {
   final bool assumption;
   final bool simp;
 
+  /// Whether the rewritten goal is closed when its sides are the same
+  /// (`rw` and `simp only` do; `rewrite` does not).
+  final bool rfl;
+
   /// The rules' text, for [simp]'s definitions (`simp only [factorial]`).
   final List<String> names;
 
@@ -250,6 +254,7 @@ final class _Rewrite extends _Tactic {
     this.goal = true,
     this.assumption = false,
     this.simp = false,
+    this.rfl = true,
     this.names = const [],
   });
 }
@@ -306,6 +311,16 @@ final class _PAlt extends _Pattern {
 /// Goals and how their proofs make one proof: what a tactic step, or a
 /// destructuring, turns a goal into.
 typedef _Split = (List<_Goal>, Expr Function(List<Expr>));
+
+/// A snapshot of the elaboration's state (see [_Run._saveMetas]): the
+/// assignments of metavariables and of universe metavariables, the
+/// postponed `by` blocks, and how many binders were retyped.
+typedef _MetaState = (
+  Map<int, Expr?>,
+  Map<KName, Level?>,
+  List<(FVar, String, List<FVar>)>,
+  int,
+);
 
 /// Parses `rcases` patterns (see [_Pattern]).
 final class _PatternParser {
@@ -535,17 +550,21 @@ final class _TacticParser {
         continue;
       }
       // `have … := by`, its tactics on the deeper lines.
-      if (line.startsWith('have') &&
+      // (`have` as a whole word: `haveI` is another tactic.)
+      if (RegExp(r'^have(\s|:)').hasMatch(line) &&
           RegExp(r':=\s*by$').hasMatch(line) &&
           i < lines.length &&
           _indent(lines[i]) > indent) {
         final head = line.substring(0, line.lastIndexOf('by')).trim();
         // (An empty block stands for the deeper lines, parsed below.)
         final have = _have(head.substring(4).trim(), const []);
+        final body = deeper();
         out.add(
           have == null
-              ? _Finish(line)
-              : _Have(have.name, have.type, null, _block(deeper())),
+              // Outside the subset: one tactic for the prover, its block
+              // with it (not run on the main goal).
+              ? _Finish([line, for (final l in body) l.trim()].join(' '))
+              : _Have(have.name, have.type, null, _block(body)),
         );
         continue;
       }
@@ -671,7 +690,12 @@ final class _TacticParser {
         final p = _termOrNull(rest.substring(at + 1).trim());
         if (p != null) return _ByCases(rest.substring(0, at).trim(), p);
       case 'rw' || 'rwa' || 'rewrite':
-        final r = _rewrite(rest, assumption: word == 'rwa');
+        // `rewrite` never tries `rfl` after; `rw` and `rwa` do.
+        final r = _rewrite(
+          rest,
+          assumption: word == 'rwa',
+          rfl: word != 'rewrite',
+        );
         if (r != null) return r;
       case 'simp' when rest.startsWith('only '):
         final r = _rewrite(rest.substring(5).trim(), simp: true);
@@ -770,6 +794,7 @@ final class _TacticParser {
     String rest, {
     bool assumption = false,
     bool simp = false,
+    bool rfl = true,
   }) {
     if (!rest.startsWith('[')) return null;
     final close = rest.indexOf(']');
@@ -810,6 +835,7 @@ final class _TacticParser {
       goal: goal,
       assumption: assumption,
       simp: simp,
+      rfl: rfl,
       names: names,
     );
   }
@@ -1194,6 +1220,38 @@ final class _Run {
   /// A proof of [g] by the native prover (its hypotheses as the
   /// statement's context), or null.
   Expr? _finish(_Goal g, [Set<FVar> split = const {}]) {
+    // The same goal (statement and hypotheses) is asked again as the
+    // fallback unwinds a block: answered once.
+    final key = (g.type, [for (final h in g.context) h.id].join(','));
+    if (_finishCache.containsKey(key)) return _finishCache[key];
+    final proof = _finishUncached(g, split);
+    _finishCache[key] = proof;
+    return proof;
+  }
+
+  /// [_finish]'s answers in this run, by goal (its type and hypotheses):
+  /// the prover is the costly part of a block, and a failing block asks
+  /// for the same goals at each level of [_runAll] it unwinds through.
+  final Map<(Expr, String), Expr?> _finishCache = {};
+
+  /// How many times this run has called the prover ([_prove]).
+  var _proverCalls = 0;
+
+  /// The prover calls a run may make: past them, goals are left (to the
+  /// prover at the top, or to Lean), so a failing block with many `≠`
+  /// hypotheses (each split twice, three deep) cannot stall a build.
+  static const _maxProverCalls = 48;
+
+  /// The prover on [statement], counted against [_maxProverCalls]; null
+  /// once they are spent. For [_finishDirect].
+  Expr? _prove(Expr statement, {bool induction = false}) {
+    if (_proverCalls >= _maxProverCalls) return null;
+    _proverCalls++;
+    return tactics.prover.prove(statement, induction: induction);
+  }
+
+  /// [_finish] without its cache.
+  Expr? _finishUncached(_Goal g, Set<FVar> split) {
     final direct = _finishDirect(g) ?? _finishBySplitting(g, split);
     if (direct != null) return direct;
     // A goal `a ≠ b` (or `p → q`, `¬p`): its premise as a hypothesis, the
@@ -1259,7 +1317,7 @@ final class _Run {
     // hypothesis of a structure type) and one bad goal must not sink the
     // whole block at the kernel.
     for (final induction in const [false, true]) {
-      final proof = tactics.prover.prove(statement, induction: induction);
+      final proof = _prove(statement, induction: induction);
       if (proof != null && _checks(proof, statement)) {
         return mkApp(proof, g.context);
       }
@@ -1274,7 +1332,7 @@ final class _Run {
       _natNumeral(BigInt.zero),
     ]);
     final absurdStatement = tc.piOver(g.context, absurd);
-    final refuted = tactics.prover.prove(absurdStatement);
+    final refuted = _prove(absurdStatement);
     if (refuted == null || !_checks(refuted, absurdStatement)) return null;
     return mkApp(_c('False.elim', [Level.zero]), [
       g.type,
@@ -1437,6 +1495,8 @@ final class _Run {
     for (var k = 0; k < 16; k++) {
       final snapshot = _saveMetas();
       if (_unify(type, g.type)) {
+        // `apply f (by tac)`: the postponed blocks, their types now known.
+        _runPostponed();
         final p = _subst(f);
         final open = [
           for (final m in premises)
@@ -1566,6 +1626,7 @@ final class _Run {
     if (!_unify(_inferType(_subst(e)), g.type)) {
       throw const _Unsupported('refine: a term of another type');
     }
+    _runPostponed();
     final holes = [..._goalHoles];
     return (
       [for (final m in holes) _premiseGoal(g, m)],
@@ -1664,8 +1725,11 @@ final class _Run {
     final rewritten = _Goal(goal.context, target);
     // `rw` closes the goal by `rfl` when it can; `rwa` by an assumption;
     // `simp only` also on `True`.
+    // `simp only` closes up to definitional unfolding (its normal forms
+    // make `p ≥ 2` and `2 ≤ p` one), `rw` only syntactically.
     final closed =
-        _closeByRfl(rewritten) ??
+        (t.rfl ? _closeBySyntacticRfl(rewritten) : null) ??
+        (t.simp ? _closeByRfl(rewritten) : null) ??
         (t.simp ? _closeTrue(rewritten) : null) ??
         (t.assumption ? _closeByAssumption(rewritten) : null);
     if (closed != null) return (const [], (_) => finish(closed));
@@ -1751,11 +1815,35 @@ final class _Run {
     // with.
     Expr? instance;
     final seen = <Expr>{};
+    // Keyed matching, as Lean's `kabstract`: a candidate has the pattern's
+    // head (constant or variable) and number of arguments before any
+    // unification, so `a` does not match `a + 0` (which only unfolds to
+    // it).
+    final (lHead, lArgs) = appSpine(_subst(l));
+    bool keyed(Expr e) {
+      final (h, xs) = appSpine(e);
+      if (xs.length != lArgs.length) return false;
+      return switch ((lHead, h)) {
+        (Const(name: final a), Const(name: final b)) => identical(a, b),
+        (FVar(), FVar()) => _isMeta(lHead) || lHead == h,
+        _ => _isMeta(lHead),
+      };
+    }
+
     bool find(Expr e) {
-      if (!seen.add(e) || e.hasLooseBVars) {
-        return e is App && (find(e.fn) || find(e.arg));
+      if (!seen.add(e)) return false;
+      // A subterm with loose variables is no instance itself, but closed
+      // instances may sit inside it, under its binders too (`∀ m, n ≤ m →
+      // f a = m`), as Lean's `kabstract` finds them.
+      if (e.hasLooseBVars) {
+        return switch (e) {
+          App(:final fn, :final arg) => find(fn) || find(arg),
+          Lam(:final type, :final body) ||
+          Pi(:final type, :final body) => find(type) || find(body),
+          _ => false,
+        };
       }
-      if (_unify(l, e)) {
+      if (keyed(e) && _unify(l, e)) {
         instance = _subst(e);
         return true;
       }
@@ -1775,6 +1863,9 @@ final class _Run {
     // The subterm matched is what gets abstracted: the instantiated left
     // side may differ from it by β (a pattern `?p x` solved as `λ x, …`),
     // which the kernel accepts in `congrArg`'s type but `==` would not.
+    // `rw [f (by tac)]`: the postponed blocks, now that matching fixed
+    // their types.
+    _runPostponed();
     final lhs = instance!, rhs = _betaAll(_subst(r));
     final proof = _subst(eq);
     if (_hasMeta(proof) || _hasLevelMeta(proof)) {
@@ -1920,7 +2011,8 @@ final class _Run {
     };
   }
 
-  /// A proof of [g] by `rfl` (bounded), or null. For `rw`'s closing step.
+  /// A proof of [g] by `rfl` (bounded definitional equality), or null.
+  /// For `simp only`'s closing step.
   Expr? _closeByRfl(_Goal g) {
     try {
       return _subst(_rfl(g));
@@ -1929,6 +2021,22 @@ final class _Run {
     } on KernelError {
       return null;
     }
+  }
+
+  /// `Eq.refl`/`Iff.refl` when [g]'s two sides are the same term, or null:
+  /// `rw`'s closing `rfl`, which Lean runs at reducible transparency, so
+  /// it must not close what only unfolding shows (`b + 0 = b`: the next
+  /// tactic is meant for that).
+  Expr? _closeBySyntacticRfl(_Goal g) {
+    final (h, xs) = appSpine(tc.whnfCore(g.type));
+    if (h is! Const) return null;
+    switch ('${h.name}') {
+      case 'Eq' when xs.length == 3 && _subst(xs[1]) == _subst(xs[2]):
+        return mkApp(Const(KName.parse('Eq.refl'), h.levels), [xs[0], xs[1]]);
+      case 'Iff' when xs.length == 2 && _subst(xs[0]) == _subst(xs[1]):
+        return App(_c('Iff.refl'), xs[0]);
+    }
+    return null;
   }
 
   /// `True.intro` when [g] is `True`. For `simp only`'s closing step.
@@ -2118,7 +2226,9 @@ final class _Run {
             final r = tc.mkLocal(_inaccessible(KName.parse('right')), args[1]);
             final both = _andThen(
               _destruct(_Goal([...without, l, r], g.type), l, items.first),
-              (goal) => _destruct(goal, r, rest),
+              // An `rfl` on the left (`⟨rfl, hx⟩`) re-introduces `r`,
+              // rewritten: the later pattern destructures that one.
+              (goal) => _destruct(goal, _current(goal, r), rest),
             );
             return _wrap(
               both,
@@ -2130,6 +2240,18 @@ final class _Run {
         }
         throw _Unsupported('a ⟨…⟩ pattern on ${head.name}');
     }
+  }
+
+  /// [x] as it stands in [g]: itself, or (after a substitution re-introduced
+  /// it, rewritten, under its name; see [_substitute]) the latest local of
+  /// that name. For a pattern's later components ([_destruct]).
+  FVar _current(_Goal g, FVar x) {
+    if (g.context.contains(x)) return x;
+    final name = '${tc.localOf(x).name}';
+    for (final y in g.context.reversed) {
+      if ('${tc.localOf(y).name}' == name) return y;
+    }
+    return x;
   }
 
   /// `rfl` on the equation [h] : [hType] (`x = e` or `e = x`, `x` a
@@ -2990,18 +3112,40 @@ final class _Run {
 
   /// A copy of every assignment, to undo a failed attempt with
   /// [_restoreMetas] (unification, an `apply` arity, a name's candidates).
-  (Map<int, Expr?>, Map<KName, Level?>) _saveMetas() =>
-      (Map.of(_metasResolved), Map.of(_levelMetasResolved));
+  ///
+  /// The snapshot covers everything an attempt changes: the assignments,
+  /// the postponed `by` blocks, and the binders retyped in [tc]
+  /// ([_retypes], undone in reverse).
+  _MetaState _saveMetas() => (
+    Map.of(_metasResolved),
+    Map.of(_levelMetasResolved),
+    [..._postponed],
+    _retypes.length,
+  );
 
-  /// The assignments back to [s] (from [_saveMetas]).
-  void _restoreMetas((Map<int, Expr?>, Map<KName, Level?>) s) {
+  /// The assignments back to [s] (from [_saveMetas]), with the postponed
+  /// blocks and the binders' types as they were then.
+  void _restoreMetas(_MetaState s) {
     _metasResolved
       ..clear()
       ..addAll(s.$1);
     _levelMetasResolved
       ..clear()
       ..addAll(s.$2);
+    _postponed
+      ..clear()
+      ..addAll(s.$3);
+    while (_retypes.length > s.$4) {
+      final (x, type) = _retypes.removeLast();
+      tc.retypeLocal(x, type);
+    }
   }
+
+  /// Each binder retyped in [tc] once its metavariable type was solved
+  /// ([_assign]), with its type before: what [_restoreMetas] undoes when
+  /// the attempt that solved it is abandoned (the checker's context is
+  /// not rolled back by itself).
+  final List<(FVar, Expr)> _retypes = [];
 
   /// Whether [e] is a metavariable (assigned or not; [_subst] first to
   /// see an assigned one's value). For [_unifyCore] and [_pattern].
@@ -3272,7 +3416,10 @@ final class _Run {
       // Binders whose type mentioned it now have their real type.
       for (final x in _openTypedLocals) {
         final type = tc.localOf(x).type;
-        if (_mentionsFVar(type, m)) tc.retypeLocal(x, _subst(type));
+        if (_mentionsFVar(type, m)) {
+          _retypes.add((x, type));
+          tc.retypeLocal(x, _subst(type));
+        }
       }
       return true;
     }

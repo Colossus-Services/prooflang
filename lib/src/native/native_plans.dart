@@ -311,12 +311,14 @@ final class NativePlanProver {
       throw NotNative('a calculation chaining $r and $s here');
     }
     final b = rxs.last;
+    // The result's relation is the strict one when either is: built from
+    // that link's own head *and* its type and instance arguments (`LT.lt`
+    // takes `instLTNat`, not the `≤` link's `instLENat`).
     final strict = r == 'LT.lt' || s == 'LT.lt';
-    final result = mkApp(strict ? (r == 'LT.lt' ? rh : sh) : rh, [
-      ...rxs.sublist(0, rxs.length - 2),
-      a,
-      c,
-    ]);
+    final (head, prefix) = !strict || r == 'LT.lt'
+        ? (rh, rxs.sublist(0, rxs.length - 2))
+        : (sh, sxs.sublist(0, sxs.length - 2));
+    final result = mkApp(head, [...prefix, a, c]);
     return (
       mkApp(Const(KName.parse(lemma), const []), [a, b, c, p, q]),
       result,

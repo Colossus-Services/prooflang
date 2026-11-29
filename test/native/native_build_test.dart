@@ -60,6 +60,14 @@ proof chain:
         = a + a
         ≤ b + b
         < b + b + 1
+
+theorem mixed(a, b ∈ ℕ, h: a ≤ b): a < b + 1
+proof mixed:
+    calc:
+        a
+        ≤ b
+        < b + 1
+        = b + 1
 ''', json: true);
     final records = (jsonDecode(out) as Map)['records'] as List;
     final status = {
@@ -68,6 +76,8 @@ proof chain:
     };
     expect(status['M.steps'], 'verified', reason: '${unproved()}');
     expect(status['M.chain'], 'verified', reason: '${unproved()}');
+    // `≤` then `<` then `=`: the strict link's instance carries on.
+    expect(status['M.mixed'], 'verified', reason: '${unproved()}');
   });
 
   test('never replaces the Lean-made certificate', () async {
