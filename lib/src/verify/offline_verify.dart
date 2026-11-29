@@ -166,9 +166,11 @@ OfflineVerification verifyOffline({
   // hash equally.
   final linker = _StatementLinker(cert, known, identity, typeOf);
   // A structure's projection functions convert to field accesses, as
-  // ProofLang elaborates `p.x`.
+  // ProofLang elaborates `p.x`. Not a class's: ProofLang elaborates class
+  // fields as constants (`Zero.zero ℕ _`), which `known` links as such.
   for (final m in modules) {
     for (final d in m.decls.whereType<IrStructure>()) {
+      if (d.isClass) continue;
       for (final f in d.fields) {
         final ref = ConstRef(d.ref.module, '${d.ref.name}.${f.name}');
         linker.projections[LeanNames.declaration(ref)] = (
@@ -316,24 +318,22 @@ OfflineVerification verifyOffline({
             statement: a.obligation.goal,
           ),
         );
+        // Unlike a theorem's, a differing hash is not a hard failure: the
+        // law at the instance's fields is ProofLang's own instantiation,
+        // which Lean may write in another form (a field given through a
+        // definition, a numeral, η/β forms). It stays unlinked, as before
+        // 0.12.0: strict mode refuses it, --trust-elaboration accepts it.
         final r = linker.link(decl, expected);
-        if (r == _Link.mismatch) {
-          records.add(
-            record(
-              a,
-              VerificationStatus.failed,
-              axioms: axioms,
-              reason:
-                  'the certified law states something else than the '
-                  'ProofLang law at this instance (semantic hashes differ): '
-                  'certified ${linker.lastStatement}, ProofLang '
-                  '${const IrPrinter().sequent(a.obligation.context, a.obligation.goal)}',
-            ),
-          );
-          continue;
-        }
         link = r == _Link.hash ? StatementLink.hash : StatementLink.source;
-        if (r != _Link.hash) weak = 'the law could not be converted back';
+        if (r == _Link.mismatch) {
+          weak =
+              'the certified law converts to another form than the '
+              'ProofLang law at this instance: certified '
+              '${linker.lastStatement}, ProofLang '
+              '${const IrPrinter().sequent(a.obligation.context, a.obligation.goal)}';
+        } else if (r != _Link.hash) {
+          weak = 'the law could not be converted back';
+        }
     }
     // What the statement means rests on its meaning closure being genuine.
     final m = meaning.check(decl);
@@ -550,8 +550,9 @@ final class _MeaningChecker {
 
   /// A native elaborator that knows every project constant under its
   /// certificate name, the project's inductive types, and the
-  /// certificate's environment (to type equations): what [_nativeLinked]
-  /// and [_nativeLinkedInductive] recompile with. Fresh per use, since
+  /// certificate's environment (to type equations): what [_nativeLinked],
+  /// [_provedLinked], [_nativeLinkedInductive] and
+  /// [_nativeLinkedStructure] recompile with. Fresh per use, since
   /// compiling an inductive type registers its names.
   NativeElaborator _nativeElaborator() => NativeElaborator(
     {
@@ -636,7 +637,8 @@ final class _MeaningChecker {
   /// Whether the certified structure [theirs] (its type, constructor and
   /// projections) is exactly what the native compiler makes of the
   /// ProofLang structure [ours] ([NativeElaborator.structure]): equal
-  /// digests, as for [_nativeLinkedInductive].
+  /// digests, as for [_nativeLinkedInductive]. For [projectLinked]; the
+  /// constructor and projections are then linked with the structure.
   bool _nativeLinkedStructure(IrStructure ours, InductiveDecl theirs) {
     try {
       final (type, ctor, projections) = _nativeElaborator().structure(
@@ -657,10 +659,15 @@ final class _MeaningChecker {
   }
 
   /// Whether the certificate's project declaration [name] means the
-  /// ProofLang one: a definition or axiom converted back has its hash; a
-  /// definition or inductive type (with its constructors) compiled
-  /// natively is what the native compiler makes of ProofLang's. Other
-  /// kinds (structures, instances) are not linked yet.
+  /// ProofLang one:
+  /// - a definition or axiom converted back has its hash;
+  /// - a definition, inductive type or structure (with its constructors and
+  ///   projections) is what the native compiler makes of ProofLang's
+  ///   (equal digests);
+  /// - a definition, or a law (as `λ params, statement`), is proved equal
+  ///   to that native compilation ([_provedLinked]).
+  ///
+  /// Classes and instances (as values) are not linked.
   bool projectLinked(String name) => _projectCache[name] ??= () {
     final owner = _constructorOwnersResolved[name];
     if (owner != null) return projectLinked(owner);
@@ -794,10 +801,15 @@ final class _StatementLinker {
 
   _StatementLinker(this.cert, this.known, this.identity, this.typeOf);
 
-  /// The project structures' projection functions and fields, for
-  /// converting field accesses back (see [LeanToIr.knownProjections] and
-  /// [LeanToIr.knownStructureFields]). Filled by [verifyOffline].
+  /// The project structures' projection functions, for converting field
+  /// accesses back ([LeanToIr.knownProjections]). Filled by
+  /// [verifyOffline]; classes are left out.
   final Map<String, (ConstRef, String, int)> projections = {};
+
+  /// The project structures' fields, for converting kernel projections
+  /// back ([LeanToIr.knownStructureFields]). Filled by [verifyOffline],
+  /// for structures without parents (Lean numbers fields after a
+  /// parent's); classes are left out.
   final Map<String, (ConstRef, List<String>)> structureFields = {};
 
   _Link link(TheoremDecl decl, String? expected) {

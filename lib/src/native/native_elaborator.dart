@@ -893,6 +893,12 @@ final class NativeElaborator {
           KName.parse(binder.name),
           ty,
           _under([ty], () => go(body, 1)),
+          // The binder's kind, as Lean's: digests include it.
+          switch (binder.info.name) {
+            'implicit' => BinderInfo.implicit,
+            'instance' => BinderInfo.instImplicit,
+            _ => BinderInfo.defaultInfo,
+          },
         );
       // Any other application whose head is a variable (a law's
       // `op(op(a, b), c)`, `op` a parameter): applied as it is.

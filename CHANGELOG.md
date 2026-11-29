@@ -17,7 +17,12 @@ Every example project now verifies with no `--trust-elaboration`.
   Lean's (definitionally, so with no axioms).
 - **Instance laws link by hash.** Each law's theorem, the law at the
   instance's fields, converts back to the obligation's statement, like a
-  theorem. A different statement fails, with both statements shown.
+  theorem. A law that converts to another form stays unlinked, with both
+  forms shown: refused strictly, accepted with `--trust-elaboration`, as
+  before. That covers a field given through a definition, or numerals.
+- **Projections applied to arguments** (a function-valued field,
+  `m.op(a, b)`) convert back too. A class's fields stay constants, as
+  ProofLang elaborates them.
 - **The native elaborator** also handles function types, applications of
   variables, and standard types (`ℝ`) when the environment declares them.
 - **Strict results:** the 20-module benchmark verifies **23/23** (19/23 in

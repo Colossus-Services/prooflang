@@ -50,17 +50,44 @@ instance NatAddMagma: Magma:
     op := λ a, b ↦ a + b
     laws:
         commutative: by: exact Nat.add_comm
+
+structure Fn:
+    f: ℕ → ℕ
+
+theorem fn_app(s ∈ Fn): s.f(0) = s.f(0)
+proof fn_app: by: rfl
+
+class Pointed(α: Type):
+    point: α
+
+theorem point_refl(α: Type, inst: Pointed(α), a ∈ α): a = point → point = a
+proof point_refl: by: intro h; exact h.symm
 ''';
 
   group('structures, laws and instance laws', skip: f.skip, () {
-    f.certifiedProject(source, 3);
+    f.certifiedProject(source, 5);
 
     test('link strictly, by hash', () async {
       final r = await f.offlineRecords(f.tmp.path);
-      for (final t in ['x_is_x', 'total_le', 'commutative']) {
+      // `fn_app` applies a function-valued field: Lean's over-applied
+      // projection `Fn.f s 0` converts to `s.f(0)`.
+      for (final t in ['x_is_x', 'total_le', 'commutative', 'fn_app']) {
         expect(r[t]!['status'], 'verified', reason: '$t: ${r[t]}');
         expect(r[t]!['link'], 'hash', reason: t);
       }
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('a class field is not taken for a field access', () async {
+      // ProofLang elaborates `point` as the class's constant, not as a
+      // projection: the statement must not convert to another meaning (a
+      // hard failure). Classes are not linked yet, so it is unlinked:
+      // refused strictly, accepted with --trust-elaboration.
+      final strict = await f.offlineRecords(f.tmp.path);
+      expect(strict['point_refl']!['status'], 'failed');
+      expect(strict['point_refl']!['reason'], contains('not fully linked'));
+      final trusted = await f.offlineRecords(f.tmp.path, trust: true);
+      expect(trusted['point_refl']!['status'], 'verified');
+      expect(trusted['point_refl']!['link'], 'source');
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test('a tampered projection is not linked', () async {

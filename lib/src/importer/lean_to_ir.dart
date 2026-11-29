@@ -793,12 +793,17 @@ final class LeanToIr {
           );
         });
     }
-    // A known structure's projection function, fully applied: the field
-    // access.
+    // A known structure's projection function, applied to its structure:
+    // the field access, then any further arguments (a function-valued
+    // field, `m.op(a, b)`, is Lean's `S.op m a b`).
     if (knownProjections[head.name]
         case (final structure, final field, final numParams)
-        when args.length == numParams + 1) {
-      return IrProj(structure, field, _term(args.last, s));
+        when args.length > numParams) {
+      IrTerm access = IrProj(structure, field, _term(args[numParams], s));
+      for (final a in args.skip(numParams + 1)) {
+        access = IrApp(access, _term(a, s));
+      }
+      return access;
     }
     final known = knownConstants[head.name];
     final std = _stdByLean[head.name];
