@@ -27,7 +27,9 @@ jobs:
   test:
     name: Format, analyze, test (no Lean)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The native tests load the Mathlib snapshot many times; runners vary
+    # (8 to 13 minutes for the same commit), so the limit leaves room.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: dart-lang/setup-dart@v1
