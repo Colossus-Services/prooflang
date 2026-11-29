@@ -54,20 +54,24 @@ jobs:
 
       # Mathlib with its prebuilt cache takes ~8 GB. Runners usually have
       # ~20 GB free; deleting unused toolchains takes time, so delete them
-      # one at a time (largest first), only until 15 GB are free.
+      # one at a time (largest first), only until 15 GB are free. Each
+      # removal logs what it freed and how long it took, to tune the list.
       - name: Free disk space (if needed)
         run: |
-          need=15
-          avail() { df --output=avail -BG / | tail -1 | tr -dc 0-9; }
-          echo "available: $(avail) GB (need ${need} GB)"
+          need_mb=$((15 * 1024))
+          avail_mb() { df --output=avail -BM / | tail -1 | tr -dc 0-9; }
+          start_mb=$(avail_mb)
+          echo "available: ${start_mb} MB (need ${need_mb} MB)"
           for dir in /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; do
-            [ "$(avail)" -ge "$need" ] && break
-            echo "removing $dir"
+            [ "$(avail_mb)" -ge "$need_mb" ] && break
+            before=$(avail_mb); t0=$(date +%s)
             sudo rm -rf "$dir"
-            echo "available: $(avail) GB"
+            after=$(avail_mb)
+            echo "removed $dir: freed $((after - before)) MB in $(( $(date +%s) - t0 )) s (available: ${after} MB)"
           done
-          if [ "$(avail)" -lt "$need" ]; then
-            echo "only $(avail) GB free after cleanup" >&2
+          echo "freed $(( $(avail_mb) - start_mb )) MB in total (available: $(avail_mb) MB)"
+          if [ "$(avail_mb)" -lt "$need_mb" ]; then
+            echo "only $(avail_mb) MB free after cleanup" >&2
           fi
 
       - name: Install Lean (elan)
