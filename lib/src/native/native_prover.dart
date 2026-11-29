@@ -1122,7 +1122,7 @@ final class NativeProver {
 
   /// The lemmas [_applyLemmas] tries: `Init`'s, then the ℝ facts of
   /// `NativeReal.lean` (Mathlib lemmas Lean instantiated at ℝ), which only
-  /// the ℝ snapshot has: a lemma the environment lacks is skipped.
+  /// the Mathlib snapshot has: a lemma the environment lacks is skipped.
   static const _lemmas = [
     'Nat.le_of_dvd',
     'Nat.dvd_trans',

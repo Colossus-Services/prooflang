@@ -999,7 +999,7 @@ final class NativeElaborator {
   /// snapshot, or a certificate reaching into Mathlib).
   Expr get _real {
     if (env?[KName.parse('Real')] == null) {
-      throw const NativeUnsupported('ℝ without the ℝ snapshot');
+      throw const NativeUnsupported('ℝ without the Mathlib snapshot');
     }
     return _c('Real');
   }
@@ -1173,6 +1173,35 @@ final class NativeElaborator {
           ty,
           Lam(KName.parse(binder.name), ty, _under([ty], () => go(body, 1))),
         ]);
+      // A quantifier bounded by a set, as Lean's binder predicates read:
+      // `∀ x ∈ S, P` is `∀ x, x ∈ S → P`, `∃ x ∈ S, P` is `∃ x, x ∈ S ∧ P`;
+      // the binder's type is the set's element type.
+      case IrQuant(:final kind, :final binder, :final bound?, :final body)
+          when kind == IrQuantKind.forall || kind == IrQuantKind.exists:
+        final set = go(bound);
+        final (alpha, u) = _setElement(set);
+        // `x ∈ S` under the binder x (S and its type lifted past it).
+        final alpha1 = liftLooseBVars(alpha, 1);
+        final mem = mkApp(_c('Membership.mem', [u, u]), [
+          alpha1,
+          App(_c('Set', [u]), alpha1),
+          App(_c('Set.instMembership', [u]), alpha1),
+          liftLooseBVars(set, 1),
+          BVar(0),
+        ]);
+        final p = _under([alpha], () => go(body, 1));
+        final name = KName.parse(binder.name);
+        if (kind == IrQuantKind.forall) {
+          return Pi(
+            name,
+            alpha,
+            Pi(KName.anonymous, mem, liftLooseBVars(p, 1)),
+          );
+        }
+        return mkApp(Const(KName.parse('Exists'), [u.succ()]), [
+          alpha,
+          Lam(name, alpha, mkApp(_c('And'), [mem, p])),
+        ]);
       case IrConst() || IrApp() when _projectHead(t) != null:
         final (head, args) = ir.appSpine(t);
         final ref = (head as IrConst).ref;
@@ -1234,6 +1263,66 @@ final class NativeElaborator {
       // `op(op(a, b), c)`, `op` a parameter): applied as it is.
       case IrApp(:final fn, :final arg) when ir.appSpine(t).$1 is IrBVar:
         return App(go(fn), go(arg));
+      // `{x ∈ T | P}` (no bounding set): `Set.ofPred T (λ x, P)`, as Lean
+      // elaborates set-builder notation with Mathlib.
+      case IrSetOf(:final binder, bound: null, :final predicate):
+        if (env?[KName.parse('Set.ofPred')] == null) {
+          throw const NativeUnsupported('sets without the Mathlib snapshot');
+        }
+        final ty = _binderType(binder);
+        final level = _sortLevel(ty);
+        final u = switch (level) {
+          LSucc(:final of) => of,
+          _ => throw const NativeUnsupported('a set of a non-type'),
+        };
+        return mkApp(_c('Set.ofPred', [u]), [
+          ty,
+          Lam(
+            KName.parse(binder.name),
+            ty,
+            _under([ty], () => go(predicate, 1)),
+          ),
+        ]);
+      // `s.f` on a compiled project structure: its projection `S.f` at the
+      // structure's parameters (read off the target's type), then `s`.
+      case IrProj(:final structure, :final field, :final target)
+          when constants[structure] != null &&
+              constants[ConstRef(
+                    structure.module,
+                    '${structure.name}.$field',
+                  )] !=
+                  null:
+        final s = go(target);
+        final (_, params) = appSpine(
+          TypeChecker(env ?? (throw const NativeUnsupported('a field access')))
+              .whnf(_typeOf(s)),
+        );
+        return mkApp(
+          Const(
+            constants[ConstRef(structure.module, '${structure.name}.$field')]!,
+            const [],
+          ),
+          [...params, s],
+        );
+      // A standard function the environment declares (`sqrt`: `Real.sqrt`),
+      // applied to its arguments, when it takes only explicit ones.
+      case IrApp() when _stdFunction(t) != null:
+        final entry = _stdFunction(t)!;
+        final ref = entry.ref;
+        final name = KName.parse(entry.leanConstant);
+        final decl = env![name]!;
+        final args = ir.appSpine(t).$2;
+        var type = decl.type;
+        for (var i = 0; i < args.length; i++) {
+          if (type is! Pi || type.info != BinderInfo.defaultInfo) {
+            throw NativeUnsupported('the function ${ref.name} here');
+          }
+          type = type.body;
+        }
+        if (decl.levelParams.isNotEmpty) {
+          throw NativeUnsupported('the universe-polymorphic ${ref.name}');
+        }
+        return mkApp(Const(name, const []), [for (final a in args) go(a)]);
       default:
         throw NativeUnsupported('${t.runtimeType} terms');
     }
@@ -1351,6 +1440,39 @@ final class NativeElaborator {
         return Pi(KName.anonymous, a, liftLooseBVars(b(), 1));
       case IrBinaryOp.compose:
         return _compose(a, b());
+      // Sets, as Lean elaborates them with Mathlib (v4.36.0): `⊆` is the
+      // lattice order `≤`, `∪`/`∩` its `max`/`min`, membership takes the
+      // set first.
+      case IrBinaryOp.mem || IrBinaryOp.notMem:
+        final set = b();
+        final (alpha, u) = _setElement(set);
+        final mem = mkApp(_c('Membership.mem', [u, u]), [
+          alpha,
+          App(_c('Set', [u]), alpha),
+          App(_c('Set.instMembership', [u]), alpha),
+          set,
+          a,
+        ]);
+        return op == IrBinaryOp.mem ? mem : App(_c('Not'), mem);
+      case IrBinaryOp.subset:
+        final (alpha, u) = _setElement(a);
+        return mkApp(_c('LE.le', [u]), [
+          App(_c('Set', [u]), alpha),
+          App(_c('Set.instLE', [u]), alpha),
+          a,
+          b(),
+        ]);
+      case IrBinaryOp.union || IrBinaryOp.inter:
+        final (alpha, u) = _setElement(a);
+        final (cls, inst) = op == IrBinaryOp.union
+            ? ('Max.max', 'Set.instMax')
+            : ('Min.min', 'Set.instMin');
+        return mkApp(_c(cls, [u]), [
+          App(_c('Set', [u]), alpha),
+          App(_c(inst, [u]), alpha),
+          a,
+          b(),
+        ]);
       default:
         throw NativeUnsupported('the operator ${op.symbol}');
     }
@@ -1474,6 +1596,34 @@ final class NativeElaborator {
       default:
         throw NativeUnsupported('the operator ${op.symbol} on ℝ');
     }
+  }
+
+  /// The standard function heading the application [t] (`sqrt`) when the
+  /// environment declares its Lean constant, or null. For [_t].
+  StdEntry? _stdFunction(IrTerm t) {
+    final (head, _) = ir.appSpine(t);
+    if (head is! IrConst || !head.ref.isStd) return null;
+    final entry = Prelude.byRef(head.ref);
+    if (entry == null || entry.kind != StdKind.function) return null;
+    return env?[KName.parse(entry.leanConstant)] == null ? null : entry;
+  }
+
+  /// The element type and universe of the set [s] (`s : Set.{u} α` gives
+  /// `(α, u)`), its type inferred by the kernel. For [_binary]'s set
+  /// operators.
+  (Expr, Level) _setElement(Expr s) {
+    if (env?[KName.parse('Set')] == null) {
+      throw const NativeUnsupported('sets without the Mathlib snapshot');
+    }
+    final type = TypeChecker(env!).whnfCore(_typeOf(s));
+    final (head, args) = appSpine(type);
+    if (head is! Const ||
+        '${head.name}' != 'Set' ||
+        args.length != 1 ||
+        head.levels.length != 1) {
+      throw const NativeUnsupported('a set operation on a non-set');
+    }
+    return (args.single, head.levels.single);
   }
 
   /// `f ∘ g` as Lean elaborates it, `@Function.comp α β δ f g` with

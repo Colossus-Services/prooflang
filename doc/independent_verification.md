@@ -223,17 +223,24 @@ statement linking and pins like any certificate.
   whose root list is the record of what native proofs may use. It is
   re-checked by the kernel on every native build (0.7 s), so nothing in
   it is trusted.
-- **ℝ: `lib/src/native/real_snapshot.plcert.gz`** (since 0.16.0). The
-  same roots plus Mathlib's `Real`, its instances as Lean elaborates ℝ
-  terms with them, and the facts of `lib/src/native/NativeReal.lean`:
-  Mathlib lemmas (`sq_nonneg`, `mul_nonneg`, `le_trans`, …) that Lean
-  instantiates at ℝ once, filling in their class arguments by instance
-  search. That way the native prover applies them by first-order
-  matching, with no instance search of its own. 7052 declarations,
-  re-checked on every native build of a project that mentions ℝ (2.7 s);
-  other projects use the `Init` snapshot. The facts are theorems, so
-  they add no meaning: `Real` and its instances are checked against the
-  pins like any library constant.
+- **Mathlib: `lib/src/native/mathlib_snapshot.plcert.gz`** (since 0.16.0
+  for ℝ, as `real_snapshot`; with sets and `sqrt` since 0.18.0). The same
+  roots plus:
+  - Mathlib's `Real`, `Set` and `Real.sqrt`, with the instances Lean
+    elaborates their terms with;
+  - the `Set` lemmas `by:` blocks cite (`Set.Subset.trans`,
+    `Set.union_comm`, …). They take no instance arguments, so the tactics
+    apply them by unification;
+  - the facts of `lib/src/native/NativeReal.lean`: Mathlib lemmas
+    (`sq_nonneg`, `mul_nonneg`, `le_trans`, …) that Lean instantiates at ℝ
+    once, filling in their class arguments by instance search. That way
+    the native prover applies them by first-order matching, with no
+    instance search of its own.
+
+  11035 declarations, re-checked on every native build of a project that
+  mentions ℝ or sets (3.8 s); other projects use the `Init` snapshot. The
+  facts are theorems, so they add no meaning: `Real`, `Set` and their
+  instances are checked against the pins like any library constant.
 - **Elaboration** (`native_elaborator.dart`): ProofLang IR to kernel terms,
   for natural numbers with `+ - * / % ^`, integers with `+ - * ^` and
   negation, real numbers (with the ℝ snapshot) with `+ - * /`, `^` by a
@@ -346,15 +353,18 @@ and verified with no Lean installed** (16 in 0.7.0, 25 in 0.8.0, 29 in
 included. Five of them are obligations Lean's strategies leave open:
 `pow2_ge_square` and its search variant, `two_dvd_consecutive`,
 `six_dvd_three_consecutive` and `le_of_dvd_pos`. The 20-module benchmark
-proves **16 of 23** natively (from 2 in 0.16.0), most of them `by:`
-blocks (pinned by `test/native/native_examples_test.dart`). The rest are
-about sets, a structure with `sqrt`, or have instance parameters.
+proves **22 of 23** natively (2 in 0.16.0, 16 in 0.17.0), most of them
+`by:` blocks (pinned by `test/native/native_examples_test.dart`). The one
+left, `identity_is_unique`, has a `Group(G)` instance parameter: type
+classes are not elaborated natively yet.
 
 **`by:` blocks** (since 0.17.0, `native_tactics.dart`) run natively for a
 subset of Lean's tactics: `intro`, `exact` and `apply` (terms with
 implicit arguments solved by unification, `⟨…⟩`, dot notation, nested
-`by`), `rfl`, `unfold`, `by_contra`, `constructor`, `exfalso`,
-`assumption`, and `induction … with` on ℕ. Any other tactic (`simp`,
+`by`, `+ - *`), `rfl`, `unfold`, `by_contra`, `constructor`, `exfalso`,
+`assumption`, `induction … with` on ℕ, and (since 0.18.0) `rintro`,
+`obtain` and `rcases` with `⟨…⟩`, names, `_` and `rfl` patterns. Any
+other tactic (`simp`,
 `omega`, `ring`, `norm_num`, …) hands its goal to the native prover. A
 block it does not manage is left to Lean, as before. Nothing in it is
 trusted: the proof term is checked by the kernel against the statement.
@@ -363,11 +373,11 @@ namespaces, then the root; a Mathlib lemma at ℝ falls back to its fact
 in `NativeReal.lean`, as no instance search is done.
 
 Next, by value:
-- sets, through the same kind of snapshot (five of the 20-module
-  benchmark's remaining seven);
+- type classes: instance parameters, and class operations through their
+  projection chains (`identity_is_unique`);
 - more of ℝ: linear arithmetic over ordered fields (`linarith`'s job),
   and ring identities over ℝ;
-- more tactics: `rw`, `cases`/`rcases`/`obtain`, `simp` with lemmas.
+- more tactics: `rw`, `cases`, `simp` with lemmas.
 
 ## Plan
 

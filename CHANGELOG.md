@@ -1,3 +1,41 @@
+## 0.18.0
+
+Sets, structures and `sqrt` natively, and destructuring patterns in `by:`
+blocks.
+
+- **Sets in the native elaborator,** as Lean elaborates them with
+  Mathlib:
+  - `x ∈ A` and `x ∉ A` through `Set.instMembership`;
+  - `⊆` as the lattice order `≤`, and `∪`/`∩` as `max`/`min`;
+  - `{x ∈ T | P}` as `Set.ofPred`;
+  - quantifiers bounded by a set: `∀ x ∈ S, P` is `∀ x, x ∈ S → P`, and
+    `∃ x ∈ S, P` is `∃ x, x ∈ S ∧ P`.
+- **The Mathlib snapshot,** `mathlib_snapshot.plcert.gz`, was the ℝ one.
+  It now has sets, the `Set` lemmas `by:` blocks cite, and `Real.sqrt`:
+  11035 declarations, 3.8 s to check. It is used for projects that
+  mention ℝ or sets.
+  - The `Set` lemmas take no instance arguments, so the tactics apply
+    them by unification.
+  - The tool's flag is now `--mathlib`.
+- **Structures in `build --native`:** a project structure is compiled
+  and added to the kernel, with its projections, and `s.f` elaborates to
+  `S.f`.
+- **Standard functions** whose arguments are all explicit, such as
+  `sqrt`, elaborate to their Lean constants.
+- **Tactics:**
+  - `rintro`, `obtain p := t` and `rcases t with p`, with name, `_`,
+    `rfl` and `⟨…⟩` patterns: `∃` by `Exists.elim`, `∧` by its
+    projections, and `rfl` substituting a variable through `Eq.mpr`;
+  - `+ - *` in terms, at ℕ, ℤ and ℝ.
+- **Trailing implicit arguments, as Lean fills them:** once a term's
+  explicit arguments run out, only the implicit binders its type shows are
+  filled. Definitions are not unfolded to find more, so `Set.Subset`'s
+  strict-implicit `∀ ⦃x⦄` is not taken for an argument.
+- **The certificate exporter** checks that every root exists before
+  writing anything, so a bad root no longer truncates a snapshot.
+- **The 20-module benchmark: 22 of 23** natively (from 16). The one left,
+  `identity_is_unique`, has a `Group(G)` instance parameter.
+
 ## 0.17.0
 
 Hand-written `by:` blocks run natively, for a subset of Lean's tactics.

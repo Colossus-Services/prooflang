@@ -54,16 +54,18 @@ final class NativeSnapshotError implements Exception {
 /// needs no trust).
 List<String> loadInitSnapshot() => _loadSnapshot('init_snapshot.plcert');
 
-/// The ℝ snapshot (`lib/src/native/real_snapshot.plcert.gz`): the `Init`
-/// snapshot's roots, ℝ's constants as Lean elaborates ℝ terms with them,
-/// and the facts of `NativeReal.lean`, exported from Lean with Mathlib
-/// once and re-checked by the kernel every time, like the `Init` one. It
-/// is about 4.7 times larger (2.7 s to check), so [buildNative] uses it
-/// only for projects that mention ℝ.
-List<String> loadRealSnapshot() => _loadSnapshot('real_snapshot.plcert.gz');
+/// The Mathlib snapshot (`lib/src/native/mathlib_snapshot.plcert.gz`, the
+/// ℝ snapshot of 0.16.0): the `Init` snapshot's roots, ℝ's and sets'
+/// constants as Lean elaborates their terms with Mathlib, the `Set` lemmas
+/// `by:` blocks cite, and the facts of `NativeReal.lean`. Exported from
+/// Lean with Mathlib once, and re-checked by the kernel every time, like
+/// the `Init` one. It is several times larger (about 3 s to check), so
+/// [buildNative] uses it only for projects that need it ([usesMathlib]).
+List<String> loadMathlibSnapshot() =>
+    _loadSnapshot('mathlib_snapshot.plcert.gz');
 
 /// The lines of the snapshot [file] in `lib/src/native/` (gunzipped when
-/// it ends in `.gz`). For [loadInitSnapshot] and [loadRealSnapshot].
+/// it ends in `.gz`). For [loadInitSnapshot] and [loadMathlibSnapshot].
 List<String> _loadSnapshot(String file) {
   final uri = Isolate.resolvePackageUriSync(
     Uri.parse('package:prooflang/src/native/$file'),
@@ -89,12 +91,16 @@ List<String> _loadSnapshot(String file) {
   }
 }
 
-/// Whether any of the generated modules [outputs] uses ℝ: then
-/// [buildNative] needs the ℝ snapshot ([loadRealSnapshot]). The code
-/// generator imports ℝ's library module (`Prelude.real`'s) exactly when a
-/// module mentions ℝ, so its import line tells.
-bool usesReal(List<LeanModuleOutput> outputs) {
-  final imports = [for (final i in Prelude.real.leanImports) 'import $i'];
+/// Whether any of the generated modules [outputs] uses ℝ or sets: then
+/// [buildNative] needs the Mathlib snapshot ([loadMathlibSnapshot]). The
+/// code generator imports their library modules (`Prelude.real`'s,
+/// `Prelude.set`'s) exactly when a module mentions them, so the import
+/// lines tell.
+bool usesMathlib(List<LeanModuleOutput> outputs) {
+  final imports = {
+    for (final entry in [Prelude.real, Prelude.set])
+      for (final i in entry.leanImports) 'import $i',
+  };
   return outputs.any(
     (o) => const LineSplitter()
         .convert(o.text)
@@ -102,11 +108,13 @@ bool usesReal(List<LeanModuleOutput> outputs) {
   );
 }
 
-/// The snapshot ([real]: the ℝ one), checked by the kernel;
+/// The snapshot ([mathlib]: the Mathlib one), checked by the kernel;
 /// [NativeSnapshotError] if it does not check.
-CheckedCertificate _checkedSnapshot({bool real = false}) {
+CheckedCertificate _checkedSnapshot({bool mathlib = false}) {
   try {
-    return checkCertificate(real ? loadRealSnapshot() : loadInitSnapshot());
+    return checkCertificate(
+      mathlib ? loadMathlibSnapshot() : loadInitSnapshot(),
+    );
   } on CertificateError catch (e) {
     throw NativeSnapshotError('the native snapshot does not check: $e');
   } on KernelError catch (e) {
@@ -129,7 +137,7 @@ NativeBuildResult buildNative({
   required String certificateDir,
   Map<String, String> scriptsUsed = const {},
 }) {
-  final snapshot = _checkedSnapshot(real: usesReal(outputs));
+  final snapshot = _checkedSnapshot(mathlib: usesMathlib(outputs));
   final kernel = Kernel(snapshot.env);
   final prover = NativeProver(snapshot.env);
   final elaborator = NativeElaborator(null, snapshot.env);
@@ -144,6 +152,10 @@ NativeBuildResult buildNative({
     // kernel declaration.
     final decls = byName[o.proofLangModule]?.decls ?? const <IrDecl>[];
     for (final d in decls) {
+      if (d is IrStructure) {
+        _addStructure(d, elaborator, kernel);
+        continue;
+      }
       if (d is IrInductive) {
         final group = NativeElaborator.mutualGroupOf(decls, d);
         // A mutual group is added once, at its first type.
@@ -226,7 +238,7 @@ NativeBuildResult buildNative({
 /// closure, proofs included ([meaningClosure] with `proofs`), in [env]'s
 /// order (each after what it refers to). Not the whole snapshot: the
 /// `Init` one has 2700 declarations, and a project's proofs use a part of
-/// them. (Over ℝ the part is most of the ℝ snapshot: `Real` alone, as
+/// them. (Over ℝ the part is most of the Mathlib snapshot: `Real` alone, as
 /// Cauchy sequences, brings 5500.) The quotient's declarations go
 /// together, as the kernel adds them. For [buildNative].
 List<Decl> _certifiedDecls(KernelEnv env, List<KName> roots) {
@@ -244,6 +256,41 @@ List<Decl> _certifiedDecls(KernelEnv env, List<KName> roots) {
     for (final d in env.decls)
       if (needed.contains(d.name) || (quotient && d is QuotDecl)) d,
   ];
+}
+
+/// Compiles the project structure (or class) [d] natively, as Lean
+/// declares it ([NativeElaborator.structure]: the type, `S.mk`, one
+/// projection per field), and adds it to [kernel] with its recursor, for
+/// [buildNative]. Its names are registered, so a field access `s.f`
+/// elaborates to the projection `S.f`. A failure is recorded in the
+/// elaborator's `failures`, so what mentions the structure says why.
+void _addStructure(IrStructure d, NativeElaborator elaborator, Kernel kernel) {
+  final name = KName.parse(LeanNames.declaration(d.ref));
+  // A parent's fields are counted from its declaration.
+  elaborator.structures[d.ref] = d;
+  try {
+    final (type, ctor, projections) = elaborator.structure(d, name);
+    kernel.addInductiveBlock([type], [ctor]);
+    final rec =
+        kernel.generatedRecursor(name.str('rec'), [KName.parse('u')]) ??
+        kernel.generatedRecursor(name.str('rec'), const []);
+    if (rec != null) kernel.add(rec);
+    for (final p in projections) {
+      kernel.add(p);
+    }
+    elaborator.constants[d.ref] = name;
+    elaborator.constants[ConstRef(d.ref.module, '${d.ref.name}.mk')] =
+        ctor.name;
+    for (final p in projections) {
+      final field = p.name.toString().substring(name.toString().length + 1);
+      elaborator.constants[ConstRef(d.ref.module, '${d.ref.name}.$field')] =
+          p.name;
+    }
+  } on NativeUnsupported catch (e) {
+    elaborator.failures[d.ref] = e.reason;
+  } on KernelError catch (e) {
+    elaborator.failures[d.ref] = 'its compilation did not check ($e)';
+  }
 }
 
 /// Compiles the project inductive types [group] natively (one type, or a

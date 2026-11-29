@@ -174,6 +174,103 @@ final class _Induction extends _Tactic {
   const _Induction(this.variable, this.cases);
 }
 
+/// `rintro p…` (intro, then destructure each binder by its pattern),
+/// `obtain p := t` and `rcases t with p` (destructure [term]).
+final class _RCases extends _Tactic {
+  /// `rintro`'s patterns, one per binder; or the one pattern of [term].
+  final List<_Pattern> patterns;
+
+  /// The term destructured (`obtain`, `rcases`); null for `rintro`.
+  final _Term? term;
+
+  const _RCases(this.patterns, {this.term});
+}
+
+/// An `rcases` pattern: a name, `_`, `rfl`, or `⟨p, …⟩`.
+sealed class _Pattern {
+  const _Pattern();
+}
+
+final class _PName extends _Pattern {
+  final String name;
+
+  const _PName(this.name);
+}
+
+final class _PHole extends _Pattern {
+  const _PHole();
+}
+
+/// `rfl`: the hypothesis is an equation whose one side is a variable,
+/// substituted everywhere.
+final class _PRfl extends _Pattern {
+  const _PRfl();
+}
+
+/// `⟨p₁, …, pₙ⟩`: a one-constructor type's fields (`⟨a, b, c⟩` is `⟨a,
+/// ⟨b, c⟩⟩`, as Lean nests them).
+final class _PTuple extends _Pattern {
+  final List<_Pattern> items;
+
+  const _PTuple(this.items);
+}
+
+/// Parses `rcases` patterns (see [_Pattern]); `|` alternatives are not in
+/// the subset.
+final class _PatternParser {
+  final String s;
+  var _i = 0;
+
+  _PatternParser(this.s);
+
+  /// The whitespace-separated patterns of [s] (`rintro`'s).
+  List<_Pattern> all() {
+    final out = <_Pattern>[];
+    _skip();
+    while (_i < s.length) {
+      out.add(_pattern());
+      _skip();
+    }
+    return out;
+  }
+
+  void _skip() {
+    while (_i < s.length && s[_i].trim().isEmpty) {
+      _i++;
+    }
+  }
+
+  _Pattern _pattern() {
+    _skip();
+    if (_i >= s.length) throw const _Unsupported('a missing pattern');
+    final c = s[_i];
+    if (c == '⟨' || c == '(') {
+      final close = c == '⟨' ? '⟩' : ')';
+      _i++;
+      final items = <_Pattern>[_pattern()];
+      _skip();
+      while (_i < s.length && s[_i] == ',') {
+        _i++;
+        items.add(_pattern());
+        _skip();
+      }
+      if (_i >= s.length || s[_i] != close) {
+        throw const _Unsupported('a pattern outside the subset');
+      }
+      _i++;
+      return items.length == 1 && close == ')' ? items.single : _PTuple(items);
+    }
+    final m = RegExp(r"[\w'.!?₀-₉Ͱ-Ͽ]+").matchAsPrefix(s, _i);
+    if (m == null) throw _Unsupported('unexpected `$c` in a pattern');
+    _i = m.end;
+    return switch (m[0]!) {
+      '_' => const _PHole(),
+      'rfl' => const _PRfl(),
+      final n => _PName(n),
+    };
+  }
+}
+
 /// Any other tactic (`simp …`, `omega`, `ring`, …): the goal goes to the
 /// native prover. [text] is kept for messages.
 final class _Finish extends _Tactic {
@@ -213,6 +310,14 @@ final class _Anonymous extends _Term {
   final List<_Term> items;
 
   const _Anonymous(this.items);
+}
+
+/// `a + b`, `a - b`, `a * b` (on ℕ, ℤ or ℝ, by the left operand's type).
+final class _BinTerm extends _Term {
+  final String op;
+  final _Term left, right;
+
+  const _BinTerm(this.op, this.left, this.right);
 }
 
 final class _ByTerm extends _Term {
@@ -330,6 +435,27 @@ final class _TacticParser {
     switch (word) {
       case 'intro':
         return _Intro(names());
+      case 'rintro':
+        final patterns = _patternsOrNull(() => _PatternParser(rest).all());
+        if (patterns != null) return _RCases(patterns);
+      case 'obtain' when rest.contains(':='):
+        final at = rest.indexOf(':=');
+        final pattern = _patternsOrNull(
+          () => [_PatternParser(rest.substring(0, at).trim())._pattern()],
+        );
+        final term = _termOrNull(rest.substring(at + 2).trim());
+        if (pattern != null && term != null) {
+          return _RCases(pattern, term: term);
+        }
+      case 'rcases' when rest.contains(' with '):
+        final at = rest.indexOf(' with ');
+        final pattern = _patternsOrNull(
+          () => [_PatternParser(rest.substring(at + 6).trim())._pattern()],
+        );
+        final term = _termOrNull(rest.substring(0, at).trim());
+        if (pattern != null && term != null) {
+          return _RCases(pattern, term: term);
+        }
       case 'intros':
         return _Intro(names(), all: rest.isEmpty);
       // A term outside the subset (`fun x => …`, `h ▸ rfl`) does not fail
@@ -358,6 +484,16 @@ final class _TacticParser {
     return _Finish(t);
   }
 
+  /// [parse]'s patterns, or null when they are outside the subset (the
+  /// tactic then goes to the prover). For `rintro`, `obtain`, `rcases`.
+  static List<_Pattern>? _patternsOrNull(List<_Pattern> Function() parse) {
+    try {
+      return parse();
+    } on _Unsupported {
+      return null;
+    }
+  }
+
   /// [text] parsed as a term of the subset, or null when it is not one.
   /// For `exact` and `apply`, which fall back to the prover then.
   static _Term? _termOrNull(String text) {
@@ -377,7 +513,7 @@ final class _TermParser {
   _TermParser(this.s);
 
   _Term parse() {
-    final t = _application();
+    final t = _sum();
     _skip();
     if (_i < s.length) throw _Unsupported('unparsed term text at $_i');
     return t;
@@ -391,7 +527,31 @@ final class _TermParser {
 
   bool _atStop() {
     _skip();
-    return _i >= s.length || ',)⟩'.contains(s[_i]);
+    return _i >= s.length || ',)⟩+-*'.contains(s[_i]);
+  }
+
+  /// `a + b - c`: left-associative, looser than `*`.
+  _Term _sum() {
+    var t = _product();
+    _skip();
+    while (_i < s.length && (s[_i] == '+' || s[_i] == '-')) {
+      final op = s[_i++];
+      t = _BinTerm(op, t, _product());
+      _skip();
+    }
+    return t;
+  }
+
+  /// `a * b`: left-associative, looser than application.
+  _Term _product() {
+    var t = _application();
+    _skip();
+    while (_i < s.length && s[_i] == '*') {
+      _i++;
+      t = _BinTerm('*', t, _application());
+      _skip();
+    }
+    return t;
   }
 
   _Term _application() {
@@ -411,17 +571,17 @@ final class _TermParser {
     final c = s[_i];
     if (c == '(') {
       _i++;
-      final t = _application();
+      final t = _sum();
       _expect(')');
       return t;
     }
     if (c == '⟨') {
       _i++;
-      final items = <_Term>[_application()];
+      final items = <_Term>[_sum()];
       _skip();
       while (_i < s.length && s[_i] == ',') {
         _i++;
-        items.add(_application());
+        items.add(_sum());
         _skip();
       }
       _expect('⟩');
@@ -680,6 +840,13 @@ final class _Run {
         throw const _Unsupported('no hypothesis matches');
       case _Induction():
         return _induction(t, g);
+      case _RCases(:final patterns, :final term):
+        if (term != null) {
+          final h = _elaborateClosed(term, g, null);
+          final (goal, build) = _destruct(g, h, patterns.single);
+          return ([goal], (ps) => build(ps.single));
+        }
+        return _rintro(g, patterns);
       case _Finish():
         // The prover is the finishing tactics' engine: off with the
         // fallback.
@@ -795,6 +962,174 @@ final class _Run {
     );
   }
 
+  /// `rintro p₁ … pₙ`: one binder per pattern, introduced (under the
+  /// pattern's name, or inaccessibly) and destructured by it.
+  (List<_Goal>, Expr Function(List<Expr>)) _rintro(
+    _Goal g,
+    List<_Pattern> patterns,
+  ) {
+    var goal = g;
+    final builders = <Expr Function(Expr)>[];
+    for (final p in patterns) {
+      final pi = _asPi(goal.type);
+      if (pi == null) throw const _Unsupported('rintro: nothing to intro');
+      final name = p is _PName ? KName.parse(p.name) : _inaccessible(pi.name);
+      final x = tc.mkLocal(name, pi.type);
+      goal = _Goal([...goal.context, x], instantiate1(pi.body, x));
+      builders.add((q) => tc.lamOver([x], q));
+      if (p is! _PName && p is! _PHole) {
+        final (next, build) = _destruct(goal, x, p);
+        goal = next;
+        builders.add(build);
+      }
+    }
+    return (
+      [goal],
+      (ps) {
+        var q = ps.single;
+        for (final b in builders.reversed) {
+          q = b(q);
+        }
+        return q;
+      },
+    );
+  }
+
+  /// [g] with the hypothesis proof [h] destructured by [p]: the goal left
+  /// (the same statement, other hypotheses), and how a proof of it makes
+  /// one of [g]. The one-goal patterns of the subset:
+  /// - a name: [h] as a hypothesis of that name;
+  /// - `⟨a, h'⟩` on `∃`: by `Exists.elim`; on `∧`, by its projections;
+  ///   the destructured hypothesis leaves the context, as Lean clears it;
+  /// - `rfl` on `x = e` (or `e = x`) with `x` a variable: `x` replaced by
+  ///   `e` in the goal (by `Eq.mpr` along `congrArg`), and both gone.
+  (_Goal, Expr Function(Expr)) _destruct(_Goal g, Expr h, _Pattern p) {
+    final hType = _subst(tc.infer(h));
+    final without = [
+      for (final x in g.context)
+        if (x != h) x,
+    ];
+    switch (p) {
+      case _PHole():
+        return (g, (q) => q);
+      case _PName(:final name):
+        final x = tc.mkLocal(KName.parse(name), hType);
+        return (
+          _Goal([...without, x], g.type),
+          (q) => App(tc.lamOver([x], q), h),
+        );
+      case _PRfl():
+        return _substitute(g, h, hType);
+      case _PTuple(:final items):
+        final (head, args) = appSpine(tc.whnf(hType));
+        if (head is! Const) throw const _Unsupported('⟨…⟩ on this type');
+        final rest = items.length == 2 ? items[1] : _PTuple(items.sublist(1));
+        switch ('${head.name}') {
+          case 'Exists' when args.length == 2 && items.length >= 2:
+            final first = items.first;
+            if (first is! _PName && first is! _PHole) {
+              throw const _Unsupported('a pattern on an ∃ witness');
+            }
+            final a = tc.mkLocal(
+              first is _PName
+                  ? KName.parse(first.name)
+                  : _inaccessible(KName.parse('w')),
+              args[0],
+            );
+            final ha = tc.mkLocal(
+              _inaccessible(KName.parse('h')),
+              _betaHead(App(args[1], a)),
+            );
+            final (inner, build) = _destruct(
+              _Goal([...without, a, ha], g.type),
+              ha,
+              rest,
+            );
+            return (
+              inner,
+              (q) => mkApp(Const(KName.parse('Exists.elim'), head.levels), [
+                args[0],
+                args[1],
+                g.type,
+                h,
+                tc.lamOver([a, ha], build(q)),
+              ]),
+            );
+          case 'And' when args.length == 2 && items.length >= 2:
+            final l = tc.mkLocal(_inaccessible(KName.parse('left')), args[0]);
+            final r = tc.mkLocal(_inaccessible(KName.parse('right')), args[1]);
+            final (g1, b1) = _destruct(
+              _Goal([...without, l, r], g.type),
+              l,
+              items.first,
+            );
+            final (g2, b2) = _destruct(g1, r, rest);
+            return (
+              g2,
+              (q) => mkApp(tc.lamOver([l, r], b1(b2(q))), [
+                mkApp(_c('And.left'), [args[0], args[1], h]),
+                mkApp(_c('And.right'), [args[0], args[1], h]),
+              ]),
+            );
+        }
+        throw const _Unsupported('⟨…⟩ on this type');
+    }
+  }
+
+  /// `rfl` on the equation [h] : [hType] (`x = e` or `e = x`, `x` a
+  /// variable of [g] that no other hypothesis mentions): the goal with `x`
+  /// replaced by `e`, without `x` and [h]; its proof turned back into one
+  /// of the goal at `x` by `Eq.mpr (congrArg (λ y, G y) (h : x = e))`.
+  (_Goal, Expr Function(Expr)) _substitute(_Goal g, Expr h, Expr hType) {
+    final (eq, xs) = appSpine(tc.whnfCore(hType));
+    if (eq is! Const || '${eq.name}' != 'Eq' || xs.length != 3) {
+      throw const _Unsupported('rfl on a non-equation');
+    }
+    final alpha = xs[0];
+    final FVar x;
+    final Expr e, xEqE;
+    if (xs[1] is FVar &&
+        g.context.contains(xs[1]) &&
+        !_mentionsFVar(xs[2], xs[1] as FVar)) {
+      x = xs[1] as FVar;
+      e = xs[2];
+      xEqE = h;
+    } else if (xs[2] is FVar &&
+        g.context.contains(xs[2]) &&
+        !_mentionsFVar(xs[1], xs[2] as FVar)) {
+      x = xs[2] as FVar;
+      e = xs[1];
+      xEqE = mkApp(Const(KName.parse('Eq.symm'), eq.levels), [
+        alpha,
+        xs[1],
+        xs[2],
+        h,
+      ]);
+    } else {
+      throw const _Unsupported('rfl: no side is a variable');
+    }
+    final context = [
+      for (final y in g.context)
+        if (y != x && y != h) y,
+    ];
+    if (context.any((y) => _mentionsFVar(_subst(tc.localOf(y).type), x))) {
+      throw const _Unsupported('rfl: other hypotheses mention the variable');
+    }
+    final body = abstractFVars(g.type, [x]);
+    final motive = Lam(KName.parse('y'), alpha, body);
+    final substituted = instantiate1(body, e);
+    // `congrArg.{u, 1} {α : Sort u} {β := Prop} {x} {e} motive (x = e)`.
+    final u = eq.levels.single;
+    final congr = mkApp(
+      Const(KName.parse('congrArg'), [u, Level.zero.succ()]),
+      [alpha, Sort(Level.zero), x, e, motive, xEqE],
+    );
+    return (
+      _Goal(context, substituted),
+      (q) => mkApp(_c('Eq.mpr', [Level.zero]), [g.type, substituted, congr, q]),
+    );
+  }
+
   /// [name] made inaccessible (`h✝`), as Lean names a hypothesis the
   /// tactic text did not name: no name in the text can refer to it (`✝`
   /// is not an identifier character), so it shadows nothing. For `intro`,
@@ -877,7 +1212,7 @@ final class _Run {
   // Elaboration
 
   /// [term] elaborated against [expected], with every metavariable solved.
-  Expr _elaborateClosed(_Term term, _Goal g, Expr expected) {
+  Expr _elaborateClosed(_Term term, _Goal g, Expr? expected) {
     final saved = _saveMetas();
     final e = _subst(_elaborate(term, g, expected));
     if (_hasMeta(e) || _hasLevelMeta(e)) {
@@ -913,7 +1248,49 @@ final class _Run {
         return _application(term, const [], g, expected);
       case _AppTerm(:final fn, :final args):
         return _application(fn, args, g, expected);
+      case _BinTerm(:final op, :final left, :final right):
+        return _arithmetic(op, left, right, g, expected);
     }
+  }
+
+  /// `a op b` (`+`, `-`, `*`) at the type of `a` (or [expected], when `a`
+  /// is a numeral), with the instances the native elaborator writes for
+  /// ℕ, ℤ and ℝ: `@HAdd.hAdd T T T (@instHAdd T inst) a b`. Other types
+  /// would need instance search: not in the subset.
+  Expr _arithmetic(
+    String op,
+    _Term left,
+    _Term right,
+    _Goal g,
+    Expr? expected,
+  ) {
+    final hint = expected == null ? null : tc.whnf(_subst(expected));
+    final a = _elaborate(left, g, left is _Num ? hint : null);
+    final type = tc.whnf(_subst(tc.infer(_subst(a))));
+    if (type is! Const) throw const _Unsupported('arithmetic at this type');
+    final carrier = '${type.name}';
+    final b = _elaborate(right, g, type);
+    final (cls, inst) = switch ((op, carrier)) {
+      ('+', 'Nat') => ('HAdd', 'instAddNat'),
+      ('-', 'Nat') => ('HSub', 'instSubNat'),
+      ('*', 'Nat') => ('HMul', 'instMulNat'),
+      ('+', 'Int') => ('HAdd', 'Int.instAdd'),
+      ('-', 'Int') => ('HSub', 'Int.instSub'),
+      ('*', 'Int') => ('HMul', 'Int.instMul'),
+      ('+', 'Real') => ('HAdd', 'Real.instAdd'),
+      ('-', 'Real') => ('HSub', 'Real.instSub'),
+      ('*', 'Real') => ('HMul', 'Real.instMul'),
+      _ => throw _Unsupported('`$op` at $carrier'),
+    };
+    final method = '$cls.h${cls.substring(1)}';
+    return mkApp(_c(method, [Level.zero, Level.zero, Level.zero]), [
+      type,
+      type,
+      type,
+      mkApp(_c('inst$cls', [Level.zero]), [type, _c(inst)]),
+      a,
+      b,
+    ]);
   }
 
   /// `⟨a, b, …⟩` at [expected]: its one constructor, the parameters from
@@ -988,7 +1365,24 @@ final class _Run {
     // Dot notation: the object goes in as the first explicit argument.
     var pending = explicitFirst;
     while (true) {
-      final pi = _asPi(type);
+      // With arguments left, binders are found through definitions (a
+      // hypothesis `hf : Injective f` applied to `x`). Without, only the
+      // trailing implicit binders the type shows are filled, as Lean does:
+      // `LE.le A C` on sets must not unfold to `Set.Subset`'s `∀ ⦃x⦄, …`,
+      // and a strict implicit `⦃x⦄` waits for an explicit argument.
+      final more = queue.isNotEmpty || pending != null;
+      final Pi? pi;
+      if (more) {
+        pi = _asPi(type);
+      } else {
+        final t = _subst(type);
+        pi =
+            t is Pi &&
+                (t.info == BinderInfo.implicit ||
+                    t.info == BinderInfo.instImplicit)
+            ? t
+            : null;
+      }
       if (pi == null) break;
       final explicit = pi.info == BinderInfo.defaultInfo;
       if (!explicit) {

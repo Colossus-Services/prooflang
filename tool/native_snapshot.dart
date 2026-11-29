@@ -94,12 +94,23 @@ const snapshotRoots = [
   'Nat.Internal.SOM.Expr.mul',
 ];
 
-/// The ℝ roots of `real_snapshot.plcert`, after [snapshotRoots]: the
-/// constants the native elaborator writes ℝ terms with (as Lean elaborates
-/// them: `Real.instAdd`, `Real.instLE`, numerals through
-/// `instOfNatAtLeastTwo`, …), and the helper facts of `NativeReal.lean`
-/// the native prover applies.
-const realSnapshotRoots = [
+/// The Mathlib roots of `mathlib_snapshot.plcert`, after [snapshotRoots]:
+/// the constants the native elaborator writes ℝ and set terms with (as
+/// Lean elaborates them: `Real.instAdd`, `Real.instLE`, numerals through
+/// `instOfNatAtLeastTwo`, `Set.instMembership`, …), the `Set` lemmas `by:`
+/// blocks cite, and the helper facts of `NativeReal.lean` the native
+/// prover applies.
+const mathlibSnapshotRoots = [
+  // Sets: the type, membership, order (⊆), lattice (∪, ∩), builder.
+  'Set', 'Set.instMembership', 'Membership.mem', 'Set.instLE', 'Set.instMax',
+  'Set.instMin', 'Max.max', 'Min.min', 'Set.ofPred',
+  // Set lemmas, applied by unification (no instance arguments).
+  'Set.Subset.trans', 'Set.Subset.refl', 'Set.union_comm', 'Set.inter_comm',
+  'Set.inter_subset_left', 'Set.inter_subset_right',
+  'Set.subset_union_left', 'Set.subset_union_right', 'Set.ext',
+  'Set.mem_setOf_eq',
+  // ℝ functions.
+  'Real.sqrt', 'Real.sqrt_nonneg',
   // The type, its arithmetic, order and numerals.
   'Real', 'Real.instAdd', 'Real.instSub', 'Real.instMul', 'Real.instNeg',
   'Real.instLE', 'Real.instLT', 'Real.instZero', 'Real.instOne',
@@ -117,18 +128,18 @@ const realSnapshotRoots = [
   'ProofLang.Native.Real.lt_of_le_of_lt',
 ];
 
-/// Writes `init_snapshot.plcert` (from `Init`), or with `--real`
-/// `real_snapshot.plcert` (from `NativeReal.lean`, which imports Mathlib:
-/// the workspace must have it).
+/// Writes `init_snapshot.plcert` (from `Init`), or with `--mathlib`
+/// `mathlib_snapshot.plcert.gz` (from `NativeReal.lean`, which imports
+/// Mathlib: the workspace must have it).
 Future<void> main(List<String> args) async {
-  final real = args.contains('--real');
+  final real = args.contains('--mathlib');
   final rest = [
     for (final a in args)
-      if (a != '--real') a,
+      if (a != '--mathlib') a,
   ];
   if (rest.length != 1) {
     stderr.writeln(
-      'usage: dart run tool/native_snapshot.dart [--real] <workspace>',
+      'usage: dart run tool/native_snapshot.dart [--mathlib] <workspace>',
     );
     exitCode = 64;
     return;
@@ -137,10 +148,11 @@ Future<void> main(List<String> args) async {
   // the tool works from any directory.
   final root = p.dirname(p.dirname(p.fromUri(Platform.script)));
   final native = p.join(root, 'lib', 'src', 'native');
-  // The ℝ snapshot is gzipped below (12 MB of text, 7000 declarations).
+  // The Mathlib snapshot is gzipped below (12 MB of text, 7000
+  // declarations).
   final out = p.join(
     native,
-    real ? 'real_snapshot.plcert' : 'init_snapshot.plcert',
+    real ? 'mathlib_snapshot.plcert' : 'init_snapshot.plcert',
   );
   final r = await Process.run('lake', [
     'env',
@@ -151,13 +163,13 @@ Future<void> main(List<String> args) async {
     real ? p.join(native, 'NativeReal.lean') : 'Init',
     '--',
     ...snapshotRoots,
-    if (real) ...realSnapshotRoots,
+    if (real) ...mathlibSnapshotRoots,
   ], workingDirectory: rest.single);
   stdout.write(r.stdout);
   stderr.write(r.stderr);
   exitCode = r.exitCode;
   if (real && r.exitCode == 0) {
-    // Shipped gzipped, as `loadRealSnapshot` reads it.
+    // Shipped gzipped, as `loadMathlibSnapshot` reads it.
     final plain = File(out);
     File('$out.gz').writeAsBytesSync(gzip.encode(plain.readAsBytesSync()));
     plain.deleteSync();

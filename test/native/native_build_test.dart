@@ -127,7 +127,7 @@ proof t: strategy automatic
   });
 
   test('a constructor of a type not compiled says why', () async {
-    // A field over sets is outside the fragment (no snapshot has `Set`):
+    // A field over ℂ is outside the fragment (no snapshot has `Complex`):
     // the statement meets the constructor `empty` first, and still gets
     // the type's reason.
     await build('''
@@ -135,7 +135,7 @@ module M
 
 inductive Box:
     empty
-    full(s: Set(ℕ))
+    full(z ∈ ℂ)
 
 theorem t: empty = empty
 proof t: strategy automatic

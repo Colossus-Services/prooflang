@@ -170,6 +170,71 @@ theorem t: ∀ x ∈ ℝ: Square(x) ≥ 0
     });
   });
 
+  group('sets (the Mathlib snapshot)', () {
+    // One snapshot load per call: kept to a few.
+    test('Set lemmas applied by unification', () {
+      expect(
+        runs(
+          'theorem t(α: Type, A, B, C: Set(α), hab: A ⊆ B, hbc: B ⊆ C): '
+              'A ⊆ C',
+          'exact Set.Subset.trans hab hbc',
+          real: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('membership of a set-builder set, by its predicate', () {
+      expect(
+        runs(
+          '''
+definition Evens → Set(ℕ):
+    {n ∈ ℕ | ∃ k ∈ ℕ: n = 2 * k}
+
+theorem t: 6 ∈ Evens
+''',
+          'exact ⟨3, rfl⟩',
+          real: true,
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('rintro, obtain and arithmetic terms', () {
+    test('destructuring ∧ and ∃, and rfl substitution', () {
+      expect(
+        runs('theorem t(p, q: Prop): p ∧ q → q', 'rintro ⟨hp, hq⟩\nexact hq'),
+        isTrue,
+      );
+      // `m = 2 * a` substituted: the goal becomes `∃ k, 2 * a = 2 * k`.
+      expect(
+        runs(
+          'theorem t: ∀ m ∈ ℕ: (∃ a ∈ ℕ: m = 2 * a) → ∃ k ∈ ℕ: m = 2 * k',
+          'rintro m ⟨a, rfl⟩\nexact ⟨a, rfl⟩',
+        ),
+        isTrue,
+      );
+      expect(
+        runs(
+          'theorem t(p, q: Prop, h: p ∧ q): p',
+          'obtain ⟨hp, _⟩ := h\nexact hp',
+        ),
+        isTrue,
+      );
+    });
+
+    test('infix arithmetic in terms', () {
+      expect(
+        runs(
+          'theorem t(a, b ∈ ℕ): ∃ k ∈ ℕ: k = a + b * 2',
+          'exact ⟨a + b * 2, rfl⟩',
+        ),
+        isTrue,
+      );
+    });
+  });
+
   group('as Lean runs them', () {
     test('a universe level only an implicit binder fixes', () {
       // `absurd.{v} {a : Prop} {b : Sort v}`: `?b := q` must fix `?v`.

@@ -317,6 +317,12 @@ unsafe def main (args : List String) : IO UInt32 := do
           | _ => if c.isUnsafe then none else some n).toArray.qsort
             (·.toString < ·.toString) |>.toList
       else requested.map (·.toName)
+    -- Every root must exist before anything is written: a failure halfway
+    -- would leave a truncated certificate in place of the old one.
+    for r in roots do
+      unless env.contains r do
+        IO.eprintln s!"unknown constant {r}"
+        return 1
     IO.FS.withFile outFile .write fun h => do
       let stream := IO.FS.Stream.ofHandle h
       stream.putStrLn "PLCERT 1"

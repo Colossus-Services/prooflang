@@ -14,9 +14,16 @@ import 'package:test/test.dart';
 /// subset (`native_tactics.dart`). Each is checked by ProofLang's kernel
 /// and linked back by hash.
 void main() {
-  /// Proved natively (the rest need Lean: sets, a structure with `sqrt`,
-  /// instance parameters).
+  /// Proved natively: all but `identity_is_unique`, whose `Group(G)`
+  /// instance parameter needs type classes natively.
   const native = {
+    // Since 0.18.0: sets, a structure with `sqrt`.
+    'Distance.distance_nonnegative',
+    'SubsetTransitive.subset_transitive',
+    'UnionCommutative.union_commutative',
+    'IntersectionSubset.inter_subset_left',
+    'EvenNumbers.four_is_even',
+    'EvenNumbers.evens_closed_under_addition',
     'AdditionCommutative.addition_is_commutative',
     'MultiplicationDistributes.mul_distributes_over_add',
     'SquareNonnegative.square_is_nonnegative',

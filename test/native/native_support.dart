@@ -46,7 +46,7 @@ final class NativeModule {
   factory NativeModule(String source, {bool real = false}) {
     final env = checkCertificate(
       real
-          ? loadRealSnapshot()
+          ? loadMathlibSnapshot()
           : File('lib/src/native/init_snapshot.plcert').readAsLinesSync(),
     ).env;
     final kernel = Kernel(env);
