@@ -370,6 +370,14 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
         'a lemma with a middle term: Nat.dvd_trans',
         'theorem t(a, b, c ∈ ℕ, h1: a ∣ b, h2: b ∣ c): a ∣ c',
       ),
+      (
+        'a lemma past an unrelated hypothesis (backtracking)',
+        'theorem t(a, b, c, x ∈ ℕ, h0: a ∣ x, h1: a ∣ b, h2: b ∣ c): a ∣ c',
+      ),
+      (
+        'a remainder split after another variable',
+        'theorem t(m, n ∈ ℕ): 6 ∣ (m + 0) * 0 + n * (n + 1) * (n + 2)',
+      ),
     ]) {
       test(name, () => expect(provesEach(source), {'t': true}));
     }

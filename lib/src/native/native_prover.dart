@@ -76,11 +76,24 @@ final class NativeProver {
       proof = mkApp(Const(cite, const []), fvars);
     } else {
       proof =
-          _attempt(() => _close(tc, goal, fvars)) ??
-          (induction ? _attempt(() => _induction(tc, goal, fvars)) : null) ??
-          _attempt(() => _byRemainders(tc, goal, fvars));
+          _strategy(tc, () => _close(tc, goal, fvars)) ??
+          (induction
+              ? _strategy(tc, () => _induction(tc, goal, fvars))
+              : null) ??
+          _strategy(tc, () => _byRemainders(tc, goal, fvars));
     }
     return proof == null ? null : tc.lamOver(fvars, proof);
+  }
+
+  /// The reduction budget of each of [prove]'s strategies.
+  static const _strategyFuel = 20000000;
+
+  /// [strategy] as [_attempt] runs it, with a full budget of its own: a
+  /// strategy that spends everything and fails (induction, say) must not
+  /// starve the next one (the remainder split). For [prove].
+  static Expr? _strategy(TypeChecker tc, Expr? Function() strategy) {
+    tc.fuel = _strategyFuel;
+    return _attempt(strategy);
   }
 
   /// [e] with the project definition at its head unfolded one step (then
@@ -253,11 +266,15 @@ final class NativeProver {
     }
     final dvd = _divisibility(tc, goal, hyps, depth);
     if (dvd != null) return dvd;
-    final lemma = _applyLemmas(tc, goal, hyps, depth);
-    if (lemma != null) return lemma;
     if (!goal.hasFVar) {
       final d = _decide(tc, goal);
       if (d != null) return d;
+    }
+    // Last, and near the top only: each lemma's premises start closer
+    // searches of their own.
+    if (depth <= 1) {
+      final lemma = _applyLemmas(tc, goal, hyps, depth);
+      if (lemma != null) return lemma;
     }
     return null;
   }
@@ -933,131 +950,149 @@ final class NativeProver {
       if (!_isNat(tc.whnf(tc.localOf(n).type)) || !_mentions(goal, n)) {
         continue;
       }
-      final body = abstractFVars(goal, [n]);
-      Expr at(Expr m) => instantiate1(body, m);
-      final dExpr = _numeral(dv);
-      // S_i for i from d down to 0.
-      Expr? s;
-      for (var i = dv; i >= 0; i--) {
-        final r = tc.mkLocal(KName.parse('r'), nat);
-        final ri = _add(r, _numeral(i));
-        final h = tc.mkLocal(
-          KName.parse('h'),
-          mkApp(_c('LT.lt', [Level.zero]), [nat, _c('instLTNat'), ri, dExpr]),
-        );
-        final q = tc.mkLocal(KName.parse('q'), nat);
-        if (i == dv) {
-          // Vacuous: r + d < d is refuted by d ≤ r + d.
-          final refuted = mkApp(_c('absurd', [Level.zero]), [
-            tc.localOf(h).type,
-            tc.piOver([q], at(_add(ri, _mul(dExpr, q)))),
-            h,
-            mkApp(_c('Nat.not_lt_of_le'), [
-              dExpr,
-              ri,
-              mkApp(_c('Nat.le_add_left'), [dExpr, r]),
-            ]),
-          ]);
-          s = tc.lamOver([r, h], refuted);
-          continue;
-        }
-        // The zero case: G(i + d·q), by the closers.
-        final caseGoal = at(_add(_numeral(i), _mul(dExpr, q)));
-        final caseProof = _close(tc, caseGoal, fvars);
-        if (caseProof == null) {
-          s = null;
-          break;
-        }
-        // Nat.rec (λ r, r + i < d → ∀ q, G(r + i + d·q)) zero succ.
-        final motiveR = tc.mkLocal(KName.parse('r'), nat);
-        final motiveRi = _add(motiveR, _numeral(i));
-        final motive = tc.lamOver(
-          [motiveR],
-          Pi(
+      // A variable a hypothesis mentions is not split on: the cases are
+      // closed against the hypotheses as they are, which speak of n, not
+      // of i + d·q, so no case could use them.
+      if (fvars.any((h) => _mentions(tc.localOf(h).type, n))) continue;
+      // Each variable's split fails on its own (fuel, a deep reduction):
+      // the next one is still tried.
+      try {
+        final body = abstractFVars(goal, [n]);
+        // The goal G at m in place of n.
+        Expr at(Expr m) => instantiate1(body, m);
+        final dExpr = _numeral(dv);
+        // S_i for i from d down to 0.
+        Expr? s;
+        for (var i = dv; i >= 0; i--) {
+          final r = tc.mkLocal(KName.parse('r'), nat);
+          final ri = _add(r, _numeral(i));
+          final h = tc.mkLocal(
+            KName.parse('h'),
+            mkApp(_c('LT.lt', [Level.zero]), [nat, _c('instLTNat'), ri, dExpr]),
+          );
+          final q = tc.mkLocal(KName.parse('q'), nat);
+          if (i == dv) {
+            // Vacuous: r + d < d is refuted by d ≤ r + d.
+            final refuted = mkApp(_c('absurd', [Level.zero]), [
+              tc.localOf(h).type,
+              tc.piOver([q], at(_add(ri, _mul(dExpr, q)))),
+              h,
+              mkApp(_c('Nat.not_lt_of_le'), [
+                dExpr,
+                ri,
+                mkApp(_c('Nat.le_add_left'), [dExpr, r]),
+              ]),
+            ]);
+            s = tc.lamOver([r, h], refuted);
+            continue;
+          }
+          // The zero case: G(i + d·q), by the closers.
+          final caseGoal = at(_add(_numeral(i), _mul(dExpr, q)));
+          final caseProof = _close(tc, caseGoal, fvars);
+          if (caseProof == null) {
+            s = null;
+            break;
+          }
+          // Nat.rec (λ r, r + i < d → ∀ q, G(r + i + d·q)) zero succ.
+          final motiveR = tc.mkLocal(KName.parse('r'), nat);
+          final motiveRi = _add(motiveR, _numeral(i));
+          final motive = tc.lamOver(
+            [motiveR],
+            Pi(
+              KName.parse('h'),
+              mkApp(_c('LT.lt', [Level.zero]), [
+                nat,
+                _c('instLTNat'),
+                motiveRi,
+                dExpr,
+              ]),
+              // No lift under `h`: this body has no loose bound variables
+              // (r is still a local, abstracted by lamOver below).
+              tc.piOver([q], at(_add(motiveRi, _mul(dExpr, q)))),
+            ),
+          );
+          final h0 = tc.mkLocal(
             KName.parse('h'),
             mkApp(_c('LT.lt', [Level.zero]), [
               nat,
               _c('instLTNat'),
-              motiveRi,
+              _numeral(i),
               dExpr,
             ]),
-            liftLooseBVars(
-              tc.piOver([q], at(_add(motiveRi, _mul(dExpr, q)))),
-              1,
-            ),
-          ),
-        );
-        final h0 = tc.mkLocal(
-          KName.parse('h'),
+          );
+          final zeroCase = tc.lamOver([h0, q], caseProof);
+          // The successor case: S_{i+1} at r' (its hypothesis and goal are
+          // the same up to computation, i being a numeral).
+          final r1 = tc.mkLocal(KName.parse('r'), nat);
+          final ih = tc.mkLocal(
+            KName.parse('ih'),
+            tc.whnfCore(App(motive, r1)),
+          );
+          final succCase = tc.lamOver([r1, ih], App(s!, r1));
+          s = tc.lamOver(
+            [r],
+            mkApp(Const(KName.parse('Nat.rec'), [Level.zero]), [
+              motive,
+              zeroCase,
+              succCase,
+              r,
+            ]),
+          );
+        }
+        if (s == null) continue;
+        // S_0 (n % d) (n % d < d) (n / d) : G(n % d + 0 + d · (n / d)), then
+        // along `n % d + d · (n / d) = n`.
+        // `n op d` over ℕ as Lean elaborates it: `HMod.hMod` with
+        // `instHMod ℕ Nat.instMod` (the homogeneous instance's name is the
+        // class's, from the operator's: `HMod.hMod` → `instHMod`).
+        Expr natOp(String op, String inst) =>
+            mkApp(_c(op, [Level.zero, Level.zero, Level.zero]), [
+              nat,
+              nat,
+              nat,
+              mkApp(_c('inst${op.split('.').first}', [Level.zero]), [
+                nat,
+                _c(inst),
+              ]),
+              n,
+              dExpr,
+            ]);
+        final mod = natOp('HMod.hMod', 'Nat.instMod');
+        final div = natOp('HDiv.hDiv', 'Nat.instDiv');
+        final dPositive = _decide(
+          tc,
           mkApp(_c('LT.lt', [Level.zero]), [
             nat,
             _c('instLTNat'),
-            _numeral(i),
+            _numeral(0),
             dExpr,
           ]),
         );
-        final zeroCase = tc.lamOver([h0, q], caseProof);
-        // The successor case: S_{i+1} at r' (its hypothesis and goal are
-        // the same up to computation, i being a numeral).
-        final r1 = tc.mkLocal(KName.parse('r'), nat);
-        final ih = tc.mkLocal(KName.parse('ih'), tc.whnfCore(App(motive, r1)));
-        final succCase = tc.lamOver([r1, ih], App(s!, r1));
-        s = tc.lamOver(
-          [r],
-          mkApp(Const(KName.parse('Nat.rec'), [Level.zero]), [
-            motive,
-            zeroCase,
-            succCase,
-            r,
-          ]),
-        );
-      }
-      if (s == null) continue;
-      // S_0 (n % d) (n % d < d) (n / d) : G(n % d + 0 + d · (n / d)), then
-      // along `n % d + d · (n / d) = n`.
-      Expr natOp(String op, String inst) =>
-          mkApp(_c(op, [Level.zero, Level.zero, Level.zero]), [
+        if (dPositive == null) return null;
+        final atRemainder = mkApp(s, [
+          mod,
+          mkApp(_c('Nat.mod_lt'), [n, dExpr, dPositive]),
+          div,
+        ]);
+        final motive = Lam(KName.parse('m'), nat, body);
+        return mkApp(_c('Eq.mp', [Level.zero]), [
+          at(_add(mod, _mul(dExpr, div))),
+          goal,
+          mkApp(_c('congrArg', [_one.single, _one.single]), [
             nat,
-            nat,
-            nat,
-            mkApp(_c('inst${op.split('.').first}', [Level.zero]), [
-              nat,
-              _c(inst),
-            ]),
+            Sort(Level.zero),
+            _add(mod, _mul(dExpr, div)),
             n,
-            dExpr,
-          ]);
-      final mod = natOp('HMod.hMod', 'Nat.instMod');
-      final div = natOp('HDiv.hDiv', 'Nat.instDiv');
-      final dPositive = _decide(
-        tc,
-        mkApp(_c('LT.lt', [Level.zero]), [
-          nat,
-          _c('instLTNat'),
-          _numeral(0),
-          dExpr,
-        ]),
-      );
-      if (dPositive == null) return null;
-      final atRemainder = mkApp(s, [
-        mod,
-        mkApp(_c('Nat.mod_lt'), [n, dExpr, dPositive]),
-        div,
-      ]);
-      final motive = Lam(KName.parse('m'), nat, body);
-      return mkApp(_c('Eq.mp', [Level.zero]), [
-        at(_add(mod, _mul(dExpr, div))),
-        goal,
-        mkApp(_c('congrArg', [_one.single, _one.single]), [
-          nat,
-          Sort(Level.zero),
-          _add(mod, _mul(dExpr, div)),
-          n,
-          motive,
-          mkApp(_c('Nat.mod_add_div'), [n, dExpr]),
-        ]),
-        atRemainder,
-      ]);
+            motive,
+            mkApp(_c('Nat.mod_add_div'), [n, dExpr]),
+          ]),
+          atRemainder,
+        ]);
+      } on KernelError {
+        continue;
+      } on StackOverflowError {
+        continue;
+      }
     }
     return null;
   }
@@ -1099,10 +1134,36 @@ final class NativeProver {
   Expr? _applyLemmas(TypeChecker tc, Expr goal, List<FVar> hyps, int depth) {
     if (depth >= 3) return null;
     for (final name in _lemmas) {
-      final p = _attempt(() => _applyLemma(tc, goal, hyps, depth, name));
+      final p = _withinFuel(
+        tc,
+        _lemmaFuel,
+        () => _applyLemma(tc, goal, hyps, depth, name),
+      );
       if (p != null) return p;
     }
     return null;
+  }
+
+  /// The reduction budget of one lemma attempt ([_applyLemmas]): its
+  /// premises' searches must not spend what the rest of the closer needs.
+  static const _lemmaFuel = 2000000;
+
+  /// [search] within at most [budget] reduction steps of [tc]'s (null
+  /// when it runs out, or overflows the stack); the steps it spends are
+  /// charged to [tc]. For [_applyLemmas].
+  static T? _withinFuel<T>(TypeChecker tc, int budget, T? Function() search) {
+    final saved = tc.fuel;
+    final limit = saved < budget ? saved : budget;
+    tc.fuel = limit;
+    try {
+      return search();
+    } on KernelError {
+      return null;
+    } on StackOverflowError {
+      return null;
+    } finally {
+      tc.fuel = saved - (limit - tc.fuel);
+    }
   }
 
   /// [goal] by the lemma [name] (see the section comment), or null. For
@@ -1152,36 +1213,44 @@ final class NativeProver {
       return !_hasHole(pattern, holes) && _defEqWithin(tc, pattern, term);
     }
 
+    // [e] with each filled hole replaced by its value (unfilled ones stay).
     Expr fill(Expr e) => instantiateRev(abstractFVars(e, holes), [
       for (var i = 0; i < holes.length; i++) assigned[i] ?? holes[i],
     ]);
 
     if (!match(type, tc.whnfCore(goal))) return null;
     final facts = _facts(tc, hyps);
-    for (var i = 0; i < holes.length; i++) {
+    // The premises from the i-th on, with backtracking: a premise matched
+    // against a hypothesis may fill holes the next premises depend on, so
+    // a later failure retries the next matching hypothesis (an unrelated
+    // `a ∣ x` must not block `Nat.dvd_trans` through `a ∣ b`, `b ∣ c`).
+    bool solve(int i) {
+      if (i == holes.length) return assigned.length == holes.length;
       // A variable: fixed by the conclusion, or by a premise below.
-      if (!premises[i]) continue;
+      if (!premises[i]) return solve(i + 1);
       final premise = fill(tc.localOf(holes[i]).type);
-      Expr? proof;
       if (!_hasHole(premise, holes)) {
-        proof = _close(tc, premise, hyps, depth + 1);
-      }
-      if (proof == null) {
-        for (final (factProof, factType) in facts) {
-          final saved = Map.of(assigned);
-          if (match(premise, factType)) {
-            proof = factProof;
-            break;
-          }
-          assigned
-            ..clear()
-            ..addAll(saved);
+        final proof = _close(tc, premise, hyps, depth + 1);
+        if (proof != null) {
+          assigned[i] = proof;
+          if (solve(i + 1)) return true;
+          assigned.remove(i);
         }
       }
-      if (proof == null) return null;
-      assigned[i] = proof;
+      for (final (factProof, factType) in facts) {
+        final saved = Map.of(assigned);
+        if (match(premise, factType)) {
+          assigned[i] = factProof;
+          if (solve(i + 1)) return true;
+        }
+        assigned
+          ..clear()
+          ..addAll(saved);
+      }
+      return false;
     }
-    if (assigned.length != holes.length) return null;
+
+    if (!solve(0)) return null;
     final application = mkApp(Const(lemma.name, const []), [
       for (var i = 0; i < holes.length; i++) fill(assigned[i]!),
     ]);
@@ -2292,9 +2361,10 @@ final class NativeProver {
   /// [_congruence].
   Level _sortOf(TypeChecker tc, Expr e) => _levelOfType(tc, tc.infer(e));
 
-  /// Whether [type] is a proposition (`type : Prop`). For
-  /// [_inductionOnInductive], to offer a constructor's proof fields as
-  /// facts; false when it cannot be typed.
+  /// Whether [type] is a proposition (`type : Prop`); false when it cannot
+  /// be typed. For [_inductionOnInductive], to offer a constructor's proof
+  /// fields as facts, and [_applyLemma], to tell a lemma's premises from
+  /// its variables.
   bool _isProposition(TypeChecker tc, Expr type) {
     try {
       final s = tc.whnf(tc.infer(type));
