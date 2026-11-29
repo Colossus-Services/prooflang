@@ -16,7 +16,18 @@ import 'kernel_name.dart';
 /// definition, or cited) cannot change what anything means, and the kernel
 /// checks it anyway. These are what pins must cover for a statement to
 /// mean what its constants' names say.
-Set<KName> meaningClosure(KernelEnv env, Iterable<KName> roots) {
+///
+/// [meaningOf] gives, for a definition, another declaration that carries
+/// its meaning: a definition *proved* equal to it at every argument
+/// (offline verification links Lean's compilation of a recursive
+/// definition this way to ProofLang's native one). Its value is followed
+/// instead of the definition's own, whose implementation details
+/// (`brecOn`, matchers) then do not matter.
+Set<KName> meaningClosure(
+  KernelEnv env,
+  Iterable<KName> roots, {
+  Map<KName, Decl> meaningOf = const {},
+}) {
   final out = <KName>{};
   final stack = [...roots];
   final seenTerms = <Expr>{};
@@ -55,6 +66,8 @@ Set<KName> meaningClosure(KernelEnv env, Iterable<KName> roots) {
     if (d == null || d is TheoremDecl || !out.add(n)) continue;
     constants(d.type);
     switch (d) {
+      case DefinitionDecl() when meaningOf[n] is DefinitionDecl:
+        constants((meaningOf[n]! as DefinitionDecl).value);
       case DefinitionDecl(:final value) || OpaqueDecl(:final value):
         constants(value);
       case InductiveDecl(:final ctors, :final all):

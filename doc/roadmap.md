@@ -219,8 +219,13 @@ induction on them, congruence on constructors), and linear combinations
 of hypotheses over polynomials. 29/41 of the automation benchmark need no
 Lean, two of them obligations Lean's strategies leave open.
 
-**Next:** ℤ, `∣`, indexed, mutual and nested types, and a Mathlib snapshot
-for ℝ and sets.
+**0.11.0:** Lean's compilations of recursive definitions link to
+ProofLang's by a kernel-checked proof, so strict offline verification
+covers them (Euclid 12/12, the benchmark 19/23); and linear arithmetic
+over ℤ natively. 30/41 of the automation benchmark need no Lean.
+
+**Next:** structures and instance laws, `∣`, indexed, mutual and nested
+types, and a Mathlib snapshot for ℝ and sets.
 
 ## Phase 7: AI integration (Later)
 

@@ -1,3 +1,49 @@
+## 0.11.0
+
+Strict offline verification covers recursive definitions, and native
+proving covers integers.
+
+- **Lean's recursive definitions link by proof.**
+  - Lean compiles structural recursion through `brecOn` and matchers,
+    which neither convert back to ProofLang nor equal its native
+    compilation. Offline verification now *proves* such a definition equal
+    to ProofLang's native compilation at every argument
+    (`lib/src/native/native_linking.dart`), and the kernel checks the
+    proof.
+  - The proof is built from the native compilation's shape, not searched
+    for. It is the recursor, each case the native case body applied by
+    `congr` to the induction hypotheses, since Lean's step is
+    definitionally the native one. A plain definition just needs
+    definitional equality.
+  - The meaning closure then follows the native value instead of Lean's
+    auxiliaries (`meaningClosure`'s new `meaningOf`).
+  - Native constructors take the type's parameters as implicit, as Lean's
+    do, so a Lean-made inductive type links to the native one by digest.
+  - Strict results: **Euclid 12/12** (from 10/12), the **20-module
+    benchmark 19/23** (from 18/23), and the offline tests' `gauss` and
+    `size_leaf`. The CI offline job now verifies Euclid strictly.
+  - A definition that differs anywhere (base case, step, type) never links
+    (`test/native/native_linking_test.dart`).
+  - The linking theorem may depend only on Lean's three standard axioms.
+    Its proof uses the certificate's `congr`, and a hostile certificate
+    could declare `congr` as an axiom with a forged statement to let a
+    wrong step through. A genuine theorem, whatever it states, is proved,
+    so only axioms can make a link false. The verifier's own declarations
+    take names the certificate does not use.
+  - Native certificates from earlier versions, with explicit constructor
+    parameters, still link.
+- **Linear arithmetic over ℤ, natively**, by reflection through Init's
+  `Int.Internal.Linear` (the engine of Lean's `grind`), which refutes:
+  `a ≤ b` holds when `b + 1 ≤ a` normalises to a positive constant `≤ 0`.
+  - Hypotheses combine as over ℕ (scaled by repeated addition, so no sign
+    conditions), equations come from `≤` both ways, and closed integer
+    goals are decided.
+  - Integers elaborate (numerals, `+ - *`, negation, `≤ < ≥ >`, `=`) at
+    Lean's instances, wherever the left operand's type is ℤ.
+  - Automation benchmark: **30 of 41** with no Lean, with
+    `lt_of_lt_of_le_ints` added.
+- **The `Init` snapshot** grows to 1451 declarations, with the integers.
+
 ## 0.10.0
 
 Setting up Mathlib is a ProofLang command.

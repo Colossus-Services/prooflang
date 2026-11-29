@@ -4,7 +4,7 @@
 
 import '../ir/ir_decl.dart';
 import '../ir/ir_ops.dart' as ir;
-import '../ir/ir_term.dart';
+import '../ir/ir_term.dart' hide BinderInfo;
 import '../kernel/kernel_env.dart';
 import '../kernel/kernel_expr.dart';
 import '../kernel/kernel_type_checker.dart';
@@ -252,11 +252,14 @@ final class NativeElaborator {
           ConstructorDecl(
             name,
             const [],
+            // The type's parameters are implicit in its constructors, as
+            // Lean makes them (`Tree.leaf : {α : Type} → Tree α`): digests
+            // include binder infos, so a Lean-made type links to this one.
             _wrap(
               d.params,
               paramTypes,
               _wrap(c.fields, fieldTypes, result, Pi.new),
-              Pi.new,
+              (n, t, b) => Pi(n, t, b, BinderInfo.implicit),
             ),
             induct: self,
             index: i,
@@ -489,6 +492,7 @@ final class NativeElaborator {
   /// fails in [term].
   Expr _type(IrTerm t) {
     if (_isNat(t)) return nat;
+    if (_isInt(t)) return integer;
     if (t is IrSort) return Sort(_level(t.level));
     return term(t);
   }
@@ -613,8 +617,61 @@ final class NativeElaborator {
     return (type, _sortLevel(type));
   }
 
-  /// Whether the IR type [t] is ℕ: the only carrier of the fragment.
+  /// Whether the IR type [t] is ℕ.
   bool _isNat(IrTerm t) => t is IrConst && t.ref == Prelude.nat.ref;
+
+  /// Whether the IR type [t] is ℤ.
+  bool _isInt(IrTerm t) => t is IrConst && t.ref == Prelude.int_.ref;
+
+  /// The kernel's `Int`.
+  static final integer = _c('Int');
+
+  /// Whether arithmetic and order on [a] are at ℤ (else ℕ): its type,
+  /// inferred when an [env] is given. For [_binary].
+  bool _atInt(Expr a) {
+    if (env == null) return false;
+    final hint = _typeHint(a);
+    if (hint is Const) return '${hint.name}' == 'Int';
+    try {
+      final type = TypeChecker(env!).whnf(_typeOf(a));
+      return type is Const && '${type.name}' == 'Int';
+    } on NativeUnsupported {
+      return false;
+    }
+  }
+
+  /// The type of [a] when it shows syntactically, or null. An arithmetic
+  /// application names its result type (`@HAdd.hAdd α β γ …` is a γ), a
+  /// numeral or negation names its type, and a bound variable's type is
+  /// in [_scope]. For [_atInt]: deciding the carrier of every `+` by
+  /// kernel inference made elaboration quadratic in a left-nested sum.
+  Expr? _typeHint(Expr a) {
+    if (a is NatLit) return nat;
+    if (a is BVar) {
+      final i = _scope.length - 1 - a.index;
+      return i >= 0 && !_scope[i].hasLooseBVars ? _scope[i] : null;
+    }
+    final (head, xs) = appSpine(a);
+    if (head is! Const) return null;
+    return switch ('${head.name}') {
+      'HAdd.hAdd' ||
+      'HSub.hSub' ||
+      'HMul.hMul' ||
+      'HDiv.hDiv' ||
+      'HMod.hMod' ||
+      'HPow.hPow' when xs.length == 6 => xs[2],
+      'OfNat.ofNat' || 'Neg.neg' when xs.isNotEmpty => xs[0],
+      'Nat.succ' => nat,
+      _ => null,
+    };
+  }
+
+  /// `@OfNat.ofNat ℤ n (@instOfNat n)`, as Lean writes integer numerals.
+  static Expr _intNumeral(BigInt n) => mkApp(_c('OfNat.ofNat', [Level.zero]), [
+    integer,
+    NatLit(n),
+    App(_c('instOfNat'), NatLit(n)),
+  ]);
 
   Expr term(IrTerm t) => _t(t, 0, null);
 
@@ -635,6 +692,20 @@ final class NativeElaborator {
         return Sort(_level(level));
       case IrConst(:final ref) when ref == Prelude.nat.ref:
         return nat;
+      case IrConst(:final ref) when ref == Prelude.int_.ref:
+        return integer;
+      case IrNatLit(:final value, :final type) when _isInt(type):
+        return _intNumeral(value);
+      case IrUnary(op: IrUnaryOp.neg, :final operand):
+        final x = go(operand);
+        if (!_atInt(x)) {
+          throw const NativeUnsupported('negation outside ℤ');
+        }
+        return mkApp(_c('Neg.neg', [Level.zero]), [
+          integer,
+          _c('Int.instNegInt'),
+          x,
+        ]);
       case IrNatLit(:final value, :final type):
         if (!_isNat(type) && type is! IrHole) {
           throw const NativeUnsupported('a numeral that is not natural');
@@ -708,7 +779,7 @@ final class NativeElaborator {
   }
 
   /// A quantifier's binder type: ℕ, or (with an [env] to type equations
-  /// over it) a project inductive type.
+  /// over it) ℤ or a project inductive type.
   Expr _binderType(IrBinder b) {
     if (_isNat(b.type)) return nat;
     if (env == null) {
@@ -717,7 +788,22 @@ final class NativeElaborator {
     return _type(b.type);
   }
 
+  /// The operators whose carrier is ℕ or ℤ, the left operand's type.
+  static const _numeric = {
+    IrBinaryOp.add,
+    IrBinaryOp.sub,
+    IrBinaryOp.mul,
+    IrBinaryOp.div,
+    IrBinaryOp.mod,
+    IrBinaryOp.pow,
+    IrBinaryOp.le,
+    IrBinaryOp.lt,
+    IrBinaryOp.ge,
+    IrBinaryOp.gt,
+  };
+
   Expr _binary(IrBinaryOp op, Expr a, Expr Function() b) {
+    if (_numeric.contains(op) && _atInt(a)) return _intBinary(op, a, b);
     Expr arith(String h, Expr instance) => mkApp(
       _c(h, [Level.zero, Level.zero, Level.zero]),
       [nat, nat, nat, instance, a, b()],
@@ -772,6 +858,36 @@ final class NativeElaborator {
       default:
         throw NativeUnsupported('the operator ${op.symbol}');
     }
+  }
+
+  /// [op] at ℤ, as Lean elaborates it (`Int.instAdd`, `Int.instLEInt`, …):
+  /// for [_binary], when the left operand is an integer. `/`, `%` and `^`
+  /// on ℤ are outside the fragment.
+  Expr _intBinary(IrBinaryOp op, Expr a, Expr Function() b) {
+    Expr arith(String h, String inst) =>
+        mkApp(_c(h, [Level.zero, Level.zero, Level.zero]), [
+          integer,
+          integer,
+          integer,
+          mkApp(_c('inst${h.split('.').first}', [Level.zero]), [
+            integer,
+            _c(inst),
+          ]),
+          a,
+          b(),
+        ]);
+    Expr rel(String r, String inst) =>
+        mkApp(_c(r, [Level.zero]), [integer, _c(inst), a, b()]);
+    return switch (op) {
+      IrBinaryOp.add => arith('HAdd.hAdd', 'Int.instAdd'),
+      IrBinaryOp.sub => arith('HSub.hSub', 'Int.instSub'),
+      IrBinaryOp.mul => arith('HMul.hMul', 'Int.instMul'),
+      IrBinaryOp.le => rel('LE.le', 'Int.instLEInt'),
+      IrBinaryOp.lt => rel('LT.lt', 'Int.instLTInt'),
+      IrBinaryOp.ge => rel('GE.ge', 'Int.instLEInt'),
+      IrBinaryOp.gt => rel('GT.gt', 'Int.instLTInt'),
+      _ => throw NativeUnsupported('the operator ${op.symbol} on ℤ'),
+    };
   }
 
   /// The `Init` instance of [cls]'s homogeneous class on ℕ.

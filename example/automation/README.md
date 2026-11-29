@@ -14,7 +14,7 @@ Moving a row is deliberate: update the test's pins and this table together.
 
 | Strategy | Module | Closed | Total | Rate | Native (no Lean) |
 |---|---|---|---|---|---|
-| `automatic` | `Automatic.prooflang` | 10 | 12 | 83% | 5 |
+| `automatic` | `Automatic.prooflang` | 10 | 12 | 83% | 6 |
 | `induction(on = x)` | `Induction.prooflang` | 8 | 9 | 89% | 9 |
 | `simplify` / `rewrite` | `Simplify.prooflang` | 8 | 9 | 89% | 8 |
 | `search(depth, timeout)` | `Search.prooflang` | 7 | 8 | 88% | 7 |
@@ -28,7 +28,8 @@ and its statement linked back by hash (`doc/independent_verification.md`).
 `test/native/native_benchmark_test.dart` pins those sets too.
 - **Native proofs:**
   - literal arithmetic and `decide`;
-  - linear arithmetic over ℕ (Init's `Nat.Internal.Linear`);
+  - linear arithmetic over ℕ (Init's `Nat.Internal.Linear`) and over ℤ
+    (Init's `Int.Internal.Linear`, `grind`'s engine);
   - ring identities over ℕ (Init's `Nat.Internal.SOM`);
   - linear combinations of hypotheses, checked by either, also over
     polynomials (each side normalised to a sum of monomials);
@@ -41,7 +42,7 @@ and its statement linked back by hash (`doc/independent_verification.md`).
   `Tree` induction steps close.
 - **What still needs Lean:**
   - `∣`;
-  - ℤ and ℝ;
+  - ℝ;
   - `by:` blocks.
 
 Native proving closes two obligations Lean's strategies leave open:

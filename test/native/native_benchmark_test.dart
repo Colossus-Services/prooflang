@@ -21,6 +21,7 @@ void main() {
       'two_pow_ten',
       'and_swap',
       'from_hypothesis',
+      'lt_of_lt_of_le_ints',
     },
     'Induction': {
       'gauss',
