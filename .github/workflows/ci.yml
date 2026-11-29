@@ -75,8 +75,12 @@ jobs:
       - name: Set up Mathlib
         run: tool/setup_mathlib.sh "$HOME/.cache/prooflang/mathlib-v4.36.0"
 
-      # Certificates for the offline job, made first: that job starts as
-      # soon as they are uploaded, and runs while the tests below do.
+      # Also verifies the benchmark and the example project
+      # (test/lean/build_lean_test.dart).
+      - name: Lean-backed tests
+        run: dart test -t lean --concurrency=1
+
+      # Certificates for the job below, which verifies them without Lean.
       - name: Certify the benchmark and the examples
         run: |
           for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler; do
@@ -92,41 +96,17 @@ jobs:
             example/lean_to_prooflang/euler/generated/certificate/
           retention-days: 7
 
-      # Also verifies the benchmark and the example project
-      # (test/lean/build_lean_test.dart).
-      - name: Lean-backed tests
-        run: dart test -t lean --concurrency=1
-
-  # Waits for the certificates only, not for the whole Lean job: it polls
-  # for the artifact, since GitHub offers no "needs" on a single step.
   offline:
     name: Offline verification (ProofLang kernel, no Lean installed)
+    needs: lean
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    # Listing this run's artifacts (the wait below).
-    permissions:
-      actions: read
-      contents: read
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: 3.14.0
       - run: dart pub get
-
-      # The Lean job uploads the certificates a few minutes in; wait for
-      # them (up to 25 minutes), then fetch them.
-      - name: Wait for the certificates
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for i in $(seq 1 100); do
-            n=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '[.artifacts[] | select(.name == "certificates")] | length')
-            if [ "$n" -gt 0 ]; then exit 0; fi
-            sleep 15
-          done
-          echo "the certificates were not uploaded" >&2
-          exit 1
 
       - uses: actions/download-artifact@v7
         with:

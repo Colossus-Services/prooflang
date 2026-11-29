@@ -35,8 +35,6 @@ inequalities from hypotheses.
     Mathlib's reals; the others use one of `Init` alone, which checks in
     well under a second instead of about 30 s. The file drops from 252 s
     to 108 s locally.
-  - The offline job starts as soon as the certificates are uploaded,
-    alongside the Lean tests, instead of after them.
   - Disk is freed only when needed.
   - Documentation-only changes run no CI.
 - **Automation benchmark:** 29 of 41 obligations are proved with no Lean,
