@@ -284,6 +284,15 @@ statement linking and pins like any certificate.
     (`k + (b − b') / a`, or `k · (b / b')`), and its equation is closed by
     any closer. So `2 ∣ n(n+1)` holds by induction, and `a ∣ b → a ∣ b·c`
     by substitution;
+  - since 0.14.0, **case analysis on a remainder**, for `d ∣ e(n)` with d
+    a small numeral: `n = n % d + d·(n / d)` (`Nat.mod_add_div`, `n % d <
+    d`), with one case per remainder by nested `Nat.rec`, the impossible
+    one refuted. Each case, such as `6 ∣ (6q+1)(6q+2)(6q+3)`, is a
+    polynomial divisibility;
+  - since 0.14.0, **`Init` lemmas** applied by first-order matching
+    (`Nat.le_of_dvd`, `Nat.dvd_trans`, `Nat.dvd_add`, …). The conclusion
+    is matched against the goal; each premise is closed or matched against
+    a hypothesis, which also fixes variables the conclusion leaves open;
   - citation of an earlier native theorem;
   - **induction** on ℕ (`Nat.rec`) and, since 0.9.0, on the project's
     inductive types (their recursor). Each case gets one hypothesis per
@@ -301,20 +310,21 @@ statement linking and pins like any certificate.
   a "no" stays cheap; the kernel's check of the final proof is not
   budgeted that way.
 
-On the automation benchmark, **32 of 41 obligations are proved, certified
+On the automation benchmark, **34 of 41 obligations are proved, certified
 and verified with no Lean installed** (16 in 0.7.0, 25 in 0.8.0, 29 in
-0.9.0, 30 in 0.11.0; see `example/automation/README.md`, pinned by
-`test/native/native_benchmark_test.dart`). Three of them are obligations
-Lean's strategies leave open: `pow2_ge_square` and its search variant, and
-`two_dvd_consecutive`. The 20-module benchmark proves one natively, the
+0.9.0, 30 in 0.11.0, 32 in 0.13.0; see `example/automation/README.md`,
+pinned by `test/native/native_benchmark_test.dart`). That is every
+obligation over ℕ, ℤ and the project's types; the rest are about ℝ or are
+`by:` blocks. Five of them are obligations Lean's strategies leave open:
+`pow2_ge_square` and its search variant, `two_dvd_consecutive`,
+`six_dvd_three_consecutive` and `le_of_dvd_pos`. The 20-module benchmark proves one natively, the
 instance law `right_unit`. The rest of its proofs are hand-written Lean
 `by:` blocks, or about ℝ and sets.
 
 Next, by value:
-- case analysis on remainders (`n % 3` for `6 ∣ n(n+1)(n+2)`) and lemmas
-  such as `Nat.le_of_dvd`;
-- indexed, mutual and nested inductive types;
-- a Mathlib snapshot, for ℝ and sets.
+- a Mathlib snapshot, for ℝ and sets: the rest of the automation
+  benchmark, and most of the 20-module one;
+- indexed, mutual and nested inductive types.
 
 `by:` blocks are Lean tactic text, so they always need Lean, or a
 certificate made with it.

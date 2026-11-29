@@ -14,7 +14,7 @@ Moving a row is deliberate: update the test's pins and this table together.
 
 | Strategy | Module | Closed | Total | Rate | Native (no Lean) |
 |---|---|---|---|---|---|
-| `automatic` | `Automatic.prooflang` | 10 | 12 | 83% | 6 |
+| `automatic` | `Automatic.prooflang` | 10 | 12 | 83% | 8 |
 | `induction(on = x)` | `Induction.prooflang` | 8 | 9 | 89% | 9 |
 | `simplify` / `rewrite` | `Simplify.prooflang` | 8 | 9 | 89% | 9 |
 | `search(depth, timeout)` | `Search.prooflang` | 7 | 8 | 88% | 8 |
@@ -37,24 +37,32 @@ and its statement linked back by hash (`doc/independent_verification.md`).
   - divisibility (`a ∣ b`), with witnesses found by polynomial division or
     from a divisibility hypothesis, and substitution of an equation
     hypothesis into the goal;
+  - case analysis on a remainder (`n = n % d + d·(n / d)`, one case per
+    remainder) for a divisibility by a small numeral;
+  - `Init` lemmas applied by first-order matching (`Nat.le_of_dvd`,
+    `Nat.dvd_trans`, …), their premises closed or found among the
+    hypotheses;
   - induction on ℕ and on the project's inductive types (`Tree`), with
     congruence on constructors.
 
   All of these also work over the project's own definitions and types,
   recursive ones included. That is how the `gauss`, `sum_odd`, `pow2` and
   `Tree` induction steps close.
-- **What still needs Lean:**
-  - number theory beyond witnesses: `six_dvd_three_consecutive` needs a
-    case split on `n % 3`, and `le_of_dvd_pos` needs `Nat.le_of_dvd`;
-  - ℝ;
-  - `by:` blocks.
+- **What still needs Lean:** ℝ (the four obligations about real numbers)
+  and the `Support` lemmas' `by:` blocks. Every obligation over ℕ, ℤ and
+  the project's own types is proved natively.
 
-Native proving closes three obligations Lean's strategies leave open:
+Native proving closes five obligations Lean's strategies leave open:
 - `pow2_ge_square` and `pow2_ge_square_search`. Their step
   `(k+5)^2 ≤ 2·pow2(k+4)` follows from the hypothesis `(k+4)^2 ≤
   pow2(k+4)`, times 2, once both are normalised to polynomials.
 - `two_dvd_consecutive`, `2 ∣ n·(n+1)`, by induction. The step's witness
   is the hypothesis's plus `n + 1`, since `(n+1)(n+2) − n(n+1) = 2(n+1)`.
+- `six_dvd_three_consecutive`, `6 ∣ n(n+1)(n+2)`, by cases on `n % 6`:
+  each case, such as `(6q+1)(6q+2)(6q+3)`, is a polynomial with every
+  coefficient divisible by 6.
+- `le_of_dvd_pos`, by `Init`'s `Nat.le_of_dvd`, its premises the
+  hypotheses.
 
 What stays open, and why:
 

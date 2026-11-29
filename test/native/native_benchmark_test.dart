@@ -22,6 +22,8 @@ void main() {
       'and_swap',
       'from_hypothesis',
       'lt_of_lt_of_le_ints',
+      'six_dvd_three_consecutive',
+      'le_of_dvd_pos',
     },
     'Induction': {
       'gauss',

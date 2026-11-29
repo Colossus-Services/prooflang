@@ -49,6 +49,11 @@ const snapshotRoots = [
   'Lean.RArray.leaf', 'Lean.RArray.branch',
   // Divisibility over ℕ (`a ∣ b` is `∃ c, b = a * c`), and eliminating it.
   'Dvd.dvd', 'Nat.instDvd', 'Exists.elim', 'Nat.decidable_dvd',
+  // Case analysis on a remainder: n = n % d + d * (n / d), n % d < d.
+  'Nat.mod_add_div', 'Nat.mod_lt', 'Nat.le_add_left', 'Nat.not_lt_of_le',
+  // Library lemmas the prover applies (native_prover.dart, _lemmas).
+  'Nat.le_of_dvd', 'Nat.dvd_trans', 'Nat.dvd_add', 'Nat.dvd_mul_right',
+  'Nat.dvd_mul_left', 'Nat.dvd_refl', 'Nat.pos_of_ne_zero',
   // Integers: the type, numerals, instances and decision procedures.
   'Int', 'Int.ofNat', 'Int.negSucc', 'instOfNat', 'Int.instAdd',
   'Int.instSub', 'Int.instMul', 'Int.instNegInt', 'Neg.neg', 'Int.instLEInt',
