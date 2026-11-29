@@ -77,6 +77,8 @@ final class NativeProver {
     } else {
       proof =
           _strategy(tc, () => _close(tc, goal, fvars)) ??
+          _strategy(tc, () => _byImplications(tc, goal, fvars)) ??
+          _strategy(tc, () => _byWitnesses(tc, goal, fvars)) ??
           (induction
               ? _strategy(tc, () => _induction(tc, goal, fvars))
               : null) ??
@@ -159,6 +161,205 @@ final class NativeProver {
       return null;
     } on StackOverflowError {
       return null;
+    }
+  }
+
+  /// [goal] closed with the implications among [hyps] used, as `omega`
+  /// and Lean's automation use them:
+  /// - **modus ponens**, to saturation: `h : A → B` with `A` among the
+  ///   facts gives `B` (`small : p ≤ n → p ∣ m`, `one : p ∣ m → p = 1`,
+  ///   and `p ≤ n` give `p = 1`);
+  /// - then, if [_close] still fails, a **case split** on the premise `A`
+  ///   of an implication left, when `A` is an order comparison over ℕ:
+  ///   with `A`, its `B` joins the facts; without, the comparison's
+  ///   negation as an order (`¬ a ≤ b` as `b < a`). So `p ≥ 2` and `p ≤ n
+  ///   → p = 1` give `p ≥ n`.
+  /// Each derived fact is a local, bound by a β-redex around the proof.
+  /// [depth] bounds the nested splits. For [prove], after [_close].
+  Expr? _byImplications(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps, [
+    int depth = 0,
+  ]) {
+    final derived = <(FVar, Expr)>[];
+    final context = [...hyps];
+    // The implications not used yet: (proof, premise, conclusion).
+    List<(Expr, Expr, Expr)> implications() => [
+      for (final (proof, type) in _facts(tc, context))
+        if (tc.whnfCore(type) case Pi(:final type, :final body)
+            when !body.hasLooseBVars && _isProp(tc, type))
+          (proof, type, body),
+    ];
+    final used = <Expr>{};
+    var changed = true;
+    for (var round = 0; changed && round < 4; round++) {
+      changed = false;
+      for (final (proof, premise, conclusion) in implications()) {
+        if (used.contains(proof)) continue;
+        for (final (p, t) in _facts(tc, context)) {
+          if (!_defEqWithin(tc, t, premise)) continue;
+          final fact = tc.mkLocal(KName.parse('mp'), conclusion);
+          derived.add((fact, App(proof, p)));
+          context.add(fact);
+          used.add(proof);
+          changed = true;
+          break;
+        }
+      }
+    }
+    Expr wrap(Expr proof) {
+      for (final (fact, value) in derived.reversed) {
+        proof = App(tc.lamOver([fact], proof), value);
+      }
+      return proof;
+    }
+
+    // (At the top, [prove] tried [_close] on the hypotheses alone; in a
+    // case split's branch, the branch's new facts may close it.)
+    if (derived.isNotEmpty || depth > 0) {
+      final closed =
+          _close(tc, goal, context) ?? _contradiction(tc, goal, context);
+      if (closed != null) return wrap(closed);
+    }
+    if (depth >= 2) return null;
+    for (final (proof, premise, conclusion) in implications()) {
+      if (used.contains(proof)) continue;
+      final c = _comparison(tc, premise);
+      if (c == null || c.$1) continue;
+      final (_, lhs, rhs) = c;
+      // With `A`: `B` (and `A`) join the facts.
+      final yes = tc.mkLocal(KName.parse('h'), premise);
+      final b = tc.mkLocal(KName.parse('mp'), conclusion);
+      final withA = _byImplications(tc, goal, [...context, yes, b], depth + 1);
+      if (withA == null) continue;
+      // Without: `¬ (lhs ≤ rhs)` as `rhs < lhs`.
+      final no = tc.mkLocal(KName.parse('h'), App(_c('Not'), premise));
+      final lt = tc.mkLocal(
+        KName.parse('lt'),
+        mkApp(_c('LT.lt', [Level.zero]), [
+          _c('Nat'),
+          _c('instLTNat'),
+          rhs,
+          lhs,
+        ]),
+      );
+      final withoutA = _byImplications(tc, goal, [
+        ...context,
+        no,
+        lt,
+      ], depth + 1);
+      if (withoutA == null) continue;
+      return wrap(
+        mkApp(_c('Classical.byCases'), [
+          premise,
+          goal,
+          tc.lamOver([yes], App(tc.lamOver([b], withA), App(proof, yes))),
+          tc.lamOver(
+            [no],
+            App(
+              tc.lamOver([lt], withoutA),
+              mkApp(_c('Nat.lt_of_not_le'), [lhs, rhs, no]),
+            ),
+          ),
+        ]),
+      );
+    }
+    return null;
+  }
+
+  /// [goal] from the existential hypotheses among [hyps], eliminated
+  /// (`Exists.elim`): each one's variable `k` (and its property, split at
+  /// `∧` by [_facts]) is in context, the `∀` hypotheses instantiated at it
+  /// (`large : ∀ p, Prime p → p ∣ m → p ≥ n` at `k`), and an `∃` goal
+  /// tries each such `k` as its witness, its body closed by
+  /// [_byImplications] (modus ponens on the instances). So `∃ p, Prime p ∧
+  /// p ∣ m` and `large` give `∃ p ≥ n, Prime p`. For [prove], after
+  /// [_byImplications].
+  Expr? _byWitnesses(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    // The eliminations: (the hypothesis' proof, its type's parts, k, hk).
+    final eliminated = <(Expr, Expr, Lam, FVar, FVar)>[];
+    final context = [...hyps];
+    for (final (proof, type) in _facts(tc, hyps)) {
+      final (head, args) = appSpine(tc.whnfCore(type));
+      if (head is! Const || '${head.name}' != 'Exists' || args.length != 2) {
+        continue;
+      }
+      final p = args[1];
+      if (p is! Lam) continue;
+      final k = tc.mkLocal(p.name, args[0]);
+      final hk = tc.mkLocal(
+        KName.parse('h${p.name}'),
+        tc.whnfCore(instantiate1(p.body, k)),
+      );
+      eliminated.add((proof, args[0], p, k, hk));
+      context.addAll([k, hk]);
+    }
+    if (eliminated.isEmpty) return null;
+    // The `∀` hypotheses at each witness (of its type).
+    final instances = <(FVar, Expr)>[];
+    for (final (proof, type) in _facts(tc, hyps)) {
+      final w = tc.whnfCore(type);
+      if (w is! Pi || !w.body.hasLooseBVars) continue;
+      for (final (_, alpha, _, k, _) in eliminated) {
+        if (!_defEqWithin(tc, w.type, alpha)) continue;
+        final at = tc.mkLocal(KName.parse('inst'), instantiate1(w.body, k));
+        instances.add((at, App(proof, k)));
+        context.add(at);
+      }
+    }
+    Expr? body;
+    final (gh, gargs) = appSpine(tc.whnfCore(goal));
+    if (gh is Const &&
+        '${gh.name}' == 'Exists' &&
+        gargs.length == 2 &&
+        gargs[1] is Lam) {
+      final p = gargs[1] as Lam;
+      for (final (_, alpha, _, k, _) in eliminated) {
+        if (!_defEqWithin(tc, alpha, gargs[0])) continue;
+        final at = tc.whnfCore(instantiate1(p.body, k));
+        final proof =
+            _close(tc, at, context) ?? _byImplications(tc, at, context, 1);
+        if (proof == null) continue;
+        body = mkApp(Const(KName.parse('Exists.intro'), gh.levels), [
+          gargs[0],
+          p,
+          k,
+          proof,
+        ]);
+        break;
+      }
+    }
+    body ??= _close(tc, goal, context) ?? _byImplications(tc, goal, context, 1);
+    if (body == null) return null;
+    for (final (at, value) in instances.reversed) {
+      body = App(tc.lamOver([at], body!), value);
+    }
+    for (final (proof, alpha, p, k, hk) in eliminated.reversed) {
+      final level = switch (tc.whnf(tc.infer(alpha))) {
+        Sort(:final level) => level,
+        _ => null,
+      };
+      if (level == null) return null;
+      body = mkApp(Const(KName.parse('Exists.elim'), [level]), [
+        alpha,
+        p,
+        goal,
+        proof,
+        tc.lamOver([k, hk], body!),
+      ]);
+    }
+    return body;
+  }
+
+  /// Whether [type] is a proposition (its sort `Prop`). For
+  /// [_byImplications]'s premises.
+  static bool _isProp(TypeChecker tc, Expr type) {
+    try {
+      final s = tc.whnf(tc.infer(type));
+      return s is Sort && s.level == Level.zero;
+    } on KernelError {
+      return false;
     }
   }
 
@@ -498,20 +699,15 @@ final class NativeProver {
   //   (`Nat.le_of_add_le_add_right`).
   // - `L = R` also as `L ≤ R` and `R ≤ L` (`Nat.le_antisymm`).
 
-  /// The coefficients tried for each hypothesis.
-  static const _coefficients = [1, 2, 3];
-
-  /// A proof of [goal] from a linear combination of [hyps], or null. The
-  /// last arithmetic closer of [_close], tried only when there are
-  /// hypotheses; it dispatches to [_eqFrom] and [_leFrom].
-  Expr? _fromHypotheses(TypeChecker tc, Expr goal, List<FVar> hyps) {
-    final shape = _comparison(tc, goal);
-    if (shape == null) return null;
-    final (isEq, l, r) = shape;
+  /// The comparisons over ℕ among [hyps]' facts: the equations (sides and
+  /// proof), every one as `≤` facts (an equation both ways), and the fact
+  /// each `≤` comes from (an equation's two are never combined with each
+  /// other: their sum is trivial). For [_fromHypotheses] and
+  /// [_contradiction].
+  (List<(Expr, Expr, Expr)>, List<(Expr, Expr, Expr)>, List<int>)
+  _comparisonFacts(TypeChecker tc, List<FVar> hyps) {
     final eqs = <(Expr, Expr, Expr)>[];
     final les = <(Expr, Expr, Expr)>[];
-    // The fact each of [les] comes from: an equation gives two, which are
-    // never combined with each other (their sum is trivial).
     final sources = <int>[];
     final facts = _facts(tc, hyps);
     for (var i = 0; i < facts.length; i++) {
@@ -530,6 +726,34 @@ final class NativeProver {
         sources.add(i);
       }
     }
+    return (eqs, les, sources);
+  }
+
+  /// [goal] from contradictory comparisons among [hyps] (`p = 1` and `p ≥
+  /// 2`): `1 ≤ 0` from a linear combination of them ([_leFrom]), so
+  /// `False` (`Nat.not_succ_le_zero`), so anything. Null when they are
+  /// consistent (as far as [_leFrom] sees). For [_byImplications]'s
+  /// branches.
+  Expr? _contradiction(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    final (_, les, sources) = _comparisonFacts(tc, hyps);
+    if (les.length < 2) return null;
+    final oneLeZero = _leFrom(tc, _numeral(1), _numeral(0), les, sources);
+    if (oneLeZero == null) return null;
+    final falsity = mkApp(_c('Nat.not_succ_le_zero'), [_numeral(0), oneLeZero]);
+    return mkApp(_c('False.elim', [Level.zero]), [goal, falsity]);
+  }
+
+  /// The coefficients tried for each hypothesis.
+  static const _coefficients = [1, 2, 3];
+
+  /// A proof of [goal] from a linear combination of [hyps], or null. The
+  /// last arithmetic closer of [_close], tried only when there are
+  /// hypotheses; it dispatches to [_eqFrom] and [_leFrom].
+  Expr? _fromHypotheses(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    final shape = _comparison(tc, goal);
+    if (shape == null) return null;
+    final (isEq, l, r) = shape;
+    final (eqs, les, sources) = _comparisonFacts(tc, hyps);
     if (isEq) {
       for (final (hl, hr, h) in eqs) {
         for (final c in _coefficients) {
@@ -1131,6 +1355,8 @@ final class NativeProver {
     'Nat.dvd_mul_left',
     'Nat.dvd_refl',
     'Nat.pos_of_ne_zero',
+    // (In the Mathlib snapshot only, as the ℝ facts below.)
+    'Nat.factorial_pos',
     'ProofLang.Native.Real.le_refl',
     'ProofLang.Native.Real.sq_nonneg',
     'ProofLang.Native.Real.mul_self_nonneg',
@@ -2346,7 +2572,10 @@ final class NativeProver {
         ctorType = instantiate1(w.body, field);
       }
       for (final field in fields) {
-        final (fh, _) = appSpine(tc.whnf(tc.localOf(field).type));
+        // Recursive fields are the type itself as the constructor states
+        // it: no δ-unfolding (`h : p ∣ m` of `Exists.intro` unfolds to an
+        // `∃` too, and is no recursive field).
+        final (fh, _) = appSpine(tc.whnfCore(tc.localOf(field).type));
         if (fh is Const && identical(fh.name, head.name)) {
           ihs.add(
             tc.mkLocal(KName.parse('ih'), instantiate1(motive.body, field)),

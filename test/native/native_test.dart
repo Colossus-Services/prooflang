@@ -283,6 +283,38 @@ theorem wrong(x, y ∈ ℤ): (x + y) ^ 2 = x ^ 2 + y ^ 2
     });
   });
 
+  group('implications and witnesses (0.21.0)', () {
+    test('modus ponens, a case split, a witness; and what does not follow', () {
+      expect(
+        provesEach('''
+theorem chained(p, n ∈ ℕ, small: p ≤ n → p ∣ n + 1, one: p ∣ n + 1 → p = 1):
+    p ≤ n → p = 1
+theorem split(p, n ∈ ℕ, two: p ≥ 2, chain: p ≤ n → p = 1): p ≥ n
+theorem contradiction(p, n ∈ ℕ, one: p = 1, two: p ≥ 2): n = 7
+theorem witness(n ∈ ℕ, factor: ∃ p ∈ ℕ: p ≥ 2 ∧ p ∣ n + 1,
+        large: ∀ p ∈ ℕ: p ≥ 2 → p ∣ n + 1 → p ≥ n): ∃ p ≥ n: p ≥ 2
+theorem no_split(p, n ∈ ℕ, chain: p ≤ n → p = 1): p ≥ n
+theorem no_witness(n ∈ ℕ, factor: ∃ p ∈ ℕ: p ∣ n + 1): ∃ p ≥ n: p ≥ 2
+'''),
+        {
+          'chained': true,
+          'split': true,
+          // Through a split's branch only: the contradiction alone is the
+          // branch's closer, not a top-level one.
+          'contradiction': false,
+          'witness': true,
+          // Without `p ≥ 2` the `p ≤ n` branch is not contradictory.
+          'no_split': false,
+          // True (n + 2 is a witness), but not of the factor, whose `p ≥
+          // n` is unknown: no proof. (Induction on `factor` used to build
+          // one the kernel rejected: `p ∣ n + 1` unfolds to an `∃`, taken
+          // for a recursive field.)
+          'no_witness': false,
+        },
+      );
+    });
+  });
+
   group('real numbers (the ℝ snapshot)', () {
     test('ℝ facts by matching, and what they do not give', () {
       // One snapshot load for all (it takes about 3 s to check).

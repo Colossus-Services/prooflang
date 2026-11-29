@@ -2,7 +2,11 @@
 // This code is governed by the Apache License, Version 2.0.
 // Please refer to the LICENSE and AUTHORS files for details.
 
+import 'package:prooflang/src/kernel/kernel_env.dart' show DefinitionDecl;
 import 'package:prooflang/src/kernel/kernel_expr.dart' as k;
+import 'package:prooflang/src/kernel/kernel_name.dart';
+import 'package:prooflang/src/native/native_elaborator.dart'
+    show NativeUnsupported;
 import 'package:prooflang/src/native/native_tactics.dart';
 import 'package:test/test.dart';
 
@@ -250,6 +254,150 @@ theorem t:
         Disjoint(α, B, A)
 ''',
           'unfold Disjoint at *\nrwa [Set.inter_comm]',
+          mathlib: true,
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('finite sets, congruences and calc (0.21.0)', () {
+    test('calc: a congruence, then an equation (`Eq.subst`)', () {
+      expect(
+        runs(
+          'theorem t(n, a, b, c ∈ ℕ, h1: a % n = b % n, h2: b = c): '
+              'ModEq(n, a, c)',
+          'calc a ≡ b [MOD n] := h1\n  _ = c := h2',
+          mathlib: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('calc: two congruences (their transitivity), a step by a block', () {
+      expect(
+        runs(
+          'theorem t(n, a, b, c ∈ ℕ, h1: ModEq(n, a, b), h2: ModEq(n, b, c)): '
+              'ModEq(n, a, c)',
+          'calc a ≡ b [MOD n] := h1\n'
+              '  _ ≡ c [MOD n] := by\n'
+              '    exact h2',
+          mathlib: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('calc: a chain that does not reach the goal fails', () {
+      expect(
+        runs(
+          'theorem t(n, a, b ∈ ℕ, h1: ModEq(n, a, b)): ModEq(n, b, a)',
+          'calc a ≡ b [MOD n] := h1',
+          mathlib: true,
+        ),
+        isFalse,
+      );
+    });
+
+    test('conv_lhs / conv_rhs rewrite one side only', () {
+      const source = 'theorem t(a, b ∈ ℕ, h: a = b): a + b = b + b';
+      expect(runs(source, 'conv_lhs => rw [h]'), isTrue);
+      // The right side has no `a`: nothing to rewrite there.
+      expect(runs(source, 'conv_rhs => rw [h]'), isFalse);
+    });
+
+    test('rw with a definition\'s name unfolds it', () {
+      expect(
+        runs(
+          'definition Double(n ∈ ℕ) → ℕ:\n    n + n\n\n'
+              'theorem t(n ∈ ℕ): Double(n) = n + n',
+          'rw [Double]',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a `fun` argument waits for the expected type', () {
+      // `Or.elim`'s `a → ?c`: open until the goal fixes `?c := p ∧ p`,
+      // which the body's `⟨hp, hp⟩` needs to elaborate at all.
+      expect(
+        runs(
+          'theorem t(p: Prop, h: p ∨ p): p ∧ p',
+          'exact Or.elim h (fun hp => ⟨hp, hp⟩) (fun hp => ⟨hp, hp⟩)',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a numeric projection of a parenthesised term', () {
+      expect(
+        runs('theorem t(p, q: Prop, h: p ∧ q): q', 'exact (id h).2'),
+        isTrue,
+      );
+    });
+
+    test('membership in a filtered finite set, simplified', () {
+      expect(
+        runs(
+          '''
+definition Small(n ∈ ℕ) → Finset(ℕ):
+    {r ∈ range(n) | gcd(n, r) = 1}
+
+theorem t(n, r ∈ ℕ, hr: r ∈ Small(n)): r < n
+''',
+          'simp only [Small, Finset.mem_filter, Finset.mem_range] at hr\n'
+              'exact hr.1',
+          mathlib: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('a filter and membership elaborate as Lean writes them', () {
+      final m = NativeModule('''
+definition Small(n ∈ ℕ) → Finset(ℕ):
+    {r ∈ range(n) | gcd(n, r) = 1}
+
+theorem t(n, r ∈ ℕ, hr: r ∈ Small(n)): r < n
+''', mathlib: true);
+      final small = m.env[KName.parse('M.Small')]! as DefinitionDecl;
+      // `gcd n r = 1` decided as Lean's instance search does, through
+      // `Nat.Coprime` (reducible): `Nat.instDecidableCoprime`.
+      expect(
+        k.mentionsConst(small.value, KName.parse('Nat.instDecidableCoprime')),
+        isTrue,
+      );
+      final (statement, _) = m.statements['t']!;
+      expect(
+        k.mentionsConst(statement, KName.parse('SetLike.instMembership')),
+        isTrue,
+      );
+    });
+
+    test('a filter by a predicate with no decision is outside', () {
+      // `Prime` here is the project's own (no `Decidable` instance known).
+      expect(
+        () => NativeModule('''
+definition IsPrime(p ∈ ℕ) → Prop:
+    p ≥ 2 ∧ ∀ d ∈ ℕ: d ∣ p → d = 1 ∨ d = p
+
+definition Primes(n ∈ ℕ) → Finset(ℕ):
+    {r ∈ range(n) | IsPrime(r)}
+
+theorem t(n ∈ ℕ): card(Primes(n)) ≤ n
+''', mathlib: true),
+        throwsA(isA<NativeUnsupported>()),
+      );
+    });
+
+    test('a big operator in a term, through its instance', () {
+      // `∏ r ∈ s, a` as `Finset.prod s (λ r, a)`, `CommMonoid ℕ` resolved.
+      expect(
+        runs(
+          'theorem t(n, a ∈ ℕ): (∏ r ∈ range(n): a) = a ^ card(range(n))',
+          'have h : ∏ r ∈ Finset.range n, a = a ^ (Finset.range n).card := '
+              'Finset.prod_const a\n'
+              'exact h',
           mathlib: true,
         ),
         isTrue,

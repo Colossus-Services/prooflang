@@ -30,6 +30,13 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Data.Nat.Prime.Defs
 import Mathlib.Data.Nat.Prime.Infinite
 import Mathlib.Data.Nat.Factorial.Basic
+-- Finite sets, their products, congruences and the totient, as Euler's
+-- proof imports them.
+import Mathlib.Data.Nat.ModEq
+import Mathlib.Data.Nat.Totient
+import Mathlib.Data.Nat.GCD.BigOperators
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+import Mathlib.FieldTheory.Finite.Basic
 
 namespace ProofLang.Native.Real
 

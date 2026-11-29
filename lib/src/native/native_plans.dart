@@ -118,12 +118,71 @@ final class NativePlanProver {
         final statement = _statement(context, goal);
         final proof = prover.prove(statement, induction: true);
         if (proof != null) return proof;
+        // `search`: the lemma index's offers, each cited (what Lean's
+        // search finds by them, `totient_prime` for `Totient(p) = p - 1`).
+        if (plan is SearchPlan) {
+          final found = _searchLemmas(statement, context, plan.lemmas);
+          if (found != null) return found;
+        }
+        final byRewrite = _rewritePortfolio(statement, context);
+        if (byRewrite != null) return byRewrite;
         if (context.any((e) => e.kind == ContextKind.instance)) {
           final byClass = _classPortfolio(statement, context);
           if (byClass != null) return byClass;
         }
         throw const NotNative('no native proof found');
     }
+  }
+
+  /// A proof of [statement] by one of [lemmas] (the lemma index's offers
+  /// for the goal), in order: `apply L`, its conclusion unified with the
+  /// goal and its premises left to the prover (the hypotheses at hand). A
+  /// project theorem only once proved natively, a library one when the
+  /// environment has it. Null when none closes it. For `strategy search`
+  /// ([context]: the statement's parameters).
+  Expr? _searchLemmas(
+    Expr statement,
+    List<IrContextEntry> context,
+    List<IrLemmaRef> lemmas,
+  ) {
+    for (final l in lemmas) {
+      final name = l.ref != null ? LeanNames.declaration(l.ref!) : l.leanName;
+      if (name == null) continue;
+      if (l.ref != null && !proved.contains(name)) continue;
+      if (env[KName.parse(name)] == null) continue;
+      final proof = NativeTactics(
+        env,
+        prover,
+      ).prove(statement, context.length, 'apply @_root_.$name', leanName);
+      if (proof != null) return proof;
+    }
+    return null;
+  }
+
+  /// A proof of [statement] by rewriting with an equation among
+  /// [context]'s hypotheses, then an assumption: `rwa [← h]` or `rwa [h]`
+  /// for each (`Totient(p) = p - 1` turns the goal `a ^ (p - 1) ≡ 1` into
+  /// the hypothesis `a ^ Totient(p) ≡ 1`). Null when none closes it. For
+  /// `strategy automatic` and the other strategies, after the prover.
+  Expr? _rewritePortfolio(Expr statement, List<IrContextEntry> context) {
+    final equations = [
+      for (final e in context)
+        if (e.kind == ContextKind.hypothesis &&
+            e.binder.type is IrBinary &&
+            (e.binder.type as IrBinary).op == IrBinaryOp.eq)
+          e.binder.name,
+    ];
+    for (final h in equations) {
+      for (final rule in ['← $h', h]) {
+        final proof = NativeTactics(
+          env,
+          prover,
+          fallback: false,
+        ).prove(statement, context.length, 'rwa [$rule]', leanName);
+        if (proof != null) return proof;
+      }
+    }
+    return null;
   }
 
   /// The unit and inverse laws the class portfolio simplifies with.

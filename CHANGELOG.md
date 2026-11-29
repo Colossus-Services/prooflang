@@ -1,3 +1,59 @@
+## 0.21.0
+
+Euler and Euclid natively. `example/lean_to_prooflang/euler` proves **all
+18** obligations without Lean (from 0), and `…/euclid` **all 12** (from
+9).
+
+- **Finite sets in the native elaborator.**
+  - `Finset`, `range`, `card`, `filter`, images and `∏`/`∑`, as Lean
+    writes them. A polymorphic standard function's implicit binders take
+    the IR's type arguments by name (`Finset.prod {β α}` against the IR's
+    `∏ α β`), and its universes are read from them.
+  - Instance arguments are synthesized: decidability as Lean's search
+    finds it (`gcd n r = 1` by `Nat.instDecidableCoprime`, through the
+    reducible `Nat.Coprime`; equality and order on ℕ; the connectives),
+    `DecidableEq ℕ`, and classes through the resolver. A filter by a
+    predicate with no known decision is outside the fragment.
+  - Membership and bounded quantifiers over a `Finset` go through
+    `SetLike` (`@SetLike.instMembership (Finset α) α …`).
+- **Tactics.**
+  - Lean's `calc`, its steps chained by `Eq.subst` when one side is an
+    equation, else by the relation's transitivity (`Nat.ModEq.trans`,
+    `le_trans`, …).
+  - `conv_lhs`/`conv_rhs => rw […]`, which rewrite one side only.
+  - `rw [d]` with a definition `d` unfolds it (Lean's equation lemma).
+  - Terms: `a ≡ b [MOD n]` (and `[ZMOD n]`), `∏ x ∈ s, f` / `∑`, and
+    `(t).2`.
+  - A `fun` argument at a binder type still open waits until the
+    expected type fixes it, as Lean postpones it
+    (`Nat.Coprime.prod_left fun r hr => …`).
+  - `have T := by …` completes `T` (its pending instances, its solved
+    metavariables) before the block runs. A proof left with a free
+    variable fails inside the tactics, naming it, instead of reaching
+    the kernel.
+- **The prover.**
+  - Implications, as `omega` uses them: modus ponens to saturation, then
+    a case split on an implication's premise when it is an order
+    comparison over ℕ, with contradictory comparisons closing a branch.
+  - Witnesses from `∃` hypotheses: each eliminated, the `∀` hypotheses
+    instantiated at its variable, and the variable tried as the witness
+    of an `∃` goal.
+  - `Nat.factorial_pos` among the lemmas it applies.
+- **Plans.**
+  - `strategy search` tries `apply L` with each of the lemma index's
+    offers, its premises left to the prover.
+  - After the prover, a strategy tries `rwa [← h]` and `rwa [h]` for each
+    equation hypothesis.
+- **The Mathlib snapshot** gains `Finset` and its lemmas, congruences, the
+  totient, the `Trans` instances `calc` takes, and Mathlib's
+  group-theoretic `Nat.ModEq.pow_totient` with its whole proof (units of
+  `ZMod n`, Lagrange): 14,555 declarations, every theorem with its proof,
+  re-checked on each native build (Euler's: about 5.7 s).
+- **Fixed:** induction over an inductive type took a field for a recursive
+  one when its type *unfolded* to the type (`h : p ∣ m` of
+  `Exists.intro`, a hidden `∃`), and built a proof the kernel rejected.
+  Recursive fields are now read without unfolding.
+
 ## 0.20.0
 
 Type classes natively. The 20-module benchmark proves **all 23**
