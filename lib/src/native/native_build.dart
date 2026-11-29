@@ -15,6 +15,7 @@ import '../kernel/kernel_check.dart';
 import '../kernel/kernel_env.dart';
 import '../kernel/kernel_expr.dart';
 import '../kernel/kernel_name.dart';
+import '../kernel/kernel_pins.dart';
 import '../kernel/kernel_type_checker.dart';
 import '../kernel/kernel_writer.dart';
 import '../lean/certificate_export.dart';
@@ -76,6 +77,11 @@ List<String> _loadSnapshot(String file) {
       utf8.decode(gzip.decode(f.readAsBytesSync())),
     );
   } on FileSystemException catch (e) {
+    throw NativeSnapshotError(
+      'cannot read the native snapshot $file: ${e.message}',
+    );
+  } on FormatException catch (e) {
+    // A damaged or truncated `.gz` (or a placeholder in its place).
     throw NativeSnapshotError(
       'cannot read the native snapshot $file: ${e.message}',
     );
@@ -189,8 +195,9 @@ NativeBuildResult buildNative({
   }
 
   final dir = Directory(certificateDir)..createSync(recursive: true);
+  final roots = [for (final n in proved) KName.parse(n)];
   File(p.join(dir.path, certificateFile)).writeAsStringSync(
-    '${writeCertificate(snapshot.env.decls.toList(), [for (final n in proved) KName.parse(n)]).join('\n')}\n',
+    '${writeCertificate(_certifiedDecls(snapshot.env, roots), roots).join('\n')}\n',
   );
   final manifest = CertificateManifest(
     toolchain: LeanToolchain.identity,
@@ -212,6 +219,30 @@ NativeBuildResult buildNative({
     }),
   );
   return NativeBuildResult(proved, unproved);
+}
+
+/// The declarations of [env] a certificate of [roots] must carry: their
+/// closure, proofs included ([meaningClosure] with `proofs`), in [env]'s
+/// order (each after what it refers to). Not the whole snapshot: the
+/// `Init` one has 2700 declarations, and a project's proofs use a part of
+/// them. (Over ℝ the part is most of the ℝ snapshot: `Real` alone, as
+/// Cauchy sequences, brings 5500.) The quotient's declarations go
+/// together, as the kernel adds them. For [buildNative].
+List<Decl> _certifiedDecls(KernelEnv env, List<KName> roots) {
+  // Also the types the kernel gives literals (a `NatLit` is a `Nat`
+  // without naming it) and the ones its built-in reductions produce.
+  final builtIn = [
+    for (final n in const ['Nat', 'String', 'Bool', 'Eq'])
+      if (env[KName.parse(n)] != null) KName.parse(n),
+  ];
+  final needed = meaningClosure(env, [...roots, ...builtIn], proofs: true);
+  final quotient = env.decls.any(
+    (d) => d is QuotDecl && needed.contains(d.name),
+  );
+  return [
+    for (final d in env.decls)
+      if (needed.contains(d.name) || (quotient && d is QuotDecl)) d,
+  ];
 }
 
 /// Compiles the project inductive types [group] natively (one type, or a

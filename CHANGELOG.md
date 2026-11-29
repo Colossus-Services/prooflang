@@ -16,6 +16,10 @@ the automation benchmark that is not a `by:` block is proved without Lean.
   - The native prover then applies them by first-order matching, with no
     instance search of its own.
   - Their proofs are in the snapshot, and the kernel re-checks them.
+  - `≥` and `>` goals are matched as the lemmas' `≤` and `<`.
+- **A native certificate carries only what its proofs depend on**, not
+  the whole snapshot. Over ℝ that is still most of it: `Real`'s own
+  construction, from Cauchy sequences, is about 5500 declarations.
 - **ℝ in the native elaborator,** as Lean elaborates it with Mathlib:
   - `+ - * /`, `^` by a natural number, negation, and `≤ < ≥ >`;
   - numerals through `Zero.toOfNat0`, `One.toOfNat1` and

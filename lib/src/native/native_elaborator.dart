@@ -991,7 +991,8 @@ final class NativeElaborator {
     }
   }
 
-  /// Whether the IR type [t] is ℝ.
+  /// Whether the IR type [t] is ℝ. For [_type] (ℝ binders) and [_t] (ℝ
+  /// numerals).
   bool _isReal(IrTerm t) => t is IrConst && t.ref == Prelude.real.ref;
 
   /// The kernel's `Real`, when the environment declares it (the ℝ
@@ -1003,7 +1004,8 @@ final class NativeElaborator {
     return _c('Real');
   }
 
-  /// `@OfNat.ofNat ℕ n (instOfNatNat n)`, as Lean writes ℕ numerals.
+  /// `@OfNat.ofNat ℕ n (instOfNatNat n)`, as Lean writes ℕ numerals. For
+  /// [_realNumeral]'s `AtLeastTwo` proof, whose numbers Lean writes so.
   static Expr _natNumeral(BigInt n) {
     final lit = NatLit(n);
     return mkApp(_c('OfNat.ofNat', [Level.zero]), [
@@ -1018,6 +1020,10 @@ final class NativeElaborator {
   /// `instOfNatAtLeastTwo` through `Real.instNatCast`, with `AtLeastTwo n`
   /// written as `(n - 1) + 1` (`Nat.instAtLeastTwoHAddOfNat`) and
   /// `NeZero (n - 1)` as a successor (`Nat.instNeZeroSucc`).
+  ///
+  /// For [_t]'s numerals of type ℝ. The form is Lean's own, read off
+  /// `set_option pp.all true`, so native statements match the numerals in
+  /// `NativeReal.lean`'s facts.
   Expr _realNumeral(BigInt n) {
     final real = _real;
     final Expr instance;
@@ -1389,7 +1395,7 @@ final class NativeElaborator {
             ]),
           ]),
           a,
-          b(),
+          _natExponent(b),
         ],
       ),
       IrBinaryOp.le => rel('LE.le', 'Int.instLEInt'),
@@ -1453,7 +1459,7 @@ final class NativeElaborator {
             ]),
           ]),
           a,
-          b(),
+          _natExponent(b),
         ]);
       case IrBinaryOp.le:
         return rel('LE.le', 'Real.instLE');
@@ -1466,6 +1472,19 @@ final class NativeElaborator {
       default:
         throw NativeUnsupported('the operator ${op.symbol} on ℝ');
     }
+  }
+
+  /// The exponent [b] of a power on ℤ or ℝ, which must be a natural number
+  /// (`HPow ℝ ℕ ℝ`): a real exponent (`x ^ y`, Mathlib's `rpow`) is outside
+  /// the fragment, rather than an ill-typed term. For [_intBinary] and
+  /// [_realBinary].
+  Expr _natExponent(Expr Function() b) {
+    final e = b();
+    final type = _typeHint(e) ?? TypeChecker(env!).whnf(_typeOf(e));
+    if (type is! Const || '${type.name}' != 'Nat') {
+      throw const NativeUnsupported('a power whose exponent is not natural');
+    }
+    return e;
   }
 
   /// The `Init` instance of [cls]'s homogeneous class on ℕ.

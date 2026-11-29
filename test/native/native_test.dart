@@ -336,6 +336,7 @@ theorem sum(x, y ∈ ℝ, hx: 0 ≤ x, hy: 0 ≤ y): 0 ≤ x + y
 theorem chain(x, y ∈ ℝ, h1: x ≤ y, h2: y ≤ 3): x ≤ 3
 theorem refl(x ∈ ℝ): x ≤ x
 theorem sum_of_squares(x, y ∈ ℝ): 0 ≤ x ^ 2 + y ^ 2
+theorem flipped(x, y ∈ ℝ, hx: x ≥ 0, hy: y ≥ 0): x * y ≥ 0
 theorem wrong(x ∈ ℝ): 0 ≤ x
 ''', real: true),
         {
@@ -347,6 +348,8 @@ theorem wrong(x ∈ ℝ): 0 ≤ x
           'refl': true,
           // add_nonneg, its premises closed by sq_nonneg.
           'sum_of_squares': true,
+          // `≥` as the lemmas' `≤`, in the goal and in the hypotheses.
+          'flipped': true,
           'wrong': false,
         },
       );

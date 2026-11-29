@@ -282,7 +282,7 @@ unsafe def main (args : List String) : IO UInt32 := do
     let mods := rest.takeWhile (· != "--")
     let requested := (rest.dropWhile (· != "--")).drop 1
     if mods.isEmpty then
-      IO.eprintln "usage: lean --run ProofLangCertify.lean [--pins] <out> <Module>... -- <decl>..."
+      IO.eprintln "usage: lean --run ProofLangCertify.lean [--pins] <out> (<Module>... | <File.lean>) -- <decl>..."
       return 64
     initSearchPath (← findSysroot)
     -- A single `.lean` file instead of modules: elaborate it (its imports
@@ -327,5 +327,5 @@ unsafe def main (args : List String) : IO UInt32 := do
       let _ ← run.run { out := stream, pins := pins }
     return 0
   | [] =>
-    IO.eprintln "usage: lean --run ProofLangCertify.lean <out> <Module>... -- <decl>..."
+    IO.eprintln "usage: lean --run ProofLangCertify.lean [--pins] <out> (<Module>... | <File.lean>) -- <decl>..."
     return 64

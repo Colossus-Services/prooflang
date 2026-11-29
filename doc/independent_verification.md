@@ -235,9 +235,13 @@ statement linking and pins like any certificate.
   they add no meaning: `Real` and its instances are checked against the
   pins like any library constant.
 - **Elaboration** (`native_elaborator.dart`): ProofLang IR to kernel terms,
-  for natural numbers with `+ - * / % ^`, the relations `= ≠ < ≤ > ≥`,
-  `∧ ∨ ¬ → ↔`, `Prop` variables, `∀` and `∃`, and the project's own
-  definitions and inductive types.
+  for natural numbers with `+ - * / % ^`, integers with `+ - * ^` and
+  negation, real numbers (with the ℝ snapshot) with `+ - * /`, `^` by a
+  natural number and negation, the relations `= ≠ < ≤ > ≥`, `∧ ∨ ¬ → ↔`,
+  `Prop` variables, `∀` and `∃`, and the project's own definitions and
+  inductive types. Each is written with the instances Lean elaborates it
+  with (for ℝ, Mathlib's: `Real.instAdd`, `Real.instLE`, numerals through
+  `instOfNatAtLeastTwo`, …).
   - Plain definitions translate directly.
   - Structural recursion on ℕ (`match n: 0 ↦ …, k + 1 ↦ …`) compiles to
     `Nat.rec`.

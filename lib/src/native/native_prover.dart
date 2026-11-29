@@ -1143,6 +1143,26 @@ final class NativeProver {
   /// [_close]; [depth] bounds the closers of the premises.
   Expr? _applyLemmas(TypeChecker tc, Expr goal, List<FVar> hyps, int depth) {
     if (depth >= 3) return null;
+    // `a ≥ b` and `a > b` as the lemmas state them, `b ≤ a` and `b < a`:
+    // `GE.ge a b` unfolds to `LE.le b a`, so a proof of the one proves the
+    // other (the kernel checks it by unfolding). The ℕ and ℤ closers flip
+    // them in their own comparisons.
+    final (rel, args) = appSpine(tc.whnfCore(goal));
+    if (rel is Const && args.length == 4) {
+      final flipped = switch ('${rel.name}') {
+        'GE.ge' => 'LE.le',
+        'GT.gt' => 'LT.lt',
+        _ => null,
+      };
+      if (flipped != null) {
+        goal = mkApp(Const(KName.parse(flipped), rel.levels), [
+          args[0],
+          args[1],
+          args[3],
+          args[2],
+        ]);
+      }
+    }
     for (final name in _lemmas) {
       final p = _withinFuel(
         tc,
@@ -2068,6 +2088,8 @@ final class NativeProver {
   //
   // `(x + y)^2 = x^2 + 2xy + y^2` over ℤ, which linear arithmetic cannot.
 
+  /// The namespace of `grind`'s ring engine, for [_intRing] and
+  /// [_ringReify]'s constants.
   static const _cring = 'Lean.Grind.CommRing';
 
   /// A proof of an equation over ℤ by ring normalisation, or null. A

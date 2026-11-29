@@ -23,10 +23,16 @@ import 'kernel_name.dart';
 /// definition this way to ProofLang's native one). Its value is followed
 /// instead of the definition's own, whose implementation details
 /// (`brecOn`, matchers) then do not matter.
+///
+/// With [proofs], theorems are followed too, their proofs included: then
+/// the closure is everything a certificate of [roots] must carry for the
+/// kernel to check it (`build --native` writes only that much of its
+/// snapshot).
 Set<KName> meaningClosure(
   KernelEnv env,
   Iterable<KName> roots, {
   Map<KName, Decl> meaningOf = const {},
+  bool proofs = false,
 }) {
   final out = <KName>{};
   final stack = [...roots];
@@ -63,9 +69,11 @@ Set<KName> meaningClosure(
   while (stack.isNotEmpty) {
     final n = stack.removeLast();
     final d = env[n];
-    if (d == null || d is TheoremDecl || !out.add(n)) continue;
+    if (d == null || (d is TheoremDecl && !proofs) || !out.add(n)) continue;
     constants(d.type);
     switch (d) {
+      case TheoremDecl(:final value):
+        constants(value);
       case DefinitionDecl() when meaningOf[n] is DefinitionDecl:
         constants((meaningOf[n]! as DefinitionDecl).value);
       case DefinitionDecl(:final value) || OpaqueDecl(:final value):
