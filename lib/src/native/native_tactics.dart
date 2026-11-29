@@ -697,8 +697,19 @@ final class _TacticParser {
     final steps = <List<String>>[
       [if (first.isNotEmpty) first],
     ];
+    // The steps after the first align, at the least indentation of the
+    // `_ ` lines: a deeper one belongs to a step's block (a nested calc).
+    int? stepIndent;
     for (final l in rest) {
-      if (l.trim().startsWith('_ ') && steps.last.isNotEmpty) {
+      if (l.trim().startsWith('_ ')) {
+        final i = _indent(l);
+        if (stepIndent == null || i < stepIndent) stepIndent = i;
+      }
+    }
+    for (final l in rest) {
+      if (l.trim().startsWith('_ ') &&
+          _indent(l) == stepIndent &&
+          steps.last.isNotEmpty) {
         steps.add([l]);
       } else {
         steps.last.add(l);
@@ -1847,25 +1858,25 @@ final class _Run {
     List<_Tactic>? block,
   ) {
     var t = type == null ? null : _proposition(type, g);
-    if (t != null) {
-      // The stated type complete before anything proves it: its pending
+    final Expr proof;
+    if (block != null) {
+      if (t == null) throw const _Unsupported('`have … := by` without a type');
+      // The stated type complete before a block proves it: its pending
       // instances (a `∏`'s `CommMonoid ℕ`) synthesized, its solved
-      // metavariables substituted; the local gets that type.
+      // metavariables substituted; the local gets that type. (A term
+      // value may still fill its holes: `have h : _ ∣ n := dvd_refl n`.)
       _runPostponed();
       t = _subst(t);
       if (_hasMeta(t) || _hasLevelMeta(t)) {
         throw const _Unsupported('have: a type with unsolved parts');
       }
-    }
-    final Expr proof;
-    if (block != null) {
-      if (t == null) throw const _Unsupported('`have … := by` without a type');
       final proofs = _runAll([_Goal(g.context, t)], block);
       if (proofs == null) throw const _Unsupported('a `have` not closed');
       proof = proofs.single;
     } else {
       proof = _elaborateClosed(value!, g, t);
-      t ??= _subst(_inferType(proof));
+      // The stated type's holes are filled now, by the value's type.
+      t = t == null ? _subst(_inferType(proof)) : _subst(t);
     }
     final h = tc.mkLocal(KName.parse(name), t);
     return (
@@ -2064,6 +2075,12 @@ final class _Run {
     if (a1.length < 2 || a2.length < 2) {
       throw const _Unsupported('calc: a step that is not a relation');
     }
+    // The chain's joint: this step starts where the last one ended (`_`
+    // need not be the whole left side: `_ + 0 = c` does not continue
+    // `a = b`).
+    if (!_unify(a1.last, a2[a2.length - 2])) {
+      throw const _Unsupported('calc: a step that does not continue the chain');
+    }
     if (isEq(h2, a2)) {
       // `R a b` and `b = c`: `Eq.subst (motive := λ x, R a x) h₂ h₁`.
       final prefix = mkApp(h1, a1.sublist(0, a1.length - 1));
@@ -2136,6 +2153,10 @@ final class _Run {
     throw const _Unsupported('calc: no transitivity for these relations');
   }
 
+  /// The opaque local standing for the side a running [_conv] keeps,
+  /// which [_rewriteOnce] never takes as an occurrence; null otherwise.
+  FVar? _convKept;
+
   /// `conv_lhs`/`conv_rhs => rw […]` on [g], an equation `l = r`: the side
   /// kept ([right]: `l`) is hidden behind an opaque local while [rewrite]
   /// runs, so no occurrence in it is rewritten, then put back in the new
@@ -2150,10 +2171,18 @@ final class _Run {
     final hidden = tc.mkLocal(KName.parse('conv'), xs[0]);
     Expr back(Expr e) => instantiate1(abstractFVars(e, [hidden]), kept);
     final sides = right ? [hidden, xs[2]] : [xs[1], hidden];
-    final (goals, build) = _rewriteTactic(
-      _Goal(g.context, mkApp(head, [xs[0], ...sides])),
-      _Rewrite(rewrite.rules, rfl: false, names: rewrite.names),
-    );
+    final _Split rewritten;
+    final saved = _convKept;
+    _convKept = hidden;
+    try {
+      rewritten = _rewriteTactic(
+        _Goal(g.context, mkApp(head, [xs[0], ...sides])),
+        _Rewrite(rewrite.rules, rfl: false, names: rewrite.names),
+      );
+    } finally {
+      _convKept = saved;
+    }
+    final (goals, build) = rewritten;
     final restored = [
       for (final h in goals)
         _Goal(h.context, back(_subst(h.type)), meta: h.meta),
@@ -2264,6 +2293,9 @@ final class _Run {
 
     bool find(Expr e) {
       if (!seen.add(e)) return false;
+      // The side a `conv` keeps is no candidate (a bare pattern `?n`
+      // would match it first).
+      if (e == _convKept) return false;
       // A subterm with loose variables is no instance itself, but closed
       // instances may sit inside it, under its binders too (`∀ m, n ≤ m →
       // f a = m`), as Lean's `kabstract` finds them.

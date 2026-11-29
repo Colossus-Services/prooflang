@@ -390,6 +390,73 @@ theorem t(n ∈ ℕ): card(Primes(n)) ≤ n
       );
     });
 
+    test('an instance Lean might take is not overruled (review fixes)', () {
+      // A local `DecidableEq ℕ`: Lean's image would use it, the native one
+      // writes `instDecidableEqNat`.
+      expect(
+        () => NativeModule('''
+theorem t(inst: DecidableEq(ℕ), s: Finset(ℕ)):
+    {x * 2 | x ∈ s} = {x * 2 | x ∈ s}
+''', mathlib: true),
+        throwsA(isA<NativeUnsupported>()),
+      );
+      // Two local monoids at the product's values (not its elements'
+      // type, ℕ): Lean takes the latest.
+      expect(
+        () => NativeModule('''
+theorem t(M: Type, i1: CommMonoid(M), i2: CommMonoid(M), s: Finset(ℕ),
+        f: ℕ → M):
+    (∏ x ∈ s: f(x)) = ∏ x ∈ s: f(x)
+''', mathlib: true),
+        throwsA(isA<NativeUnsupported>()),
+      );
+    });
+
+    test('have: a term fills the stated type\'s holes', () {
+      expect(
+        runs(
+          'theorem t(n ∈ ℕ): n ∣ n',
+          'have h : _ ∣ n := Nat.dvd_refl n\nexact h',
+        ),
+        isTrue,
+      );
+    });
+
+    test('calc: a step that does not continue the chain fails', () {
+      // `_ * 2` after `a = b` starts at `b * 2`, not where the chain is.
+      expect(
+        runs(
+          'theorem t(a, b, c ∈ ℕ, h1: a = b, h2: b * 2 = c): a = c',
+          'calc a = b := h1\n  _ * 2 = c := h2',
+        ),
+        isFalse,
+      );
+    });
+
+    test('conv_rhs keeps the left side, even from a bare pattern', () {
+      // `← Nat.add_zero` matches any term: the right side only, as Lean.
+      expect(
+        runs(
+          'theorem t(x, y ∈ ℕ, h: x = y + 0): x = y',
+          'conv_rhs => rw [← Nat.add_zero y]\nexact h',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a calc step whose block holds a nested calc', () {
+      expect(
+        runs(
+          'theorem t(a, b, c, d ∈ ℕ, h1: a = b, h2: b = d, h3: d = c): a = c',
+          'calc a = b := h1\n'
+              '  _ = c := by\n'
+              '    calc b = d := h2\n'
+              '      _ = c := h3',
+        ),
+        isTrue,
+      );
+    });
+
     test('a big operator in a term, through its instance', () {
       // `∏ r ∈ s, a` as `Finset.prod s (λ r, a)`, `CommMonoid ℕ` resolved.
       expect(

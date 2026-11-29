@@ -193,19 +193,29 @@ final class NativeProver {
     ];
     final used = <Expr>{};
     var changed = true;
-    for (var round = 0; changed && round < 4; round++) {
+    // To saturation: each implication is used at most once, so this ends
+    // (a chain `A → B → … → F` takes one round per link).
+    while (changed) {
       changed = false;
       for (final (proof, premise, conclusion) in implications()) {
         if (used.contains(proof)) continue;
+        // The premise: a fact, else what the arithmetic closers prove of
+        // the facts (`a = 0` gives `a ≤ 1`), as `omega` would; at depth 3
+        // [_close] applies no lemmas, so this stays cheap.
+        Expr? premiseProof;
         for (final (p, t) in _facts(tc, context)) {
-          if (!_defEqWithin(tc, t, premise)) continue;
-          final fact = tc.mkLocal(KName.parse('mp'), conclusion);
-          derived.add((fact, App(proof, p)));
-          context.add(fact);
-          used.add(proof);
-          changed = true;
-          break;
+          if (_defEqWithin(tc, t, premise)) {
+            premiseProof = p;
+            break;
+          }
         }
+        premiseProof ??= _close(tc, premise, context, 3);
+        if (premiseProof == null) continue;
+        final fact = tc.mkLocal(KName.parse('mp'), conclusion);
+        derived.add((fact, App(proof, premiseProof)));
+        context.add(fact);
+        used.add(proof);
+        changed = true;
       }
     }
     Expr wrap(Expr proof) {

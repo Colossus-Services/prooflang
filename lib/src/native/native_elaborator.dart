@@ -1831,7 +1831,9 @@ final class NativeElaborator {
     for (var t = entry.type; t is IrPi; t = t.body) {
       irBinders.add(t.binder);
     }
-    if (irBinders.length != args.length) {
+    // Fewer arguments than binders is a partial application (`inv(G)`, a
+    // function value): the rest stay unapplied.
+    if (args.length > irBinders.length) {
       throw NativeUnsupported('the function ${entry.ref.name} here');
     }
     final irImplicit = <String, Expr>{};
@@ -1843,25 +1845,31 @@ final class NativeElaborator {
         explicitArgs.add(args[i]);
       }
     }
-    // A class function's carrier is its first type argument (`inv(G, a)`).
-    if (irImplicit.isNotEmpty) {
-      _checkInstanceChoice(irImplicit.values.first, fixed: false);
-    }
     // The Lean constant's implicit binders take the IR's type arguments by
     // name (`Finset.prod {β α}` and the IR's `∏ α β` name them alike),
-    // else in order; each one's universe (`{α : Type u}`) from its sort.
+    // else, when no name matches at all, in order; each one's universe
+    // (`{α : Type u}`) from its sort. A partial match is refused: the
+    // binders left over could not be told apart.
+    final leanImplicit = [
+      for (Expr t = decl.type; t is Pi; t = t.body)
+        if (t.info == BinderInfo.implicit) t,
+    ];
+    final byName = leanImplicit.every(
+      (t) => irImplicit.containsKey('${t.name}'),
+    );
+    if (!byName &&
+        leanImplicit.any((t) => irImplicit.containsKey('${t.name}'))) {
+      throw NativeUnsupported('the function ${entry.ref.name} here');
+    }
+    final byOrder = [...irImplicit.values];
+    if (leanImplicit.length != byOrder.length) {
+      throw NativeUnsupported('the function ${entry.ref.name} here');
+    }
     final implicitValues = <Expr>[];
     final levels = <KName, Level>{};
-    final byOrder = [...irImplicit.values];
-    var order = 0;
-    for (Expr t = decl.type; t is Pi; t = t.body) {
-      if (t.info != BinderInfo.implicit) continue;
-      final value =
-          irImplicit['${t.name}'] ??
-          (order < byOrder.length
-              ? byOrder[order]
-              : throw NativeUnsupported('the function ${entry.ref.name} here'));
-      order++;
+    for (var i = 0; i < leanImplicit.length; i++) {
+      final t = leanImplicit[i];
+      final value = byName ? irImplicit['${t.name}']! : byOrder[i];
       implicitValues.add(value);
       switch (t.type) {
         case Sort(level: LSucc(of: LParam(:final name))):
@@ -1872,8 +1880,7 @@ final class NativeElaborator {
           throw NativeUnsupported('the function ${entry.ref.name} here');
       }
     }
-    if (implicitValues.length != irImplicit.length ||
-        decl.levelParams.any((p) => !levels.containsKey(p))) {
+    if (decl.levelParams.any((p) => !levels.containsKey(p))) {
       throw NativeUnsupported('the function ${entry.ref.name} here');
     }
     final us = [for (final p in decl.levelParams) levels[p]!];
@@ -1912,6 +1919,20 @@ final class NativeElaborator {
   Expr _instanceFor(Expr goal, String what) {
     final (head, args) = appSpine(goal);
     final cls = head is Const ? '${head.name}' : '';
+    // Lean might take a local instance at this carrier instead
+    // ([_checkInstanceChoice]): decidability is written here by hand
+    // (fixed: any local one refuses), a class resolved as Lean would
+    // (two or more refuse).
+    if (args.isNotEmpty) {
+      _checkInstanceChoice(
+        args.first,
+        fixed: const {
+          'DecidablePred',
+          'DecidableEq',
+          'Decidable',
+        }.contains(cls),
+      );
+    }
     switch (cls) {
       case 'DecidablePred' when args.length == 2:
         final alpha = args[0];

@@ -293,6 +293,8 @@ theorem split(p, n ∈ ℕ, two: p ≥ 2, chain: p ≤ n → p = 1): p ≥ n
 theorem contradiction(p, n ∈ ℕ, one: p = 1, two: p ≥ 2): n = 7
 theorem witness(n ∈ ℕ, factor: ∃ p ∈ ℕ: p ≥ 2 ∧ p ∣ n + 1,
         large: ∀ p ∈ ℕ: p ≥ 2 → p ∣ n + 1 → p ≥ n): ∃ p ≥ n: p ≥ 2
+theorem long_chain(a, b, c, d, e ∈ ℕ, h4: d ≤ 1 → e = 0, h3: c ≤ 1 → d = 0,
+        h2: b ≤ 1 → c = 0, h1: a ≤ 1 → b = 0, ha: a = 0): e = 0
 theorem no_split(p, n ∈ ℕ, chain: p ≤ n → p = 1): p ≥ n
 theorem no_witness(n ∈ ℕ, factor: ∃ p ∈ ℕ: p ∣ n + 1): ∃ p ≥ n: p ≥ 2
 '''),
@@ -303,6 +305,8 @@ theorem no_witness(n ∈ ℕ, factor: ∃ p ∈ ℕ: p ∣ n + 1): ∃ p ≥ n: 
           // branch's closer, not a top-level one.
           'contradiction': false,
           'witness': true,
+          // Four links (listed last to first): one per round, to the end.
+          'long_chain': true,
           // Without `p ≥ 2` the `p ≤ n` branch is not contradictory.
           'no_split': false,
           // True (n + 2 is a witness), but not of the factor, whose `p ≥
