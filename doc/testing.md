@@ -30,8 +30,14 @@ does: from `PROOFLANG_LEAN_PACKAGES`, or automatically in
 `<cache>/prooflang/mathlib-v4.36.0` (README "Requirements").
 
 ```sh
-dart test -t lean --concurrency=1
+dart test -t lean
 ```
+
+Test files may run in parallel (the default, one per core; CI does the
+same): each builds in its own directory. The offline-verification tests
+are split into three files (`offline_verify_*_test.dart`, sharing
+`offline_fixture.dart`) so that their slow checks of Mathlib's reals run
+side by side.
 
 Without a Mathlib they are **skipped, and reported as skipped**, never
 passed. They cover the first-release acceptance (the benchmark and the
