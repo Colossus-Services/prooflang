@@ -14,6 +14,9 @@ transport format: nothing in it is trusted.
 Usage, inside a Lake workspace that can import the modules:
 
     lake env lean --run ProofLangCertify.lean <out-file> <Module>... -- <decl>...
+    lake env lean --run ProofLangCertify.lean <out-file> <File.lean> -- <decl>...
+
+(the second form elaborates the file first, and exports from it).
 
 Format (`PLCERT 1`), one record per line, every record after the ones it
 refers to (names, levels and expressions are hash-consed and numbered):
@@ -269,7 +272,10 @@ end
 end ProofLangCertify
 
 open ProofLangCertify in
-def main (args : List String) : IO UInt32 := do
+-- `unsafe` for `enableInitializersExecution` (elaborating a `.lean` file
+-- that imports Mathlib). This is the exporter's own entry point; what it
+-- writes is still re-checked by ProofLang's kernel.
+unsafe def main (args : List String) : IO UInt32 := do
   let pins := args.contains "--pins"
   match args.filter (· != "--pins") with
   | outFile :: rest =>
@@ -279,8 +285,28 @@ def main (args : List String) : IO UInt32 := do
       IO.eprintln "usage: lean --run ProofLangCertify.lean [--pins] <out> <Module>... -- <decl>..."
       return 64
     initSearchPath (← findSysroot)
-    let env ← importModules (mods.toArray.map ({ module := ·.toName })) {}
-      (trustLevel := 1024)
+    -- A single `.lean` file instead of modules: elaborate it (its imports
+    -- must resolve in the workspace) and export from the result. This is
+    -- how the native snapshot gets small helper theorems Lean elaborates,
+    -- such as instantiations of Mathlib lemmas at ℝ, without adding a
+    -- module to the workspace.
+    let env ← match mods with
+      | [file] =>
+        if file.endsWith ".lean" then do
+          -- Mathlib's imports run environment-extension initializers.
+          enableInitializersExecution
+          let input ← IO.FS.readFile file
+          -- Synchronous, so every proof is in the final environment.
+          let opts := Elab.async.set {} false
+          match ← Elab.runFrontend input opts file `ProofLangNative
+              (trustLevel := 1024) with
+          | some env => pure env
+          | none => throw (IO.userError s!"{file} did not elaborate")
+        else
+          importModules #[{ module := file.toName }] {} (trustLevel := 1024)
+      | _ =>
+        importModules (mods.toArray.map ({ module := ·.toName })) {}
+          (trustLevel := 1024)
     -- `--pins` with no declarations: every safe non-theorem of the
     -- environment (the library the modules make available), sorted.
     let roots : List Name :=

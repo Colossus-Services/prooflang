@@ -216,12 +216,24 @@ trusted**: everything it produces goes through the kernel,
 statement linking and pins like any certificate.
 
 - **The library: `lib/src/native/init_snapshot.plcert`.** A certificate of
-  the 858 `Init` declarations native proofs use, *proofs included*:
-  `Nat` and its instances, `Decidable`, `Nat.rec`, order lemmas, and the
-  linear-arithmetic and ring reflection. It is exported from Lean by
-  `tool/native_snapshot.dart`, whose root list is the record of what native
-  proofs may use. It is re-checked by the kernel on every native build
-  (0.2 s), so nothing in it is trusted.
+  the 2683 `Init` declarations native proofs use, *proofs included*:
+  `Nat` and `Int` and their instances, `Decidable`, `Nat.rec`, order
+  lemmas, and the linear-arithmetic and ring reflection (`grind`'s ring
+  engine for ℤ). It is exported from Lean by `tool/native_snapshot.dart`,
+  whose root list is the record of what native proofs may use. It is
+  re-checked by the kernel on every native build (0.7 s), so nothing in
+  it is trusted.
+- **ℝ: `lib/src/native/real_snapshot.plcert.gz`** (since 0.16.0). The
+  same roots plus Mathlib's `Real`, its instances as Lean elaborates ℝ
+  terms with them, and the facts of `lib/src/native/NativeReal.lean`:
+  Mathlib lemmas (`sq_nonneg`, `mul_nonneg`, `le_trans`, …) that Lean
+  instantiates at ℝ once, filling in their class arguments by instance
+  search. That way the native prover applies them by first-order
+  matching, with no instance search of its own. 7052 declarations,
+  re-checked on every native build of a project that mentions ℝ (2.7 s);
+  other projects use the `Init` snapshot. The facts are theorems, so
+  they add no meaning: `Real` and its instances are checked against the
+  pins like any library constant.
 - **Elaboration** (`native_elaborator.dart`): ProofLang IR to kernel terms,
   for natural numbers with `+ - * / % ^`, the relations `= ≠ < ≤ > ≥`,
   `∧ ∨ ¬ → ↔`, `Prop` variables, `∀` and `∃`, and the project's own
@@ -322,21 +334,22 @@ statement linking and pins like any certificate.
   a "no" stays cheap; the kernel's check of the final proof is not
   budgeted that way.
 
-On the automation benchmark, **34 of 41 obligations are proved, certified
+On the automation benchmark, **38 of 41 obligations are proved, certified
 and verified with no Lean installed** (16 in 0.7.0, 25 in 0.8.0, 29 in
-0.9.0, 30 in 0.11.0, 32 in 0.13.0; see `example/automation/README.md`,
-pinned by `test/native/native_benchmark_test.dart`). That is every
-obligation over ℕ, ℤ and the project's types; the rest are about ℝ or are
-`by:` blocks. Five of them are obligations Lean's strategies leave open:
+0.9.0, 30 in 0.11.0, 32 in 0.13.0, 34 in 0.14.0; see
+`example/automation/README.md`, pinned by
+`test/native/native_benchmark_test.dart`). That is every obligation that
+is not a hand-written `by:` block, over ℕ, ℤ, ℝ and the project's types.
+Five of them are obligations Lean's strategies leave open:
 `pow2_ge_square` and its search variant, `two_dvd_consecutive`,
-`six_dvd_three_consecutive` and `le_of_dvd_pos`. The 20-module benchmark proves one natively, the
-instance law `right_unit`. The rest of its proofs are hand-written Lean
-`by:` blocks, or about ℝ and sets.
+`six_dvd_three_consecutive` and `le_of_dvd_pos`. The 20-module benchmark
+proves one natively, the instance law `right_unit`. The rest of its
+proofs are hand-written Lean `by:` blocks, or about sets.
 
 Next, by value:
-- a Mathlib snapshot, for ℝ and sets: the rest of the automation
-  benchmark, and most of the 20-module one;
-- indexed, mutual and nested inductive types.
+- more of ℝ: linear arithmetic over ordered fields (`linarith`'s job),
+  and ring identities over ℝ;
+- sets, through the same kind of snapshot.
 
 `by:` blocks are Lean tactic text, so they always need Lean, or a
 certificate made with it.

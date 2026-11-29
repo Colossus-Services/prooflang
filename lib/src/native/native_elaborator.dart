@@ -832,6 +832,7 @@ final class NativeElaborator {
   Expr _type(IrTerm t) {
     if (_isNat(t)) return nat;
     if (_isInt(t)) return integer;
+    if (_isReal(t)) return _real;
     if (t is IrSort) return Sort(_level(t.level));
     return term(t);
   }
@@ -972,24 +973,82 @@ final class NativeElaborator {
   /// The kernel's `Int`.
   static final integer = _c('Int');
 
-  /// Whether arithmetic and order on [a] are at ℤ (else ℕ): its type,
-  /// inferred when an [env] is given. For [_binary].
-  bool _atInt(Expr a) {
-    if (env == null) return false;
+  /// The carrier of arithmetic and order on [a] when it is ℤ or ℝ
+  /// (`'Int'`, `'Real'`), else null (ℕ): its type, inferred when an [env]
+  /// is given. For [_binary] and negation.
+  String? _numericCarrier(Expr a) {
+    if (env == null) return null;
+    String? named(Expr t) => switch (t) {
+      Const(:final name) when '$name' == 'Int' || '$name' == 'Real' => '$name',
+      _ => null,
+    };
     final hint = _typeHint(a);
-    if (hint is Const) return '${hint.name}' == 'Int';
+    if (hint is Const) return named(hint);
     try {
-      final type = TypeChecker(env!).whnf(_typeOf(a));
-      return type is Const && '${type.name}' == 'Int';
+      return named(TypeChecker(env!).whnf(_typeOf(a)));
     } on NativeUnsupported {
-      return false;
+      return null;
     }
+  }
+
+  /// Whether the IR type [t] is ℝ.
+  bool _isReal(IrTerm t) => t is IrConst && t.ref == Prelude.real.ref;
+
+  /// The kernel's `Real`, when the environment declares it (the ℝ
+  /// snapshot, or a certificate reaching into Mathlib).
+  Expr get _real {
+    if (env?[KName.parse('Real')] == null) {
+      throw const NativeUnsupported('ℝ without the ℝ snapshot');
+    }
+    return _c('Real');
+  }
+
+  /// `@OfNat.ofNat ℕ n (instOfNatNat n)`, as Lean writes ℕ numerals.
+  static Expr _natNumeral(BigInt n) {
+    final lit = NatLit(n);
+    return mkApp(_c('OfNat.ofNat', [Level.zero]), [
+      nat,
+      lit,
+      App(_c('instOfNatNat'), lit),
+    ]);
+  }
+
+  /// The real numeral [n], as Lean elaborates it with Mathlib:
+  /// `Zero.toOfNat0` for 0, `One.toOfNat1` for 1, and from 2 on
+  /// `instOfNatAtLeastTwo` through `Real.instNatCast`, with `AtLeastTwo n`
+  /// written as `(n - 1) + 1` (`Nat.instAtLeastTwoHAddOfNat`) and
+  /// `NeZero (n - 1)` as a successor (`Nat.instNeZeroSucc`).
+  Expr _realNumeral(BigInt n) {
+    final real = _real;
+    final Expr instance;
+    if (n == BigInt.zero) {
+      instance = mkApp(_c('Zero.toOfNat0', [Level.zero]), [
+        real,
+        _c('Real.instZero'),
+      ]);
+    } else if (n == BigInt.one) {
+      instance = mkApp(_c('One.toOfNat1', [Level.zero]), [
+        real,
+        _c('Real.instOne'),
+      ]);
+    } else {
+      instance = mkApp(_c('instOfNatAtLeastTwo', [Level.zero]), [
+        real,
+        NatLit(n),
+        _c('Real.instNatCast'),
+        mkApp(_c('Nat.instAtLeastTwoHAddOfNat'), [
+          _natNumeral(n - BigInt.one),
+          App(_c('Nat.instNeZeroSucc'), _natNumeral(n - BigInt.two)),
+        ]),
+      ]);
+    }
+    return mkApp(_c('OfNat.ofNat', [Level.zero]), [real, NatLit(n), instance]);
   }
 
   /// The type of [a] when it shows syntactically, or null. An arithmetic
   /// application names its result type (`@HAdd.hAdd α β γ …` is a γ), a
   /// numeral or negation names its type, and a bound variable's type is
-  /// in [_scope]. For [_atInt]: deciding the carrier of every `+` by
+  /// in [_scope]. For [_numericCarrier]: deciding the carrier of every `+` by
   /// kernel inference made elaboration quadratic in a left-nested sum.
   Expr? _typeHint(Expr a) {
     if (a is NatLit) return nat;
@@ -1051,16 +1110,23 @@ final class NativeElaborator {
         return Const(KName.parse(Prelude.byRef(ref)!.leanConstant), const []);
       case IrNatLit(:final value, :final type) when _isInt(type):
         return _intNumeral(value);
+      case IrNatLit(:final value, :final type) when _isReal(type):
+        return _realNumeral(value);
       case IrUnary(op: IrUnaryOp.neg, :final operand):
         final x = go(operand);
-        if (!_atInt(x)) {
-          throw const NativeUnsupported('negation outside ℤ');
-        }
-        return mkApp(_c('Neg.neg', [Level.zero]), [
-          integer,
-          _c('Int.instNegInt'),
-          x,
-        ]);
+        return switch (_numericCarrier(x)) {
+          'Int' => mkApp(_c('Neg.neg', [Level.zero]), [
+            integer,
+            _c('Int.instNegInt'),
+            x,
+          ]),
+          'Real' => mkApp(_c('Neg.neg', [Level.zero]), [
+            _real,
+            _c('Real.instNeg'),
+            x,
+          ]),
+          _ => throw const NativeUnsupported('negation outside ℤ and ℝ'),
+        };
       case IrNatLit(:final value, :final type):
         if (!_isNat(type) && type is! IrHole) {
           throw const NativeUnsupported('a numeral that is not natural');
@@ -1210,7 +1276,14 @@ final class NativeElaborator {
   };
 
   Expr _binary(IrBinaryOp op, Expr a, Expr Function() b) {
-    if (_numeric.contains(op) && _atInt(a)) return _intBinary(op, a, b);
+    if (_numeric.contains(op)) {
+      switch (_numericCarrier(a)) {
+        case 'Int':
+          return _intBinary(op, a, b);
+        case 'Real':
+          return _realBinary(op, a, b);
+      }
+    }
     Expr arith(String h, Expr instance) => mkApp(
       _c(h, [Level.zero, Level.zero, Level.zero]),
       [nat, nat, nat, instance, a, b()],
@@ -1276,8 +1349,8 @@ final class NativeElaborator {
   }
 
   /// [op] at ℤ, as Lean elaborates it (`Int.instAdd`, `Int.instLEInt`, …):
-  /// for [_binary], when the left operand is an integer. `/`, `%` and `^`
-  /// on ℤ are outside the fragment.
+  /// for [_binary], when the left operand is an integer. `/` and `%` on ℤ
+  /// are outside the fragment.
   Expr _intBinary(IrBinaryOp op, Expr a, Expr Function() b) {
     Expr arith(String h, String inst) =>
         mkApp(_c(h, [Level.zero, Level.zero, Level.zero]), [
@@ -1297,12 +1370,102 @@ final class NativeElaborator {
       IrBinaryOp.add => arith('HAdd.hAdd', 'Int.instAdd'),
       IrBinaryOp.sub => arith('HSub.hSub', 'Int.instSub'),
       IrBinaryOp.mul => arith('HMul.hMul', 'Int.instMul'),
+      // `@HPow.hPow ℤ ℕ ℤ (@instHPow ℤ ℕ (@instPowNat ℤ Int.instNatPow))
+      // a b`, as Lean elaborates it with `Init` (Mathlib's generated
+      // modules pick `Monoid.Pow`; statements link by hash, which leaves
+      // instances out).
+      IrBinaryOp.pow => mkApp(
+        _c('HPow.hPow', [Level.zero, Level.zero, Level.zero]),
+        [
+          integer,
+          nat,
+          integer,
+          mkApp(_c('instHPow', [Level.zero, Level.zero]), [
+            integer,
+            nat,
+            mkApp(_c('instPowNat', [Level.zero]), [
+              integer,
+              _c('Int.instNatPow'),
+            ]),
+          ]),
+          a,
+          b(),
+        ],
+      ),
       IrBinaryOp.le => rel('LE.le', 'Int.instLEInt'),
       IrBinaryOp.lt => rel('LT.lt', 'Int.instLTInt'),
       IrBinaryOp.ge => rel('GE.ge', 'Int.instLEInt'),
       IrBinaryOp.gt => rel('GT.gt', 'Int.instLTInt'),
       _ => throw NativeUnsupported('the operator ${op.symbol} on ℤ'),
     };
+  }
+
+  /// [op] at ℝ, as Lean elaborates it with Mathlib (`Real.instAdd`,
+  /// `Real.instLE`, division through `Real.instDivInvMonoid`, powers by a
+  /// natural number through `Real.instMonoid`): for [_binary], when the
+  /// left operand is real. `%` and `∣` on ℝ are outside the fragment.
+  Expr _realBinary(IrBinaryOp op, Expr a, Expr Function() b) {
+    final real = _real;
+    Expr arith(String h, Expr instance) => mkApp(
+      _c(h, [Level.zero, Level.zero, Level.zero]),
+      [
+        real,
+        real,
+        real,
+        mkApp(_c('inst${h.split('.').first}', [Level.zero]), [real, instance]),
+        a,
+        b(),
+      ],
+    );
+    Expr rel(String r, String inst) =>
+        mkApp(_c(r, [Level.zero]), [real, _c(inst), a, b()]);
+    switch (op) {
+      case IrBinaryOp.add:
+        return arith('HAdd.hAdd', _c('Real.instAdd'));
+      case IrBinaryOp.sub:
+        return arith('HSub.hSub', _c('Real.instSub'));
+      case IrBinaryOp.mul:
+        return arith('HMul.hMul', _c('Real.instMul'));
+      case IrBinaryOp.div:
+        return arith(
+          'HDiv.hDiv',
+          mkApp(_c('DivInvMonoid.toDiv', [Level.zero]), [
+            real,
+            _c('Real.instDivInvMonoid'),
+          ]),
+        );
+      case IrBinaryOp.pow:
+        // `@HPow.hPow ℝ ℕ ℝ (@instHPow ℝ ℕ (@NPow.toPow ℝ (@Monoid.toNPow
+        // ℝ Real.instMonoid))) a b`: the exponent is a natural number.
+        return mkApp(_c('HPow.hPow', [Level.zero, Level.zero, Level.zero]), [
+          real,
+          nat,
+          real,
+          mkApp(_c('instHPow', [Level.zero, Level.zero]), [
+            real,
+            nat,
+            mkApp(_c('NPow.toPow', [Level.zero]), [
+              real,
+              mkApp(_c('Monoid.toNPow', [Level.zero]), [
+                real,
+                _c('Real.instMonoid'),
+              ]),
+            ]),
+          ]),
+          a,
+          b(),
+        ]);
+      case IrBinaryOp.le:
+        return rel('LE.le', 'Real.instLE');
+      case IrBinaryOp.lt:
+        return rel('LT.lt', 'Real.instLT');
+      case IrBinaryOp.ge:
+        return rel('GE.ge', 'Real.instLE');
+      case IrBinaryOp.gt:
+        return rel('GT.gt', 'Real.instLT');
+      default:
+        throw NativeUnsupported('the operator ${op.symbol} on ℝ');
+    }
   }
 
   /// The `Init` instance of [cls]'s homogeneous class on ℕ.

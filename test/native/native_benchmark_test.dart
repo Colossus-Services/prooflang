@@ -24,6 +24,11 @@ void main() {
       'lt_of_lt_of_le_ints',
       'six_dvd_three_consecutive',
       'le_of_dvd_pos',
+      // Since 0.16.0: a ring identity over ℤ, and ℝ (the ℝ snapshot).
+      'square_of_sum',
+      'square_nonneg',
+      'le_trans_three',
+      'mul_nonneg_of',
     },
     'Induction': {
       'gauss',

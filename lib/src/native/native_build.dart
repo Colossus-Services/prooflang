@@ -22,6 +22,7 @@ import '../lean/lean_codegen.dart';
 import '../lean/lean_names.dart';
 import '../lean/toolchain.dart';
 import '../proof/proof_planner.dart';
+import '../std/prelude.dart';
 import 'native_elaborator.dart';
 import 'native_prover.dart';
 
@@ -49,25 +50,56 @@ final class NativeSnapshotError implements Exception {
 /// (`lib/src/native/init_snapshot.plcert`, a certificate exported from
 /// Lean once, proofs included, and re-checked by the kernel every time: it
 /// needs no trust).
-List<String> loadInitSnapshot() {
+List<String> loadInitSnapshot() => _loadSnapshot('init_snapshot.plcert');
+
+/// The ℝ snapshot (`lib/src/native/real_snapshot.plcert.gz`): the `Init`
+/// snapshot's roots, ℝ's constants as Lean elaborates ℝ terms with them,
+/// and the facts of `NativeReal.lean`, exported from Lean with Mathlib
+/// once and re-checked by the kernel every time, like the `Init` one. It
+/// is about 4.7 times larger (2.7 s to check), so [buildNative] uses it
+/// only for projects that mention ℝ.
+List<String> loadRealSnapshot() => _loadSnapshot('real_snapshot.plcert.gz');
+
+/// The lines of the snapshot [file] in `lib/src/native/` (gunzipped when
+/// it ends in `.gz`). For [loadInitSnapshot] and [loadRealSnapshot].
+List<String> _loadSnapshot(String file) {
   final uri = Isolate.resolvePackageUriSync(
-    Uri.parse('package:prooflang/src/native/init_snapshot.plcert'),
+    Uri.parse('package:prooflang/src/native/$file'),
   );
   if (uri == null) {
-    throw NativeSnapshotError('cannot locate the native snapshot');
+    throw NativeSnapshotError('cannot locate the native snapshot $file');
   }
   try {
-    return File.fromUri(uri).readAsLinesSync();
+    final f = File.fromUri(uri);
+    if (!file.endsWith('.gz')) return f.readAsLinesSync();
+    return const LineSplitter().convert(
+      utf8.decode(gzip.decode(f.readAsBytesSync())),
+    );
   } on FileSystemException catch (e) {
-    throw NativeSnapshotError('cannot read the native snapshot: ${e.message}');
+    throw NativeSnapshotError(
+      'cannot read the native snapshot $file: ${e.message}',
+    );
   }
 }
 
-/// The snapshot, checked by the kernel; [NativeSnapshotError] if it does
-/// not check.
-CheckedCertificate _checkedSnapshot() {
+/// Whether any of the generated modules [outputs] uses ℝ: then
+/// [buildNative] needs the ℝ snapshot ([loadRealSnapshot]). The code
+/// generator imports ℝ's library module (`Prelude.real`'s) exactly when a
+/// module mentions ℝ, so its import line tells.
+bool usesReal(List<LeanModuleOutput> outputs) {
+  final imports = [for (final i in Prelude.real.leanImports) 'import $i'];
+  return outputs.any(
+    (o) => const LineSplitter()
+        .convert(o.text)
+        .any((line) => imports.contains(line.trim())),
+  );
+}
+
+/// The snapshot ([real]: the ℝ one), checked by the kernel;
+/// [NativeSnapshotError] if it does not check.
+CheckedCertificate _checkedSnapshot({bool real = false}) {
   try {
-    return checkCertificate(loadInitSnapshot());
+    return checkCertificate(real ? loadRealSnapshot() : loadInitSnapshot());
   } on CertificateError catch (e) {
     throw NativeSnapshotError('the native snapshot does not check: $e');
   } on KernelError catch (e) {
@@ -90,7 +122,7 @@ NativeBuildResult buildNative({
   required String certificateDir,
   Map<String, String> scriptsUsed = const {},
 }) {
-  final snapshot = _checkedSnapshot();
+  final snapshot = _checkedSnapshot(real: usesReal(outputs));
   final kernel = Kernel(snapshot.env);
   final prover = NativeProver(snapshot.env);
   final elaborator = NativeElaborator(null, snapshot.env);

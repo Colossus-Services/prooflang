@@ -1,3 +1,38 @@
+## 0.16.0
+
+Native proving reaches ℝ, and ring identities over ℤ: every obligation of
+the automation benchmark that is not a `by:` block is proved without Lean.
+
+- **An ℝ snapshot**, `lib/src/native/real_snapshot.plcert.gz` (7052
+  declarations, 3.5 MB gzipped, 2.7 s to check). It holds the `Init`
+  roots, Mathlib's `Real` and its instances, and the facts of
+  `NativeReal.lean`. `build --native` uses it only for projects that
+  mention ℝ.
+- **ℝ facts by matching.** `NativeReal.lean` instantiates Mathlib lemmas
+  at ℝ: `sq_nonneg`, `mul_self_nonneg`, `mul_nonneg`, `add_nonneg`,
+  `le_trans` and `le_refl`.
+  - Lean fills in their class arguments by instance search, once, when
+    the snapshot is made.
+  - The native prover then applies them by first-order matching, with no
+    instance search of its own.
+  - Their proofs are in the snapshot, and the kernel re-checks them.
+- **ℝ in the native elaborator,** as Lean elaborates it with Mathlib:
+  - `+ - * /`, `^` by a natural number, negation, and `≤ < ≥ >`;
+  - numerals through `Zero.toOfNat0`, `One.toOfNat1` and
+    `instOfNatAtLeastTwo`.
+- **Ring identities over ℤ** by reflection through `grind`'s ring engine
+  (`Lean.Grind.CommRing`, in `Init`): `(x + y)^2 = x^2 + 2xy + y^2`. The
+  elaborator now writes `^` on ℤ, through `Int.instNatPow`.
+- **The exporter elaborates a `.lean` file** (`ProofLangCertify.lean
+  <out> File.lean -- roots`), so a snapshot can carry helper theorems
+  without adding a module to the Mathlib workspace.
+- **Automation benchmark: 38 of 41** with no Lean (from 34), adding
+  `square_of_sum`, `square_nonneg`, `le_trans_three` and
+  `mul_nonneg_of`. The three left are the `Support` module's `by:`
+  blocks.
+- **The `Init` snapshot** has 2683 declarations (0.7 s to check), with
+  the ring engine.
+
 ## 0.15.0
 
 Every kind of project type links strictly offline, and compiles natively.
