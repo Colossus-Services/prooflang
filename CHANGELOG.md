@@ -17,6 +17,8 @@ Native proving reaches instance laws and divisibility.
     `b' = a * k`: `k + (b − b') / a`, or `k · (b / b')`.
   - Its equation is closed by any closer. The search is untrusted; the
     kernel checks the result.
+  - Closed divisibility is decided (`¬ (3 ∣ 7)`, through Init's
+    `Nat.decidable_dvd`).
 - **Substitution:** an equation hypothesis `x = P` (x a variable) is
   rewritten into the goal (`Eq.mpr (congrArg …)`), then ring
   normalisation. That reaches products, which linear combinations cannot

@@ -348,6 +348,12 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
         'theorem t(a, b, k ∈ ℕ, h: b = a * k): b * b = a * (k * b)',
       ),
       ('by induction (parity)', 'theorem t(n ∈ ℕ): 2 ∣ n * (n + 1)'),
+      ('a closed non-divisibility (decide)', 'theorem t: ¬ (3 ∣ 7)'),
+      ('a closed divisibility', 'theorem t: 7 ∣ 91'),
+      (
+        'a witness past 64 bits',
+        'theorem t(n ∈ ℕ): 3 ∣ 30000000000000000000000 * n',
+      ),
     ]) {
       test(name, () => expect(provesEach(source), {'t': true}));
     }

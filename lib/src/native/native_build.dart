@@ -112,12 +112,7 @@ NativeBuildResult buildNative({
       // the definition `λ params, statement` (instance laws mention it).
       final definition = switch (d) {
         IrDefinition() => d,
-        IrLaw() => IrDefinition(
-          d.ref,
-          params: d.params,
-          type: IrSort.prop,
-          value: d.statement,
-        ),
+        IrLaw() => d.asDefinition,
         _ => null,
       };
       if (definition == null) continue;

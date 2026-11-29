@@ -54,10 +54,18 @@ final class NativeProver {
     final fvars = <FVar>[];
     var goal = statement;
     while (true) {
-      var w = tc.whnfCore(goal);
-      // A project definition at the head (a law, `associative(ℕ, op)`):
-      // unfolded to reach its binders.
-      if (w is! Pi) w = _unfoldProjectHead(tc, w) ?? w;
+      Expr w;
+      try {
+        w = tc.whnfCore(goal);
+        // A project definition at the head (a law, `associative(ℕ, op)`):
+        // unfolded to reach its binders. The kernel may run out of fuel or
+        // stack on a deep definition: the goal is then taken as it is.
+        if (w is! Pi) w = _unfoldProjectHead(tc, w) ?? w;
+      } on KernelError {
+        break;
+      } on StackOverflowError {
+        break;
+      }
       if (w is! Pi) break;
       final v = tc.mkLocal(w.name, w.type);
       fvars.add(v);
@@ -169,14 +177,20 @@ final class NativeProver {
     final (head, args) = appSpine(tc.whnfCore(goal));
     if (head is Const) {
       final n = '${head.name}';
-      if (n == 'Eq' && args.length == 3 && tc.isDefEq(args[1], args[2])) {
+      // Reflexivity: closed goals compute with the full budget (`2^10 =
+      // 1024`); open ones within the heuristic one, since a symbolic
+      // comparison (a recursive definition at a variable) can exhaust it
+      // and take down the whole attempt.
+      bool same(Expr x, Expr y) =>
+          goal.hasFVar ? _defEqWithin(tc, x, y) : tc.isDefEq(x, y);
+      if (n == 'Eq' && args.length == 3 && same(args[1], args[2])) {
         return mkApp(Const(KName.parse('Eq.refl'), head.levels), [
           args[0],
           args[1],
         ]);
       }
       if (n == 'LE.le' && args.length == 4 && _isNat(args[0])) {
-        if (tc.isDefEq(args[2], args[3])) {
+        if (same(args[2], args[3])) {
           return App(_c('Nat.le.refl'), args[2]);
         }
       }
@@ -228,8 +242,13 @@ final class NativeProver {
     if (hyps.isNotEmpty) {
       final combined = _fromHypotheses(tc, goal, hyps);
       if (combined != null) return combined;
-      final substituted = _ringBySubstitution(tc, goal, hyps);
-      if (substituted != null) return substituted;
+      // Near the top only (a goal, or a divisibility witness's equation):
+      // two ring evaluations per equation hypothesis, which every `∃`
+      // witness and `∧`/`∨` branch deeper down would otherwise repeat.
+      if (depth <= 1) {
+        final substituted = _ringBySubstitution(tc, goal, hyps);
+        if (substituted != null) return substituted;
+      }
     }
     final dvd = _divisibility(tc, goal, hyps, depth);
     if (dvd != null) return dvd;
@@ -269,10 +288,15 @@ final class NativeProver {
         a,
         b,
       ]);
-  static Expr _numeral(int n) => mkApp(_c('OfNat.ofNat', [Level.zero]), [
+  static Expr _numeral(int n) => _numeralOf(BigInt.from(n));
+
+  /// The numeral [n] over ℕ, of any size: for polynomial coefficients and
+  /// divisibility witnesses ([_polynomialTerm]), which `int` would
+  /// truncate past 64 bits.
+  static Expr _numeralOf(BigInt n) => mkApp(_c('OfNat.ofNat', [Level.zero]), [
     _c('Nat'),
-    NatLit(BigInt.from(n)),
-    App(_c('instOfNatNat'), NatLit(BigInt.from(n))),
+    NatLit(n),
+    App(_c('instOfNatNat'), NatLit(n)),
   ]);
 
   /// [goal] as a comparison over ℕ: `(isEq, lhs, rhs)`, an equation or
@@ -759,12 +783,21 @@ final class NativeProver {
           motive,
           xEqP,
         ]);
-        return mkApp(_c('Eq.mpr', [Level.zero]), [
+        final proof = mkApp(_c('Eq.mpr', [Level.zero]), [
           goal,
           rewritten,
           rewrite,
           identity,
         ]);
+        // Checked here: x in a dependent position makes the motive
+        // ill-typed, and then another hypothesis or closer should get its
+        // turn, not a proof the kernel would reject.
+        try {
+          tc.infer(proof);
+        } on KernelError {
+          continue;
+        }
+        return proof;
       }
     }
     return null;
@@ -970,10 +1003,10 @@ final class NativeProver {
         product = product == null ? atoms[i] : _mul(product, atoms[i]);
       }
       final Expr term = product == null
-          ? _numeral(c.toInt())
+          ? _numeralOf(c)
           : c == BigInt.one
           ? product
-          : _mul(_numeral(c.toInt()), product);
+          : _mul(_numeralOf(c), product);
       sum = sum == null ? term : _add(sum, term);
     }
     return sum ?? _numeral(0);
@@ -1677,6 +1710,8 @@ final class NativeProver {
         return mkApp(_c('instDecidableEqNat'), [args[1], args[2]]);
       case 'Eq' when args.length == 3 && _isInt(args[0]):
         return mkApp(_c('Int.decEq'), [args[1], args[2]]);
+      case 'Dvd.dvd' when args.length == 4 && _isNat(args[0]):
+        return mkApp(_c('Nat.decidable_dvd'), [args[2], args[3]]);
       case 'LE.le' when args.length == 4 && _isInt(args[0]):
         return mkApp(_c('Int.decLe'), [args[2], args[3]]);
       case 'LT.lt' when args.length == 4 && _isInt(args[0]):

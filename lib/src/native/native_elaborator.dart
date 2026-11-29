@@ -893,6 +893,7 @@ final class NativeElaborator {
           KName.parse(binder.name),
           ty,
           _under([ty], () => go(body, 1)),
+          _binderInfo(binder.info.name),
         );
       // A function type (`α → α → α`, a law's or a field's): the binder's
       // type, then the body under it.
@@ -902,12 +903,7 @@ final class NativeElaborator {
           KName.parse(binder.name),
           ty,
           _under([ty], () => go(body, 1)),
-          // The binder's kind, as Lean's: digests include it.
-          switch (binder.info.name) {
-            'implicit' => BinderInfo.implicit,
-            'instance' => BinderInfo.instImplicit,
-            _ => BinderInfo.defaultInfo,
-          },
+          _binderInfo(binder.info.name),
         );
       // Any other application whose head is a variable (a law's
       // `op(op(a, b), c)`, `op` a parameter): applied as it is.
@@ -917,6 +913,15 @@ final class NativeElaborator {
         throw NativeUnsupported('${t.runtimeType} terms');
     }
   }
+
+  /// The kernel binder info of an IR binder (by its IR name: `implicit`,
+  /// `instance`, `explicit`), as Lean's: digests include it. For the λ and
+  /// Π cases of [_t].
+  static BinderInfo _binderInfo(String irInfo) => switch (irInfo) {
+    'implicit' => BinderInfo.implicit,
+    'instance' => BinderInfo.instImplicit,
+    _ => BinderInfo.defaultInfo,
+  };
 
   /// The project constant heading [t], if it is a known (compiled) one, or
   /// the definition being compiled.

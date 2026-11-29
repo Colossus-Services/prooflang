@@ -683,12 +683,7 @@ final class _MeaningChecker {
       // A law is a proposition over its parameters, which Lean declares
       // as a definition: linked as the definition `λ params, statement`.
       (final IrLaw law, final DefinitionDecl def) => _provedLinked(
-        IrDefinition(
-          law.ref,
-          params: law.params,
-          type: IrSort.prop,
-          value: law.statement,
-        ),
+        law.asDefinition,
         def,
       ),
       (final IrDefinition ourDef, final DefinitionDecl def) =>
