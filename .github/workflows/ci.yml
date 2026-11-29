@@ -86,9 +86,13 @@ jobs:
         run: tool/setup_mathlib.sh "$HOME/.cache/prooflang/mathlib-v4.36.0"
 
       # Also verifies the benchmark and the example project
-      # (test/lean/build_lean_test.dart).
+      # (test/lean/build_lean_test.dart). Test files run in parallel, one
+      # per core: they build in separate directories, and each Lean process
+      # maps Mathlib's .olean files read-only (shared by the page cache).
       - name: Lean-backed tests
-        run: dart test -t lean --concurrency=1
+        run: |
+          echo "cores: $(nproc); memory: $(free -g | awk '/^Mem:/ {print $2 " GB total, " $7 " GB available"}')"
+          dart test -t lean --concurrency=$(nproc)
 
       # Certificates for the job below, which verifies them without Lean.
       - name: Certify the benchmark and the examples

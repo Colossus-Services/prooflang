@@ -37,6 +37,9 @@ inequalities from hypotheses.
     to 108 s locally.
   - Disk is freed only as far as needed: unused toolchains are removed
     one at a time, until 15 GB are free.
+  - The Lean test files run in parallel, one per core. The offline tests
+    are split into three files so that their slow checks of Mathlib's
+    reals run side by side: 167 s to 94 s locally for the whole Lean suite.
   - Documentation-only changes run no CI.
 - **Automation benchmark:** 29 of 41 obligations are proved with no Lean,
   up from 25. The new ones are `size_mirror`, `mirror_mirror`,
