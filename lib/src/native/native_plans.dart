@@ -113,9 +113,47 @@ final class NativePlanProver {
         );
       default:
         // `automatic`, `simplify`, `rewrite`, `search`, `induction`: the
-        // native closers, and induction as a last resort.
-        return _byProver(_statement(context, goal), induction: true);
+        // native closers, and induction as a last resort; over a class (an
+        // instance parameter), the class portfolio after them.
+        final statement = _statement(context, goal);
+        final proof = prover.prove(statement, induction: true);
+        if (proof != null) return proof;
+        if (context.any((e) => e.kind == ContextKind.instance)) {
+          final byClass = _classPortfolio(statement, context);
+          if (byClass != null) return byClass;
+        }
+        throw const NotNative('no native proof found');
     }
+  }
+
+  /// The unit and inverse laws the class portfolio simplifies with.
+  static const _classLaws =
+      'mul_one, one_mul, mul_inv_cancel, inv_mul_cancel, inv_inv, '
+      'add_zero, zero_add';
+
+  /// A proof of [statement] (over a class: [context] has an instance
+  /// parameter) by a small portfolio of tactic blocks, run natively: the
+  /// goal simplified by the unit and inverse laws ([_classLaws]); or a
+  /// `∀` hypothesis instantiated at the unit, simplified so, closing the
+  /// goal (`h : ∀ a, e * a = a` at 1 is `e * 1 = 1`, so `e = 1`: what
+  /// `strategy search` finds in Lean). Null when none closes it.
+  Expr? _classPortfolio(Expr statement, List<IrContextEntry> context) {
+    final blocks = [
+      'simp only [$_classLaws]',
+      for (final e in context)
+        if (e.kind == ContextKind.hypothesis && e.binder.type is IrQuant)
+          for (final unit in const ['1', '0'])
+            'have := ${e.binder.name} $unit\n'
+                'simp only [$_classLaws] at this\nexact this',
+    ];
+    for (final text in blocks) {
+      final proof = NativeTactics(
+        env,
+        prover,
+      ).prove(statement, context.length, text, leanName);
+      if (proof != null) return proof;
+    }
+    return null;
   }
 
   /// `Π context, goal` as a kernel term; [NotNative] outside the fragment.

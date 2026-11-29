@@ -12,6 +12,7 @@ import '../lean/lean_names.dart';
 import '../kernel/kernel_level.dart';
 import '../kernel/kernel_name.dart';
 import '../std/prelude.dart';
+import 'native_instances.dart';
 
 /// Not in the native fragment: the obligation needs Lean.
 final class NativeUnsupported implements Exception {
@@ -149,10 +150,10 @@ final class NativeElaborator {
     final saved = _scope.length;
     try {
       for (final e in entries) {
-        if (e.kind == ContextKind.instance) {
-          throw const NativeUnsupported('instance parameters');
-        }
+        // An instance parameter (`inst: Group(G)`) is a binder of its
+        // class, which class operations under it resolve to ([_resolve]).
         final t = _type(e.binder.type);
+        if (e.kind == ContextKind.instance) _instanceTypes.add(t);
         types.add(t);
         _scope.add(t);
       }
@@ -1126,6 +1127,14 @@ final class NativeElaborator {
         return _intNumeral(value);
       case IrNatLit(:final value, :final type) when _isReal(type):
         return _realNumeral(value);
+      // `0` and `1` at a carrier with a class instance in scope: through
+      // its `Zero`/`One` (`@One.toOfNat1 G (… inst)`).
+      case IrNatLit(:final value, :final type)
+          when type is! IrHole &&
+              !_isNat(type) &&
+              !_isInt(type) &&
+              value <= BigInt.one:
+        return _classNumeral(value, go(type));
       case IrUnary(op: IrUnaryOp.neg, :final operand):
         final x = go(operand);
         return switch (_numericCarrier(x)) {
@@ -1242,9 +1251,12 @@ final class NativeElaborator {
       // A standard type former applied to a type (`List(Rose)`), when the
       // environment declares it: `List.{u} Rose`, its one universe the
       // level below the argument's sort (`Rose : Type` gives u = 0).
+      // (A class applied to its carrier, `Group(G)`, is one too:
+      // `Group.{u} G`.)
       case IrApp(fn: IrConst(:final ref), :final arg)
           when ref.isStd &&
-              Prelude.byRef(ref)?.kind == StdKind.typeFormer &&
+              (Prelude.byRef(ref)?.kind == StdKind.typeFormer ||
+                  Prelude.byRef(ref)?.kind == StdKind.typeClass) &&
               env?[KName.parse(Prelude.byRef(ref)!.leanConstant)] != null:
         final name = KName.parse(Prelude.byRef(ref)!.leanConstant);
         final decl = env![name]!;
@@ -1271,6 +1283,16 @@ final class NativeElaborator {
       // `op(op(a, b), c)`, `op` a parameter): applied as it is.
       case IrApp(:final fn, :final arg) when ir.appSpine(t).$1 is IrBVar:
         return App(go(fn), go(arg));
+      // `{}`: the empty set, `@EmptyCollection.emptyCollection (Set α)
+      // (Set.instEmptyCollection α)`, as Lean elaborates `∅`.
+      case IrSetLit(:final elementType, elements: [])
+          when env?[KName.parse('Set.instEmptyCollection')] != null:
+        final alpha = go(elementType);
+        final u = _universeOf(alpha);
+        return mkApp(_c('EmptyCollection.emptyCollection', [u]), [
+          App(_c('Set', [u]), alpha),
+          App(_c('Set.instEmptyCollection', [u]), alpha),
+        ]);
       // `{x ∈ T | P}` (no bounding set): `Set.ofPred T (λ x, P)`, as Lean
       // elaborates set-builder notation with Mathlib.
       case IrSetOf(:final binder, bound: null, :final predicate):
@@ -1314,6 +1336,12 @@ final class NativeElaborator {
         );
       // A standard function the environment declares (`sqrt`: `Real.sqrt`),
       // applied to its arguments, when it takes only explicit ones.
+      // A standard function of a class (`inv`: `@Inv.inv α [Inv α] a`): its
+      // carrier from its first argument, its instance resolved.
+      case IrApp() when _classFunction(t) != null:
+        return _classApplication(_classFunction(t)!, [
+          for (final a in ir.appSpine(t).$2) go(a),
+        ]);
       case IrApp() when _stdFunction(t) != null:
         final entry = _stdFunction(t)!;
         final ref = entry.ref;
@@ -1380,12 +1408,25 @@ final class NativeElaborator {
 
   Expr _binary(IrBinaryOp op, Expr a, Expr Function() b) {
     if (_numeric.contains(op)) {
+      // With an instance parameter in scope, Lean could take it for this
+      // operation: the native choice must be the same ([_checkInstanceChoice]).
+      final anyLocal = env != null && _localInstances().isNotEmpty;
       switch (_numericCarrier(a)) {
         case 'Int':
+          if (anyLocal) _checkInstanceChoice(integer, fixed: true);
           return _intBinary(op, a, b);
         case 'Real':
+          if (anyLocal) _checkInstanceChoice(_real, fixed: true);
           return _realBinary(op, a, b);
       }
+      // Another carrier (a type with a class instance in scope, `G` with
+      // `inst: Group(G)`): the operation through its class.
+      final carrier = _classCarrier(a);
+      if (carrier != null) {
+        _checkInstanceChoice(carrier, fixed: false);
+        return _classBinary(op, carrier, a, b());
+      }
+      if (anyLocal) _checkInstanceChoice(nat, fixed: true);
     }
     Expr arith(String h, Expr instance) => mkApp(
       _c(h, [Level.zero, Level.zero, Level.zero]),
@@ -1604,6 +1645,224 @@ final class NativeElaborator {
       default:
         throw NativeUnsupported('the operator ${op.symbol} on ℝ');
     }
+  }
+
+  // -------------------------------------------------------------------
+  // Classes: operations at a carrier through the instances in scope.
+
+  /// The instance resolver over [env] ([NativeInstances]), built once:
+  /// its indexes of parent projections and global instances.
+  late final NativeInstances _instancesResolved = NativeInstances.of(env!);
+
+  /// The binders in scope that are instances (their type a class applied
+  /// to arguments, `inst : Group G`), each as a term at the current depth
+  /// with its type: what class operations resolve from.
+  List<(Expr, Expr)> _localInstances() {
+    final n = _scope.length;
+    // Innermost first, as Lean tries local instances.
+    return [
+      for (var i = n - 1; i >= 0; i--)
+        if (_instanceTypes.contains(_scope[i]))
+          (BVar(n - 1 - i), liftLooseBVars(_scope[i], n - i)),
+    ];
+  }
+
+  /// The types [_telescope] elaborated for instance parameters (context
+  /// entries of kind instance, `inst: Group(G)`), by identity: the scope
+  /// holds those very objects while they are in scope, so [_localInstances]
+  /// offers exactly the instance binders (a variable `xs : List ℕ` is
+  /// none, though its type is an inductive's).
+  final Set<Expr> _instanceTypes = Set.identity();
+
+  /// An instance of the class [cls] at [carrier] (`Mul G`), from the
+  /// instances in scope and the global ones; [NativeUnsupported] when none
+  /// is found.
+  Expr _resolve(String cls, Expr carrier, Level u) {
+    final goal = App(Const(KName.parse(cls), [u]), carrier);
+    final found = _instancesResolved.resolve(goal, _localInstances());
+    if (found == null) throw NativeUnsupported('no instance of $cls here');
+    return found;
+  }
+
+  /// The universe `u` of the type [t] (`t : Type u`). For class
+  /// operations, whose constants take it.
+  Level _universeOf(Expr t) => switch (_sortLevel(t)) {
+    LSucc(:final of) => of,
+    _ => throw const NativeUnsupported('a class at a non-type'),
+  };
+
+  /// The type of [a] when it is a carrier for class operations: neither ℕ
+  /// nor ℤ nor ℝ (those have their own instances), and a type. Null
+  /// otherwise, or without an [env]. For [_binary].
+  Expr? _classCarrier(Expr a) {
+    if (env == null) return null;
+    bool numeric(Expr t) =>
+        t is Const && const {'Nat', 'Int', 'Real'}.contains('${t.name}');
+    // The syntactic hint first: ℕ arithmetic must not pay a kernel
+    // inference per operation (a left-nested sum would be quadratic).
+    final hint = _typeHint(a);
+    if (hint != null && numeric(hint)) return null;
+    final Expr type;
+    try {
+      type = hint ?? _typeOf(a);
+    } on NativeUnsupported {
+      return null;
+    }
+    // The carrier as written (`Set α`, an alias), unfolded only to tell.
+    if (numeric(TypeChecker(env!).whnf(type))) return null;
+    return _sortLevel(type) is LSucc ? type : null;
+  }
+
+  /// Refuses (as outside the fragment) an operation at [carrier] whose
+  /// instance Lean might take from a local instance while the native one
+  /// would not, or would take another: native statements link to Lean's
+  /// by semantic hash, which leaves instances out, so the two must agree.
+  /// - at ℕ, ℤ or ℝ ([fixed]: the native elaborator writes their own
+  ///   instances), any local instance at that carrier (`inst: Mul(ℕ)`);
+  /// - elsewhere, two or more local instances at it (`inst₁, inst₂:
+  ///   Group(G)`: Lean takes the latest).
+  /// For [_binary] and the class operations.
+  void _checkInstanceChoice(Expr carrier, {required bool fixed}) {
+    var count = 0;
+    for (final (_, type) in _localInstances()) {
+      final (_, args) = appSpine(type);
+      if (args.isNotEmpty && args.first == carrier) count++;
+    }
+    if (fixed ? count > 0 : count > 1) {
+      throw const NativeUnsupported(
+        'a local instance at this type, which Lean might take instead',
+      );
+    }
+  }
+
+  /// [op] at the class [carrier], as Lean elaborates it there: the
+  /// heterogeneous operator through the class's own (`@HMul.hMul G G G
+  /// (@instHMul G (… : Mul G)) a b`), the order through `LE`/`LT`, and
+  /// powers by a natural number through `Monoid`. For [_binary].
+  Expr _classBinary(IrBinaryOp op, Expr carrier, Expr a, Expr b) {
+    final u = _universeOf(carrier);
+    Expr homogeneous(String cls, String base) =>
+        mkApp(_c('$cls.h${cls.substring(1)}', [u, u, u]), [
+          carrier,
+          carrier,
+          carrier,
+          mkApp(_c('inst$cls', [u]), [carrier, _resolve(base, carrier, u)]),
+          a,
+          b,
+        ]);
+    Expr relation(String r, String cls) =>
+        mkApp(_c(r, [u]), [carrier, _resolve(cls, carrier, u), a, b]);
+    switch (op) {
+      case IrBinaryOp.add:
+        return homogeneous('HAdd', 'Add');
+      case IrBinaryOp.sub:
+        return homogeneous('HSub', 'Sub');
+      case IrBinaryOp.mul:
+        return homogeneous('HMul', 'Mul');
+      case IrBinaryOp.div:
+        return homogeneous('HDiv', 'Div');
+      case IrBinaryOp.le:
+        return relation('LE.le', 'LE');
+      case IrBinaryOp.lt:
+        return relation('LT.lt', 'LT');
+      case IrBinaryOp.ge:
+        return relation('GE.ge', 'LE');
+      case IrBinaryOp.gt:
+        return relation('GT.gt', 'LT');
+      case IrBinaryOp.dvd:
+        return relation('Dvd.dvd', 'Dvd');
+      case IrBinaryOp.pow:
+        final npow = mkApp(_c('Monoid.toNPow', [u]), [
+          carrier,
+          _resolve('Monoid', carrier, u),
+        ]);
+        return mkApp(_c('HPow.hPow', [u, Level.zero, u]), [
+          carrier,
+          nat,
+          carrier,
+          mkApp(_c('instHPow', [u, Level.zero]), [
+            carrier,
+            nat,
+            mkApp(_c('NPow.toPow', [u]), [carrier, npow]),
+          ]),
+          a,
+          b,
+        ]);
+      default:
+        throw NativeUnsupported('the operator ${op.symbol} at this class');
+    }
+  }
+
+  /// `0` or `1` at the class [carrier], as Lean writes them there:
+  /// `@OfNat.ofNat G 0 (@Zero.toOfNat0 G (… : Zero G))`, and `One` for 1.
+  Expr _classNumeral(BigInt n, Expr carrier) {
+    final u = _universeOf(carrier);
+    final (cls, toOfNat) = n == BigInt.zero
+        ? ('Zero', 'Zero.toOfNat0')
+        : ('One', 'One.toOfNat1');
+    return mkApp(_c('OfNat.ofNat', [u]), [
+      carrier,
+      NatLit(n),
+      mkApp(_c(toOfNat, [u]), [carrier, _resolve(cls, carrier, u)]),
+    ]);
+  }
+
+  /// The standard function heading [t] when its Lean constant takes its
+  /// carrier and class implicitly (`inv`: `Inv.inv : {α} → [Inv α] → α →
+  /// α`), or null. For [_t], with [_classApplication].
+  StdEntry? _classFunction(IrTerm t) {
+    final (head, _) = ir.appSpine(t);
+    if (head is! IrConst || !head.ref.isStd) return null;
+    final entry = Prelude.byRef(head.ref);
+    if (entry == null || entry.kind != StdKind.function) return null;
+    final decl = env?[KName.parse(entry.leanConstant)];
+    final type = decl?.type;
+    return type is Pi && type.info != BinderInfo.defaultInfo ? entry : null;
+  }
+
+  /// [entry]'s Lean constant applied to [args] (the IR's, type arguments
+  /// first), its instance arguments resolved ([_resolve]'s search, for the
+  /// whole class application). For [_t].
+  Expr _classApplication(StdEntry entry, List<Expr> args) {
+    // The IR passes a polymorphic function's type arguments explicitly
+    // (`inv(a)` is `inv(G, a)`): they fill the Lean constant's implicit
+    // binders, in order, as its other arguments fill the explicit ones;
+    // only its instance binders are left, to [_resolve]'s search.
+    if (args.isEmpty) throw NativeUnsupported('${entry.ref.name} alone');
+    final name = KName.parse(entry.leanConstant);
+    final decl = env![name]!;
+    // The carrier as written (`Set α`, an alias: not unfolded).
+    final carrier = args.first;
+    _checkInstanceChoice(carrier, fixed: false);
+    final u = _universeOf(carrier);
+    if (decl.levelParams.length != 1) {
+      throw NativeUnsupported('the function ${entry.ref.name} here');
+    }
+    var type = instantiateLevels(decl.type, decl.levelParams, [u]);
+    Expr f = Const(name, [u]);
+    var explicit = 0;
+    while (type is Pi) {
+      final pi = type;
+      final Expr arg;
+      if (pi.info == BinderInfo.instImplicit) {
+        final found = _instancesResolved.resolve(pi.type, _localInstances());
+        if (found == null) {
+          throw NativeUnsupported('no instance for ${entry.ref.name} here');
+        }
+        arg = found;
+      } else if (explicit < args.length) {
+        arg = args[explicit++];
+      } else {
+        break;
+      }
+      f = App(f, arg);
+      // (The arguments are open: terms under the statement's scope.)
+      type = instantiate1Open(pi.body, arg);
+    }
+    if (explicit != args.length) {
+      throw NativeUnsupported('the function ${entry.ref.name} here');
+    }
+    return f;
   }
 
   /// The standard function heading the application [t] (`sqrt`) when the

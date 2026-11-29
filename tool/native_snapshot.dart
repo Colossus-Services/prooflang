@@ -115,12 +115,25 @@ const mathlibSnapshotRoots = [
   'Set', 'Set.instMembership', 'Membership.mem', 'Set.instLE', 'Set.instMax',
   'Set.instMin', 'Max.max', 'Min.min', 'Set.ofPred',
   // Set lemmas, applied by unification (no instance arguments).
+  'EmptyCollection.emptyCollection', 'Set.instEmptyCollection',
   'Set.Subset.trans', 'Set.Subset.refl', 'Set.union_comm', 'Set.inter_comm',
   'Set.inter_subset_left', 'Set.inter_subset_right',
   'Set.subset_union_left', 'Set.subset_union_right', 'Set.ext',
   'Set.mem_setOf_eq',
   // ℝ functions.
   'Real.sqrt', 'Real.sqrt_nonneg',
+  // Classes: the algebraic hierarchy, its parent projections (what the
+  // instance resolver follows: native_instances.dart), and the lemmas
+  // proofs over a class cite.
+  'Group', 'CommGroup', 'Monoid', 'CommMonoid', 'AddGroup', 'AddCommGroup',
+  'Ring', 'CommRing', 'Group.toDivInvMonoid', 'Group.toDivisionMonoid',
+  'DivInvMonoid.toMonoid', 'DivInvMonoid.toInv', 'DivInvMonoid.toDiv',
+  'Monoid.toMulOneClass', 'Monoid.toSemigroup', 'MulOneClass.toMul',
+  'MulOneClass.toOne', 'Semigroup.toMul', 'DivisionMonoid.toInvolutiveInv',
+  'InvolutiveInv.toInv', 'Monoid.toNPow', 'CommGroup.toGroup',
+  'CommMonoid.toMonoid', 'inv_inv', 'mul_one', 'one_mul', 'mul_assoc',
+  'mul_inv_cancel', 'inv_mul_cancel', 'mul_left_cancel', 'mul_right_cancel',
+  'mul_comm', 'add_zero', 'zero_add', 'add_comm', 'add_assoc',
   // Primes (Euclid's `extern NatPrime = Nat.Prime`), factorials (`n!`),
   // and the lemmas Euclid's proofs cite.
   'Nat.Prime', 'Nat.prime_def', 'Nat.factorial', 'Nat.factorial_pos',

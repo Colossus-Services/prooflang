@@ -1,3 +1,54 @@
+## 0.20.0
+
+Type classes natively. The 20-module benchmark proves **all 23**
+obligations without Lean, and `example/prooflang_project` all 4.
+
+- **An instance resolver** (`native_instances.dart`): a breadth-first
+  search from the instances at hand through the classes' parent
+  projections (`Group.toDivInvMonoid`, `MulOneClass.toMul`, …).
+  - Instances at hand are local (an instance parameter) or global (a
+    definition typed `C T`, such as `Nat.instCommMonoid`).
+  - Lean's instance attributes are not in the kernel's environment, so
+    the path may differ from Lean's. It is definitionally equal, and
+    checked.
+  - Where Lean could take a different instance, the statement is refused
+    (outside the fragment) rather than elaborated with another one, since
+    statements link by a hash that leaves instances out. That covers a
+    local instance at ℕ, ℤ or ℝ, whose own instances the native side
+    writes, and two local instances at one carrier. Local instances are
+    tried innermost first, as in Lean.
+  - The resolver is shared per environment, and its global instances are
+    indexed by their first argument.
+- **In the native elaborator:**
+  - instance parameters (`inst: Group(G)`);
+  - class applications (`Group(G)`);
+  - operations, order and powers at a class's carrier (`e * a`, `a ≤ b`);
+  - `0` and `1` through `Zero`/`One`;
+  - class functions such as `inv` (`Inv.inv`), their instances resolved.
+- **In the tactics:**
+  - a lemma's instance arguments are synthesized as soon as their class is
+    known (`exact inv_inv a`);
+  - a rule's instances are pending until matching fixes them (`rw
+    [mul_one]`), and are synthesized during unification;
+  - `0`/`1` at a class carrier (`h 1`);
+  - `unfold … at h` and `at *`.
+- **Over a class, strategies** try a small portfolio when the prover alone
+  fails: the unit and inverse laws on the goal, or a `∀` hypothesis at
+  the unit, simplified so, closing it. This closes `identity_is_unique`.
+- **Sets:** the empty set literal `{}`.
+- **The Mathlib snapshot** has the algebraic classes, their parent
+  projections, and the group laws.
+- **Fixes:**
+  - substitution into open terms is shared as `instantiate1Open` in the
+    kernel's expression library (used by the elaborator, the resolver and
+    the tactics, never by the kernel);
+  - a rewrite's universe is read after matching (a rule at an unsolved
+    universe, `mul_one.{?u}`, no longer reaches the kernel);
+  - a candidate lemma whose instances are not found gives way to the next
+    one (Mathlib's `mul_self_nonneg` to its ℝ fact).
+- **Tests:** the resolver (`native_instances_test.dart`), class tactics,
+  and pins of the benchmark's 23 and the ProofLang project's 4.
+
 ## 0.19.0
 
 ProofLang's own structured proofs run natively, and the tactic subset
