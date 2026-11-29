@@ -86,24 +86,22 @@ void main() {
   });
 
   test('a constructor of a type not compiled says why', () async {
-    // Mutual types are outside the fragment: the statement meets the
-    // constructor `ezero` first, and still gets the type's reason.
+    // A field over ℝ is outside the fragment (the Init snapshot has no
+    // ℝ): the statement meets the constructor `empty` first, and still
+    // gets the type's reason.
     await build('''
 module M
 
-mutual inductive Even:
-    ezero
-    esucc(o: Odd)
+inductive Box:
+    empty
+    full(x ∈ ℝ)
 
-mutual inductive Odd:
-    osucc(e: Even)
-
-theorem t: ezero = ezero
+theorem t: empty = empty
 proof t: strategy automatic
 ''');
     final reasons = unproved().values.join('\n');
-    expect(reasons, contains('Even.ezero'));
-    expect(reasons, contains('mutual inductive types'));
+    expect(reasons, contains('Box.empty'));
+    expect(reasons, contains('is not compiled natively'));
   });
 
   test(

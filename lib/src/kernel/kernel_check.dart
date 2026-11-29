@@ -464,6 +464,13 @@ final class Kernel {
   // =================================================================
   // Nested inductive types
 
+  /// The number of auxiliary types [_elimNested] makes of the block
+  /// [types] with [ctors]: its `numNested`, which [addInductiveBlock]
+  /// checks. For a compiler declaring a nested type (`build --native`),
+  /// which would otherwise have to replay Lean's elimination to count them.
+  int nestedTypeCount(List<InductiveDecl> types, List<ConstructorDecl> ctors) =>
+      _elimNested(types, ctors)?.auxCount ?? 0;
+
   /// Lean's `elim_nested_inductive`: every application `J As` of an
   /// existing inductive type whose *parameters* As mention a type of the
   /// block (`Array Syntax` in `Syntax`) is replaced by an auxiliary type

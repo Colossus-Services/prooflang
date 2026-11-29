@@ -103,9 +103,14 @@ NativeBuildResult buildNative({
     // The module's inductive types and definitions first, in order (its
     // theorems may mention them): each one the fragment covers becomes a
     // kernel declaration.
-    for (final d in byName[o.proofLangModule]?.decls ?? const <IrDecl>[]) {
+    final decls = byName[o.proofLangModule]?.decls ?? const <IrDecl>[];
+    for (final d in decls) {
       if (d is IrInductive) {
-        _addInductive(d, elaborator, kernel);
+        final group = NativeElaborator.mutualGroupOf(decls, d);
+        // A mutual group is added once, at its first type.
+        if (identical(group.first, d)) {
+          addNativeInductives(group, elaborator, kernel);
+        }
         continue;
       }
       // A law is a proposition over its parameters, as Lean declares it:
@@ -177,28 +182,63 @@ NativeBuildResult buildNative({
   return NativeBuildResult(proved, unproved);
 }
 
-/// Compiles the project inductive type [d] natively and adds it to
-/// [kernel] with the recursor the kernel generates for it (eliminating
-/// into any sort, level `u`, or into `Prop` only), for [buildNative]. A
-/// failure is recorded in
-/// the elaborator's `failures`, and its compiled names withdrawn, so
-/// what mentions the type is left to Lean with the reason.
-void _addInductive(IrInductive d, NativeElaborator elaborator, Kernel kernel) {
-  final name = KName.parse(LeanNames.declaration(d.ref));
+/// Compiles the project inductive types [group] natively (one type, or a
+/// `mutual` group) and adds them to [kernel] as one block, with the
+/// recursor the kernel generates for each (eliminating into any sort,
+/// level `u`, or into `Prop` only), for [buildNative]. A nested type's
+/// `numNested` is the kernel's own count of its auxiliary types. A
+/// failure is recorded in the elaborator's `failures`, and the group's
+/// compiled names withdrawn, so what mentions its types is left to Lean
+/// with the reason. Returns that reason (null when added); the native
+/// tests compile their types through this too.
+String? addNativeInductives(
+  List<IrInductive> group,
+  NativeElaborator elaborator,
+  Kernel kernel,
+) {
+  final names = [
+    for (final d in group) KName.parse(LeanNames.declaration(d.ref)),
+  ];
   try {
-    final (type, ctors) = elaborator.inductive(d, name);
-    kernel.addInductiveBlock([type], ctors);
-    // Into any sort (one universe `u`), or, for a proposition with several
-    // constructors (`MyOr`), into `Prop` only (none).
-    final rec =
-        kernel.generatedRecursor(name.str('rec'), [KName.parse('u')]) ??
-        kernel.generatedRecursor(name.str('rec'), const []);
-    if (rec == null) throw KernelError('no recursor was generated');
-    kernel.add(rec);
+    final (compiled, ctors) = elaborator.inductiveBlock(group, names);
+    final nested = kernel.nestedTypeCount(compiled, ctors);
+    final types = [
+      for (final t in compiled)
+        InductiveDecl(
+          t.name,
+          t.levelParams,
+          t.type,
+          numParams: t.numParams,
+          numIndices: t.numIndices,
+          all: t.all,
+          ctors: t.ctors,
+          isRec: t.isRec,
+          isReflexive: t.isReflexive,
+          numNested: nested,
+        ),
+    ];
+    kernel.addInductiveBlock(types, ctors);
+    for (final name in names) {
+      // Into any sort (one universe `u`), or, for a proposition with
+      // several constructors (`MyOr`), into `Prop` only (none).
+      final rec =
+          kernel.generatedRecursor(name.str('rec'), [KName.parse('u')]) ??
+          kernel.generatedRecursor(name.str('rec'), const []);
+      if (rec == null) throw KernelError('no recursor was generated');
+      kernel.add(rec);
+    }
+    return null;
   } on NativeUnsupported catch (e) {
-    _withdraw(d, elaborator, e.reason);
+    for (final d in group) {
+      _withdraw(d, elaborator, e.reason);
+    }
+    return e.reason;
   } on KernelError catch (e) {
-    _withdraw(d, elaborator, 'its compilation did not check ($e)');
+    final reason = 'its compilation did not check ($e)';
+    for (final d in group) {
+      _withdraw(d, elaborator, reason);
+    }
+    return reason;
   }
 }
 

@@ -27,8 +27,10 @@ final class NativeUnsupported implements Exception {
 /// - natural numbers with `+ - * / % ^`, `= ≠ < ≤ > ≥`;
 /// - propositions: `∧ ∨ ¬ → ↔`, `true`/`false`, `Prop` variables, `∀`/`∃`
 ///   over ℕ;
-/// - the project's inductive types ([inductive]): parameterised, not
-///   indexed, mutual or nested;
+/// - the project's inductive types ([inductiveBlock]): parameterised,
+///   indexed, mutual and nested ones;
+/// - the project's structures and classes ([structure]), parents
+///   included, for offline linking;
 /// - the project's definitions ([definition]): plain ones, and structural
 ///   recursion on a natural number (`match n: 0 ↦ … k + 1 ↦ …`, compiled
 ///   to `Nat.rec`) or on a value of a project inductive type (`match t:`
@@ -62,12 +64,25 @@ final class NativeElaborator {
   /// only say it is not compiled.
   final Map<ConstRef, String> failures = {};
 
+  /// The sort of each type of the inductive block being compiled, by its
+  /// kernel name, while [inductiveBlock] runs: those types are not in
+  /// [env] yet, so [_sortLevel] cannot type them (the universe of
+  /// `List(Rose)` inside `Rose`'s own declaration).
+  final Map<KName, Level> _blockSorts = {};
+
+  /// The project's structures, by reference: what [structure] reads a
+  /// parent's (flattened) field count from, to tell the inherited fields
+  /// from a structure's own.
+  final Map<ConstRef, IrStructure> structures;
+
   NativeElaborator([
     Map<ConstRef, KName>? constants,
     this.env,
     Map<ConstRef, IrInductive>? inductives,
+    Map<ConstRef, IrStructure>? structures,
   ]) : constants = constants ?? {},
-       inductives = inductives ?? {};
+       inductives = inductives ?? {},
+       structures = structures ?? {};
 
   /// The kernel types of the binders the term being elaborated is under,
   /// outermost first, each under the ones before it (as the binders of a
@@ -182,7 +197,12 @@ final class NativeElaborator {
         // hypothesis unused (`pred0`: `0 ↦ 0, k + 1 ↦ k`).
         if (_isNat(matchedType)) {
           body = _natRec(d, self, j, arms, result);
-        } else if (head is IrConst && inductives[head.ref] != null) {
+        } else if (head is IrConst &&
+            inductives[head.ref] != null &&
+            !inductives[head.ref]!.indexed &&
+            !inductives[head.ref]!.mutual) {
+          // (A match on an indexed or mutual type needs its recursor's
+          // indices and other motives: not compiled.)
           body = _inductiveRec(d, self, j, arms, result, inductives[head.ref]!);
         } else {
           throw const NativeUnsupported(
@@ -200,108 +220,227 @@ final class NativeElaborator {
   }
 
   /// The kernel declarations of a project inductive type [d] named
-  /// [self]: the type and its constructors (named as Lean names them), for
-  /// [Kernel.addInductiveBlock]; the kernel then generates its recursor.
+  /// [self]: [inductiveBlock] for a block of one.
+  (InductiveDecl, List<ConstructorDecl>) inductive(IrInductive d, KName self) {
+    final (types, ctors) = inductiveBlock([d], [self]);
+    return (types.single, ctors);
+  }
+
+  /// The kernel declarations of a block of project inductive types [ds]
+  /// named [selves]: one type for an ordinary type, several for a `mutual`
+  /// group (in source order, as Lean's `mutual … end`). The types and their
+  /// constructors (named as Lean names them) go to
+  /// [Kernel.addInductiveBlock]; the kernel then generates the recursors.
   /// Registers them in [constants] and [inductives].
   ///
-  /// Parameterised types only: indexed, mutual and nested types (a field
-  /// `List(T)`), and constructors with an explicit result type, are not
-  /// supported.
-  (InductiveDecl, List<ConstructorDecl>) inductive(IrInductive d, KName self) {
-    if (d.mutual) throw const NativeUnsupported('mutual inductive types');
-    final sort = d.type;
-    if (d.indexed || sort is! IrSort) {
-      throw const NativeUnsupported('indexed inductive families');
-    }
-    final np = d.params.length;
-    final paramTypes = _telescope(d.params);
-    constants[d.ref] = self;
-    inductives[d.ref] = d;
-    final type = _wrap(d.params, paramTypes, Sort(_level(sort.level)), Pi.new);
-    final ctors = <ConstructorDecl>[];
-    var isRec = false;
-    _under(paramTypes, () {
-      for (var i = 0; i < d.constructors.length; i++) {
-        final c = d.constructors[i];
-        if (c.result != null) {
-          throw const NativeUnsupported('constructors with a result type');
-        }
-        final ref = ConstRef(d.ref.module, '${d.ref.name}.${c.name}');
-        final name = KName.parse(LeanNames.declaration(ref));
-        constants[ref] = name;
-        final fieldTypes = _telescope(c.fields);
-        final nf = fieldTypes.length;
-        for (var f = 0; f < nf; f++) {
-          if (!mentionsConst(fieldTypes[f], self)) continue;
-          // Only `self params` itself: under the params and f fields,
-          // param p is index f + (np - 1 - p).
-          final direct = mkApp(Const(self, const []), [
-            for (var p = 0; p < np; p++) BVar(f + np - 1 - p),
-          ]);
-          if (fieldTypes[f] != direct) {
-            throw const NativeUnsupported(
-              'nested or reflexive occurrences of the type in a field',
-            );
-          }
-          isRec = true;
-        }
-        final result = mkApp(Const(self, const []), [
-          for (var p = 0; p < np; p++) BVar(nf + np - 1 - p),
-        ]);
-        ctors.add(
-          ConstructorDecl(
-            name,
-            const [],
-            // The type's parameters are implicit in its constructors, as
-            // Lean makes them (`Tree.leaf : {α : Type} → Tree α`): digests
-            // include binder infos, so a Lean-made type links to this one.
-            _wrap(
-              d.params,
-              paramTypes,
-              _wrap(c.fields, fieldTypes, result, Pi.new),
-              (n, t, b) => Pi(n, t, b, BinderInfo.implicit),
-            ),
-            induct: self,
-            index: i,
-            numParams: np,
-            numFields: nf,
-          ),
-        );
+  /// - **Indexed families** (`Vec(α) → ℕ → Type`): the type former has
+  ///   the indices after the parameters, and a constructor with a result
+  ///   type (`cons(…) → Vec(α, n + 1)`) builds that.
+  /// - **Nested** occurrences (`node(children: List(Rose))`) are left to
+  ///   the kernel, which eliminates them into auxiliary types.
+  /// - Binder infos are the source's (`{n ∈ ℕ}` is implicit). The type's
+  ///   parameters are implicit in its constructors, as Lean makes them
+  ///   (`Tree.leaf : {α : Type} → Tree α`): digests include binder infos.
+  ///
+  /// The derived flags (`isRec`, `isReflexive`, `numNested`) are this
+  /// compilation's best guess; the kernel computes and checks them, and
+  /// offline linking takes them from the certified type, which the kernel
+  /// already checked.
+  (List<InductiveDecl>, List<ConstructorDecl>) inductiveBlock(
+    List<IrInductive> ds,
+    List<KName> selves,
+  ) {
+    // The block's sorts, for its constructors' fields ([_blockSorts]).
+    final paramTypes = _telescope(ds.first.params);
+    for (var k = 0; k < ds.length; k++) {
+      var s = _under(paramTypes, () => _type(ds[k].type));
+      while (s is Pi) {
+        s = s.body;
       }
-    });
+      if (s is Sort) _blockSorts[selves[k]] = s.level;
+    }
+    try {
+      return _compileBlock(ds, selves);
+    } finally {
+      for (final s in selves) {
+        _blockSorts.remove(s);
+      }
+    }
+  }
+
+  /// [inductiveBlock]'s compilation, with the block's sorts registered.
+  (List<InductiveDecl>, List<ConstructorDecl>) _compileBlock(
+    List<IrInductive> ds,
+    List<KName> selves,
+  ) {
+    final np = ds.first.params.length;
+    if (ds.any((d) => d.params.length != np)) {
+      throw const NativeUnsupported(
+        'a mutual block whose types have different parameters',
+      );
+    }
+    for (var i = 0; i < ds.length; i++) {
+      constants[ds[i].ref] = selves[i];
+      inductives[ds[i].ref] = ds[i];
+    }
+    final params = ds.first.params;
+    final paramTypes = _telescope(params);
+    final types = <InductiveDecl>[];
+    final ctors = <ConstructorDecl>[];
+    var isRec = false, isReflexive = false;
+    // Whether [t] mentions a type of the block.
+    bool mentionsBlock(Expr t) => selves.any((s) => mentionsConst(t, s));
+    for (var k = 0; k < ds.length; k++) {
+      final d = ds[k], self = selves[k];
+      final former = _under(paramTypes, () => _type(d.type));
+      final typeExpr = _wrapEntries(params, paramTypes, former);
+      final typeCtors = <KName>[];
+      _under(paramTypes, () {
+        for (var i = 0; i < d.constructors.length; i++) {
+          final c = d.constructors[i];
+          final ref = ConstRef(d.ref.module, '${d.ref.name}.${c.name}');
+          final name = KName.parse(LeanNames.declaration(ref));
+          constants[ref] = name;
+          typeCtors.add(name);
+          final fieldTypes = _telescope(c.fields);
+          final nf = fieldTypes.length;
+          for (final t in fieldTypes) {
+            if (!mentionsBlock(t)) continue;
+            isRec = true;
+            // A function returning the type (`f: ℕ → T`): reflexive.
+            if (t is Pi) isReflexive = true;
+          }
+          final result = c.result == null
+              ? mkApp(Const(self, const []), [
+                  for (var p = 0; p < np; p++) BVar(nf + np - 1 - p),
+                ])
+              : _under(fieldTypes, () => _type(c.result!));
+          ctors.add(
+            ConstructorDecl(
+              name,
+              const [],
+              _wrap(
+                params,
+                paramTypes,
+                _wrapEntries(c.fields, fieldTypes, result),
+                (n, t, b) => Pi(n, t, b, BinderInfo.implicit),
+              ),
+              induct: self,
+              index: i,
+              numParams: np,
+              numFields: nf,
+            ),
+          );
+        }
+      });
+      types.add(
+        InductiveDecl(
+          self,
+          const [],
+          typeExpr,
+          numParams: np,
+          numIndices: _countPis(former),
+          all: selves,
+          ctors: typeCtors,
+          isRec: false,
+          isReflexive: false,
+          numNested: 0,
+        ),
+      );
+    }
+    // The flags are the block's.
     return (
-      InductiveDecl(
-        self,
-        const [],
-        type,
-        numParams: np,
-        numIndices: 0,
-        all: [self],
-        ctors: [for (final c in ctors) c.name],
-        isRec: isRec,
-        isReflexive: false,
-        numNested: 0,
-      ),
+      [
+        for (final t in types)
+          InductiveDecl(
+            t.name,
+            t.levelParams,
+            t.type,
+            numParams: t.numParams,
+            numIndices: t.numIndices,
+            all: t.all,
+            ctors: t.ctors,
+            isRec: isRec,
+            isReflexive: isReflexive,
+            numNested: 0,
+          ),
+      ],
       ctors,
     );
   }
 
-  /// The kernel declarations of a project structure [d] named [self], as
-  /// Lean declares it: the one-constructor type, its constructor `S.mk`
-  /// (the parameters implicit), and one projection definition per field,
-  /// `S.f := λ params self, self.i` with `abbrev` hints. For linking a
-  /// certificate's structure to ProofLang's ([inductive] for types).
+  /// The `mutual` group [d] belongs to among its module's declarations
+  /// [decls]: the consecutive mutual inductive types around it, in source
+  /// order (just [d] when it is not mutual), as Lean's `mutual … end`
+  /// declares them together. For [inductiveBlock]'s callers: the native
+  /// build and offline linking.
+  static List<IrInductive> mutualGroupOf(List<IrDecl> decls, IrInductive d) {
+    if (!d.mutual) return [d];
+    final at = decls.indexOf(d);
+    bool member(int i) =>
+        i >= 0 &&
+        i < decls.length &&
+        decls[i] is IrInductive &&
+        (decls[i] as IrInductive).mutual;
+    var lo = at, hi = at;
+    while (member(lo - 1)) {
+      lo--;
+    }
+    while (member(hi + 1)) {
+      hi++;
+    }
+    return [for (var i = lo; i <= hi; i++) decls[i] as IrInductive];
+  }
+
+  /// The number of Πs in front of [type] (an indexed family's indices,
+  /// before its sort). For [inductiveBlock].
+  static int _countPis(Expr type) {
+    var n = 0;
+    while (type is Pi) {
+      n++;
+      type = type.body;
+    }
+    return n;
+  }
+
+  /// [body] under Πs named as [entries], of [types], each with its entry's
+  /// binder info (`{n ∈ ℕ}` implicit, `[inst]` instance): as Lean declares
+  /// a constructor's fields, whose digest includes them. For
+  /// [inductiveBlock].
+  static Expr _wrapEntries(
+    List<IrContextEntry> entries,
+    List<Expr> types,
+    Expr body,
+  ) {
+    for (var i = entries.length - 1; i >= 0; i--) {
+      body = Pi(
+        KName.parse(entries[i].binder.name),
+        types[i],
+        body,
+        _binderInfo(entries[i].binder.info.name),
+      );
+    }
+    return body;
+  }
+
+  /// The kernel declarations of a project structure (or class) [d] named
+  /// [self], as Lean declares it: the one-constructor type, its constructor
+  /// `S.mk` (the parameters implicit), and one projection definition per
+  /// field, `S.f := λ params self, self.i` with `abbrev` hints. For linking
+  /// a certificate's structure to ProofLang's ([inductive] for types).
   ///
-  /// Not supported: parents (Lean's fields then number differently),
-  /// classes, and fields whose type depends on an earlier field.
+  /// - **Parents** (`Ext extends Base`) are Lean's subobject fields
+  ///   `toBase : Base args`, first; then the structure's own fields. The
+  ///   IR flattens the inherited fields into [IrStructure.fields], so those
+  ///   are skipped here; the parents' declarations come from [structures].
+  /// - A **class**'s projections take `self` as an instance argument
+  ///   (`Pointed.point : {α : Type} → [self : Pointed α] → α`).
+  ///
+  /// Not supported: own fields whose type depends on an earlier field.
   (InductiveDecl, ConstructorDecl, List<DefinitionDecl>) structure(
     IrStructure d,
     KName self,
   ) {
-    if (d.parents.isNotEmpty) {
-      throw const NativeUnsupported('structures with parents');
-    }
-    if (d.isClass) throw const NativeUnsupported('classes');
     final np = d.params.length;
     final paramTypes = _telescope(d.params);
     final type = _wrap(
@@ -311,27 +450,66 @@ final class NativeElaborator {
       Pi.new,
     );
     final ctorName = self.str('mk');
-    // The field types, each under the parameters and the fields before it.
-    final fieldTypes = _under(paramTypes, () {
+    // The IR's (flattened) field types, each under the parameters and the
+    // fields before it.
+    final flatTypes = _under(paramTypes, () {
       final types = <Expr>[];
       for (final f in d.fields) {
         types.add(_under(types, () => _type(f.type)));
       }
       return types;
     });
-    final nf = fieldTypes.length;
-    for (var i = 0; i < nf; i++) {
-      if (_hasLooseBVarBelow(fieldTypes[i], i)) {
+    for (var i = 0; i < flatTypes.length; i++) {
+      if (_hasLooseBVarBelow(flatTypes[i], i)) {
         throw const NativeUnsupported('fields depending on earlier fields');
       }
     }
+    // Lean's fields, each type under the parameters only (no field depends
+    // on another, checked above): a `toParent` subobject per parent, then
+    // the fields after the inherited ones.
+    final dummies = [
+      for (var i = 0; i < flatTypes.length; i++) FVar(-2000000 - i),
+    ];
+    final leanFields = <(String, Expr)>[];
+    var inherited = 0;
+    final inheritedNames = <String>{};
+    for (final parent in d.parents) {
+      final (head, _) = ir.appSpine(parent);
+      final parentDecl = head is IrConst ? structures[head.ref] : null;
+      if (parentDecl == null) {
+        throw const NativeUnsupported(
+          'a parent that is not a project structure',
+        );
+      }
+      // Overlapping parents (a diamond) share fields: Lean then copies the
+      // second parent's fields instead of a subobject.
+      for (final f in parentDecl.fields) {
+        if (!inheritedNames.add(f.name)) {
+          throw const NativeUnsupported('parents with overlapping fields');
+        }
+      }
+      inherited += parentDecl.fields.length;
+      leanFields.add((
+        'to${parentDecl.ref.name.split('.').last}',
+        _under(paramTypes, () => _type(parent)),
+      ));
+    }
+    for (var i = inherited; i < flatTypes.length; i++) {
+      leanFields.add((
+        d.fields[i].name,
+        instantiateRev(flatTypes[i], dummies.sublist(0, i)),
+      ));
+    }
+    final nf = leanFields.length;
     Expr selfType(int under) => mkApp(Const(self, const []), [
       for (var p = 0; p < np; p++) BVar(under + np - 1 - p),
     ]);
-    // The constructor: Π {params} (fields), S params.
+    // The constructor: Π {params} (fields), S params (field i under the i
+    // fields before it).
     var ctorBody = selfType(nf);
     for (var i = nf - 1; i >= 0; i--) {
-      ctorBody = Pi(KName.parse(d.fields[i].name), fieldTypes[i], ctorBody);
+      final (name, t) = leanFields[i];
+      ctorBody = Pi(KName.parse(name), liftLooseBVars(t, i), ctorBody);
     }
     final ctor = ConstructorDecl(
       ctorName,
@@ -347,31 +525,39 @@ final class NativeElaborator {
       numParams: np,
       numFields: nf,
     );
-    // The projections: Π {params} (self : S params), fieldType (its
-    // earlier-field binders, unused, dropped; then under self).
-    final dummies = [for (var i = 0; i < nf; i++) FVar(-2000000 - i)];
+    // The projections: Π {params} (self : S params), fieldType (under
+    // self).
     final projections = <DefinitionDecl>[];
     for (var i = 0; i < nf; i++) {
-      final fieldType = liftLooseBVars(
-        instantiateRev(fieldTypes[i], dummies.sublist(0, i)),
-        1,
-      );
+      final (fieldName, t) = leanFields[i];
+      final fieldType = liftLooseBVars(t, 1);
       final selfName = KName.parse('self');
+      final selfInfo = d.isClass
+          ? BinderInfo.instImplicit
+          : BinderInfo.defaultInfo;
       final projType = _wrap(
         d.params,
         paramTypes,
-        Pi(selfName, selfType(0), fieldType),
+        Pi(selfName, selfType(0), fieldType, selfInfo),
         (n, t, b) => Pi(n, t, b, BinderInfo.implicit),
       );
+      // As Lean makes it: a class's value takes its parameters as default
+      // binders (`fun α [self] => self.1`), a structure's as implicit
+      // (`fun {α} self => self.1`); the digest includes binder infos.
       final projValue = _wrap(
         d.params,
         paramTypes,
-        Lam(selfName, selfType(0), Proj(self, i, BVar(0))),
-        (n, t, b) => Lam(n, t, b, BinderInfo.implicit),
+        Lam(selfName, selfType(0), Proj(self, i, BVar(0)), selfInfo),
+        (n, t, b) => Lam(
+          n,
+          t,
+          b,
+          d.isClass ? BinderInfo.defaultInfo : BinderInfo.implicit,
+        ),
       );
       projections.add(
         DefinitionDecl(
-          self.str(d.fields[i].name),
+          self.str(fieldName),
           const [],
           projType,
           projValue,
@@ -713,6 +899,13 @@ final class NativeElaborator {
   /// and the level of an equation.
   Level _sortLevel(Expr t) {
     if (env == null || identical(t, nat)) return Level.zero.succ();
+    // A type of the block being compiled is not in [env] yet: its sort is
+    // the one its declaration gives (`List(Rose)` inside `Rose`).
+    final (head, _) = appSpine(t);
+    if (head is Const) {
+      final level = _blockSorts[head.name];
+      if (level != null) return level;
+    }
     final env_ = env!;
     final s = TypeChecker(env_).whnf(_typeOf(t));
     if (s is! Sort) throw const NativeUnsupported('a type of no sort');
@@ -895,6 +1088,24 @@ final class NativeElaborator {
           _under([ty], () => go(body, 1)),
           _binderInfo(binder.info.name),
         );
+      // A standard type former applied to a type (`List(Rose)`), when the
+      // environment declares it: `List.{u} Rose`, its one universe the
+      // level below the argument's sort (`Rose : Type` gives u = 0).
+      case IrApp(fn: IrConst(:final ref), :final arg)
+          when ref.isStd &&
+              Prelude.byRef(ref)?.kind == StdKind.typeFormer &&
+              env?[KName.parse(Prelude.byRef(ref)!.leanConstant)] != null:
+        final name = KName.parse(Prelude.byRef(ref)!.leanConstant);
+        final decl = env![name]!;
+        final a = go(arg);
+        final Level? u = switch (_sortLevel(a)) {
+          LSucc(:final of) => of,
+          _ => null,
+        };
+        if (decl.levelParams.length != 1 || u == null) {
+          throw NativeUnsupported('the type former ${ref.name} here');
+        }
+        return App(Const(name, [u]), a);
       // A function type (`α → α → α`, a law's or a field's): the binder's
       // type, then the body under it.
       case IrPi(:final binder, :final body):

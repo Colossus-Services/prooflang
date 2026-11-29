@@ -12,6 +12,7 @@ import '../importer/lean_export.dart';
 import '../importer/lean_to_ir.dart';
 import '../ir/ir_canonical.dart';
 import '../ir/ir_decl.dart';
+import '../ir/ir_ops.dart' as ir;
 import '../ir/ir_printer.dart';
 import '../ir/ir_term.dart';
 import '../kernel/kernel_certificate.dart';
@@ -153,7 +154,11 @@ OfflineVerification verifyOffline({
       }
       // So are a structure's constructor (`S.mk`) and projections (`S.f`).
       if (d is IrStructure) {
-        for (final part in ['mk', for (final f in d.fields) f.name]) {
+        for (final part in [
+          'mk',
+          for (final f in d.fields) f.name,
+          ..._parentFieldNames(d),
+        ]) {
           final ref = ConstRef(d.ref.module, '${d.ref.name}.$part');
           known[LeanNames.declaration(ref)] = ref;
         }
@@ -183,6 +188,13 @@ OfflineVerification verifyOffline({
         linker.structureFields[LeanNames.declaration(d.ref)] = (
           d.ref,
           [for (final f in d.fields) f.name],
+        );
+      }
+      for (final name in _parentFieldNames(d)) {
+        final ref = ConstRef(d.ref.module, '${d.ref.name}.$name');
+        linker.parentProjections[LeanNames.declaration(ref)] = (
+          d.ref,
+          d.params.length,
         );
       }
     }
@@ -564,6 +576,10 @@ final class _MeaningChecker {
       for (final d in projectDecls.values)
         if (d is IrInductive) d.ref: d,
     },
+    {
+      for (final d in projectDecls.values)
+        if (d is IrStructure) d.ref: d,
+    },
   );
 
   /// Whether the certified inductive type [theirs] and all its
@@ -573,8 +589,31 @@ final class _MeaningChecker {
   /// then linked too: the kernel generates it from the checked type.)
   bool _nativeLinkedInductive(IrInductive ours, InductiveDecl theirs) {
     try {
-      final (type, ctors) = _nativeElaborator().inductive(ours, theirs.name);
+      // The whole mutual group, in source order, as Lean declares it.
+      final group = _mutualGroup(ours);
+      final (types, allCtors) = _nativeElaborator().inductiveBlock(group, [
+        for (final d in group) cert.name(LeanNames.declaration(d.ref)),
+      ]);
+      final compiled = types.firstWhere((t) => identical(t.name, theirs.name));
+      // The derived flags as the certificate has them: the kernel computed
+      // them from its type and constructors, which must equal ours.
+      final type = InductiveDecl(
+        compiled.name,
+        compiled.levelParams,
+        compiled.type,
+        numParams: compiled.numParams,
+        numIndices: compiled.numIndices,
+        all: compiled.all,
+        ctors: compiled.ctors,
+        isRec: theirs.isRec,
+        isReflexive: theirs.isReflexive,
+        numNested: theirs.numNested,
+      );
       if (_digester.decl(type) != _digester.decl(theirs)) return false;
+      final ctors = [
+        for (final c in allCtors)
+          if (identical(c.induct, theirs.name)) c,
+      ];
       if (ctors.length != theirs.ctors.length) return false;
       for (final c in ctors) {
         final certified = cert.env[c.name];
@@ -602,6 +641,15 @@ final class _MeaningChecker {
     }
   }
 
+  /// The `mutual` group [d] belongs to: the consecutive mutual inductive
+  /// types of its module around it, in source order (just [d] when it is
+  /// not mutual). For [_nativeLinkedInductive], which compiles the block.
+  List<IrInductive> _mutualGroup(IrInductive d) =>
+      NativeElaborator.mutualGroupOf([
+        for (final x in projectDecls.values)
+          if (x.ref.module == d.ref.module) x,
+      ], d);
+
   /// [type] with the binder info of its first [n] Πs (the type's
   /// parameters) set to [info]: the pre-0.11.0 form of a native
   /// constructor, for [_nativeLinkedInductive].
@@ -627,9 +675,14 @@ final class _MeaningChecker {
           ): LeanNames.declaration(
             d.ref,
           )
-      // A structure's constructor and projections, linked with it.
+      // A structure's constructor and projections (its parent ones too),
+      // linked with it.
       else if (d is IrStructure)
-        for (final part in ['mk', for (final f in d.fields) f.name])
+        for (final part in [
+          'mk',
+          for (final f in d.fields) f.name,
+          ..._parentFieldNames(d),
+        ])
           LeanNames.declaration(ConstRef(d.ref.module, '${d.ref.name}.$part')):
               LeanNames.declaration(d.ref),
   };
@@ -667,7 +720,8 @@ final class _MeaningChecker {
   /// - a definition, or a law (as `λ params, statement`), is proved equal
   ///   to that native compilation ([_provedLinked]).
   ///
-  /// Classes and instances (as values) are not linked.
+  /// Classes link as structures (their projections take `self` as an
+  /// instance argument). Instances, as values, are not linked.
   bool projectLinked(String name) => _projectCache[name] ??= () {
     final owner = _constructorOwnersResolved[name];
     if (owner != null) return projectLinked(owner);
@@ -786,6 +840,16 @@ void _constants(k.Expr e, List<KName> out) {
 
 enum _Link { hash, source, mismatch }
 
+/// The names of [d]'s parent subobject fields as Lean declares them
+/// (`toBase` for `extends Base`), as [NativeElaborator.structure] compiles
+/// them. Used by [verifyOffline] (the linker's parent projections) and
+/// [_MeaningChecker] (a parent projection is linked with its structure).
+List<String> _parentFieldNames(IrStructure d) => [
+  for (final parent in d.parents)
+    if (ir.appSpine(parent).$1 case IrConst(:final ref))
+      'to${ref.name.split('.').last}',
+];
+
 /// Converts a certified theorem's statement back to ProofLang (through the
 /// importer, as `import-lean` does) and compares semantic hashes.
 final class _StatementLinker {
@@ -798,7 +862,8 @@ final class _StatementLinker {
 
   /// The project structures' projection functions, for converting field
   /// accesses back ([LeanToIr.knownProjections]). Filled by
-  /// [verifyOffline]; classes are left out.
+  /// [verifyOffline]; classes are left out (their fields elaborate as
+  /// constants, not field accesses).
   final Map<String, (ConstRef, String, int)> projections = {};
 
   /// The project structures' fields, for converting kernel projections
@@ -806,6 +871,11 @@ final class _StatementLinker {
   /// for structures without parents (Lean numbers fields after a
   /// parent's); classes are left out.
   final Map<String, (ConstRef, List<String>)> structureFields = {};
+
+  /// The project structures' parent projections (`Ext.toBase`), for
+  /// folding inherited field accesses back ([LeanToIr.
+  /// knownParentProjections]). Filled by [verifyOffline].
+  final Map<String, (ConstRef, int)> parentProjections = {};
 
   _Link link(TheoremDecl decl, String? expected) {
     if (expected == null) return _Link.source;
@@ -825,6 +895,7 @@ final class _StatementLinker {
         knownType: typeOf,
         knownProjections: projections,
         knownStructureFields: structureFields,
+        knownParentProjections: parentProjections,
       ).convert();
     } on Object {
       return _Link.source;
@@ -856,6 +927,7 @@ final class _StatementLinker {
         definitionArity: arityOf,
         knownProjections: projections,
         knownStructureFields: structureFields,
+        knownParentProjections: parentProjections,
       ).convert();
     } on Object {
       return null;

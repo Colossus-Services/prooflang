@@ -1,3 +1,33 @@
+## 0.15.0
+
+Every kind of project type links strictly offline, and compiles natively.
+
+- **Classes link by digest**, as structures whose projections take `self`
+  as an instance argument (`Pointed.point : {α} → [self : Pointed α] →
+  α`). A theorem over a class verifies strictly, with no
+  `--trust-elaboration`.
+- **Structures with parents link.**
+  - `Ext extends Base` compiles as Lean declares it: the subobject field
+    `toBase`, then the structure's own fields.
+  - An inherited field access, `Base.x (Ext.toBase e)` in Lean, converts
+    back to ProofLang's flattened `e.x`, so the statement links by hash.
+  - Overlapping parents (a diamond) are refused.
+- **Indexed, mutual and nested inductive types** compile natively and
+  link offline.
+  - Indexed families (`Vec(α) → ℕ → Type`) take their constructors'
+    result types.
+  - A `mutual` group compiles as one block, in source order, as Lean's
+    `mutual … end`. The native build adds the group to the kernel once.
+  - Nested types (`node(children: List(Rose))`) compile `List` at the
+    block type's universe. The kernel counts the auxiliary types
+    (`Kernel.nestedTypeCount`), and offline linking takes the derived
+    flags from the certified type, which the kernel already checked.
+  - Theorems over all of them are proved natively, and kernel-checked.
+  - A `match` on an indexed or mutual type is still left to Lean.
+- **Tests:** strict offline linking of each kind
+  (`offline_verify_types_test.dart`), and native compilation of the
+  mutual, indexed and nested types.
+
 ## 0.14.0
 
 Native proving covers every obligation over ℕ, ℤ and the project's types
