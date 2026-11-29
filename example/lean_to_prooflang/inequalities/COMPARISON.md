@@ -75,10 +75,12 @@ proof two_mul_le_add_sq:
 
 ## Limits
 
-- Division is not normalised: `x / 2` is an atom, so `x / 2 + x / 2 = x`
-  is left to Lean.
+- `ring` does not normalise division: `x / 2` is an atom to it. Since
+  0.23.0, `linarith` knows `2 · (x / 2) = x`, so it proves `x / 2 + x / 2
+  = x`.
 - `sqrt` and other functions are atoms of the linear problem: facts
-  about them must come from hypotheses or cited lemmas. `|x|` is not yet
-  elaborated natively, so a statement with it is left to Lean.
+  about them must come from hypotheses or cited lemmas. Since 0.23.0, `|x|`
+  elaborates natively, and `linarith` knows it bounds `x` and `-x` (see
+  [the limits example](../limits/COMPARISON.md)).
 - The nonlinear round multiplies at most six facts pairwise, and the
   normaliser expands powers up to the 12th.

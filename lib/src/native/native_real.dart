@@ -327,7 +327,49 @@ extension _RealArithmetic on NativeProver {
     final (h, xs) = appSpine(tc.whnfCore(goal));
     if (h is! Const || '${h.name}' != 'Eq' || xs.length != 3) return null;
     if (!_isReal(xs[0])) return null;
-    return _realRingEq(tc, xs[1], xs[2]);
+    return _realRingEq(tc, xs[1], xs[2]) ?? _realRingUnder(tc, xs[1], xs[2]);
+  }
+
+  /// A proof of `f(…, A, …) = f(…, B, …)` over ℝ from `A = B` by ring
+  /// normalisation (`congr_real`), or null: what `ring_nf` does under a
+  /// function (`|u n + v n - (a + b)| = |u n - a + (v n - b)|`). The two
+  /// sides must apply the same constant to arguments that agree but for
+  /// one, at ℝ. For [_realRing], when the sides are no ring identity.
+  Expr? _realRingUnder(TypeChecker tc, Expr a, Expr b) {
+    final (ha, xa) = appSpine(a);
+    final (hb, xb) = appSpine(b);
+    if (ha is! Const || hb is! Const || !identical(ha.name, hb.name)) {
+      return null;
+    }
+    if (xa.length != xb.length) return null;
+    var differing = -1;
+    for (var i = 0; i < xa.length; i++) {
+      if (NativeProver._defEqWithin(tc, xa[i], xb[i])) continue;
+      if (differing >= 0) return null;
+      differing = i;
+    }
+    if (differing < 0) return null;
+    final i = differing;
+    final real = NativeProver._c('Real');
+    if (!NativeProver._defEqWithin(
+          tc,
+          tc.infer(xa[i], inferOnly: true),
+          real,
+        ) ||
+        !NativeProver._defEqWithin(tc, tc.infer(a, inferOnly: true), real)) {
+      return null;
+    }
+    final inner = _realRingEq(tc, xa[i], xb[i]);
+    if (inner == null) return null;
+    // `fun x => f(…, x, …)`: the other arguments are closed (no loose
+    // bound variables), so they go under the binder as they are.
+    final f = Lam(
+      KName.parse('x'),
+      real,
+      mkApp(ha, [for (var k = 0; k < xa.length; k++) k == i ? BVar(0) : xa[k]]),
+      BinderInfo.defaultInfo,
+    );
+    return mkApp(_helper('congr_real'), [f, xa[i], xb[i], inner]);
   }
 
   /// A proof of `a = b` over ℝ by ring normalisation (`ring_eq`), or null
@@ -343,13 +385,13 @@ extension _RealArithmetic on NativeProver {
     if (pa == null || pb == null || !_samePolynomial(pa, pb)) return null;
     final ctx = _context(atoms, element: 'Real', zero: _realZero);
     final ea = _grindExpr(ta), eb = _grindExpr(tb);
-    final poly = NativeProver._c('Lean.Grind.CommRing.Poly');
-    final normal = App(NativeProver._c('Lean.Grind.CommRing.Expr.toPoly'), ea);
+    // `rfl : (ea.toPoly == eb.toPoly) = true`, which the kernel checks by
+    // evaluating the comparison.
     final proof = mkApp(_helper('ring_eq'), [
       ctx,
       ea,
       eb,
-      mkApp(NativeProver._c('Eq.refl', NativeProver._one), [poly, normal]),
+      NativeProver._rflTrue,
     ]);
     // The denotations must be the sides (instances unfold to ℝ's own: a
     // bounded check here, the kernel's in full on the final proof).
@@ -387,7 +429,15 @@ extension _RealArithmetic on NativeProver {
   /// - `a = b`, as `a ≤ b` and `b ≤ a`;
   /// - `False`, and any other goal (`exfalso`, as `linarith` does), from
   ///   contradictory hypotheses alone.
-  Expr? _realLinarith(TypeChecker tc, Expr goal, List<FVar> hyps) {
+  ///
+  /// [nonlinear]: whether a failing linear round is followed by the
+  /// nonlinear one (products and squares; see [_refute]).
+  Expr? _realLinarith(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps, {
+    bool nonlinear = true,
+  }) {
     if (!_realHelpersAvailable) return null;
     final facts = [
       for (final (proof, type) in _facts(tc, hyps))
@@ -396,7 +446,7 @@ extension _RealArithmetic on NativeProver {
     final comparison = _realGoal(tc, goal);
     if (comparison == null) {
       if (facts.isEmpty) return null;
-      final refuted = _refute(tc, facts);
+      final refuted = _refute(tc, facts, nonlinear: nonlinear);
       if (refuted == null) return null;
       final (gh, _) = appSpine(tc.whnfCore(goal));
       if (gh is Const && '${gh.name}' == 'False') return refuted;
@@ -407,13 +457,27 @@ extension _RealArithmetic on NativeProver {
     }
     final (rel, a, b) = comparison;
     if (rel == 'eq') {
-      final le = _realComparisonProof(tc, 'le', a, b, facts);
+      final le = _realComparisonProof(
+        tc,
+        'le',
+        a,
+        b,
+        facts,
+        nonlinear: nonlinear,
+      );
       if (le == null) return null;
-      final ge = _realComparisonProof(tc, 'le', b, a, facts);
+      final ge = _realComparisonProof(
+        tc,
+        'le',
+        b,
+        a,
+        facts,
+        nonlinear: nonlinear,
+      );
       if (ge == null) return null;
       return mkApp(_helper('le_antisymm'), [a, b, le, ge]);
     }
-    return _realComparisonProof(tc, rel, a, b, facts);
+    return _realComparisonProof(tc, rel, a, b, facts, nonlinear: nonlinear);
   }
 
   /// [goal] as a comparison over ℝ (`le`, `lt` or `eq`, its sides; `≥`
@@ -444,8 +508,9 @@ extension _RealArithmetic on NativeProver {
     String rel,
     Expr a,
     Expr b,
-    List<_RealFact> facts,
-  ) {
+    List<_RealFact> facts, {
+    bool nonlinear = true,
+  }) {
     final (intro, negationFact) = rel == 'le'
         ? ('le_of_not_lt\'', 'sub_pos_of_lt')
         : ('lt_of_not_le\'', 'sub_nonneg_of_le');
@@ -459,7 +524,7 @@ extension _RealArithmetic on NativeProver {
     if (premise is! Pi) return null;
     final negation = tc.mkLocal(KName.parse('_negation'), premise.type);
     final fact = _realFact(tc, negationFact, b, a, negation, rel == 'le');
-    final refuted = _refute(tc, [...facts, fact]);
+    final refuted = _refute(tc, [...facts, fact], nonlinear: nonlinear);
     if (refuted == null) return null;
     return mkApp(_helper(intro), [
       a,
@@ -548,13 +613,82 @@ extension _RealArithmetic on NativeProver {
   /// facts alone, then with the nonlinear products and squares. For
   /// [_realLinarith] (contradictory hypotheses) and
   /// [_realComparisonProof] (with the negated goal).
-  Expr? _refute(TypeChecker tc, List<_RealFact> facts) {
+  Expr? _refute(
+    TypeChecker tc,
+    List<_RealFact> facts, {
+    bool nonlinear = true,
+  }) {
     final atoms = <Expr>[];
-    final linear = _certify(tc, facts, atoms);
-    if (linear != null) return linear;
+    for (final f in facts) {
+      _realTerm(tc, f.term, atoms);
+    }
+    final known = _atomFacts(tc, atoms);
+    final linear = _certify(tc, [...facts, ...known], atoms);
+    if (linear != null || !nonlinear) return linear;
+    // The products over the facts themselves (the atoms' facts would only
+    // multiply their number past [_maxProductFacts]).
     final extended = _withProducts(tc, facts, atoms);
     if (extended.length == facts.length) return null;
-    return _certify(tc, extended, atoms);
+    return _certify(tc, [...extended, ...known], atoms);
+  }
+
+  /// The most atoms [_atomFacts] looks at: it reads the atoms its facts
+  /// mention too (`x` of `x / 2`), so the list grows while it runs.
+  static const _maxFactAtoms = 24;
+
+  /// What `linarith` knows of [atoms] it cannot see into (growing [atoms]
+  /// with the atoms these facts mention):
+  /// - a cast `(↑n : ℝ)` is nonnegative (`cast_nonneg`);
+  /// - `|t|` is nonnegative and bounds `t` and `-t` (`abs_nonneg'`,
+  ///   `le_abs_self'`, `neg_abs_le'`);
+  /// - `d · (x / d) = x` when `d` is a positive constant
+  ///   (`mul_div_cancel_of_pos`, `0 < d` by linear arithmetic): `x / 2` is
+  ///   then `½·x` to the certificate.
+  ///
+  /// For [_refute], in both its rounds.
+  List<_RealFact> _atomFacts(TypeChecker tc, List<Expr> atoms) {
+    final facts = <_RealFact>[];
+    void add(Expr proof) {
+      final type = tc.infer(proof, inferOnly: true);
+      for (final f in _realFactsOf(tc, proof, type)) {
+        facts.add(f);
+        _realTerm(tc, f.term, atoms);
+      }
+    }
+
+    for (var i = 0; i < atoms.length && i < _maxFactAtoms; i++) {
+      final atom = atoms[i];
+      final (h, xs) = appSpine(atom);
+      if (h is! Const) continue;
+      switch ('${h.name}') {
+        case 'Nat.cast' || 'NatCast.natCast' when xs.length == 3:
+          add(App(_helper('cast_nonneg'), xs[2]));
+        case 'abs' when xs.length == 4 && _isReal(xs[0]):
+          final t = xs[3];
+          add(App(_helper('abs_nonneg\''), t));
+          add(App(_helper('le_abs_self\''), t));
+          add(App(_helper('neg_abs_le\''), t));
+        case 'HDiv.hDiv' when xs.length == 6 && _isReal(xs[0]):
+          final (x, d) = (xs[4], xs[5]);
+          final dPolynomial = _realPolynomial(_realTerm(tc, d, atoms));
+          final isPositiveConstant =
+              dPolynomial != null &&
+              dPolynomial.length == 1 &&
+              (dPolynomial['']?.isPositive ?? false);
+          if (!isPositiveConstant) continue;
+          final positive = _realComparisonProof(
+            tc,
+            'lt',
+            _realZero,
+            d,
+            const [],
+            nonlinear: false,
+          );
+          if (positive == null) continue;
+          add(mkApp(_helper('mul_div_cancel_of_pos'), [x, d, positive]));
+      }
+    }
+    return facts;
   }
 
   /// [facts] with `nlinarith`'s extra facts: the products of every two of

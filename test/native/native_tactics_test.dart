@@ -853,6 +853,90 @@ theorem square_plus_one(x ∈ ℝ): x^2 + 1 > 0
     });
   });
 
+  group('limits: |x|, casts, max, division (0.23.0)', () {
+    // One module (one Mathlib snapshot load) for the group.
+    const source = '''
+definition Tends(u: ℕ → ℝ, L ∈ ℝ) → Prop:
+    ∀ ε ∈ ℝ: ε > 0 → ∃ N ∈ ℕ: ∀ n ∈ ℕ: n ≥ N → |u(n) - L| < ε
+theorem constant(u: ℕ → ℝ, c ∈ ℝ, h: ∀ n ∈ ℕ: u(n) = c): Tends(u, c)
+theorem half(ε ∈ ℝ, h: ε > 0): ε / 2 > 0
+theorem halves(x ∈ ℝ): x / 2 + x / 2 = x
+theorem cast(n ∈ ℕ): (n: ℝ) + 1 > 0
+theorem quotient(n ∈ ℕ): 1 / ((n: ℝ) + 1) > 0
+theorem abs_quotient(n ∈ ℕ): |1 / ((n: ℝ) + 1)| = 1 / ((n: ℝ) + 1)
+theorem abs_bound(x, ε ∈ ℝ, h: |x| < ε): x < ε ∧ -ε < x
+theorem abs_ring(a, b, x, y ∈ ℝ): |x + y - (a + b)| = |x - a + (y - b)|
+theorem mixed(a, x, y ∈ ℝ): x + y - a = x - a + y
+theorem casts(m, n ∈ ℕ, h: m ≤ n): (m: ℝ) ≤ n
+theorem maximum(a, b ∈ ℕ): ∃ N ∈ ℕ: a ≤ N ∧ b ≤ N
+''';
+    late NativeModule m;
+    setUpAll(() => m = NativeModule(source, mathlib: true));
+
+    /// Whether theorem [name] is proved by [tactics] natively (the prover
+    /// behind them), the kernel accepting the proof.
+    bool proves(String name, String tactics) {
+      final (statement, contextCount) = m.statements[name]!;
+      final run = NativeTactics(m.env, m.prover, fallback: true);
+      final proof = run.prove(statement, contextCount, tactics, 'M.$name');
+      if (proof == null) {
+        printOnFailure('$name not run: ${run.lastFailure}');
+        return false;
+      }
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('`refine` with a hole under a `fun`, then Mathlib names at ℝ', () {
+      // `?_` under `fun n _`: a goal with `n` and `_` in context. `sub_self`
+      // and `abs_zero` resolve to their ℝ facts.
+      expect(
+        proves(
+          'constant',
+          'intro ε hε\nrefine ⟨0, fun n _ => ?_⟩\n'
+              'rw [h n, sub_self, abs_zero]\nexact hε',
+        ),
+        isTrue,
+      );
+    });
+
+    test('linarith: division by a numeral, casts and |x|', () {
+      expect(proves('half', 'linarith'), isTrue);
+      expect(proves('halves', 'linarith'), isTrue);
+      expect(proves('cast', 'positivity'), isTrue);
+      expect(proves('abs_bound', 'constructor <;> linarith'), isTrue);
+    });
+
+    test('positivity: a quotient (div_pos, its premises by linarith)', () {
+      expect(proves('quotient', 'positivity'), isTrue);
+    });
+
+    test('ring: under |·|, and sums mixed with differences', () {
+      // `x + y - a = x - a + y` overflowed the kernel's stack in 0.22.0
+      // (`toPoly` compared unevaluated); now a `Bool` check evaluates it.
+      expect(proves('mixed', 'ring'), isTrue);
+      expect(proves('abs_ring', 'ring_nf'), isTrue);
+    });
+
+    test('terms: an ascription, a cast in a comparison, `max`', () {
+      expect(
+        proves('casts', 'have h2 : (m : ℝ) ≤ n := Nat.cast_le.mpr h\nexact h2'),
+        isTrue,
+      );
+      // `max` is `Max.max` (`export Max (max)`); the lemmas are ℕ's facts.
+      expect(
+        proves('maximum', 'exact ⟨max a b, le_max_left a b, le_max_right a b⟩'),
+        isTrue,
+      );
+    });
+
+    test('rw with an applied rule tries each constant its name denotes', () {
+      // Mathlib's `abs_of_pos` (instance arguments) rewrites nothing; its
+      // ℝ fact does.
+      expect(proves('abs_quotient', 'rw [abs_of_pos (by positivity)]'), isTrue);
+    });
+  });
+
   group('as Lean runs them', () {
     test('a universe level only an implicit binder fixes', () {
       // `absurd.{v} {a : Prop} {b : Sort v}`: `?b := q` must fix `?v`.

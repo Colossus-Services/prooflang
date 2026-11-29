@@ -37,6 +37,9 @@ import Mathlib.Data.Nat.Totient
 import Mathlib.Data.Nat.GCD.BigOperators
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.FieldTheory.Finite.Basic
+-- `exists_nat_gt` at ℝ (its `Archimedean` instance), for the limits
+-- example.
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
 
 namespace ProofLang.Native.Real
 
@@ -78,10 +81,14 @@ reifies both sides of an equation into `Expr`s; the kernel evaluates their
 normal forms (`toPoly`) for `h` (by `rfl`) and unfolds their denotations to
 the goal's sides. -/
 
+-- `h` is a `Bool` equation (`==`, by `rfl` on `true`): the kernel checks
+-- it by evaluating both normal forms. A `Prop` equation `a.toPoly =
+-- b.toPoly` would have it compare two unevaluated `toPoly` calls by lazy
+-- unfolding, which recursed past the stack on `x + y - a = x - a + y`.
 open Lean.Grind.CommRing in
-theorem ring_eq (ctx : Context ℝ) (a b : Expr) (h : a.toPoly = b.toPoly) :
-    a.denote ctx = b.denote ctx := by
-  rw [← Expr.denote_toPoly, ← Expr.denote_toPoly, h]
+theorem ring_eq (ctx : Context ℝ) (a b : Expr) (h : a.toPoly == b.toPoly) :
+    a.denote ctx = b.denote ctx :=
+  Expr.eq_of_toPoly_eq ctx a b h
 
 /-! ## Linear arithmetic (`linarith`), by certificates
 
@@ -133,5 +140,78 @@ theorem pos_add_nonneg {p q : ℝ} (hp : 0 < p) (hq : 0 ≤ q) : 0 < p + q :=
 /-- The contradiction: a positive sum that is, as a ring identity, zero. -/
 theorem false_of_pos_eq_zero {q : ℝ} (hq : 0 < q) (h : q = 0) : False :=
   hq.ne' h
+
+/-! ## Facts about atoms (since 0.23.0)
+
+What `linarith` knows of an atom it cannot see into: a cast is
+nonnegative, `|t|` bounds `t` and `-t`, and `x / d` times `d` is `x` when
+`d` is positive (a numeral, say). The native prover adds these for the atoms
+of its problem. -/
+
+theorem cast_nonneg (n : ℕ) : 0 ≤ (n : ℝ) := Nat.cast_nonneg n
+
+theorem abs_nonneg' (t : ℝ) : 0 ≤ |t| := abs_nonneg t
+
+theorem le_abs_self' (t : ℝ) : t ≤ |t| := le_abs_self t
+
+theorem neg_abs_le' (t : ℝ) : -t ≤ |t| := by
+  have := neg_le_abs t
+  linarith
+
+theorem mul_div_cancel_of_pos (x : ℝ) {d : ℝ} (h : 0 < d) : d * (x / d) = x :=
+  mul_div_cancel₀ x h.ne'
+
+/-- Congruence for one argument, at ℝ: a ring identity under a function
+(`|A| = |B|` from `A = B`). -/
+theorem congr_real (f : ℝ → ℝ) {a b : ℝ} (h : a = b) : f a = f b := congrArg f h
+
+/-! ## Mathlib's lemmas at ℝ (and `max` at ℕ), by Mathlib's names
+
+The native tactics resolve a name to its Mathlib lemma first and, failing
+that (its instance arguments need instance search), to the one here: the
+limits example's proofs cite these. -/
+
+theorem sub_self (a : ℝ) : a - a = 0 := _root_.sub_self a
+
+theorem sub_zero (a : ℝ) : a - 0 = a := _root_.sub_zero a
+
+theorem sub_add_cancel (a b : ℝ) : a - b + b = a := _root_.sub_add_cancel a b
+
+theorem abs_zero : |(0 : ℝ)| = 0 := _root_.abs_zero
+
+theorem abs_add_le (a b : ℝ) : |a + b| ≤ |a| + |b| := _root_.abs_add_le a b
+
+theorem abs_sub_le (a b c : ℝ) : |a - c| ≤ |a - b| + |b - c| :=
+  _root_.abs_sub_le a b c
+
+theorem abs_sub_comm (a b : ℝ) : |a - b| = |b - a| := _root_.abs_sub_comm a b
+
+theorem abs_pos {a : ℝ} : 0 < |a| ↔ a ≠ 0 := _root_.abs_pos
+
+theorem abs_lt {a b : ℝ} : |a| < b ↔ -b < a ∧ a < b := _root_.abs_lt
+
+theorem abs_of_pos {a : ℝ} (h : 0 < a) : |a| = a := _root_.abs_of_pos h
+
+theorem sub_ne_zero {a b : ℝ} : a - b ≠ 0 ↔ a ≠ b := _root_.sub_ne_zero
+
+theorem div_lt_iff₀ {a b c : ℝ} (hc : 0 < c) : a / c < b ↔ a < b * c :=
+  _root_.div_lt_iff₀ hc
+
+theorem div_pos {a b : ℝ} (ha : 0 < a) (hb : 0 < b) : 0 < a / b :=
+  _root_.div_pos ha hb
+
+theorem exists_nat_gt (x : ℝ) : ∃ n : ℕ, x < n := _root_.exists_nat_gt x
+
+theorem Nat.cast_le {m n : ℕ} : (m : ℝ) ≤ n ↔ m ≤ n := _root_.Nat.cast_le
+
+theorem le_max_left (a b : ℕ) : a ≤ max a b := _root_.le_max_left a b
+
+theorem le_max_right (a b : ℕ) : b ≤ max a b := _root_.le_max_right a b
+
+theorem le_of_max_le_left {a b c : ℕ} (h : max a b ≤ c) : a ≤ c :=
+  _root_.le_of_max_le_left h
+
+theorem le_of_max_le_right {a b c : ℕ} (h : max a b ≤ c) : b ≤ c :=
+  _root_.le_of_max_le_right h
 
 end ProofLang.Native.Real

@@ -183,6 +183,23 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Limits: all of it, natively', () async {
+    // `example/lean_to_prooflang/limits` (since 0.23.0): ε–N limits of
+    // real sequences, with `|x|`, casts ℕ → ℝ, `max`, `ε / 2` and
+    // `1 / (n + 1)` (v0.22.0 proved none of the 6).
+    expectAllNative(await nativeRecords('example/lean_to_prooflang/limits'), {
+      for (final t in [
+        'const_converges',
+        'add_converges',
+        'limit_unique',
+        'eventually_bounded',
+        'squeeze',
+        'inv_succ_converges',
+      ])
+        'Limits.$t',
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('proves exactly its pinned obligations natively', () async {
     final tmp = Directory.systemTemp.createTempSync('prooflang_examples_');
     addTearDown(() => tmp.deleteSync(recursive: true));

@@ -1,3 +1,48 @@
+## 0.23.0
+
+ε–N limits natively. The new example `example/lean_to_prooflang/limits`
+covers constant sequences, sums, uniqueness of limits, eventual
+boundedness, the squeeze theorem and 1/(n+1) → 0. It proves **all 6**
+obligations without Lean (v0.22.0 proved none). Lean and `verify --offline`
+verify all 6 too.
+
+- **The native elaborator.** `|x|` (`@abs ℝ Real.lattice
+  Real.instAddGroup`) and the casts ℕ → ℝ, ℕ → ℤ, ℤ → ℝ (`Nat.cast`,
+  `Int.cast`) elaborate as Lean writes them. The importer reads them back
+  (`|x|`, `↑x`), so certified statements with them link by hash.
+- **Terms in tactic blocks.**
+  - `|t|`, the ascription `(t : T)`, and `ℕ`/`ℤ`/`ℝ` as type names.
+  - Lean's `binop%` cast: a name of a smaller number type is cast up to
+    meet the other operand (`(N : ℝ) ≤ n`).
+  - `max`/`min` are `Max.max`/`Min.min` (`export Max (max)`).
+  - `refine ⟨N, fun n hn => ?_⟩`: a hole under binders is a function of
+    them, and its goal has them in context, as in Lean.
+- **Mathlib's names at ℝ.** A name whose Mathlib lemma has instance
+  arguments the tactics cannot synthesize falls back to its ℝ fact. This
+  now also holds in dot notation (`abs_lt.mp`) and in `rw` rules, bare
+  (`rw [abs_lt]`) or applied (`rw [abs_of_pos h]`). `NativeReal.lean`
+  gains those facts under Mathlib's names (`abs_lt`, `abs_sub_comm`,
+  `div_lt_iff₀`, `exists_nat_gt`, `Nat.cast_le`, `le_max_left`, …).
+- **`linarith`.**
+  - It knows facts about the atoms it cannot see into: a cast is
+    nonnegative, `|t|` bounds `t` and `-t`, and `d · (x / d) = x` for a
+    positive constant `d` (so `ε / 2` is `½·ε`).
+  - It runs at a lemma's premises too, linear round only, so `positivity`
+    proves `0 < 1 / (↑n + 1)` by `div_pos`.
+  - It now comes before the lemmas, within its own budget: their premise
+    searches could use up the strategy's fuel on goals with many
+    hypotheses.
+- **`ring`** proves `f(A) = f(B)` from the identity `A = B` (`ring_nf`
+  under `|·|`).
+- **Fixed:** a `ring` proof over ℝ mixing sums and differences (`x + y - a
+  = x - a + y`) overflowed the kernel's stack when checked. The kernel
+  compared two unevaluated normal forms by lazy unfolding. The proof now
+  checks a `Bool` comparison (`Expr.eq_of_toPoly_eq`), which the kernel
+  evaluates.
+- **The Mathlib snapshot** imports ℝ's `Archimedean` instance: 14,653
+  declarations.
+- **The CI** certifies the new example with Lean and verifies it offline.
+
 ## 0.22.0
 
 ℝ natively: `ring`, `linarith` and `nlinarith`. The new example

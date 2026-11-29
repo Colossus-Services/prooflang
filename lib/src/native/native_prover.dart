@@ -493,18 +493,24 @@ final class NativeProver {
     }
     // Last, and near the top only: each lemma's premises start closer
     // searches of their own.
-    if (depth <= 1) {
-      final lemma = _applyLemmas(tc, goal, hyps, depth);
-      if (lemma != null) return lemma;
-      // Linear arithmetic over ℝ (native_real.dart), after every older
-      // closer (those prove what they proved before 0.22.0, first) and
-      // near the top only: a simplex per goal, with the nonlinear round.
+    // Linear arithmetic over ℝ (native_real.dart), near the top only: a
+    // simplex per goal, with the nonlinear round at the goal and its
+    // direct premises (depth ≤ 1), linear alone for a lemma's premises
+    // (`div_pos`'s `0 < ↑n + 1`). Within its own budget, before the
+    // lemmas: their premises' searches can spend the rest of the
+    // strategy's fuel on a goal with many hypotheses, and a failure here
+    // still leaves the goal to them.
+    if (depth <= 2) {
       final realLinear = _withinFuel(
         tc,
         _realFuel,
-        () => _realLinarith(tc, goal, hyps),
+        () => _realLinarith(tc, goal, hyps, nonlinear: depth <= 1),
       );
       if (realLinear != null) return realLinear;
+    }
+    if (depth <= 1) {
+      final lemma = _applyLemmas(tc, goal, hyps, depth);
+      if (lemma != null) return lemma;
     }
     return null;
   }
@@ -1400,6 +1406,9 @@ final class NativeProver {
     'ProofLang.Native.Real.lt_trans',
     'ProofLang.Native.Real.lt_of_lt_of_le',
     'ProofLang.Native.Real.lt_of_le_of_lt',
+    // `0 < a / b` (since 0.23.0): `positivity`'s rule for a quotient, its
+    // premises by linear arithmetic.
+    'ProofLang.Native.Real.div_pos',
   ];
 
   /// A proof of [goal] by one of [_lemmas], or null. A closer of

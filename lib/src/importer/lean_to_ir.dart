@@ -748,6 +748,13 @@ final class LeanToIr {
         return bin(IrBinaryOp.pow, 6);
       case 'Neg.neg':
         return need(3, () => IrUnary(IrUnaryOp.neg, arg(2)));
+      // `@abs α lattice addGroup x`: `|x|`.
+      case 'abs':
+        return need(4, () => IrUnary(IrUnaryOp.abs, arg(3)));
+      // `@Nat.cast R inst n` and `@Int.cast R inst z`, as Lean elaborates
+      // `↑n`: the numeric coercion to `R`.
+      case 'Nat.cast' || 'Int.cast':
+        return need(3, () => IrCoe(arg(2), arg(0)));
       case 'HasSubset.Subset':
         return bin(IrBinaryOp.subset, 4);
       case 'Union.union':
