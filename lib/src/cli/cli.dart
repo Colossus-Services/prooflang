@@ -22,6 +22,7 @@ import 'certificate_command.dart';
 import 'import_command.dart';
 import 'inspect_formats.dart';
 import 'lean_commands.dart';
+import 'setup_mathlib_command.dart';
 
 /// The phases `check` runs in this release. Later releases extend the list
 /// (Lean compilation, kernel verification) rather than adding commands.
@@ -56,7 +57,8 @@ Future<int> runCli(
         ..addCommand(ExportLeanCommand(o, e))
         ..addCommand(ExplainCommand(o, e))
         ..addCommand(ImportLeanCommand(o, e))
-        ..addCommand(CheckCertificateCommand(o, e));
+        ..addCommand(CheckCertificateCommand(o, e))
+        ..addCommand(SetupMathlibCommand(o, e));
   try {
     final top = runner.parse(arguments);
     if (top['version'] == true) {

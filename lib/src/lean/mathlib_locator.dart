@@ -152,12 +152,10 @@ final class MathlibLocator {
           'Skipped (unusable):',
           for (final s in skipped) '  $s',
         ],
-        'Set one up with a built Mathlib at the pinned revision in one of the '
-            'folders above (a Lake project requiring mathlib '
-            '${LeanToolchain.mathlibRev}, then `lake exe cache get`), or point '
-            'ProofLang at an existing one with --lean-packages, '
-            '\$$leanPackagesEnv or prooflang.toml [lean] packages '
-            '(the workspace\'s .lake/packages).',
+        'Set one up with `prooflang setup-mathlib` (into the first folder '
+            'above; `--list` and `-i` show the choices), or point ProofLang '
+            'at an existing one with --lean-packages, \$$leanPackagesEnv or '
+            "prooflang.toml [lean] packages (the workspace's .lake/packages).",
       ].join('\n'),
     );
   }

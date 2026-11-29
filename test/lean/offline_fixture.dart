@@ -5,10 +5,10 @@
 /// The shared setup of the offline-verification tests: `build --certify`
 /// (with Lean) then `verify --offline` (ProofLang's own kernel, no Lean).
 ///
-/// The tests are split across files (`offline_verify_*_test.dart`) only so
-/// that they run in parallel: each offline verification of a certificate
-/// with Mathlib's reals re-checks ~7000 declarations (≈30 s), and one file
-/// would serialise them.
+/// The tests are split across files (`offline_verify_*_test.dart`) so that
+/// they run in parallel: each offline verification of a certificate with
+/// Mathlib's reals re-checks ~7000 declarations (≈3 s since 0.10.0; ≈30 s
+/// before the kernel's failure cache), and one file would serialise them.
 library;
 
 import 'dart:convert';
