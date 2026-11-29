@@ -28,14 +28,23 @@ final _eqRefl = KName.parse('Eq.refl');
 ///   Lean's step, with its recursive calls replaced by those results, is
 ///   the native step.
 ///
-/// The theorem is added to [env] (as `_prooflang.linked.<name>`). False
-/// when the types differ, a universe parameter is involved, or the kernel
-/// rejects the proof.
+/// The theorem is added to [env] under a fresh name ([freshName]). False
+/// when the types differ, a universe parameter is involved, the kernel
+/// rejects the proof, or the proof depends on an axiom outside
+/// [allowedAxioms].
+///
+/// That last check is what makes the link sound against a hostile
+/// certificate: the proof uses the certificate's `congr`, and a
+/// certificate could declare its own `congr` as an *axiom* with a forged
+/// statement (`f₁ a₁ + 1 = f₂ a₂`), letting a wrong step through. A
+/// genuine theorem, whatever it states, is proved, so only axioms can
+/// make the link false.
 bool linkDefinitionByProof(
   KernelEnv env,
   DefinitionDecl theirs,
-  DefinitionDecl native,
-) {
+  DefinitionDecl native, {
+  required Set<String> allowedAxioms,
+}) {
   if (theirs.levelParams.isNotEmpty || native.levelParams.isNotEmpty) {
     return false;
   }
@@ -45,20 +54,95 @@ bool linkDefinitionByProof(
     final built = _statementAndProof(tc, env, theirs, native);
     if (built == null) return false;
     final (statement, proof) = built;
-    Kernel(env).add(
-      TheoremDecl(
-        KName.parse('_prooflang.linked.${native.name}'),
-        const [],
-        statement,
-        proof,
-      ),
+    final theorem = TheoremDecl(
+      freshName(env, '_prooflang.linked.${native.name}'),
+      const [],
+      statement,
+      proof,
     );
-    return true;
+    Kernel(env).add(theorem);
+    return axiomsOf(env, theorem).every(allowedAxioms.contains);
   } on KernelError {
     return false;
   } on StackOverflowError {
     return false;
   }
+}
+
+/// [base], or `base_1`, `base_2`, … : the first name [env] does not
+/// declare. For declarations the verifier adds to a certificate's
+/// environment, which a certificate must not be able to pre-empt (a
+/// clash would make the link fail obscurely).
+KName freshName(KernelEnv env, String base) {
+  var name = KName.parse(base);
+  for (var i = 1; env[name] != null; i++) {
+    name = KName.parse('${base}_$i');
+  }
+  return name;
+}
+
+/// The axioms [decl] depends on, transitively (through types, values,
+/// constructors and recursor rules), by name. For
+/// [linkDefinitionByProof]'s axiom check.
+Set<String> axiomsOf(KernelEnv env, Decl decl) {
+  final out = <String>{};
+  final seenDecls = <KName>{};
+  final seenTerms = <Expr>{};
+  final decls = <Decl>[decl];
+  void constants(Expr e) {
+    final todo = [e];
+    while (todo.isNotEmpty) {
+      final x = todo.removeLast();
+      if (!seenTerms.add(x)) continue;
+      switch (x) {
+        case Const(:final name):
+          if (seenDecls.add(name)) {
+            final d = env[name];
+            if (d != null) decls.add(d);
+          }
+        case App(:final fn, :final arg):
+          todo
+            ..add(fn)
+            ..add(arg);
+        case Lam(:final type, :final body) || Pi(:final type, :final body):
+          todo
+            ..add(type)
+            ..add(body);
+        case Let(:final type, :final value, :final body):
+          todo
+            ..add(type)
+            ..add(value)
+            ..add(body);
+        case Proj(:final of):
+          todo.add(of);
+        default:
+      }
+    }
+  }
+
+  while (decls.isNotEmpty) {
+    final d = decls.removeLast();
+    if (d is AxiomDecl) out.add('${d.name}');
+    constants(d.type);
+    switch (d) {
+      case DefinitionDecl(:final value) ||
+          TheoremDecl(:final value) ||
+          OpaqueDecl(:final value):
+        constants(value);
+      case RecursorDecl(:final rules):
+        for (final r in rules) {
+          constants(r.rhs);
+        }
+      case InductiveDecl(:final ctors):
+        for (final c in ctors) {
+          constants(Const(c, const []));
+        }
+      case ConstructorDecl(:final induct):
+        constants(Const(induct, const []));
+      default:
+    }
+  }
+  return out;
 }
 
 /// `∀ xs, theirs xs = native xs` and its proof (see

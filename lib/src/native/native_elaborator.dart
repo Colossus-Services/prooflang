@@ -630,12 +630,40 @@ final class NativeElaborator {
   /// inferred when an [env] is given. For [_binary].
   bool _atInt(Expr a) {
     if (env == null) return false;
+    final hint = _typeHint(a);
+    if (hint is Const) return '${hint.name}' == 'Int';
     try {
       final type = TypeChecker(env!).whnf(_typeOf(a));
       return type is Const && '${type.name}' == 'Int';
     } on NativeUnsupported {
       return false;
     }
+  }
+
+  /// The type of [a] when it shows syntactically, or null. An arithmetic
+  /// application names its result type (`@HAdd.hAdd α β γ …` is a γ), a
+  /// numeral or negation names its type, and a bound variable's type is
+  /// in [_scope]. For [_atInt]: deciding the carrier of every `+` by
+  /// kernel inference made elaboration quadratic in a left-nested sum.
+  Expr? _typeHint(Expr a) {
+    if (a is NatLit) return nat;
+    if (a is BVar) {
+      final i = _scope.length - 1 - a.index;
+      return i >= 0 && !_scope[i].hasLooseBVars ? _scope[i] : null;
+    }
+    final (head, xs) = appSpine(a);
+    if (head is! Const) return null;
+    return switch ('${head.name}') {
+      'HAdd.hAdd' ||
+      'HSub.hSub' ||
+      'HMul.hMul' ||
+      'HDiv.hDiv' ||
+      'HMod.hMod' ||
+      'HPow.hPow' when xs.length == 6 => xs[2],
+      'OfNat.ofNat' || 'Neg.neg' when xs.isNotEmpty => xs[0],
+      'Nat.succ' => nat,
+      _ => null,
+    };
   }
 
   /// `@OfNat.ofNat ℤ n (@instOfNat n)`, as Lean writes integer numerals.

@@ -45,6 +45,7 @@ void main() {
         // Trusting Lean's elaboration changes nothing for linked proofs.
         final trusted = await f.offlineRecords(f.tmp.path, trust: true);
         for (final t in ['gauss', 'size_leaf', 'squares']) {
+          expect(trusted[t]!['status'], 'verified', reason: t);
           expect(trusted[t]!['link'], 'hash', reason: t);
         }
       },

@@ -463,7 +463,8 @@ final class _MeaningChecker {
   /// meaning, so [theirs] has it too.
   bool _provedLinked(IrDefinition ours, DefinitionDecl theirs) {
     try {
-      final name = KName.parse('_prooflang.native.${theirs.name}');
+      // A name the certificate does not declare: it cannot pre-empt it.
+      final name = freshName(cert.env, '_prooflang.native.${theirs.name}');
       final (type, value) = _nativeElaborator().definition(ours, name);
       final native = DefinitionDecl(
         name,
@@ -473,7 +474,17 @@ final class _MeaningChecker {
         nativeHints(value, cert.env),
       );
       Kernel(cert.env).add(native);
-      if (!linkDefinitionByProof(cert.env, theirs, native)) return false;
+      // Only Lean's standard axioms: a certificate's own `congr` declared
+      // as an axiom with a forged statement must not link (see
+      // [linkDefinitionByProof]).
+      if (!linkDefinitionByProof(
+        cert.env,
+        theirs,
+        native,
+        allowedAxioms: LeanToolchain.allowedAxioms,
+      )) {
+        return false;
+      }
       _provedMeaningsCache[theirs.name] = native;
       return true;
     } on NativeUnsupported {
@@ -512,8 +523,21 @@ final class _MeaningChecker {
       if (ctors.length != theirs.ctors.length) return false;
       for (final c in ctors) {
         final certified = cert.env[c.name];
-        if (certified == null ||
-            _digester.decl(c) != _digester.decl(certified)) {
+        if (certified == null) return false;
+        final digest = _digester.decl(certified);
+        // Since 0.11.0 a constructor takes the type's parameters as
+        // implicit, as Lean does; `build --native` before wrote them
+        // explicit. Either is the same constructor.
+        final explicit = ConstructorDecl(
+          c.name,
+          c.levelParams,
+          _withParamInfo(c.type, c.numParams, k.BinderInfo.defaultInfo),
+          induct: c.induct,
+          index: c.index,
+          numParams: c.numParams,
+          numFields: c.numFields,
+        );
+        if (digest != _digester.decl(c) && digest != _digester.decl(explicit)) {
           return false;
         }
       }
@@ -521,6 +545,19 @@ final class _MeaningChecker {
     } on NativeUnsupported {
       return false;
     }
+  }
+
+  /// [type] with the binder info of its first [n] Πs (the type's
+  /// parameters) set to [info]: the pre-0.11.0 form of a native
+  /// constructor, for [_nativeLinkedInductive].
+  static k.Expr _withParamInfo(k.Expr type, int n, k.BinderInfo info) {
+    if (n == 0 || type is! k.Pi) return type;
+    return k.Pi(
+      type.name,
+      type.type,
+      _withParamInfo(type.body, n - 1, info),
+      info,
+    );
   }
 
   /// Lean name of each project constructor → Lean name of its inductive

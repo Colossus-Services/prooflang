@@ -10,6 +10,7 @@ import 'package:prooflang/src/kernel/kernel_check.dart';
 import 'package:prooflang/src/kernel/kernel_env.dart';
 import 'package:prooflang/src/kernel/kernel_name.dart';
 import 'package:prooflang/src/lean/lean_names.dart';
+import 'package:prooflang/src/lean/toolchain.dart';
 import 'package:prooflang/src/native/native_elaborator.dart';
 import 'package:prooflang/src/native/native_linking.dart';
 import 'package:test/test.dart';
@@ -28,9 +29,10 @@ void main() {
   });
 
   /// Compiles the definitions `theirs` and `ours` of [source] natively into
-  /// a fresh snapshot environment; whether `theirs` links to `ours`.
-  bool links(String source) {
-    final env = checkCertificate(snapshot).env;
+  /// a fresh snapshot environment (of [certificate], default the snapshot);
+  /// whether `theirs` links to `ours`.
+  bool links(String source, {List<String>? certificate}) {
+    final env = checkCertificate(certificate ?? snapshot).env;
     final c = compileOne(source);
     expectClean(c);
     final elaborator = NativeElaborator(null, env);
@@ -57,8 +59,78 @@ void main() {
       Kernel(env).add(decl);
       decls[d.ref.name] = decl;
     }
-    return linkDefinitionByProof(env, decls['theirs']!, decls['ours']!);
+    return linkDefinitionByProof(
+      env,
+      decls['theirs']!,
+      decls['ours']!,
+      allowedAxioms: LeanToolchain.allowedAxioms,
+    );
   }
+
+  /// The snapshot with its `congr` theorem turned into an *axiom* of the
+  /// same statement: what a hostile certificate would do with a forged one
+  /// (any statement is accepted for an axiom).
+  List<String> congrAsAxiom() {
+    final id = snapshot
+        .firstWhere((l) => RegExp(r'^N \d+ 0 s "congr"$').hasMatch(l))
+        .split(' ')[1];
+    return [
+      for (final l in snapshot)
+        if (l.startsWith('D THM $id '))
+          // `D THM name type value lps…` → `D AX name type lps…`
+          () {
+            final p = l.split(' ');
+            return ['D', 'AX', p[2], p[3], ...p.skip(5)].join(' ');
+          }()
+        else
+          l,
+    ];
+  }
+
+  test('the verifier\'s names cannot be pre-empted by a certificate', () {
+    // A certificate declaring the name the verifier would use: another is
+    // taken, so the link does not fail on "already declared".
+    final env = checkCertificate(snapshot).env;
+    expect('${freshName(env, 'Eq.refl')}', 'Eq.refl_1');
+    expect(
+      '${freshName(env, '_prooflang.linked.M.f')}',
+      '_prooflang.linked.M.f',
+    );
+  });
+
+  group('a certificate axiom in the proof: never linked', () {
+    const recursive = '''
+definition theirs(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 1
+        k + 1 ↦ 2 * theirs(k)
+
+definition ours(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 1
+        k + 1 ↦ 2 * ours(k)
+''';
+
+    test('the honest snapshot links it', () {
+      expect(links(recursive), isTrue);
+    });
+
+    test('a congr that is an axiom refuses it', () {
+      // The step's proof uses `congr`; were it a forged axiom, a wrong
+      // step would pass: linking must refuse whatever its statement.
+      expect(links(recursive, certificate: congrAsAxiom()), isFalse);
+    });
+
+    test('a plain definition needs no congr, and still links', () {
+      expect(
+        links('''
+definition theirs(n ∈ ℕ) → ℕ: n + 1 + 1
+definition ours(n ∈ ℕ) → ℕ: n + 2
+''', certificate: congrAsAxiom()),
+        isTrue,
+      );
+    });
+  });
 
   group('equal at every argument: linked', () {
     test('a plain definition, definitionally equal', () {

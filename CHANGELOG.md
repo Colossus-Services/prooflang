@@ -24,6 +24,14 @@ proving covers integers.
     `size_leaf`. The CI offline job now verifies Euclid strictly.
   - A definition that differs anywhere (base case, step, type) never links
     (`test/native/native_linking_test.dart`).
+  - The linking theorem may depend only on Lean's three standard axioms.
+    Its proof uses the certificate's `congr`, and a hostile certificate
+    could declare `congr` as an axiom with a forged statement to let a
+    wrong step through. A genuine theorem, whatever it states, is proved,
+    so only axioms can make a link false. The verifier's own declarations
+    take names the certificate does not use.
+  - Native certificates from earlier versions, with explicit constructor
+    parameters, still link.
 - **Linear arithmetic over ℤ, natively**, by reflection through Init's
   `Int.Internal.Linear` (the engine of Lean's `grind`), which refutes:
   `a ≤ b` holds when `b + 1 ≤ a` normalises to a positive constant `≤ 0`.

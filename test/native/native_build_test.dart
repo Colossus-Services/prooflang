@@ -106,6 +106,76 @@ proof t: strategy automatic
     expect(reasons, contains('mutual inductive types'));
   });
 
+  test(
+    'a pre-0.11.0 native certificate (explicit parameters) still links',
+    () async {
+      // 0.10.0 wrote a native constructor's type parameters as explicit;
+      // since 0.11.0 they are implicit, as Lean's. Rewrite a fresh native
+      // certificate to the old form, and verify it strictly offline.
+      await build('''
+module M
+
+inductive Tree(α: Type):
+    leaf
+    node(left: Tree(α), value ∈ α, right: Tree(α))
+
+definition size(t: Tree(α)) → ℕ:
+    match t:
+        leaf ↦ 0
+        node(l, v, r) ↦ size(l) + 1 + size(r)
+
+theorem size_leaf_node(v ∈ ℕ): size(node(leaf, v, leaf)) = 1
+proof size_leaf_node: strategy automatic
+''');
+      final native = p.join(tmp.path, 'generated', 'certificate-native');
+      final lean = Directory(p.join(tmp.path, 'generated', 'certificate'))
+        ..createSync(recursive: true);
+      final lines = File(p.join(native, 'certificate.plcert'))
+          .readAsLinesSync();
+      // Each `D CTOR name type induct …` of `M.Tree` (the certificate
+      // also holds the Init snapshot's): its type's outer Π (the
+      // parameter α), implicit `f i`, back to explicit `f d`.
+      String nameId(String parent, String component) => lines
+          .firstWhere((l) => l == 'N ${l.split(' ')[1]} $parent s "$component"')
+          .split(' ')[1];
+      final tree = nameId(nameId('0', 'M'), 'Tree');
+      final ctorTypes = {
+        for (final l in lines)
+          if (l.startsWith('D CTOR ') && l.split(' ')[4] == tree)
+            l.split(' ')[3],
+      };
+      var rewritten = 0;
+      final old = [
+        for (final l in lines)
+          if (l.startsWith('E ') &&
+              ctorTypes.contains(l.split(' ')[1]) &&
+              l.split(' ')[2] == 'f' &&
+              l.split(' ')[3] == 'i')
+            () {
+              rewritten++;
+              final parts = l.split(' ')..[3] = 'd';
+              return parts.join(' ');
+            }()
+          else
+            l,
+      ];
+      expect(rewritten, 2, reason: 'leaf and node');
+      File(p.join(lean.path, 'certificate.plcert'))
+          .writeAsStringSync('${old.join('\n')}\n');
+      for (final f in ['manifest.json', 'search.json']) {
+        File(p.join(native, f)).copySync(p.join(lean.path, f));
+      }
+      final out = StringBuffer(), err = StringBuffer();
+      final code = await runCli(
+        ['verify', tmp.path, '--offline'],
+        out: out,
+        err: err,
+      );
+      expect(code, 0, reason: '$out$err');
+      expect('$out', contains('1 verified'));
+    },
+  );
+
   test('an equation is elaborated at its inferred type', () async {
     // `=` takes its carrier from the kernel: here `Prop`, proved by rfl.
     final (_, err) = await build(
