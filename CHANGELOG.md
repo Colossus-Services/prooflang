@@ -35,7 +35,8 @@ inequalities from hypotheses.
     Mathlib's reals; the others use one of `Init` alone, which checks in
     well under a second instead of about 30 s. The file drops from 252 s
     to 108 s locally.
-  - Disk is freed only when needed.
+  - Disk is freed only as far as needed: unused toolchains are removed
+    one at a time, until 15 GB are free.
   - Documentation-only changes run no CI.
 - **Automation benchmark:** 29 of 41 obligations are proved with no Lean,
   up from 25. The new ones are `size_mirror`, `mirror_mirror`,

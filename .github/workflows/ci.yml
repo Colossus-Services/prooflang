@@ -53,15 +53,21 @@ jobs:
       - run: dart pub get
 
       # Mathlib with its prebuilt cache takes ~8 GB. Runners usually have
-      # ~20 GB free; deleting the unused toolchains costs a minute, so do it
-      # only when the image comes with less room.
+      # ~20 GB free; deleting unused toolchains takes time, so delete them
+      # one at a time (largest first), only until 15 GB are free.
       - name: Free disk space (if needed)
         run: |
-          avail=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-          echo "available: ${avail} GB"
-          if [ "$avail" -lt 15 ]; then
-            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-            df -h /
+          need=15
+          avail() { df --output=avail -BG / | tail -1 | tr -dc 0-9; }
+          echo "available: $(avail) GB (need ${need} GB)"
+          for dir in /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; do
+            [ "$(avail)" -ge "$need" ] && break
+            echo "removing $dir"
+            sudo rm -rf "$dir"
+            echo "available: $(avail) GB"
+          done
+          if [ "$(avail)" -lt "$need" ]; then
+            echo "only $(avail) GB free after cleanup" >&2
           fi
 
       - name: Install Lean (elan)
