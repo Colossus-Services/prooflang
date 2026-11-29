@@ -17,9 +17,10 @@ final class SetupMathlibCommand extends Command<bool> {
   final StringSink out;
   final StringSink err;
 
-  /// The setup to run; defaults to this machine's ([hostMathlibSetup]).
-  /// Tests pass one with a fake Lake.
-  final MathlibSetup Function(StringSink out) setupFor;
+  /// The setup to run, writing progress to `out` and failures to `err`;
+  /// defaults to this machine's ([hostMathlibSetup]). Tests pass one with
+  /// a fake Lake.
+  final MathlibSetup Function(StringSink out, StringSink err) setupFor;
 
   /// Reads a line of the user's answer for `--interactive` (null at the
   /// end of input); defaults to standard input. Tests pass the answers.
@@ -28,7 +29,7 @@ final class SetupMathlibCommand extends Command<bool> {
   SetupMathlibCommand(
     this.out,
     this.err, {
-    MathlibSetup Function(StringSink)? setup,
+    MathlibSetup Function(StringSink, StringSink)? setup,
     String? Function()? readLine,
   }) : setupFor = setup ?? hostMathlibSetup,
        readLine = readLine ?? stdin.readLineSync {
@@ -91,14 +92,22 @@ final class SetupMathlibCommand extends Command<bool> {
   Future<bool> run() async {
     final args = argResults!;
     if (args.rest.isNotEmpty) usageException('unexpected ${args.rest.first}');
-    final setup = setupFor(out);
-    if (args['list'] as bool) {
-      setup.list();
-      return true;
-    }
+    final setup = setupFor(out, err);
     final select = args['select'] as String?;
     final dir = args['dir'] as String?;
     final interactive = args['interactive'] as bool;
+    if (args['list'] as bool) {
+      // Listing installs nothing: an install option with it is a mistake.
+      for (final o in ['interactive', 'select', 'dir', 'force', 'dry-run']) {
+        if (args.wasParsed(o)) {
+          usageException(
+            '--list installs nothing: drop --$o, or run without --list',
+          );
+        }
+      }
+      setup.list();
+      return true;
+    }
     if ([select != null, dir != null, interactive].where((x) => x).length > 1) {
       usageException('give one of --interactive, --select and --dir');
     }
@@ -131,11 +140,12 @@ final class SetupMathlibCommand extends Command<bool> {
 
 /// The Mathlib setup of this machine: the host locator, the real `lake`,
 /// processes with their output passed through, and `df` for free space.
-MathlibSetup hostMathlibSetup(StringSink out) {
+MathlibSetup hostMathlibSetup(StringSink out, StringSink err) {
   final locator = hostMathlibLocator();
   return MathlibSetup(
     locator: locator,
     out: out,
+    err: err,
     findLake: () => hostLake(
       platform: locator.platform,
       home: locator.home,

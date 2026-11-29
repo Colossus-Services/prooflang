@@ -121,13 +121,40 @@ final class MathlibSetup {
   /// Progress and results.
   final StringSink out;
 
+  /// Failures (defaults to [out]).
+  final StringSink err;
+
   MathlibSetup({
     required this.locator,
     required this.run,
     required this.findLake,
     required this.freeBytes,
     required this.out,
-  });
+    StringSink? err,
+  }) : err = err ?? out;
+
+  /// [folder] with a leading `~` expanded to the home directory: a folder
+  /// typed at the `--interactive` prompt reaches no shell that would do it
+  /// (`~/mathlib` would otherwise become `<cwd>/~/mathlib`). For [install].
+  String _expandHome(String folder) {
+    final home = locator.home;
+    if (home == null || !(folder == '~' || folder.startsWith('~/'))) {
+      return folder;
+    }
+    return p.join(home, folder.substring(folder == '~' ? 1 : 2));
+  }
+
+  /// Whether [install] may write into [folder]: it is absent or empty, or
+  /// it is a ProofLang Mathlib workspace (its `lakefile.toml` is ours).
+  /// Anything else may be the user's own Lean project, whose lakefile and
+  /// toolchain the setup would replace.
+  static bool _mayWriteInto(String folder) {
+    final dir = Directory(folder);
+    if (!dir.existsSync() || dir.listSync().isEmpty) return true;
+    final lakefile = File(p.join(folder, 'lakefile.toml'));
+    return lakefile.existsSync() &&
+        lakefile.readAsStringSync().contains('name = "prooflang_mathlib"');
+  }
 
   /// The folder [install] uses when none is given: the platform's native
   /// cache folder ([mathlibSuggestedFolders]), or null when there is no
@@ -167,7 +194,10 @@ final class MathlibSetup {
       if (n == null) return answer;
       final picked = suggested(n);
       if (picked != null) return picked;
-      out.writeln('No folder $n; choose 1 to ${folders.length}.');
+      out.writeln(
+        'No folder $n; choose 1 to ${folders.length} (for a folder named '
+        '$n, type ./$n).',
+      );
     }
   }
 
@@ -210,17 +240,24 @@ final class MathlibSetup {
     }
   }
 
-  /// Sets up the pinned Mathlib in [folder] (default: [defaultFolder]):
-  /// true when it is ready afterwards. A folder already holding it is left
-  /// as it is, unless [force]. With [dryRun], only says what it would do.
+  /// Sets up the pinned Mathlib in [folder] (default: [defaultFolder]; a
+  /// leading `~` is the home directory): true when it is ready afterwards.
+  ///
+  /// A folder already holding it is left as it is, unless [force]. A folder
+  /// holding anything else than a ProofLang workspace (the user's own Lean
+  /// project, say) is refused unless [force]: its lakefile and toolchain
+  /// would be replaced. With [dryRun], only says what it would do (and
+  /// fails, as a real run would, when Lean is missing).
   Future<bool> install({
     String? folder,
     bool force = false,
     bool dryRun = false,
   }) async {
-    final target = folder == null ? defaultFolder : p.absolute(folder);
+    final target = folder == null
+        ? defaultFolder
+        : p.normalize(p.absolute(_expandHome(folder)));
     if (target == null) {
-      out.writeln(
+      err.writeln(
         'prooflang: no default folder on this machine (no home or cache '
         'directory); pass one with --dir.',
       );
@@ -235,6 +272,15 @@ final class MathlibSetup {
       _howToUse(target);
       return true;
     }
+    if (!force && !_mayWriteInto(target)) {
+      err.writeln(
+        'prooflang: $target holds other files, and is not a ProofLang '
+        'Mathlib workspace; setting it up would replace its lakefile.toml '
+        'and lean-toolchain. Choose a new or empty folder, or pass --force '
+        'to set it up there anyway.',
+      );
+      return false;
+    }
     if (status is MathlibUnusable) {
       out.writeln(
         'note: $target is not usable yet (${status.problem}); '
@@ -242,14 +288,6 @@ final class MathlibSetup {
       );
     }
     final lake = findLake();
-    if (lake == null) {
-      out.writeln(
-        'prooflang: Lean is not installed (no `lake` found). Install it with '
-        'elan, then run this again:\n  ${_installLeanHint()}\n'
-        '(see https://lean-lang.org/install)',
-      );
-      return false;
-    }
     final free = freeBytes(target);
     if (free != null && free < mathlibRequiredBytes) {
       out.writeln(
@@ -270,32 +308,51 @@ final class MathlibSetup {
         out.writeln('  write $name');
       }
       for (final s in steps) {
-        out.writeln('  run ${[lake, ...s].join(' ')}');
+        out.writeln('  run ${[lake ?? 'lake', ...s].join(' ')}');
       }
-      return true;
     }
+    if (lake == null) {
+      err.writeln(
+        'prooflang: Lean is not installed (no `lake` found). Install it with '
+        'elan, then run this again:\n  ${_installLeanHint()}\n'
+        '(see https://lean-lang.org/install)',
+      );
+      return false;
+    }
+    if (dryRun) return true;
     out.writeln(
       'Setting up Mathlib ${LeanToolchain.mathlibRev} at $target '
       '(downloads ~3 GB of prebuilt files; nothing is compiled).',
     );
-    Directory(target).createSync(recursive: true);
-    for (final MapEntry(:key, :value) in mathlibWorkspaceFiles().entries) {
-      File(p.join(target, key)).writeAsStringSync(value);
-    }
-    for (final s in steps) {
-      out.writeln('\$ ${[p.basename(lake), ...s].join(' ')}');
-      final code = await run(lake, s, target);
-      if (code != 0) {
-        out.writeln(
-          'prooflang: `lake ${s.join(' ')}` failed (exit $code); fix the '
-          'cause above and run this again (what was downloaded is kept).',
-        );
-        return false;
+    try {
+      Directory(target).createSync(recursive: true);
+      for (final MapEntry(:key, :value) in mathlibWorkspaceFiles().entries) {
+        File(p.join(target, key)).writeAsStringSync(value);
       }
+      for (final s in steps) {
+        out.writeln('\$ ${[p.basename(lake), ...s].join(' ')}');
+        final code = await run(lake, s, target);
+        if (code != 0) {
+          err.writeln(
+            'prooflang: `lake ${s.join(' ')}` failed (exit $code); fix the '
+            'cause above and run this again (what was downloaded is kept).',
+          );
+          return false;
+        }
+      }
+    } on FileSystemException catch (e) {
+      err.writeln(
+        'prooflang: cannot set up $target: ${e.message}'
+        '${e.osError == null ? '' : ' (${e.osError!.message})'}',
+      );
+      return false;
+    } on ProcessException catch (e) {
+      err.writeln('prooflang: cannot run $lake: ${e.message}');
+      return false;
     }
     final after = mathlibStatus(target);
     if (after is MathlibUnusable) {
-      out.writeln(
+      err.writeln(
         'prooflang: the set-up Mathlib is not usable: '
         '${after.problem}',
       );
@@ -306,26 +363,51 @@ final class MathlibSetup {
     return true;
   }
 
-  /// Says whether `build` and `verify` find [folder] by themselves, or how
-  /// to point them at it.
+  /// Says whether `build` and `verify` will use [folder], decided as they
+  /// decide it ([MathlibLocator.locate]): `$PROOFLANG_LEAN_PACKAGES`, or an
+  /// earlier folder holding the pinned Mathlib, takes precedence over it.
+  /// Otherwise, how to point them at it. Used by [install] after a setup,
+  /// and when the folder was already set up.
   void _howToUse(String folder) {
-    final found = mathlibSuggestedFolders(locator)
-        .any((f) => p.equals(f, folder));
-    if (found) {
+    MathlibLocation? used;
+    try {
+      used = locator.locate();
+    } on LeanSetupError {
+      used = null;
+    }
+    if (used != null && p.equals(used.workspace, folder)) {
       out.writeln('`prooflang build` and `verify` find it automatically.');
       return;
     }
+    if (used != null) {
+      // An explicit setting names a packages directory, not necessarily
+      // inside a workspace: say what it names. A folder found
+      // automatically is a workspace, whose prebuilt files can be checked.
+      final automatic = used.source == MathlibSource.automatic;
+      out.writeln(
+        'note: `prooflang build` and `verify` will use the Mathlib at '
+        '${automatic ? used.workspace : used.packagesDir} instead '
+        '(${used.source.description}).',
+      );
+      if (automatic) {
+        if (mathlibStatus(used.workspace) case MathlibUnusable(
+          :final problem,
+        )) {
+          out.writeln('  It is not ready: $problem.');
+        }
+      }
+    }
     final packages = p.join(folder, '.lake', 'packages');
     out.writeln(
-      'It is not a folder ProofLang looks in by itself; point it there '
-      'with one of:\n'
+      'To use this one, point ProofLang at it with one of:\n'
       '  --lean-packages $packages\n'
       '  ${_setEnvHint(packages)}\n'
       '  prooflang.toml: [lean] packages = "$packages"',
     );
   }
 
-  /// How to install Lean (elan) on this platform.
+  /// How to install Lean (elan) on this platform: for [install]'s message
+  /// when no `lake` is found.
   String _installLeanHint() => switch (locator.platform) {
     HostPlatform.windows =>
       'curl -O --location https://elan.lean-lang.org/elan-init.ps1; '
@@ -333,12 +415,14 @@ final class MathlibSetup {
     _ => 'curl https://elan.lean-lang.org/elan-init.sh -sSf | sh',
   };
 
-  /// How to set [leanPackagesEnv] to [packages] in this platform's shell.
+  /// How to set [leanPackagesEnv] to [packages] in this platform's shell:
+  /// one of [_howToUse]'s ways to point ProofLang at a folder.
   String _setEnvHint(String packages) => switch (locator.platform) {
     HostPlatform.windows => 'setx $leanPackagesEnv "$packages"',
     _ => 'export $leanPackagesEnv="$packages"',
   };
 
+  /// [bytes] in GB, one decimal: for [install]'s free-space warning.
   static String _gb(int bytes) =>
       '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
 }

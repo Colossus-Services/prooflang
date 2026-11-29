@@ -75,8 +75,9 @@ update` and `lake exe cache get`. That downloads the prebuilt files, so
 nothing is compiled. It also checks that Lean is installed (if not, it
 prints the install command for your OS) and warns when disk space is
 short. A folder that already holds the Mathlib is left as it is
-(`--force` redoes it), and `--dry-run` shows the steps without running
-them.
+(`--force` redoes it), a folder holding anything else (your own Lean
+project, say) is refused unless `--force`, and `--dry-run` shows the steps
+without running them. Afterwards it says which Mathlib `build` will use.
 
 ProofLang uses the first Mathlib it finds:
 

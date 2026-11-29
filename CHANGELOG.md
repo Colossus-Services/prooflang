@@ -22,6 +22,13 @@ Setting up Mathlib is a ProofLang command.
     install command for the OS) and warns when less than 8 GB is free.
   - A folder already holding the Mathlib is left as it is; `--force` redoes
     it, and `--dry-run` shows the steps without running them.
+  - A folder holding anything other than a ProofLang Mathlib workspace (a
+    Lean project of your own, say) is refused unless `--force`, so its
+    lakefile and toolchain are never replaced by accident.
+  - Afterwards, it says which Mathlib `build` will actually use, as the
+    locator decides: `$PROOFLANG_LEAN_PACKAGES`, or an earlier folder,
+    takes precedence over a new one.
+  - A `~` typed at the interactive prompt is the home directory.
 - **The kernel is about 9× faster on Mathlib proofs.**
   - Lazy δ-reduction now keeps a failure cache, as Lean's kernel does.
     When two applications with the same head definition have arguments

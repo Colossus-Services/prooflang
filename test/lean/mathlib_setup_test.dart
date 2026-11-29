@@ -55,6 +55,10 @@ void main() {
         'lean',
       ),
     )..createSync(recursive: true);
+    // What setup-mathlib wrote before Lake ran.
+    for (final MapEntry(:key, :value) in mathlibWorkspaceFiles().entries) {
+      File(p.join(workspace, key)).writeAsStringSync(value);
+    }
     File(p.join(workspace, 'lake-manifest.json')).writeAsStringSync(
       jsonEncode({
         'packages': [
@@ -75,6 +79,7 @@ void main() {
   /// [failing] exits 1. [free] is the free space reported.
   MathlibSetup setup(
     StringSink out, {
+    StringSink? err,
     HostPlatform platform = HostPlatform.linux,
     Map<String, String> environment = const {},
     String? lake = '/usr/bin/lake',
@@ -85,6 +90,7 @@ void main() {
     return MathlibSetup(
       locator: locator(platform, environment: environment),
       out: out,
+      err: err,
       findLake: () => lake,
       freeBytes: (_) => free,
       run: (exe, args, dir) async {
@@ -244,6 +250,103 @@ void main() {
     }
   });
 
+  group('a folder holding something else', () {
+    test('is refused, not overwritten', () async {
+      // The user's own Lean project, say.
+      final project = Directory(p.join(home.path, 'my-lean-project'))
+        ..createSync();
+      final lakefile = File(p.join(project.path, 'lakefile.toml'))
+        ..writeAsStringSync('name = "mine"\n');
+      final err = StringBuffer();
+      expect(
+        await setup(StringBuffer(), err: err).install(folder: project.path),
+        isFalse,
+      );
+      expect('$err', allOf(contains('holds other files'), contains('--force')));
+      expect(lakefile.readAsStringSync(), 'name = "mine"\n');
+      expect(ran, isEmpty);
+    });
+
+    test('is set up with --force', () async {
+      final project = Directory(p.join(home.path, 'forced'))..createSync();
+      File(p.join(project.path, 'other.txt')).writeAsStringSync('x');
+      final s = setup(StringBuffer());
+      expect(await s.install(folder: project.path, force: true), isTrue);
+      expect(ran, hasLength(2));
+    });
+
+    test('an empty folder is fine', () async {
+      final empty = Directory(p.join(home.path, 'empty'))..createSync();
+      expect(await setup(StringBuffer()).install(folder: empty.path), isTrue);
+    });
+  });
+
+  group('after a setup, it says which Mathlib build will use', () {
+    test(r'$PROOFLANG_LEAN_PACKAGES takes precedence', () async {
+      final out = StringBuffer();
+      final s = setup(out, environment: {leanPackagesEnv: '/elsewhere/pkgs'});
+      expect(await s.install(), isTrue);
+      expect(
+        '$out',
+        contains(
+          'will use the Mathlib at /elsewhere/pkgs instead '
+          '($leanPackagesEnv)',
+        ),
+      );
+      expect('$out', isNot(contains('find it automatically')));
+    });
+
+    test(
+      'an earlier folder with the pinned Mathlib takes precedence',
+      () async {
+        // macOS: folder [1] has the pinned Mathlib but no prebuilt files (an
+        // interrupted download); build would use it, not the new [2].
+        final out = StringBuffer();
+        final s = setup(out, platform: HostPlatform.macos);
+        fakeWorkspace(s.suggested(1)!, prebuilt: false);
+        expect(await s.install(folder: s.suggested(2)), isTrue);
+        expect(
+          '$out',
+          allOf(
+            contains('will use the Mathlib at ${s.suggested(1)}'),
+            contains('It is not ready'),
+            contains('--lean-packages'),
+          ),
+        );
+      },
+    );
+  });
+
+  test('a file-system failure is an error, not a crash', () async {
+    // A folder under a file cannot be created.
+    final blocker = File(p.join(home.path, 'blocker'))..writeAsStringSync('');
+    final err = StringBuffer();
+    final ok = await setup(
+      StringBuffer(),
+      err: err,
+    ).install(folder: p.join(blocker.path, 'sub'));
+    expect(ok, isFalse);
+    expect('$err', contains('cannot set up'));
+  });
+
+  test('failures go to the error output', () async {
+    final out = StringBuffer(), err = StringBuffer();
+    expect(await setup(out, err: err, lake: null).install(), isFalse);
+    expect('$err', contains('Lean is not installed'));
+    expect('$out', isNot(contains('Lean is not installed')));
+  });
+
+  test('--dry-run without Lean still shows the steps, and fails', () async {
+    final out = StringBuffer(), err = StringBuffer();
+    final ok = await setup(out, err: err, lake: null).install(dryRun: true);
+    expect(ok, isFalse);
+    expect(
+      '$out',
+      allOf(contains('write lakefile.toml'), contains('run lake update')),
+    );
+    expect('$err', contains('Lean is not installed'));
+  });
+
   test('a failing Lake step stops the setup and says so', () async {
     final out = StringBuffer();
     expect(await setup(out, failing: {'update'}).install(), isFalse);
@@ -268,7 +371,7 @@ void main() {
       expect(
         '$out',
         allOf(
-          contains('not a folder ProofLang looks in'),
+          contains('To use this one, point ProofLang at it'),
           contains('--lean-packages ${p.join(dir, '.lake', 'packages')}'),
           contains(hint),
         ),
@@ -290,7 +393,7 @@ void main() {
           SetupMathlibCommand(
             out,
             err,
-            setup: (o) => setup(o, platform: HostPlatform.macos),
+            setup: (o, e) => setup(o, err: e, platform: HostPlatform.macos),
             readLine: () => input.moveNext() ? input.current : null,
           ),
         );
@@ -327,6 +430,24 @@ void main() {
         final dir = p.join(home.path, 'typed');
         final (ok, _) = await command(['-i'], answers: [dir]);
         expect(ok, isTrue);
+        expect(ran.first, startsWith(dir));
+      });
+
+      test('a typed ~ is the home directory', () async {
+        // No shell expands it at the prompt.
+        final (ok, _) = await command(['-i'], answers: ['~/typed-home']);
+        expect(ok, isTrue);
+        expect(ran.first, startsWith(p.join(home.path, 'typed-home')));
+      });
+
+      test('a folder named by digits is typed as a path', () async {
+        // `2026` is a list number (and not one here); a path to a folder
+        // named 2026 is taken as a folder. (Under the test's home: a
+        // relative `./2026` would land in the working directory.)
+        final dir = p.join(home.path, '2026');
+        final (ok, text) = await command(['-i'], answers: ['2026', dir]);
+        expect(ok, isTrue);
+        expect(text, contains('type ./2026'));
         expect(ran.first, startsWith(dir));
       });
 
@@ -369,6 +490,12 @@ void main() {
         expect(ok, isNull, reason: '$args');
         expect(text, contains('give one of'), reason: '$args');
       }
+    });
+
+    test('--list with an install option is a usage error', () async {
+      final (ok, text) = await command(['--list', '--select', '1']);
+      expect(ok, isNull);
+      expect(text, contains('--list installs nothing'));
     });
 
     test('--list installs nothing', () async {
