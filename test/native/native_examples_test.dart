@@ -73,14 +73,14 @@ void main() {
     }
   }, timeout: const Timeout(Duration(minutes: 5)));
 
-  test('Euclid: its hand-written proofs, natively', () async {
-    // `example/lean_to_prooflang/euclid`: Euclid's theorem and its lemmas,
-    // their Lean tactic proofs run natively (`have`, `rcases`, `rw … at`,
-    // `induction … using Nat.strongRecOn`, …). Left to Lean: the three
-    // `strategy automatic` claims that chain implications.
-    final tmp = Directory.systemTemp.createTempSync('prooflang_euclid_');
+  /// The `build --native` records of the example project in [directory]
+  /// (its `.prooflang` files, copied to a temporary directory so the
+  /// build's outputs stay out of the repository). For the Euclid and
+  /// Euler tests.
+  Future<List<Map<String, Object?>>> nativeRecords(String directory) async {
+    final tmp = Directory.systemTemp.createTempSync('prooflang_example_');
     addTearDown(() => tmp.deleteSync(recursive: true));
-    for (final f in Directory('example/lean_to_prooflang/euclid').listSync()) {
+    for (final f in Directory(directory).listSync()) {
       if (f is File && f.path.endsWith('.prooflang')) {
         f.copySync('${tmp.path}/${f.uri.pathSegments.last}');
       }
@@ -92,28 +92,66 @@ void main() {
       err: StringBuffer(),
     );
     final json = jsonDecode(out.toString()) as Map;
-    final records = (json['records'] as List).cast<Map<String, Object?>>();
-    expect(
-      {
-        for (final r in records)
-          if (r['status'] == 'verified') r['declaration'],
-      },
-      {
-        'Euclid.factorial_pos',
-        'Euclid.dvd_factorial',
-        'Euclid.exists_prime_factor',
-        'Euclid.euclid',
-        'Euclid.prime_iff',
-        'Euclid.euclid_mathlib',
-        'EuclidAutomated.prime_iff',
-        'EuclidAutomated.exists_prime_factor',
-        'Imported.exists_infinite_primes',
-      },
-    );
-    for (final r in records.where((r) => r['status'] == 'verified')) {
+    return (json['records'] as List).cast<Map<String, Object?>>();
+  }
+
+  /// Checks that every one of [records] is verified by ProofLang's kernel
+  /// and linked by hash, and that they are the [expected] declarations.
+  void expectAllNative(
+    List<Map<String, Object?>> records,
+    Set<String> expected,
+  ) {
+    expect({for (final r in records) r['declaration']}, expected);
+    for (final r in records) {
+      expect(r['status'], 'verified', reason: '${r['declaration']}');
       expect(r['checker'], 'prooflangKernel');
       expect(r['link'], 'hash');
     }
+  }
+
+  test('Euclid: all of it, natively', () async {
+    // `example/lean_to_prooflang/euclid`: Euclid's theorem and its lemmas,
+    // their Lean tactic proofs run natively (`have`, `rcases`, `rw … at`,
+    // `induction … using Nat.strongRecOn`, …). Since 0.21.0 also the
+    // automated module's claims that chain implications (modus ponens, a
+    // case split on `p ≤ n → p = 1`, a witness from `∃`).
+    expectAllNative(await nativeRecords('example/lean_to_prooflang/euclid'), {
+      'Euclid.factorial_pos',
+      'Euclid.dvd_factorial',
+      'Euclid.exists_prime_factor',
+      'Euclid.euclid',
+      'Euclid.prime_iff',
+      'Euclid.euclid_mathlib',
+      'EuclidAutomated.prime_iff',
+      'EuclidAutomated.exists_prime_factor',
+      'EuclidAutomated.prime_factor_large',
+      'EuclidAutomated.euclid',
+      'EuclidAutomated.euclid_mathlib',
+      'Imported.exists_infinite_primes',
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('Euler: all of it, natively', () async {
+    // `example/lean_to_prooflang/euler` (since 0.21.0): `Finset` filters,
+    // images and products, their decidability as Lean picks it, `calc`
+    // over congruences, `conv_rhs`, `strategy search`, and Mathlib's
+    // group-theoretic `Nat.ModEq.pow_totient`, its proof in the snapshot.
+    expectAllNative(await nativeRecords('example/lean_to_prooflang/euler'), {
+      for (final m in ['Euler', 'EulerAutomated'])
+        for (final t in [
+          'mul_mod_mem',
+          'mul_mod_injective',
+          'image_mul_mod',
+          'prod_mul_mod',
+          'prod_coprime',
+          'euler',
+          'totient_prime',
+          'fermat',
+        ])
+          '$m.$t',
+      'Imported.pow_totient',
+      'Bridge.euler_mathlib',
+    });
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('proves exactly its pinned obligations natively', () async {

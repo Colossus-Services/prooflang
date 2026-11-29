@@ -410,17 +410,30 @@ in `NativeReal.lean`, as no instance search is done.
 ProofLang's own structured proofs. Each claim and each link of a `calc:`
 is proved natively by its own step, then they are assembled. The claims
 become β-redexes under the context, and the links are chained by
-`Eq.subst` or the carrier's transitivity. **Euclid**
-(`example/lean_to_prooflang/euclid`) proves 9 of its 12 obligations
-natively, Euclid's theorem included, pinned by
+`Eq.subst` or the carrier's transitivity. `strategy search` tries
+`apply L` with each lemma the index offers, and the prover chains
+implications as `omega` does: modus ponens, a case split on an order
+comparison, witnesses taken from `∃` hypotheses.
+
+**Finite sets** (since 0.21.0): `Finset`, `range`, `card`, `filter`,
+images and `∏`/`∑` elaborate as Lean writes them. Their decidability is
+synthesized as Lean's search finds it (`gcd n r = 1` by
+`Nat.instDecidableCoprime`), and membership goes through `SetLike`. In
+`by:` blocks: Lean's `calc`, `conv_lhs`/`conv_rhs => rw`, `rw` with a
+definition's name, `≡ [MOD n]`, and `∏ x ∈ s, f`. The Mathlib snapshot
+carries Mathlib's group-theoretic `Nat.ModEq.pow_totient` with its whole
+proof, which the kernel re-checks on each build.
+
+**Euclid** (`example/lean_to_prooflang/euclid`) proves all 12 of its
+obligations natively, and **Euler** (`…/euler`) all 18, both pinned by
 `test/native/native_examples_test.dart`.
 
 Next, by value:
-- `Finset` and decidability instances (`Finset.filter`'s `DecidablePred`,
-  built from a decidable equality), for Euler;
 - more of ℝ: linear arithmetic over ordered fields (`linarith`'s job),
   and ring identities over ℝ;
-- more tactics: `cases`, `conv`, `simp` with lemma sets.
+- more tactics: `cases`, `conv` beyond a rewrite, `simp` with lemma sets;
+- decidability of more predicates (`Nat.Prime`), and `Finset` over other
+  carriers.
 
 ## Plan
 

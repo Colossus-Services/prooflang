@@ -1130,11 +1130,14 @@ final class NativeElaborator {
       // `0` and `1` at a carrier with a class instance in scope: through
       // its `Zero`/`One` (`@One.toOfNat1 G (… inst)`).
       case IrNatLit(:final value, :final type)
-          when type is! IrHole &&
+          when env != null &&
+              type is! IrHole &&
               !_isNat(type) &&
               !_isInt(type) &&
               value <= BigInt.one:
-        return _classNumeral(value, go(type));
+        final carrier = go(type);
+        _checkInstanceChoice(carrier, fixed: false);
+        return _classNumeral(value, carrier);
       case IrUnary(op: IrUnaryOp.neg, :final operand):
         final x = go(operand);
         return switch (_numericCarrier(x)) {
@@ -1196,16 +1199,15 @@ final class NativeElaborator {
       case IrQuant(:final kind, :final binder, :final bound?, :final body)
           when kind == IrQuantKind.forall || kind == IrQuantKind.exists:
         final set = go(bound);
-        final (alpha, u) = _setElement(set);
+        final (alpha, u, finite) = _collectionElement(set);
         // `x ∈ S` under the binder x (S and its type lifted past it).
-        final alpha1 = liftLooseBVars(alpha, 1);
-        final mem = mkApp(_c('Membership.mem', [u, u]), [
-          alpha1,
-          App(_c('Set', [u]), alpha1),
-          App(_c('Set.instMembership', [u]), alpha1),
+        final mem = _membership(
+          liftLooseBVars(alpha, 1),
+          u,
           liftLooseBVars(set, 1),
           BVar(0),
-        ]);
+          finite: finite,
+        );
         final p = _under([alpha], () => go(body, 1));
         final name = KName.parse(binder.name);
         if (kind == IrQuantKind.forall) {
@@ -1494,14 +1496,8 @@ final class NativeElaborator {
       // set first.
       case IrBinaryOp.mem || IrBinaryOp.notMem:
         final set = b();
-        final (alpha, u) = _setElement(set);
-        final mem = mkApp(_c('Membership.mem', [u, u]), [
-          alpha,
-          App(_c('Set', [u]), alpha),
-          App(_c('Set.instMembership', [u]), alpha),
-          set,
-          a,
-        ]);
+        final (alpha, u, finite) = _collectionElement(set);
+        final mem = _membership(alpha, u, set, a, finite: finite);
         return op == IrBinaryOp.mem ? mem : App(_c('Not'), mem);
       case IrBinaryOp.subset:
         final (alpha, u) = _setElement(a);
@@ -1820,38 +1816,87 @@ final class NativeElaborator {
     return type is Pi && type.info != BinderInfo.defaultInfo ? entry : null;
   }
 
-  /// [entry]'s Lean constant applied to [args] (the IR's, type arguments
-  /// first), its instance arguments resolved ([_resolve]'s search, for the
-  /// whole class application). For [_t].
+  /// [entry]'s Lean constant applied to [args] (the IR's: one per binder
+  /// of [entry]'s IR type, type arguments included), its universes read
+  /// off the type arguments and its instance arguments synthesized
+  /// ([_instanceFor]). For [_t]: class functions (`inv`) and polymorphic
+  /// standard ones (`card`, `filter`, `∏`, images).
   Expr _classApplication(StdEntry entry, List<Expr> args) {
-    // The IR passes a polymorphic function's type arguments explicitly
-    // (`inv(a)` is `inv(G, a)`): they fill the Lean constant's implicit
-    // binders, in order, as its other arguments fill the explicit ones;
-    // only its instance binders are left, to [_resolve]'s search.
     if (args.isEmpty) throw NativeUnsupported('${entry.ref.name} alone');
     final name = KName.parse(entry.leanConstant);
     final decl = env![name]!;
-    // The carrier as written (`Set α`, an alias: not unfolded).
-    final carrier = args.first;
-    _checkInstanceChoice(carrier, fixed: false);
-    final u = _universeOf(carrier);
-    if (decl.levelParams.length != 1) {
+    // The IR's binders: which arguments are type arguments (implicit in
+    // the IR), and their names.
+    final irBinders = <IrBinder>[];
+    for (var t = entry.type; t is IrPi; t = t.body) {
+      irBinders.add(t.binder);
+    }
+    // Fewer arguments than binders is a partial application (`inv(G)`, a
+    // function value): the rest stay unapplied.
+    if (args.length > irBinders.length) {
       throw NativeUnsupported('the function ${entry.ref.name} here');
     }
-    var type = instantiateLevels(decl.type, decl.levelParams, [u]);
-    Expr f = Const(name, [u]);
+    final irImplicit = <String, Expr>{};
+    final explicitArgs = <Expr>[];
+    for (var i = 0; i < args.length; i++) {
+      if (irBinders[i].info.name == 'implicit') {
+        irImplicit[irBinders[i].name] = args[i];
+      } else {
+        explicitArgs.add(args[i]);
+      }
+    }
+    // The Lean constant's implicit binders take the IR's type arguments by
+    // name (`Finset.prod {β α}` and the IR's `∏ α β` name them alike),
+    // else, when no name matches at all, in order; each one's universe
+    // (`{α : Type u}`) from its sort. A partial match is refused: the
+    // binders left over could not be told apart.
+    final leanImplicit = [
+      for (Expr t = decl.type; t is Pi; t = t.body)
+        if (t.info == BinderInfo.implicit) t,
+    ];
+    final byName = leanImplicit.every(
+      (t) => irImplicit.containsKey('${t.name}'),
+    );
+    if (!byName &&
+        leanImplicit.any((t) => irImplicit.containsKey('${t.name}'))) {
+      throw NativeUnsupported('the function ${entry.ref.name} here');
+    }
+    final byOrder = [...irImplicit.values];
+    if (leanImplicit.length != byOrder.length) {
+      throw NativeUnsupported('the function ${entry.ref.name} here');
+    }
+    final implicitValues = <Expr>[];
+    final levels = <KName, Level>{};
+    for (var i = 0; i < leanImplicit.length; i++) {
+      final t = leanImplicit[i];
+      final value = byName ? irImplicit['${t.name}']! : byOrder[i];
+      implicitValues.add(value);
+      switch (t.type) {
+        case Sort(level: LSucc(of: LParam(:final name))):
+          levels[name] = _universeOf(value);
+        case Sort(level: LParam(:final name)):
+          levels[name] = _sortLevel(value);
+        default:
+          throw NativeUnsupported('the function ${entry.ref.name} here');
+      }
+    }
+    if (decl.levelParams.any((p) => !levels.containsKey(p))) {
+      throw NativeUnsupported('the function ${entry.ref.name} here');
+    }
+    final us = [for (final p in decl.levelParams) levels[p]!];
+    var type = instantiateLevels(decl.type, decl.levelParams, us);
+    Expr f = Const(name, us);
+    var implicit = 0;
     var explicit = 0;
     while (type is Pi) {
       final pi = type;
       final Expr arg;
       if (pi.info == BinderInfo.instImplicit) {
-        final found = _instancesResolved.resolve(pi.type, _localInstances());
-        if (found == null) {
-          throw NativeUnsupported('no instance for ${entry.ref.name} here');
-        }
-        arg = found;
-      } else if (explicit < args.length) {
-        arg = args[explicit++];
+        arg = _instanceFor(pi.type, entry.ref.name);
+      } else if (pi.info == BinderInfo.implicit) {
+        arg = implicitValues[implicit++];
+      } else if (explicit < explicitArgs.length) {
+        arg = explicitArgs[explicit++];
       } else {
         break;
       }
@@ -1859,10 +1904,117 @@ final class NativeElaborator {
       // (The arguments are open: terms under the statement's scope.)
       type = instantiate1Open(pi.body, arg);
     }
-    if (explicit != args.length) {
+    if (explicit != explicitArgs.length) {
       throw NativeUnsupported('the function ${entry.ref.name} here');
     }
     return f;
+  }
+
+  /// An instance of [goal] (an instance binder's type, its arguments
+  /// filled), as Lean synthesizes it: decidability by [_decide] (a
+  /// predicate's pointwise, `DecidablePred p` as `λ x, …`), decidable
+  /// equality at ℕ and ℤ by their instances, a class by the resolver.
+  /// [NativeUnsupported] otherwise. For [_classApplication], whose
+  /// function [what] names.
+  Expr _instanceFor(Expr goal, String what) {
+    final (head, args) = appSpine(goal);
+    final cls = head is Const ? '${head.name}' : '';
+    // Lean might take a local instance at this carrier instead
+    // ([_checkInstanceChoice]): decidability is written here by hand
+    // (fixed: any local one refuses), a class resolved as Lean would
+    // (two or more refuse).
+    if (args.isNotEmpty) {
+      _checkInstanceChoice(
+        args.first,
+        fixed: const {
+          'DecidablePred',
+          'DecidableEq',
+          'Decidable',
+        }.contains(cls),
+      );
+    }
+    switch (cls) {
+      case 'DecidablePred' when args.length == 2:
+        final alpha = args[0];
+        final p = liftLooseBVars(args[1], 1);
+        return Lam(
+          KName.parse('a'),
+          alpha,
+          _under([alpha], () => _decide(_headBeta(App(p, BVar(0))))),
+        );
+      case 'DecidableEq' when args.length == 1:
+        return switch (args.single) {
+          Const(name: final n) when '$n' == 'Nat' => _c('instDecidableEqNat'),
+          Const(name: final n) when '$n' == 'Int' => _c('Int.instDecidableEq'),
+          _ => throw NativeUnsupported('decidable equality for $what here'),
+        };
+      case 'Decidable' when args.length == 1:
+        return _decide(args.single);
+    }
+    final found = _instancesResolved.resolve(goal, _localInstances());
+    if (found == null) throw NativeUnsupported('no instance for $what here');
+    return found;
+  }
+
+  /// A `Decidable p` instance for the proposition [p], as Lean's instance
+  /// search finds it: `gcd m n = 1` by `Nat.instDecidableCoprime` (Lean
+  /// sees `Nat.Coprime`, reducible, through it), equality and the order on
+  /// ℕ by `instDecidableEqNat`/`Nat.decLe`/`Nat.decLt`, equality on ℤ by
+  /// `Int.instDecidableEq`, and the connectives from their parts. For
+  /// [_instanceFor], which synthesizes filters' predicates.
+  Expr _decide(Expr p) {
+    final (head, args) = appSpine(p);
+    final name = head is Const ? '${head.name}' : '';
+    bool isNat(Expr t) => t is Const && '${t.name}' == 'Nat';
+    bool isInt(Expr t) => t is Const && '${t.name}' == 'Int';
+    switch (name) {
+      case 'Eq' when args.length == 3 && isNat(args[0]):
+        final (g, gArgs) = appSpine(args[1]);
+        if (g is Const &&
+            '${g.name}' == 'Nat.gcd' &&
+            gArgs.length == 2 &&
+            _isNatOne(args[2])) {
+          return mkApp(_c('Nat.instDecidableCoprime'), gArgs);
+        }
+        return mkApp(_c('instDecidableEqNat'), [args[1], args[2]]);
+      case 'Eq' when args.length == 3 && isInt(args[0]):
+        return mkApp(_c('Int.instDecidableEq'), [args[1], args[2]]);
+      case 'LE.le' when args.length == 4 && isNat(args[0]):
+        return mkApp(_c('Nat.decLe'), [args[2], args[3]]);
+      case 'LT.lt' when args.length == 4 && isNat(args[0]):
+        return mkApp(_c('Nat.decLt'), [args[2], args[3]]);
+      case 'And' || 'Or' when args.length == 2:
+        return mkApp(
+          _c(name == 'And' ? 'instDecidableAnd' : 'instDecidableOr'),
+          [args[0], args[1], _decide(args[0]), _decide(args[1])],
+        );
+      case 'Not' when args.length == 1:
+        return mkApp(_c('instDecidableNot'), [args[0], _decide(args[0])]);
+    }
+    throw const NativeUnsupported('a filter by an undecided predicate');
+  }
+
+  /// Whether [e] is the numeral `1 : ℕ` as Lean writes it (`@OfNat.ofNat ℕ
+  /// 1 (instOfNatNat 1)`). For [_decide].
+  static bool _isNatOne(Expr e) {
+    final (head, args) = appSpine(e);
+    return head is Const &&
+        '${head.name}' == 'OfNat.ofNat' &&
+        args.length == 3 &&
+        args[1] == NatLit(BigInt.one);
+  }
+
+  /// [e] with its head β-reduced (`(λ x, b) a` → `b[a]`), open arguments
+  /// lifted ([instantiate1Open]). For [_instanceFor]'s pointwise
+  /// predicates.
+  static Expr _headBeta(Expr e) {
+    final (head, args) = appSpine(e);
+    var f = head;
+    var i = 0;
+    while (f is Lam && i < args.length) {
+      f = instantiate1Open(f.body, args[i++]);
+    }
+    return mkApp(f, args.sublist(i));
   }
 
   /// The standard function heading the application [t] (`sqrt`) when the
@@ -1875,9 +2027,55 @@ final class NativeElaborator {
     return env?[KName.parse(entry.leanConstant)] == null ? null : entry;
   }
 
+  /// The element type and universe of the set or finite set [s], and
+  /// whether it is finite (`s : Finset.{u} α` gives `(α, u, true)`). For
+  /// membership and bounded quantifiers ([_membership]).
+  (Expr, Level, bool) _collectionElement(Expr s) {
+    if (env?[KName.parse('Finset')] != null) {
+      final type = TypeChecker(env!).whnfCore(_typeOf(s));
+      final (head, args) = appSpine(type);
+      if (head is Const &&
+          '${head.name}' == 'Finset' &&
+          args.length == 1 &&
+          head.levels.length == 1) {
+        return (args.single, head.levels.single, true);
+      }
+    }
+    final (alpha, u) = _setElement(s);
+    return (alpha, u, false);
+  }
+
+  /// `x ∈ s` for [s] a set or ([finite]) a finite set of [alpha] at the
+  /// universe [u], as Lean elaborates it: `@Membership.mem α (Set α)
+  /// (Set.instMembership α) s x`, or through `SetLike` for `Finset`
+  /// (`@SetLike.instMembership (Finset α) α (Finset.instSetLike α)`).
+  Expr _membership(
+    Expr alpha,
+    Level u,
+    Expr s,
+    Expr x, {
+    required bool finite,
+  }) {
+    final collection = App(_c(finite ? 'Finset' : 'Set', [u]), alpha);
+    final instance = finite
+        ? mkApp(_c('SetLike.instMembership', [u, u]), [
+            collection,
+            alpha,
+            App(_c('Finset.instSetLike', [u]), alpha),
+          ])
+        : App(_c('Set.instMembership', [u]), alpha);
+    return mkApp(_c('Membership.mem', [u, u]), [
+      alpha,
+      collection,
+      instance,
+      s,
+      x,
+    ]);
+  }
+
   /// The element type and universe of the set [s] (`s : Set.{u} α` gives
   /// `(α, u)`), its type inferred by the kernel. For [_binary]'s set
-  /// operators and [_t]'s quantifiers bounded by a set.
+  /// operators and [_collectionElement].
   (Expr, Level) _setElement(Expr s) {
     if (env?[KName.parse('Set')] == null) {
       throw const NativeUnsupported('sets without the Mathlib snapshot');

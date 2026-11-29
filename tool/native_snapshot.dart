@@ -41,7 +41,7 @@ const snapshotRoots = [
   'Nat.lt_or_gt_of_ne', 'funext',
   'Nat.strongRecOn', 'Classical.not_forall', 'Classical.not_imp',
   'Nat.zero_dvd', 'Nat.lt_or_eq_of_le', 'Nat.mul_pos', 'Nat.succ_pos',
-  'Nat.le_of_not_lt', 'Nat.dvd_add_right', 'Nat.dvd_refl',
+  'Nat.le_of_not_lt', 'Nat.lt_of_not_le', 'Nat.dvd_add_right', 'Nat.dvd_refl',
   // Chaining a calculation (native_plans.dart, _transitivity).
   'Nat.lt_of_le_of_lt', 'Nat.lt_of_lt_of_le', 'Nat.lt_trans',
   'Int.le_trans', 'Int.lt_of_le_of_lt', 'Int.lt_of_lt_of_le', 'Int.lt_trans',
@@ -139,6 +139,27 @@ const mathlibSnapshotRoots = [
   'Nat.Prime', 'Nat.prime_def', 'Nat.factorial', 'Nat.factorial_pos',
   'Nat.dvd_factorial', 'Nat.dvd_one', 'Nat.exists_prime_and_dvd',
   'Nat.exists_infinite_primes',
+  // Finite sets (`Finset`, `range`, `card`, `filter`, images, products),
+  // their membership and decidability, congruences, the totient, and the
+  // lemmas Euler's proofs cite.
+  'Finset', 'Finset.range', 'Finset.card', 'Finset.filter', 'Finset.image',
+  'Finset.prod', 'Finset.instSetLike', 'SetLike.instMembership',
+  'Nat.instCommMonoid', 'instDecidableEqNat', 'Nat.decLe', 'Nat.decLt',
+  'instDecidableAnd', 'instDecidableOr', 'instDecidableNot',
+  'Nat.instDecidableCoprime', 'Nat.Coprime', 'Nat.ModEq', 'Nat.totient',
+  'Nat.gcd', 'Finset.mem_filter', 'Finset.mem_range', 'Finset.mem_image',
+  'Nat.mod_lt', 'Nat.Coprime.mul_right', 'Nat.Coprime.symm', 'Nat.gcd_comm',
+  'Nat.gcd_rec', 'Nat.ModEq.cancel_left_of_coprime',
+  'Nat.ModEq.cancel_right_of_coprime', 'Nat.mod_eq_of_lt',
+  'Finset.eq_of_subset_of_card_le', 'Finset.card_image_of_injOn',
+  'Finset.prod_image', 'Nat.Coprime.prod_left', 'Finset.prod_const',
+  'Finset.prod_mul_distrib', 'Finset.prod_nat_mod', 'Nat.totient_prime',
+  'Nat.Prime.coprime_iff_not_dvd', 'Nat.ModEq.trans', 'Nat.ModEq.refl',
+  'Nat.ModEq.symm', 'le_refl', 'Nat.le_refl', 'Finset.instPartialOrder',
+  // `calc` over congruences: the `Trans` instances Lean's `calc` takes.
+  'Trans.trans', 'instTransOfIsTrans', 'IsPreorder.toIsTrans',
+  'IsEquiv.toIsPreorder', 'Nat.ModEq.instIsEquiv', 'instTransEq_1',
+  'instTransEq', 'Nat.instTransLe', 'Nat.ModEq.pow_totient',
   // The type, its arithmetic, order and numerals.
   'Real', 'Real.instAdd', 'Real.instSub', 'Real.instMul', 'Real.instNeg',
   'Real.instLE', 'Real.instLT', 'Real.instZero', 'Real.instOne',
