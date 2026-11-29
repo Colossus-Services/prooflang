@@ -176,6 +176,39 @@ proof size_leaf_node: strategy automatic
     },
   );
 
+  test('instance laws are proved natively, and link by hash', () async {
+    // `associative` is stated through a law (unfolded, its λ field
+    // β-reduced); `left_unit` directly. Both by linear arithmetic.
+    final (out, err) = await build('''
+module M
+
+law associative(α: Type, op: α → α → α):
+    ∀ a, b, c ∈ α: op(op(a, b), c) = op(a, op(b, c))
+
+structure Monoid:
+    carrier: Type
+    op: carrier → carrier → carrier
+    unit: carrier
+    laws:
+        associative(carrier, op)
+        left_unit: ∀ a ∈ carrier: op(unit, a) = a
+
+instance NatAdd: Monoid:
+    carrier := ℕ
+    op := λ a, b ↦ a + b
+    unit := 0
+    laws:
+        associative: strategy automatic
+        left_unit: strategy automatic
+''', json: true);
+    expect(err, contains('Native: 2 proved without Lean'), reason: err);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    for (final r in records.cast<Map<String, Object?>>()) {
+      expect(r['status'], 'verified', reason: '$r');
+      expect(r['link'], 'hash', reason: '$r');
+    }
+  });
+
   test('an equation is elaborated at its inferred type', () async {
     // `=` takes its carrier from the kernel: here `Prop`, proved by rfl.
     final (_, err) = await build(

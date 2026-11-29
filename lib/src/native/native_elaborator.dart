@@ -885,6 +885,15 @@ final class NativeElaborator {
           );
         }
         return mkApp(Const(name, const []), [for (final a in args) go(a)]);
+      // A function (`λ a, b ↦ a + b`, an instance's field in a law): the
+      // binder's type, then the body under it.
+      case IrLam(:final binder, :final body):
+        final ty = go(binder.type);
+        return Lam(
+          KName.parse(binder.name),
+          ty,
+          _under([ty], () => go(body, 1)),
+        );
       // A function type (`α → α → α`, a law's or a field's): the binder's
       // type, then the body under it.
       case IrPi(:final binder, :final body):
@@ -939,6 +948,7 @@ final class NativeElaborator {
     IrBinaryOp.lt,
     IrBinaryOp.ge,
     IrBinaryOp.gt,
+    IrBinaryOp.dvd,
   };
 
   Expr _binary(IrBinaryOp op, Expr a, Expr Function() b) {
@@ -985,6 +995,14 @@ final class NativeElaborator {
         return mkApp(_c('GE.ge', [Level.zero]), [nat, _c('instLENat'), a, b()]);
       case IrBinaryOp.gt:
         return mkApp(_c('GT.gt', [Level.zero]), [nat, _c('instLTNat'), a, b()]);
+      case IrBinaryOp.dvd:
+        // `@Dvd.dvd ℕ Nat.instDvd a b`, as Lean elaborates `a ∣ b`.
+        return mkApp(_c('Dvd.dvd', [Level.zero]), [
+          nat,
+          _c('Nat.instDvd'),
+          a,
+          b(),
+        ]);
       case IrBinaryOp.and:
         return mkApp(_c('And'), [a, b()]);
       case IrBinaryOp.or:

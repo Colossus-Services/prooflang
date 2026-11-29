@@ -1,3 +1,36 @@
+## 0.13.0
+
+Native proving reaches instance laws and divisibility.
+
+- **Instance laws, natively.** `build --native` proves them like
+  theorems: a law's obligation is its statement at the instance's fields.
+  - Laws compile natively as the definitions `λ params, statement`.
+  - The prover unfolds a project definition at the head of a goal to
+    reach its binders, and β-reduces applied λs (an instance's
+    `op := λ a, b ↦ a + b`) before arithmetic.
+  - The elaborator translates λs.
+  - Proved laws link by hash, as since 0.12.0.
+- **Divisibility over ℕ.** `a ∣ b` elaborates as Lean's
+  `@Dvd.dvd ℕ Nat.instDvd a b`, which is `∃ c, b = a * c`.
+  - The witness is found by polynomial division (`b / a`), or from a
+    divisibility hypothesis `a ∣ b'`, eliminated (`Exists.elim`) to
+    `b' = a * k`: `k + (b − b') / a`, or `k · (b / b')`.
+  - Its equation is closed by any closer. The search is untrusted; the
+    kernel checks the result.
+- **Substitution:** an equation hypothesis `x = P` (x a variable) is
+  rewritten into the goal (`Eq.mpr (congrArg …)`), then ring
+  normalisation. That reaches products, which linear combinations cannot
+  (`b · c = a · (k · c)` from `b = a · k`).
+- `Nat.zero` is 0 to the normalisers: an induction's base case is stated
+  at it.
+- **Automation benchmark: 32 of 41** with no Lean (from 30), adding
+  `dvd_mul_succ` and `two_dvd_consecutive`. The latter is the third
+  obligation that only native proving closes (Lean's strategies leave it
+  open).
+- **20-module benchmark:** its instance law `right_unit` is now proved
+  natively, the first of that benchmark.
+- **Snapshot:** 1457 declarations.
+
 ## 0.12.0
 
 Strict offline verification covers structures, laws and instance laws.

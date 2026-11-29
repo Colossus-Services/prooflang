@@ -275,6 +275,15 @@ statement linking and pins like any certificate.
     The search picks coefficients from 1 to 3; it is untrusted like the
     rest, and its result is kernel-checked;
   - `∧`, `∨`, and `∃` with small witnesses;
+  - since 0.13.0, **substitution**: an equation hypothesis `x = P` is
+    rewritten into the goal (`Eq.mpr (congrArg …)`), then ring
+    normalisation, which linear combinations cannot do across products;
+  - since 0.13.0, **divisibility** over ℕ: `a ∣ b` is `∃ c, b = a * c`.
+    The witness is found by polynomial division (`b / a`), or from a
+    divisibility hypothesis `a ∣ b'` eliminated to `b' = a * k`
+    (`k + (b − b') / a`, or `k · (b / b')`), and its equation is closed by
+    any closer. So `2 ∣ n(n+1)` holds by induction, and `a ∣ b → a ∣ b·c`
+    by substitution;
   - citation of an earlier native theorem;
   - **induction** on ℕ (`Nat.rec`) and, since 0.9.0, on the project's
     inductive types (their recursor). Each case gets one hypothesis per
@@ -282,26 +291,28 @@ statement linking and pins like any certificate.
     constructor on both sides, each field equal by any closer
     (`node(mirror(mirror(l)), v, …) = node(l, v, …)` from the hypotheses).
 
+  Instance laws are proved natively too (since 0.13.0): a law's
+  obligation is its statement at the instance's fields. The law, a
+  definition, is unfolded and its λ fields β-reduced.
+
   Anything else is reported with the reason it needs Lean.
 
   The prover's searches compare terms with a small reduction budget, so
   a "no" stays cheap; the kernel's check of the final proof is not
   budgeted that way.
 
-On the automation benchmark, **30 of 41 obligations are proved, certified
+On the automation benchmark, **32 of 41 obligations are proved, certified
 and verified with no Lean installed** (16 in 0.7.0, 25 in 0.8.0, 29 in
-0.9.0; see
-`example/automation/README.md`, pinned by
-`test/native/native_benchmark_test.dart`). Two of them, `pow2_ge_square`
-and its search variant, are obligations Lean's strategies leave open. The
-20-module benchmark proves none natively: all of its proofs are
-hand-written Lean `by:` blocks, or about ℝ and sets.
+0.9.0, 30 in 0.11.0; see `example/automation/README.md`, pinned by
+`test/native/native_benchmark_test.dart`). Three of them are obligations
+Lean's strategies leave open: `pow2_ge_square` and its search variant, and
+`two_dvd_consecutive`. The 20-module benchmark proves one natively, the
+instance law `right_unit`. The rest of its proofs are hand-written Lean
+`by:` blocks, or about ℝ and sets.
 
 Next, by value:
-- instance laws proved natively (they link strictly since 0.12.0, but
-  `build --native` leaves them to Lean);
-- `∣` (divisibility, as `∃ k, b = a * k` with ring-checked witnesses, and
-  case analysis on `n % 2` for parity);
+- case analysis on remainders (`n % 3` for `6 ∣ n(n+1)(n+2)`) and lemmas
+  such as `Nat.le_of_dvd`;
 - indexed, mutual and nested inductive types;
 - a Mathlib snapshot, for ℝ and sets.
 

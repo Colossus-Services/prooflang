@@ -16,8 +16,8 @@ Moving a row is deliberate: update the test's pins and this table together.
 |---|---|---|---|---|---|
 | `automatic` | `Automatic.prooflang` | 10 | 12 | 83% | 6 |
 | `induction(on = x)` | `Induction.prooflang` | 8 | 9 | 89% | 9 |
-| `simplify` / `rewrite` | `Simplify.prooflang` | 8 | 9 | 89% | 8 |
-| `search(depth, timeout)` | `Search.prooflang` | 7 | 8 | 88% | 7 |
+| `simplify` / `rewrite` | `Simplify.prooflang` | 8 | 9 | 89% | 9 |
+| `search(depth, timeout)` | `Search.prooflang` | 7 | 8 | 88% | 8 |
 
 `Support.prooflang` holds the definitions and helper lemmas, proved by
 explicit tactics. It is not a strategy benchmark.
@@ -34,6 +34,9 @@ and its statement linked back by hash (`doc/independent_verification.md`).
   - linear combinations of hypotheses, checked by either, also over
     polynomials (each side normalised to a sum of monomials);
   - `∧`, `∨` and `∃`;
+  - divisibility (`a ∣ b`), with witnesses found by polynomial division or
+    from a divisibility hypothesis, and substitution of an equation
+    hypothesis into the goal;
   - induction on ℕ and on the project's inductive types (`Tree`), with
     congruence on constructors.
 
@@ -41,14 +44,17 @@ and its statement linked back by hash (`doc/independent_verification.md`).
   recursive ones included. That is how the `gauss`, `sum_odd`, `pow2` and
   `Tree` induction steps close.
 - **What still needs Lean:**
-  - `∣`;
+  - number theory beyond witnesses: `six_dvd_three_consecutive` needs a
+    case split on `n % 3`, and `le_of_dvd_pos` needs `Nat.le_of_dvd`;
   - ℝ;
   - `by:` blocks.
 
-Native proving closes two obligations Lean's strategies leave open:
-`pow2_ge_square` and `pow2_ge_square_search`. Their step
-`(k+5)^2 ≤ 2·pow2(k+4)` follows from the hypothesis
-`(k+4)^2 ≤ pow2(k+4)`, times 2, once both are normalised to polynomials.
+Native proving closes three obligations Lean's strategies leave open:
+- `pow2_ge_square` and `pow2_ge_square_search`. Their step
+  `(k+5)^2 ≤ 2·pow2(k+4)` follows from the hypothesis `(k+4)^2 ≤
+  pow2(k+4)`, times 2, once both are normalised to polynomials.
+- `two_dvd_consecutive`, `2 ∣ n·(n+1)`, by induction. The step's witness
+  is the hypothesis's plus `n + 1`, since `(n+1)(n+2) − n(n+1) = 2(n+1)`.
 
 What stays open, and why:
 

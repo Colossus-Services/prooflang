@@ -108,10 +108,22 @@ NativeBuildResult buildNative({
         _addInductive(d, elaborator, kernel);
         continue;
       }
-      if (d is! IrDefinition) continue;
+      // A law is a proposition over its parameters, as Lean declares it:
+      // the definition `λ params, statement` (instance laws mention it).
+      final definition = switch (d) {
+        IrDefinition() => d,
+        IrLaw() => IrDefinition(
+          d.ref,
+          params: d.params,
+          type: IrSort.prop,
+          value: d.statement,
+        ),
+        _ => null,
+      };
+      if (definition == null) continue;
       final name = KName.parse(LeanNames.declaration(d.ref));
       try {
-        final (type, value) = elaborator.definition(d, name);
+        final (type, value) = elaborator.definition(definition, name);
         kernel.add(
           DefinitionDecl(
             name,
@@ -123,7 +135,7 @@ NativeBuildResult buildNative({
         );
         elaborator.constants[d.ref] = name;
         prover.projectDefinitions.add(name);
-        if (d.recursive) prover.recursiveDefinitions.add(name);
+        if (definition.recursive) prover.recursiveDefinitions.add(name);
       } on NativeUnsupported catch (e) {
         // Theorems mentioning it are then outside the fragment, with this
         // reason.
@@ -220,9 +232,8 @@ String? _proveOne(
   Kernel kernel,
   List<String> proved,
 ) {
-  if (a.obligation.origin is! TheoremOrigin) {
-    return 'instance laws are not proved natively yet';
-  }
+  // Theorems and instance laws alike: a law's obligation is its statement
+  // at the instance's fields.
   final plan = a.plan;
   KName? cite;
   var induction = false;

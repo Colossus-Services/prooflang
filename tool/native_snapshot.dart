@@ -47,6 +47,8 @@ const snapshotRoots = [
   'Nat.Internal.Linear.Expr.var', 'Nat.Internal.Linear.Expr.add',
   'Nat.Internal.Linear.Expr.mulL', 'Nat.Internal.Linear.Expr.mulR',
   'Lean.RArray.leaf', 'Lean.RArray.branch',
+  // Divisibility over ℕ (`a ∣ b` is `∃ c, b = a * c`), and eliminating it.
+  'Dvd.dvd', 'Nat.instDvd', 'Exists.elim',
   // Integers: the type, numerals, instances and decision procedures.
   'Int', 'Int.ofNat', 'Int.negSucc', 'instOfNat', 'Int.instAdd',
   'Int.instSub', 'Int.instMul', 'Int.instNegInt', 'Neg.neg', 'Int.instLEInt',

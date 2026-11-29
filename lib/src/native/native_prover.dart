@@ -54,7 +54,10 @@ final class NativeProver {
     final fvars = <FVar>[];
     var goal = statement;
     while (true) {
-      final w = tc.whnfCore(goal);
+      var w = tc.whnfCore(goal);
+      // A project definition at the head (a law, `associative(ℕ, op)`):
+      // unfolded to reach its binders.
+      if (w is! Pi) w = _unfoldProjectHead(tc, w) ?? w;
       if (w is! Pi) break;
       final v = tc.mkLocal(w.name, w.type);
       fvars.add(v);
@@ -70,6 +73,28 @@ final class NativeProver {
     }
     return proof == null ? null : tc.lamOver(fvars, proof);
   }
+
+  /// [e] with the project definition at its head unfolded one step (then
+  /// `whnfCore`), or null when its head is not one. For [prove], to reach
+  /// the binders of a goal stated through a definition (an instance law
+  /// is its law applied to the instance's fields).
+  Expr? _unfoldProjectHead(TypeChecker tc, Expr e) {
+    final (head, args) = appSpine(e);
+    if (head is! Const || !projectDefinitions.contains(head.name)) {
+      return null;
+    }
+    final d = env[head.name];
+    if (d is! DefinitionDecl) return null;
+    return tc.whnfCore(
+      mkApp(instantiateLevels(d.value, d.levelParams, head.levels), args),
+    );
+  }
+
+  /// [e] β-reduced at its head when it applies a λ (an instance's field
+  /// `(λ a b, a + b) x y`, once its law is unfolded), else [e]. For the
+  /// reifiers, which would otherwise take the redex for an atom.
+  static Expr _betaHead(TypeChecker tc, Expr e) =>
+      appSpine(e).$1 is Lam ? tc.whnfCore(e) : e;
 
   /// The fuel a heuristic definitional-equality test may spend
   /// ([_defEqWithin]).
@@ -203,7 +228,11 @@ final class NativeProver {
     if (hyps.isNotEmpty) {
       final combined = _fromHypotheses(tc, goal, hyps);
       if (combined != null) return combined;
+      final substituted = _ringBySubstitution(tc, goal, hyps);
+      if (substituted != null) return substituted;
     }
+    final dvd = _divisibility(tc, goal, hyps, depth);
+    if (dvd != null) return dvd;
     if (!goal.hasFVar) {
       final d = _decide(tc, goal);
       if (d != null) return d;
@@ -597,6 +626,10 @@ final class NativeProver {
     List<Expr> atoms,
     bool unfoldRecursive,
   ) {
+    final beta = _betaHead(tc, e);
+    if (!identical(beta, e)) {
+      return _polynomial(tc, beta, atoms, unfoldRecursive);
+    }
     Map<String, (List<int>, BigInt)>? go(Expr x) =>
         _polynomial(tc, x, atoms, unfoldRecursive);
     Map<String, (List<int>, BigInt)> atom(Expr x) {
@@ -614,6 +647,8 @@ final class NativeProver {
     final (h, xs) = appSpine(e);
     if (h is! Const) return atom(e);
     final n = '${h.name}';
+    // The constructor zero (an induction's base case is stated at it).
+    if (n == 'Nat.zero' && xs.isEmpty) return _constant(BigInt.zero);
     if (n == 'OfNat.ofNat' && xs.length == 3 && xs[1] is NatLit) {
       return _constant((xs[1] as NatLit).value);
     }
@@ -678,6 +713,191 @@ final class NativeProver {
   /// not, and an unfolding may already have computed a step. For
   /// [_polynomial] and [_reify].
   bool _isRecursive(DefinitionDecl d) => recursiveDefinitions.contains(d.name);
+
+  // ===================================================================
+  // Substitution and divisibility over ℕ.
+  //
+  // - Substitution: an equation hypothesis `x = P` (x a variable) is
+  //   rewritten into the goal (`Eq.mpr (congrArg (λ z, goal[z]) h)`), which
+  //   linear combinations cannot do across products (`b * c` from
+  //   `b = a * k`).
+  // - Divisibility: `a ∣ b` is `∃ c, b = a * c` (Lean's `Nat.instDvd`). The
+  //   witness c is found by polynomial division (`b / a`), or from a
+  //   divisibility hypothesis `a ∣ b'`, eliminated to `b' = a * k`:
+  //   `k + (b - b') / a` or `k * (b / b')`. The equation is then closed by
+  //   any closer (ring normalisation, hypotheses, substitution); the
+  //   search is untrusted, the kernel checks the result.
+
+  /// A proof of the equation [goal] by ring normalisation after rewriting
+  /// it with an equation hypothesis `x = P` (or `P = x`), x a variable not
+  /// in P; null when none makes it a ring identity. A closer of [_close].
+  Expr? _ringBySubstitution(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    final shape = _comparison(tc, goal);
+    if (shape == null || !shape.$1) return null;
+    for (final (proof, type) in _facts(tc, hyps)) {
+      final h = _comparison(tc, type);
+      if (h == null || !h.$1) continue;
+      final (_, hl, hr) = h;
+      for (final (x, p, xEqP) in [
+        (hl, hr, proof),
+        (hr, hl, _symm(hl, hr, proof)),
+      ]) {
+        if (x is! FVar || _mentions(p, x)) continue;
+        final body = abstractFVars(goal, [x]);
+        final rewritten = instantiate1(body, p);
+        final shapeP = _comparison(tc, rewritten);
+        if (shapeP == null) continue;
+        final identity = _ringEq(tc, shapeP.$2, shapeP.$3);
+        if (identity == null) continue;
+        // Eq.mpr (congrArg (λ z, goal[z]) (x = P)) identity : goal
+        final motive = Lam(KName.parse('z'), _c('Nat'), body);
+        final rewrite = mkApp(_c('congrArg', [_one.single, _one.single]), [
+          _c('Nat'),
+          Sort(Level.zero),
+          x,
+          p,
+          motive,
+          xEqP,
+        ]);
+        return mkApp(_c('Eq.mpr', [Level.zero]), [
+          goal,
+          rewritten,
+          rewrite,
+          identity,
+        ]);
+      }
+    }
+    return null;
+  }
+
+  /// Whether the free variable [x] occurs in [e]. For
+  /// [_ringBySubstitution] (`x = P` rewrites only when x is not in P).
+  static bool _mentions(Expr e, FVar x) =>
+      e.hasFVar && abstractFVars(e, [x]) != e;
+
+  /// `(a, b)` when [e] is `a ∣ b` over ℕ, else null. For [_divisibility],
+  /// on the goal and the hypotheses.
+  (Expr, Expr)? _dvdShape(TypeChecker tc, Expr e) {
+    final (head, args) = appSpine(tc.whnfCore(e));
+    if (head is! Const ||
+        '${head.name}' != 'Dvd.dvd' ||
+        args.length != 4 ||
+        !_isNat(args[0])) {
+      return null;
+    }
+    return (args[2], args[3]);
+  }
+
+  /// A proof of `a ∣ b` over ℕ (see the section comment), or null. A
+  /// closer of [_close]; [depth] bounds the closers of its equations.
+  Expr? _divisibility(TypeChecker tc, Expr goal, List<FVar> hyps, int depth) {
+    final shape = _dvdShape(tc, goal);
+    if (shape == null) return null;
+    final (a, b) = shape;
+    // The goal as `∃ c, b = a * c` (unfolding Dvd.dvd and the instance).
+    final exists = tc.whnf(goal);
+    final (eh, eargs) = appSpine(exists);
+    if (eh is! Const || '${eh.name}' != 'Exists' || eargs.length != 2) {
+      return null;
+    }
+    final predicate = eargs[1];
+    if (predicate is! Lam) return null;
+    // `∃ c, …` from the witness c, its equation closed in [facts].
+    Expr? withWitness(Expr c, List<FVar> facts) {
+      final equation = tc.whnfCore(instantiate1(predicate.body, c));
+      final proof = _close(tc, equation, facts, depth + 1);
+      if (proof == null) return null;
+      return mkApp(Const(KName.parse('Exists.intro'), _one), [
+        _c('Nat'),
+        predicate,
+        c,
+        proof,
+      ]);
+    }
+
+    final atoms = <Expr>[];
+    final pa = _polynomial(tc, a, atoms, true);
+    final pb = _polynomial(tc, b, atoms, true);
+    if (pa == null || pb == null) return null;
+    // 1. The quotient itself.
+    final q = _polyDivide(pb, pa);
+    if (q != null) {
+      final p = withWitness(_polynomialTerm(q, atoms), hyps);
+      if (p != null) return p;
+    }
+    // 2. From a hypothesis `a ∣ b'`: eliminated to `b' = a * k`.
+    for (final (proof, type) in _facts(tc, hyps)) {
+      final h = _dvdShape(tc, type);
+      if (h == null || !_defEqWithin(tc, h.$1, a)) continue;
+      final hExists = tc.whnf(type);
+      final (hh, hargs) = appSpine(hExists);
+      if (hh is! Const || '${hh.name}' != 'Exists' || hargs.length != 2) {
+        continue;
+      }
+      final hPredicate = hargs[1];
+      if (hPredicate is! Lam) continue;
+      final k = tc.mkLocal(KName.parse('k'), _c('Nat'));
+      final hk = tc.mkLocal(
+        KName.parse('hk'),
+        tc.whnfCore(instantiate1(hPredicate.body, k)),
+      );
+      final pb2 = _polynomial(tc, h.$2, atoms, true);
+      if (pb2 == null) continue;
+      final kAtom = _polynomial(tc, k, atoms, true)!;
+      final candidates = [
+        if (_polyDivide(_polySub(pb, pb2), pa) case final d?)
+          _polyAdd(kAtom, d),
+        if (_polyDivide(pb, pb2) case final r?) _polyMul(kAtom, r),
+      ];
+      for (final c in candidates) {
+        if (c == null || c.values.any((t) => t.$2 < BigInt.zero)) continue;
+        final inner = withWitness(_polynomialTerm(c, atoms), [...hyps, hk]);
+        if (inner == null) continue;
+        // Exists.elim h (λ k hk, ∃-intro …) : goal
+        return mkApp(Const(KName.parse('Exists.elim'), _one), [
+          _c('Nat'),
+          hPredicate,
+          goal,
+          proof,
+          tc.lamOver([k, hk], inner),
+        ]);
+      }
+    }
+    return null;
+  }
+
+  /// [a] − [b] as polynomials (coefficients may be negative): for
+  /// [_divisibility]'s witness search, before [_polyDivide].
+  static Map<String, (List<int>, BigInt)> _polySub(
+    Map<String, (List<int>, BigInt)> a,
+    Map<String, (List<int>, BigInt)> b,
+  ) => _polyAdd(a, {
+    for (final MapEntry(:key, :value) in b.entries) key: (value.$1, -value.$2),
+  });
+
+  /// [p] divided by [d] when [d] is a single monomial (a constant, an
+  /// atom, a product) dividing every term of [p] exactly, with
+  /// non-negative coefficients (a witness over ℕ); else null. For
+  /// [_divisibility].
+  static Map<String, (List<int>, BigInt)>? _polyDivide(
+    Map<String, (List<int>, BigInt)> p,
+    Map<String, (List<int>, BigInt)> d,
+  ) {
+    if (d.length != 1) return null;
+    final (dm, dc) = d.values.single;
+    if (dc <= BigInt.zero) return null;
+    final out = <String, (List<int>, BigInt)>{};
+    for (final (m, c) in p.values) {
+      if (c < BigInt.zero || c % dc != BigInt.zero) return null;
+      // m without dm (as multisets of atom indices).
+      final rest = [...m];
+      for (final i in dm) {
+        if (!rest.remove(i)) return null;
+      }
+      out[rest.join(',')] = (rest, c ~/ dc);
+    }
+    return out;
+  }
 
   /// The sum of two polynomials, for [_polynomial].
   static Map<String, (List<int>, BigInt)> _polyAdd(
@@ -909,6 +1129,16 @@ final class NativeProver {
     bool ring = false,
     bool unfoldRecursive = true,
   }) {
+    final beta = _betaHead(tc, e);
+    if (!identical(beta, e)) {
+      return _reify(
+        tc,
+        beta,
+        atoms,
+        ring: ring,
+        unfoldRecursive: unfoldRecursive,
+      );
+    }
     final prefix = ring ? '$_som.Expr' : '$_lin.Expr';
     Expr num(BigInt v) => App(_c('$prefix.num'), NatLit(v));
     Expr? go(Expr x) =>
@@ -925,6 +1155,10 @@ final class NativeProver {
     BigInt? literal(Expr x) {
       final (h, xs) = appSpine(x);
       if (x is NatLit) return x.value;
+      // The constructor zero (an induction's base case is stated at it).
+      if (h is Const && '${h.name}' == 'Nat.zero' && xs.isEmpty) {
+        return BigInt.zero;
+      }
       if (h is Const && '${h.name}' == 'OfNat.ofNat' && xs.length == 3) {
         final v = xs[1];
         if (v is NatLit) return v.value;
@@ -1347,6 +1581,8 @@ final class NativeProver {
   /// negation, and products with a numeral; anything else is an atom.
   /// For [_intValidLe].
   Expr? _intReify(TypeChecker tc, Expr e, List<Expr> atoms) {
+    final beta = _betaHead(tc, e);
+    if (!identical(beta, e)) return _intReify(tc, beta, atoms);
     Expr num(BigInt k) => App(_c('$_ilin.Expr.num'), _intLiteral(k));
     Expr atom(Expr x) {
       var i = atoms.indexWhere((a) => _defEqWithin(tc, a, x));

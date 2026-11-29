@@ -228,8 +228,13 @@ over ℤ natively. 30/41 of the automation benchmark need no Lean.
 example project, the 20-module benchmark included (23/23), verifies offline
 with no `--trust-elaboration`.
 
-**Next:** instance laws proved natively, `∣`, indexed, mutual and nested
-types, and a Mathlib snapshot for ℝ and sets.
+**0.13.0:** instance laws proved natively, divisibility over ℕ (witnesses
+by polynomial division or from hypotheses), and substitution of equation
+hypotheses. 32/41 of the automation benchmark need no Lean, three of them
+obligations Lean's strategies leave open.
+
+**Next:** case analysis on remainders, indexed, mutual and nested types,
+and a Mathlib snapshot for ℝ and sets.
 
 ## Phase 7: AI integration (Later)
 
