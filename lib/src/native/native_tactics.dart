@@ -834,16 +834,18 @@ final class _TacticParser {
         if (r != null) return r;
       case 'linarith' || 'nlinarith'
           when rest.startsWith('[') && rest.endsWith(']'):
-        final hints = [
-          for (final h in _splitTopLevel(
-            rest.substring(1, rest.length - 1),
-            ',',
-          ))
-            _termOrNull(h.trim()),
-        ];
-        if (!hints.contains(null)) {
-          return _Finish(t, hints: [for (final h in hints) h!]);
-        }
+        // Each hint that parses; one outside the term subset is left out,
+        // as one that does not elaborate is (see [_Finish.hints]).
+        return _Finish(
+          t,
+          hints: [
+            for (final h in _splitTopLevel(
+              rest.substring(1, rest.length - 1),
+              ',',
+            ))
+              ?_termOrNull(h.trim()),
+          ],
+        );
       // `conv_rhs => rw [rules]`: the conversion's one tactic a rewrite.
       case 'conv_lhs' || 'conv_rhs' when rest.startsWith('=>'):
         final inner = rest.substring(2).trim();
@@ -1754,6 +1756,10 @@ final class _Run {
         // The hints as hypotheses (`have`), each one that elaborates.
         final hinted = <(FVar, Expr)>[];
         for (final hint in t.hints) {
+          // A hint that fails part-way must leave nothing behind (assigned
+          // metavariables, postponed `by`s, retyped binders): the next
+          // hints and the prover run on the state before it.
+          final saved = _saveMetas();
           try {
             final proof = _elaborateClosed(hint, g, null);
             final h = tc.mkLocal(
@@ -1762,7 +1768,7 @@ final class _Run {
             );
             hinted.add((h, proof));
           } on _Unsupported {
-            continue;
+            _restoreMetas(saved);
           }
         }
         final p = _finish(

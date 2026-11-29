@@ -26,9 +26,12 @@ Lean (v0.21.0 proved 2), and verifies 26/26 with Lean and offline too.
   and the squares of the atoms, their sums and differences join them.
   `linarith [t, …]` and `nlinarith [t, …]` take their terms as
   hypotheses; one that does not elaborate natively is left out.
-- **Where they run.** The prover tries both on every goal, so `ring`,
+- **Where they run.** The prover tries both on its goals, so `ring`,
   `linarith`, `nlinarith`, `positivity` and `strategy automatic` close
-  these goals without Lean.
+  these goals without Lean. Linear arithmetic comes after every older
+  closer, so goals proved before still are, and only near the top. Each
+  runs within a reduction budget of its own: one that fails leaves the
+  rest to the closers after it.
 - **The Mathlib snapshot** gains the ℝ helper lemmas of `NativeReal.lean`
   (the reflection lemma, and the certificates' scaling, summing and
   contradiction lemmas), each with its proof: 14,574 declarations.

@@ -47,6 +47,10 @@ const _maxRealMonomials = 400;
 /// number grows with the square of it.
 const _maxProductFacts = 6;
 
+/// The most atoms whose pairwise sums and differences the nonlinear round
+/// squares (`(a - b)^2`, `(a + b)^2`); past it, only the atoms themselves.
+const _maxPairedAtoms = 6;
+
 /// A term over ℝ as the ring normaliser reads it: numerals, casts of
 /// natural numerals, `+`, `-`, `*`, negation, powers by a literal, and
 /// atoms (anything else, by index into a shared list). The reifier's one
@@ -119,7 +123,8 @@ extension _RealArithmetic on NativeProver {
   /// closers.
   bool _isReal(Expr e) => e is Const && identical(e.name, _realName);
 
-  /// The helper lemma [name] of `NativeReal.lean`.
+  /// The helper lemma [name] of `NativeReal.lean`: the constant every proof
+  /// below is built from (none has universe parameters).
   static Expr _helper(String name) =>
       Const(KName.parse('$_realHelpers.$name'), const []);
 
@@ -131,7 +136,9 @@ extension _RealArithmetic on NativeProver {
   // Reading terms
 
   /// [e] as a [_RealTerm] over [atoms] (shared, growing; an atom matches
-  /// an earlier one by bounded definitional equality).
+  /// an earlier one by bounded definitional equality). For [_realRingEq]
+  /// and [_certify], which share one atom list per problem so both sides
+  /// (or all facts) agree on the indices.
   _RealTerm _realTerm(TypeChecker tc, Expr e, List<Expr> atoms) {
     final beta = NativeProver._betaHead(tc, e);
     if (!identical(beta, e)) return _realTerm(tc, beta, atoms);
@@ -181,7 +188,9 @@ extension _RealArithmetic on NativeProver {
     return atom();
   }
 
-  /// [t]'s polynomial, or null past [_maxRealMonomials].
+  /// [t]'s polynomial, or null past [_maxRealMonomials]. Compared by
+  /// [_realRingEq] before the kernel evaluates anything, and the rows of
+  /// [_certify]'s simplex.
   static _RealPolynomial? _realPolynomial(_RealTerm t) {
     switch (t) {
       case _RealNumeral(:final value) || _RealNatCast(:final value):
@@ -210,10 +219,12 @@ extension _RealArithmetic on NativeProver {
     }
   }
 
-  /// The constant polynomial [c] (empty for 0).
+  /// The constant polynomial [c] (empty for 0, so no zero coefficient is
+  /// ever stored). For [_realPolynomial]'s numerals and powers.
   static _RealPolynomial _realConstant(Rational c) => c.isZero ? {} : {'': c};
 
-  /// `a + k·b`.
+  /// `a + k·b`, coefficients that cancel removed. For [_realPolynomial]'s
+  /// sums (`k = 1`) and differences (`k = -1`).
   static _RealPolynomial _realSum(
     _RealPolynomial a,
     _RealPolynomial b,
@@ -231,7 +242,8 @@ extension _RealArithmetic on NativeProver {
     return sum;
   }
 
-  /// `a · b`, or null past [_maxRealMonomials].
+  /// `a · b`, or null past [_maxRealMonomials]. For [_realPolynomial]'s
+  /// products and powers.
   static _RealPolynomial? _realProduct(_RealPolynomial a, _RealPolynomial b) {
     final product = <String, Rational>{};
     for (final x in a.entries) {
@@ -248,7 +260,9 @@ extension _RealArithmetic on NativeProver {
     return product.length > _maxRealMonomials ? null : product;
   }
 
-  /// The monomial `a · b` (both as [_RealPolynomial] keys).
+  /// The monomial `a · b` (both as [_RealPolynomial] keys): the atoms'
+  /// indices merged and sorted, so equal monomials get equal keys. For
+  /// [_realProduct].
   static String _monomialProduct(String a, String b) {
     if (a.isEmpty) return b;
     if (b.isEmpty) return a;
@@ -259,7 +273,8 @@ extension _RealArithmetic on NativeProver {
     return atoms.join(',');
   }
 
-  /// [t] as a kernel `Lean.Grind.CommRing.Expr`.
+  /// [t] as a kernel `Lean.Grind.CommRing.Expr`: the reified side
+  /// [_realRingEq] hands to `ring_eq`.
   static Expr _grindExpr(_RealTerm t) {
     const ns = 'Lean.Grind.CommRing.Expr';
     return switch (t) {
@@ -316,7 +331,8 @@ extension _RealArithmetic on NativeProver {
   }
 
   /// A proof of `a = b` over ℝ by ring normalisation (`ring_eq`), or null
-  /// when their polynomials differ.
+  /// when their polynomials differ. For [_realRing], and for [_certify]'s
+  /// closing identity (the scaled sum is zero).
   Expr? _realRingEq(TypeChecker tc, Expr a, Expr b) {
     final atoms = <Expr>[];
     final ta = _realTerm(tc, a, atoms), tb = _realTerm(tc, b, atoms);
@@ -357,7 +373,8 @@ extension _RealArithmetic on NativeProver {
   /// [NativeProver._defEqWithin].
   static const _realDenotationFuel = 4000000;
 
-  /// Whether [a] and [b] are the same polynomial.
+  /// Whether [a] and [b] are the same polynomial (Map equality compares
+  /// identity, not entries). For [_realRingEq].
   static bool _samePolynomial(_RealPolynomial a, _RealPolynomial b) =>
       a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
 
@@ -400,7 +417,8 @@ extension _RealArithmetic on NativeProver {
   }
 
   /// [goal] as a comparison over ℝ (`le`, `lt` or `eq`, its sides; `≥`
-  /// and `>` flipped), or null.
+  /// and `>` flipped), or null. For [_realLinarith], which proves `eq` as
+  /// two `le`s.
   (String, Expr, Expr)? _realGoal(TypeChecker tc, Expr goal) {
     final (h, xs) = appSpine(tc.whnfCore(goal));
     if (h is! Const) return null;
@@ -420,7 +438,7 @@ extension _RealArithmetic on NativeProver {
 
   /// A proof of `a ≤ b` ([rel] `le`) or `a < b` (`lt`) from [facts], by
   /// contradiction: the negation (`b < a`, or `b ≤ a`) a new local, its
-  /// fact refuted with the others.
+  /// fact refuted with the others. For [_realLinarith].
   Expr? _realComparisonProof(
     TypeChecker tc,
     String rel,
@@ -453,7 +471,8 @@ extension _RealArithmetic on NativeProver {
   /// The facts `0 ≤ p` / `0 < p` a hypothesis [proof] of [type] gives (none
   /// when it is no comparison over ℝ): `a ≤ b` gives `0 ≤ b - a`, `a < b`
   /// gives `0 < b - a`, `a = b` both `0 ≤ b - a` and `0 ≤ a - b`, `¬ a < b`
-  /// gives `0 ≤ a - b`, and `¬ a ≤ b` gives `0 < a - b`.
+  /// gives `0 ≤ a - b`, and `¬ a ≤ b` gives `0 < a - b`. For
+  /// [_realLinarith], over each hypothesis and its `∧` components.
   List<_RealFact> _realFactsOf(TypeChecker tc, Expr proof, Expr type) {
     var (h, xs) = appSpine(tc.whnfCore(type));
     if (h is! Const) return const [];
@@ -503,7 +522,8 @@ extension _RealArithmetic on NativeProver {
   }
 
   /// The fact the helper [helper] makes of [proof] (about `a` and `b`, its
-  /// implicit arguments), its term read off the helper's conclusion.
+  /// implicit arguments), its term read off the helper's conclusion. For
+  /// [_realFactsOf] and the negated goal of [_realComparisonProof].
   _RealFact _realFact(
     TypeChecker tc,
     String helper,
@@ -516,14 +536,18 @@ extension _RealArithmetic on NativeProver {
     return (proof: fact, term: _factTerm(tc, fact), strict: strict);
   }
 
-  /// The `p` of a proof [fact] of `0 ≤ p` or `0 < p`.
+  /// The `p` of a proof [fact] of `0 ≤ p` or `0 < p`, read off its type
+  /// (so each term is exactly what the helper's statement makes it). For
+  /// building facts, products, and [_certify]'s running sum.
   static Expr _factTerm(TypeChecker tc, Expr fact) {
     final (_, xs) = appSpine(tc.whnfCore(tc.infer(fact, inferOnly: true)));
     return xs.last;
   }
 
   /// A proof of `False` from [facts], or null: a certificate over the
-  /// facts alone, then with the nonlinear products and squares.
+  /// facts alone, then with the nonlinear products and squares. For
+  /// [_realLinarith] (contradictory hypotheses) and
+  /// [_realComparisonProof] (with the negated goal).
   Expr? _refute(TypeChecker tc, List<_RealFact> facts) {
     final atoms = <Expr>[];
     final linear = _certify(tc, facts, atoms);
@@ -536,8 +560,9 @@ extension _RealArithmetic on NativeProver {
   /// [facts] with `nlinarith`'s extra facts: the products of every two of
   /// them (`mul_nonneg`, `mul_pos`; a strict factor weakened by
   /// `le_of_lt` beside a non-strict one), when there are at most
-  /// [_maxProductFacts], and the squares of the atoms and of their
-  /// pairwise sums and differences (`sq_nonneg`).
+  /// [_maxProductFacts], and the squares of the atoms and (up to
+  /// [_maxPairedAtoms]) of their pairwise sums and differences
+  /// (`sq_nonneg`). For [_refute]'s second round.
   List<_RealFact> _withProducts(
     TypeChecker tc,
     List<_RealFact> facts,
@@ -577,9 +602,11 @@ extension _RealArithmetic on NativeProver {
     for (final f in facts) {
       _realTerm(tc, f.term, atoms);
     }
+    // The pairs only for a few atoms: their number grows with its square.
+    final pairs = atoms.length <= _maxPairedAtoms;
     final squared = <Expr>[
       ...atoms,
-      for (var i = 0; i < atoms.length; i++)
+      for (var i = 0; pairs && i < atoms.length; i++)
         for (var j = i + 1; j < atoms.length; j++) ...[
           _realArith('HSub.hSub', 'Real.instSub', atoms[i], atoms[j]),
           _realArith('HAdd.hAdd', 'Real.instAdd', atoms[i], atoms[j]),

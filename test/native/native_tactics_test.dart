@@ -850,6 +850,36 @@ theorem t(m ∈ ℕ, e: ∀ p ∈ ℕ: P(p) ↔ Q(p), h: ∃ p ∈ ℕ: Q(p) ∧
       );
     });
 
+    test('a hint the prover could not invent is used', () {
+      // `sqrt x` is an atom: no square of it helps, only the hint does.
+      const source = 'theorem t(x ∈ ℝ): sqrt(x) + 1 > 0';
+      expect(real(source, 'linarith'), isFalse);
+      expect(real(source, 'linarith [Real.sqrt_nonneg x]'), isTrue);
+    });
+
+    test('a hint that fails part-way does not sink the next', () {
+      // The first hint postpones its `by` (at an open type), then fails
+      // on an argument of another type; the second must still be used.
+      expect(
+        real(
+          'theorem t(x ∈ ℝ): sqrt(x) + 1 > 0',
+          'linarith [Nat.le_trans (by exact no_such_fact) True.intro, '
+              'Real.sqrt_nonneg x]',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a hint outside the term subset drops only itself', () {
+      expect(
+        real(
+          'theorem t(x ∈ ℝ): sqrt(x) + 1 > 0',
+          'linarith [‹x›, Real.sqrt_nonneg x]',
+        ),
+        isTrue,
+      );
+    });
+
     test('positivity: a square plus one', () {
       expect(real('theorem t(x ∈ ℝ): x^2 + 1 > 0', 'positivity'), isTrue);
     });

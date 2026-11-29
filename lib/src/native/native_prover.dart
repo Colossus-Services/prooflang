@@ -469,14 +469,11 @@ final class NativeProver {
     if (integer != null) return integer;
     final intRing = _intRing(tc, goal);
     if (intRing != null) return intRing;
-    // ℝ (native_real.dart): ring identities, then linear arithmetic near
-    // the top only (a simplex per goal, with the nonlinear round).
-    final realRing = _realRing(tc, goal);
+    // ℝ ring identities (native_real.dart), within a budget of their own:
+    // a failure inside (fuel, an unknown constant) falls through to the
+    // closers below instead of ending the strategy.
+    final realRing = _withinFuel(tc, _realFuel, () => _realRing(tc, goal));
     if (realRing != null) return realRing;
-    if (depth <= 1) {
-      final realLinear = _realLinarith(tc, goal, hyps);
-      if (realLinear != null) return realLinear;
-    }
     if (hyps.isNotEmpty) {
       final combined = _fromHypotheses(tc, goal, hyps);
       if (combined != null) return combined;
@@ -499,9 +496,23 @@ final class NativeProver {
     if (depth <= 1) {
       final lemma = _applyLemmas(tc, goal, hyps, depth);
       if (lemma != null) return lemma;
+      // Linear arithmetic over ℝ (native_real.dart), after every older
+      // closer (those prove what they proved before 0.22.0, first) and
+      // near the top only: a simplex per goal, with the nonlinear round.
+      final realLinear = _withinFuel(
+        tc,
+        _realFuel,
+        () => _realLinarith(tc, goal, hyps),
+      );
+      if (realLinear != null) return realLinear;
     }
     return null;
   }
+
+  /// The reduction budget of each ℝ closer's attempt in [_close]
+  /// (`_realRing`, `_realLinarith`): what one may spend of the strategy's
+  /// budget, so a failing one leaves the rest to the next goals.
+  static const _realFuel = 8000000;
 
   // ===================================================================
   // Linear arithmetic over ℕ, by reflection (`Nat.Internal.Linear`, the
