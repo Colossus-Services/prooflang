@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.23.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.24.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`

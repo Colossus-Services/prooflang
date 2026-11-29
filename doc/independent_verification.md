@@ -460,8 +460,6 @@ example (`…/inequalities`) all 26, and the **limits** example
 Next, by value:
 - more of ℝ: division in `ring` (fields), `max` in statements, and
   `positivity`'s own rules (functions such as `sqrt`, `exp`);
-- coercions: pushing a cast to the leaves as Lean does (`↑(1 / (n + 1))`
-  is natural division), or warning about natural division under a cast;
 - structured proofs that name a witness from a hypothesis (`obtain`), so
   ε–N proofs can be written with ProofLang's automation;
 - more tactics: `cases`, `conv` beyond a rewrite, `simp` with lemma sets;

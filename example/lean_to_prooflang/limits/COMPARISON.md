@@ -62,16 +62,17 @@ definition ConvergesTo(u: ℕ → ℝ, L ∈ ℝ) → Prop:
     ∀ ε ∈ ℝ: ε > 0 → ∃ N ∈ ℕ: ∀ n ∈ ℕ: n ≥ N → |u(n) - L| < ε
 ```
 
-## A trap, and how the example avoids it
+## Casts, as Lean inserts them
 
-`u(n) = 1 / (n + 1)` with `n ∈ ℕ` is **natural division**, cast to ℝ
-afterwards: `↑(1 / (n + 1))`, which is 0 for every `n ≥ 1`. ProofLang
-coerces the whole operand where Lean would push the cast to the leaves
-(`1 / (↑n + 1)`). Lean caught it: `div_lt_iff₀` found nothing to rewrite.
-The statement therefore writes `1 / ((n: ℝ) + 1)`. Whether ProofLang
-should push coercions to the leaves as Lean does, or warn about natural
-division under a coercion, is an open design question: changing it would
-change the meaning of existing statements.
+`u(n) = 1 / (n + 1)` with `n ∈ ℕ` is real division, `1 / (↑n + 1)`: the
+equation is one arithmetic tree whose largest number type is ℝ, and the
+cast goes on the leaf `n`, as Lean's `binop%` puts it (since 0.24.0).
+
+Until 0.23.0, ProofLang cast the whole operand instead: `↑(1 / (n + 1))`,
+natural division cast afterwards, which is 0 for every `n ≥ 1`. Lean caught
+it on this example (`div_lt_iff₀` found nothing to rewrite), and the
+statement had to write `1 / ((n: ℝ) + 1)`. Natural division under a cast
+now takes an explicit ascription, `(1 / (n + 1) : ℕ)`.
 
 ## Limits
 

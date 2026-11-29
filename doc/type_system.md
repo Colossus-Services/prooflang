@@ -65,11 +65,22 @@ over metavariables. That is enough for what the surface syntax needs:
   in the IR.)*
 - arithmetic operator resolution through the std operator table
   (`+ : α → α → α` given `[Add α]`)
-- coercion insertion along the numeric tower when the operands' types differ,
-  and through a visible user coercion `f: A → B` where a `B` (or a type
-  above `B` in the tower) is expected and an `A` is given. The inserted
-  call is an ordinary `f(x)` in the IR, so it hashes exactly as if written
-  by hand.
+- coercion insertion along the numeric tower, **at the leaves**, as Lean's
+  `binop%`/`binrel%` elaborators do it (since 0.24.0). An arithmetic
+  expression (`+ - * / %`, negation, the base of `^`) is one tree, and so
+  are a comparison's two sides (`= ≠ < ≤ > ≥`; not `∣`). Each leaf (a
+  name, numeral, call or ascription) is elaborated on its own. The tree's
+  type is the largest number type among the leaves and the expected type,
+  and each leaf of a smaller number type is cast there. So `1 / (n + 1)`
+  at ℝ with `n ∈ ℕ` is `1 / (↑n + 1)`, real division, never `↑(1 / (n +
+  1))`. A call's arguments keep their own types (`g(n - 1)` with `g` on ℕ
+  is truncated subtraction, its result cast), and natural division under a
+  cast takes an explicit ascription, `(1 / (n + 1) : ℕ)`. Until 0.23.0, the
+  smaller operand was cast whole.
+- coercion through a visible user coercion `f: A → B` where a `B` (or a
+  type above `B` in the tower) is expected and an `A` is given. The
+  inserted call is an ordinary `f(x)` in the IR, so it hashes exactly as if
+  written by hand.
 
 Higher-order unification, typeclass resolution beyond lookup in the std table, and
 definitional unfolding are **left to Lean**. The Dart checker gives up locally:

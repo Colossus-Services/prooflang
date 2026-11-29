@@ -77,9 +77,9 @@ proof squeeze:
         rw [abs_lt]
         constructor <;> linarith [a₁.1, a₁.2, a₂.1, a₂.2]
 
--- `(n: ℝ)`: real division. Unascribed, `1 / (n + 1)` is natural division
--- (0 for n ≥ 1) cast to ℝ afterwards.
-theorem inv_succ_converges(u: ℕ → ℝ, h: ∀ n ∈ ℕ: u(n) = 1 / ((n: ℝ) + 1)): ConvergesTo(u, 0)
+-- `1 / (n + 1)` at ℝ is real division: the cast goes on `n` (`1 / (↑n +
+-- 1)`), as Lean reads it.
+theorem inv_succ_converges(u: ℕ → ℝ, h: ∀ n ∈ ℕ: u(n) = 1 / (n + 1)): ConvergesTo(u, 0)
 
 proof inv_succ_converges:
     by:
