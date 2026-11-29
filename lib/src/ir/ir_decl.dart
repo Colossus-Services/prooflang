@@ -336,6 +336,12 @@ final class IrLaw extends IrDecl {
     required this.statement,
     super.span,
   }) : params = List.unmodifiable(params);
+
+  /// The law as Lean declares it: the definition `λ params, statement` of
+  /// type `Prop`. The one form native compilation (`build --native`) and
+  /// offline linking both use, so a native law certificate links.
+  IrDefinition get asDefinition =>
+      IrDefinition(ref, params: params, type: IrSort.prop, value: statement);
 }
 
 enum FieldKind { data, law }

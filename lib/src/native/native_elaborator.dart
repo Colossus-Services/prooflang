@@ -885,6 +885,16 @@ final class NativeElaborator {
           );
         }
         return mkApp(Const(name, const []), [for (final a in args) go(a)]);
+      // A function (`λ a, b ↦ a + b`, an instance's field in a law): the
+      // binder's type, then the body under it.
+      case IrLam(:final binder, :final body):
+        final ty = go(binder.type);
+        return Lam(
+          KName.parse(binder.name),
+          ty,
+          _under([ty], () => go(body, 1)),
+          _binderInfo(binder.info.name),
+        );
       // A function type (`α → α → α`, a law's or a field's): the binder's
       // type, then the body under it.
       case IrPi(:final binder, :final body):
@@ -893,12 +903,7 @@ final class NativeElaborator {
           KName.parse(binder.name),
           ty,
           _under([ty], () => go(body, 1)),
-          // The binder's kind, as Lean's: digests include it.
-          switch (binder.info.name) {
-            'implicit' => BinderInfo.implicit,
-            'instance' => BinderInfo.instImplicit,
-            _ => BinderInfo.defaultInfo,
-          },
+          _binderInfo(binder.info.name),
         );
       // Any other application whose head is a variable (a law's
       // `op(op(a, b), c)`, `op` a parameter): applied as it is.
@@ -908,6 +913,15 @@ final class NativeElaborator {
         throw NativeUnsupported('${t.runtimeType} terms');
     }
   }
+
+  /// The kernel binder info of an IR binder (by its IR name: `implicit`,
+  /// `instance`, `explicit`), as Lean's: digests include it. For the λ and
+  /// Π cases of [_t].
+  static BinderInfo _binderInfo(String irInfo) => switch (irInfo) {
+    'implicit' => BinderInfo.implicit,
+    'instance' => BinderInfo.instImplicit,
+    _ => BinderInfo.defaultInfo,
+  };
 
   /// The project constant heading [t], if it is a known (compiled) one, or
   /// the definition being compiled.
@@ -939,6 +953,7 @@ final class NativeElaborator {
     IrBinaryOp.lt,
     IrBinaryOp.ge,
     IrBinaryOp.gt,
+    IrBinaryOp.dvd,
   };
 
   Expr _binary(IrBinaryOp op, Expr a, Expr Function() b) {
@@ -985,6 +1000,14 @@ final class NativeElaborator {
         return mkApp(_c('GE.ge', [Level.zero]), [nat, _c('instLENat'), a, b()]);
       case IrBinaryOp.gt:
         return mkApp(_c('GT.gt', [Level.zero]), [nat, _c('instLTNat'), a, b()]);
+      case IrBinaryOp.dvd:
+        // `@Dvd.dvd ℕ Nat.instDvd a b`, as Lean elaborates `a ∣ b`.
+        return mkApp(_c('Dvd.dvd', [Level.zero]), [
+          nat,
+          _c('Nat.instDvd'),
+          a,
+          b(),
+        ]);
       case IrBinaryOp.and:
         return mkApp(_c('And'), [a, b()]);
       case IrBinaryOp.or:

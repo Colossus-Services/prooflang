@@ -43,6 +43,7 @@ void main() {
       'double_sq',
       'double_ne_odd',
       'mul_comm_add_zero',
+      'two_dvd_consecutive',
     },
     'Search': {
       'gauss_search',
@@ -52,6 +53,7 @@ void main() {
       'pow2_pos_search',
       'pow2_ge_square_search',
       'exists_gt_three',
+      'dvd_mul_succ',
     },
   };
 

@@ -330,6 +330,46 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
     }
   });
 
+  group('divisibility and substitution', () {
+    for (final (name, source) in [
+      ('a quotient', 'theorem t(n ∈ ℕ): 2 ∣ 2 * n'),
+      ('a polynomial quotient', 'theorem t(n ∈ ℕ): 3 ∣ 6 * n + 9'),
+      ('a variable divisor', 'theorem t(a, b ∈ ℕ): a ∣ a * b + a'),
+      (
+        'from a divisibility hypothesis (dvd_mul)',
+        'theorem t(a, b, c ∈ ℕ, h: a ∣ b): a ∣ b * c',
+      ),
+      (
+        'from a divisibility hypothesis, shifted',
+        'theorem t(a, b ∈ ℕ, h: a ∣ b): a ∣ b + 2 * a',
+      ),
+      (
+        'substitution into a product',
+        'theorem t(a, b, k ∈ ℕ, h: b = a * k): b * b = a * (k * b)',
+      ),
+      ('by induction (parity)', 'theorem t(n ∈ ℕ): 2 ∣ n * (n + 1)'),
+      ('a closed non-divisibility (decide)', 'theorem t: ¬ (3 ∣ 7)'),
+      ('a closed divisibility', 'theorem t: 7 ∣ 91'),
+      (
+        'a witness past 64 bits',
+        'theorem t(n ∈ ℕ): 3 ∣ 30000000000000000000000 * n',
+      ),
+    ]) {
+      test(name, () => expect(provesEach(source), {'t': true}));
+    }
+
+    for (final (name, source) in [
+      ('false: odd', 'theorem t(n ∈ ℕ): 2 ∣ 2 * n + 1'),
+      ('false: shifted by one', 'theorem t(a, b ∈ ℕ, h: a ∣ b): a ∣ b + 1'),
+      (
+        'false substitution',
+        'theorem t(a, b, k ∈ ℕ, h: b = a * k): b * b = a * k',
+      ),
+    ]) {
+      test(name, () => expect(provesEach(source), {'t': false}));
+    }
+  });
+
   group('inductive types', () {
     const tree = '''
 inductive Tree(α: Type):
