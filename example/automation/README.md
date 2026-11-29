@@ -14,7 +14,7 @@ Moving a row is deliberate: update the test's pins and this table together.
 
 | Strategy | Module | Closed | Total | Rate | Native (no Lean) |
 |---|---|---|---|---|---|
-| `automatic` | `Automatic.prooflang` | 10 | 12 | 83% | 8 |
+| `automatic` | `Automatic.prooflang` | 10 | 12 | 83% | 12 |
 | `induction(on = x)` | `Induction.prooflang` | 8 | 9 | 89% | 9 |
 | `simplify` / `rewrite` | `Simplify.prooflang` | 8 | 9 | 89% | 9 |
 | `search(depth, timeout)` | `Search.prooflang` | 7 | 8 | 88% | 8 |
@@ -30,7 +30,11 @@ and its statement linked back by hash (`doc/independent_verification.md`).
   - literal arithmetic and `decide`;
   - linear arithmetic over ℕ (Init's `Nat.Internal.Linear`) and over ℤ
     (Init's `Int.Internal.Linear`, `grind`'s engine);
-  - ring identities over ℕ (Init's `Nat.Internal.SOM`);
+  - ring identities over ℕ (Init's `Nat.Internal.SOM`) and over ℤ
+    (`grind`'s ring engine, `Lean.Grind.CommRing`);
+  - ℝ, through a second snapshot with Mathlib's `Real`: facts such as
+    `0 ≤ x^2`, `0 ≤ x·y` and transitivity of `≤`, instantiated at ℝ by
+    Lean once (`lib/src/native/NativeReal.lean`) and applied by matching;
   - linear combinations of hypotheses, checked by either, also over
     polynomials (each side normalised to a sum of monomials);
   - `∧`, `∨` and `∃`;
@@ -48,9 +52,9 @@ and its statement linked back by hash (`doc/independent_verification.md`).
   All of these also work over the project's own definitions and types,
   recursive ones included. That is how the `gauss`, `sum_odd`, `pow2` and
   `Tree` induction steps close.
-- **What still needs Lean:** ℝ (the four obligations about real numbers)
-  and the `Support` lemmas' `by:` blocks. Every obligation over ℕ, ℤ and
-  the project's own types is proved natively.
+- **What still needs Lean:** only the `Support` lemmas' `by:` blocks,
+  which are Lean tactic text. Every other obligation, over ℕ, ℤ, ℝ and
+  the project's own types, is proved natively.
 
 Native proving closes five obligations Lean's strategies leave open:
 - `pow2_ge_square` and `pow2_ge_square_search`. Their step

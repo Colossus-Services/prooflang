@@ -69,33 +69,84 @@ const snapshotRoots = [
   'Int.Internal.Linear.Expr.neg', 'Int.Internal.Linear.Expr.mulL',
   'Int.Internal.Linear.Expr.mulR', 'Int.Internal.Linear.Poly.num',
   'Int.Internal.Linear.Poly.add', 'Int.Internal.Linear.Expr.norm',
+  // Commutative-ring normalisation over ℤ by reflection (`grind`'s ring
+  // engine), and ℤ powers as Init elaborates them.
+  'Lean.Grind.instCommRingInt', 'Lean.Grind.CommRing.toRing',
+  'Lean.Grind.CommRing.Expr.num', 'Lean.Grind.CommRing.Expr.var',
+  'Lean.Grind.CommRing.Expr.neg', 'Lean.Grind.CommRing.Expr.add',
+  'Lean.Grind.CommRing.Expr.sub', 'Lean.Grind.CommRing.Expr.mul',
+  'Lean.Grind.CommRing.Expr.pow', 'Lean.Grind.CommRing.Expr.denote',
+  'Lean.Grind.CommRing.Expr.toPoly', 'Lean.Grind.CommRing.Poly.denote',
+  'Lean.Grind.CommRing.Expr.denote_toPoly', 'Int.instNatPow',
   // Commutative-semiring normalisation by reflection (sums of monomials).
   'Nat.Internal.SOM.Expr.eq_of_toPoly_eq', 'Nat.Internal.SOM.Expr.num',
   'Nat.Internal.SOM.Expr.var', 'Nat.Internal.SOM.Expr.add',
   'Nat.Internal.SOM.Expr.mul',
 ];
 
+/// The ℝ roots of `real_snapshot.plcert`, after [snapshotRoots]: the
+/// constants the native elaborator writes ℝ terms with (as Lean elaborates
+/// them: `Real.instAdd`, `Real.instLE`, numerals through
+/// `instOfNatAtLeastTwo`, …), and the helper facts of `NativeReal.lean`
+/// the native prover applies.
+const realSnapshotRoots = [
+  // The type, its arithmetic, order and numerals.
+  'Real', 'Real.instAdd', 'Real.instSub', 'Real.instMul', 'Real.instNeg',
+  'Real.instLE', 'Real.instLT', 'Real.instZero', 'Real.instOne',
+  'Real.instNatCast', 'Real.instMonoid', 'Real.instDivInvMonoid',
+  'DivInvMonoid.toDiv', 'NPow.toPow', 'Monoid.toNPow', 'Zero.toOfNat0',
+  'One.toOfNat1', 'instOfNatAtLeastTwo', 'Nat.instAtLeastTwoHAddOfNat',
+  'Nat.instNeZeroSucc', 'Neg.neg',
+  // The facts the prover applies (native_prover.dart, _lemmas).
+  'ProofLang.Native.Real.sq_nonneg', 'ProofLang.Native.Real.mul_nonneg',
+  'ProofLang.Native.Real.le_trans', 'ProofLang.Native.Real.le_refl',
+  'ProofLang.Native.Real.add_nonneg',
+  'ProofLang.Native.Real.mul_self_nonneg',
+];
+
+/// Writes `init_snapshot.plcert` (from `Init`), or with `--real`
+/// `real_snapshot.plcert` (from `NativeReal.lean`, which imports Mathlib:
+/// the workspace must have it).
 Future<void> main(List<String> args) async {
-  if (args.length != 1) {
-    stderr.writeln('usage: dart run tool/native_snapshot.dart <workspace>');
+  final real = args.contains('--real');
+  final rest = [
+    for (final a in args)
+      if (a != '--real') a,
+  ];
+  if (rest.length != 1) {
+    stderr.writeln(
+      'usage: dart run tool/native_snapshot.dart [--real] <workspace>',
+    );
     exitCode = 64;
     return;
   }
   // The repository root, from this script's own location (`tool/`), so
   // the tool works from any directory.
   final root = p.dirname(p.dirname(p.fromUri(Platform.script)));
-  final out = p.join(root, 'lib', 'src', 'native', 'init_snapshot.plcert');
+  final native = p.join(root, 'lib', 'src', 'native');
+  // The ℝ snapshot is gzipped below (12 MB of text, 7000 declarations).
+  final out = p.join(
+    native,
+    real ? 'real_snapshot.plcert' : 'init_snapshot.plcert',
+  );
   final r = await Process.run('lake', [
     'env',
     'lean',
     '--run',
     p.join(root, 'lib', 'src', 'kernel', 'ProofLangCertify.lean'),
     out,
-    'Init',
+    real ? p.join(native, 'NativeReal.lean') : 'Init',
     '--',
     ...snapshotRoots,
-  ], workingDirectory: args.single);
+    if (real) ...realSnapshotRoots,
+  ], workingDirectory: rest.single);
   stdout.write(r.stdout);
   stderr.write(r.stderr);
   exitCode = r.exitCode;
+  if (real && r.exitCode == 0) {
+    // Shipped gzipped, as `loadRealSnapshot` reads it.
+    final plain = File(out);
+    File('$out.gz').writeAsBytesSync(gzip.encode(plain.readAsBytesSync()));
+    plain.deleteSync();
+  }
 }

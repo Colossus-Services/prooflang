@@ -249,10 +249,12 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
   /// a fresh copy of the snapshot (constructor names come from the
   /// source, so tests must not share one), then proves each theorem by
   /// the native prover, induction allowed. Theorem name → proved (and
-  /// then accepted by the kernel).
-  Map<String, bool> provesEach(String source) {
+  /// then accepted by the kernel). With [real], over the ℝ snapshot.
+  Map<String, bool> provesEach(String source, {bool real = false}) {
     final env = checkCertificate(
-      File('lib/src/native/init_snapshot.plcert').readAsLinesSync(),
+      real
+          ? loadRealSnapshot()
+          : File('lib/src/native/init_snapshot.plcert').readAsLinesSync(),
     ).env;
     final kernel = Kernel(env);
     final prover = NativeProver(env);
@@ -302,6 +304,57 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
         }(),
     };
   }
+
+  group('ring identities over ℤ', () {
+    test('identities hold, and a false one is not proved', () {
+      expect(
+        provesEach('''
+theorem square_of_sum(x, y ∈ ℤ): (x + y) ^ 2 = x ^ 2 + 2 * x * y + y ^ 2
+theorem difference_of_squares(x, y ∈ ℤ): (x - y) * (x + y) = x ^ 2 - y ^ 2
+theorem negation(x ∈ ℤ): -x * -x = x ^ 2
+theorem wrong(x, y ∈ ℤ): (x + y) ^ 2 = x ^ 2 + y ^ 2
+'''),
+        {
+          'square_of_sum': true,
+          'difference_of_squares': true,
+          'negation': true,
+          'wrong': false,
+        },
+      );
+    });
+  });
+
+  group('real numbers (the ℝ snapshot)', () {
+    test('ℝ facts by matching, and what they do not give', () {
+      // One snapshot load for all (it takes about 3 s to check).
+      expect(
+        provesEach('''
+theorem sq(x ∈ ℝ): 0 ≤ x ^ 2
+theorem self_mul(x ∈ ℝ): 0 ≤ x * x
+theorem product(x, y ∈ ℝ, hx: 0 ≤ x, hy: 0 ≤ y): 0 ≤ x * y
+theorem sum(x, y ∈ ℝ, hx: 0 ≤ x, hy: 0 ≤ y): 0 ≤ x + y
+theorem chain(x, y ∈ ℝ, h1: x ≤ y, h2: y ≤ 3): x ≤ 3
+theorem refl(x ∈ ℝ): x ≤ x
+theorem sum_of_squares(x, y ∈ ℝ): 0 ≤ x ^ 2 + y ^ 2
+theorem flipped(x, y ∈ ℝ, hx: x ≥ 0, hy: y ≥ 0): x * y ≥ 0
+theorem wrong(x ∈ ℝ): 0 ≤ x
+''', real: true),
+        {
+          'sq': true,
+          'self_mul': true,
+          'product': true,
+          'sum': true,
+          'chain': true,
+          'refl': true,
+          // add_nonneg, its premises closed by sq_nonneg.
+          'sum_of_squares': true,
+          // `≥` as the lemmas' `≤`, in the goal and in the hypotheses.
+          'flipped': true,
+          'wrong': false,
+        },
+      );
+    });
+  });
 
   group('integers', () {
     for (final (name, source) in [

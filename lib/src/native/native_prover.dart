@@ -253,6 +253,8 @@ final class NativeProver {
     if (ring != null) return ring;
     final integer = _intLinear(tc, goal, hyps);
     if (integer != null) return integer;
+    final intRing = _intRing(tc, goal);
+    if (intRing != null) return intRing;
     if (hyps.isNotEmpty) {
       final combined = _fromHypotheses(tc, goal, hyps);
       if (combined != null) return combined;
@@ -1118,7 +1120,9 @@ final class NativeProver {
   // (which also fills the variables the conclusion does not fix:
   // `Nat.dvd_trans`'s middle term). The kernel checks the application.
 
-  /// The lemmas [_applyLemmas] tries, from the `Init` snapshot.
+  /// The lemmas [_applyLemmas] tries: `Init`'s, then the ℝ facts of
+  /// `NativeReal.lean` (Mathlib lemmas Lean instantiated at ℝ), which only
+  /// the ℝ snapshot has: a lemma the environment lacks is skipped.
   static const _lemmas = [
     'Nat.le_of_dvd',
     'Nat.dvd_trans',
@@ -1127,12 +1131,38 @@ final class NativeProver {
     'Nat.dvd_mul_left',
     'Nat.dvd_refl',
     'Nat.pos_of_ne_zero',
+    'ProofLang.Native.Real.le_refl',
+    'ProofLang.Native.Real.sq_nonneg',
+    'ProofLang.Native.Real.mul_self_nonneg',
+    'ProofLang.Native.Real.mul_nonneg',
+    'ProofLang.Native.Real.add_nonneg',
+    'ProofLang.Native.Real.le_trans',
   ];
 
   /// A proof of [goal] by one of [_lemmas], or null. A closer of
   /// [_close]; [depth] bounds the closers of the premises.
   Expr? _applyLemmas(TypeChecker tc, Expr goal, List<FVar> hyps, int depth) {
     if (depth >= 3) return null;
+    // `a ≥ b` and `a > b` as the lemmas state them, `b ≤ a` and `b < a`:
+    // `GE.ge a b` unfolds to `LE.le b a`, so a proof of the one proves the
+    // other (the kernel checks it by unfolding). The ℕ and ℤ closers flip
+    // them in their own comparisons.
+    final (rel, args) = appSpine(tc.whnfCore(goal));
+    if (rel is Const && args.length == 4) {
+      final flipped = switch ('${rel.name}') {
+        'GE.ge' => 'LE.le',
+        'GT.gt' => 'LT.lt',
+        _ => null,
+      };
+      if (flipped != null) {
+        goal = mkApp(Const(KName.parse(flipped), rel.levels), [
+          args[0],
+          args[1],
+          args[3],
+          args[2],
+        ]);
+      }
+    }
     for (final name in _lemmas) {
       final p = _withinFuel(
         tc,
@@ -2046,6 +2076,122 @@ final class NativeProver {
   static Expr _intLiteral(BigInt k) => k >= BigInt.zero
       ? App(_c('Int.ofNat'), NatLit(k))
       : App(_c('Int.negSucc'), NatLit(-k - BigInt.one));
+
+  // ===================================================================
+  // Commutative-ring normalisation over ℤ, by reflection through `grind`'s
+  // ring engine (`Lean.Grind.CommRing`, in `Init`). Both sides are reified
+  // as `CommRing.Expr`s over atoms; Init's `Expr.denote_toPoly` says each
+  // denotes what its normal form `toPoly` denotes, so equal normal forms
+  // (checked by the kernel, evaluating `toPoly`) give the equation:
+  //
+  //     e₁.denote = e₁.toPoly.denote ≡ e₂.toPoly.denote = e₂.denote
+  //
+  // `(x + y)^2 = x^2 + 2xy + y^2` over ℤ, which linear arithmetic cannot.
+
+  /// The namespace of `grind`'s ring engine, for [_intRing] and
+  /// [_ringReify]'s constants.
+  static const _cring = 'Lean.Grind.CommRing';
+
+  /// A proof of an equation over ℤ by ring normalisation, or null. A
+  /// closer of [_close], after the linear ones.
+  Expr? _intRing(TypeChecker tc, Expr goal) {
+    final (h, xs) = appSpine(tc.whnfCore(goal));
+    if (h is! Const || '${h.name}' != 'Eq' || xs.length != 3) return null;
+    if (!_isInt(xs[0])) return null;
+    final atoms = <Expr>[];
+    final lhs = _ringReify(tc, xs[1], atoms);
+    final rhs = _ringReify(tc, xs[2], atoms);
+    if (lhs == null || rhs == null) return null;
+    final ctx = _context(atoms, element: 'Int', zero: _intLiteral(BigInt.zero));
+    final integer = _c('Int');
+    final inst = _c('Lean.Grind.instCommRingInt');
+    final ring = mkApp(_c('$_cring.toRing', [Level.zero]), [integer, inst]);
+    Expr toPoly(Expr e) => App(_c('$_cring.Expr.toPoly'), e);
+    Expr polyDenote(Expr e) => mkApp(_c('$_cring.Poly.denote', [Level.zero]), [
+      integer,
+      ring,
+      ctx,
+      toPoly(e),
+    ]);
+    Expr exprDenote(Expr e) =>
+        mkApp(_c('$_cring.Expr.denote', [Level.zero]), [integer, ring, ctx, e]);
+    Expr denoteToPoly(Expr e) => mkApp(
+      _c('$_cring.Expr.denote_toPoly', [Level.zero]),
+      [integer, inst, ctx, e],
+    );
+    // The normal forms must agree (the kernel evaluates them; bounded, as
+    // a failing check is a common outcome), and the denotations must be
+    // the goal's sides.
+    if (!_defEqWithin(tc, toPoly(lhs), toPoly(rhs))) return null;
+    if (!_defEqWithin(tc, exprDenote(lhs), xs[1]) ||
+        !_defEqWithin(tc, exprDenote(rhs), xs[2])) {
+      return null;
+    }
+    final symm = mkApp(_c('Eq.symm', _one), [
+      integer,
+      polyDenote(lhs),
+      exprDenote(lhs),
+      denoteToPoly(lhs),
+    ]);
+    final proof = mkApp(_c('Eq.trans', _one), [
+      integer,
+      exprDenote(lhs),
+      polyDenote(rhs),
+      exprDenote(rhs),
+      symm,
+      denoteToPoly(rhs),
+    ]);
+    // The proof states `e₁.denote = e₂.denote`; the goal is that by
+    // definitional unfolding (checked by the kernel when it checks the
+    // proof against the goal).
+    return proof;
+  }
+
+  /// [e] as a `Lean.Grind.CommRing.Expr` over [atoms] (shared, growing;
+  /// compared by bounded definitional equality): integer numerals, `+`,
+  /// `-`, `*`, negation and powers by a natural numeral; anything else is
+  /// an atom. For [_intRing].
+  Expr? _ringReify(TypeChecker tc, Expr e, List<Expr> atoms) {
+    final beta = _betaHead(tc, e);
+    if (!identical(beta, e)) return _ringReify(tc, beta, atoms);
+    Expr atom(Expr x) {
+      var i = atoms.indexWhere((a) => _defEqWithin(tc, a, x));
+      if (i < 0) {
+        atoms.add(x);
+        i = atoms.length - 1;
+      }
+      return App(_c('$_cring.Expr.var'), NatLit(BigInt.from(i)));
+    }
+
+    final k = _intValue(e);
+    if (k != null) return App(_c('$_cring.Expr.num'), _intLiteral(k));
+    final (h, xs) = appSpine(e);
+    if (h is! Const) return atom(e);
+    Expr? both(String ctor) {
+      final a = _ringReify(tc, xs[4], atoms), b = _ringReify(tc, xs[5], atoms);
+      if (a == null || b == null) return null;
+      return mkApp(_c('$_cring.Expr.$ctor'), [a, b]);
+    }
+
+    switch ('${h.name}') {
+      case 'HAdd.hAdd' when xs.length == 6 && _isInt(xs[0]):
+        return both('add');
+      case 'HSub.hSub' when xs.length == 6 && _isInt(xs[0]):
+        return both('sub');
+      case 'HMul.hMul' when xs.length == 6 && _isInt(xs[0]):
+        return both('mul');
+      case 'Neg.neg' when xs.length == 3 && _isInt(xs[0]):
+        final a = _ringReify(tc, xs[2], atoms);
+        return a == null ? null : App(_c('$_cring.Expr.neg'), a);
+      // `x ^ k` with ℤ base and a natural numeral exponent.
+      case 'HPow.hPow' when xs.length == 6 && _isInt(xs[0]) && _isNat(xs[1]):
+        final n = _literalOf(xs[5]);
+        if (n == null) return atom(e);
+        final a = _ringReify(tc, xs[4], atoms);
+        return a == null ? null : mkApp(_c('$_cring.Expr.pow'), [a, NatLit(n)]);
+    }
+    return atom(e);
+  }
 
   /// Whether [e] is the type `Nat` (names are interned, so identity is
   /// enough). Guards every ℕ-specific closer: they must not fire on `Eq`
