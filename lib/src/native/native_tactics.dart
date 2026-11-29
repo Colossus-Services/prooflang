@@ -1969,19 +1969,28 @@ final class _Run {
   /// `refine t`: [term] at the goal, its `?_` holes the new goals (in
   /// order; a hole another solves is closed already).
   _Split _refine(_Goal g, _Term term) {
+    // A `refine` inside this one's term (in a `by` it runs) has holes and a
+    // base of its own: the outer ones come back after it.
+    final outerHoles = [..._goalHoles];
+    final outerBase = _goalHoleBase;
     _goalHoles.clear();
     _goalHoleBase = g.context;
     final Expr e;
+    final List<({FVar meta, List<FVar> binders, List<FVar> context, Expr type})>
+    holes;
     try {
       e = _elaborate(term, g, g.type);
+      if (!_unify(_inferType(_subst(e)), g.type)) {
+        throw const _Unsupported('refine: a term of another type');
+      }
+      _runPostponed();
+      holes = [..._goalHoles];
     } finally {
-      _goalHoleBase = null;
+      _goalHoleBase = outerBase;
+      _goalHoles
+        ..clear()
+        ..addAll(outerHoles);
     }
-    if (!_unify(_inferType(_subst(e)), g.type)) {
-      throw const _Unsupported('refine: a term of another type');
-    }
-    _runPostponed();
-    final holes = [..._goalHoles];
     return (
       [
         for (final h in holes)
@@ -2354,17 +2363,21 @@ final class _Run {
         _local(head.name, g) == null) {
       final all = _constants(head.name);
       if (all.length > 1) {
+        // The last candidate's failure, reported when none rewrites (a
+        // failing `by` in the rule's arguments, not "nothing to rewrite").
+        _Unsupported? failure;
         for (final c in all) {
           final saved = _saveMetas();
           final rule = args.isEmpty ? _Name('$c') : _AppTerm(_Name('$c'), args);
           try {
             final step = _rewriteOnceAs(target, rule, reverse, g);
             if (step != null && step.$1 != target) return step;
-          } on _Unsupported {
-            // The next constant.
+          } on _Unsupported catch (e) {
+            failure = e;
           }
           _restoreMetas(saved);
         }
+        if (failure != null) throw failure;
         return null;
       }
     }
@@ -3266,9 +3279,18 @@ final class _Run {
         ]);
       case _AscriptionTerm(:final term, :final type):
         final target = _elaborate(type, g, null);
-        // A numeral takes the type (`(2 : ℝ)`); anything else is elaborated
-        // on its own first, so a smaller number can be cast up.
-        final e = _elaborate(term, g, term is _Num ? target : null);
+        // A name is elaborated on its own, then cast up when it is a smaller
+        // number (`(N : ℝ)` is `↑N`). Anything else is elaborated at the
+        // type, as Lean does: its leaves get the casts (`(n + 1 : ℝ)` is
+        // `↑n + 1`, `(1 / 2 : ℝ)` real division), never the whole term.
+        if (term is! _Name) {
+          final e = _elaborate(term, g, target);
+          if (!_unify(_inferType(_subst(e)), target)) {
+            throw const _Unsupported('an ascription at another type');
+          }
+          return e;
+        }
+        final e = _elaborate(term, g, null);
         final actual = tc.whnf(_subst(_inferType(_subst(e))));
         if (_unify(actual, target)) return e;
         final cast = _cast(e, actual, tc.whnf(_subst(target)));
@@ -3395,16 +3417,38 @@ final class _Run {
     Expr? carrier;
     Expr? a, b;
     Expr typeOf(Expr e) => tc.whnf(_subst(_inferType(_subst(e))));
-    if (left is! _Num) {
-      a = _elaborate(left, g, null);
-      carrier = typeOf(a);
-    }
-    if (op == '^') {
-      // The exponent is a natural number.
-      b = _elaborate(right, g, _c('Nat'));
-    } else if (carrier == null && right is! _Num) {
-      b = _elaborate(right, g, null);
-      carrier = typeOf(b);
+    // Arithmetic at a known number type (`(n + 1 : ℝ)`, an operand of a
+    // larger operation): Lean's `binop%` puts the casts at the leaves, so
+    // each side is elaborated at that type, a name of a smaller number
+    // cast up (`↑n + 1`, not `↑(n + 1)`), a numeral taking the type.
+    final target = arithmetic && expected != null
+        ? tc.whnf(_subst(expected))
+        : null;
+    final targetRank = target == null ? null : _numericRank(target);
+    if (target != null && targetRank != null) {
+      Expr side(_Term t) {
+        if (t is! _Name) return _elaborate(t, g, target);
+        final e = _elaborate(t, g, null);
+        final type = typeOf(e);
+        final rank = _numericRank(type);
+        return rank != null && rank < targetRank ? _cast(e, type, target)! : e;
+      }
+
+      a = side(left);
+      b = op == '^' ? _elaborate(right, g, _c('Nat')) : side(right);
+      carrier = target;
+    } else {
+      if (left is! _Num) {
+        a = _elaborate(left, g, null);
+        carrier = typeOf(a);
+      }
+      if (op == '^') {
+        // The exponent is a natural number.
+        b = _elaborate(right, g, _c('Nat'));
+      } else if (carrier == null && right is! _Num) {
+        b = _elaborate(right, g, null);
+        carrier = typeOf(b);
+      }
     }
     carrier ??= arithmetic && expected != null
         ? tc.whnf(_subst(expected))

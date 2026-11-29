@@ -5,8 +5,9 @@ states them: a constant sequence converges, a sum converges to the sum,
 limits are unique, a convergent sequence is eventually bounded, the squeeze
 theorem, and 1/(n+1) → 0. Convergence is spelled out
 (`ConvergesTo(u, L)`) rather than taken from Mathlib's filters. As with
-[the inequalities](../inequalities/COMPARISON.md), nothing is imported. The
-example exercises what real-analysis proofs need past the first page:
+[the inequalities](../inequalities/COMPARISON.md), no theorem is imported
+with `import-lean`; the module only imports the Mathlib module that gives
+ℝ its `Archimedean` instance, for `exists_nat_gt`. The example exercises what real-analysis proofs need past the first page:
 `|x|`, casts from ℕ to ℝ, `max`, `ε / 2`, and division by `n + 1`.
 
 ## The versions
@@ -41,7 +42,7 @@ What v0.23.0 added:
   `rw [abs_lt]` and `rw [abs_of_pos h]`.
 - **`linarith`:**
   - It knows what it cannot see into: a cast is nonnegative, `|t|` bounds
-    `t` and `-t`, and `x / d · d = x` for a positive constant `d`, so
+    `t` and `-t`, and `d · (x / d) = x` for a positive constant `d`, so
     `ε / 2` is `½·ε`.
   - `positivity` on `1 / (↑n + 1)` goes through `div_pos`.
   - `ring_nf` proves `|A| = |B|` from the ring identity `A = B`.

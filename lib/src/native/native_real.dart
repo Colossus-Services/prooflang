@@ -622,12 +622,15 @@ extension _RealArithmetic on NativeProver {
     for (final f in facts) {
       _realTerm(tc, f.term, atoms);
     }
+    // The facts' own atoms, before [_atomFacts] adds those its facts
+    // mention: the nonlinear round squares these.
+    final factAtoms = [...atoms];
     final known = _atomFacts(tc, atoms);
     final linear = _certify(tc, [...facts, ...known], atoms);
     if (linear != null || !nonlinear) return linear;
     // The products over the facts themselves (the atoms' facts would only
     // multiply their number past [_maxProductFacts]).
-    final extended = _withProducts(tc, facts, atoms);
+    final extended = _withProducts(tc, facts, factAtoms);
     if (extended.length == facts.length) return null;
     return _certify(tc, [...extended, ...known], atoms);
   }
@@ -694,9 +697,10 @@ extension _RealArithmetic on NativeProver {
   /// [facts] with `nlinarith`'s extra facts: the products of every two of
   /// them (`mul_nonneg`, `mul_pos`; a strict factor weakened by
   /// `le_of_lt` beside a non-strict one), when there are at most
-  /// [_maxProductFacts], and the squares of the atoms and (up to
-  /// [_maxPairedAtoms]) of their pairwise sums and differences
-  /// (`sq_nonneg`). For [_refute]'s second round.
+  /// [_maxProductFacts], and the squares of [atoms] (the facts' own, not
+  /// those [_atomFacts] added: they would push a problem past the limit
+  /// below) and, up to [_maxPairedAtoms] of them, of their pairwise sums and
+  /// differences (`sq_nonneg`). For [_refute]'s second round.
   List<_RealFact> _withProducts(
     TypeChecker tc,
     List<_RealFact> facts,
@@ -731,10 +735,6 @@ extension _RealArithmetic on NativeProver {
           ));
         }
       }
-    }
-    // The atoms the facts mention so far: reading the facts fills them.
-    for (final f in facts) {
-      _realTerm(tc, f.term, atoms);
     }
     // The pairs only for a few atoms: their number grows with its square.
     final pairs = atoms.length <= _maxPairedAtoms;

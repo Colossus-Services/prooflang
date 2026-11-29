@@ -869,6 +869,8 @@ theorem abs_ring(a, b, x, y ∈ ℝ): |x + y - (a + b)| = |x - a + (y - b)|
 theorem mixed(a, x, y ∈ ℝ): x + y - a = x - a + y
 theorem casts(m, n ∈ ℕ, h: m ≤ n): (m: ℝ) ≤ n
 theorem maximum(a, b ∈ ℕ): ∃ N ∈ ℕ: a ≤ N ∧ b ≤ N
+theorem reflexive(x ∈ ℝ): x = x
+theorem nested(c ∈ ℝ): (∃ k ∈ ℕ: k = 0) ∧ ∀ ε ∈ ℝ: ε > 0 → c - c < ε
 ''';
     late NativeModule m;
     setUpAll(() => m = NativeModule(source, mathlib: true));
@@ -926,6 +928,32 @@ theorem maximum(a, b ∈ ℕ): ∃ N ∈ ℕ: a ≤ N ∧ b ≤ N
       // `max` is `Max.max` (`export Max (max)`); the lemmas are ℕ's facts.
       expect(
         proves('maximum', 'exact ⟨max a b, le_max_left a b, le_max_right a b⟩'),
+        isTrue,
+      );
+    });
+
+    test('an ascription puts the casts at the leaves, as Lean does', () {
+      // `(n + 1 : ℝ)` is `↑n + 1` (the goal's form), not `↑(n + 1)`.
+      expect(
+        proves('cast', 'have h : (n + 1 : ℝ) > 0 := by positivity\nexact h'),
+        isTrue,
+      );
+      // `(1 / 2 : ℝ)` is real division: positive. Cast whole, it would be
+      // `↑(1 / 2) = ↑0`, and `positivity` could not prove it.
+      expect(
+        proves('reflexive', 'have h : (1 / 2 : ℝ) > 0 := by positivity\nrfl'),
+        isTrue,
+      );
+    });
+
+    test('a `refine` inside a `refine` keeps the outer holes', () {
+      // The inner `refine` (in a `by`) must not clear the outer one's
+      // binders: its `?_` under `fun ε hε` is a goal with them.
+      expect(
+        proves(
+          'nested',
+          'refine ⟨by refine ⟨0, ?_⟩; rfl, fun ε hε => ?_⟩\nlinarith',
+        ),
         isTrue,
       );
     });

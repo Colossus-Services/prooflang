@@ -27,11 +27,14 @@ verify all 6 too.
   - It knows facts about the atoms it cannot see into: a cast is
     nonnegative, `|t|` bounds `t` and `-t`, and `d · (x / d) = x` for a
     positive constant `d` (so `ε / 2` is `½·ε`).
-  - It runs at a lemma's premises too, linear round only, so `positivity`
-    proves `0 < 1 / (↑n + 1)` by `div_pos`.
-  - It now comes before the lemmas, within its own budget: their premise
-    searches could use up the strategy's fuel on goals with many
-    hypotheses.
+  - It runs one level deeper on ℝ comparisons too, linear round only, so
+    `positivity` proves `0 < 1 / (↑n + 1)` by `div_pos`.
+  - On an ℝ comparison it now comes before the lemmas, within its own
+    budget: their premise searches could use up the strategy's fuel on
+    goals with many hypotheses. Other goals (refuted from contradictory ℝ
+    hypotheses) still try it after the lemmas.
+- **Ascriptions put casts at the leaves**, as Lean's `binop%` does:
+  `(n + 1 : ℝ)` is `↑n + 1`, and `(1 / 2 : ℝ)` is real division.
 - **`ring`** proves `f(A) = f(B)` from the identity `A = B` (`ring_nf`
   under `|·|`).
 - **Fixed:** a `ring` proof over ℝ mixing sums and differences (`x + y - a

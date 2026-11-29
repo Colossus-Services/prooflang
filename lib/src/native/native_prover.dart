@@ -493,24 +493,31 @@ final class NativeProver {
     }
     // Last, and near the top only: each lemma's premises start closer
     // searches of their own.
-    // Linear arithmetic over ℝ (native_real.dart), near the top only: a
-    // simplex per goal, with the nonlinear round at the goal and its
-    // direct premises (depth ≤ 1), linear alone for a lemma's premises
-    // (`div_pos`'s `0 < ↑n + 1`). Within its own budget, before the
-    // lemmas: their premises' searches can spend the rest of the
-    // strategy's fuel on a goal with many hypotheses, and a failure here
-    // still leaves the goal to them.
-    if (depth <= 2) {
-      final realLinear = _withinFuel(
-        tc,
-        _realFuel,
-        () => _realLinarith(tc, goal, hyps, nonlinear: depth <= 1),
-      );
+    // Linear arithmetic over ℝ (native_real.dart), each attempt within its
+    // own budget. On an ℝ comparison it comes before the lemmas: their
+    // premises' searches can spend the rest of the strategy's fuel on a
+    // goal with many hypotheses, and a failure here still leaves the goal
+    // to them. With the nonlinear round at depth ≤ 1; linear only at depth
+    // 2 (the premises of a premise: `div_pos`'s `0 < ↑n + 1` under a
+    // `positivity` goal one level down). Any other goal (`exfalso`, from
+    // contradictory ℝ hypotheses) is tried after the lemmas, as in 0.22.0.
+    Expr? realLinarith({required bool nonlinear}) => _withinFuel(
+      tc,
+      _realFuel,
+      () => _realLinarith(tc, goal, hyps, nonlinear: nonlinear),
+    );
+    final realComparison = depth <= 2 && _realGoal(tc, goal) != null;
+    if (realComparison) {
+      final realLinear = realLinarith(nonlinear: depth <= 1);
       if (realLinear != null) return realLinear;
     }
     if (depth <= 1) {
       final lemma = _applyLemmas(tc, goal, hyps, depth);
       if (lemma != null) return lemma;
+      if (!realComparison) {
+        final refuted = realLinarith(nonlinear: true);
+        if (refuted != null) return refuted;
+      }
     }
     return null;
   }

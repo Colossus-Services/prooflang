@@ -447,7 +447,7 @@ result.
 - In tactic blocks: `|t|`, `(t : ℝ)`, Lean's `binop%` cast, `max`, and
   `refine` holes under binders.
 - `linarith` adds facts about its atoms: casts are nonnegative, `|t|`
-  bounds `±t`, and `x / d` is `x · d⁻¹` for a positive constant `d`.
+  bounds `±t`, and `d · (x / d) = x` for a positive constant `d`.
 - A Mathlib lemma whose instances the tactics cannot synthesize gives way
   to its ℝ fact in `NativeReal.lean`, including in `rw` and dot notation.
 
