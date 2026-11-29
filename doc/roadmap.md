@@ -224,7 +224,11 @@ ProofLang's by a kernel-checked proof, so strict offline verification
 covers them (Euclid 12/12, the benchmark 19/23); and linear arithmetic
 over ℤ natively. 30/41 of the automation benchmark need no Lean.
 
-**Next:** structures and instance laws, `∣`, indexed, mutual and nested
+**0.12.0:** structures, laws and instance laws link strictly, so every
+example project, the 20-module benchmark included (23/23), verifies offline
+with no `--trust-elaboration`.
+
+**Next:** instance laws proved natively, `∣`, indexed, mutual and nested
 types, and a Mathlib snapshot for ℝ and sets.
 
 ## Phase 7: AI integration (Later)

@@ -286,6 +286,117 @@ final class NativeElaborator {
     );
   }
 
+  /// The kernel declarations of a project structure [d] named [self], as
+  /// Lean declares it: the one-constructor type, its constructor `S.mk`
+  /// (the parameters implicit), and one projection definition per field,
+  /// `S.f := λ params self, self.i` with `abbrev` hints. For linking a
+  /// certificate's structure to ProofLang's ([inductive] for types).
+  ///
+  /// Not supported: parents (Lean's fields then number differently),
+  /// classes, and fields whose type depends on an earlier field.
+  (InductiveDecl, ConstructorDecl, List<DefinitionDecl>) structure(
+    IrStructure d,
+    KName self,
+  ) {
+    if (d.parents.isNotEmpty) {
+      throw const NativeUnsupported('structures with parents');
+    }
+    if (d.isClass) throw const NativeUnsupported('classes');
+    final np = d.params.length;
+    final paramTypes = _telescope(d.params);
+    final type = _wrap(
+      d.params,
+      paramTypes,
+      Sort(_level(d.sort.level)),
+      Pi.new,
+    );
+    final ctorName = self.str('mk');
+    // The field types, each under the parameters and the fields before it.
+    final fieldTypes = _under(paramTypes, () {
+      final types = <Expr>[];
+      for (final f in d.fields) {
+        types.add(_under(types, () => _type(f.type)));
+      }
+      return types;
+    });
+    final nf = fieldTypes.length;
+    for (var i = 0; i < nf; i++) {
+      if (_hasLooseBVarBelow(fieldTypes[i], i)) {
+        throw const NativeUnsupported('fields depending on earlier fields');
+      }
+    }
+    Expr selfType(int under) => mkApp(Const(self, const []), [
+      for (var p = 0; p < np; p++) BVar(under + np - 1 - p),
+    ]);
+    // The constructor: Π {params} (fields), S params.
+    var ctorBody = selfType(nf);
+    for (var i = nf - 1; i >= 0; i--) {
+      ctorBody = Pi(KName.parse(d.fields[i].name), fieldTypes[i], ctorBody);
+    }
+    final ctor = ConstructorDecl(
+      ctorName,
+      const [],
+      _wrap(
+        d.params,
+        paramTypes,
+        ctorBody,
+        (n, t, b) => Pi(n, t, b, BinderInfo.implicit),
+      ),
+      induct: self,
+      index: 0,
+      numParams: np,
+      numFields: nf,
+    );
+    // The projections: Π {params} (self : S params), fieldType (its
+    // earlier-field binders, unused, dropped; then under self).
+    final dummies = [for (var i = 0; i < nf; i++) FVar(-2000000 - i)];
+    final projections = <DefinitionDecl>[];
+    for (var i = 0; i < nf; i++) {
+      final fieldType = liftLooseBVars(
+        instantiateRev(fieldTypes[i], dummies.sublist(0, i)),
+        1,
+      );
+      final selfName = KName.parse('self');
+      final projType = _wrap(
+        d.params,
+        paramTypes,
+        Pi(selfName, selfType(0), fieldType),
+        (n, t, b) => Pi(n, t, b, BinderInfo.implicit),
+      );
+      final projValue = _wrap(
+        d.params,
+        paramTypes,
+        Lam(selfName, selfType(0), Proj(self, i, BVar(0))),
+        (n, t, b) => Lam(n, t, b, BinderInfo.implicit),
+      );
+      projections.add(
+        DefinitionDecl(
+          self.str(d.fields[i].name),
+          const [],
+          projType,
+          projValue,
+          const AbbrevHints(),
+        ),
+      );
+    }
+    return (
+      InductiveDecl(
+        self,
+        const [],
+        type,
+        numParams: np,
+        numIndices: 0,
+        all: [self],
+        ctors: [ctorName],
+        isRec: false,
+        isReflexive: false,
+        numNested: 0,
+      ),
+      ctor,
+      projections,
+    );
+  }
+
   /// `T.rec params (λ t, R) minor₁ … minorₖ t`, for a `match t:` on a
   /// value of the native inductive type [ind] with one arm per
   /// constructor, `ctor(x₁, …, xₙ) ↦ body`. A recursive call
@@ -694,6 +805,15 @@ final class NativeElaborator {
         return nat;
       case IrConst(:final ref) when ref == Prelude.int_.ref:
         return integer;
+      // Another standard type (`ℝ`): its Lean constant, when the
+      // environment declares it (a certificate reaching into Mathlib, when
+      // linking; not the native `Init` snapshot). Its meaning is the
+      // library's, checked against the pins.
+      case IrConst(:final ref)
+          when ref.isStd &&
+              Prelude.byRef(ref)?.kind == StdKind.type &&
+              env?[KName.parse(Prelude.byRef(ref)!.leanConstant)] != null:
+        return Const(KName.parse(Prelude.byRef(ref)!.leanConstant), const []);
       case IrNatLit(:final value, :final type) when _isInt(type):
         return _intNumeral(value);
       case IrUnary(op: IrUnaryOp.neg, :final operand):
@@ -765,6 +885,19 @@ final class NativeElaborator {
           );
         }
         return mkApp(Const(name, const []), [for (final a in args) go(a)]);
+      // A function type (`α → α → α`, a law's or a field's): the binder's
+      // type, then the body under it.
+      case IrPi(:final binder, :final body):
+        final ty = go(binder.type);
+        return Pi(
+          KName.parse(binder.name),
+          ty,
+          _under([ty], () => go(body, 1)),
+        );
+      // Any other application whose head is a variable (a law's
+      // `op(op(a, b), c)`, `op` a parameter): applied as it is.
+      case IrApp(:final fn, :final arg) when ir.appSpine(t).$1 is IrBVar:
+        return App(go(fn), go(arg));
       default:
         throw NativeUnsupported('${t.runtimeType} terms');
     }

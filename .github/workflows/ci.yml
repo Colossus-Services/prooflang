@@ -135,11 +135,11 @@ jobs:
       - name: Lean is not installed
         run: "! command -v lean && ! command -v lake"
 
-      # Euler and Euclid link fully (strict; Euclid's recursive factorial
-      # by proof); the benchmark has structures and instance laws that do
-      # not link yet, accepted explicitly.
+      # All strict: every obligation's meaning links to ProofLang (Euclid's
+      # recursive factorial by proof, the benchmark's structure, law and
+      # instance laws since 0.12.0), with no --trust-elaboration.
       - name: Verify the certificates with the ProofLang kernel
         run: |
           dart run bin/prooflang.dart verify example/lean_to_prooflang/euler --offline
           dart run bin/prooflang.dart verify example/lean_to_prooflang/euclid --offline
-          dart run bin/prooflang.dart verify example/benchmark --offline --trust-elaboration
+          dart run bin/prooflang.dart verify example/benchmark --offline

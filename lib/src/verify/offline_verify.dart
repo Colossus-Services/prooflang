@@ -151,6 +151,13 @@ OfflineVerification verifyOffline({
           known[LeanNames.declaration(ref)] = ref;
         }
       }
+      // So are a structure's constructor (`S.mk`) and projections (`S.f`).
+      if (d is IrStructure) {
+        for (final part in ['mk', for (final f in d.fields) f.name]) {
+          final ref = ConstRef(d.ref.module, '${d.ref.name}.$part');
+          known[LeanNames.declaration(ref)] = ref;
+        }
+      }
       if (d is IrAxiom) declaredAxioms.add(LeanNames.declaration(d.ref));
     }
   }
@@ -158,6 +165,26 @@ OfflineVerification verifyOffline({
   // (its hash, or `unhashed:…` for constructors), so equal statements
   // hash equally.
   final linker = _StatementLinker(cert, known, identity, typeOf);
+  // A structure's projection functions convert to field accesses, as
+  // ProofLang elaborates `p.x`.
+  for (final m in modules) {
+    for (final d in m.decls.whereType<IrStructure>()) {
+      for (final f in d.fields) {
+        final ref = ConstRef(d.ref.module, '${d.ref.name}.${f.name}');
+        linker.projections[LeanNames.declaration(ref)] = (
+          d.ref,
+          f.name,
+          d.params.length,
+        );
+      }
+      if (d.parents.isEmpty) {
+        linker.structureFields[LeanNames.declaration(d.ref)] = (
+          d.ref,
+          [for (final f in d.fields) f.name],
+        );
+      }
+    }
+  }
   final definitions = {
     for (final m in modules)
       for (final d in m.decls)
@@ -277,9 +304,36 @@ OfflineVerification verifyOffline({
         }
         link = r == _Link.hash ? StatementLink.hash : StatementLink.source;
         if (r != _Link.hash) weak = 'the statement could not be converted back';
-      case InstanceLawOrigin():
-        link = StatementLink.source;
-        weak = 'instance laws are not linked by hash yet';
+      case InstanceLawOrigin(:final instance, :final law):
+        // The law's theorem (`NatAddMonoid.associative`) states the law at
+        // the instance's fields: linked as a theorem whose statement is
+        // the obligation's (the hash of that sequent, as the elaborator
+        // hashes a theorem).
+        final expected = SemanticHasher(identity).hashDecl(
+          IrTheorem(
+            ConstRef(instance.module, '${instance.name}.$law'),
+            context: a.obligation.context,
+            statement: a.obligation.goal,
+          ),
+        );
+        final r = linker.link(decl, expected);
+        if (r == _Link.mismatch) {
+          records.add(
+            record(
+              a,
+              VerificationStatus.failed,
+              axioms: axioms,
+              reason:
+                  'the certified law states something else than the '
+                  'ProofLang law at this instance (semantic hashes differ): '
+                  'certified ${linker.lastStatement}, ProofLang '
+                  '${const IrPrinter().sequent(a.obligation.context, a.obligation.goal)}',
+            ),
+          );
+          continue;
+        }
+        link = r == _Link.hash ? StatementLink.hash : StatementLink.source;
+        if (r != _Link.hash) weak = 'the law could not be converted back';
     }
     // What the statement means rests on its meaning closure being genuine.
     final m = meaning.check(decl);
@@ -571,8 +625,36 @@ final class _MeaningChecker {
             ConstRef(d.ref.module, '${d.ref.name}.${c.name}'),
           ): LeanNames.declaration(
             d.ref,
-          ),
+          )
+      // A structure's constructor and projections, linked with it.
+      else if (d is IrStructure)
+        for (final part in ['mk', for (final f in d.fields) f.name])
+          LeanNames.declaration(ConstRef(d.ref.module, '${d.ref.name}.$part')):
+              LeanNames.declaration(d.ref),
   };
+
+  /// Whether the certified structure [theirs] (its type, constructor and
+  /// projections) is exactly what the native compiler makes of the
+  /// ProofLang structure [ours] ([NativeElaborator.structure]): equal
+  /// digests, as for [_nativeLinkedInductive].
+  bool _nativeLinkedStructure(IrStructure ours, InductiveDecl theirs) {
+    try {
+      final (type, ctor, projections) = _nativeElaborator().structure(
+        ours,
+        theirs.name,
+      );
+      for (final d in [type, ctor, ...projections]) {
+        final certified = cert.env[d.name];
+        if (certified == null ||
+            _digester.decl(certified) != _digester.decl(d)) {
+          return false;
+        }
+      }
+      return true;
+    } on NativeUnsupported {
+      return false;
+    }
+  }
 
   /// Whether the certificate's project declaration [name] means the
   /// ProofLang one: a definition or axiom converted back has its hash; a
@@ -589,6 +671,19 @@ final class _MeaningChecker {
     return switch ((ours, theirs)) {
       (final IrInductive ourType, final InductiveDecl type) =>
         _nativeLinkedInductive(ourType, type),
+      (final IrStructure ourType, final InductiveDecl type) =>
+        _nativeLinkedStructure(ourType, type),
+      // A law is a proposition over its parameters, which Lean declares
+      // as a definition: linked as the definition `λ params, statement`.
+      (final IrLaw law, final DefinitionDecl def) => _provedLinked(
+        IrDefinition(
+          law.ref,
+          params: law.params,
+          type: IrSort.prop,
+          value: law.statement,
+        ),
+        def,
+      ),
       (final IrDefinition ourDef, final DefinitionDecl def) =>
         linker.linkDefinition(def, identity(ref)) ||
             _nativeLinked(ourDef, def) ||
@@ -699,6 +794,12 @@ final class _StatementLinker {
 
   _StatementLinker(this.cert, this.known, this.identity, this.typeOf);
 
+  /// The project structures' projection functions and fields, for
+  /// converting field accesses back (see [LeanToIr.knownProjections] and
+  /// [LeanToIr.knownStructureFields]). Filled by [verifyOffline].
+  final Map<String, (ConstRef, String, int)> projections = {};
+  final Map<String, (ConstRef, List<String>)> structureFields = {};
+
   _Link link(TheoremDecl decl, String? expected) {
     if (expected == null) return _Link.source;
     final export = LeanExport(
@@ -715,6 +816,8 @@ final class _StatementLinker {
         knownHash: identity,
         knownInstancePositions: _instancePositions,
         knownType: typeOf,
+        knownProjections: projections,
+        knownStructureFields: structureFields,
       ).convert();
     } on Object {
       return _Link.source;
@@ -744,6 +847,8 @@ final class _StatementLinker {
         knownInstancePositions: _instancePositions,
         knownType: typeOf,
         definitionArity: arityOf,
+        knownProjections: projections,
+        knownStructureFields: structureFields,
       ).convert();
     } on Object {
       return null;

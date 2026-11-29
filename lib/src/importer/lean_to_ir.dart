@@ -166,6 +166,18 @@ final class LeanToIr {
   /// declared (null: every leading λ is a parameter, as for imports).
   final int? Function(String leanName)? definitionArity;
 
+  /// The projection functions of known structures, by Lean name
+  /// (`Ns.Point.x`): the structure, the field, and the structure's number
+  /// of parameters. `S.f params… t` converts to the field access `t.f`, as
+  /// ProofLang elaborates it (offline verification links statements and
+  /// definitions over a project's structures this way).
+  final Map<String, (ConstRef, String, int)> knownProjections;
+
+  /// The fields of known structures without parents, in order, by Lean
+  /// name: a kernel projection `Proj S i t` converts to `t.f` with f the
+  /// i-th field. (With parents, Lean's field numbering differs.)
+  final Map<String, (ConstRef, List<String>)> knownStructureFields;
+
   LeanToIr(
     this.export, {
     required this.module,
@@ -174,6 +186,8 @@ final class LeanToIr {
     this.knownInstancePositions,
     this.knownType,
     this.definitionArity,
+    this.knownProjections = const {},
+    this.knownStructureFields = const {},
   });
 
   final List<IrExtern> _externs = [];
@@ -198,14 +212,8 @@ final class LeanToIr {
 
   /// Prelude Lean names use Mathlib notation for the number types; the
   /// exported `Expr`s use the constants behind it.
-  static String _leanCoreName(String leanName) => switch (leanName) {
-    'ℕ' => 'Nat',
-    'ℤ' => 'Int',
-    'ℚ' => 'Rat',
-    'ℝ' => 'Real',
-    'ℂ' => 'Complex',
-    _ => leanName,
-  };
+  static String _leanCoreName(String leanName) =>
+      StdEntry.leanConstantOf(leanName);
 
   /// Externs used as the class of an instance parameter: printed as
   /// `extern class`, so ProofLang treats their binders as instances.
@@ -631,7 +639,12 @@ final class LeanToIr {
         // elaborates `let`, so the hashes agree.
         final t = _term(type, s);
         return instantiate(_term(body, s.child(name, t)), _term(value, s));
-      case LeanProj():
+      case LeanProj(:final structure, :final index, :final target):
+        // A kernel projection on a known structure (without parents).
+        if (knownStructureFields[structure] case (final ref, final fields)
+            when index < fields.length) {
+          return IrProj(ref, fields[index], _term(target, s));
+        }
         throw const _Unsupported('structure projections');
       case LeanOpaque(:final kind):
         throw _Unsupported('$kind in an exported term');
@@ -779,6 +792,13 @@ final class LeanToIr {
             _term(p.body, inner),
           );
         });
+    }
+    // A known structure's projection function, fully applied: the field
+    // access.
+    if (knownProjections[head.name]
+        case (final structure, final field, final numParams)
+        when args.length == numParams + 1) {
+      return IrProj(structure, field, _term(args.last, s));
     }
     final known = knownConstants[head.name];
     final std = _stdByLean[head.name];
