@@ -965,6 +965,37 @@ final class NativeElaborator {
     return (type, _sortLevel(type));
   }
 
+  /// The coercion of [x] (elaborated) to the IR type [target], as Lean
+  /// elaborates `↑x`: ℕ → ℝ by `@Nat.cast ℝ Real.instNatCast`, ℕ → ℤ by
+  /// `@Nat.cast ℤ instNatCastInt`, ℤ → ℝ by `@Int.cast ℝ
+  /// Real.instIntCast`. For the IR's numeric coercions (`IrCoe`); any
+  /// other step of the tower (ℚ, ℂ) is outside the fragment.
+  Expr _coercion(Expr x, IrTerm target) {
+    if (env == null) throw const NativeUnsupported('a coercion');
+    final from = switch (TypeChecker(env!).whnf(_typeOf(x))) {
+      Const(:final name) => '$name',
+      _ => null,
+    };
+    final to = _isReal(target)
+        ? 'Real'
+        : _isInt(target)
+        ? 'Int'
+        : null;
+    final (cast, instance) = switch ((from, to)) {
+      ('Nat', 'Real') => ('Nat.cast', 'Real.instNatCast'),
+      ('Nat', 'Int') => ('Nat.cast', 'instNatCastInt'),
+      ('Int', 'Real') => ('Int.cast', 'Real.instIntCast'),
+      _ => throw NativeUnsupported('a coercion from $from to $to'),
+    };
+    // With an instance parameter in scope, Lean could take it for the
+    // cast: the native choice must be the same.
+    final carrier = to == 'Real' ? _real : integer;
+    if (_localInstances().isNotEmpty) {
+      _checkInstanceChoice(carrier, fixed: true);
+    }
+    return mkApp(_c(cast, [Level.zero]), [carrier, _c(instance), x]);
+  }
+
   /// Whether the IR type [t] is ℕ.
   bool _isNat(IrTerm t) => t is IrConst && t.ref == Prelude.nat.ref;
 
@@ -1153,6 +1184,27 @@ final class NativeElaborator {
           ]),
           _ => throw const NativeUnsupported('negation outside ℤ and ℝ'),
         };
+      // `|x|` at ℝ, as Lean elaborates it with Mathlib (`@abs ℝ
+      // Real.lattice Real.instAddGroup x`).
+      case IrUnary(op: IrUnaryOp.abs, :final operand):
+        final x = go(operand);
+        if (_numericCarrier(x) != 'Real') {
+          throw const NativeUnsupported('|·| outside ℝ');
+        }
+        if (_localInstances().isNotEmpty) {
+          _checkInstanceChoice(_real, fixed: true);
+        }
+        return mkApp(_c('abs', [Level.zero]), [
+          _real,
+          _c('Real.lattice'),
+          _c('Real.instAddGroup'),
+          x,
+        ]);
+      // A numeric coercion up the tower: `(↑n : ℝ)` as Lean elaborates it,
+      // `@Nat.cast ℝ Real.instNatCast n` (ℕ → ℤ by `instNatCastInt`, ℤ → ℝ
+      // by `Real.instIntCast`).
+      case IrCoe(:final term, :final targetType):
+        return _coercion(go(term), targetType);
       case IrNatLit(:final value, :final type):
         if (!_isNat(type) && type is! IrHole) {
           throw const NativeUnsupported('a numeral that is not natural');

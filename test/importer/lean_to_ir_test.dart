@@ -528,6 +528,155 @@ void main() {
     }
   });
 
+  test('|x| and casts read back as ProofLang writes them (0.23.0)', () {
+    // `∀ n : ℕ, |(↑n : ℝ)| = ↑n`, as Lean elaborates it: `@abs ℝ
+    // Real.lattice Real.instAddGroup (@Nat.cast ℝ Real.instNatCast n)`.
+    Map<String, Object?> c(String n) => {'k': 'const', 'n': n, 'ls': []};
+    Map<String, Object?> app(Object f, List<Object> args) {
+      var e = f as Map<String, Object?>;
+      for (final a in args) {
+        e = {'k': 'app', 'f': e, 'a': a};
+      }
+      return e;
+    }
+
+    final n = {'k': 'bvar', 'i': 0};
+    final cast = app(
+      {
+        'k': 'const',
+        'n': 'Nat.cast',
+        'ls': [
+          {'k': 'zero'},
+        ],
+      },
+      [c('Real'), c('Real.instNatCast'), n],
+    );
+    final abs = app(
+      {
+        'k': 'const',
+        'n': 'abs',
+        'ls': [
+          {'k': 'zero'},
+        ],
+      },
+      [c('Real'), c('Real.lattice'), c('Real.instAddGroup'), cast],
+    );
+    final eq = app(
+      {
+        'k': 'const',
+        'n': 'Eq',
+        'ls': [
+          {
+            'k': 'succ',
+            'l': {'k': 'zero'},
+          },
+        ],
+      },
+      [c('Real'), abs, cast],
+    );
+    Map<String, Object?> type(int level) => {
+      'k': 'sort',
+      'l': level == 0
+          ? {'k': 'zero'}
+          : {
+              'k': 'succ',
+              'l': {'k': 'zero'},
+            },
+    };
+    final export = LeanExport.fromJson({
+      'version': 1,
+      'module': 'X',
+      'declarations': [
+        {
+          'name': 'X.abs_cast',
+          'kind': 'theorem',
+          'levelParams': <String>[],
+          'type': {
+            'k': 'pi',
+            'n': 'n',
+            'bi': 'default',
+            't': c('Nat'),
+            'b': eq,
+          },
+        },
+      ],
+      'constants': [
+        for (final name in ['Nat', 'Real'])
+          {
+            'name': name,
+            'kind': 'inductive',
+            'module': 'Init.Prelude',
+            'levelParams': <String>[],
+            'type': type(1),
+          },
+      ],
+    });
+    final r = LeanToIr(export, module: 'Imported').convert();
+    expect(r.problems, isEmpty);
+    // Partially applied (`Foo.P (@Nat.cast ℝ inst)`), the cast is a
+    // constant like any other, not a malformed coercion: no problem.
+    final partial = LeanExport.fromJson({
+      'version': 1,
+      'module': 'X',
+      'declarations': [
+        {
+          'name': 'X.partial',
+          'kind': 'theorem',
+          'levelParams': <String>[],
+          'type': app(c('Foo.P'), [
+            app(
+              {
+                'k': 'const',
+                'n': 'Nat.cast',
+                'ls': [
+                  {'k': 'zero'},
+                ],
+              },
+              [c('Real'), c('Real.instNatCast')],
+            ),
+          ]),
+        },
+      ],
+      'constants': [
+        for (final name in ['Nat', 'Real'])
+          {
+            'name': name,
+            'kind': 'inductive',
+            'module': 'Init.Prelude',
+            'levelParams': <String>[],
+            'type': type(1),
+          },
+        {
+          'name': 'Foo.P',
+          'kind': 'definition',
+          'module': 'Foo.Defs',
+          'levelParams': <String>[],
+          'type': {
+            'k': 'pi',
+            'n': 'f',
+            'bi': 'default',
+            't': {
+              'k': 'pi',
+              'n': 'n',
+              'bi': 'default',
+              't': c('Nat'),
+              'b': c('Real'),
+            },
+            'b': type(0),
+          },
+        },
+      ],
+    });
+    final p = LeanToIr(partial, module: 'Imported').convert();
+    expect(p.problems.where((s) => '$s'.contains('Nat.cast applied')), isEmpty);
+    final c2 = compileOne('theorem abs_cast(n ∈ ℕ): |(n: ℝ)| = (n: ℝ)\n');
+    expectClean(c2);
+    final m = moduleNamed(c2, 'M');
+    final mine =
+        m.hashes[m.decls.firstWhere((d) => d.ref.name == 'abs_cast').ref];
+    expect(r.hashes[r.theorems.single.ref], mine);
+  });
+
   test('unsupported forms are reported, not approximated', () {
     final weird = LeanExport.fromJson({
       'version': 1,

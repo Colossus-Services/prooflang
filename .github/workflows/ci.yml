@@ -27,7 +27,9 @@ jobs:
   test:
     name: Format, analyze, test (no Lean)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The native tests load the Mathlib snapshot many times; runners vary
+    # (8 to 13 minutes for the same commit), so the limit leaves room.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: dart-lang/setup-dart@v1
@@ -100,7 +102,7 @@ jobs:
       # Certificates for the job below, which verifies them without Lean.
       - name: Certify the benchmark and the examples
         run: |
-          for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler example/lean_to_prooflang/inequalities; do
+          for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler example/lean_to_prooflang/inequalities example/lean_to_prooflang/limits; do
             dart run bin/prooflang.dart verify "$d" --certify
           done
 
@@ -112,6 +114,7 @@ jobs:
             example/lean_to_prooflang/euclid/generated/certificate/
             example/lean_to_prooflang/euler/generated/certificate/
             example/lean_to_prooflang/inequalities/generated/certificate/
+            example/lean_to_prooflang/limits/generated/certificate/
           retention-days: 7
 
   offline:
@@ -144,4 +147,5 @@ jobs:
           dart run bin/prooflang.dart verify example/lean_to_prooflang/euler --offline
           dart run bin/prooflang.dart verify example/lean_to_prooflang/euclid --offline
           dart run bin/prooflang.dart verify example/lean_to_prooflang/inequalities --offline
+          dart run bin/prooflang.dart verify example/lean_to_prooflang/limits --offline
           dart run bin/prooflang.dart verify example/benchmark --offline

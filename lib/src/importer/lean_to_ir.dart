@@ -748,6 +748,14 @@ final class LeanToIr {
         return bin(IrBinaryOp.pow, 6);
       case 'Neg.neg':
         return need(3, () => IrUnary(IrUnaryOp.neg, arg(2)));
+      // `@abs α lattice addGroup x`: `|x|`. Fully applied only: a bare or
+      // partial `abs` (`Monotone abs`) is a constant like any other.
+      case 'abs' when args.length == 4:
+        return IrUnary(IrUnaryOp.abs, arg(3));
+      // `@Nat.cast R inst n` and `@Int.cast R inst z`, as Lean elaborates
+      // `↑n`: the numeric coercion to `R` (fully applied only, as `abs`).
+      case 'Nat.cast' || 'Int.cast' when args.length == 3:
+        return IrCoe(arg(2), arg(0));
       case 'HasSubset.Subset':
         return bin(IrBinaryOp.subset, 4);
       case 'Union.union':

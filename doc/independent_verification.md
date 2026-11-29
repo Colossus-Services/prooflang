@@ -106,6 +106,7 @@ Measured:
 |---|---|---|---|
 | Euler example | 18/18 | 18/18 | nothing |
 | Inequalities example (since 0.22.0) | 26/26 | 26/26 | nothing |
+| Limits example (since 0.23.0) | 6/6 | 6/6 | nothing |
 | Euclid example | **12/12** (10/12 before 0.11.0) | 12/12 | nothing: the recursive `factorial` links by proof |
 | 20-module benchmark | **23/23** (18/23 before 0.11.0, 19/23 in 0.11.0) | 23/23 | nothing |
 
@@ -441,15 +442,28 @@ The proofs use small ℝ lemmas of `NativeReal.lean`, which the snapshot
 carries with their proofs. The search is untrusted; the kernel checks the
 result.
 
+**Analysis basics** (since 0.23.0):
+- `|x|` and the casts ℕ → ℤ → ℝ elaborate natively, as Lean writes them.
+- In tactic blocks: `|t|`, `(t : ℝ)`, Lean's `binop%` cast, `max`, and
+  `refine` holes under binders.
+- `linarith` adds facts about its atoms: casts are nonnegative, `|t|`
+  bounds `±t`, and `d · (x / d) = x` for a positive constant `d`.
+- A Mathlib lemma whose instances the tactics cannot synthesize gives way
+  to its ℝ fact in `NativeReal.lean`, including in `rw` and dot notation.
+
 **Euclid** (`example/lean_to_prooflang/euclid`) proves all 12 of its
-obligations natively, **Euler** (`…/euler`) all 18, and the
-**inequalities** example (`…/inequalities`) all 26. All three are pinned
-by `test/native/native_examples_test.dart`.
+obligations natively, **Euler** (`…/euler`) all 18, the **inequalities**
+example (`…/inequalities`) all 26, and the **limits** example
+(`…/limits`) all 6. All four are pinned by
+`test/native/native_examples_test.dart`.
 
 Next, by value:
-- more of ℝ: division by numerals in `ring` and `linarith`, `|x|` in
-  the native elaborator, and `positivity`'s own rules (functions such as
-  `sqrt`, `exp`);
+- more of ℝ: division in `ring` (fields), `max` in statements, and
+  `positivity`'s own rules (functions such as `sqrt`, `exp`);
+- coercions: pushing a cast to the leaves as Lean does (`↑(1 / (n + 1))`
+  is natural division), or warning about natural division under a cast;
+- structured proofs that name a witness from a hypothesis (`obtain`), so
+  ε–N proofs can be written with ProofLang's automation;
 - more tactics: `cases`, `conv` beyond a rewrite, `simp` with lemma sets;
 - decidability of more predicates (`Nat.Prime`), and `Finset` over other
   carriers.

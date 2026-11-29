@@ -191,7 +191,26 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.false_of_pos_eq_zero',
   'Lean.Grind.CommRing.Expr.natCast', 'Lean.Grind.CommRing.Expr.pow',
   'Lean.Grind.CommRing.Expr.neg', 'Lean.Grind.CommRing.Expr.sub',
-  'Lean.Grind.CommRing.Poly', 'Nat.cast', 'NatCast.natCast',
+  'Nat.cast', 'NatCast.natCast',
+  // Limits (since 0.23.0): `|x|`, casts and `max` as Lean elaborates
+  // them, the facts about atoms `linarith` adds, and Mathlib's lemmas at ℝ
+  // (and `max` at ℕ) by Mathlib's names.
+  'abs', 'Real.lattice', 'Real.instAddGroup', 'Int.cast', 'Real.instIntCast',
+  'instNatCastInt', 'Max.max', 'Nat.instMax',
+  'ProofLang.Native.Real.cast_nonneg', 'ProofLang.Native.Real.abs_nonneg\'',
+  'ProofLang.Native.Real.le_abs_self\'', 'ProofLang.Native.Real.neg_abs_le\'',
+  'ProofLang.Native.Real.mul_div_cancel_of_pos',
+  'ProofLang.Native.Real.congr_real', 'ProofLang.Native.Real.sub_self',
+  'ProofLang.Native.Real.sub_zero', 'ProofLang.Native.Real.sub_add_cancel',
+  'ProofLang.Native.Real.abs_zero', 'ProofLang.Native.Real.abs_add_le',
+  'ProofLang.Native.Real.abs_sub_le', 'ProofLang.Native.Real.abs_sub_comm',
+  'ProofLang.Native.Real.abs_pos', 'ProofLang.Native.Real.abs_lt',
+  'ProofLang.Native.Real.abs_of_pos', 'ProofLang.Native.Real.sub_ne_zero',
+  'ProofLang.Native.Real.div_lt_iff₀', 'ProofLang.Native.Real.div_pos',
+  'ProofLang.Native.Real.exists_nat_gt', 'ProofLang.Native.Real.Nat.cast_le',
+  'ProofLang.Native.Real.le_max_left', 'ProofLang.Native.Real.le_max_right',
+  'ProofLang.Native.Real.le_of_max_le_left',
+  'ProofLang.Native.Real.le_of_max_le_right',
 ];
 
 /// Writes `init_snapshot.plcert` (from `Init`), or with `--mathlib`

@@ -552,6 +552,23 @@ final class _GoalHole extends _Term {
   const _GoalHole();
 }
 
+/// `|t|`: Mathlib's absolute value (at ℝ, the only carrier native terms
+/// take it at).
+final class _AbsTerm extends _Term {
+  final _Term operand;
+
+  const _AbsTerm(this.operand);
+}
+
+/// `(t : T)`: [term] elaborated at [type], cast up the numeric tower when
+/// it is a smaller number (`(N : ℝ)` for `N : ℕ`), as Lean's `↑` does.
+final class _AscriptionTerm extends _Term {
+  final _Term term;
+  final _Term type;
+
+  const _AscriptionTerm(this.term, this.type);
+}
+
 final class _ByTerm extends _Term {
   final String text;
 
@@ -1209,9 +1226,28 @@ final class _TermParser {
     _skip();
     if (_i >= s.length) throw const _Unsupported('a missing term');
     final c = s[_i];
+    // The number types by their symbols, as Mathlib's notation names them.
+    final numberType = const {'ℕ': 'Nat', 'ℤ': 'Int', 'ℝ': 'Real'}[c];
+    if (numberType != null) {
+      _i++;
+      return _Name(numberType);
+    }
+    // `|t|`: the closing bar ends the inner term (no operator spells `|`).
+    if (c == '|') {
+      _i++;
+      final inner = _expr(0);
+      _expect('|');
+      return _AbsTerm(inner);
+    }
     if (c == '(') {
       _i++;
       _Term t = _expr(0);
+      _skip();
+      // `(t : T)`: a type ascription.
+      if (_i < s.length && s[_i] == ':' && !s.startsWith(':=', _i)) {
+        _i++;
+        t = _AscriptionTerm(t, _expr(0));
+      }
       _expect(')');
       // `(t).f.g`, `(t).2`: dot notation on the parenthesised term.
       while (_i < s.length && s[_i] == '.') {
@@ -1933,18 +1969,43 @@ final class _Run {
   /// `refine t`: [term] at the goal, its `?_` holes the new goals (in
   /// order; a hole another solves is closed already).
   _Split _refine(_Goal g, _Term term) {
+    // A `refine` inside this one's term (in a `by` it runs) has holes and a
+    // base of its own: the outer ones come back after it.
+    final outerHoles = [..._goalHoles];
+    final outerBase = _goalHoleBase;
     _goalHoles.clear();
-    final e = _elaborate(term, g, g.type);
-    if (!_unify(_inferType(_subst(e)), g.type)) {
-      throw const _Unsupported('refine: a term of another type');
+    _goalHoleBase = g.context;
+    final Expr e;
+    final List<({FVar meta, List<FVar> binders, List<FVar> context, Expr type})>
+    holes;
+    try {
+      e = _elaborate(term, g, g.type);
+      if (!_unify(_inferType(_subst(e)), g.type)) {
+        throw const _Unsupported('refine: a term of another type');
+      }
+      _runPostponed();
+      holes = [..._goalHoles];
+    } finally {
+      _goalHoleBase = outerBase;
+      _goalHoles
+        ..clear()
+        ..addAll(outerHoles);
     }
-    _runPostponed();
-    final holes = [..._goalHoles];
     return (
-      [for (final m in holes) _premiseGoal(g, m)],
+      [
+        for (final h in holes)
+          h.binders.isEmpty
+              ? _premiseGoal(g, h.meta)
+              // Under binders (`fun n _ => ?_`): a goal in their context,
+              // its type the hole's (`Π binders, T`) opened on them.
+              : _Goal(h.context, _subst(h.type)),
+      ],
       (ps) {
         for (var i = 0; i < holes.length; i++) {
-          _metasResolved[holes[i].id] ??= ps[i];
+          final h = holes[i];
+          _metasResolved[h.meta.id] ??= h.binders.isEmpty
+              ? ps[i]
+              : tc.lamOver(h.binders, ps[i]);
         }
         return _subst(e);
       },
@@ -2289,6 +2350,42 @@ final class _Run {
   /// that instance abstracted into a motive, and `congrArg motive eq :
   /// target = target'`. Null when no subterm matches.
   (Expr, Expr)? _rewriteOnce(Expr target, _Term term, bool reverse, _Goal g) {
+    // A rule naming several constants (Mathlib's `abs_lt`, whose instance
+    // arguments match no ℝ goal, and its ℝ fact), bare or applied
+    // (`abs_of_pos h`): each in turn, until one rewrites something.
+    final (head, args) = switch (term) {
+      _Name() => (term, const <_Term>[]),
+      _AppTerm(:final _Name fn, :final args) => (fn, args),
+      _ => (null, const <_Term>[]),
+    };
+    if (head != null &&
+        !head.name.startsWith('@') &&
+        _local(head.name, g) == null) {
+      final all = _constants(head.name);
+      if (all.length > 1) {
+        // The last candidate's failure, reported when none rewrites (a
+        // failing `by` in the rule's arguments, not "nothing to rewrite").
+        _Unsupported? failure;
+        for (final c in all) {
+          final saved = _saveMetas();
+          final rule = args.isEmpty ? _Name('$c') : _AppTerm(_Name('$c'), args);
+          try {
+            final step = _rewriteOnceAs(target, rule, reverse, g);
+            if (step != null && step.$1 != target) return step;
+          } on _Unsupported catch (e) {
+            failure = e;
+          }
+          _restoreMetas(saved);
+        }
+        if (failure != null) throw failure;
+        return null;
+      }
+    }
+    return _rewriteOnceAs(target, term, reverse, g);
+  }
+
+  /// [_rewriteOnce] with [term] the one rule.
+  (Expr, Expr)? _rewriteOnceAs(Expr target, _Term term, bool reverse, _Goal g) {
     var eq = _elaborate(term, g, null);
     var type = _subst(_inferType(_subst(eq)));
     // Arguments not given are metavariables (`rw [Nat.gcd_comm]`).
@@ -3147,17 +3244,95 @@ final class _Run {
         return App(_c('Not'), _proposition(operand, g));
       case _GoalHole():
         if (expected == null) throw const _Unsupported('`?_` without a type');
-        final m = _newMeta(_subst(expected));
-        _goalHoles.add(m);
-        return m;
+        final type = _subst(expected);
+        // The binders between `refine`'s goal and the hole (a `fun`'s):
+        // the hole is a function of them, `?m x₁ … xₖ`, as Lean makes it.
+        final base = _goalHoleBase;
+        final binders = base == null
+            ? const <FVar>[]
+            : [
+                for (final x in g.context)
+                  if (!base.contains(x)) x,
+              ];
+        final m = _newMeta(tc.piOver(binders, type));
+        _goalHoles.add((
+          meta: m,
+          binders: binders,
+          context: g.context,
+          type: type,
+        ));
+        return mkApp(m, binders);
       case _BinderTerm():
         return _binderTerm(term, g, expected);
+      case _AbsTerm(:final operand):
+        // `@abs ℝ Real.lattice Real.instAddGroup t`, as Lean elaborates it.
+        final real = _c('Real');
+        final t = _elaborate(operand, g, real);
+        if (!_unify(_inferType(_subst(t)), real)) {
+          throw const _Unsupported('|·| outside ℝ');
+        }
+        return mkApp(_c('abs', [Level.zero]), [
+          real,
+          _c('Real.lattice'),
+          _c('Real.instAddGroup'),
+          t,
+        ]);
+      case _AscriptionTerm(:final term, :final type):
+        final target = _elaborate(type, g, null);
+        // A name is elaborated on its own, then cast up when it is a smaller
+        // number (`(N : ℝ)` is `↑N`). Anything else is elaborated at the
+        // type, as Lean does: its leaves get the casts (`(n + 1 : ℝ)` is
+        // `↑n + 1`, `(1 / 2 : ℝ)` real division), never the whole term.
+        if (term is! _Name) {
+          final e = _elaborate(term, g, target);
+          if (!_unify(_inferType(_subst(e)), target)) {
+            throw const _Unsupported('an ascription at another type');
+          }
+          return e;
+        }
+        final e = _elaborate(term, g, null);
+        final actual = tc.whnf(_subst(_inferType(_subst(e))));
+        if (_unify(actual, target)) return e;
+        final cast = _cast(e, actual, tc.whnf(_subst(target)));
+        if (cast == null) {
+          throw const _Unsupported('an ascription at another type');
+        }
+        return cast;
     }
   }
 
+  /// The rank of the type [t] in the numeric tower ℕ < ℤ < ℝ, or null. For
+  /// [_cast] and the operands of [_operation].
+  static int? _numericRank(Expr t) => switch (t) {
+    Const(:final name) => const {'Nat': 0, 'Int': 1, 'Real': 2}['$name'],
+    _ => null,
+  };
+
+  /// [e] (of type [from]) cast up to [to] as Lean elaborates `↑e`: ℕ → ℝ
+  /// by `@Nat.cast ℝ Real.instNatCast`, ℕ → ℤ by `instNatCastInt`, ℤ → ℝ
+  /// by `@Int.cast ℝ Real.instIntCast`; null when [to] is not above
+  /// [from] in the tower. For ascriptions (`(N : ℝ)`) and mixed operands.
+  static Expr? _cast(Expr e, Expr from, Expr to) {
+    final (cast, instance) = switch ((_numericRank(from), _numericRank(to))) {
+      (0, 2) => ('Nat.cast', 'Real.instNatCast'),
+      (0, 1) => ('Nat.cast', 'instNatCastInt'),
+      (1, 2) => ('Int.cast', 'Real.instIntCast'),
+      _ => (null, null),
+    };
+    if (cast == null) return null;
+    return mkApp(_c(cast, [Level.zero]), [to, _c(instance!), e]);
+  }
+
   /// The `?_` holes of the term being elaborated, in order: the new goals
-  /// of `refine` ([_refine]).
-  final List<FVar> _goalHoles = [];
+  /// of `refine` ([_refine]). Each is its metavariable, the binders it sits
+  /// under (it is `meta binders…`), the hole's context and its type there.
+  final List<({FVar meta, List<FVar> binders, List<FVar> context, Expr type})>
+  _goalHoles = [];
+
+  /// The context of the goal `refine` elaborates its term against, while
+  /// it does (null otherwise): a `?_` under binders is made a function of
+  /// the locals past it. Set by [_refine].
+  List<FVar>? _goalHoleBase;
 
   /// [t] elaborated as a proposition (at `Prop`).
   Expr _proposition(_Term t, _Goal g) {
@@ -3242,22 +3417,65 @@ final class _Run {
     Expr? carrier;
     Expr? a, b;
     Expr typeOf(Expr e) => tc.whnf(_subst(_inferType(_subst(e))));
-    if (left is! _Num) {
-      a = _elaborate(left, g, null);
-      carrier = typeOf(a);
-    }
-    if (op == '^') {
-      // The exponent is a natural number.
-      b = _elaborate(right, g, _c('Nat'));
-    } else if (carrier == null && right is! _Num) {
-      b = _elaborate(right, g, null);
-      carrier = typeOf(b);
+    // Arithmetic at a known number type (`(n + 1 : ℝ)`, an operand of a
+    // larger operation): Lean's `binop%` puts the casts at the leaves, so
+    // each side is elaborated at that type, a name of a smaller number
+    // cast up (`↑n + 1`, not `↑(n + 1)`), a numeral taking the type.
+    final target = arithmetic && expected != null
+        ? tc.whnf(_subst(expected))
+        : null;
+    final targetRank = target == null ? null : _numericRank(target);
+    if (target != null && targetRank != null) {
+      Expr side(_Term t) {
+        if (t is! _Name) return _elaborate(t, g, target);
+        final e = _elaborate(t, g, null);
+        final type = typeOf(e);
+        final rank = _numericRank(type);
+        return rank != null && rank < targetRank ? _cast(e, type, target)! : e;
+      }
+
+      a = side(left);
+      b = op == '^' ? _elaborate(right, g, _c('Nat')) : side(right);
+      carrier = target;
+    } else {
+      if (left is! _Num) {
+        a = _elaborate(left, g, null);
+        carrier = typeOf(a);
+      }
+      if (op == '^') {
+        // The exponent is a natural number.
+        b = _elaborate(right, g, _c('Nat'));
+      } else if (carrier == null && right is! _Num) {
+        b = _elaborate(right, g, null);
+        carrier = typeOf(b);
+      }
     }
     carrier ??= arithmetic && expected != null
         ? tc.whnf(_subst(expected))
         : _c('Nat');
-    a ??= _elaborate(left, g, carrier);
-    b ??= _elaborate(right, g, carrier);
+    // A bare name at a number type is elaborated on its own: it may be a
+    // smaller number, cast below (checked against the carrier, it would be
+    // refused first).
+    final numeric = _numericRank(carrier) != null;
+    a ??= _elaborate(left, g, numeric && left is _Name ? null : carrier);
+    b ??= _elaborate(right, g, numeric && right is _Name ? null : carrier);
+    // Lean's `binop%`: operands of ℕ, ℤ and ℝ meet at the larger type,
+    // the smaller cast (`(N : ℝ) ≤ n` is `↑N ≤ ↑n`). Lean puts the casts at
+    // the leaves, so only a name is cast here: a compound side would be
+    // cast whole, a different term.
+    if (op != '^') {
+      final ta = typeOf(a), tb = typeOf(b);
+      final ra = _numericRank(ta), rb = _numericRank(tb);
+      if (ra != null && rb != null && ra != rb) {
+        if (ra < rb && left is _Name) {
+          a = _cast(a, ta, tb)!;
+          carrier = tb;
+        } else if (rb < ra && right is _Name) {
+          b = _cast(b, tb, ta)!;
+          carrier = ta;
+        }
+      }
+    }
     if (!_unify(typeOf(a), carrier) ||
         (op != '^' && !_unify(typeOf(b), carrier))) {
       throw const _Unsupported('an operation on operands of different types');
@@ -3667,6 +3885,9 @@ final class _Run {
     final last = name.lastIndexOf('.');
     if (last > 0) {
       final prefix = name.substring(0, last);
+      // Every constant the prefix may denote, in order: Mathlib's
+      // `abs_lt.mp` (instance arguments) must give way to its ℝ fact's.
+      final all = <(Expr, Expr, Expr?)>[];
       for (final c in _constants(prefix)) {
         final d = env[c]!;
         final levels = [for (final _ in d.levelParams) _newLevelMeta()];
@@ -3677,9 +3898,9 @@ final class _Run {
           object = App(object, m);
           type = instantiate1(type.body, m);
         }
-        final found = _dot(object, type, name.substring(last + 1));
-        if (found.isNotEmpty) return found;
+        all.addAll(_dot(object, type, name.substring(last + 1)));
       }
+      if (all.isNotEmpty) return all;
     }
     throw _Unsupported('unknown name $name');
   }
@@ -3745,10 +3966,15 @@ final class _Run {
     for (final candidate in [
       for (final ns in namespaces) '$ns.$name',
       name,
+      ?_exported[name],
       'ProofLang.Native.Real.$name',
     ])
       if (env[KName.parse(candidate)] != null) KName.parse(candidate),
   ];
+
+  /// The names `Init` exports from a class to the root (`export Max
+  /// (max)`): `max a b` is `Max.max a b`. For [_constants].
+  static const _exported = {'max': 'Max.max', 'min': 'Min.min'};
 
   // -------------------------------------------------------------------
   // Metavariables and unification
