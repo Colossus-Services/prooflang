@@ -52,6 +52,21 @@ final class StdEntry {
     this.leanImports = const [],
   });
 
+  /// The Lean *constant* behind [leanName]: the number types are written
+  /// with Mathlib notation (`ℝ`), whose constants are `Nat`, `Int`, `Rat`,
+  /// `Real` and `Complex`. What kernel terms and exported `Expr`s use.
+  String get leanConstant => leanConstantOf(leanName);
+
+  /// [leanConstant] for a Lean name.
+  static String leanConstantOf(String leanName) => switch (leanName) {
+    'ℕ' => 'Nat',
+    'ℤ' => 'Int',
+    'ℚ' => 'Rat',
+    'ℝ' => 'Real',
+    'ℂ' => 'Complex',
+    _ => leanName,
+  };
+
   IrConst get term => IrConst(ref);
 }
 

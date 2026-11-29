@@ -80,11 +80,22 @@ An obligation is verified offline iff:
          native case body applied by `congr` to the induction hypotheses,
          Lean's step being definitionally the native one. The kernel checks
          it, and the meaning closure then follows the native value instead
-         of Lean's auxiliaries.
+         of Lean's auxiliaries;
+       - since 0.12.0, a **structure** is exactly its native compilation
+         (equal digests): the type, the constructor `S.mk`, and the
+         projections `S.f := λ params self, self.i`. Its constructor and
+         projections link with it, and the importer converts projection
+         functions back to field accesses, so definitions over a structure
+         convert back. A **law** links as the definition `λ params,
+         statement`, proved equal to Lean's (definitionally).
+     - An **instance law**'s theorem (`NatAddMonoid.associative`, the law at
+       the instance's fields) links like a theorem: it converts back to the
+       obligation's statement, by hash (since 0.12.0).
 6. **Otherwise the obligation fails.** When something cannot be linked,
-   the record says what and why, with `link: source`: a recursive
-   definition, an inductive type or structure, an instance law, or a
-   library declaration outside the pins. It would hold if Lean elaborated
+   the record says what and why, with `link: source`: a structure with
+   parents or dependent fields, a class, an indexed, mutual or nested
+   inductive type, a definition outside the native fragment, or a library
+   declaration outside the pins. It would hold if Lean elaborated
    the generated source. `--trust-elaboration` accepts it as such, and the
    record keeps `link: source`. A statement that converts to a
    *different* meaning always fails.
@@ -95,9 +106,12 @@ Measured:
 |---|---|---|---|
 | Euler example | 18/18 | 18/18 | nothing |
 | Euclid example | **12/12** (10/12 before 0.11.0) | 12/12 | nothing: the recursive `factorial` links by proof |
-| 20-module benchmark | **19/23** (18/23 before 0.11.0) | 23/23 | a structure (`Point`), 3 instance laws |
+| 20-module benchmark | **23/23** (18/23 before 0.11.0, 19/23 in 0.11.0) | 23/23 | nothing |
 
-Linking structures and instances is the next step for strict coverage.
+Every example project now verifies strictly, so CI runs no
+`--trust-elaboration`. What remains unlinkable in general: structures with
+parents or dependent fields, classes and their instances as values, and
+indexed, mutual or nested inductive types.
 
 ## Library pins
 
@@ -284,7 +298,8 @@ and its search variant, are obligations Lean's strategies leave open. The
 hand-written Lean `by:` blocks, or about ℝ and sets.
 
 Next, by value:
-- structures and instance laws, natively and for strict linking;
+- instance laws proved natively (they link strictly since 0.12.0, but
+  `build --native` leaves them to Lean);
 - `∣` (divisibility, as `∃ k, b = a * k` with ring-checked witnesses, and
   case analysis on `n % 2` for parity);
 - indexed, mutual and nested inductive types;

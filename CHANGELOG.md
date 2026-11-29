@@ -1,3 +1,36 @@
+## 0.12.0
+
+Strict offline verification covers structures, laws and instance laws.
+Every example project now verifies with no `--trust-elaboration`.
+
+- **Structures link by digest.** The native elaborator compiles a
+  structure as Lean declares it: the type, its constructor `S.mk` (the
+  parameters implicit), and projections `S.f := λ params self, self.i`
+  with `abbrev` hints. A certified structure must equal that, and its
+  constructor and projections link with it. Structures with parents or
+  dependent fields, and classes, are left out.
+- **Field accesses convert back.** The importer turns a project
+  structure's projection function (`Point.x a`), or a kernel projection on
+  it, into the field access `a.x`, as ProofLang elaborates it. So
+  definitions over structures (`Distance`) convert back and link by hash.
+- **Laws link** as the definition `λ params, statement`, proved equal to
+  Lean's (definitionally, so with no axioms).
+- **Instance laws link by hash.** Each law's theorem, the law at the
+  instance's fields, converts back to the obligation's statement, like a
+  theorem. A law that converts to another form stays unlinked, with both
+  forms shown: refused strictly, accepted with `--trust-elaboration`, as
+  before. That covers a field given through a definition, or numerals.
+- **Projections applied to arguments** (a function-valued field,
+  `m.op(a, b)`) convert back too. A class's fields stay constants, as
+  ProofLang elaborates them.
+- **The native elaborator** also handles function types, applications of
+  variables, and standard types (`ℝ`) when the environment declares them.
+- **Strict results:** the 20-module benchmark verifies **23/23** (19/23 in
+  0.11.0). CI's offline job no longer uses `--trust-elaboration`.
+- **Tests:** a Lean-backed `offline_verify_structures_test.dart` (a
+  structure, a definition over it, a law and an instance, all linked by
+  hash; a tampered projection is refused).
+
 ## 0.11.0
 
 Strict offline verification covers recursive definitions, and native

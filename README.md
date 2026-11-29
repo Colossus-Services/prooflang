@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.11.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.12.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -114,10 +114,9 @@ dart run bin/prooflang.dart verify example/lean_to_prooflang/euler --certify
 dart run bin/prooflang.dart verify example/lean_to_prooflang/euler --offline
 #   note: 9263 declarations checked by the ProofLang kernel in …
 #   4 modules, 18 obligations: 18 verified, 0 failed, 0 open (ProofLang kernel, no Lean; 18 …)
-# Obligations whose meaning cannot be fully linked yet (structures,
-# instance laws) fail unless explicitly trusted (recursive definitions link
-# by proof since 0.11.0):
-dart run bin/prooflang.dart verify example/benchmark --offline --trust-elaboration
+# The benchmark too, strictly: every obligation links to ProofLang
+# (recursive definitions by proof, structures and laws since 0.12.0):
+dart run bin/prooflang.dart verify example/benchmark --offline
 
 # Build WITHOUT Lean: ProofLang proves the natural-number fragment itself
 dart run bin/prooflang.dart build example/automation --native
