@@ -113,6 +113,38 @@ proof mixed:
     expect(err, contains('Native: 1 proved without Lean'));
   });
 
+  test('an instance Lean might take is not overruled natively', () async {
+    // `inst: Monoid(ℕ)` in scope: Lean elaborates `a * 1` through it,
+    // native elaboration would through `instMulNat`; statements link by a
+    // hash that leaves instances out, so the native side must refuse
+    // rather than verify another statement. Two local instances at one
+    // carrier likewise (Lean takes the latest).
+    await build('''
+module M
+
+theorem t:
+    given:
+        inst: Monoid(ℕ)
+        a ∈ ℕ
+    prove:
+        a * 1 = a
+proof t: strategy automatic
+
+theorem u:
+    given:
+        G: Type
+        inst1: Group(G)
+        inst2: Group(G)
+        e: G
+    prove:
+        e * 1 = e
+proof u: strategy automatic
+''');
+    final reasons = unproved();
+    expect('${reasons['M.t']}', contains('which Lean might take instead'));
+    expect('${reasons['M.u']}', contains('which Lean might take instead'));
+  });
+
   test('an order at Prop is no bad proof', () async {
     // `≤` at a `Prop`: through its class since 0.20.0 (an `LE Prop`
     // instance, found by the resolver), so well-typed, and not proved

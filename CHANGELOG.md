@@ -11,6 +11,14 @@ obligations without Lean, and `example/prooflang_project` all 4.
   - Lean's instance attributes are not in the kernel's environment, so
     the path may differ from Lean's. It is definitionally equal, and
     checked.
+  - Where Lean could take a different instance, the statement is refused
+    (outside the fragment) rather than elaborated with another one, since
+    statements link by a hash that leaves instances out. That covers a
+    local instance at ℕ, ℤ or ℝ, whose own instances the native side
+    writes, and two local instances at one carrier. Local instances are
+    tried innermost first, as in Lean.
+  - The resolver is shared per environment, and its global instances are
+    indexed by their first argument.
 - **In the native elaborator:**
   - instance parameters (`inst: Group(G)`);
   - class applications (`Group(G)`);

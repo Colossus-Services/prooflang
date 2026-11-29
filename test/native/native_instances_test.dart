@@ -7,6 +7,7 @@ import 'package:prooflang/src/kernel/kernel_env.dart';
 import 'package:prooflang/src/kernel/kernel_expr.dart';
 import 'package:prooflang/src/kernel/kernel_level.dart';
 import 'package:prooflang/src/kernel/kernel_name.dart';
+import 'package:prooflang/src/kernel/kernel_type_checker.dart';
 import 'package:prooflang/src/native/native_build.dart';
 import 'package:prooflang/src/native/native_instances.dart';
 import 'package:test/test.dart';
@@ -19,7 +20,7 @@ void main() {
   late NativeInstances resolver;
   setUpAll(() {
     env = checkCertificate(loadMathlibSnapshot()).env;
-    resolver = NativeInstances(env);
+    resolver = NativeInstances.of(env);
   });
 
   // A carrier and a local instance, as free variables (the resolver does
@@ -40,11 +41,14 @@ void main() {
     expect(resolver.resolve(cls('Add'), [(inst, cls('Group'))]), isNull);
   });
 
-  test('a path found is a well-typed instance', () {
-    final found = resolver.resolve(cls('Mul'), [(inst, cls('Group'))])!;
-    // Its head is a parent projection, its last argument the instance.
-    final (head, args) = appSpine(found);
-    expect(head, isA<Const>());
-    expect(args, isNotEmpty);
+  test('a path found is a well-typed instance of its class', () {
+    // Typed locals this time: `G : Type`, `inst : Group G`.
+    final tc = TypeChecker(env);
+    final g = tc.mkLocal(KName.parse('G'), Sort(Level.zero.succ()));
+    final i = tc.mkLocal(KName.parse('inst'), cls('Group', g));
+    for (final goal in ['Mul', 'Inv', 'One']) {
+      final found = resolver.resolve(cls(goal, g), [(i, cls('Group', g))])!;
+      expect(tc.isDefEq(tc.infer(found), cls(goal, g)), isTrue, reason: goal);
+    }
   });
 }

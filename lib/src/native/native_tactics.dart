@@ -332,6 +332,7 @@ typedef _MetaState = (
   Map<KName, Level?>,
   List<(FVar, String, List<FVar>)>,
   int,
+  int,
 );
 
 /// Parses `rcases` patterns (see [_Pattern]).
@@ -1420,34 +1421,26 @@ final class _Run {
           return e;
         }
 
-        // The hypotheses: each retyped definitionally (`(λ h', q) h`).
+        // The hypotheses: each retyped in place, definitionally, as Lean
+        // changes a local without replacing it (so the later hypotheses
+        // and the goal that mention it still do). The proof is unchanged:
+        // the kernel sees the types are equal. Logged in [_retypes], so a
+        // rollback undoes it.
         final targets = t.everywhere
             ? g.context
             : [
                 for (final n in hypotheses)
                   _local(n, g) ?? (throw _Unsupported('unfold: no $n')),
               ];
-        var context = g.context;
-        final retyped = <(FVar, FVar)>[];
         for (final h in targets) {
           final type = _subst(tc.localOf(h).type);
           final unfolded = unfoldAll(type);
           if (unfolded == type) continue;
-          final h2 = tc.mkLocal(tc.localOf(h).name, unfolded);
-          context = [for (final x in context) x == h ? h2 : x];
-          retyped.add((h, h2));
+          _retypes.add((h, tc.localOf(h).type));
+          tc.retypeLocal(h, unfolded);
         }
         final type = goal || t.everywhere ? unfoldAll(g.type) : g.type;
-        return (
-          [_Goal(context, type)],
-          (ps) {
-            var q = ps.single;
-            for (final (h, h2) in retyped.reversed) {
-              q = App(tc.lamOver([h2], q), h);
-            }
-            return q;
-          },
-        );
+        return ([_Goal(g.context, type)], (ps) => ps.single);
       case _ByContra(:final name):
         final hName = name.isEmpty
             ? _inaccessible(KName.parse('h'))
@@ -1935,7 +1928,7 @@ final class _Run {
     // The rule's universe, read before matching, may have been a
     // metavariable the match solved (`mul_one.{?u}`).
     final level = _substLevel(u);
-    if (_levelHasMeta(level)) {
+    if (_levelMentionsMeta(level)) {
       throw const _Unsupported('rw: a rule at an unsolved universe');
     }
     final congr = mkApp(
@@ -1968,7 +1961,7 @@ final class _Run {
     Level ruleLevel,
   ) {
     final u = _substLevel(ruleLevel);
-    if (_levelHasMeta(u)) return null;
+    if (_levelMentionsMeta(u)) return null;
     final (f, xs) = appSpine(_subst(l));
     if (xs.length != 1 || !_isMeta(xs.single)) return null;
     final x = xs.single as FVar;
@@ -2636,10 +2629,10 @@ final class _Run {
             final (cls, toOfNat) = value == BigInt.zero
                 ? ('Zero', 'Zero.toOfNat0')
                 : ('One', 'One.toOfNat1');
-            final instance = _resolver.resolve(App(_c(cls, [u]), e), [
-              for (final h in g.context)
-                (h as Expr, _subst(tc.localOf(h).type)),
-            ]);
+            final instance = _instancesResolved.resolve(
+              App(_c(cls, [u]), e),
+              _localsOf(g),
+            );
             if (instance != null) {
               return mkApp(_c('OfNat.ofNat', [u]), [
                 e,
@@ -3121,6 +3114,17 @@ final class _Run {
   /// instances): [_runPostponed] synthesizes them.
   final List<(FVar, _Goal)> _pendingInstances = [];
 
+  /// The instance resolver of [env] ([NativeInstances.of], shared across
+  /// runs: its indexes of parent projections and global instances).
+  late final NativeInstances _instancesResolved = NativeInstances.of(env);
+
+  /// [g]'s hypotheses as the resolver's local instances, each with its
+  /// type, innermost first (as Lean tries them). For [_synthesize] and
+  /// class numerals.
+  List<(Expr, Expr)> _localsOf(_Goal g) => [
+    for (final h in g.context.reversed) (h, _subst(tc.localOf(h).type)),
+  ];
+
   /// Synthesizes each of the instance metavariables [instances] still open
   /// whose class has no metavariable left: from [g]'s hypotheses and the
   /// global instances ([NativeInstances]). For [_applyTo].
@@ -3129,16 +3133,10 @@ final class _Run {
       if (_metasResolved[m.id] != null) continue;
       final cls = _subst(tc.localOf(m).type);
       if (_hasMeta(cls) || _hasLevelMeta(cls)) continue;
-      final found = _resolver.resolve(cls, [
-        for (final h in g.context) (h as Expr, _subst(tc.localOf(h).type)),
-      ]);
+      final found = _instancesResolved.resolve(cls, _localsOf(g));
       if (found != null) _assign(m, found);
     }
   }
-
-  /// The instance resolver ([NativeInstances]) over [env], built once per
-  /// run: its indexes of parent projections and global instances.
-  late final NativeInstances _resolver = NativeInstances(env);
 
   /// The terms [name] may stand for in [g], in order, each with its type
   /// and the object of dot notation (`h.symm` is `Eq.symm` with `h`), if
@@ -3291,6 +3289,7 @@ final class _Run {
     Map.of(_levelMetasResolved),
     [..._postponed],
     _retypes.length,
+    _pendingInstances.length,
   );
 
   /// The assignments back to [s] (from [_saveMetas]), with the postponed
@@ -3309,6 +3308,9 @@ final class _Run {
       final (x, type) = _retypes.removeLast();
       tc.retypeLocal(x, type);
     }
+    // The instances an abandoned attempt left pending: not to be solved
+    // (their metavariables are gone with it).
+    if (_pendingInstances.length > s.$5) _pendingInstances.length = s.$5;
   }
 
   /// Each binder retyped in [tc] once its metavariable type was solved
@@ -3415,28 +3417,23 @@ final class _Run {
     return found;
   }
 
-  /// Whether [e] mentions a universe metavariable (in a constant's levels
-  /// or a sort): [_hasMeta] for levels, with the same uses, and `apply`'s.
-  /// Whether the level [l] mentions a universe metavariable. For a
-  /// rewrite's levels, read before matching solved them.
-  bool _levelHasMeta(Level l) => switch (l) {
+  /// Whether the level [l] mentions a universe metavariable. For
+  /// [_hasLevelMeta], and a rewrite's levels (read before matching solved
+  /// them).
+  bool _levelMentionsMeta(Level l) => switch (l) {
     LParam(:final name) => _levelMetasResolved.containsKey(name),
-    LSucc(:final of) => _levelHasMeta(of),
+    LSucc(:final of) => _levelMentionsMeta(of),
     LMax(:final a, :final b) ||
-    LIMax(:final a, :final b) => _levelHasMeta(a) || _levelHasMeta(b),
+    LIMax(:final a, :final b) => _levelMentionsMeta(a) || _levelMentionsMeta(b),
     _ => false,
   };
 
+  /// Whether [e] mentions a universe metavariable (in a constant's levels
+  /// or a sort): [_hasMeta] for levels, with the same uses, and `apply`'s.
   bool _hasLevelMeta(Expr e) {
     if (_levelMetasResolved.isEmpty) return false;
     var found = false;
-    bool level(Level l) => switch (l) {
-      LParam(:final name) => _levelMetasResolved.containsKey(name),
-      LSucc(:final of) => level(of),
-      LMax(:final a, :final b) ||
-      LIMax(:final a, :final b) => level(a) || level(b),
-      _ => false,
-    };
+    final level = _levelMentionsMeta;
     final seen = <Expr>{};
     void go(Expr x) {
       if (found || !seen.add(x)) return;

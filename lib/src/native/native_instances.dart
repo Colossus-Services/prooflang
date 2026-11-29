@@ -27,16 +27,27 @@ import '../kernel/kernel_name.dart';
 final class NativeInstances {
   final KernelEnv env;
 
-  NativeInstances(this.env);
+  NativeInstances._(this.env);
 
-  /// The parent projections of each class, by the class's name: each
-  /// projection's name, the number of class arguments it takes before the
-  /// instance, and the class it gives. Built once from [env], lazily.
+  /// The resolver of [env], shared: its indexes are built once per
+  /// environment, not once per elaboration or tactic run.
+  factory NativeInstances.of(KernelEnv env) =>
+      _byEnvCache[env] ??= NativeInstances._(env);
+
+  /// The resolver of each environment seen ([NativeInstances.of]), kept as
+  /// long as the environment is.
+  static final Expando<NativeInstances> _byEnvCache = Expando();
+
+  /// The names of the parent projections of each class, by the class's
+  /// name (`Group` → `Group.toDivInvMonoid`, …); [_project] reads each
+  /// one's arity and the class it gives from its type. Built once from
+  /// [env], lazily.
   late final Map<KName, List<KName>> _parentsCache = _indexParents();
 
-  /// The global instances of each class at closed arguments, by the
-  /// class's name. Built once from [env], lazily.
-  late final Map<KName, List<KName>> _globalsCache = _indexGlobals();
+  /// The global instances at closed arguments, by their first argument
+  /// (`ℕ` → `Nat.instCommMonoid`, …): where a search at a concrete type
+  /// starts. Built once from [env], lazily.
+  late final Map<Expr, List<KName>> _globalsCache = _indexGlobals();
 
   /// An instance of [goal] (a class applied to its arguments, `Mul G`),
   /// from [locals] (each an instance and its type) and the global
@@ -95,13 +106,13 @@ final class NativeInstances {
   /// The global instances whose arguments are [args] (closed ones only:
   /// `CommMonoid ℕ`), each with its type.
   Iterable<(Expr, Expr)> _globalsAt(List<Expr> args) sync* {
-    if (args.any((a) => a.hasFVar || a.hasLooseBVars)) return;
-    for (final names in _globalsCache.values) {
-      for (final n in names) {
-        final d = env[n]!;
-        final (_, xs) = appSpine(d.type);
-        if (_sameArgs(xs, args)) yield (Const(n, const []), d.type);
-      }
+    if (args.isEmpty || args.any((a) => a.hasFVar || a.hasLooseBVars)) {
+      return;
+    }
+    for (final n in _globalsCache[args.first] ?? const <KName>[]) {
+      final d = env[n]!;
+      final (_, xs) = appSpine(d.type);
+      if (_sameArgs(xs, args)) yield (Const(n, const []), d.type);
     }
   }
 
@@ -140,15 +151,15 @@ final class NativeInstances {
   /// universe parameters, whose type is a constant applied to closed
   /// arguments, the constant an inductive type (a class). For
   /// [_globalsCache].
-  Map<KName, List<KName>> _indexGlobals() {
-    final out = <KName, List<KName>>{};
+  Map<Expr, List<KName>> _indexGlobals() {
+    final out = <Expr, List<KName>>{};
     for (final d in env.decls) {
       if (d is! DefinitionDecl || d.levelParams.isNotEmpty) continue;
       final (cls, args) = appSpine(d.type);
       if (cls is! Const || args.isEmpty) continue;
       if (env[cls.name] is! InductiveDecl) continue;
       if (args.any((a) => a.hasLooseBVars || a.hasFVar)) continue;
-      (out[cls.name] ??= []).add(d.name);
+      (out[args.first] ??= []).add(d.name);
     }
     return out;
   }

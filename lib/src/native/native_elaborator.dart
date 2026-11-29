@@ -153,6 +153,7 @@ final class NativeElaborator {
         // An instance parameter (`inst: Group(G)`) is a binder of its
         // class, which class operations under it resolve to ([_resolve]).
         final t = _type(e.binder.type);
+        if (e.kind == ContextKind.instance) _instanceTypes.add(t);
         types.add(t);
         _scope.add(t);
       }
@@ -1407,16 +1408,25 @@ final class NativeElaborator {
 
   Expr _binary(IrBinaryOp op, Expr a, Expr Function() b) {
     if (_numeric.contains(op)) {
+      // With an instance parameter in scope, Lean could take it for this
+      // operation: the native choice must be the same ([_checkInstanceChoice]).
+      final anyLocal = env != null && _localInstances().isNotEmpty;
       switch (_numericCarrier(a)) {
         case 'Int':
+          if (anyLocal) _checkInstanceChoice(integer, fixed: true);
           return _intBinary(op, a, b);
         case 'Real':
+          if (anyLocal) _checkInstanceChoice(_real, fixed: true);
           return _realBinary(op, a, b);
       }
       // Another carrier (a type with a class instance in scope, `G` with
       // `inst: Group(G)`): the operation through its class.
       final carrier = _classCarrier(a);
-      if (carrier != null) return _classBinary(op, carrier, a, b());
+      if (carrier != null) {
+        _checkInstanceChoice(carrier, fixed: false);
+        return _classBinary(op, carrier, a, b());
+      }
+      if (anyLocal) _checkInstanceChoice(nat, fixed: true);
     }
     Expr arith(String h, Expr instance) => mkApp(
       _c(h, [Level.zero, Level.zero, Level.zero]),
@@ -1642,20 +1652,27 @@ final class NativeElaborator {
 
   /// The instance resolver over [env] ([NativeInstances]), built once:
   /// its indexes of parent projections and global instances.
-  late final NativeInstances _instancesResolved = NativeInstances(env!);
+  late final NativeInstances _instancesResolved = NativeInstances.of(env!);
 
   /// The binders in scope that are instances (their type a class applied
   /// to arguments, `inst : Group G`), each as a term at the current depth
   /// with its type: what class operations resolve from.
   List<(Expr, Expr)> _localInstances() {
     final n = _scope.length;
+    // Innermost first, as Lean tries local instances.
     return [
-      for (var i = 0; i < n; i++)
-        if (appSpine(_scope[i]).$1 case Const(:final name)
-            when env?[name] is InductiveDecl)
+      for (var i = n - 1; i >= 0; i--)
+        if (_instanceTypes.contains(_scope[i]))
           (BVar(n - 1 - i), liftLooseBVars(_scope[i], n - i)),
     ];
   }
+
+  /// The types [_telescope] elaborated for instance parameters (context
+  /// entries of kind instance, `inst: Group(G)`), by identity: the scope
+  /// holds those very objects while they are in scope, so [_localInstances]
+  /// offers exactly the instance binders (a variable `xs : List ℕ` is
+  /// none, though its type is an inductive's).
+  final Set<Expr> _instanceTypes = Set.identity();
 
   /// An instance of the class [cls] at [carrier] (`Mul G`), from the
   /// instances in scope and the global ones; [NativeUnsupported] when none
@@ -1679,17 +1696,43 @@ final class NativeElaborator {
   /// otherwise, or without an [env]. For [_binary].
   Expr? _classCarrier(Expr a) {
     if (env == null) return null;
+    bool numeric(Expr t) =>
+        t is Const && const {'Nat', 'Int', 'Real'}.contains('${t.name}');
+    // The syntactic hint first: ℕ arithmetic must not pay a kernel
+    // inference per operation (a left-nested sum would be quadratic).
+    final hint = _typeHint(a);
+    if (hint != null && numeric(hint)) return null;
     final Expr type;
     try {
-      type = TypeChecker(env!).whnf(_typeOf(a));
+      type = hint ?? _typeOf(a);
     } on NativeUnsupported {
       return null;
     }
-    if (type is Const &&
-        const {'Nat', 'Int', 'Real'}.contains('${type.name}')) {
-      return null;
-    }
+    // The carrier as written (`Set α`, an alias), unfolded only to tell.
+    if (numeric(TypeChecker(env!).whnf(type))) return null;
     return _sortLevel(type) is LSucc ? type : null;
+  }
+
+  /// Refuses (as outside the fragment) an operation at [carrier] whose
+  /// instance Lean might take from a local instance while the native one
+  /// would not, or would take another: native statements link to Lean's
+  /// by semantic hash, which leaves instances out, so the two must agree.
+  /// - at ℕ, ℤ or ℝ ([fixed]: the native elaborator writes their own
+  ///   instances), any local instance at that carrier (`inst: Mul(ℕ)`);
+  /// - elsewhere, two or more local instances at it (`inst₁, inst₂:
+  ///   Group(G)`: Lean takes the latest).
+  /// For [_binary] and the class operations.
+  void _checkInstanceChoice(Expr carrier, {required bool fixed}) {
+    var count = 0;
+    for (final (_, type) in _localInstances()) {
+      final (_, args) = appSpine(type);
+      if (args.isNotEmpty && args.first == carrier) count++;
+    }
+    if (fixed ? count > 0 : count > 1) {
+      throw const NativeUnsupported(
+        'a local instance at this type, which Lean might take instead',
+      );
+    }
   }
 
   /// [op] at the class [carrier], as Lean elaborates it there: the
@@ -1788,7 +1831,9 @@ final class NativeElaborator {
     if (args.isEmpty) throw NativeUnsupported('${entry.ref.name} alone');
     final name = KName.parse(entry.leanConstant);
     final decl = env![name]!;
-    final carrier = TypeChecker(env!).whnf(args.first);
+    // The carrier as written (`Set α`, an alias: not unfolded).
+    final carrier = args.first;
+    _checkInstanceChoice(carrier, fixed: false);
     final u = _universeOf(carrier);
     if (decl.levelParams.length != 1) {
       throw NativeUnsupported('the function ${entry.ref.name} here');
