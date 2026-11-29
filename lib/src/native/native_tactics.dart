@@ -115,10 +115,13 @@ sealed class _Tactic {
 }
 
 final class _Intro extends _Tactic {
-  /// Empty: one binder, under its own name.
+  /// Empty: one binder (every binder with [all]), inaccessible.
   final List<String> names;
 
-  const _Intro(this.names);
+  /// Bare `intros`: as many binders as the goal has.
+  final bool all;
+
+  const _Intro(this.names, {this.all = false});
 }
 
 final class _Exact extends _Tactic {
@@ -229,9 +232,16 @@ final class _TacticParser {
   List<_Tactic> parse() {
     final lines = [
       for (final l in text.split('\n'))
-        if (l.trim().isNotEmpty && !l.trim().startsWith('--')) l,
+        if (_withoutComment(l).trim().isNotEmpty) _withoutComment(l),
     ];
     return _block(lines);
+  }
+
+  /// [line] without its `-- comment` (the tactic subset has no strings,
+  /// so any `--` starts one).
+  static String _withoutComment(String line) {
+    final at = line.indexOf('--');
+    return at < 0 ? line : line.substring(0, at).trimRight();
   }
 
   static int _indent(String l) => l.length - l.trimLeft().length;
@@ -277,6 +287,12 @@ final class _TacticParser {
         full = '$full ${lines[i].trim()}';
         i++;
       }
+      // `t <;> u` (u on every goal t makes) is not a sequence: one tactic,
+      // which the prover stands in for.
+      if (full.contains('<;>')) {
+        out.add(_Finish(full));
+        continue;
+      }
       for (final part in _splitTopLevel(full, ';')) {
         out.add(_tactic(part.trim()));
       }
@@ -312,26 +328,44 @@ final class _TacticParser {
     List<String> names() =>
         rest.isEmpty ? const [] : rest.split(RegExp(r'\s+'));
     switch (word) {
-      case 'intro' || 'intros':
+      case 'intro':
         return _Intro(names());
+      case 'intros':
+        return _Intro(names(), all: rest.isEmpty);
+      // A term outside the subset (`fun x => …`, `h ▸ rfl`) does not fail
+      // the block: the tactic goes to the prover, as any unknown one.
       case 'exact':
-        return _Exact(_TermParser(rest).parse());
+        final term = _termOrNull(rest);
+        if (term != null) return _Exact(term);
       case 'apply':
-        return _Apply(_TermParser(rest).parse());
+        final term = _termOrNull(rest);
+        if (term != null) return _Apply(term);
       case 'rfl':
         if (rest.isEmpty) return const _Rfl();
       case 'unfold':
         if (!rest.contains(' at ')) return _Unfold(names());
       case 'by_contra':
-        return _ByContra(rest.isEmpty ? 'h' : rest);
-      case 'constructor':
+        // Unnamed: an inaccessible hypothesis, as Lean makes it.
+        return _ByContra(rest);
+      // Argument-less: with anything after them, they are not themselves.
+      case 'constructor' when rest.isEmpty:
         return const _Constructor();
-      case 'exfalso':
+      case 'exfalso' when rest.isEmpty:
         return const _Exfalso();
-      case 'assumption':
+      case 'assumption' when rest.isEmpty:
         return const _Assumption();
     }
     return _Finish(t);
+  }
+
+  /// [text] parsed as a term of the subset, or null when it is not one.
+  /// For `exact` and `apply`, which fall back to the prover then.
+  static _Term? _termOrNull(String text) {
+    try {
+      return _TermParser(text).parse();
+    } on _Unsupported {
+      return null;
+    }
   }
 }
 
@@ -443,12 +477,16 @@ final class _TermParser {
 // =====================================================================
 // Execution
 
-/// A goal: its hypotheses (in order) and its type.
+/// A goal: its hypotheses (in order) and its type. A goal `apply` or
+/// `constructor` made for one of their arguments has that argument's
+/// metavariable as [meta]: when another goal's tactics assign it (a
+/// witness fixed by `rfl`), the goal is already solved.
 final class _Goal {
   final List<FVar> context;
   final Expr type;
+  final FVar? meta;
 
-  const _Goal(this.context, this.type);
+  const _Goal(this.context, this.type, {this.meta});
 }
 
 /// One run of a tactic block: the type checker, the metavariables of the
@@ -501,7 +539,17 @@ final class _Run {
   /// first goal left, as Lean's tactic blocks do), or null.
   List<Expr>? _runAll(List<_Goal> goals, List<_Tactic> ts) {
     if (goals.isEmpty) return ts.isEmpty ? const [] : null;
-    final g = goals.first;
+    final first = goals.first;
+    // Solved by another goal's tactics (its metavariable assigned): its
+    // proof is the assignment, and no tactic is spent on it.
+    if (first.meta != null && _metasResolved[first.meta!.id] != null) {
+      final rest = _runAll(goals.sublist(1), ts);
+      return rest == null ? null : [_subst(first.meta!), ...rest];
+    }
+    // The goal as it stands now: tactics on its siblings may have
+    // assigned metavariables in it (`?y` of `apply lt_trans`).
+    final g = _Goal(first.context, _subst(first.type), meta: first.meta);
+    goals = [g, ...goals.skip(1)];
     if (ts.isEmpty) return null;
     final (List<_Goal>, Expr Function(List<Expr>))? step;
     try {
@@ -545,14 +593,26 @@ final class _Run {
   /// [t] on [g]: its subgoals, and how their proofs make [g]'s.
   (List<_Goal>, Expr Function(List<Expr>)) _step(_Tactic t, _Goal g) {
     switch (t) {
-      case _Intro(:final names):
+      case _Intro(:final names, :final all):
         var type = g.type;
         final context = [...g.context];
         final fresh = <FVar>[];
-        for (final n in names.isEmpty ? const [''] : names) {
+        // Bare `intros`: until the goal is no Π.
+        final wanted = all
+            ? null
+            : names.isEmpty
+            ? const ['']
+            : names;
+        for (var i = 0; wanted == null || i < wanted.length; i++) {
           final pi = _asPi(type);
-          if (pi == null) throw const _Unsupported('nothing to intro');
-          final name = n.isEmpty || n == '_' ? pi.name : KName.parse(n);
+          if (pi == null) {
+            if (wanted == null) break;
+            throw const _Unsupported('nothing to intro');
+          }
+          final n = wanted == null ? '' : wanted[i];
+          final name = n.isEmpty || n == '_'
+              ? _inaccessible(pi.name)
+              : KName.parse(n);
           final x = tc.mkLocal(name, pi.type);
           fresh.add(x);
           context.add(x);
@@ -566,7 +626,8 @@ final class _Run {
         return _apply(term, g);
       case _Rfl():
         final p = _rfl(g);
-        return (const [], (_) => p);
+        // Substituted when built: rfl may have fixed metavariables in it.
+        return (const [], (_) => _subst(p));
       case _Unfold(:final names):
         var type = g.type;
         for (final n in names) {
@@ -576,9 +637,24 @@ final class _Run {
         }
         return ([_Goal(g.context, type)], (ps) => ps.single);
       case _ByContra(:final name):
-        // `Classical.byContradiction : (¬p → False) → p`.
+        final hName = name.isEmpty
+            ? _inaccessible(KName.parse('h'))
+            : KName.parse(name);
+        // On `¬q`, Batteries' `by_contra h` introduces `h : q` (the goal is
+        // `q → False`): intro.
+        final (nh, nxs) = appSpine(tc.whnfCore(g.type));
+        if (nh is Const && '${nh.name}' == 'Not' && nxs.length == 1) {
+          final h = tc.mkLocal(hName, nxs.single);
+          return (
+            [
+              _Goal([...g.context, h], _c('False')),
+            ],
+            (ps) => tc.lamOver([h], ps.single),
+          );
+        }
+        // Else `Classical.byContradiction : (¬p → False) → p`.
         final not = App(_c('Not'), g.type);
-        final h = tc.mkLocal(KName.parse(name), not);
+        final h = tc.mkLocal(hName, not);
         return (
           [
             _Goal([...g.context, h], _c('False')),
@@ -597,7 +673,7 @@ final class _Run {
         return _constructor(g);
       case _Assumption():
         for (final h in g.context.reversed) {
-          if (_defEq(tc.localOf(h).type, g.type)) {
+          if (_defEq(_subst(tc.localOf(h).type), g.type)) {
             return (const [], (_) => h);
           }
         }
@@ -634,15 +710,12 @@ final class _Run {
             if (_metasResolved[m.id] == null) m,
         ];
         if (_hasLevelMeta(p)) break;
-        final subgoals = [
-          for (final m in open) _Goal(g.context, _subst(tc.localOf(m).type)),
-        ];
-        // Open premises other than these goals must not remain.
+        final ordered = _premiseOrder(open);
         return (
-          subgoals,
+          [for (final m in ordered) _premiseGoal(g, m)],
           (ps) {
-            for (var i = 0; i < open.length; i++) {
-              _metasResolved[open[i].id] = ps[i];
+            for (var i = 0; i < ordered.length; i++) {
+              _metasResolved[ordered[i].id] = ps[i];
             }
             return _subst(p);
           },
@@ -660,17 +733,22 @@ final class _Run {
     throw const _Unsupported('apply: the conclusion does not match');
   }
 
-  /// `rfl` for `=`, `↔` and `≤` on ℕ, after definitional checking.
+  /// `rfl` for `=`, `↔` and `≤` on ℕ: its sides unified (which may solve
+  /// a metavariable, `?w = 2` fixing a witness), else definitionally
+  /// equal.
   Expr _rfl(_Goal g) {
     final (h, xs) = appSpine(_betaHead(tc.whnfCore(g.type)));
     if (h is Const) {
       switch ('${h.name}') {
         case 'Eq' when xs.length == 3:
-          if (!_defEq(xs[1], xs[2])) throw const _Unsupported('not rfl');
+          if (!_unify(xs[1], xs[2])) throw const _Unsupported('not rfl');
           return mkApp(Const(KName.parse('Eq.refl'), h.levels), [xs[0], xs[1]]);
         case 'Iff' when xs.length == 2:
-          if (!_defEq(xs[0], xs[1])) throw const _Unsupported('not rfl');
+          if (!_unify(xs[0], xs[1])) throw const _Unsupported('not rfl');
           return App(_c('Iff.refl'), xs[0]);
+        case 'LE.le' when xs.length == 4 && _isNat(_subst(xs[0])):
+          if (!_unify(xs[2], xs[3])) throw const _Unsupported('not rfl');
+          return App(_c('Nat.le_refl'), xs[2]);
       }
     }
     throw const _Unsupported('rfl on this goal');
@@ -702,20 +780,46 @@ final class _Run {
       type = instantiate1(pi.body, m);
     }
     if (!_unify(type, g.type)) throw const _Unsupported('constructor');
-    final open = [
+    final ordered = _premiseOrder([
       for (final m in fields)
         if (_metasResolved[m.id] == null) m,
-    ];
+    ]);
     return (
-      [for (final m in open) _Goal(g.context, _subst(tc.localOf(m).type))],
+      [for (final m in ordered) _premiseGoal(g, m)],
       (ps) {
-        for (var i = 0; i < open.length; i++) {
-          _metasResolved[open[i].id] = ps[i];
+        for (var i = 0; i < ordered.length; i++) {
+          _metasResolved[ordered[i].id] = ps[i];
         }
         return _subst(head);
       },
     );
   }
+
+  /// [name] made inaccessible (`h✝`), as Lean names a hypothesis the
+  /// tactic text did not name: no name in the text can refer to it (`✝`
+  /// is not an identifier character), so it shadows nothing. For `intro`,
+  /// `intros` and `by_contra` without names.
+  static KName _inaccessible(KName name) => KName.parse('$name✝');
+
+  /// The open premises [open] in Lean's goal order (`nonDependentFirst`):
+  /// a premise another one's type mentions (an `∃`'s witness, `apply
+  /// lt_trans`'s middle term) goes after the ones that do not, so solving
+  /// those may fix it. For [_apply] and [_constructor].
+  List<FVar> _premiseOrder(List<FVar> open) {
+    bool dependedOn(FVar m) =>
+        open.any((o) => o != m && _mentionsFVar(_subst(tc.localOf(o).type), m));
+    return [
+      for (final m in open)
+        if (!dependedOn(m)) m,
+      for (final m in open)
+        if (dependedOn(m)) m,
+    ];
+  }
+
+  /// The goal of the open premise [m] in [g]'s context, carrying [m] (so a
+  /// sibling goal's tactics may solve it). For [_apply] and [_constructor].
+  _Goal _premiseGoal(_Goal g, FVar m) =>
+      _Goal(g.context, _subst(tc.localOf(m).type), meta: m);
 
   /// `induction n with | zero => … | succ k ih => …`, for a natural
   /// number `n` no other hypothesis depends on: `Nat.rec` with the goal as
@@ -944,25 +1048,36 @@ final class _Run {
       final object = _local(name.substring(0, dot), g);
       final field = name.substring(dot + 1);
       if (object != null && !field.contains('.')) {
-        final (h, _) = appSpine(tc.whnf(tc.localOf(object).type));
-        if (h is Const) {
-          final index = int.tryParse(field);
-          if (index != null && index > 0) {
+        final index = int.tryParse(field);
+        if (index != null && index > 0) {
+          // `h.1`: a field of the structure the type reduces to.
+          final (h, _) = appSpine(tc.whnf(_subst(tc.localOf(object).type)));
+          if (h is Const) {
             final p = Proj(h.name, index - 1, object);
             return [(p, tc.infer(p), null)];
           }
-          final c = h.name.str(field);
-          final d = env[c];
-          if (d != null) {
-            final levels = [for (final _ in d.levelParams) _newLevelMeta()];
-            return [
-              (
-                Const(c, levels),
-                instantiateLevels(d.type, d.levelParams, levels),
-                object,
-              ),
-            ];
+        }
+        // `h.f`: the type's head as written first (`h : a ≠ b` finds
+        // `Ne.symm`, before `Ne` unfolds to a Π), then one unfolding at a
+        // time, as Lean's lookup goes.
+        Expr? t = _subst(tc.localOf(object).type);
+        for (var i = 0; t != null && i < 8; i++) {
+          final (h, _) = appSpine(tc.whnfCore(t));
+          if (h is Const) {
+            final c = h.name.str(field);
+            final d = env[c];
+            if (d != null) {
+              final levels = [for (final _ in d.levelParams) _newLevelMeta()];
+              return [
+                (
+                  Const(c, levels),
+                  instantiateLevels(d.type, d.levelParams, levels),
+                  object,
+                ),
+              ];
+            }
           }
+          t = _unfoldHead(t);
         }
       }
     }
@@ -1000,21 +1115,30 @@ final class _Run {
   // -------------------------------------------------------------------
   // Metavariables and unification
 
+  /// A fresh metavariable of [type]: a local of [tc] (so terms mentioning
+  /// it can be typed) registered unassigned in [_metasResolved]. For
+  /// implicit arguments, `_`, and the premises `apply`/`constructor` open.
   FVar _newMeta(Expr type) {
     final m = tc.mkLocal(KName.parse('?m${_metaCount++}'), type);
     _metasResolved[m.id] = null;
     return m;
   }
 
+  /// A fresh universe metavariable (an `LParam` named `?u…`, registered
+  /// in [_levelMetasResolved]): one per level parameter of a constant a
+  /// term mentions ([_resolve]).
   Level _newLevelMeta() {
     final n = KName.parse('?u${_metaCount++}');
     _levelMetasResolved[n] = null;
     return LParam(n);
   }
 
+  /// A copy of every assignment, to undo a failed attempt with
+  /// [_restoreMetas] (unification, an `apply` arity, a name's candidates).
   (Map<int, Expr?>, Map<KName, Level?>) _saveMetas() =>
       (Map.of(_metasResolved), Map.of(_levelMetasResolved));
 
+  /// The assignments back to [s] (from [_saveMetas]).
   void _restoreMetas((Map<int, Expr?>, Map<KName, Level?>) s) {
     _metasResolved
       ..clear()
@@ -1024,6 +1148,8 @@ final class _Run {
       ..addAll(s.$2);
   }
 
+  /// Whether [e] is a metavariable (assigned or not; [_subst] first to
+  /// see an assigned one's value). For [_unifyCore] and [_pattern].
   bool _isMeta(Expr e) => e is FVar && _metasResolved.containsKey(e.id);
 
   /// [e] with the assigned metavariables (and level metavariables)
@@ -1089,6 +1215,9 @@ final class _Run {
     _ => l,
   };
 
+  /// Whether [e] mentions a metavariable: a finished term must not
+  /// ([_elaborateClosed]), and two terms without any are compared by
+  /// definitional equality instead of unified ([_unifyCore]).
   bool _hasMeta(Expr e) {
     var found = false;
     final seen = <Expr>{};
@@ -1117,6 +1246,8 @@ final class _Run {
     return found;
   }
 
+  /// Whether [e] mentions a universe metavariable (in a constant's levels
+  /// or a sort): [_hasMeta] for levels, with the same uses, and `apply`'s.
   bool _hasLevelMeta(Expr e) {
     if (_levelMetasResolved.isEmpty) return false;
     var found = false;
@@ -1166,6 +1297,10 @@ final class _Run {
     return false;
   }
 
+  /// [_unify] without undoing on failure (its callers do): metavariables
+  /// assigned (with types unified, [_assign]), patterns, then Π/λ, same
+  /// heads argument by argument, and last one δ-step of the higher head,
+  /// up to [depth] 8.
   bool _unifyCore(Expr a, Expr b, int depth) {
     a = _subst(a);
     b = _subst(b);
@@ -1262,12 +1397,30 @@ final class _Run {
     return _assign(h as FVar, tc.lamOver(vars, b));
   }
 
+  /// Assigns the metavariable [m] := [v] (false when [v] mentions [m]: the
+  /// occurs check). The metavariable's type is unified with [v]'s too:
+  /// that is how a universe level occurring only in a binder's type is
+  /// solved (`absurd.{v} {b : Sort v}`: `?b := q` fixes `?v := 0`). For
+  /// [_unifyCore] and [_pattern].
   bool _assign(FVar m, Expr v) {
     if (_mentionsFVar(v, m)) return false;
     _metasResolved[m.id] = v;
-    return true;
+    final Expr vType;
+    try {
+      vType = tc.infer(_subst(v));
+    } on KernelError {
+      // Not typable yet (other metavariables pending): the kernel checks
+      // the finished term anyway.
+      return true;
+    }
+    if (_unifyCore(_subst(tc.localOf(m).type), vType, 0)) return true;
+    _metasResolved[m.id] = null;
+    return false;
   }
 
+  /// Unifies universe levels: equal ones (normalised), a level
+  /// metavariable assigned, or successors of unifiable levels. For
+  /// [_unifyCore]'s sorts and constants.
   bool _unifyLevel(Level a, Level b) {
     a = _substLevel(a);
     b = _substLevel(b);
@@ -1370,6 +1523,9 @@ final class _Run {
     return _betaHead(mkApp(h, xs));
   }
 
+  /// Whether [e] mentions the free variable [v]. For [_assign]'s occurs
+  /// check, the goal order of [_premiseOrder], and `induction`'s check that
+  /// no other hypothesis depends on its variable.
   static bool _mentionsFVar(Expr e, FVar v) {
     final seen = <Expr>{};
     bool go(Expr x) {

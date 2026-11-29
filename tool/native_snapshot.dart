@@ -29,7 +29,7 @@ const snapshotRoots = [
   // constants, and common `Init` lemmas the blocks cite.
   'Function.comp', 'Classical.byContradiction', 'False.elim', 'Iff.refl',
   'Classical.em', 'Or.elim', 'And.left', 'And.right', 'Iff.mpr',
-  'Eq.subst', 'not_exists', 'not_or', 'not_and',
+  'Eq.subst', 'not_exists', 'not_or', 'not_and', 'Ne.symm',
   'Nat.add_comm', 'Nat.mul_comm', 'Nat.add_assoc', 'Nat.mul_assoc',
   'Nat.zero_add', 'Nat.add_zero', 'Nat.mul_one', 'Nat.one_mul',
   'Nat.mul_zero', 'Nat.zero_mul', 'Nat.left_distrib', 'Nat.right_distrib',

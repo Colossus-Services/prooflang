@@ -13,11 +13,17 @@ import 'native_support.dart';
 /// must accept it.
 void main() {
   /// Whether theorem `t` of [source] is proved by the tactic block [text]
-  /// (and the kernel accepts the proof).
-  bool runs(String source, String text, {bool real = false}) {
+  /// (and the kernel accepts the proof). With [fallback], goals the
+  /// tactics leave go to the prover, as in `build --native`.
+  bool runs(
+    String source,
+    String text, {
+    bool real = false,
+    bool fallback = false,
+  }) {
     final m = NativeModule(source, real: real);
     final (statement, contextCount) = m.statements['t']!;
-    final tactics = NativeTactics(m.env, m.prover, fallback: false);
+    final tactics = NativeTactics(m.env, m.prover, fallback: fallback);
     final proof = tactics.prove(statement, contextCount, text, 'M.t');
     if (proof == null) {
       printOnFailure('not run: ${tactics.lastFailure}');
@@ -161,6 +167,102 @@ theorem t: ∀ x ∈ ℝ: Square(x) ≥ 0
 
     test('a tactic outside the subset, without the prover, fails', () {
       expect(runs('theorem t(n ∈ ℕ): n + 0 = n', 'simp'), isFalse);
+    });
+  });
+
+  group('as Lean runs them', () {
+    test('a universe level only an implicit binder fixes', () {
+      // `absurd.{v} {a : Prop} {b : Sort v}`: `?b := q` must fix `?v`.
+      expect(
+        runs('theorem t(p, q: Prop, hp: p, hn: ¬p): q', 'exact absurd hp hn'),
+        isTrue,
+      );
+      expect(
+        runs(
+          'theorem t(p, q: Prop, hp: p, hn: ¬p): q',
+          'exact False.elim (hn hp)',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a goal apply left is seen with its sibling\'s solution', () {
+      // `apply Nat.le_trans` leaves `a ≤ ?m` and `?m ≤ c`; `exact hab`
+      // fixes `?m := b`, so `assumption` finds `hbc : b ≤ c`.
+      expect(
+        runs(
+          'theorem t(a, b, c ∈ ℕ, hab: a ≤ b, hbc: b ≤ c): a ≤ c',
+          'apply Nat.le_trans\nexact hab\nassumption',
+        ),
+        isTrue,
+      );
+    });
+
+    test('constructor puts the witness last, and rfl fixes it', () {
+      // Lean's order: `?w = 2` first, the witness `w` after; solving the
+      // first solves the second.
+      expect(runs('theorem t: ∃ n ∈ ℕ: n = 2', 'constructor\nrfl'), isTrue);
+    });
+
+    test('by_contra on a negation, and intros', () {
+      expect(
+        runs(
+          'theorem t(p, q: Prop, hpq: q → p, hnp: ¬p): ¬q',
+          'by_contra hq\nexact hnp (hpq hq)',
+        ),
+        isTrue,
+      );
+      expect(
+        runs('theorem t(p, q: Prop): p → q → p', 'intros\nassumption'),
+        isTrue,
+      );
+    });
+
+    test('an unnamed intro shadows nothing', () {
+      // `intro` names the introduced `n` inaccessibly (`n✝`): the text's
+      // `n` is still the outer hypothesis, a proof of `p`.
+      expect(
+        runs('theorem t(p: Prop, n: p): ∀ k ∈ ℕ: p', 'intro\nexact n'),
+        isTrue,
+      );
+      // And the introduced one cannot be named: `k` is unknown.
+      expect(
+        runs('theorem t(p: Prop, n: p): ∀ k ∈ ℕ: k = k', 'intro\nexact rfl'),
+        isTrue,
+      );
+      expect(
+        runs('theorem t(p: Prop): ∀ k ∈ ℕ: k = k', 'intro\nexact Eq.refl k'),
+        isFalse,
+      );
+    });
+
+    test('dot notation finds the type as written', () {
+      // `h : a ≠ b`: `Ne.symm`, before `Ne` unfolds to a function.
+      expect(
+        runs('theorem t(a, b ∈ ℕ, h: a ≠ b): b ≠ a', 'exact h.symm'),
+        isTrue,
+      );
+      expect(runs('theorem t(n ∈ ℕ): n ≤ n', 'rfl'), isTrue);
+    });
+
+    test('a term or combinator outside the subset goes to the prover', () {
+      // Neither fails the block: the prover closes the goal.
+      expect(
+        runs(
+          'theorem t(p: Prop): p → p',
+          'exact fun x => x -- the identity',
+          fallback: true,
+        ),
+        isTrue,
+      );
+      expect(
+        runs(
+          'theorem t(p, q: Prop, hp: p, hq: q): p ∧ q',
+          'constructor <;> assumption',
+          fallback: true,
+        ),
+        isTrue,
+      );
     });
   });
 }

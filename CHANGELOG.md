@@ -17,8 +17,19 @@ Hand-written `by:` blocks run natively, for a subset of Lean's tactics.
   higher-order patterns (`?p x`) and unfolding a head definition one step.
   There is no instance search. A Mathlib lemma whose instances only search
   would find, such as `mul_self_nonneg`, gives way to its ℝ fact.
+- **As Lean runs them:**
+  - goals come in Lean's order, with dependent premises (an `∃`'s witness)
+    last, and a goal a sibling's tactics solved is closed already;
+  - unnamed hypotheses are inaccessible;
+  - bare `intros` introduces every binder;
+  - `by_contra` on `¬q` introduces `q`;
+  - dot notation looks at the type as written first (`h.symm` on `a ≠ b`
+    is `Ne.symm`);
+  - universe levels are fixed through the types of assigned
+    metavariables (`absurd`, `False.elim`).
 - **Any other tactic,** or one that fails, hands its goal to the native
-  prover. So `simp`, `omega`, `ring` and `norm_num` close what the native
+  prover. That includes terms outside the subset, `<;>`, and trailing
+  comments. So `simp`, `omega`, `ring` and `norm_num` close what the native
   closers close. What neither manages is left to Lean, with the first
   tactic that did not run in the reason.
 - **`f ∘ g`** elaborates natively, as `Function.comp`.
