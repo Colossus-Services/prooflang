@@ -229,12 +229,24 @@ statement linking and pins like any certificate.
   - Plain definitions translate directly.
   - Structural recursion on ℕ (`match n: 0 ↦ …, k + 1 ↦ …`) compiles to
     `Nat.rec`.
-  - **Inductive types** (since 0.9.0) compile to kernel inductive types,
-    if they are parameterised, not indexed, mutual or nested. The kernel
-    checks them (positivity, universes) and generates their recursor.
-  - Structural recursion on a value of such a type (`match t:`, one arm
-    per constructor) compiles to its recursor. A recursive call on a
-    recursive field becomes that field's induction hypothesis.
+  - **Inductive types** (since 0.9.0) compile to kernel inductive types.
+    The kernel checks them (positivity, universes) and generates their
+    recursors. Since 0.15.0 these are covered too:
+    - **indexed families** (`Vec(α) → ℕ → Type`), whose constructors give
+      their result type;
+    - **mutual** groups, compiled and checked together as one block, as
+      Lean's `mutual … end`;
+    - **nested** types (`node(children: List(Rose))`), which the kernel
+      eliminates into auxiliary types as Lean does.
+  - Structural recursion on a value of a parameterised, non-mutual type
+    (`match t:`, one arm per constructor) compiles to its recursor. A
+    recursive call on a recursive field becomes that field's induction
+    hypothesis. A `match` on an indexed or mutual type is left to Lean.
+  - **Structures and classes** link by digest as Lean declares them: the
+    type, `S.mk`, and one projection per field. A parent (`Ext extends
+    Base`) is the subobject field `toBase`, and an inherited field access
+    `Base.x (Ext.toBase e)` converts back to `e.x`, as ProofLang flattens
+    it. A class's projections take `self` as an instance argument.
   - `=` and `≠` take their type from the kernel, which infers the left
     side's type under the binders in scope. So equations between trees,
     or between propositions, are typed correctly.

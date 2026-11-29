@@ -178,6 +178,13 @@ final class LeanToIr {
   /// i-th field. (With parents, Lean's field numbering differs.)
   final Map<String, (ConstRef, List<String>)> knownStructureFields;
 
+  /// The parent projections of known structures, by Lean name
+  /// (`Ns.Ext.toBase`): the child structure and its number of parameters.
+  /// Lean reaches an inherited field through them (`Base.x (Ext.toBase
+  /// e)`); ProofLang flattens it (`e.x` on `Ext`), so a field access
+  /// through such a chain converts to the access on the outermost child.
+  final Map<String, (ConstRef, int)> knownParentProjections;
+
   LeanToIr(
     this.export, {
     required this.module,
@@ -188,6 +195,7 @@ final class LeanToIr {
     this.definitionArity,
     this.knownProjections = const {},
     this.knownStructureFields = const {},
+    this.knownParentProjections = const {},
   });
 
   final List<IrExtern> _externs = [];
@@ -799,7 +807,19 @@ final class LeanToIr {
     if (knownProjections[head.name]
         case (final structure, final field, final numParams)
         when args.length > numParams) {
-      IrTerm access = IrProj(structure, field, _term(args[numParams], s));
+      // Through parent subobjects (`Ext.toBase e`): the field of the child.
+      var owner = structure;
+      var target = args[numParams];
+      while (true) {
+        if (target is! LeanApp) break;
+        final (parentHead, parentArgs) = target.spine;
+        if (parentHead is! LeanConst) break;
+        final parent = knownParentProjections[parentHead.name];
+        if (parent == null || parentArgs.length != parent.$2 + 1) break;
+        owner = parent.$1;
+        target = parentArgs[parent.$2];
+      }
+      IrTerm access = IrProj(owner, field, _term(target, s));
       for (final a in args.skip(numParams + 1)) {
         access = IrApp(access, _term(a, s));
       }

@@ -85,25 +85,64 @@ void main() {
     expect(reasons, isNot(contains('rejected by the kernel')));
   });
 
-  test('a constructor of a type not compiled says why', () async {
-    // Mutual types are outside the fragment: the statement meets the
-    // constructor `ezero` first, and still gets the type's reason.
+  test('a match on a nested type is refused with its reason', () async {
+    // `Rose` compiles (nested through `List`), but a `match` on it would
+    // need the auxiliary types' motives: refused, not an ill-typed term.
     await build('''
 module M
 
-mutual inductive Even:
-    ezero
-    esucc(o: Odd)
+inductive Rose:
+    node(children: List(Rose))
 
-mutual inductive Odd:
-    osucc(e: Even)
+definition zero(r ∈ Rose) → ℕ:
+    match r:
+        node(cs) ↦ 0
 
-theorem t: ezero = ezero
+theorem t(r ∈ Rose): zero(r) = 0
 proof t: strategy automatic
 ''');
     final reasons = unproved().values.join('\n');
-    expect(reasons, contains('Even.ezero'));
-    expect(reasons, contains('mutual inductive types'));
+    expect(reasons, contains('not indexed, mutual, nested or reflexive'));
+    expect(reasons, isNot(contains('did not check')));
+  });
+
+  test('a mutual group with different parameters is refused', () async {
+    // Compiled under the first type's parameters, `B` would silently get
+    // `A`'s: refused instead.
+    await build('''
+module M
+
+mutual inductive A(α: Type):
+    a0
+    a1(b: B(α))
+
+mutual inductive B(β: Type):
+    b0(x: A(β))
+
+theorem t(α: Type, x: A(α)): x = x
+proof t: strategy automatic
+''');
+    final reasons = unproved().values.join('\n');
+    expect(reasons, contains('different parameters'));
+  });
+
+  test('a constructor of a type not compiled says why', () async {
+    // A field over ℝ is outside the fragment (the Init snapshot has no
+    // ℝ): the statement meets the constructor `empty` first, and still
+    // gets the type's reason.
+    await build('''
+module M
+
+inductive Box:
+    empty
+    full(x ∈ ℝ)
+
+theorem t: empty = empty
+proof t: strategy automatic
+''');
+    final reasons = unproved().values.join('\n');
+    expect(reasons, contains('Box.empty'));
+    expect(reasons, contains('is not compiled natively'));
   });
 
   test(

@@ -79,15 +79,12 @@ proof point_refl: by: intro h; exact h.symm
 
     test('a class field is not taken for a field access', () async {
       // ProofLang elaborates `point` as the class's constant, not as a
-      // projection: the statement must not convert to another meaning (a
-      // hard failure). Classes are not linked yet, so it is unlinked:
-      // refused strictly, accepted with --trust-elaboration.
+      // projection: the statement must convert to that meaning (not to a
+      // field access, a hard failure), and the class links by digest
+      // (since 0.15.0), so it is verified strictly, by hash.
       final strict = await f.offlineRecords(f.tmp.path);
-      expect(strict['point_refl']!['status'], 'failed');
-      expect(strict['point_refl']!['reason'], contains('not fully linked'));
-      final trusted = await f.offlineRecords(f.tmp.path, trust: true);
-      expect(trusted['point_refl']!['status'], 'verified');
-      expect(trusted['point_refl']!['link'], 'source');
+      expect(strict['point_refl']!['status'], 'verified');
+      expect(strict['point_refl']!['link'], 'hash');
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test('a tampered projection is not linked', () async {

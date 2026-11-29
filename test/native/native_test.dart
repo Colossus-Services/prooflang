@@ -12,6 +12,7 @@ import 'package:prooflang/src/kernel/kernel_expr.dart' as k;
 import 'package:prooflang/src/kernel/kernel_name.dart';
 import 'package:prooflang/src/kernel/kernel_writer.dart';
 import 'package:prooflang/src/lean/lean_names.dart';
+import 'package:prooflang/src/native/native_build.dart';
 import 'package:prooflang/src/native/native_elaborator.dart';
 import 'package:prooflang/src/native/native_prover.dart';
 import 'package:test/test.dart';
@@ -262,12 +263,11 @@ theorem t(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2
     for (final d in m.decls) {
       final name = KName.parse(LeanNames.declaration(d.ref));
       if (d is IrInductive) {
-        final (type, ctors) = elaborator.inductive(d, name);
-        kernel.addInductiveBlock([type], ctors);
-        kernel.add(
-          (kernel.generatedRecursor(name.str('rec'), [KName.parse('u')]) ??
-              kernel.generatedRecursor(name.str('rec'), const []))!,
-        );
+        // As the native build adds them: a mutual group once, together.
+        final group = NativeElaborator.mutualGroupOf(m.decls, d);
+        if (!identical(group.first, d)) continue;
+        final failure = addNativeInductives(group, elaborator, kernel);
+        if (failure != null) fail('${d.ref.name}: $failure');
       } else if (d is IrDefinition) {
         final (type, value) = elaborator.definition(d, name);
         kernel.add(
@@ -450,6 +450,59 @@ inductive Either(p, q ∈ Prop) → Prop:
 theorem both(p ∈ Prop, e: Either(p, p)): p
 '''),
         {'both': true},
+      );
+    });
+
+    test('mutual, indexed and nested types compile and check', () {
+      // Each block goes to the kernel as Lean declares it: the mutual pair
+      // together, the family with its index, the nested type through
+      // `List` (the kernel's own count of auxiliary types).
+      expect(
+        provesEach('''
+mutual inductive Even:
+    ezero
+    esucc(o: Odd)
+
+mutual inductive Odd:
+    osucc(e: Even)
+
+inductive Vec(α: Type) → ℕ → Type:
+    vnil → Vec(α, 0)
+    vcons({n ∈ ℕ}, x ∈ α, xs: Vec(α, n)) → Vec(α, n + 1)
+
+inductive Rose:
+    node(children: List(Rose))
+
+theorem even_refl(e ∈ Even): e = e
+theorem odd_one: osucc(ezero) = osucc(ezero)
+theorem vec_refl(v: Vec(ℕ, 1)): v = v
+theorem rose_refl(r ∈ Rose): r = r
+'''),
+        {
+          'even_refl': true,
+          'odd_one': true,
+          'vec_refl': true,
+          'rose_refl': true,
+        },
+      );
+    });
+
+    test('induction skips a nested type for the next variable', () {
+      // Induction on `r` (nested through `List`) is not built: the search
+      // goes on to `n`, which the goal needs.
+      expect(
+        provesEach('''
+inductive Rose:
+    node(children: List(Rose))
+
+definition double(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 0
+        k + 1 ↦ double(k) + 2
+
+theorem t(r ∈ Rose, n ∈ ℕ): double(n) = 2 * n
+'''),
+        {'t': true},
       );
     });
 
