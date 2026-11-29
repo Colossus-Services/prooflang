@@ -4,7 +4,9 @@ This code is governed by the Apache License, Version 2.0.
 Please refer to the LICENSE and AUTHORS files for details.
 
 The ℝ facts `build --native` proves with, as theorems Lean elaborates once,
-when `tool/native_snapshot.dart` writes `real_snapshot.plcert`.
+when `tool/native_snapshot.dart --mathlib` writes
+`mathlib_snapshot.plcert.gz`. Its imports also bring the sets and `sqrt`
+that snapshot carries.
 
 Each one is a Mathlib lemma instantiated at ℝ. Lean's instance search
 fills in the lemma's many class arguments (`Semiring ℝ`, `PosMulMono ℝ`,
@@ -20,6 +22,9 @@ them.
 -- The path the code generator imports ℝ by (`Prelude.real`); the old
 -- `Mathlib.Data.Real.Basic` is deprecated in Mathlib v4.36.0.
 import Mathlib.Basic.Real.Basic
+-- Sets and `Real.sqrt`, as `Prelude.set` and `sqrt` import them.
+import Mathlib.Data.Set.Basic
+import Mathlib.Analysis.Real.Sqrt
 
 namespace ProofLang.Native.Real
 

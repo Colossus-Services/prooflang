@@ -41,12 +41,13 @@ final class NativeModule {
   );
 
   /// Compiles [source] (`module M` is prepended by the test support) over
-  /// the `Init` snapshot, or with [real] the ℝ one. A fresh copy each time:
-  /// constructor names come from the source, so tests must not share one.
-  factory NativeModule(String source, {bool real = false}) {
+  /// the `Init` snapshot, or with [mathlib] the Mathlib one (ℝ, sets). A
+  /// fresh copy each time: constructor names come from the source, so
+  /// tests must not share one.
+  factory NativeModule(String source, {bool mathlib = false}) {
     final env = checkCertificate(
-      real
-          ? loadRealSnapshot()
+      mathlib
+          ? loadMathlibSnapshot()
           : File('lib/src/native/init_snapshot.plcert').readAsLinesSync(),
     ).env;
     final kernel = Kernel(env);
