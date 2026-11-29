@@ -201,6 +201,62 @@ theorem t: 6 ∈ Evens
     });
   });
 
+  group('type classes (the Mathlib snapshot)', () {
+    const group = '''
+theorem t:
+    given:
+        G: Type
+        inst: Group(G)
+''';
+
+    test('a lemma\'s instance argument, synthesized from the context', () {
+      // `inv_inv : [InvolutiveInv G] …`, from `inst : Group G`.
+      expect(
+        runs(
+          '$group        a: G\n    prove:\n        inv(inv(a)) = a\n',
+          'exact inv_inv a',
+          mathlib: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('a rule\'s instance, synthesized once matching fixes it', () {
+      // `mul_one`'s `[MulOneClass ?M]`, open until `?M := G`; `1 : G`.
+      expect(
+        runs(
+          '$group        e: G\n        h: ∀ a ∈ G: e * a = a\n'
+              '    prove:\n        e = 1\n',
+          'have := h 1\nsimp only [mul_one] at this\nexact this',
+          mathlib: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('unfold at every hypothesis', () {
+      expect(
+        runs(
+          '''
+definition Disjoint(α: Type, A, B: Set(α)) → Prop:
+    A ∩ B = {}
+
+theorem t:
+    given:
+        α: Type
+        A, B: Set(α)
+        h: Disjoint(α, A, B)
+    prove:
+        Disjoint(α, B, A)
+''',
+          'unfold Disjoint at *\nrwa [Set.inter_comm]',
+          mathlib: true,
+        ),
+        isTrue,
+      );
+    });
+  });
+
   group('rintro, obtain and arithmetic terms', () {
     test('destructuring ∧ and ∃, and rfl substitution', () {
       expect(

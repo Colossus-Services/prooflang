@@ -141,7 +141,15 @@ NativeBuildResult buildNative({
   // Library constants a project names itself (`extern … = Nat.Prime`) are
   // Mathlib's: the Mathlib snapshot too.
   final externs = modules.any((m) => m.decls.any((d) => d is IrExtern));
-  final snapshot = _checkedSnapshot(mathlib: externs || usesMathlib(outputs));
+  // So are the classes of instance parameters (`inst: Group(G)`).
+  final instances = modules.any(
+    (m) => m.obligations.any(
+      (o) => o.context.any((e) => e.kind == ContextKind.instance),
+    ),
+  );
+  final snapshot = _checkedSnapshot(
+    mathlib: externs || instances || usesMathlib(outputs),
+  );
   final kernel = Kernel(snapshot.env);
   final prover = NativeProver(snapshot.env);
   final elaborator = NativeElaborator(null, snapshot.env);

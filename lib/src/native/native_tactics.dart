@@ -8,6 +8,7 @@ import '../kernel/kernel_level.dart';
 import '../kernel/kernel_name.dart';
 import '../kernel/kernel_type_checker.dart';
 import 'native_elaborator.dart';
+import 'native_instances.dart';
 import 'native_prover.dart';
 
 /// Runs a `by:` block's Lean tactic text natively, for a small subset of
@@ -144,7 +145,18 @@ final class _Rfl extends _Tactic {
 final class _Unfold extends _Tactic {
   final List<String> names;
 
-  const _Unfold(this.names);
+  /// `at h₁ h₂` (the hypotheses unfolded, the goal too with `⊢`), or
+  /// `at *` ([everywhere]); neither: the goal only.
+  final List<String> hypotheses;
+  final bool goal;
+  final bool everywhere;
+
+  const _Unfold(
+    this.names, {
+    this.hypotheses = const [],
+    this.goal = true,
+    this.everywhere = false,
+  });
 }
 
 final class _ByContra extends _Tactic {
@@ -736,6 +748,21 @@ final class _TacticParser {
         if (rest.isEmpty) return const _Rfl();
       case 'unfold':
         if (!rest.contains(' at ')) return _Unfold(names());
+        // `unfold f at h ⊢` / `at *`.
+        final at = rest.indexOf(' at ');
+        final defs = rest.substring(0, at).trim().split(RegExp(r'\s+'));
+        final locations = rest.substring(at + 4).trim().split(RegExp(r'\s+'));
+        if (locations.contains('*')) {
+          return _Unfold(defs, everywhere: true);
+        }
+        return _Unfold(
+          defs,
+          hypotheses: [
+            for (final l in locations)
+              if (l != '⊢' && l != '|-') l,
+          ],
+          goal: locations.contains('⊢') || locations.contains('|-'),
+        );
       case 'by_contra':
         // Unnamed: an inaccessible hypothesis, as Lean makes it.
         return _ByContra(rest);
@@ -1381,14 +1408,46 @@ final class _Run {
         final p = _rfl(g);
         // Substituted when built: rfl may have fixed metavariables in it.
         return (const [], (_) => _subst(p));
-      case _Unfold(:final names):
-        var type = g.type;
-        for (final n in names) {
-          final name = _constant(n);
-          if (name == null) throw _Unsupported('unknown constant $n');
-          type = _unfold(type, name);
+      case _Unfold(:final names, :final hypotheses, :final goal):
+        final constants = [
+          for (final n in names)
+            _constant(n) ?? (throw _Unsupported('unknown constant $n')),
+        ];
+        Expr unfoldAll(Expr e) {
+          for (final c in constants) {
+            e = _unfold(e, c);
+          }
+          return e;
         }
-        return ([_Goal(g.context, type)], (ps) => ps.single);
+
+        // The hypotheses: each retyped definitionally (`(λ h', q) h`).
+        final targets = t.everywhere
+            ? g.context
+            : [
+                for (final n in hypotheses)
+                  _local(n, g) ?? (throw _Unsupported('unfold: no $n')),
+              ];
+        var context = g.context;
+        final retyped = <(FVar, FVar)>[];
+        for (final h in targets) {
+          final type = _subst(tc.localOf(h).type);
+          final unfolded = unfoldAll(type);
+          if (unfolded == type) continue;
+          final h2 = tc.mkLocal(tc.localOf(h).name, unfolded);
+          context = [for (final x in context) x == h ? h2 : x];
+          retyped.add((h, h2));
+        }
+        final type = goal || t.everywhere ? unfoldAll(g.type) : g.type;
+        return (
+          [_Goal(context, type)],
+          (ps) {
+            var q = ps.single;
+            for (final (h, h2) in retyped.reversed) {
+              q = App(tc.lamOver([h2], q), h);
+            }
+            return q;
+          },
+        );
       case _ByContra(:final name):
         final hName = name.isEmpty
             ? _inaccessible(KName.parse('h'))
@@ -1873,8 +1932,14 @@ final class _Run {
     }
     final body = _abstractTerm(target, lhs);
     final next = instantiate1(body, rhs);
+    // The rule's universe, read before matching, may have been a
+    // metavariable the match solved (`mul_one.{?u}`).
+    final level = _substLevel(u);
+    if (_levelHasMeta(level)) {
+      throw const _Unsupported('rw: a rule at an unsolved universe');
+    }
     final congr = mkApp(
-      Const(KName.parse('congrArg'), [u, Level.zero.succ()]),
+      Const(KName.parse('congrArg'), [level, Level.zero.succ()]),
       [
         _subst(alpha),
         Sort(Level.zero),
@@ -1900,8 +1965,10 @@ final class _Run {
     Expr l,
     Expr r,
     Expr alpha,
-    Level u,
+    Level ruleLevel,
   ) {
+    final u = _substLevel(ruleLevel);
+    if (_levelHasMeta(u)) return null;
     final (f, xs) = appSpine(_subst(l));
     if (xs.length != 1 || !_isMeta(xs.single)) return null;
     final x = xs.single as FVar;
@@ -2516,6 +2583,11 @@ final class _Run {
   /// around them is elaborated: each at its (now closed) type, its proof
   /// assigned to its metavariable.
   void _runPostponed() {
+    // Pending instances first: a postponed block's type may mention one.
+    for (final (m, g) in [..._pendingInstances]) {
+      _synthesize([m], g);
+    }
+    _pendingInstances.removeWhere((p) => _metasResolved[p.$1.id] != null);
     while (_postponed.isNotEmpty) {
       final (m, text, context) = _postponed.removeAt(0);
       if (_metasResolved[m.id] != null) continue;
@@ -2551,6 +2623,31 @@ final class _Run {
         if (e is Const && '${e.name}' == 'Int') return _intNumeral(value);
         if (e is Const && '${e.name}' == 'Real') {
           return NativeElaborator.realNumeral(value);
+        }
+        // `0`/`1` at another known type (`h 1` with `h : ∀ a : G, …`):
+        // through its `Zero`/`One`, from the instances at hand.
+        if (e != null &&
+            !(e is Const && '${e.name}' == 'Nat') &&
+            !_hasMeta(e) &&
+            value <= BigInt.one) {
+          final sort = tc.whnf(_inferType(e));
+          if (sort is Sort && sort.level is LSucc) {
+            final u = (sort.level as LSucc).of;
+            final (cls, toOfNat) = value == BigInt.zero
+                ? ('Zero', 'Zero.toOfNat0')
+                : ('One', 'One.toOfNat1');
+            final instance = _resolver.resolve(App(_c(cls, [u]), e), [
+              for (final h in g.context)
+                (h as Expr, _subst(tc.localOf(h).type)),
+            ]);
+            if (instance != null) {
+              return mkApp(_c('OfNat.ofNat', [u]), [
+                e,
+                NatLit(value),
+                mkApp(_c(toOfNat, [u]), [e, instance]),
+              ]);
+            }
+          }
         }
         return _natNumeral(value);
       case _ByTerm(:final text):
@@ -2913,6 +3010,9 @@ final class _Run {
     bool explicit = false,
   }) {
     final allExplicit = explicit;
+    // The instance-implicit arguments, synthesized at the end if
+    // unification leaves them open.
+    final instances = <FVar>[];
     var (f, type, explicitFirst) = resolved;
     final queue = [...args];
     // Dot notation: the object goes in as the first explicit argument.
@@ -2942,6 +3042,7 @@ final class _Run {
           pi.info == BinderInfo.defaultInfo || (allExplicit && more);
       if (!explicit) {
         final m = _newMeta(pi.type);
+        if (pi.info == BinderInfo.instImplicit) instances.add(m);
         f = App(f, m);
         type = instantiate1(pi.body, m);
         continue;
@@ -2964,11 +3065,80 @@ final class _Run {
     if (queue.isNotEmpty || pending != null) {
       throw const _Unsupported('too many arguments');
     }
+    // Instance arguments whose class the arguments fixed (`[InvolutiveInv
+    // G]` once `a : G` is in): synthesized now, as Lean does, before the
+    // result is unified with the expected type (a projection over an open
+    // instance would not unify); the rest once that unification fixed
+    // theirs.
+    _synthesize(instances, g);
     if (expected != null && !_unify(type, expected)) {
       throw const _Unsupported('a term of another type');
     }
+    _synthesize(instances, g);
+    // Still open with their class known (`[PosMulMono ℝ]`, which the
+    // resolver does not find): this candidate fails, and the next (an ℝ
+    // fact) may do. Open because their class is not known yet (a rule
+    // elaborated without arguments, `rw [mul_one]`): synthesized later,
+    // once matching fixes it ([_runPostponed]); a finished term must not
+    // keep one.
+    for (final m in instances) {
+      if (_metasResolved[m.id] != null) continue;
+      final cls = _subst(tc.localOf(m).type);
+      if (!_hasMeta(cls) && !_hasLevelMeta(cls)) {
+        throw const _Unsupported('no instance found');
+      }
+      _pendingInstances.add((m, g));
+    }
     return f;
   }
+
+  /// Synthesizes the pending instances whose class has no metavariable
+  /// left; whether any was. For [_unifyCore] (guarded against re-entry:
+  /// synthesis assigns, and assigning unifies types).
+  bool _synthesizeReady() {
+    if (_synthesizing) return false;
+    _synthesizing = true;
+    try {
+      var any = false;
+      for (final (m, g) in [..._pendingInstances]) {
+        if (_metasResolved[m.id] != null) continue;
+        final cls = _subst(tc.localOf(m).type);
+        if (_hasMeta(cls) || _hasLevelMeta(cls)) continue;
+        _synthesize([m], g);
+        if (_metasResolved[m.id] != null) any = true;
+      }
+      return any;
+    } finally {
+      _synthesizing = false;
+    }
+  }
+
+  /// Whether [_synthesizeReady] is running (it unifies, through [_assign]).
+  var _synthesizing = false;
+
+  /// The instance arguments left open when their application was
+  /// elaborated, each with its goal (whose hypotheses are the local
+  /// instances): [_runPostponed] synthesizes them.
+  final List<(FVar, _Goal)> _pendingInstances = [];
+
+  /// Synthesizes each of the instance metavariables [instances] still open
+  /// whose class has no metavariable left: from [g]'s hypotheses and the
+  /// global instances ([NativeInstances]). For [_applyTo].
+  void _synthesize(List<FVar> instances, _Goal g) {
+    for (final m in instances) {
+      if (_metasResolved[m.id] != null) continue;
+      final cls = _subst(tc.localOf(m).type);
+      if (_hasMeta(cls) || _hasLevelMeta(cls)) continue;
+      final found = _resolver.resolve(cls, [
+        for (final h in g.context) (h as Expr, _subst(tc.localOf(h).type)),
+      ]);
+      if (found != null) _assign(m, found);
+    }
+  }
+
+  /// The instance resolver ([NativeInstances]) over [env], built once per
+  /// run: its indexes of parent projections and global instances.
+  late final NativeInstances _resolver = NativeInstances(env);
 
   /// The terms [name] may stand for in [g], in order, each with its type
   /// and the object of dot notation (`h.symm` is `Eq.symm` with `h`), if
@@ -3247,6 +3417,16 @@ final class _Run {
 
   /// Whether [e] mentions a universe metavariable (in a constant's levels
   /// or a sort): [_hasMeta] for levels, with the same uses, and `apply`'s.
+  /// Whether the level [l] mentions a universe metavariable. For a
+  /// rewrite's levels, read before matching solved them.
+  bool _levelHasMeta(Level l) => switch (l) {
+    LParam(:final name) => _levelMetasResolved.containsKey(name),
+    LSucc(:final of) => _levelHasMeta(of),
+    LMax(:final a, :final b) ||
+    LIMax(:final a, :final b) => _levelHasMeta(a) || _levelHasMeta(b),
+    _ => false,
+  };
+
   bool _hasLevelMeta(Expr e) {
     if (_levelMetasResolved.isEmpty) return false;
     var found = false;
@@ -3303,6 +3483,15 @@ final class _Run {
   bool _unifyCore(Expr a, Expr b, int depth) {
     a = _subst(a);
     b = _subst(b);
+    // A pending instance whose class unification has just fixed (`?inst :
+    // MulOneClass ?M` once `?M := G`): synthesized now, so instance
+    // arguments compare as closed terms (by definitional equality, their
+    // projection paths may differ) instead of failing on a projection of
+    // an unknown instance.
+    if (_pendingInstances.isNotEmpty && _synthesizeReady()) {
+      a = _subst(a);
+      b = _subst(b);
+    }
     if (identical(a, b) || a == b) return true;
     if (_isMeta(a)) return _assign(a as FVar, b);
     if (_isMeta(b)) return _assign(b as FVar, a);
@@ -3545,60 +3734,14 @@ final class _Run {
     return go(e);
   }
 
-  /// [body] (under one binder) with its bound variable 0 replaced by
-  /// [value], which may have loose bound variables of its own: unlike the
-  /// kernel's `instantiate1` (closed values only), [value] is lifted past
-  /// each binder it goes under. A β-redex inside a binder (`motive m` in
-  /// an eliminator's `∀ m, …`) needs it, or its variables are captured.
-  static Expr _instantiateOpen(Expr body, Expr value) {
-    if (!value.hasLooseBVars) return instantiate1(body, value);
-    Expr go(Expr x, int depth) {
-      if (x.looseBVarRange <= depth) return x;
-      return switch (x) {
-        BVar(:final index) =>
-          index < depth
-              ? x
-              : index == depth
-              ? liftLooseBVars(value, depth)
-              : BVar(index - 1),
-        App(:final fn, :final arg) => App(go(fn, depth), go(arg, depth)),
-        Lam(:final name, :final type, :final body, :final info) => Lam(
-          name,
-          go(type, depth),
-          go(body, depth + 1),
-          info,
-        ),
-        Pi(:final name, :final type, :final body, :final info) => Pi(
-          name,
-          go(type, depth),
-          go(body, depth + 1),
-          info,
-        ),
-        Let(:final name, :final type, :final value, :final body) => Let(
-          name,
-          go(type, depth),
-          go(value, depth),
-          go(body, depth + 1),
-        ),
-        Proj(:final struct, :final index, :final of) => Proj(
-          struct,
-          index,
-          go(of, depth),
-        ),
-        _ => x,
-      };
-    }
-
-    return go(body, 0);
-  }
-
   /// [e] with its head β-redexes reduced (`(λ x, b) a` → `b[a]`; [a] may
-  /// be open, see [_instantiateOpen]).
+  /// be open, see `instantiate1Open`: a β-redex inside a binder, `motive
+  /// m` in an eliminator's `∀ m, …`, would capture variables otherwise).
   static Expr _betaHead(Expr e) {
     var (h, xs) = appSpine(e);
     var changed = false;
     while (h is Lam && xs.isNotEmpty) {
-      h = _instantiateOpen(h.body, xs.first);
+      h = instantiate1Open(h.body, xs.first);
       xs = xs.sublist(1);
       changed = true;
     }

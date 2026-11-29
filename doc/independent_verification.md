@@ -353,10 +353,28 @@ and verified with no Lean installed** (16 in 0.7.0, 25 in 0.8.0, 29 in
 included. Five of them are obligations Lean's strategies leave open:
 `pow2_ge_square` and its search variant, `two_dvd_consecutive`,
 `six_dvd_three_consecutive` and `le_of_dvd_pos`. The 20-module benchmark
-proves **22 of 23** natively (2 in 0.16.0, 16 in 0.17.0), most of them
-`by:` blocks (pinned by `test/native/native_examples_test.dart`). The one
-left, `identity_is_unique`, has a `Group(G)` instance parameter: type
-classes are not elaborated natively yet.
+proves **all 23** natively (2 in 0.16.0, 16 in 0.17.0, 22 in 0.18.0),
+most of them `by:` blocks, and `example/prooflang_project` all 4 (pinned
+by `test/native/native_examples_test.dart`).
+
+**Type classes** (since 0.20.0, `native_instances.dart`):
+- **Instance parameters** (`inst: Group(G)`) elaborate as binders of their
+  class.
+- **Class operations at their carrier** (`e * a`, `1`, `inv(a)`, `≤`)
+  elaborate through an instance found by a breadth-first search. It starts
+  from the instances at hand, local or global (a definition typed `C T`),
+  and follows the classes' parent projections (`Group.toDivInvMonoid`,
+  `MulOneClass.toMul`, …).
+- **Lemmas' instance arguments** (`inv_inv`'s `[InvolutiveInv G]`) are
+  synthesized the same way: as soon as their class is known, or after
+  matching (`rw [mul_one]`).
+- **Over a class, a strategy** also tries a small portfolio: the unit and
+  inverse laws (`mul_one`, …) on the goal, or on a `∀` hypothesis at the
+  unit (`h 1`).
+
+Lean's instance attributes are not in the kernel's environment, so the
+path found may differ from the one Lean's search takes. It is
+definitionally equal, and checked like everything else.
 
 **`by:` blocks** (since 0.17.0, `native_tactics.dart`) run natively for a
 subset of Lean's tactics: `intro`, `exact` and `apply` (terms with
@@ -398,11 +416,11 @@ natively, Euclid's theorem included, pinned by
 `test/native/native_examples_test.dart`.
 
 Next, by value:
-- type classes: instance parameters, and class operations through their
-  projection chains (`identity_is_unique`);
+- `Finset` and decidability instances (`Finset.filter`'s `DecidablePred`,
+  built from a decidable equality), for Euler;
 - more of ℝ: linear arithmetic over ordered fields (`linarith`'s job),
   and ring identities over ℝ;
-- more tactics: `rw`, `cases`, `simp` with lemmas.
+- more tactics: `cases`, `conv`, `simp` with lemma sets.
 
 ## Plan
 

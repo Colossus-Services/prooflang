@@ -370,6 +370,55 @@ Expr liftLooseBVars(Expr e, int n, [int cutoff = 0]) {
 /// replaced by [v].
 Expr instantiate1(Expr body, Expr v) => instantiateRev(body, [v]);
 
+/// [body] (under one binder) with its bound variable 0 replaced by
+/// [value], which, unlike [instantiate1]'s, may have loose bound variables
+/// of its own: [value] is lifted past each binder it goes under. Not used
+/// by the kernel (which only substitutes closed terms); for the untrusted
+/// native elaborator and tactics, which reduce redexes and instantiate
+/// binders inside open terms (`motive m` under an eliminator's `∀ m`, an
+/// instance projection at a carrier from the statement's scope).
+Expr instantiate1Open(Expr body, Expr value) {
+  if (!value.hasLooseBVars) return instantiate1(body, value);
+  Expr go(Expr x, int depth) {
+    if (x.looseBVarRange <= depth) return x;
+    return switch (x) {
+      BVar(:final index) =>
+        index < depth
+            ? x
+            : index == depth
+            ? liftLooseBVars(value, depth)
+            : BVar(index - 1),
+      App(:final fn, :final arg) => App(go(fn, depth), go(arg, depth)),
+      Lam(:final name, :final type, :final body, :final info) => Lam(
+        name,
+        go(type, depth),
+        go(body, depth + 1),
+        info,
+      ),
+      Pi(:final name, :final type, :final body, :final info) => Pi(
+        name,
+        go(type, depth),
+        go(body, depth + 1),
+        info,
+      ),
+      Let(:final name, :final type, :final value, :final body) => Let(
+        name,
+        go(type, depth),
+        go(value, depth),
+        go(body, depth + 1),
+      ),
+      Proj(:final struct, :final index, :final of) => Proj(
+        struct,
+        index,
+        go(of, depth),
+      ),
+      _ => x,
+    };
+  }
+
+  return go(body, 0);
+}
+
 /// Replaces the free variables [fvars] of [e] by bound variables, the last
 /// one becoming `bvar 0` (so `Pi`/`Lam` binders can be wrapped around the
 /// result in order).

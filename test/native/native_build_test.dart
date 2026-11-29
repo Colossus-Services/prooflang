@@ -113,14 +113,15 @@ proof mixed:
     expect(err, contains('Native: 1 proved without Lean'));
   });
 
-  test('an order at Prop is outside the fragment, not a bad proof', () async {
-    // `≤` is elaborated at ℕ only: at a `Prop` it is ill-typed, which is
-    // a gap in the fragment, not a bad proof.
+  test('an order at Prop is no bad proof', () async {
+    // `≤` at a `Prop`: through its class since 0.20.0 (an `LE Prop`
+    // instance, found by the resolver), so well-typed, and not proved
+    // natively; never an ill-typed term the kernel would reject.
     await build(
       'module M\n\ntheorem t(p ∈ Prop): p ≤ p\nproof t: strategy automatic\n',
     );
     final reasons = unproved().values.join('\n');
-    expect(reasons, contains('outside the native fragment'));
+    expect(reasons, isNotEmpty);
     expect(reasons, isNot(contains('rejected by the kernel')));
   });
 

@@ -14,9 +14,10 @@ import 'package:test/test.dart';
 /// subset (`native_tactics.dart`). Each is checked by ProofLang's kernel
 /// and linked back by hash.
 void main() {
-  /// Proved natively: all but `identity_is_unique`, whose `Group(G)`
-  /// instance parameter needs type classes natively.
+  /// Proved natively: all of them.
   const native = {
+    // Since 0.20.0: a Group(G) instance parameter, through the classes.
+    'GroupIdentityUnique.identity_is_unique',
     // Since 0.18.0: sets, a structure with `sqrt`.
     'Distance.distance_nonnegative',
     'SubsetTransitive.subset_transitive',
@@ -41,6 +42,36 @@ void main() {
     'Monoid.NatAddMonoid.left_unit',
     'Monoid.NatAddMonoid.right_unit',
   };
+
+  test('the ProofLang project: all of it, natively', () async {
+    // `example/prooflang_project`: logic, sets (`unfold … at *`, `∅`) and
+    // a Group (`inv_inv` with its instance synthesized).
+    final tmp = Directory.systemTemp.createTempSync('prooflang_project_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final source = Directory('example/prooflang_project');
+    for (final f in source.listSync(recursive: true)) {
+      if (f is File &&
+          (f.path.endsWith('.prooflang') || f.path.endsWith('.toml'))) {
+        final rel = f.path.substring(source.path.length + 1);
+        File('${tmp.path}/$rel')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(f.readAsBytesSync());
+      }
+    }
+    final out = StringBuffer();
+    await runCli(
+      ['build', tmp.path, '--native', '--format', 'json'],
+      out: out,
+      err: StringBuffer(),
+    );
+    final json = jsonDecode(out.toString()) as Map;
+    final records = (json['records'] as List).cast<Map<String, Object?>>();
+    expect(records, hasLength(4));
+    for (final r in records) {
+      expect(r['status'], 'verified', reason: '${r['declaration']}');
+      expect(r['link'], 'hash');
+    }
+  }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('Euclid: its hand-written proofs, natively', () async {
     // `example/lean_to_prooflang/euclid`: Euclid's theorem and its lemmas,
