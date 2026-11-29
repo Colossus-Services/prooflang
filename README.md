@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.21.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.22.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -163,6 +163,12 @@ proof.
   Mathlib proves it through group theory. The ProofLang version uses the
   elementary residue argument, built on finite sets, products and set
   images, then derives Fermat's little theorem.
+- **Inequalities over ℝ**
+  ([`example/lean_to_prooflang/inequalities/`](example/lean_to_prooflang/inequalities/COMPARISON.md)).
+  Nothing is imported here. Ring identities and linear and nonlinear
+  inequalities, proved with Lean's `ring`, `linarith` and `nlinarith`,
+  and again with `strategy automatic`. Since 0.22.0, all 26 obligations
+  are also proved without Lean.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.

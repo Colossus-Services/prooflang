@@ -1,0 +1,83 @@
+module InequalitiesAutomated
+
+-- The theorems of Inequalities.prooflang, with ProofLang's automation:
+-- `strategy automatic` throughout, and a claim (`have`) where the proof
+-- needs a square that no hypothesis mentions. With Lean, the automatic
+-- portfolio runs `ring`, `linarith`, `nlinarith` and `positivity`; with
+-- `build --native`, ProofLang's prover does the same work itself.
+
+theorem square_of_sum(a, b ∈ ℝ): (a + b)^2 = a^2 + 2 * a * b + b^2
+
+proof square_of_sum:
+    strategy automatic
+
+theorem difference_of_squares(a, b ∈ ℝ): (a + b) * (a - b) = a^2 - b^2
+
+proof difference_of_squares:
+    strategy automatic
+
+theorem cube_of_sum(a, b ∈ ℝ): (a + b)^3 = a^3 + 3 * a^2 * b + 3 * a * b^2 + b^3
+
+proof cube_of_sum:
+    strategy automatic
+
+theorem linear_bound(x, y ∈ ℝ, h1: x + y ≤ 10, h2: x - y ≤ 2): x ≤ 6
+
+proof linear_bound:
+    strategy automatic
+
+theorem strict_chain(a, b, c ∈ ℝ, h1: a < b, h2: b ≤ c): a < c + 1
+
+proof strict_chain:
+    strategy automatic
+
+theorem linear_system(x, y ∈ ℝ, h1: x + 2 * y = 4, h2: x - y = 1): x = 2
+
+proof linear_system:
+    strategy automatic
+
+theorem no_such_number(x ∈ ℝ, h1: x > 1, h2: x < 0): x = 7
+
+proof no_such_number:
+    strategy automatic
+
+-- The square is a claim: Lean's `nlinarith` does not invent `(a - b)^2`.
+theorem two_mul_le_add_sq(a, b ∈ ℝ): 2 * a * b ≤ a^2 + b^2
+
+proof two_mul_le_add_sq:
+    have square: (a - b)^2 ≥ 0
+        strategy automatic
+    strategy automatic
+
+theorem four_mul_le_sq_add(a, b ∈ ℝ): 4 * a * b ≤ (a + b)^2
+
+proof four_mul_le_sq_add:
+    have square: (a - b)^2 ≥ 0
+        strategy automatic
+    strategy automatic
+
+theorem sum_of_squares(a, b, c ∈ ℝ): a * b + b * c + c * a ≤ a^2 + b^2 + c^2
+
+proof sum_of_squares:
+    have ab: (a - b)^2 ≥ 0
+        strategy automatic
+    have bc: (b - c)^2 ≥ 0
+        strategy automatic
+    have ca: (c - a)^2 ≥ 0
+        strategy automatic
+    strategy automatic
+
+theorem product_positive(a, b ∈ ℝ, ha: a > 0, hb: b > 0): a * b > 0
+
+proof product_positive:
+    strategy automatic
+
+theorem square_plus_one(x ∈ ℝ): x^2 + 1 > 0
+
+proof square_plus_one:
+    strategy automatic
+
+theorem monotone_sum(a, b, c ∈ ℝ, h1: a ≤ b, h2: 0 ≤ c): a + c ≤ b + 2 * c
+
+proof monotone_sum:
+    strategy automatic

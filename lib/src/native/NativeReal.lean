@@ -70,4 +70,68 @@ theorem lt_of_lt_of_le {x y z : ℝ} (h1 : x < y) (h2 : y ≤ z) : x < z :=
 theorem lt_of_le_of_lt {x y z : ℝ} (h1 : x ≤ y) (h2 : y < z) : x < z :=
   _root_.lt_of_le_of_lt h1 h2
 
+/-! ## Ring normalisation (`ring`), by reflection
+
+`grind`'s commutative-ring normaliser (`Lean.Grind.CommRing`, in `Init`),
+over ℝ through Mathlib's `CommRing.toGrindCommRing`. The native prover
+reifies both sides of an equation into `Expr`s; the kernel evaluates their
+normal forms (`toPoly`) for `h` (by `rfl`) and unfolds their denotations to
+the goal's sides. -/
+
+open Lean.Grind.CommRing in
+theorem ring_eq (ctx : Context ℝ) (a b : Expr) (h : a.toPoly = b.toPoly) :
+    a.denote ctx = b.denote ctx := by
+  rw [← Expr.denote_toPoly, ← Expr.denote_toPoly, h]
+
+/-! ## Linear arithmetic (`linarith`), by certificates
+
+The native prover proves a comparison by contradiction, the way Mathlib's
+`linarith` does: the goal's negation joins the hypotheses, each a fact
+`0 ≤ p` or `0 < p`; a Farkas certificate (found in Dart, by an exact
+simplex) gives natural coefficients `nᵢ` with `∑ nᵢ pᵢ + n₀ = 0` as a ring
+identity and a strict term among them, so `0 < 0`. -/
+
+/-- The goals, by contradiction. -/
+theorem le_of_not_lt' {a b : ℝ} (h : b < a → False) : a ≤ b := le_of_not_gt h
+
+theorem lt_of_not_le' {a b : ℝ} (h : b ≤ a → False) : a < b := lt_of_not_ge h
+
+theorem le_antisymm {a b : ℝ} (h1 : a ≤ b) (h2 : b ≤ a) : a = b :=
+  _root_.le_antisymm h1 h2
+
+/-- The hypotheses, as facts `0 ≤ p` or `0 < p`. -/
+theorem sub_nonneg_of_le {a b : ℝ} (h : a ≤ b) : 0 ≤ b - a := sub_nonneg.mpr h
+
+theorem sub_pos_of_lt {a b : ℝ} (h : a < b) : 0 < b - a := sub_pos.mpr h
+
+theorem sub_nonneg_of_eq {a b : ℝ} (h : a = b) : 0 ≤ b - a :=
+  sub_nonneg.mpr h.le
+
+theorem sub_nonneg_of_eq' {a b : ℝ} (h : a = b) : 0 ≤ a - b :=
+  sub_nonneg.mpr h.ge
+
+theorem le_of_not_lt {a b : ℝ} (h : ¬a < b) : b ≤ a := not_lt.mp h
+
+theorem lt_of_not_le {a b : ℝ} (h : ¬a ≤ b) : b < a := not_le.mp h
+
+theorem le_of_lt {a b : ℝ} (h : a < b) : a ≤ b := h.le
+
+/-- The certificate's terms: a fact scaled by its coefficient, and the
+constant. A strict fact's coefficient is written `n + 1`, positive. -/
+theorem nonneg_scale (n : ℕ) {p : ℝ} (h : 0 ≤ p) : 0 ≤ (n : ℝ) * p :=
+  _root_.mul_nonneg (Nat.cast_nonneg n) h
+
+theorem pos_scale (n : ℕ) {p : ℝ} (h : 0 < p) : 0 < ((n : ℝ) + 1) * p :=
+  _root_.mul_pos (Nat.cast_add_one_pos n) h
+
+theorem succ_pos (n : ℕ) : 0 < (n : ℝ) + 1 := Nat.cast_add_one_pos n
+
+/-- The terms summed, strict ones first (so `add_pos` for those). -/
+theorem pos_add_nonneg {p q : ℝ} (hp : 0 < p) (hq : 0 ≤ q) : 0 < p + q :=
+  add_pos_of_pos_of_nonneg hp hq
+
+/-- The contradiction: a positive sum that is, as a ring identity, zero. -/
+theorem false_of_pos_eq_zero {q : ℝ} (hq : 0 < q) (h : q = 0) : False :=
+  hq.ne' h
+
 end ProofLang.Native.Real

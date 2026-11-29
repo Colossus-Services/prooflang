@@ -1,3 +1,43 @@
+## 0.22.0
+
+ℝ natively: `ring`, `linarith` and `nlinarith`. The new example
+`example/lean_to_prooflang/inequalities` (ring identities, linear and
+nonlinear inequalities, a `calc`) proves **all 26** obligations without
+Lean (v0.21.0 proved 2), and verifies 26/26 with Lean and offline too.
+
+- **Ring identities over ℝ** (`native_real.dart`). They go through
+  `grind`'s commutative-ring normaliser (`Lean.Grind.CommRing`, in
+  `Init`), over ℝ by Mathlib's `CommRing.toGrindCommRing`. Both sides are
+  reified, the kernel evaluates their normal forms, and the reified terms
+  unfold to the goal's sides (`ring_eq`).
+- **Linear arithmetic over ℝ**, by contradiction as Mathlib's `linarith`
+  does it.
+  - The negated goal joins the hypotheses (`≤ < = ≥ >` and their
+    negations), each read as `0 ≤ p` or `0 < p`.
+  - An exact rational simplex (`native_simplex.dart`) finds a Farkas
+    certificate: natural coefficients under which the facts sum to
+    something positive that is zero as a polynomial.
+  - The proof scales and sums the facts with small ℝ lemmas, and the ring
+    normaliser proves the sum zero.
+  - An equation goal is two inequalities. Any other goal is proved from
+    contradictory hypotheses, as `linarith` does after `exfalso`.
+- **Nonlinear arithmetic** (`nlinarith`'s preprocessing). When the linear
+  facts do not suffice, the products of pairs of facts (up to six facts)
+  and the squares of the atoms, their sums and differences join them.
+  `linarith [t, …]` and `nlinarith [t, …]` take their terms as
+  hypotheses; one that does not elaborate natively is left out.
+- **Where they run.** The prover tries both on its goals, so `ring`,
+  `linarith`, `nlinarith`, `positivity` and `strategy automatic` close
+  these goals without Lean. Linear arithmetic comes after every older
+  closer, so goals proved before still are, and only near the top. Each
+  runs within a reduction budget of its own: one that fails leaves the
+  rest to the closers after it.
+- **The Mathlib snapshot** gains the ℝ helper lemmas of `NativeReal.lean`
+  (the reflection lemma, and the certificates' scaling, summing and
+  contradiction lemmas), each with its proof: 14,574 declarations.
+- **The CI** certifies the new example with Lean and verifies it offline,
+  strictly.
+
 ## 0.21.0
 
 Euler and Euclid natively. `example/lean_to_prooflang/euler` proves **all

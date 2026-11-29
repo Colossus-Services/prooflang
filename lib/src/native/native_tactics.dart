@@ -450,7 +450,12 @@ final class _PatternParser {
 final class _Finish extends _Tactic {
   final String text;
 
-  const _Finish(this.text);
+  /// `linarith [t₁, …]`'s and `nlinarith [t₁, …]`'s terms: facts the
+  /// prover gets as hypotheses (each one that elaborates natively; the
+  /// rest are left out, as the prover's own squares may do without them).
+  final List<_Term> hints;
+
+  const _Finish(this.text, {this.hints = const []});
 }
 
 sealed class _Term {
@@ -827,6 +832,20 @@ final class _TacticParser {
       case 'simp' when rest.startsWith('only '):
         final r = _rewrite(rest.substring(5).trim(), simp: true);
         if (r != null) return r;
+      case 'linarith' || 'nlinarith'
+          when rest.startsWith('[') && rest.endsWith(']'):
+        // Each hint that parses; one outside the term subset is left out,
+        // as one that does not elaborate is (see [_Finish.hints]).
+        return _Finish(
+          t,
+          hints: [
+            for (final h in _splitTopLevel(
+              rest.substring(1, rest.length - 1),
+              ',',
+            ))
+              ?_termOrNull(h.trim()),
+          ],
+        );
       // `conv_rhs => rw [rules]`: the conversion's one tactic a rewrite.
       case 'conv_lhs' || 'conv_rhs' when rest.startsWith('=>'):
         final inner = rest.substring(2).trim();
@@ -1734,9 +1753,33 @@ final class _Run {
         // The prover is the finishing tactics' engine: off with the
         // fallback.
         if (!tactics.fallback) throw _Unsupported('`${t.text}`');
-        final p = _finish(g);
+        // The hints as hypotheses (`have`), each one that elaborates.
+        final hinted = <(FVar, Expr)>[];
+        for (final hint in t.hints) {
+          // A hint that fails part-way must leave nothing behind (assigned
+          // metavariables, postponed `by`s, retyped binders): the next
+          // hints and the prover run on the state before it.
+          final saved = _saveMetas();
+          try {
+            final proof = _elaborateClosed(hint, g, null);
+            final h = tc.mkLocal(
+              _inaccessible(KName.parse('hint')),
+              _subst(_inferType(proof)),
+            );
+            hinted.add((h, proof));
+          } on _Unsupported {
+            _restoreMetas(saved);
+          }
+        }
+        final p = _finish(
+          _Goal([...g.context, for (final (h, _) in hinted) h], g.type),
+        );
         if (p == null) throw _Unsupported('`${t.text}` not closed natively');
-        return (const [], (_) => p);
+        var proof = p;
+        for (final (h, value) in hinted.reversed) {
+          proof = App(tc.lamOver([h], proof), value);
+        }
+        return (const [], (_) => proof);
     }
   }
 

@@ -743,6 +743,116 @@ theorem t(m ∈ ℕ, e: ∀ p ∈ ℕ: P(p) ↔ Q(p), h: ∃ p ∈ ℕ: Q(p) ∧
     });
   });
 
+  group('ring and linarith over ℝ (0.22.0)', () {
+    // One module, and so one Mathlib snapshot load (seconds each), for the
+    // whole group: each test proves one of its theorems.
+    const source = '''
+theorem square(a, b ∈ ℝ): (a + b)^2 = a^2 + 2 * a * b + b^2
+theorem cube(a, b ∈ ℝ): (a + b)^3 = a^3 + 3 * a^2 * b + 3 * a * b^2 + b^3
+theorem difference(a, b ∈ ℝ): (a + b) * (a - b) = a^2 - b^2
+theorem negation(a ∈ ℝ): -(-a) - a = 0
+theorem false_square(a, b ∈ ℝ): (a + b)^2 = a^2 + b^2
+theorem bound(x, y ∈ ℝ, h1: x + y ≤ 10, h2: x - y ≤ 2): x ≤ 6
+theorem chain(a, b, c ∈ ℝ, h1: a < b, h2: b ≤ c): a < c + 1
+theorem system(x, y ∈ ℝ, h1: x + 2 * y = 4, h2: x - y = 1): x = 2
+theorem positive_sum(a, b ∈ ℝ, ha: a > 0, hb: b ≥ 0): a + b > 0
+theorem absurd(x ∈ ℝ, h1: x > 1, h2: x < 0): x = 7
+theorem unprovable(x, y ∈ ℝ, h: x ≤ y): x ≤ y - 1
+theorem am_gm(a, b ∈ ℝ): 2 * a * b ≤ a^2 + b^2
+theorem am_gm_four(a, b ∈ ℝ): 4 * a * b ≤ (a + b)^2
+theorem product(a, b ∈ ℝ, ha: a > 0, hb: b > 0): a * b > 0
+theorem sqrt_bound(x ∈ ℝ): sqrt(x) + 1 > 0
+theorem square_plus_one(x ∈ ℝ): x^2 + 1 > 0
+''';
+    late NativeModule m;
+    setUpAll(() => m = NativeModule(source, mathlib: true));
+
+    /// Whether theorem [name] of [source] is proved by [tactic] natively,
+    /// the prover behind it, and the kernel accepts the proof.
+    bool proves(String name, String tactic) {
+      final (statement, contextCount) = m.statements[name]!;
+      final tactics = NativeTactics(m.env, m.prover, fallback: true);
+      final proof = tactics.prove(statement, contextCount, tactic, 'M.$name');
+      if (proof == null) {
+        printOnFailure('$name not run: ${tactics.lastFailure}');
+        return false;
+      }
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('ring: the square and the cube of a sum', () {
+      expect(proves('square', 'ring'), isTrue);
+      expect(proves('cube', 'ring'), isTrue);
+    });
+
+    test('ring: subtraction and negation', () {
+      expect(proves('difference', 'ring'), isTrue);
+      expect(proves('negation', 'ring'), isTrue);
+    });
+
+    test('ring: a false identity is not proved', () {
+      expect(proves('false_square', 'ring'), isFalse);
+    });
+
+    test('linarith: bounds from hypotheses', () {
+      expect(proves('bound', 'linarith'), isTrue);
+      expect(proves('chain', 'linarith'), isTrue);
+    });
+
+    test('linarith: an equation, and ≥ / >', () {
+      expect(proves('system', 'linarith'), isTrue);
+      expect(proves('positive_sum', 'linarith'), isTrue);
+    });
+
+    test('linarith: contradictory hypotheses prove anything', () {
+      expect(proves('absurd', 'linarith'), isTrue);
+    });
+
+    test('linarith: an unprovable bound is not proved', () {
+      expect(proves('unprovable', 'linarith'), isFalse);
+    });
+
+    test('nlinarith: two-variable AM–GM, with and without the hint', () {
+      expect(proves('am_gm', 'nlinarith [sq_nonneg (a - b)]'), isTrue);
+      expect(proves('am_gm_four', 'nlinarith'), isTrue);
+    });
+
+    test('nlinarith: a product of hypotheses', () {
+      expect(proves('product', 'nlinarith'), isTrue);
+    });
+
+    test('a hint the prover could not invent is used', () {
+      // `sqrt x` is an atom: no square of it helps, only the hint does.
+      expect(proves('sqrt_bound', 'linarith'), isFalse);
+      expect(proves('sqrt_bound', 'linarith [Real.sqrt_nonneg x]'), isTrue);
+    });
+
+    test('a hint that fails part-way does not sink the next', () {
+      // The first hint postpones its `by` (at an open type), then fails
+      // on an argument of another type; the second must still be used.
+      expect(
+        proves(
+          'sqrt_bound',
+          'linarith [Nat.le_trans (by exact no_such_fact) True.intro, '
+              'Real.sqrt_nonneg x]',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a hint outside the term subset drops only itself', () {
+      expect(
+        proves('sqrt_bound', 'linarith [‹x›, Real.sqrt_nonneg x]'),
+        isTrue,
+      );
+    });
+
+    test('positivity: a square plus one', () {
+      expect(proves('square_plus_one', 'positivity'), isTrue);
+    });
+  });
+
   group('as Lean runs them', () {
     test('a universe level only an implicit binder fixes', () {
       // `absurd.{v} {a : Prop} {b : Sort v}`: `?b := q` must fix `?v`.

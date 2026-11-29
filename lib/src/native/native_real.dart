@@ -1,0 +1,750 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+part of 'native_prover.dart';
+
+// ===================================================================
+// ℝ: ring normalisation (`ring`) and linear arithmetic (`linarith`,
+// `nlinarith`), since 0.22.0. Both build proofs from the helper lemmas of
+// `NativeReal.lean` (Mathlib lemmas Lean instantiated at ℝ, carried with
+// their proofs by the Mathlib snapshot), so the kernel checks every step;
+// without that snapshot the closers do nothing.
+//
+// **Ring identities** go through `grind`'s commutative-ring normaliser
+// (`Lean.Grind.CommRing`, in `Init`), as the ℤ closer does, over ℝ by
+// Mathlib's `CommRing.toGrindCommRing`: both sides are reified into its
+// `Expr`s, the kernel evaluates their normal forms (`toPoly`) to the same
+// polynomial, and unfolds their denotations to the goal's sides
+// (`ring_eq`).
+//
+// **Linear arithmetic** proves a comparison by contradiction, the way
+// Mathlib's `linarith` does. The goal's negation joins the hypotheses,
+// each made a fact `0 ≤ p` or `0 < p` (`p` the difference of its sides). A
+// Farkas certificate — natural coefficients `nᵢ` and a constant `n₀ ≥ 0`
+// with `∑ nᵢ pᵢ + n₀ = 0` as polynomials, some strict fact or `n₀`
+// positive — is found by an exact simplex (`native_simplex.dart`), so the
+// facts' scaled sum is positive (`pos_scale`, `nonneg_scale`, `add_pos`,
+// …) while the ring normaliser proves it zero: `false_of_pos_eq_zero`.
+// Nonlinear terms (`a * b`, `x ^ 2`) are atoms of the linear problem
+// (monomials); when the linear facts do not suffice, the pairwise products
+// of the facts and the squares of the atoms' sums and differences join
+// them, as `nlinarith`'s preprocessing does (`2ab ≤ a² + b²` from
+// `0 ≤ (a - b)²`).
+
+/// The namespace of the ℝ helper lemmas (`NativeReal.lean`).
+const _realHelpers = 'ProofLang.Native.Real';
+
+/// The largest literal exponent the ℝ reifier expands (`x ^ k` past it is
+/// an atom): a power's monomials grow with it, and so does the simplex.
+const _maxRealExponent = 12;
+
+/// The most monomials a polynomial of the ℝ closers may have (null past
+/// it): a bound on the work of a product, not a soundness condition.
+const _maxRealMonomials = 400;
+
+/// The most facts whose pairwise products the nonlinear round adds: their
+/// number grows with the square of it.
+const _maxProductFacts = 6;
+
+/// The most atoms whose pairwise sums and differences the nonlinear round
+/// squares (`(a - b)^2`, `(a + b)^2`); past it, only the atoms themselves.
+const _maxPairedAtoms = 6;
+
+/// A term over ℝ as the ring normaliser reads it: numerals, casts of
+/// natural numerals, `+`, `-`, `*`, negation, powers by a literal, and
+/// atoms (anything else, by index into a shared list). The reifier's one
+/// reading of a term gives both the Dart polynomial (for the certificate
+/// search) and the kernel `Expr` (for the proof), so the two cannot
+/// disagree on what is an atom.
+sealed class _RealTerm {
+  const _RealTerm();
+}
+
+/// The numeral `n` (`OfNat.ofNat ℝ n _`): `Expr.num n`.
+final class _RealNumeral extends _RealTerm {
+  final BigInt value;
+
+  const _RealNumeral(this.value);
+}
+
+/// `(n : ℝ)` for a natural numeral `n` (`Nat.cast n`): `Expr.natCast n`.
+/// The certificates' coefficients are written so.
+final class _RealNatCast extends _RealTerm {
+  final BigInt value;
+
+  const _RealNatCast(this.value);
+}
+
+/// The atom of index [index]: `Expr.var index`.
+final class _RealAtom extends _RealTerm {
+  final int index;
+
+  const _RealAtom(this.index);
+}
+
+/// `left op right`, [op] one of `add`, `sub`, `mul` (the `Expr`
+/// constructors' names).
+final class _RealBinary extends _RealTerm {
+  final String op;
+  final _RealTerm left, right;
+
+  const _RealBinary(this.op, this.left, this.right);
+}
+
+/// `-operand`.
+final class _RealNegation extends _RealTerm {
+  final _RealTerm operand;
+
+  const _RealNegation(this.operand);
+}
+
+/// `base ^ exponent`, [exponent] a literal.
+final class _RealPower extends _RealTerm {
+  final _RealTerm base;
+  final int exponent;
+
+  const _RealPower(this.base, this.exponent);
+}
+
+/// A polynomial over ℚ in the atoms: each monomial (its atoms' indices,
+/// sorted, with repetition, joined by `,`; `''` for the constant) to its
+/// nonzero coefficient.
+typedef _RealPolynomial = Map<String, Rational>;
+
+/// A fact of the linear problem: [proof] proves `0 ≤ term`, or `0 < term`
+/// when [strict].
+typedef _RealFact = ({Expr proof, Expr term, bool strict});
+
+extension _RealArithmetic on NativeProver {
+  static final _realName = KName.parse('Real');
+
+  /// Whether [e] is the type `Real` (names are interned). Guards the ℝ
+  /// closers.
+  bool _isReal(Expr e) => e is Const && identical(e.name, _realName);
+
+  /// The helper lemma [name] of `NativeReal.lean`: the constant every proof
+  /// below is built from (none has universe parameters).
+  static Expr _helper(String name) =>
+      Const(KName.parse('$_realHelpers.$name'), const []);
+
+  /// Whether the environment has the ℝ helpers (the Mathlib snapshot).
+  bool get _realHelpersAvailable =>
+      env[KName.parse('$_realHelpers.false_of_pos_eq_zero')] != null;
+
+  // -----------------------------------------------------------------
+  // Reading terms
+
+  /// [e] as a [_RealTerm] over [atoms] (shared, growing; an atom matches
+  /// an earlier one by bounded definitional equality). For [_realRingEq]
+  /// and [_certify], which share one atom list per problem so both sides
+  /// (or all facts) agree on the indices.
+  _RealTerm _realTerm(TypeChecker tc, Expr e, List<Expr> atoms) {
+    final beta = NativeProver._betaHead(tc, e);
+    if (!identical(beta, e)) return _realTerm(tc, beta, atoms);
+    _RealTerm atom() {
+      var i = atoms.indexWhere((a) => NativeProver._defEqWithin(tc, a, e));
+      if (i < 0) {
+        atoms.add(e);
+        i = atoms.length - 1;
+      }
+      return _RealAtom(i);
+    }
+
+    final (h, xs) = appSpine(e);
+    if (h is! Const) return atom();
+    bool homogeneous() =>
+        xs.length == 6 && _isReal(xs[0]) && _isReal(xs[1]) && _isReal(xs[2]);
+    _RealTerm both(String op) => _RealBinary(
+      op,
+      _realTerm(tc, xs[4], atoms),
+      _realTerm(tc, xs[5], atoms),
+    );
+    switch ('${h.name}') {
+      case 'OfNat.ofNat' when xs.length == 3 && _isReal(xs[0]):
+        if (xs[1] case NatLit(:final value)) return _RealNumeral(value);
+      case 'Nat.cast' || 'NatCast.natCast'
+          when xs.length == 3 && _isReal(xs[0]):
+        final n = NativeProver._literalOf(xs[2]);
+        if (n != null) return _RealNatCast(n);
+      case 'HAdd.hAdd' when homogeneous():
+        return both('add');
+      case 'HSub.hSub' when homogeneous():
+        return both('sub');
+      case 'HMul.hMul' when homogeneous():
+        return both('mul');
+      case 'Neg.neg' when xs.length == 3 && _isReal(xs[0]):
+        return _RealNegation(_realTerm(tc, xs[2], atoms));
+      case 'HPow.hPow'
+          when xs.length == 6 &&
+              _isReal(xs[0]) &&
+              _isNat(xs[1]) &&
+              _isReal(xs[2]):
+        final k = NativeProver._literalOf(xs[5]);
+        if (k != null && k <= BigInt.from(_maxRealExponent)) {
+          return _RealPower(_realTerm(tc, xs[4], atoms), k.toInt());
+        }
+    }
+    return atom();
+  }
+
+  /// [t]'s polynomial, or null past [_maxRealMonomials]. Compared by
+  /// [_realRingEq] before the kernel evaluates anything, and the rows of
+  /// [_certify]'s simplex.
+  static _RealPolynomial? _realPolynomial(_RealTerm t) {
+    switch (t) {
+      case _RealNumeral(:final value) || _RealNatCast(:final value):
+        return _realConstant(Rational(value));
+      case _RealAtom(:final index):
+        return {'$index': Rational.one};
+      case _RealNegation(:final operand):
+        final p = _realPolynomial(operand);
+        return p == null ? null : {for (final e in p.entries) e.key: -e.value};
+      case _RealBinary(:final op, :final left, :final right):
+        final a = _realPolynomial(left), b = _realPolynomial(right);
+        if (a == null || b == null) return null;
+        return switch (op) {
+          'add' => _realSum(a, b, Rational.one),
+          'sub' => _realSum(a, b, -Rational.one),
+          _ => _realProduct(a, b),
+        };
+      case _RealPower(:final base, :final exponent):
+        final b = _realPolynomial(base);
+        if (b == null) return null;
+        _RealPolynomial? result = _realConstant(Rational.one);
+        for (var i = 0; i < exponent && result != null; i++) {
+          result = _realProduct(result, b);
+        }
+        return result;
+    }
+  }
+
+  /// The constant polynomial [c] (empty for 0, so no zero coefficient is
+  /// ever stored). For [_realPolynomial]'s numerals and powers.
+  static _RealPolynomial _realConstant(Rational c) => c.isZero ? {} : {'': c};
+
+  /// `a + k·b`, coefficients that cancel removed. For [_realPolynomial]'s
+  /// sums (`k = 1`) and differences (`k = -1`).
+  static _RealPolynomial _realSum(
+    _RealPolynomial a,
+    _RealPolynomial b,
+    Rational k,
+  ) {
+    final sum = Map.of(a);
+    for (final MapEntry(:key, :value) in b.entries) {
+      final c = (sum[key] ?? Rational.zero) + k * value;
+      if (c.isZero) {
+        sum.remove(key);
+      } else {
+        sum[key] = c;
+      }
+    }
+    return sum;
+  }
+
+  /// `a · b`, or null past [_maxRealMonomials]. For [_realPolynomial]'s
+  /// products and powers.
+  static _RealPolynomial? _realProduct(_RealPolynomial a, _RealPolynomial b) {
+    final product = <String, Rational>{};
+    for (final x in a.entries) {
+      for (final y in b.entries) {
+        final key = _monomialProduct(x.key, y.key);
+        final c = (product[key] ?? Rational.zero) + x.value * y.value;
+        if (c.isZero) {
+          product.remove(key);
+        } else {
+          product[key] = c;
+        }
+      }
+    }
+    return product.length > _maxRealMonomials ? null : product;
+  }
+
+  /// The monomial `a · b` (both as [_RealPolynomial] keys): the atoms'
+  /// indices merged and sorted, so equal monomials get equal keys. For
+  /// [_realProduct].
+  static String _monomialProduct(String a, String b) {
+    if (a.isEmpty) return b;
+    if (b.isEmpty) return a;
+    final atoms = [
+      for (final i in a.split(',')) int.parse(i),
+      for (final i in b.split(',')) int.parse(i),
+    ]..sort();
+    return atoms.join(',');
+  }
+
+  /// [t] as a kernel `Lean.Grind.CommRing.Expr`: the reified side
+  /// [_realRingEq] hands to `ring_eq`.
+  static Expr _grindExpr(_RealTerm t) {
+    const ns = 'Lean.Grind.CommRing.Expr';
+    return switch (t) {
+      _RealNumeral(:final value) => App(
+        NativeProver._c('$ns.num'),
+        NativeProver._intLiteral(value),
+      ),
+      _RealNatCast(:final value) => App(
+        NativeProver._c('$ns.natCast'),
+        NatLit(value),
+      ),
+      _RealAtom(:final index) => App(
+        NativeProver._c('$ns.var'),
+        NatLit(BigInt.from(index)),
+      ),
+      _RealNegation(:final operand) => App(
+        NativeProver._c('$ns.neg'),
+        _grindExpr(operand),
+      ),
+      _RealBinary(:final op, :final left, :final right) => mkApp(
+        NativeProver._c('$ns.$op'),
+        [_grindExpr(left), _grindExpr(right)],
+      ),
+      _RealPower(:final base, :final exponent) => mkApp(
+        NativeProver._c('$ns.pow'),
+        [_grindExpr(base), NatLit(BigInt.from(exponent))],
+      ),
+    };
+  }
+
+  /// `(0 : ℝ)`, as Lean elaborates it (`Zero.toOfNat0` through
+  /// `Real.instZero`): the filler of an atom-free context.
+  static Expr get _realZero =>
+      mkApp(NativeProver._c('OfNat.ofNat', [Level.zero]), [
+        NativeProver._c('Real'),
+        NatLit(BigInt.zero),
+        mkApp(NativeProver._c('Zero.toOfNat0', [Level.zero]), [
+          NativeProver._c('Real'),
+          NativeProver._c('Real.instZero'),
+        ]),
+      ]);
+
+  // -----------------------------------------------------------------
+  // Ring identities
+
+  /// A proof of an equation over ℝ by ring normalisation, or null. A
+  /// closer of [NativeProver._close], after the ℤ one.
+  Expr? _realRing(TypeChecker tc, Expr goal) {
+    if (!_realHelpersAvailable) return null;
+    final (h, xs) = appSpine(tc.whnfCore(goal));
+    if (h is! Const || '${h.name}' != 'Eq' || xs.length != 3) return null;
+    if (!_isReal(xs[0])) return null;
+    return _realRingEq(tc, xs[1], xs[2]);
+  }
+
+  /// A proof of `a = b` over ℝ by ring normalisation (`ring_eq`), or null
+  /// when their polynomials differ. For [_realRing], and for [_certify]'s
+  /// closing identity (the scaled sum is zero).
+  Expr? _realRingEq(TypeChecker tc, Expr a, Expr b) {
+    final atoms = <Expr>[];
+    final ta = _realTerm(tc, a, atoms), tb = _realTerm(tc, b, atoms);
+    final pa = _realPolynomial(ta), pb = _realPolynomial(tb);
+    // Equal polynomials here mean equal `toPoly` normal forms in the
+    // kernel (both are canonical): the Dart comparison spares the kernel
+    // evaluating a failing one.
+    if (pa == null || pb == null || !_samePolynomial(pa, pb)) return null;
+    final ctx = _context(atoms, element: 'Real', zero: _realZero);
+    final ea = _grindExpr(ta), eb = _grindExpr(tb);
+    final poly = NativeProver._c('Lean.Grind.CommRing.Poly');
+    final normal = App(NativeProver._c('Lean.Grind.CommRing.Expr.toPoly'), ea);
+    final proof = mkApp(_helper('ring_eq'), [
+      ctx,
+      ea,
+      eb,
+      mkApp(NativeProver._c('Eq.refl', NativeProver._one), [poly, normal]),
+    ]);
+    // The denotations must be the sides (instances unfold to ℝ's own: a
+    // bounded check here, the kernel's in full on the final proof).
+    final expected = mkApp(NativeProver._c('Eq', NativeProver._one), [
+      NativeProver._c('Real'),
+      a,
+      b,
+    ]);
+    final stated = tc.infer(proof, inferOnly: true);
+    final agrees = NativeProver._withinFuel(
+      tc,
+      _realDenotationFuel,
+      () => tc.isDefEq(stated, expected),
+    );
+    return agrees == true ? proof : null;
+  }
+
+  /// The reduction budget of checking a ring proof's denotations against
+  /// the goal's sides ([_realRingEq]): ℝ's instances unfold through
+  /// Mathlib's hierarchy, past the heuristic budget of
+  /// [NativeProver._defEqWithin].
+  static const _realDenotationFuel = 4000000;
+
+  /// Whether [a] and [b] are the same polynomial (Map equality compares
+  /// identity, not entries). For [_realRingEq].
+  static bool _samePolynomial(_RealPolynomial a, _RealPolynomial b) =>
+      a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+
+  // -----------------------------------------------------------------
+  // Linear arithmetic
+
+  /// A proof of [goal] by linear arithmetic over ℝ from [hyps], or null. A
+  /// closer of [NativeProver._close]:
+  /// - `a ≤ b` (`a ≥ b`) and `a < b` (`a > b`), by contradiction;
+  /// - `a = b`, as `a ≤ b` and `b ≤ a`;
+  /// - `False`, and any other goal (`exfalso`, as `linarith` does), from
+  ///   contradictory hypotheses alone.
+  Expr? _realLinarith(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    if (!_realHelpersAvailable) return null;
+    final facts = [
+      for (final (proof, type) in _facts(tc, hyps))
+        ..._realFactsOf(tc, proof, type),
+    ];
+    final comparison = _realGoal(tc, goal);
+    if (comparison == null) {
+      if (facts.isEmpty) return null;
+      final refuted = _refute(tc, facts);
+      if (refuted == null) return null;
+      final (gh, _) = appSpine(tc.whnfCore(goal));
+      if (gh is Const && '${gh.name}' == 'False') return refuted;
+      return mkApp(NativeProver._c('False.elim', [Level.zero]), [
+        goal,
+        refuted,
+      ]);
+    }
+    final (rel, a, b) = comparison;
+    if (rel == 'eq') {
+      final le = _realComparisonProof(tc, 'le', a, b, facts);
+      if (le == null) return null;
+      final ge = _realComparisonProof(tc, 'le', b, a, facts);
+      if (ge == null) return null;
+      return mkApp(_helper('le_antisymm'), [a, b, le, ge]);
+    }
+    return _realComparisonProof(tc, rel, a, b, facts);
+  }
+
+  /// [goal] as a comparison over ℝ (`le`, `lt` or `eq`, its sides; `≥`
+  /// and `>` flipped), or null. For [_realLinarith], which proves `eq` as
+  /// two `le`s.
+  (String, Expr, Expr)? _realGoal(TypeChecker tc, Expr goal) {
+    final (h, xs) = appSpine(tc.whnfCore(goal));
+    if (h is! Const) return null;
+    final n = '${h.name}';
+    if (n == 'Eq' && xs.length == 3 && _isReal(xs[0])) {
+      return ('eq', xs[1], xs[2]);
+    }
+    if (xs.length != 4 || !_isReal(xs[0])) return null;
+    return switch (n) {
+      'LE.le' => ('le', xs[2], xs[3]),
+      'LT.lt' => ('lt', xs[2], xs[3]),
+      'GE.ge' => ('le', xs[3], xs[2]),
+      'GT.gt' => ('lt', xs[3], xs[2]),
+      _ => null,
+    };
+  }
+
+  /// A proof of `a ≤ b` ([rel] `le`) or `a < b` (`lt`) from [facts], by
+  /// contradiction: the negation (`b < a`, or `b ≤ a`) a new local, its
+  /// fact refuted with the others. For [_realLinarith].
+  Expr? _realComparisonProof(
+    TypeChecker tc,
+    String rel,
+    Expr a,
+    Expr b,
+    List<_RealFact> facts,
+  ) {
+    final (intro, negationFact) = rel == 'le'
+        ? ('le_of_not_lt\'', 'sub_pos_of_lt')
+        : ('lt_of_not_le\'', 'sub_nonneg_of_le');
+    // The negation's type, as the helper states it: the premise of its
+    // premise (`(b < a → False) → a ≤ b`).
+    final helperType = tc.whnfCore(
+      tc.infer(mkApp(_helper(intro), [a, b]), inferOnly: true),
+    );
+    if (helperType is! Pi) return null;
+    final premise = tc.whnfCore(helperType.type);
+    if (premise is! Pi) return null;
+    final negation = tc.mkLocal(KName.parse('_negation'), premise.type);
+    final fact = _realFact(tc, negationFact, b, a, negation, rel == 'le');
+    final refuted = _refute(tc, [...facts, fact]);
+    if (refuted == null) return null;
+    return mkApp(_helper(intro), [
+      a,
+      b,
+      tc.lamOver([negation], refuted),
+    ]);
+  }
+
+  /// The facts `0 ≤ p` / `0 < p` a hypothesis [proof] of [type] gives (none
+  /// when it is no comparison over ℝ): `a ≤ b` gives `0 ≤ b - a`, `a < b`
+  /// gives `0 < b - a`, `a = b` both `0 ≤ b - a` and `0 ≤ a - b`, `¬ a < b`
+  /// gives `0 ≤ a - b`, and `¬ a ≤ b` gives `0 < a - b`. For
+  /// [_realLinarith], over each hypothesis and its `∧` components.
+  List<_RealFact> _realFactsOf(TypeChecker tc, Expr proof, Expr type) {
+    var (h, xs) = appSpine(tc.whnfCore(type));
+    if (h is! Const) return const [];
+    var n = '${h.name}';
+    var negated = false;
+    if (n == 'Not' && xs.length == 1) {
+      (h, xs) = appSpine(tc.whnfCore(xs.single));
+      if (h is! Const) return const [];
+      n = '${h.name}';
+      negated = true;
+    }
+    if (!negated && n == 'Eq' && xs.length == 3 && _isReal(xs[0])) {
+      return [
+        _realFact(tc, 'sub_nonneg_of_eq', xs[1], xs[2], proof, false),
+        _realFact(tc, 'sub_nonneg_of_eq\'', xs[1], xs[2], proof, false),
+      ];
+    }
+    if (xs.length != 4 || !_isReal(xs[0])) return const [];
+    // The comparison as `a ≤ b` or `a < b` (`≥`, `>` flipped: the kernel
+    // takes a proof of `a ≥ b` as one of `b ≤ a` by unfolding).
+    final (strict, a, b) = switch (n) {
+      'LE.le' => (false, xs[2], xs[3]),
+      'LT.lt' => (true, xs[2], xs[3]),
+      'GE.ge' => (false, xs[3], xs[2]),
+      'GT.gt' => (true, xs[3], xs[2]),
+      _ => (null, xs[2], xs[3]),
+    };
+    if (strict == null) return const [];
+    if (!negated) {
+      return [
+        strict
+            ? _realFact(tc, 'sub_pos_of_lt', a, b, proof, true)
+            : _realFact(tc, 'sub_nonneg_of_le', a, b, proof, false),
+      ];
+    }
+    // `¬ a < b` is `b ≤ a`; `¬ a ≤ b` is `b < a`.
+    final flipped = mkApp(_helper(strict ? 'le_of_not_lt' : 'lt_of_not_le'), [
+      a,
+      b,
+      proof,
+    ]);
+    return [
+      strict
+          ? _realFact(tc, 'sub_nonneg_of_le', b, a, flipped, false)
+          : _realFact(tc, 'sub_pos_of_lt', b, a, flipped, true),
+    ];
+  }
+
+  /// The fact the helper [helper] makes of [proof] (about `a` and `b`, its
+  /// implicit arguments), its term read off the helper's conclusion. For
+  /// [_realFactsOf] and the negated goal of [_realComparisonProof].
+  _RealFact _realFact(
+    TypeChecker tc,
+    String helper,
+    Expr a,
+    Expr b,
+    Expr proof,
+    bool strict,
+  ) {
+    final fact = mkApp(_helper(helper), [a, b, proof]);
+    return (proof: fact, term: _factTerm(tc, fact), strict: strict);
+  }
+
+  /// The `p` of a proof [fact] of `0 ≤ p` or `0 < p`, read off its type
+  /// (so each term is exactly what the helper's statement makes it). For
+  /// building facts, products, and [_certify]'s running sum.
+  static Expr _factTerm(TypeChecker tc, Expr fact) {
+    final (_, xs) = appSpine(tc.whnfCore(tc.infer(fact, inferOnly: true)));
+    return xs.last;
+  }
+
+  /// A proof of `False` from [facts], or null: a certificate over the
+  /// facts alone, then with the nonlinear products and squares. For
+  /// [_realLinarith] (contradictory hypotheses) and
+  /// [_realComparisonProof] (with the negated goal).
+  Expr? _refute(TypeChecker tc, List<_RealFact> facts) {
+    final atoms = <Expr>[];
+    final linear = _certify(tc, facts, atoms);
+    if (linear != null) return linear;
+    final extended = _withProducts(tc, facts, atoms);
+    if (extended.length == facts.length) return null;
+    return _certify(tc, extended, atoms);
+  }
+
+  /// [facts] with `nlinarith`'s extra facts: the products of every two of
+  /// them (`mul_nonneg`, `mul_pos`; a strict factor weakened by
+  /// `le_of_lt` beside a non-strict one), when there are at most
+  /// [_maxProductFacts], and the squares of the atoms and (up to
+  /// [_maxPairedAtoms]) of their pairwise sums and differences
+  /// (`sq_nonneg`). For [_refute]'s second round.
+  List<_RealFact> _withProducts(
+    TypeChecker tc,
+    List<_RealFact> facts,
+    List<Expr> atoms,
+  ) {
+    final extended = [...facts];
+    if (facts.length <= _maxProductFacts) {
+      Expr weakened(_RealFact f) {
+        if (!f.strict) return f.proof;
+        final (_, xs) = appSpine(
+          tc.whnfCore(tc.infer(f.proof, inferOnly: true)),
+        );
+        return mkApp(_helper('le_of_lt'), [xs[2], xs[3], f.proof]);
+      }
+
+      for (var i = 0; i < facts.length; i++) {
+        for (var j = i; j < facts.length; j++) {
+          final x = facts[i], y = facts[j];
+          final strict = x.strict && y.strict;
+          final product = strict
+              ? mkApp(_helper('mul_pos'), [x.term, y.term, x.proof, y.proof])
+              : mkApp(_helper('mul_nonneg'), [
+                  x.term,
+                  y.term,
+                  weakened(x),
+                  weakened(y),
+                ]);
+          extended.add((
+            proof: product,
+            term: _factTerm(tc, product),
+            strict: strict,
+          ));
+        }
+      }
+    }
+    // The atoms the facts mention so far: reading the facts fills them.
+    for (final f in facts) {
+      _realTerm(tc, f.term, atoms);
+    }
+    // The pairs only for a few atoms: their number grows with its square.
+    final pairs = atoms.length <= _maxPairedAtoms;
+    final squared = <Expr>[
+      ...atoms,
+      for (var i = 0; pairs && i < atoms.length; i++)
+        for (var j = i + 1; j < atoms.length; j++) ...[
+          _realArith('HSub.hSub', 'Real.instSub', atoms[i], atoms[j]),
+          _realArith('HAdd.hAdd', 'Real.instAdd', atoms[i], atoms[j]),
+        ],
+    ];
+    for (final x in squared) {
+      final square = App(_helper('sq_nonneg'), x);
+      extended.add((proof: square, term: _factTerm(tc, square), strict: false));
+    }
+    return extended;
+  }
+
+  /// `a op b` over ℝ, as Lean elaborates it (`@HSub.hSub ℝ ℝ ℝ (@instHSub
+  /// ℝ Real.instSub) a b`), for [_withProducts]' squares.
+  static Expr _realArith(String op, String instance, Expr a, Expr b) {
+    final real = NativeProver._c('Real');
+    return mkApp(NativeProver._c(op, [Level.zero, Level.zero, Level.zero]), [
+      real,
+      real,
+      real,
+      mkApp(NativeProver._c('inst${op.split('.').first}', [Level.zero]), [
+        real,
+        NativeProver._c(instance),
+      ]),
+      a,
+      b,
+    ]);
+  }
+
+  /// A proof of `False` from a certificate over [facts] (see the section
+  /// comment), or null when the simplex finds none or the proof fails its
+  /// ring identity. [atoms] is shared with the caller's readings.
+  Expr? _certify(TypeChecker tc, List<_RealFact> facts, List<Expr> atoms) {
+    final polynomials = <_RealPolynomial>[];
+    for (final f in facts) {
+      final p = _realPolynomial(_realTerm(tc, f.term, atoms));
+      if (p == null) return null;
+      polynomials.add(p);
+    }
+    final coefficients = _certificate(polynomials, [
+      for (final f in facts) f.strict,
+    ]);
+    if (coefficients == null) return null;
+    final (scaled, constant) = coefficients;
+    // The positive sum: strict terms first, so it is strict from the start.
+    final terms = <({Expr proof, bool strict})>[
+      for (var i = 0; i < facts.length; i++)
+        if (scaled[i] > BigInt.zero && facts[i].strict)
+          (
+            proof: mkApp(_helper('pos_scale'), [
+              NatLit(scaled[i] - BigInt.one),
+              facts[i].term,
+              facts[i].proof,
+            ]),
+            strict: true,
+          ),
+      if (constant > BigInt.zero)
+        (
+          proof: App(_helper('succ_pos'), NatLit(constant - BigInt.one)),
+          strict: true,
+        ),
+      for (var i = 0; i < facts.length; i++)
+        if (scaled[i] > BigInt.zero && !facts[i].strict)
+          (
+            proof: mkApp(_helper('nonneg_scale'), [
+              NatLit(scaled[i]),
+              facts[i].term,
+              facts[i].proof,
+            ]),
+            strict: false,
+          ),
+    ];
+    if (terms.isEmpty || !terms.first.strict) return null;
+    var sum = terms.first.proof;
+    for (final t in terms.skip(1)) {
+      final p = _factTerm(tc, sum), q = _factTerm(tc, t.proof);
+      sum = mkApp(_helper(t.strict ? 'add_pos' : 'pos_add_nonneg'), [
+        p,
+        q,
+        sum,
+        t.proof,
+      ]);
+    }
+    final total = _factTerm(tc, sum);
+    final zero = tc.whnfCore(tc.infer(sum, inferOnly: true));
+    final isZero = _realRingEq(tc, total, appSpine(zero).$2[2]);
+    if (isZero == null) return null;
+    return mkApp(_helper('false_of_pos_eq_zero'), [total, sum, isZero]);
+  }
+
+  /// A Farkas certificate for the facts `0 ≤ pᵢ` / `0 < pᵢ` ([polynomials],
+  /// [strict]): natural coefficients `nᵢ` and a constant `n₀`, with `∑ nᵢ
+  /// pᵢ + n₀ = 0` as polynomials and some strict `nᵢ` or `n₀` positive; or
+  /// null when the simplex finds none.
+  ///
+  /// The rational problem, for `λᵢ ≥ 0` and `c ≥ 0`: each nonconstant
+  /// monomial's coefficients sum to zero, the constants' with `c` too, and
+  /// `c + ∑ λᵢ` over the strict facts is 1 (the scale; positive, so the sum
+  /// is strict). The coefficients are then cleared of their denominators.
+  static (List<BigInt>, BigInt)? _certificate(
+    List<_RealPolynomial> polynomials,
+    List<bool> strict,
+  ) {
+    final k = polynomials.length;
+    final monomials = {
+      for (final p in polynomials)
+        for (final m in p.keys)
+          if (m.isNotEmpty) m,
+    };
+    // Variables λ₀ … λₖ₋₁, then c; each row ends with its right side.
+    final rows = <List<Rational>>[
+      for (final m in monomials)
+        [
+          for (final p in polynomials) p[m] ?? Rational.zero,
+          Rational.zero,
+          Rational.zero,
+        ],
+      [
+        for (final p in polynomials) p[''] ?? Rational.zero,
+        Rational.one,
+        Rational.zero,
+      ],
+      [
+        for (var i = 0; i < k; i++) strict[i] ? Rational.one : Rational.zero,
+        Rational.one,
+        Rational.one,
+      ],
+    ];
+    final solution = nonnegativeSolution(rows);
+    if (solution == null) return null;
+    final denominators = solution.fold<BigInt>(
+      BigInt.one,
+      (l, x) => l * x.denominator ~/ l.gcd(x.denominator),
+    );
+    BigInt clear(Rational x) => x.numerator * (denominators ~/ x.denominator);
+    return (
+      [for (var i = 0; i < k; i++) clear(solution[i])],
+      clear(solution[k]),
+    );
+  }
+}

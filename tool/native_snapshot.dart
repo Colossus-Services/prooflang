@@ -175,6 +175,23 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.mul_pos', 'ProofLang.Native.Real.add_pos',
   'ProofLang.Native.Real.lt_trans', 'ProofLang.Native.Real.lt_of_lt_of_le',
   'ProofLang.Native.Real.lt_of_le_of_lt',
+  // `ring` and `linarith` over ℝ (native_real.dart): the reflection
+  // lemma, the certificates' helpers, and the constants the reifier
+  // writes (`grind`'s ring `Expr`, ℝ's `Zero`).
+  'ProofLang.Native.Real.ring_eq', 'ProofLang.Native.Real.le_of_not_lt\'',
+  'ProofLang.Native.Real.lt_of_not_le\'', 'ProofLang.Native.Real.le_antisymm',
+  'ProofLang.Native.Real.sub_nonneg_of_le',
+  'ProofLang.Native.Real.sub_pos_of_lt',
+  'ProofLang.Native.Real.sub_nonneg_of_eq',
+  'ProofLang.Native.Real.sub_nonneg_of_eq\'',
+  'ProofLang.Native.Real.le_of_not_lt', 'ProofLang.Native.Real.lt_of_not_le',
+  'ProofLang.Native.Real.le_of_lt', 'ProofLang.Native.Real.nonneg_scale',
+  'ProofLang.Native.Real.pos_scale', 'ProofLang.Native.Real.succ_pos',
+  'ProofLang.Native.Real.pos_add_nonneg',
+  'ProofLang.Native.Real.false_of_pos_eq_zero',
+  'Lean.Grind.CommRing.Expr.natCast', 'Lean.Grind.CommRing.Expr.pow',
+  'Lean.Grind.CommRing.Expr.neg', 'Lean.Grind.CommRing.Expr.sub',
+  'Lean.Grind.CommRing.Poly', 'Nat.cast', 'NatCast.natCast',
 ];
 
 /// Writes `init_snapshot.plcert` (from `Init`), or with `--mathlib`
