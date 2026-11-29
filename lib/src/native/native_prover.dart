@@ -2154,6 +2154,11 @@ final class NativeProver {
         rec is! RecursorDecl ||
         ind.numIndices != 0 ||
         ind.all.length != 1 ||
+        // Nested (auxiliary types' motives and minors) and reflexive
+        // (function-valued hypotheses) types need a recursor application
+        // this one-motive construction does not build.
+        ind.numNested != 0 ||
+        ind.isReflexive ||
         params.length != ind.numParams) {
       return null;
     }

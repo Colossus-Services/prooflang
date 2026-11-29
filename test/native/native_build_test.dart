@@ -85,6 +85,47 @@ void main() {
     expect(reasons, isNot(contains('rejected by the kernel')));
   });
 
+  test('a match on a nested type is refused with its reason', () async {
+    // `Rose` compiles (nested through `List`), but a `match` on it would
+    // need the auxiliary types' motives: refused, not an ill-typed term.
+    await build('''
+module M
+
+inductive Rose:
+    node(children: List(Rose))
+
+definition zero(r ∈ Rose) → ℕ:
+    match r:
+        node(cs) ↦ 0
+
+theorem t(r ∈ Rose): zero(r) = 0
+proof t: strategy automatic
+''');
+    final reasons = unproved().values.join('\n');
+    expect(reasons, contains('not indexed, mutual, nested or reflexive'));
+    expect(reasons, isNot(contains('did not check')));
+  });
+
+  test('a mutual group with different parameters is refused', () async {
+    // Compiled under the first type's parameters, `B` would silently get
+    // `A`'s: refused instead.
+    await build('''
+module M
+
+mutual inductive A(α: Type):
+    a0
+    a1(b: B(α))
+
+mutual inductive B(β: Type):
+    b0(x: A(β))
+
+theorem t(α: Type, x: A(α)): x = x
+proof t: strategy automatic
+''');
+    final reasons = unproved().values.join('\n');
+    expect(reasons, contains('different parameters'));
+  });
+
   test('a constructor of a type not compiled says why', () async {
     // A field over ℝ is outside the fragment (the Init snapshot has no
     // ℝ): the statement meets the constructor `empty` first, and still

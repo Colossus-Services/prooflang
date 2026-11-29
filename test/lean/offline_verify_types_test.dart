@@ -25,6 +25,12 @@ class Pointed(α: Type):
 theorem point_refl(α: Type, inst: Pointed(α), a ∈ α): a = point → point = a
 proof point_refl: by: intro h; exact h.symm
 
+class Named(α: Type) extends Pointed(α):
+    other: α
+
+theorem named_refl(α: Type, inst: Named(α), a ∈ α): a = other → other = a
+proof named_refl: by: intro h; exact h.symm
+
 structure Base:
     x: ℕ
 
@@ -59,10 +65,11 @@ proof rose_refl: by: rfl
 ''';
 
   group('classes, parents, mutual, indexed and nested types', skip: f.skip, () {
-    f.certifiedProject(source, 5);
+    f.certifiedProject(source, 6);
 
     for (final t in [
       'point_refl',
+      'named_refl',
       'ext_fields',
       'even_zero',
       'vec_refl',

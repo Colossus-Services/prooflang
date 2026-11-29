@@ -68,7 +68,7 @@ final class NativeElaborator {
   /// kernel name, while [inductiveBlock] runs: those types are not in
   /// [env] yet, so [_sortLevel] cannot type them (the universe of
   /// `List(Rose)` inside `Rose`'s own declaration).
-  final Map<KName, Level> _blockSorts = {};
+  final Map<KName, Level> _blockSortsCache = {};
 
   /// The project's structures, by reference: what [structure] reads a
   /// parent's (flattened) field count from, to tell the inherited fields
@@ -199,14 +199,12 @@ final class NativeElaborator {
           body = _natRec(d, self, j, arms, result);
         } else if (head is IrConst &&
             inductives[head.ref] != null &&
-            !inductives[head.ref]!.indexed &&
-            !inductives[head.ref]!.mutual) {
-          // (A match on an indexed or mutual type needs its recursor's
-          // indices and other motives: not compiled.)
+            _simplyRecursive(inductives[head.ref]!)) {
           body = _inductiveRec(d, self, j, arms, result, inductives[head.ref]!);
         } else {
           throw const NativeUnsupported(
-            'a match on something other than ℕ or a native inductive type',
+            'a match on something other than ℕ or a native inductive type '
+            '(not indexed, mutual, nested or reflexive)',
           );
         }
       } else {
@@ -217,6 +215,25 @@ final class NativeElaborator {
       }
       return (type, _wrap(d.params, paramTypes, body, Lam.new));
     });
+  }
+
+  /// Whether [_inductiveRec] can compile a `match` on [ind]: one motive,
+  /// no indices, and every recursive field the type itself (`left:
+  /// Tree(α)`), whose hypothesis is a plain value. Not an indexed or
+  /// mutual type (other indices and motives), nor a nested (`List(Rose)`:
+  /// the auxiliary types' motives and minors) or reflexive one (`f: ℕ →
+  /// T`: a function-valued hypothesis). For [definition].
+  static bool _simplyRecursive(IrInductive ind) {
+    if (ind.indexed || ind.mutual) return false;
+    for (final c in ind.constructors) {
+      for (final f in c.fields) {
+        final t = f.binder.type;
+        if (!_mentions(t, ind.ref)) continue;
+        final (head, _) = ir.appSpine(t);
+        if (head is! IrConst || head.ref != ind.ref) return false;
+      }
+    }
+    return true;
   }
 
   /// The kernel declarations of a project inductive type [d] named
@@ -250,20 +267,23 @@ final class NativeElaborator {
     List<IrInductive> ds,
     List<KName> selves,
   ) {
-    // The block's sorts, for its constructors' fields ([_blockSorts]).
-    final paramTypes = _telescope(ds.first.params);
-    for (var k = 0; k < ds.length; k++) {
-      var s = _under(paramTypes, () => _type(ds[k].type));
-      while (s is Pi) {
-        s = s.body;
-      }
-      if (s is Sort) _blockSorts[selves[k]] = s.level;
-    }
+    // Inside the try: a later member failing must not leave the earlier
+    // members' sorts behind (the elaborator is shared across modules).
     try {
+      // The block's sorts, for its constructors' fields
+      // ([_blockSortsCache]).
+      final paramTypes = _telescope(ds.first.params);
+      for (var k = 0; k < ds.length; k++) {
+        var s = _under(paramTypes, () => _type(ds[k].type));
+        while (s is Pi) {
+          s = s.body;
+        }
+        if (s is Sort) _blockSortsCache[selves[k]] = s.level;
+      }
       return _compileBlock(ds, selves);
     } finally {
       for (final s in selves) {
-        _blockSorts.remove(s);
+        _blockSortsCache.remove(s);
       }
     }
   }
@@ -274,10 +294,26 @@ final class NativeElaborator {
     List<KName> selves,
   ) {
     final np = ds.first.params.length;
-    if (ds.any((d) => d.params.length != np)) {
-      throw const NativeUnsupported(
-        'a mutual block whose types have different parameters',
-      );
+    // Every member is compiled under the first one's parameters, so they
+    // must be the same parameters (names, types and binder infos), not
+    // just as many: else a member would silently get the first's types.
+    // (ProofLang's elaborator does not check that they agree.)
+    final firstTypes = _telescope(ds.first.params);
+    for (final d in ds.skip(1)) {
+      final types = d.params.length == np ? _telescope(d.params) : null;
+      var same = types != null;
+      for (var p = 0; same && p < np; p++) {
+        final ours = ds.first.params[p].binder, theirs = d.params[p].binder;
+        same =
+            ours.name == theirs.name &&
+            ours.info == theirs.info &&
+            firstTypes[p] == types![p];
+      }
+      if (!same) {
+        throw const NativeUnsupported(
+          'a mutual block whose types have different parameters',
+        );
+      }
     }
     for (var i = 0; i < ds.length; i++) {
       constants[ds[i].ref] = selves[i];
@@ -470,7 +506,7 @@ final class NativeElaborator {
     final dummies = [
       for (var i = 0; i < flatTypes.length; i++) FVar(-2000000 - i),
     ];
-    final leanFields = <(String, Expr)>[];
+    final leanFields = <(String, Expr, BinderInfo)>[];
     var inherited = 0;
     final inheritedNames = <String>{};
     for (final parent in d.parents) {
@@ -492,12 +528,18 @@ final class NativeElaborator {
       leanFields.add((
         'to${parentDecl.ref.name.split('.').last}',
         _under(paramTypes, () => _type(parent)),
+        // A class's class parent is an instance field, as Lean binds it
+        // (`Ext.mk : {α} → [toBase : Base α] → …`).
+        d.isClass && parentDecl.isClass
+            ? BinderInfo.instImplicit
+            : BinderInfo.defaultInfo,
       ));
     }
     for (var i = inherited; i < flatTypes.length; i++) {
       leanFields.add((
         d.fields[i].name,
         instantiateRev(flatTypes[i], dummies.sublist(0, i)),
+        BinderInfo.defaultInfo,
       ));
     }
     final nf = leanFields.length;
@@ -508,8 +550,8 @@ final class NativeElaborator {
     // fields before it).
     var ctorBody = selfType(nf);
     for (var i = nf - 1; i >= 0; i--) {
-      final (name, t) = leanFields[i];
-      ctorBody = Pi(KName.parse(name), liftLooseBVars(t, i), ctorBody);
+      final (name, t, info) = leanFields[i];
+      ctorBody = Pi(KName.parse(name), liftLooseBVars(t, i), ctorBody, info);
     }
     final ctor = ConstructorDecl(
       ctorName,
@@ -529,7 +571,7 @@ final class NativeElaborator {
     // self).
     final projections = <DefinitionDecl>[];
     for (var i = 0; i < nf; i++) {
-      final (fieldName, t) = leanFields[i];
+      final (fieldName, t, _) = leanFields[i];
       final fieldType = liftLooseBVars(t, 1);
       final selfName = KName.parse('self');
       final selfInfo = d.isClass
@@ -903,7 +945,7 @@ final class NativeElaborator {
     // the one its declaration gives (`List(Rose)` inside `Rose`).
     final (head, _) = appSpine(t);
     if (head is Const) {
-      final level = _blockSorts[head.name];
+      final level = _blockSortsCache[head.name];
       if (level != null) return level;
     }
     final env_ = env!;

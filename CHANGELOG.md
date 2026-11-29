@@ -11,6 +11,11 @@ Every kind of project type links strictly offline, and compiles natively.
     `toBase`, then the structure's own fields.
   - An inherited field access, `Base.x (Ext.toBase e)` in Lean, converts
     back to ProofLang's flattened `e.x`, so the statement links by hash.
+  - A class's class parent is an instance field (`[toBase : Base α]`),
+    as Lean binds it.
+  - A projection the certificate leaves out (no meaning uses it) need
+    not be there; the type and constructor must be, and any projection
+    present must match.
   - Overlapping parents (a diamond) are refused.
 - **Indexed, mutual and nested inductive types** compile natively and
   link offline.
@@ -18,12 +23,16 @@ Every kind of project type links strictly offline, and compiles natively.
     result types.
   - A `mutual` group compiles as one block, in source order, as Lean's
     `mutual … end`. The native build adds the group to the kernel once.
+    Its types must have the same parameters (names, types, binder
+    infos), or the group is refused.
   - Nested types (`node(children: List(Rose))`) compile `List` at the
     block type's universe. The kernel counts the auxiliary types
     (`Kernel.nestedTypeCount`), and offline linking takes the derived
     flags from the certified type, which the kernel already checked.
   - Theorems over all of them are proved natively, and kernel-checked.
-  - A `match` on an indexed or mutual type is still left to Lean.
+  - A `match` on an indexed, mutual, nested or reflexive type is left to
+    Lean, with that reason; native induction skips such a variable for
+    the next one.
 - **Tests:** strict offline linking of each kind
   (`offline_verify_types_test.dart`), and native compilation of the
   mutual, indexed and nested types.

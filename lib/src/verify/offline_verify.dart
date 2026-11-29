@@ -517,6 +517,10 @@ final class _MeaningChecker {
       return _digester.decl(compiled) == _digester.decl(theirs);
     } on NativeUnsupported {
       return false;
+    } on KernelError {
+      // Typing a term of the certificate's environment failed (a nested
+      // field's argument, say): not linked, not a crash of the run.
+      return false;
     }
   }
 
@@ -638,6 +642,10 @@ final class _MeaningChecker {
       return true;
     } on NativeUnsupported {
       return false;
+    } on KernelError {
+      // Typing a term of the certificate's environment failed (a nested
+      // field's argument, say): not linked, not a crash of the run.
+      return false;
     }
   }
 
@@ -700,6 +708,11 @@ final class _MeaningChecker {
       );
       for (final d in [type, ctor, ...projections]) {
         final certified = cert.env[d.name];
+        // The type and constructor determine the structure and must be
+        // there. A projection is a definition of its own: the certificate
+        // holds it only when a meaning uses it (`Named.toPointed` need
+        // not be there for `Named.other`), and then it must match.
+        if (certified == null && d is DefinitionDecl) continue;
         if (certified == null ||
             _digester.decl(certified) != _digester.decl(d)) {
           return false;
@@ -707,6 +720,10 @@ final class _MeaningChecker {
       }
       return true;
     } on NativeUnsupported {
+      return false;
+    } on KernelError {
+      // Typing a term of the certificate's environment failed (a nested
+      // field's argument, say): not linked, not a crash of the run.
       return false;
     }
   }

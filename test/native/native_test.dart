@@ -487,6 +487,25 @@ theorem rose_refl(r ∈ Rose): r = r
       );
     });
 
+    test('induction skips a nested type for the next variable', () {
+      // Induction on `r` (nested through `List`) is not built: the search
+      // goes on to `n`, which the goal needs.
+      expect(
+        provesEach('''
+inductive Rose:
+    node(children: List(Rose))
+
+definition double(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 0
+        k + 1 ↦ double(k) + 2
+
+theorem t(r ∈ Rose, n ∈ ℕ): double(n) = 2 * n
+'''),
+        {'t': true},
+      );
+    });
+
     test('an equation around a recursive call compiles', () {
       // `alt(k)` is a placeholder while `alt` compiles; typing `= false`
       // must still find its type (`Prop`).
