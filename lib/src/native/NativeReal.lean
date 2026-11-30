@@ -357,6 +357,37 @@ theorem exists_lt_of_lt_csSup {s : Set ℝ} {b : ℝ} (hs : s.Nonempty)
 
 theorem sub_lt_self (a : ℝ) {b : ℝ} (h : 0 < b) : a - b < a := _root_.sub_lt_self a h
 
+-- Since 0.39.0, field identities (`_realFieldEq`): an equation with
+-- quotients holds when, times the product `D` of its nonzero denominators,
+-- it is a ring identity up to `d · d⁻¹ - 1 = 0` for each denominator `d`.
+theorem field_mul_inv_sub (d : ℝ) (h : d ≠ 0) : d * d⁻¹ - 1 = 0 := by
+  rw [_root_.mul_inv_cancel₀ h]; ring
+
+theorem field_term_zero (n : ℕ) (c e s : ℝ) (he : e = 0) (hs : s = 0) :
+    (n : ℝ) * c * e + s = 0 := by
+  rw [he, hs]; ring
+
+theorem field_term_zero_neg (n : ℕ) (c e s : ℝ) (he : e = 0) (hs : s = 0) :
+    -((n : ℝ) * c) * e + s = 0 := by
+  rw [he, hs]; ring
+
+theorem field_zero : (0 : ℝ) = 0 := rfl
+
+theorem field_one : (1 : ℝ) = 1 := rfl
+
+theorem field_mul_ne_zero {a b : ℝ} (ha : a ≠ 0) (hb : b ≠ 0) : a * b ≠ 0 :=
+  _root_.mul_ne_zero ha hb
+
+theorem field_one_ne_zero : (1 : ℝ) ≠ 0 := _root_.one_ne_zero
+
+theorem field_cancel (D a b s : ℝ) (hD : D ≠ 0) (h : D * a = D * b + s)
+    (hs : s = 0) : a = b := by
+  rw [hs, add_zero] at h; exact _root_.mul_left_cancel₀ hD h
+
+theorem field_ne_of_pos {d : ℝ} (h : 0 < d) : d ≠ 0 := _root_.ne_of_gt h
+
+theorem field_ne_of_neg {d : ℝ} (h : d < 0) : d ≠ 0 := _root_.ne_of_lt h
+
 -- `sSup` at ℝ, as Lean elaborates `sSup S` for `S : Set ℝ`: what an
 -- `extern … = sSup` compiles to natively (its type and instance are
 -- implicit, which the native elaborator does not search for; and `sSup` is

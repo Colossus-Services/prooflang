@@ -659,6 +659,18 @@ final class NativeProver {
         if (cleared != null) return cleared;
       }
     }
+    // ℝ: a field identity, every quotient's denominator nonzero (since
+    // 0.39.0): `field_simp; ring` for any equation with quotients, near the
+    // top only (its denominators' proofs run `linarith`). A constant
+    // denominator needs no hypothesis (`x / 2 + x / 2 = x`).
+    if (depth <= 1) {
+      final field = _withinFuel(
+        tc,
+        _realFuel,
+        () => _realFieldEq(tc, goal, hyps),
+      );
+      if (field != null) return field;
+    }
     final dvd = _divisibility(tc, goal, hyps, depth);
     if (dvd != null) return dvd;
     if (!goal.hasFVar) {
