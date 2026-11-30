@@ -246,7 +246,10 @@ void main() {
     // `example/lean_to_prooflang/derivatives` (since 0.29.0): ε–δ
     // difference quotients, divided by `x - a` known only nonzero;
     // `field_simp`, `ring` over quotients, `zero_div` and `div_self`, and
-    // functions rewritten by their defining equations.
+    // functions rewritten by their defining equations. Since 0.35.0 also
+    // the product rule (its last `linarith` in a context of thirty facts),
+    // continuity, and the affine chain rule; the automated product rule
+    // with no triangle inequality cited.
     expectAllNative(
       await nativeRecords('example/lean_to_prooflang/derivatives'),
       {
@@ -258,10 +261,13 @@ void main() {
             'square_deriv',
             'add_deriv',
             'scalar_deriv',
+            'deriv_continuous',
+            'mul_deriv',
           ])
             '$m.$t',
+        'Derivatives.deriv_bounded',
+        'Derivatives.comp_affine_deriv',
         'DerivativesAutomated.nonzero',
-        'DerivativesAutomated.triangle',
       },
     );
   }, timeout: const Timeout(Duration(minutes: 5)));

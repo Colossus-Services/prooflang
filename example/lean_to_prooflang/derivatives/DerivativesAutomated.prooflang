@@ -6,18 +6,14 @@ module DerivativesAutomated
 
 import Derivatives
 
--- The facts here from Mathlib by name (no automation finds them): a
--- positive absolute value is of a nonzero term, and the triangle
--- inequality with the sum named, for `strategy search`.
+-- The fact here from Mathlib by name (no automation finds it): a positive
+-- absolute value is of a nonzero term, for `strategy search`. (The
+-- triangle inequality was one too, before 0.35.0: `linarith` now knows
+-- `|p + q| ≤ |p| + |q|` of each `|p + q|` it sees.)
 theorem nonzero(t ∈ ℝ, h: 0 < |t|): t ≠ 0
 
 proof nonzero:
     by: exact abs_pos.mp h
-
-theorem triangle(x, y, z ∈ ℝ, h: z = x + y): |z| ≤ |x| + |y|
-
-proof triangle:
-    by: rw [h]; exact abs_add_le x y
 
 theorem const_deriv(f: ℝ → ℝ, c, a ∈ ℝ, h: ∀ x ∈ ℝ: f(x) = c): Derivatives.HasDerivative(f, 0, a)
 
@@ -110,8 +106,7 @@ proof add_deriv:
             have e₁: |(f(x) - f(a)) / (x - a) - d₁| < ε / 2
             have e₂: |(g(x) - g(a)) / (x - a) - d₂| < ε / 2
             have split: (k(x) - k(a)) / (x - a) - (d₁ + d₂) = ((f(x) - f(a)) / (x - a) - d₁) + ((g(x) - g(a)) / (x - a) - d₂)
-            have tri: |(k(x) - k(a)) / (x - a) - (d₁ + d₂)| ≤ |(f(x) - f(a)) / (x - a) - d₁| + |(g(x) - g(a)) / (x - a) - d₂|
-                strategy search
+            have same: |(k(x) - k(a)) / (x - a) - (d₁ + d₂)| = |((f(x) - f(a)) / (x - a) - d₁) + ((g(x) - g(a)) / (x - a) - d₂)|
             strategy automatic
 
 theorem scalar_deriv(f, k: ℝ → ℝ, c, d, a ∈ ℝ, hf: Derivatives.HasDerivative(f, d, a), hk: ∀ x ∈ ℝ: k(x) = c * f(x)):
@@ -134,4 +129,80 @@ proof scalar_deriv:
             have bound: |c| * |(f(x) - f(a)) / (x - a) - d| ≤ (|c| + 1) * |(f(x) - f(a)) / (x - a) - d|
             have strict: (|c| + 1) * |(f(x) - f(a)) / (x - a) - d| < (|c| + 1) * (ε / (|c| + 1))
             have cancel: (|c| + 1) * (ε / (|c| + 1)) = ε
+            strategy automatic
+
+theorem deriv_continuous(f: ℝ → ℝ, d, a ∈ ℝ, hf: Derivatives.HasDerivative(f, d, a)):
+    ∀ ε ∈ ℝ: ε > 0 → ∃ δ ∈ ℝ: δ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ → |f(x) - f(a)| < ε
+
+proof deriv_continuous:
+    intro ε, hε
+    obtain δ ∈ ℝ, p: δ > 0, h: ∀ x ∈ ℝ: |x - a| < δ → |f(x) - f(a)| ≤ (|d| + 1) * |x - a|
+        strategy search
+    have hd: |d| + 1 > 0
+    use min(δ, ε / (|d| + 1))
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have m₁: min(δ, ε / (|d| + 1)) ≤ δ
+            have m₂: min(δ, ε / (|d| + 1)) ≤ ε / (|d| + 1)
+            have close: |x - a| < δ
+            have b: |f(x) - f(a)| ≤ (|d| + 1) * |x - a|
+            have c: |x - a| < ε / (|d| + 1)
+            have strict: (|d| + 1) * |x - a| < (|d| + 1) * (ε / (|d| + 1))
+            have cancel: (|d| + 1) * (ε / (|d| + 1)) = ε
+            strategy automatic
+
+theorem mul_deriv(f, g, k: ℝ → ℝ, d₁, d₂, a ∈ ℝ, hf: Derivatives.HasDerivative(f, d₁, a), hg: Derivatives.HasDerivative(g, d₂, a), hk: ∀ x ∈ ℝ: k(x) = f(x) * g(x)):
+    Derivatives.HasDerivative(k, d₁ * g(a) + f(a) * d₂, a)
+
+proof mul_deriv:
+    intro ε, hε
+    have p₁: |g(a)| + 1 > 0
+    have p₂: |f(a)| + 1 > 0
+    have p₃: |d₁| + 1 > 0
+    obtain δ₁ ∈ ℝ, q₁: δ₁ > 0, c₁: ∀ x ∈ ℝ: 0 < |x - a| ∧ |x - a| < δ₁ → |(f(x) - f(a)) / (x - a) - d₁| < ε / 3 / (|g(a)| + 1)
+    obtain δ₂ ∈ ℝ, q₂: δ₂ > 0, c₂: ∀ x ∈ ℝ: 0 < |x - a| ∧ |x - a| < δ₂ → |(g(x) - g(a)) / (x - a) - d₂| < ε / 3 / (|f(a)| + 1)
+    have cont: ∀ η ∈ ℝ: η > 0 → ∃ δ ∈ ℝ: δ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ → |g(x) - g(a)| < η
+        strategy search
+    have η: min(1, ε / 3 / (|d₁| + 1)) > 0
+    obtain δ₃ ∈ ℝ, q₃: δ₃ > 0, c₃: ∀ x ∈ ℝ: |x - a| < δ₃ → |g(x) - g(a)| < min(1, ε / 3 / (|d₁| + 1))
+    use min(δ₁, min(δ₂, δ₃))
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have near: 0 < |x - a|
+            have close: |x - a| < min(δ₁, min(δ₂, δ₃))
+            have x₁: |x - a| < δ₁
+            have x₂: |x - a| < δ₂
+            have x₃: |x - a| < δ₃
+            have n₁: 0 < |x - a| ∧ |x - a| < δ₁
+            have n₂: 0 < |x - a| ∧ |x - a| < δ₂
+            have e₁: |(f(x) - f(a)) / (x - a) - d₁| < ε / 3 / (|g(a)| + 1)
+            have e₂: |(g(x) - g(a)) / (x - a) - d₂| < ε / 3 / (|f(a)| + 1)
+            have e₃: |g(x) - g(a)| < min(1, ε / 3 / (|d₁| + 1))
+            have one: |g(x) - g(a)| < 1
+            have small: |g(x) - g(a)| < ε / 3 / (|d₁| + 1)
+            have back: |g(x)| = |(g(x) - g(a)) + g(a)|
+            have gx: |g(x)| ≤ |g(a)| + 1
+            have z₁: |(f(x) - f(a)) / (x - a) - d₁| ≥ 0
+            have r₁: |(f(x) - f(a)) / (x - a) - d₁| * |g(x)| ≤ |(f(x) - f(a)) / (x - a) - d₁| * (|g(a)| + 1)
+            have s₁: |(f(x) - f(a)) / (x - a) - d₁| * (|g(a)| + 1) < ε / 3 / (|g(a)| + 1) * (|g(a)| + 1)
+            have t₁: ε / 3 / (|g(a)| + 1) * (|g(a)| + 1) = ε / 3
+            have b₁: |((f(x) - f(a)) / (x - a) - d₁) * g(x)| < ε / 3
+            have z₂: |g(x) - g(a)| ≥ 0
+            have r₂: |d₁| * |g(x) - g(a)| ≤ (|d₁| + 1) * |g(x) - g(a)|
+            have s₂: (|d₁| + 1) * |g(x) - g(a)| < (|d₁| + 1) * (ε / 3 / (|d₁| + 1))
+            have t₂: (|d₁| + 1) * (ε / 3 / (|d₁| + 1)) = ε / 3
+            have b₂: |d₁ * (g(x) - g(a))| < ε / 3
+            have z₃: |(g(x) - g(a)) / (x - a) - d₂| ≥ 0
+            have r₃: |f(a)| * |(g(x) - g(a)) / (x - a) - d₂| ≤ (|f(a)| + 1) * |(g(x) - g(a)) / (x - a) - d₂|
+            have s₃: (|f(a)| + 1) * |(g(x) - g(a)) / (x - a) - d₂| < (|f(a)| + 1) * (ε / 3 / (|f(a)| + 1))
+            have t₃: (|f(a)| + 1) * (ε / 3 / (|f(a)| + 1)) = ε / 3
+            have b₃: |f(a) * ((g(x) - g(a)) / (x - a) - d₂)| < ε / 3
+            have split: (k(x) - k(a)) / (x - a) - (d₁ * g(a) + f(a) * d₂) = ((f(x) - f(a)) / (x - a) - d₁) * g(x) + d₁ * (g(x) - g(a)) + f(a) * ((g(x) - g(a)) / (x - a) - d₂)
+            have same: |(k(x) - k(a)) / (x - a) - (d₁ * g(a) + f(a) * d₂)| = |((f(x) - f(a)) / (x - a) - d₁) * g(x) + d₁ * (g(x) - g(a)) + f(a) * ((g(x) - g(a)) / (x - a) - d₂)|
             strategy automatic

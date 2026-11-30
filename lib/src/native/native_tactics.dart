@@ -1668,8 +1668,33 @@ final class _Run {
   /// null. A tactic block's last resort.
   List<Expr>? _fallback(List<_Goal> goals) {
     if (!tactics.fallback) return null;
+    // First the goals whose type mentions an open metavariable (a premise
+    // `HasDerivative(g, ?d, a)` after `apply deriv_continuous`; not `?d :
+    // ℝ` itself): each unified with a hypothesis, the latest first, which
+    // assigns the metavariables (since 0.35.0). Before, the prover took the
+    // goals in order, and `?d : ℝ` first: it chose the first real at hand
+    // (`d₁`), and the premise then failed beside the `hg :
+    // HasDerivative(g, d₂, a)` that fixes it.
+    final unified = <int, Expr>{};
+    for (final (i, g) in goals.indexed) {
+      if (g.meta != null && _metasResolved[g.meta!.id] != null) continue;
+      final type = _subst(g.type);
+      if (!_hasMeta(type)) continue;
+      for (final h in g.context.reversed) {
+        final snapshot = _saveMetas();
+        if (_unify(_subst(tc.localOf(h).type), type)) {
+          unified[i] = h;
+          break;
+        }
+        _restoreMetas(snapshot);
+      }
+    }
     final proofs = <Expr>[];
-    for (final g in goals) {
+    for (final (i, g) in goals.indexed) {
+      if (unified[i] case final h?) {
+        proofs.add(h);
+        continue;
+      }
       if (g.meta != null && _metasResolved[g.meta!.id] != null) {
         proofs.add(_subst(g.meta!));
         continue;

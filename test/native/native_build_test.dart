@@ -106,6 +106,60 @@ proof bound:
     expect(status['M.bound'], 'verified', reason: '${unproved()}');
   });
 
+  test('a theorem restating an earlier one cites it under its steps '
+      '(0.35.0)', () async {
+    // `again`'s closing step is resolved against `base` over the theorem's
+    // own context; natively it was applied to the steps' locals too, and
+    // the kernel rejected it ("expected a function type").
+    final (out, _) = await build('''
+module M
+
+theorem base(a, b ∈ ℕ, h: a ≤ b): a < b + 1
+proof base:
+    strategy automatic
+
+theorem again(a, b ∈ ℕ, h: a ≤ b): a < b + 1
+proof again:
+    have one: a ≤ b + 1
+    have two: b < b + 1
+    strategy automatic
+''', json: true);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    final status = {
+      for (final r in records.cast<Map<String, Object?>>())
+        r['declaration']: r['status'],
+    };
+    expect(status['M.base'], 'verified', reason: '${unproved()}');
+    expect(status['M.again'], 'verified', reason: '${unproved()}');
+  });
+
+  test('a lemma applied by search has its premises unified with the '
+      'hypotheses first (0.35.0)', () async {
+    // `weak`'s `d` is in its premises only: after `apply weak`, `?d : ℕ`
+    // came first to the prover, which took the first natural at hand (`c`),
+    // and `Above(g, c, a)` then failed beside `hg`.
+    final (out, _) = await build('''
+module M
+
+definition Above(f: ℕ → ℕ, d, a ∈ ℕ) → Prop:
+    ∀ n ∈ ℕ: n ≥ a → f(n) ≥ d
+
+theorem weak(f: ℕ → ℕ, d, a ∈ ℕ, h: Above(f, d, a), hd: d > 0): ∀ n ∈ ℕ: n ≥ a → f(n) > 0
+proof weak:
+    by: intro n hn; have := h n hn; omega
+
+theorem picked(f, g: ℕ → ℕ, c, e, a ∈ ℕ, hf: Above(f, c, a), hg: Above(g, e, a), he: e > 0): ∀ n ∈ ℕ: n ≥ a → g(n) > 0
+proof picked:
+    strategy search
+''', json: true);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    final status = {
+      for (final r in records.cast<Map<String, Object?>>())
+        r['declaration']: r['status'],
+    };
+    expect(status['M.picked'], 'verified', reason: '${unproved()}');
+  });
+
   test('never replaces the Lean-made certificate', () async {
     // What `build --certify` wrote stands for a Lean-made certificate.
     final lean = Directory(p.join(tmp.path, 'generated', 'certificate'))

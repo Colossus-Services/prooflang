@@ -1207,6 +1207,45 @@ theorem nested(c ∈ ℝ): (∃ k ∈ ℕ: k = 0) ∧ ∀ ε ∈ ℝ: ε > 0 →
     });
   });
 
+  group('the product rule: crowded `linarith` contexts (0.35.0)', () {
+    // One module (one Mathlib snapshot load) for the group.
+    const source = '''
+theorem triangle(s, p, q, r, e ∈ ℝ, same: |s| = |p + q + r|, hp: |p| < e / 3, hq: |q| < e / 3, hr: |r| < e / 3): |s| < e
+theorem late(f, g, k: ℝ → ℝ, x, a, d₁, d₂, ε, δ₁, δ₂, δ₃ ∈ ℝ, q: (k(x) - k(a)) / (x - a) - (d₁ * g(a) + f(a) * d₂) = ((f(x) - f(a)) / (x - a) - d₁) * g(x) + d₁ * (g(x) - g(a)) + f(a) * ((g(x) - g(a)) / (x - a) - d₂), hε: ε > 0, p₁: |g(a)| + 1 > 0, p₂: |f(a)| + 1 > 0, p₃: |d₁| + 1 > 0, hδ₁: δ₁ > 0, hδ₂: δ₂ > 0, hδ₃: δ₃ > 0, hx: 0 < |x - a| ∧ |x - a| < min(δ₁, min(δ₂, δ₃)), e₁: |(f(x) - f(a)) / (x - a) - d₁| < ε / 3 / (|g(a)| + 1), e₂: |(g(x) - g(a)) / (x - a) - d₂| < ε / 3 / (|f(a)| + 1), e₃: |g(x) - g(a)| < min(1, ε / 3 / (|d₁| + 1)), gx: |g(x)| ≤ |g(a)| + 1, b₁: |((f(x) - f(a)) / (x - a) - d₁) * g(x)| < ε / 3, b₂: |d₁ * (g(x) - g(a))| < ε / 3, b₃: |f(a) * ((g(x) - g(a)) / (x - a) - d₂)| < ε / 3): |((f(x) - f(a)) / (x - a) - d₁) * g(x) + d₁ * (g(x) - g(a)) + f(a) * ((g(x) - g(a)) / (x - a) - d₂)| < ε
+theorem ranked(f: ℝ → ℝ, d, a, δ, ε, x ∈ ℝ, hε: ε > 0, p: δ > 0, hd: |d| + 1 > 0, hx: |x - a| < min(δ, ε / (|d| + 1)), m₁: min(δ, ε / (|d| + 1)) ≤ δ, m₂: min(δ, ε / (|d| + 1)) ≤ ε / (|d| + 1), close: |x - a| < δ, b: |f(x) - f(a)| ≤ (|d| + 1) * |x - a|, c: |x - a| < ε / (|d| + 1)): (|d| + 1) * |x - a| < (|d| + 1) * (ε / (|d| + 1))
+''';
+    late NativeModule m;
+    setUpAll(() => m = NativeModule(source, mathlib: true));
+
+    /// Whether the prover alone proves [name], the kernel accepting it.
+    bool prover(String name) {
+      final (statement, _) = m.statements[name]!;
+      final proof = m.prover.prove(statement);
+      if (proof == null) return false;
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('|p + q + r| splits by the triangle inequality, uncited', () {
+      // `|p + q| ≤ |p| + |q|` of each `|p + q|` atom, then of its `|p|`.
+      // Behind `same`, splitting `|s| < e` into `-e < s < e` does not reach
+      // `p`, `q`, `r`: only the triangle facts bound `|p + q + r|`.
+      expect(prover('triangle'), isTrue);
+    });
+
+    test('a quotient by a constant past the atom limit still cancels', () {
+      // `q`'s quotients and products come first and push `ε / 3` past the
+      // atoms `linarith` looks into; `3 · (ε / 3) = ε` must still be known.
+      expect(prover('late'), isTrue);
+    });
+
+    test('the nonlinear round keeps the facts about the goal’s atoms', () {
+      // `hd` (one atom, the goal's) beside facts that share one atom and
+      // bring another: the product `hd · c` closes it.
+      expect(prover('ranked'), isTrue);
+    });
+  });
+
   group('as Lean runs them', () {
     test('a universe level only an implicit binder fixes', () {
       // `absurd.{v} {a : Prop} {b : Sort v}`: `?b := q` must fix `?v`.

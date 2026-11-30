@@ -161,6 +161,33 @@ void main() {
       );
     });
 
+    test('the goal’s |·| first, then the latest hypotheses’ (0.35.0)', () {
+      // Twelve earlier `|cᵢ|` would fill the list in the context's order and
+      // leave the goal's `|p + q|` out; and `|p + q|`, `|p · q|` bring the
+      // triangle inequality and `abs_mul`.
+      final hypotheses = [
+        for (var i = 0; i < 12; i++) 'h$i: |c$i| > 0',
+      ].join(', ');
+      final variables = [for (var i = 0; i < 12; i++) 'c$i'].join(', ');
+      final out = lean(
+        'theorem t($variables, p, q, e ∈ ℝ, $hypotheses, '
+        'hm: |p * q| < e): |p + q| < e\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(
+        out,
+        contains(
+          'linarith [abs_nonneg (p + q), le_abs_self (p + q), '
+          'neg_abs_le (p + q), abs_add_le (p) (q), abs_nonneg (p * q), '
+          'le_abs_self (p * q), neg_abs_le (p * q), abs_mul (p) (q), '
+          'abs_nonneg (c11),',
+        ),
+      );
+      // Twelve in all: `|c0|` and `|c1|`, the earliest, are past the limit.
+      expect(out, isNot(contains('abs_nonneg (c1)')));
+      expect(out, contains('abs_nonneg (c2)'));
+    });
+
     test('field_simp is the last alternative, and its module imported', () {
       final out = lean(
         'theorem t(e ∈ ℝ): e = e\n'

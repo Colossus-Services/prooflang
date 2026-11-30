@@ -1190,9 +1190,19 @@ final class _ModuleWriter {
   ) {
     if (absoluteValues.isEmpty || scope.length != context.length) return null;
     final facts = [
-      for (final t in absoluteValues)
+      for (final t in absoluteValues) ...[
         for (final lemma in const ['abs_nonneg', 'le_abs_self', 'neg_abs_le'])
           '$lemma (${_term(t, scope)})',
+        // `|p · q| = |p| · |q|` and `|p + q| ≤ |p| + |q|`, as the native
+        // `linarith` knows them (since 0.35.0).
+        if (t case IrBinary(
+          op: final op && (IrBinaryOp.mul || IrBinaryOp.add),
+          :final left,
+          :final right,
+        ))
+          '${op == IrBinaryOp.mul ? 'abs_mul' : 'abs_add_le'} '
+              '(${_term(left, scope)}) (${_term(right, scope)})',
+      ],
     ];
     // A bound on `|t|` splits first. `refine … .mpr`, not `rw`: it unifies
     // through `>` (ProofLang writes `ε > |t|` as `GT.gt`), which `rw [abs_lt]`

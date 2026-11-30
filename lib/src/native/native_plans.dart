@@ -288,7 +288,15 @@ final class NativePlanProver {
     final finalGoal =
         plan.conclusionGoal ??
         ir.shiftLooseBVars(goal, full.length - context.length);
-    final conclusion = prove(plan.conclusion, full, finalGoal);
+    // A citation of a theorem stating the goal itself (the planner resolves
+    // the theorem's own goal against its original context) proves it over
+    // that context, not the steps' (since 0.35.0: applied to every local,
+    // the kernel rejected it, "expected a function type").
+    final citesOriginal =
+        plan.conclusion is ReferencePlan && !plan.conclusionUnderSteps;
+    final conclusion = citesOriginal
+        ? prove(plan.conclusion, context, goal)
+        : prove(plan.conclusion, full, finalGoal);
 
     final tc = TypeChecker(env);
     final locals = <FVar>[];
@@ -304,7 +312,10 @@ final class NativePlanProver {
     Expr opened(Expr statement, int count) =>
         instantiateRev(_strip(statement, count), locals.sublist(0, count));
 
-    var body = mkApp(conclusion, locals);
+    var body = mkApp(
+      conclusion,
+      citesOriginal ? locals.sublist(0, context.length) : locals,
+    );
     // What [body] proves: the goal at that point (each step, undone from
     // the innermost, restores the goal before it).
     var proves = type;
