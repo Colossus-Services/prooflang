@@ -38,6 +38,9 @@ abstract interface class AstVisitor<R> {
   R visitIntroStep(IntroStep node);
   R visitObtainStep(ObtainStep node);
   R visitUseStep(UseStep node);
+  R visitSupposeStep(SupposeStep node);
+  R visitCasesStep(CasesStep node);
+  R visitSplitStep(SplitStep node);
   R visitCalcStep(CalcStep node);
   R visitCalcLink(CalcLink node);
   R visitBinder(Binder node);

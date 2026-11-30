@@ -997,7 +997,10 @@ final class Parser {
               _peek(2).kind == TokenKind.colon)) ||
       (_atWord('use') &&
           _peek().kind != TokenKind.newline &&
-          _peek().kind != TokenKind.colon);
+          _peek().kind != TokenKind.colon) ||
+      (_atWord('suppose') &&
+          _peek().kind == TokenKind.identifier &&
+          _peek(2).kind == TokenKind.newline);
 
   /// The block of a [StructuredProof], after its INDENT: its steps
   /// (`have`, `intro`, `obtain`, `use` lines), then optionally one closing
@@ -1026,6 +1029,34 @@ final class Parser {
     return StructuredProof(_spanFrom(start), steps, conclusion);
   }
 
+  /// The indented `left:` and `right:` blocks after a `cases` or `split`
+  /// line ([what] names it for messages), each a structured proof, through
+  /// the block's DEDENT.
+  (StructuredProof, StructuredProof) _parseBranches(String what) {
+    _expectIndent('with the `left:` and `right:` cases of $what');
+    StructuredProof branch(String label) {
+      if (!_atWord(label) || _peek().kind != TokenKind.colon) {
+        _fail(
+          ParseCodes.expectedProofStep,
+          'expected `$label:` in $what',
+          hints: ['$what is followed by a `left:` block, then a `right:` one'],
+        );
+      }
+      _advance(); // the label
+      _expectColon('after `$label`');
+      _expectLineEnd('after `$label:`');
+      _expectIndent('with the proof of the `$label` case');
+      return _parseStructuredProof();
+    }
+
+    final left = branch('left');
+    while (_accept(TokenKind.newline)) {}
+    final right = branch('right');
+    while (_accept(TokenKind.newline)) {}
+    _expectDedent('after the `right:` case of $what');
+    return (left, right);
+  }
+
   /// One step of a structured proof, at its keyword ([_atStructuredStepStart]).
   StructuredStep _parseClaim() {
     final keyword = _current.lexeme;
@@ -1040,6 +1071,10 @@ final class Parser {
     }
 
     switch (keyword) {
+      case 'suppose':
+        final name = _expectIdentifier("after 'suppose'");
+        _expectLineEnd('after the negated goal');
+        return SupposeStep(_spanFrom(stepStart), name);
       case 'intro':
         // `intro ε, hε`: the names, comma-separated.
         final names = [_expectIdentifier("after 'intro'")];
@@ -1151,6 +1186,25 @@ final class Parser {
     final start = _current.span.start;
     if (_atWord('calc') && _peek().kind == TokenKind.colon) {
       return _parseCalc();
+    }
+    // `cases h: P ∨ Q` and `split`, each followed by its `left:` and
+    // `right:` blocks (since 0.26.0).
+    if (_atWord('cases') &&
+        _peek().kind == TokenKind.identifier &&
+        _peek(2).kind == TokenKind.colon) {
+      _advance(); // 'cases'
+      final name = _expectIdentifier("after 'cases'");
+      _expectColon('after the case name');
+      final disjunction = _parseExpr();
+      _expectLineEnd('after the disjunction');
+      final (left, right) = _parseBranches("'cases'");
+      return CasesStep(_spanFrom(start), name, disjunction, left, right);
+    }
+    if (_atWord('split') && _peek().kind == TokenKind.newline) {
+      _advance(); // 'split'
+      _expectLineEnd("after 'split'");
+      final (left, right) = _parseBranches("'split'");
+      return SplitStep(_spanFrom(start), left, right);
     }
     if (_atWord('strategy')) {
       _advance();

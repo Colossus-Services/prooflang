@@ -34,6 +34,23 @@ theorem abs_of_bounds(x, e ∈ ℝ, h1: -e < x, h2: x < e): |x| < e
 proof abs_of_bounds:
     by: exact abs_lt.mpr ⟨h1, h2⟩
 
+-- Since 0.26.0: the gap between two different numbers, the triangle
+-- inequality for a difference, and the order's two cases.
+theorem gap(x, y ∈ ℝ, h: x ≠ y): |x - y| > 0
+
+proof gap:
+    by: exact abs_pos.mpr (sub_ne_zero.mpr h)
+
+theorem triangle_sub(x, y, z ∈ ℝ, h: z = x - y): |z| ≤ |x| + |y|
+
+proof triangle_sub:
+    by: rw [h]; exact abs_sub x y
+
+theorem sign_cases(x ∈ ℝ): x ≥ 0 ∨ x < 0
+
+proof sign_cases:
+    by: exact le_or_gt 0 x
+
 theorem const_converges(u: ℕ → ℝ, c ∈ ℝ, h: ∀ n ∈ ℕ: u(n) = c): Limits.ConvergesTo(u, c)
 
 proof const_converges:
@@ -88,6 +105,42 @@ proof squeeze:
         strategy search
     have upper: v(n) - L < ε
         strategy search
-    -- Lean's search runs out of heartbeats here (ProofLang's native one
-    -- finds `abs_of_bounds`), so the citation is spelled out.
-    by: exact abs_of_bounds _ _ (by linarith) (by linarith)
+    strategy search
+
+-- Uniqueness, by contradiction (since 0.26.0): `suppose` takes `a ≠ b`, the
+-- gap `|a - b|` halves into two ε's, and the triangle inequality at a common
+-- index leaves `|a - b| < |a - b|`.
+theorem limit_unique(u: ℕ → ℝ, a, b ∈ ℝ, ha: Limits.ConvergesTo(u, a), hb: Limits.ConvergesTo(u, b)): a = b
+
+proof limit_unique:
+    suppose hab
+    have wide: |a - b| > 0
+        strategy search
+    obtain N₁ ∈ ℕ, h₁: ∀ n ∈ ℕ: n ≥ N₁ → |u(n) - a| < |a - b| / 2
+    obtain N₂ ∈ ℕ, h₂: ∀ n ∈ ℕ: n ≥ N₂ → |u(n) - b| < |a - b| / 2
+    have e₁: |u(max(N₁, N₂)) - a| < |a - b| / 2
+    have e₂: |u(max(N₁, N₂)) - b| < |a - b| / 2
+    have tri: |a - b| ≤ |u(max(N₁, N₂)) - b| + |u(max(N₁, N₂)) - a|
+        strategy search
+    strategy automatic
+
+-- A case split and a goal split (since 0.26.0).
+theorem square_nonneg(x ∈ ℝ): x * x ≥ 0
+
+proof square_nonneg:
+    have sign: x ≥ 0 ∨ x < 0
+        strategy search
+    cases h: x ≥ 0 ∨ x < 0
+        left:
+            strategy automatic
+        right:
+            strategy automatic
+
+theorem abs_bounds(x, e ∈ ℝ, h: |x| < e): -e < x ∧ x < e
+
+proof abs_bounds:
+    split
+        left:
+            strategy search
+        right:
+            strategy search

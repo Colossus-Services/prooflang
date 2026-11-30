@@ -215,6 +215,9 @@ const mathlibSnapshotRoots = [
   // introduces one; a bound on `|t|` split in two for `linarith`.
   'Exists.elim', 'Exists.intro', 'ProofLang.Native.Real.abs_lt_intro',
   'ProofLang.Native.Real.abs_le_intro',
+  // Since 0.26.0: the order's two cases at ℝ, by Mathlib's name.
+  'ProofLang.Native.Real.le_or_gt', 'Classical.byContradiction', 'Or.elim',
+  'And.intro', 'Iff.intro',
 ];
 
 /// Writes `init_snapshot.plcert` (from `Init`), or with `--mathlib`

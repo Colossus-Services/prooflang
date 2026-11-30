@@ -189,7 +189,7 @@ String renderTable(
             case HaveStep(justification: final j) ||
                 ObtainStep(justification: final j):
               justification = j;
-            case IntroStep() || UseStep():
+            case IntroStep() || UseStep() || SupposeStep():
               continue;
           }
           if (justification case final s?) {
@@ -205,6 +205,15 @@ String renderTable(
         }
       case CalcStep():
         strategies++;
+      // Two branches, each a structured proof (the disjunction of `cases`
+      // by `strategy automatic`).
+      case CasesStep(:final left, :final right):
+        strategies++;
+        step(left);
+        step(right);
+      case SplitStep(:final left, :final right):
+        step(left);
+        step(right);
     }
   }
 

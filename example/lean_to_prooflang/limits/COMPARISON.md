@@ -16,7 +16,7 @@ with `import-lean`; the module only imports the Mathlib module that gives
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
 | [`Limits.prooflang`](Limits.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (6/6), ProofLang's kernel without Lean (6/6), and `verify --offline` (6/6) |
-| [`LimitsAutomated.prooflang`](LimitsAutomated.prooflang) | four of the theorems again, in ProofLang's structured steps (since 0.25.0), with four small lemmas | Lean (8/8) and ProofLang's kernel without Lean (8/8) |
+| [`LimitsAutomated.prooflang`](LimitsAutomated.prooflang) | five of the theorems again in ProofLang's structured steps (since 0.25.0; `limit_unique` since 0.26.0), two small ones on `cases` and `split`, and seven one-line lemmas | Lean (14/14) and ProofLang's kernel without Lean (14/14) |
 
 ## Without Lean
 
@@ -77,15 +77,21 @@ proof add_converges:
   linear arithmetic, and `h₁ n` with `n ≥ N₁` from `n ≥ max(N₁, N₂)`.
 - **The lemmas.** `strategy search` finds the module's `triangle` lemma by
   the shape of its conclusion.
-- **What is still Lean.** The four theorems take 29 ProofLang steps (13
-  `have`, 7 `intro`, 5 `obtain`, 4 `use`) and one Lean line: `squeeze`'s
-  last step, where Lean's `strategy search` runs out of heartbeats
-  (ProofLang's native search finds `abs_of_bounds` there). The four
-  lemmas are one-line Lean citations of Mathlib: `abs_add_le` and
-  `abs_lt`, which Lean's `linarith` cannot see into.
-- **Not automated.** `limit_unique` (a proof by contradiction) and
-  `inv_succ_converges` (the Archimedean property and division) stay in
-  `Limits.prooflang` only.
+- **What is still Lean.** The theorems' proofs are ProofLang steps only.
+  The seven lemmas are one-line Lean citations of Mathlib (`abs_add_le`,
+  `abs_sub`, `abs_lt`, `abs_pos`, `le_or_gt`): facts about `|·|` and the
+  order that Lean's `linarith` cannot see into.
+- **Since 0.26.0:**
+  - `limit_unique` is a proof by contradiction. `suppose hab` takes `a ≠
+    b`; the gap `|a - b|` halves into two ε's; the triangle inequality at
+    the common index `max(N₁, N₂)` leaves `False`.
+  - `square_nonneg` splits on `x ≥ 0 ∨ x < 0` (`cases`), and `abs_bounds`
+    splits an `∧` goal (`split`).
+  - `squeeze`'s last step is `strategy search` again: a structured proof
+    with a search now lifts its declaration's heartbeat limit, which the
+    search's own time bounds; it used to run out after the search.
+- **Not automated.** `inv_succ_converges` (the Archimedean property and
+  division) stays in `Limits.prooflang` only.
 
 ## The two versions side by side
 
@@ -118,5 +124,6 @@ now takes an explicit ascription, `(1 / (n + 1) : ℕ)`.
 
 - Division by anything but a positive constant is an atom to `linarith`;
   `div_lt_iff₀` and its relatives must be cited, as here.
-- Structured proofs have no step for a proof by contradiction yet (Lean's
-  `by_contra`).
+- `cases` proves its disjunction by `strategy automatic`; a disjunction
+  automation cannot find (`x ≥ 0 ∨ x < 0`) goes first as a claim with its
+  own step, as `square_nonneg` does.

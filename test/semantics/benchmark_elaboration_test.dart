@@ -187,6 +187,8 @@ String _render(Compilation c) {
         IrTacticProof() => 'by',
         IrStructuredProof() => 'structured',
         IrCalcProof() => 'calc',
+        IrCasesProof() => 'cases',
+        IrSplitProof() => 'split',
       };
       out.writeln(
         '  obligation $origin [$proof]: ${printer.sequent(o.context, o.goal)}',

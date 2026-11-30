@@ -541,6 +541,39 @@ proof add_converges:
   the goal (`hu (ε / 2)`, its premise `ε / 2 > 0` proved too). In Lean
   that is one `apply_assumption only [h]` alternative per hypothesis.
 
+Since 0.26.0, also proof by contradiction and proofs in two branches:
+
+```
+proof limit_unique:
+    suppose hab                                   -- hab: ¬(a = b); goal False
+    …
+
+proof square_nonneg:
+    cases h: x ≥ 0 ∨ x < 0
+        left:                                     -- h: x ≥ 0
+            strategy automatic
+        right:                                    -- h: x < 0
+            strategy automatic
+
+proof abs_bounds:
+    split                                         -- the goal -e < x ∧ x < e
+        left:
+            strategy search
+        right:
+            strategy search
+```
+
+- **`suppose h`** adds `h: ¬G` (`G` the goal); the goal becomes `False`.
+  Lean: `by_contra h`.
+- **`cases h: P ∨ Q`** is a closing step. The disjunction is proved by
+  `strategy automatic` (a claim before it can provide it), then the
+  `left:` block proves the goal with `h: P`, and the `right:` block with
+  `h: Q`. Each block is a structured proof of its own. Lean: `obtain h | h :
+  P ∨ Q := by …`, then a bullet per case.
+- **`split`** is a closing step on a goal `A ∧ B` (blocks for `A` and `B`)
+  or `A ↔ B` (blocks for `A → B` and `B → A`). Lean: `refine ⟨?_, ?_⟩` or
+  `constructor`.
+
 ### 6.2 Calculations
 
 A `calc:` step proves a relation by a chain of links, each justified on

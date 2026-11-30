@@ -123,6 +123,61 @@ final class IrObtain extends IrProofStep {
   });
 }
 
+/// `suppose h`: [entry] (`h : ¬G`, `G` the goal, under the context) joins
+/// the context; the goal becomes `False`.
+final class IrSuppose extends IrProofStep {
+  final IrContextEntry entry;
+
+  const IrSuppose(this.entry);
+}
+
+/// `cases h: P ∨ Q` (a closing step): [disjunction] (under the context)
+/// proved by [disjunctionProof] (its obligation [disjunctionId]), then the
+/// goal proved twice, by [left] with `h : P` and by [right] with `h : Q`
+/// (each a structured proof under the context and `h`, its goal set).
+final class IrCasesProof extends IrProofSpec {
+  final String name;
+  final IrBinary disjunction;
+  final IrProofSpec disjunctionProof;
+  final String disjunctionId;
+  final IrStructuredProof left;
+  final IrStructuredProof right;
+
+  const IrCasesProof(
+    this.name,
+    this.disjunction,
+    this.disjunctionProof,
+    this.left,
+    this.right, {
+    required this.disjunctionId,
+    super.span,
+  });
+}
+
+/// `split` (a closing step): the goal `A ∧ B` proved by [left] (of `A`)
+/// and [right] (of `B`), or `A ↔ B` by [left] (of `A → B`) and [right] (of
+/// `B → A`, [iff]); each a structured proof under the context, its goal
+/// set.
+final class IrSplitProof extends IrProofSpec {
+  final bool iff;
+
+  /// The parts (`A` and `B`, or `A → B` and `B → A`), under the context:
+  /// what [left] and [right] start from.
+  final IrTerm leftGoal;
+  final IrTerm rightGoal;
+  final IrStructuredProof left;
+  final IrStructuredProof right;
+
+  const IrSplitProof(
+    this.leftGoal,
+    this.rightGoal,
+    this.left,
+    this.right, {
+    required this.iff,
+    super.span,
+  });
+}
+
 /// `use e`: [witness] (under the context) for the goal [existential] (`∃ x,
 /// P`, as the goal unfolds to it), which becomes [goal] (`P` of it, under
 /// the same context).

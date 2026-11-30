@@ -1139,6 +1139,36 @@ final class _ModuleElaborator {
           return null;
         }
         return _calcProof(step, _reopenContext(theorem), theorem.statement);
+      case CasesStep() || SplitStep():
+        // In a context (a structured proof's closing step, or a claim's),
+        // or as a theorem's whole proof.
+        final List<_Local> locals;
+        final IrTerm closedGoal;
+        if (context != null && goal != null) {
+          (locals, closedGoal) = (context, goal);
+        } else if (theorem != null) {
+          (locals, closedGoal) = (_reopenContext(theorem), theorem.statement);
+        } else {
+          sink.add(
+            Diagnostic(
+              SemanticCodes.unsupportedConstruct,
+              step.span,
+              '`cases` and `split` are for theorems; prove a law with a '
+              'strategy or `by:`',
+            ),
+          );
+          return null;
+        }
+        final open = instantiateTelescope(closedGoal, [
+          for (final l in locals) l.fvar,
+        ]);
+        try {
+          return step is CasesStep
+              ? _casesProof(step, locals, open)
+              : _splitProof(step as SplitStep, locals, open);
+        } on _ElabError {
+          return null;
+        }
       case StructuredProof():
         if (theorem == null) {
           sink.add(
@@ -1317,13 +1347,27 @@ final class _ModuleElaborator {
   /// leave.
   IrStructuredProof? _structuredProof(StructuredProof p, IrTheorem theorem) {
     final locals = _reopenContext(theorem);
-    final steps = <IrProofStep>[];
-    var goal = instantiateTelescope(theorem.statement, [
+    final goal = instantiateTelescope(theorem.statement, [
       for (final l in locals) l.fvar,
     ]);
-    // Whether a step other than `have` changed the goal or the context: the
-    // closing step then proves a goal of its own.
-    var goalChanged = false;
+    return _structuredSteps(p, locals, goal, ownGoal: false);
+  }
+
+  /// The steps of [p] from [locals] (the context, open, extended in place)
+  /// and [goal] (open); see [_structuredProof]. [ownGoal]: the goal is not
+  /// the theorem's (a `cases`/`split` branch, since 0.26.0), so the closing
+  /// step always proves a goal of its own.
+  IrStructuredProof? _structuredSteps(
+    StructuredProof p,
+    List<_Local> locals,
+    IrTerm goal, {
+    required bool ownGoal,
+  }) {
+    final steps = <IrProofStep>[];
+    // Whether a step other than `have` changed the goal or the context (or
+    // the goal is a branch's): the closing step then proves a goal of its
+    // own.
+    var goalChanged = ownGoal;
     var ok = true;
     List<int> ids() => [for (final l in locals) l.fvar.id];
     // [t] (open) under the current context's telescope.
@@ -1432,6 +1476,19 @@ final class _ModuleElaborator {
                 ),
               );
             goalChanged = true;
+          case SupposeStep(:final name):
+            // A proof by contradiction: the negated goal, then `False`.
+            locals.add(
+              _push(
+                name.name,
+                IrUnary(IrUnaryOp.not, _meta.instantiate(goal)),
+                ContextKind.hypothesis,
+                span: name.span,
+              ),
+            );
+            steps.add(IrSuppose(_finishTelescope(locals).last));
+            goal = const IrBoolProp(false);
+            goalChanged = true;
           case UseStep(:final witness):
             final g = _goalHead(goal);
             if (g is! IrQuant ||
@@ -1458,6 +1515,12 @@ final class _ModuleElaborator {
         return null;
       }
     }
+    // A `cases`/`split` closing step is elaborated in the context the steps
+    // leave (its disjunction and branches mention the claims), so it is
+    // planned there, as a goal of its own.
+    if (p.conclusion is CasesStep || p.conclusion is SplitStep) {
+      goalChanged = true;
+    }
     // The goal the steps leave, under the context they leave.
     final finalGoal = closed(goal, p.span);
     final conclusion = p.conclusion == null
@@ -1473,6 +1536,114 @@ final class _ModuleElaborator {
           : null,
       span: p.span,
     );
+  }
+
+  /// `cases h: P ∨ Q` on [goal] (open) under [context]: the disjunction
+  /// (proved by `strategy automatic`), then each branch's structured proof
+  /// of the goal with `h : P`, then `h : Q`, in context. For [_proofSpec].
+  IrCasesProof? _casesProof(CasesStep c, List<_Local> context, IrTerm goal) {
+    final d = _elab(c.disjunction, expected: IrSort.prop);
+    _expectProp(d, c.disjunction);
+    _defaultLiterals();
+    final disjunction = _unifier.whnf(_meta.instantiate(d.term));
+    if (disjunction is! IrBinary || disjunction.op != IrBinaryOp.or) {
+      _fail(
+        TypeCodes.typeMismatch,
+        c.disjunction.span,
+        "'cases' needs a disjunction `P ∨ Q`, but "
+        "'${c.disjunction.span.text}' is ${_pp(disjunction)}",
+      );
+    }
+    final ids = [for (final l in context) l.fvar.id];
+    final closed = _finish(_abstractAll(disjunction, ids), c.span) as IrBinary;
+    IrStructuredProof? branch(IrTerm fact, StructuredProof body) {
+      final mark = _locals.length;
+      final h = _push(
+        c.name.name,
+        fact,
+        ContextKind.hypothesis,
+        span: c.name.span,
+      );
+      try {
+        return _structuredSteps(body, [...context, h], goal, ownGoal: true);
+      } finally {
+        _locals.removeRange(mark, _locals.length);
+      }
+    }
+
+    final left = branch(disjunction.left, c.left);
+    final right = branch(disjunction.right, c.right);
+    if (left == null || right == null) return null;
+    return IrCasesProof(
+      c.name.name,
+      closed,
+      IrStrategyProof('automatic', const {}, span: c.span),
+      left,
+      right,
+      disjunctionId: _hasher.hashSequent(_finishTelescope(context), closed),
+      span: c.span,
+    );
+  }
+
+  /// `split` on [goal] (open) under [context]: an `A ∧ B` goal as `A` and
+  /// `B`, an `A ↔ B` one as `A → B` and `B → A` (definitions at the head
+  /// unfolded), each part proved by its branch. For [_proofSpec].
+  IrSplitProof? _splitProof(SplitStep s, List<_Local> context, IrTerm goal) {
+    final g = _goalHeadOf(goal);
+    final (IrTerm, IrTerm, bool) parts = switch (g) {
+      IrBinary(op: IrBinaryOp.and, :final left, :final right) => (
+        left,
+        right,
+        false,
+      ),
+      IrBinary(op: IrBinaryOp.iff, :final left, :final right) => (
+        IrBinary(IrBinaryOp.implies, left, right),
+        IrBinary(IrBinaryOp.implies, right, left),
+        true,
+      ),
+      _ => _fail(
+        TypeCodes.typeMismatch,
+        s.span,
+        "'split' needs a goal `A ∧ B` or `A ↔ B`, but the goal is "
+        '${_pp(_meta.instantiate(goal))}',
+      ),
+    };
+    IrStructuredProof? branch(IrTerm part, StructuredProof body) {
+      final mark = _locals.length;
+      try {
+        return _structuredSteps(body, [...context], part, ownGoal: true);
+      } finally {
+        _locals.removeRange(mark, _locals.length);
+      }
+    }
+
+    final left = branch(parts.$1, s.left);
+    final right = branch(parts.$2, s.right);
+    if (left == null || right == null) return null;
+    final ids = [for (final l in context) l.fvar.id];
+    return IrSplitProof(
+      _finish(_abstractAll(parts.$1, ids), s.span),
+      _finish(_abstractAll(parts.$2, ids), s.span),
+      left,
+      right,
+      iff: parts.$3,
+      span: s.span,
+    );
+  }
+
+  /// [goal] (open) with project definitions at its head unfolded until it
+  /// shows `∧` or `↔` (or anything [_goalHead] stops at). For [_splitProof].
+  IrTerm _goalHeadOf(IrTerm goal) {
+    var g = _unifier.whnf(_meta.instantiate(goal));
+    for (var unfolded = 0; unfolded < 16; unfolded++) {
+      if (g is IrBinary && (g.op == IrBinaryOp.and || g.op == IrBinaryOp.iff)) {
+        return g;
+      }
+      final next = _goalHead(g);
+      if (identical(next, g)) return g;
+      g = next;
+    }
+    return g;
   }
 
   /// [goal] (open) with its leading binder introduced as [name]: the new

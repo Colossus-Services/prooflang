@@ -568,6 +568,8 @@ final class ExplainCommand extends _LeanCommand {
           // Every step in order (since 0.25.0: `intro`, `obtain`, `use` too).
           IrStructuredProof(:final steps) => 'structured: ${steps.length} step(s) (${steps.map(_describeStep).join(', ')}), '
               'then the goal',
+          IrCasesProof(:final name) => 'by cases on $name, two branches',
+          IrSplitProof(:final iff) => 'split into two parts (${iff ? '↔' : '∧'})',
         }}',
       );
     }
@@ -627,6 +629,7 @@ final class ExplainCommand extends _LeanCommand {
     IrObtain(:final witness, :final hypothesis) =>
       'obtain $witness, $hypothesis',
     IrUse() => 'use',
+    IrSuppose(:final entry) => 'suppose ${entry.binder.name}',
   };
 
   static String _kind(IrDecl d) => switch (d) {
