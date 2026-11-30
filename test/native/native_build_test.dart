@@ -239,6 +239,10 @@ proof least:
 theorem unbounded(S: Set(ℝ), x ∈ ℝ, hx: x ∈ S): x ≤ Sup(S)
 proof unbounded:
     strategy automatic
+
+theorem inline(S: Set(ℝ), b ∈ ℝ, hne: ∃ y ∈ ℝ: y ∈ S, hb: ∀ x ∈ S: x ≤ b): Sup(S) ≤ b + 1
+proof inline:
+    strategy automatic
 ''', json: true);
     final records = (jsonDecode(out) as Map)['records'] as List;
     final status = {
@@ -247,6 +251,8 @@ proof unbounded:
     };
     expect(status['M.below'], 'verified', reason: '${unproved()}');
     expect(status['M.least'], 'verified', reason: '${unproved()}');
+    // A bound written inline: `b` from its conclusion, as Lean infers it.
+    expect(status['M.inline'], 'verified', reason: '${unproved()}');
     // False for an unbounded `S` (`sSup` is 0 there): no fact, no proof.
     expect(status['M.unbounded'], isNot('verified'));
   });

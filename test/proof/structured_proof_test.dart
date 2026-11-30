@@ -193,7 +193,7 @@ void main() {
         'Mathlib.Algebra.Order.Archimedean.Real.Basic\n'
         'definition UpperBound(S: Set(ℝ), b ∈ ℝ) → Prop: ∀ x ∈ S: x ≤ b\n'
         'theorem t(S: Set(ℝ), x, b ∈ ℝ, hne: ∃ y ∈ ℝ: y ∈ S, '
-        'hb: UpperBound(S, b), hx: x ∈ S): x - 1 < Sup(S)\n'
+        'hb: UpperBound(S, b), hx: x ∈ S, h3: Sup(S) < 3): x - 1 < Sup(S)\n'
         'proof t: strategy automatic\n',
       );
       // `le_csSup` from each other hypothesis about `S` and `hx`;
@@ -207,6 +207,14 @@ void main() {
           '(try have := csSup_le hb hne); (first | refine abs_lt.mpr '
           '⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ | skip) <;> linarith',
         ),
+      );
+      // `h3` mentions `S` only inside `Sup(S)`: it bounds nothing.
+      expect(out, isNot(contains('le_csSup h3')));
+      expect(out, isNot(contains('csSup_le h3')));
+      // Late in the portfolio, after `field_simp`.
+      expect(
+        out.indexOf('le_csSup'),
+        greaterThan(out.indexOf('(intros; field_simp; done)')),
       );
       // No `Sup`, no such alternative.
       final plain = lean(

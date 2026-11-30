@@ -775,8 +775,6 @@ final class _ModuleWriter {
           // one knows it: each `|t|` nonnegative and bounding `±t`, and a
           // goal `|t| < e` (or `≤`) split by `abs_lt` (`abs_le`) first.
           ?_absoluteValueAlternative(scope, context, absoluteValues),
-          // The supremum's facts, then `linarith` (since 0.38.0).
-          ?_supremumAlternative(scope, context, goal),
           // The functions rewritten by their defining equations, then a
           // ring identity (since 0.29.0): `<;>`, as `simp only` may close
           // the goal itself.
@@ -806,6 +804,12 @@ final class _ModuleWriter {
         // heartbeats, which `first` does not catch, so it must not come
         // before an alternative that closes a goal.
         _line('$pad  | (intros; field_simp; done)');
+        // The supremum's facts, then `linarith` (since 0.38.0). Late: each
+        // candidate is elaborated through the definitions, and a heartbeat
+        // timeout escapes `first`.
+        if (_supremumAlternative(scope, context, goal) case final s?) {
+          _line('$pad  | (intros; $s; done)');
+        }
         // The variables replaced by their equations, then a ring identity
         // (since 0.30.0). Last, never early: `subst_vars` terminates, but
         // `ring` on what it leaves may be slow, and a heartbeat timeout
@@ -1288,12 +1292,15 @@ final class _ModuleWriter {
     }
     if (sets.isEmpty) return null;
     // [s] under [term]'s own binders too (`∃ y: y ∈ S`): shifted past them.
+    // Not counting those inside `Sup(s)` (`h: Sup(S) < 3` bounds nothing).
     bool mentions(IrTerm term, IrTerm s) {
-      var found = false;
+      var all = 0, inSup = 0;
       visitTerm(term, (t, depth) {
-        if (t == (depth == 0 ? s : shiftLooseBVars(s, depth))) found = true;
+        final shifted = depth == 0 ? s : shiftLooseBVars(s, depth);
+        if (t == shifted) all++;
+        if (isSup(t) && (t as IrApp).arg == shifted) inSup++;
       });
-      return found;
+      return all > inSup;
     }
 
     String nameOf(int i) => scope.nameAt(scope.length - context.length + i);
@@ -1307,7 +1314,7 @@ final class _ModuleWriter {
       ];
       final others = [
         for (final (i, type) in hypotheses)
-          if (!memberships.contains(i) && !isSup(type) && mentions(type, s)) i,
+          if (!memberships.contains(i) && mentions(type, s)) i,
       ];
       for (final hb in others) {
         for (final hx in memberships) {
@@ -1322,13 +1329,19 @@ final class _ModuleWriter {
     }
     if (facts.isEmpty) return null;
     // A bound on `|t|` split first, as in [_absoluteValueAlternative]
-    // (`|u(n) − Sup(S)| < ε`).
+    // (`|u(n) − Sup(S)| < ε`). At most [_maxSupremumFacts], each elaborated
+    // through the definitions.
     return [
-      for (final f in facts) '(try have := $f)',
+      for (final f in facts.take(_maxSupremumFacts)) '(try have := $f)',
       '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
           '| skip) <;> linarith',
     ].join('; ');
   }
+
+  /// The most candidate facts [_supremumAlternative] tries (since 0.38.0):
+  /// each `try have` costs elaboration (heartbeats the whole declaration
+  /// shares).
+  static const _maxSupremumFacts = 12;
 
   /// The heartbeat budget (in Lean's thousands) of a theorem whose
   /// structured proof contains a search: fifty times Lean's default
