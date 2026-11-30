@@ -523,13 +523,13 @@ theorem t(M: Type, i1: CommMonoid(M), i2: CommMonoid(M), s: Finset(ℕ),
         ),
         isTrue,
       );
-      // An ascription is still outside the subset: not dropped.
+      // An ascription (since 0.32.0): the term at the stated type.
       expect(
         runs(
           'theorem t(p: Prop, h: p ∧ p): p',
           'obtain ⟨a, b⟩ : p ∧ p := h\nexact a',
         ),
-        isFalse,
+        isTrue,
       );
     });
   });
@@ -850,6 +850,22 @@ theorem square_plus_one(x ∈ ℝ): x^2 + 1 > 0
 
     test('positivity: a square plus one', () {
       expect(proves('square_plus_one', 'positivity'), isTrue);
+    });
+  });
+
+  group('`x ^ (k + 1)` at ℝ (0.32.0)', () {
+    test('`ring` rewrites it to `x ^ k * x`, by Mathlib\'s `pow_succ`', () {
+      // No definitional equality at ℝ: rewritten by the ℝ helper, then a
+      // ring identity in the atom `(1 + x) ^ k`.
+      expect(
+        runs(
+          'theorem t(x ∈ ℝ, k ∈ ℕ): (1 + x)^(k + 1) = (1 + x)^k + x * (1 + x)^k',
+          'ring',
+          mathlib: true,
+          fallback: true,
+        ),
+        isTrue,
+      );
     });
   });
 

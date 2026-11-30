@@ -177,6 +177,12 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
   final statement = tc.piOver(xs, eqAt(xs));
 
   final (head, args) = appSpine(value);
+  // Course-of-values recursion by a window (since 0.32.0: `fib`); any other
+  // `Prod.fst` goes on to the paths below.
+  if (head is Const && '${head.name}' == 'Prod.fst') {
+    final proof = _windowProof(tc, theirs, xs, value, result, level);
+    if (proof != null) return (statement, proof);
+  }
   final rec = head is Const ? env[head.name] : null;
   if (rec is! RecursorDecl) {
     // Not recursive: the values are definitionally equal.
@@ -272,6 +278,141 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
     xs[m],
   ]);
   return (statement, tc.lamOver(xs, proof));
+}
+
+/// The proof of `∀ xs, theirs xs = native xs` (over the locals [xs]) when
+/// [value], native's body, is course-of-values recursion by a window
+/// (`native_elaborator.dart`'s `_natCourseOfValues`, since 0.32.0):
+/// `(Nat.rec (λ _, W) base step n).1`, `W = R × (R × … R)` holding `c`
+/// consecutive values. Null for any other shape.
+///
+/// By `Nat.rec` on `n`, the window at `k` is the tuple `(theirs(k), …,
+/// theirs(k + c − 1))` (`P k`):
+/// - at 0, both sides compute (`base`, and Lean's `theirs` at numerals);
+/// - at `k + 1`, `congrArg (step k) ih`: its left side unfolds to the
+///   window at `k + 1`, its right side to `(theirs(k + 1), …, body(theirs
+///   k, …))`, whose last component is `theirs(k + c)` by Lean's own
+///   equation (a definitional one: Lean compiles it by structural
+///   recursion).
+///
+/// Then `theirs n = (tuple n).1 = (window n).1 = native n`: `Eq.symm` of
+/// `congrArg Prod.fst (P n)`. The kernel checks every unfolding. For
+/// [_statementAndProof], when native's body has `Prod.fst` at its head.
+Expr? _windowProof(
+  TypeChecker tc,
+  DefinitionDecl theirs,
+  List<FVar> xs,
+  Expr value,
+  Expr result,
+  Level level,
+) {
+  final (fst, fstArgs) = appSpine(value);
+  if (fst is! Const || fstArgs.length != 3) return null;
+  final (rec, recArgs) = appSpine(fstArgs[2]);
+  if (rec is! Const || '${rec.name}' != 'Nat.rec' || recArgs.length != 4) {
+    return null;
+  }
+  final [motive, base, step, major] = recArgs;
+  final m = xs.indexWhere((x) => identical(x, major));
+  if (m < 0 || motive is! Lam || motive.body.hasLooseBVars) return null;
+  final window = motive.body;
+  // The window's component types `R`, and its suffixes `W_c … W_1`.
+  final suffixes = <Expr>[];
+  for (var w = window; ;) {
+    suffixes.add(w);
+    final (p, ps) = appSpine(w);
+    if (p is Const && '${p.name}' == 'Prod' && ps.length == 2) {
+      w = ps[1];
+    } else {
+      break;
+    }
+  }
+  final c = suffixes.length;
+  if (c < 2) return null;
+  final nat = Const(KName.parse('Nat'), const []);
+  Expr plus(Expr k, int i) => i == 0
+      ? k
+      : mkApp(
+          Const(KName.parse('HAdd.hAdd'), const [
+            Level.zero,
+            Level.zero,
+            Level.zero,
+          ]),
+          [
+            nat,
+            nat,
+            nat,
+            mkApp(Const(KName.parse('instHAdd'), const [Level.zero]), [
+              nat,
+              Const(KName.parse('instAddNat'), const []),
+            ]),
+            k,
+            mkApp(Const(KName.parse('OfNat.ofNat'), const [Level.zero]), [
+              nat,
+              NatLit(BigInt.from(i)),
+              App(
+                Const(KName.parse('instOfNatNat'), const []),
+                NatLit(BigInt.from(i)),
+              ),
+            ]),
+          ],
+        );
+  List<Expr> at(Expr t) => [...xs.sublist(0, m), t, ...xs.sublist(m + 1)];
+  Expr their(Expr k, int i) =>
+      mkApp(Const(theirs.name, const []), at(plus(k, i)));
+  // `(theirs(k), …, theirs(k + c − 1))`, nested as the window.
+  Expr tuple(Expr k) {
+    var acc = their(k, c - 1);
+    for (var i = c - 2; i >= 0; i--) {
+      acc = mkApp(Const(KName.parse('Prod.mk'), fst.levels), [
+        result,
+        suffixes[i + 1],
+        their(k, i),
+        acc,
+      ]);
+    }
+    return acc;
+  }
+
+  final windowLevel = _levelOf(tc, window);
+  Expr aux(Expr k) =>
+      mkApp(Const(rec.name, rec.levels), [motive, base, step, k]);
+  Expr p(Expr k) =>
+      mkApp(Const(KNames.eq, [windowLevel]), [window, aux(k), tuple(k)]);
+  final k = tc.mkLocal(KName.parse('k'), nat);
+  final ih = tc.mkLocal(KName.parse('ih'), p(k));
+  final baseProof = mkApp(Const(_eqRefl, [windowLevel]), [window, base]);
+  final stepProof = tc.lamOver(
+    [k, ih],
+    mkApp(Const(KName.parse('congrArg'), [windowLevel, windowLevel]), [
+      window,
+      window,
+      aux(k),
+      tuple(k),
+      App(step, k),
+      ih,
+    ]),
+  );
+  final j = tc.mkLocal(KName.parse('n'), nat);
+  final windows = mkApp(Const(KName.parse('Nat.rec'), const [Level.zero]), [
+    tc.lamOver([j], p(j)),
+    baseProof,
+    stepProof,
+    xs[m],
+  ]);
+  // `Prod.fst` at the window: the first component.
+  final first = mkApp(Const(fst.name, fst.levels), [result, suffixes[1]]);
+  final projected = mkApp(
+    Const(KName.parse('congrArg'), [windowLevel, level]),
+    [window, result, aux(xs[m]), tuple(xs[m]), first, windows],
+  );
+  final proof = mkApp(Const(KName.parse('Eq.symm'), [level]), [
+    result,
+    App(first, aux(xs[m])),
+    App(first, tuple(xs[m])),
+    projected,
+  ]);
+  return tc.lamOver(xs, proof);
 }
 
 /// The level `u` of the type [type] (`type : Sort u`), for `Eq` and

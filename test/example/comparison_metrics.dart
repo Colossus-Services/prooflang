@@ -218,6 +218,8 @@ String renderTable(
       case InductionStep(:final zero, :final succ):
         step(zero);
         step(succ);
+      case StrongInductionStep(:final body):
+        step(body);
     }
   }
 

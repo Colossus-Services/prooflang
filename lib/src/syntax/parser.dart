@@ -1273,6 +1273,26 @@ final class Parser {
       _expectLineEnd('after the induction variable');
       return _parseInduction(start, variable);
     }
+    // `induction n strong, ih:`, then one block (since 0.32.0).
+    if (_atWord('induction') &&
+        _peek().kind == TokenKind.identifier &&
+        _peek(2).kind == TokenKind.identifier &&
+        _peek(2).lexeme == 'strong') {
+      _advance(); // 'induction'
+      final variable = _expectIdentifier("after 'induction'");
+      _advance(); // 'strong'
+      _expect(
+        TokenKind.comma,
+        "after 'strong'",
+        hints: ['name the hypothesis: `induction n strong, ih:`'],
+      );
+      final hypothesis = _expectIdentifier('naming the induction hypothesis');
+      _expectColon('after the induction hypothesis name');
+      _expectLineEnd('after `induction n strong, ih:`');
+      _expectIndent('with the proof of the induction step');
+      final body = _parseStructuredProof();
+      return StrongInductionStep(_spanFrom(start), variable, hypothesis, body);
+    }
     if (_atWord('strategy')) {
       _advance();
       final name = _expectIdentifier("after 'strategy'");

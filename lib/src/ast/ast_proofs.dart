@@ -260,6 +260,37 @@ final class InductionStep extends ProofStep {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitInductionStep(this);
 }
 
+/// `induction n strong, ih:` (since 0.32.0), then one block: the goal
+/// proved for `n` with `ih: ∀ k ∈ ℕ: k < n → G(k)` in context, the goal at
+/// every smaller number. `n` is a variable of ℕ in context that no later
+/// variable mentions; the hypotheses that mention it are generalized (they
+/// stay, and `ih` asks them of each smaller number). `n` stays nameable
+/// (Lean's case names it again).
+/// A closing step (Lean's `induction n using Nat.strongRecOn with | ind n
+/// ih => …`).
+final class StrongInductionStep extends ProofStep {
+  final Identifier variable;
+  final Identifier hypothesis;
+  final StructuredProof body;
+
+  const StrongInductionStep(
+    super.span,
+    this.variable,
+    this.hypothesis,
+    this.body,
+  );
+
+  @override
+  Map<String, Object?> get fields => {
+    'variable': variable,
+    'hypothesis': hypothesis,
+    'body': body,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitStrongInductionStep(this);
+}
+
 /// `split` (since 0.26.0), then a `left:` and a `right:` block: a goal `A ∧
 /// B` (or `A ↔ B`) proved part by part, `A` (`A → B`) by the left block and
 /// `B` (`B → A`) by the right. A closing step (Lean's `constructor`).

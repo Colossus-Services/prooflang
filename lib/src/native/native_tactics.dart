@@ -885,10 +885,20 @@ final class _TacticParser {
         if (patterns != null && patterns.isNotEmpty) return _RCases(patterns);
       case 'obtain' when rest.contains(':='):
         final at = rest.indexOf(':=');
+        var patternText = rest.substring(0, at).trim();
+        var term = _termOrNull(rest.substring(at + 2).trim());
+        // `obtain p : T := t` (since 0.32.0): `t` at `T`, as an ascription
+        // (`obtain rfl | rfl : n = 0 ∨ n = 1 := by omega`). Patterns have no
+        // `:` of their own, so the first ` : ` ends the pattern.
+        final colon = patternText.indexOf(' : ');
+        if (colon > 0 && term != null) {
+          final type = _termOrNull(patternText.substring(colon + 3).trim());
+          patternText = patternText.substring(0, colon).trim();
+          term = type == null ? null : _AscriptionTerm(term, type);
+        }
         final pattern = _patternsOrNull(
-          () => [_PatternParser(rest.substring(0, at).trim()).single()],
+          () => [_PatternParser(patternText).single()],
         );
-        final term = _termOrNull(rest.substring(at + 2).trim());
         if (pattern != null && term != null) {
           return _RCases(pattern, term: term);
         }
@@ -4062,6 +4072,23 @@ final class _Run {
       if (object != null && !field.contains('.')) {
         final found = _dot(object, _subst(tc.localOf(object).type), field);
         if (found.isNotEmpty) return found;
+      }
+      // `h.2.1`: projections in a chain (since 0.32.0), each part a field
+      // number of the one before (`h : a ∧ b ∧ c`, `h.2.1 : b`).
+      if (object != null &&
+          field.split('.').every((p) => RegExp(r'^\d+$').hasMatch(p))) {
+        Expr value = object;
+        Expr? type = _subst(tc.localOf(object).type);
+        for (final part in field.split('.')) {
+          final found = _dot(value, type!, part);
+          if (found.isEmpty || found.first.$3 != null) {
+            type = null;
+            break;
+          }
+          (value, type, _) = found.first;
+          type = _subst(type);
+        }
+        if (type != null) return [(value, type, null)];
       }
     }
     // `c.f` on a constant (`Nat.prime_def.symm`): the constant's leading

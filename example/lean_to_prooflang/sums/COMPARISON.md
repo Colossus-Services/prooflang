@@ -74,7 +74,6 @@ proof bernoulli:
             strategy automatic
         succ k, ih:
             have power: (1 + x)^(k + 1) = (1 + x)^k * (1 + x)
-                by: exact pow_succ (1 + x) k
             have positive: 0 ≤ 1 + x
             have product: (1 + k * x) * (1 + x) ≤ (1 + x)^k * (1 + x)
                 by: exact mul_le_mul_of_nonneg_right ih positive
@@ -121,6 +120,10 @@ proof gauss:
   and no induction on other inductive types.
 - No hypothesis may mention the induction variable. Lean would move it
   into the goal. State it in the goal (`P → Q`) instead.
-- At ℤ the native ring rewrites a power `x^(k + 1)` to `x^k · x` itself
-  (Init's `Int.pow_succ`). At ℕ and ℝ it does not, so the examples state
-  it as a claim (`power`).
+- A power `x^(k + 1)` is `x^k · x` to the native ring at ℕ (by
+  unfolding), ℤ (Init's `Int.pow_succ`) and, since 0.32.0, ℝ (Mathlib's
+  `pow_succ`), and to the ℕ linear closers. So v0.32.0 dropped the
+  `power` claims of `geometric_sum` and `lt_two_pow`. Bernoulli's stays,
+  proved by `strategy automatic` (v0.31.0 cited `pow_succ`): its goal is
+  an inequality, and the ℝ linear closers read `(1 + x)^(k + 1)` as an
+  atom.

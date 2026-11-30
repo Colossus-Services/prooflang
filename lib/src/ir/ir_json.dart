@@ -235,6 +235,13 @@ abstract final class IrJson {
         'zero': proof(zero),
         'succ': proof(succ),
       },
+    // Since 0.32.0, as compatible an addition.
+    IrStrongInductionProof(:final variable, :final hypothesis, :final body) => {
+      'kind': 'strongInduction',
+      'variable': variable,
+      'hypothesis': hypothesis,
+      'body': proof(body),
+    },
     IrTacticProof(:final text) => {'kind': 'tactic', 'text': text},
     IrStrategyProof(:final name, :final args) => {
       'kind': 'strategy',

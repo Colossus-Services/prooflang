@@ -172,6 +172,10 @@ final class AstPrinter {
           '${_branches(left, right, lineIndent)}',
     SplitStep(:final left, :final right) =>
       'split\n${_branches(left, right, lineIndent)}',
+    // `induction n strong, ih:`, then its proof one level deeper.
+    StrongInductionStep(:final variable, :final hypothesis, :final body) =>
+      'induction ${variable.name} strong, ${hypothesis.name}:\n'
+          '$lineIndent$_step${_proofStep(body, '$lineIndent$_step')}',
     // `induction n`, then each case's label one level deeper and its proof
     // one level deeper still.
     InductionStep(

@@ -291,6 +291,10 @@ theorem natCast_zero : ((0 : ℕ) : ℝ) = 0 := Nat.cast_zero
 
 theorem natCast_one : ((1 : ℕ) : ℝ) = 1 := Nat.cast_one
 
+-- Since 0.32.0: `x ^ (n + 1) = x ^ n * x`, which the native ring rewrites
+-- by (at ℝ, powers are no recursion on the exponent).
+theorem pow_succ (a : ℝ) (n : ℕ) : a ^ (n + 1) = a ^ n * a := _root_.pow_succ a n
+
 -- Since 0.31.0, for the sums example (Bernoulli's inequality): a bound
 -- multiplied by a nonnegative factor, by Mathlib's name.
 theorem mul_le_mul_of_nonneg_right {a b c : ℝ} (h : b ≤ c) (hc : 0 ≤ a) :

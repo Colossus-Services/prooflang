@@ -265,6 +265,38 @@ final class InductionCasesPlan extends ProofPlan {
   );
 }
 
+/// `induction n strong, ih:` (since 0.32.0): the goal by [body] under
+/// [context] and `ih` ([hypothesis], of [hypothesisType], the goal at every
+/// smaller number). [variable]: `n`'s position in [context]; [generalized]
+/// the positions of the hypotheses that mention it
+/// ([IrStrongInductionProof.generalized]).
+final class StrongInductionPlan extends ProofPlan {
+  final int variable;
+  final String hypothesis;
+  final IrTerm hypothesisType;
+  final ProofPlan body;
+  final List<IrContextEntry> context;
+  final List<int> generalized;
+
+  const StrongInductionPlan(
+    this.variable,
+    this.hypothesis,
+    this.hypothesisType,
+    this.body,
+    this.context, {
+    this.generalized = const [],
+  });
+
+  /// The context [body] proves the goal in: [context], then `ih`.
+  List<IrContextEntry> get bodyContext => [
+    ...context,
+    IrContextEntry(
+      IrBinder(hypothesis, hypothesisType),
+      ContextKind.hypothesis,
+    ),
+  ];
+}
+
 /// [context], then the `succ` case's `k : ℕ` ([natType]) and its induction
 /// hypothesis: the context [InductionCasesPlan.succ] is planned in, and the
 /// codegen and the native build prove it in.
@@ -713,6 +745,30 @@ final class ProofPlanner {
           branch(c.disjunction.right, c.right, 'right'),
           List.unmodifiable(o.context),
         );
+      case final IrStrongInductionProof s:
+        // One case: the goal itself (under `ih`), as an obligation of its
+        // own.
+        final ih = IrContextEntry(
+          IrBinder(s.hypothesis, s.hypothesisType),
+          ContextKind.hypothesis,
+        );
+        return StrongInductionPlan(
+          s.variable,
+          s.hypothesis,
+          s.hypothesisType,
+          plan(
+            IrObligation(
+              id: '${o.id}:step',
+              origin: o.origin,
+              context: [...o.context, ih],
+              goal: shiftLooseBVars(o.goal, 1),
+              proof: s.body,
+              span: s.span,
+            ),
+          ),
+          List.unmodifiable(o.context),
+          generalized: s.generalized,
+        );
       case final IrInductionProof i:
         // Each case an obligation of its own: `zero` under the context,
         // `succ` under it, `k` and `ih`.
@@ -831,10 +887,21 @@ final class ProofPlanner {
               obligationId: o.id,
             );
           case 'automatic':
-            return PortfolioPlan(
-              automaticPortfolio,
-              absoluteValues: _absoluteValues(o.context, o.goal),
-            );
+            return PortfolioPlan([
+              // `P ∨ ¬P`, excluded middle (since 0.32.0: a `cases`
+              // step's `Prime(m) ∨ ¬Prime(m)`), which no other alternative
+              // proves for a defined `P`. Only for that goal, so other
+              // portfolios stay as they were.
+              if (o.goal
+                  case IrBinary(
+                    op: IrBinaryOp.or,
+                    :final left,
+                    right: IrUnary(op: IrUnaryOp.not, operand: final negated),
+                  )
+                  when negated == left)
+                'exact Classical.em _',
+              ...automaticPortfolio,
+            ], absoluteValues: _absoluteValues(o.context, o.goal));
         }
         // Strategy names are validated at elaboration, so this is a bug.
         throw StateError('no plan for strategy $name');

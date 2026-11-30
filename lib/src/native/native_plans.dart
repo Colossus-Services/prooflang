@@ -97,6 +97,8 @@ final class NativePlanProver {
         return _split(plan, context, goal);
       case InductionCasesPlan():
         return _inductionCases(plan, context, goal);
+      case StrongInductionPlan():
+        return _strongInduction(plan, context, goal);
       case LemmaPlan(:final tactic, :final lemmas) when lemmas.isNotEmpty:
         // `strategy simplify(using = [l…])` / `rewrite(…)`: the lemmas
         // through the native tactics (`simp only [l…]`, `rw [l…]`), what
@@ -486,6 +488,64 @@ final class NativePlanProver {
         tc.lamOver([k, ih], succCase),
         n,
       ]),
+    );
+  }
+
+  /// `induction n strong, ih:` (since 0.32.0): `Nat.strongRecOn (motive :=
+  /// λ n, H₁ n → … → G n) n (λ n' ih h₁' …, step) h₁ …`, the step's proof
+  /// under the context with `n'` in `n`'s place, each generalized
+  /// hypothesis `hᵢ : Hᵢ n` a new `hᵢ' : Hᵢ n'` (the other entries do not
+  /// mention `n`, so they stay), and `ih`. For [prove], on a
+  /// [StrongInductionPlan].
+  Expr _strongInduction(
+    StrongInductionPlan plan,
+    List<IrContextEntry> context,
+    IrTerm goal,
+  ) {
+    final step = prove(
+      plan.body,
+      plan.bodyContext,
+      ir.shiftLooseBVars(goal, 1),
+    );
+    final tc = TypeChecker(env);
+    final (locals, g) = _open(tc, _statement(context, goal), context.length);
+    final n = locals[plan.variable];
+    final nat = Const(KName.parse('Nat'), const []);
+    final name = KName.parse(context[plan.variable].binder.name);
+    final hypotheses = [for (final i in plan.generalized) locals[i]];
+    final motive = Lam(name, nat, abstractFVars(tc.piOver(hypotheses, g), [n]));
+    final m = tc.mkLocal(name, nat);
+    final args = [...locals]..[plan.variable] = m;
+    // The generalized hypotheses at `m`, after `ih` (as the motive takes
+    // them).
+    final atM = <FVar>[];
+    for (final i in plan.generalized) {
+      final h = tc.mkLocal(
+        KName.parse(context[i].binder.name),
+        instantiate1(abstractFVars(tc.localOf(locals[i]).type, [n]), m),
+      );
+      atM.add(h);
+      args[i] = h;
+    }
+    // `ih`'s type as the step's proof states it (`∀ k, k < m → H k → G k`,
+    // the recursor's `∀ k, k < m → motive k` by unfolding).
+    final premise = tc.whnf(tc.infer(mkApp(step, args)));
+    if (premise is! Pi) {
+      throw const NotNative(
+        '`induction … strong`: a step without its hypothesis',
+      );
+    }
+    final ih = tc.mkLocal(KName.parse(plan.hypothesis), premise.type);
+    return tc.lamOver(
+      locals,
+      mkApp(
+        mkApp(Const(KName.parse('Nat.strongRecOn'), [Level.zero]), [
+          motive,
+          n,
+          tc.lamOver([m, ih, ...atM], mkApp(step, [...args, ih])),
+        ]),
+        hypotheses,
+      ),
     );
   }
 

@@ -1,3 +1,55 @@
+## 0.32.0
+
+ProofLang has strong induction. A new example,
+`example/lean_to_prooflang/recursion`, proves that `fib(n) ≥ 1` for `n ≥
+1`, `fib(n) < 2ⁿ` (the hypothesis at `n − 2` and `n − 1`), the sum of the
+Fibonacci numbers, and that every `m ≥ 2` has a prime factor, without
+Mathlib's lemma. Each theorem has a Lean tactic version and a
+structured-steps version. All 8 obligations are proved with Lean and
+natively. v0.31.0 proved 1 of the tactic module's 4 natively (it could
+not compile `fib`), and the automated module did not parse.
+
+- **`induction n strong, ih:`:** a closing step with one block, `ih: ∀ k ∈
+  ℕ: k < n → G(k)` in context.
+  - A hypothesis that mentions `n` is generalized, as Lean's `induction`
+    does: it stays in context, and `ih` asks it of each `k`.
+  - Lean: `induction n using Nat.strongRecOn with | ind n ih => …`.
+  - Natively: `Nat.strongRecOn`, its motive the goal and the generalized
+    hypotheses as functions of `n`.
+  - `IrStrongInductionProof` (JSON kind `strongInduction`) and
+    `StrongInductionPlan`.
+- **Course-of-values definitions natively:** a `match` on ℕ with arms `0`,
+  …, `c − 1` and `k + c` (up to 4) compiles natively, by `Nat.rec` over a
+  window of `c` values. So `fib(k + 2) = fib(k) + fib(k + 1)` holds by
+  unfolding. Offline verification links Lean's compilation to it by a
+  proof over the windows.
+- **ℕ, natively:**
+  - Linear arithmetic combines any number of facts. When one or two do not
+    suffice, the exact simplex finds natural coefficients. A fractional
+    solution is scaled by its common denominator, which then cancels
+    (`Nat.le_of_mul_le_mul_left`).
+  - `a − b + b = a` where `b ≤ a` follows (`Nat.sub_add_cancel`), as
+    `omega` has it.
+  - `a ≠ b` hypotheses split into `a < b` and `a > b` (at most two).
+  - A disjunction `t = c₀ ∨ … ∨ t = cₙ` of consecutive numerals holds case
+    by case from bounds on `t`, as over ℤ since 0.30.0.
+  - `a < b ∨ a ≥ b` by `Nat.lt_or_ge`, and `P ∨ ¬P` by `Classical.em`.
+  - `b^(x + c)` is `b^c · b^x` (up to `c = 16`), for the ring and the
+    linear closers.
+  - A variable replaced by its equation may leave an identity by
+    unfolding (`fib(0) = 0` once `n = 0`).
+- **ℝ, natively:** the ring rewrites `x^(k + 1)` to `x^k · x` by Mathlib's
+  `pow_succ`, as ℤ's does since 0.31.0. The sums example drops two
+  `power` claims, and Bernoulli's is proved by `strategy automatic`.
+- **Native tactics:** `obtain p : T := t` (the term at `T`), projections
+  in a chain (`hd.2.1`), and an ascription inside an ascription cast whole
+  (`((k + 1 : ℕ) : ℝ)`).
+- **`strategy automatic` in Lean:** `exact Classical.em _` first, for a
+  goal `P ∨ ¬P` only.
+- **The snapshot** adds `Nat.strongRecOn`, `Nat.le_of_mul_le_mul_left`,
+  `Nat.sub_add_cancel`, `Nat.lt_or_ge`, `Prod` with its constructor and
+  projections, and the ℝ helper `pow_succ`.
+
 ## 0.31.0
 
 ProofLang has an `induction` step. A new example,

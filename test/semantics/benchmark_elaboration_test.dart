@@ -190,6 +190,7 @@ String _render(Compilation c) {
         IrCasesProof() => 'cases',
         IrSplitProof() => 'split',
         IrInductionProof() => 'induction',
+        IrStrongInductionProof() => 'strong induction',
       };
       out.writeln(
         '  obligation $origin [$proof]: ${printer.sequent(o.context, o.goal)}',

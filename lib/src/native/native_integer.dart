@@ -333,10 +333,40 @@ extension _IntegerArithmetic on NativeProver {
   /// `Nat.pow` on the absolute value, not by recursion on the exponent.
   /// For [NativeProver._intRing], when the direct identity fails: `a ^ (j +
   /// 1) = a ^ j * a`, an induction's `succ` case.
-  Expr? _intRingByPowSucc(TypeChecker tc, Expr goal) {
-    if (_intEquation(tc, goal) == null) return null;
-    // The first `x ^ (e + 1)` at ℤ, outside binders, `e` no numeral: the
-    // power, `x` and `e`.
+  Expr? _intRingByPowSucc(TypeChecker tc, Expr goal) => _ringByPowSucc(
+    tc,
+    goal,
+    carrier: NativeProver._c('Int'),
+    isCarrier: _isInt,
+    lemma: 'Int.pow_succ',
+    close: (rewritten) => _intRing(tc, rewritten),
+  );
+
+  /// The equation [goal] at [carrier] ([isCarrier] its test) with its
+  /// first power `x ^ (e + 1)` rewritten to `x ^ e * x` by [lemma] (`(x :
+  /// carrier) (e : ℕ) : x ^ e.succ = x ^ e * x`, or with `e + 1`), then
+  /// [close]d (which rewrites the next one), or null when there is none.
+  /// Since 0.31.0 at ℤ ([_intRingByPowSucc], Init's `Int.pow_succ`), since
+  /// 0.32.0 also at ℝ (`_realRing`, Mathlib's `pow_succ` by its ℝ helper):
+  /// neither carrier computes its powers by recursion on the exponent.
+  Expr? _ringByPowSucc(
+    TypeChecker tc,
+    Expr goal, {
+    required Expr carrier,
+    required bool Function(Expr) isCarrier,
+    required String lemma,
+    required Expr? Function(Expr) close,
+  }) {
+    final (eqHead, eqArgs) = appSpine(tc.whnfCore(goal));
+    if (eqHead is! Const ||
+        '${eqHead.name}' != 'Eq' ||
+        eqArgs.length != 3 ||
+        !isCarrier(eqArgs[0])) {
+      return null;
+    }
+    if (env[KName.parse(lemma)] == null) return null;
+    // The first `x ^ (e + 1)` at the carrier, outside binders, `e` no
+    // numeral: the power, `x` and `e`.
     (Expr, Expr, Expr)? found;
     void visit(Expr t) {
       if (found != null || t.hasLooseBVars) return;
@@ -344,7 +374,7 @@ extension _IntegerArithmetic on NativeProver {
       if (h is Const &&
           '${h.name}' == 'HPow.hPow' &&
           xs.length == 6 &&
-          _isInt(xs[0]) &&
+          isCarrier(xs[0]) &&
           _isNat(xs[1])) {
         final (add, ys) = appSpine(xs[5]);
         if (add is Const &&
@@ -368,28 +398,27 @@ extension _IntegerArithmetic on NativeProver {
     final (power, x, e) = found!;
     // `x ^ e.succ = x ^ e * x` (Init states `e.succ`): the kernel takes it
     // at the goal's `x ^ (e + 1)`, the same power by unfolding `+`. Its
-    // right side as Init states it.
-    final eq = mkApp(NativeProver._c('Int.pow_succ'), [x, e]);
+    // right side as the lemma states it.
+    final eq = mkApp(NativeProver._c(lemma), [x, e]);
     final (_, sides) = appSpine(tc.whnfCore(tc.infer(eq)));
     if (sides.length != 3 || !NativeProver._defEqWithin(tc, sides[1], power)) {
       return null;
     }
     final body = abstractOccurrences(goal, power);
     final rewritten = instantiate1(body, sides[2]);
-    final proof = _intRing(tc, rewritten);
+    final proof = close(rewritten);
     if (proof == null) return null;
-    final integer = NativeProver._c('Int');
     final rewrite = mkApp(
       NativeProver._c('congrArg', [
         NativeProver._one.single,
         NativeProver._one.single,
       ]),
       [
-        integer,
+        carrier,
         Sort(Level.zero),
         power,
         sides[2],
-        Lam(KName.parse('z'), integer, body),
+        Lam(KName.parse('z'), carrier, body),
         eq,
       ],
     );

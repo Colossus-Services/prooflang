@@ -250,6 +250,7 @@ final class _ModuleWriter {
     ) => _specUsesSearch(left) || _specUsesSearch(right),
     IrInductionProof(:final zero, :final succ) =>
       _specUsesSearch(zero) || _specUsesSearch(succ),
+    IrStrongInductionProof(:final body) => _specUsesSearch(body),
     _ => false,
   };
 
@@ -373,6 +374,9 @@ final class _ModuleWriter {
         yield succGoal;
         yield* _proofTerms(zero);
         yield* _proofTerms(succ);
+      case IrStrongInductionProof(:final hypothesisType, :final body):
+        yield hypothesisType;
+        yield* _proofTerms(body);
       case IrCalcProof(:final terms, :final proofs):
         yield* terms;
         for (final l in proofs) {
@@ -903,6 +907,27 @@ final class _ModuleWriter {
           _line('$pad·');
           _emitPlan(part, scope, parts, indent + 2, leanName, inSteps: true);
         }
+      // `induction n using Nat.strongRecOn with | ind n ih => …` (since
+      // 0.32.0): Lean's case names `n` again, as ProofLang keeps it, so
+      // the scope's name for it is the case's.
+      case StrongInductionPlan(
+        :final variable,
+        :final hypothesis,
+        :final body,
+        context: final outer,
+      ):
+        final n = scope.nameAt(scope.length - outer.length + variable);
+        final inner = scope.child(hypothesis);
+        _line('${pad}induction $n using Nat.strongRecOn with');
+        _line('$pad| ind $n ${inner.last} =>');
+        _emitPlan(
+          body,
+          inner,
+          plan.bodyContext,
+          indent + 4,
+          leanName,
+          inSteps: true,
+        );
       // `induction n with | zero => … | succ k ih => …` (since 0.31.0). `n`
       // stays in the ProofLang context of each case, unused (its goals
       // have `0` and `k + 1` in its place), so the scope keeps its name:

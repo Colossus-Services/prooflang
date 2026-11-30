@@ -1,0 +1,118 @@
+module RecursionAutomated
+
+-- The theorems of Recursion.prooflang with ProofLang's `induction n
+-- strong, ih:` step instead of Lean tactic blocks: one case, with `ih` the
+-- goal at every smaller number. Compare COMPARISON.md.
+
+import Recursion
+
+-- `n ≥ 1` mentions `n`: the step generalizes it, so `ih` asks it of each
+-- smaller number too (`ih: ∀ k ∈ ℕ: k < n → k ≥ 1 → fib(k) ≥ 1`).
+theorem fib_pos(n ∈ ℕ, h: n ≥ 1): Recursion.fib(n) ≥ 1
+
+proof fib_pos:
+    induction n strong, ih:
+        cases small: n < 3 ∨ n ≥ 3
+            left:
+                have values: n = 1 ∨ n = 2
+                cases e: n = 1 ∨ n = 2
+                    left:
+                        have value: Recursion.fib(n) = 1
+                        strategy automatic
+                    right:
+                        have value: Recursion.fib(n) = 1
+                        strategy automatic
+            right:
+                have shape: ∃ k ∈ ℕ: n = k + 3
+                    use n - 3
+                    strategy automatic
+                obtain k ∈ ℕ, hk: n = k + 3
+                have before: Recursion.fib(k + 2) ≥ 1
+                have step: Recursion.fib(n) = Recursion.fib(k + 1) + Recursion.fib(k + 2)
+                strategy automatic
+
+-- Fibonacci's recursion reaches two steps back: `ih` at `k` and `k + 1`.
+theorem fib_lt(n ∈ ℕ): Recursion.fib(n) < 2^n
+
+proof fib_lt:
+    induction n strong, ih:
+        cases small: n < 2 ∨ n ≥ 2
+            left:
+                have values: n = 0 ∨ n = 1
+                cases e: n = 0 ∨ n = 1
+                    left:
+                        have value: Recursion.fib(n) = 0
+                        have power: 2^n = 1
+                        strategy automatic
+                    right:
+                        have value: Recursion.fib(n) = 1
+                        have power: 2^n = 2
+                        strategy automatic
+            right:
+                have shape: ∃ k ∈ ℕ: n = k + 2
+                    use n - 2
+                    strategy automatic
+                obtain k ∈ ℕ, hk: n = k + 2
+                have a: Recursion.fib(k) < 2^k
+                have b: Recursion.fib(k + 1) < 2^(k + 1)
+                have step: Recursion.fib(n) = Recursion.fib(k) + Recursion.fib(k + 1)
+                have power: 2^n = 4 * 2^k
+                strategy automatic
+
+-- By ordinary induction: the sum's step is one more Fibonacci number.
+theorem fib_sum(n ∈ ℕ): Recursion.fibSum(n) + 1 = Recursion.fib(n + 2)
+
+proof fib_sum:
+    induction n
+        zero:
+            strategy automatic
+        succ k, ih:
+            have sum: Recursion.fibSum(k + 1) = Recursion.fibSum(k) + Recursion.fib(k + 1)
+            have next: Recursion.fib(k + 1 + 2) = Recursion.fib(k + 1) + Recursion.fib(k + 2)
+            strategy automatic
+
+-- Every number from 2 on has a prime factor: itself, or one of a smaller
+-- divisor's, by `ih` (and `m ≥ 2` generalized, as for `fib_pos`).
+theorem prime_factor:
+    given:
+        m ∈ ℕ
+        m ≥ 2
+    prove:
+        ∃ p ∈ ℕ: Recursion.Prime(p) ∧ p ∣ m
+
+proof prime_factor:
+    induction m strong, ih:
+        cases h: Recursion.Prime(m) ∨ ¬Recursion.Prime(m)
+            left:
+                use m
+                split
+                    left:
+                        strategy automatic
+                    right:
+                        strategy automatic
+            right:
+                have divisor: ∃ d ∈ ℕ: d ∣ m ∧ d ≠ 1 ∧ d ≠ m
+                    by:
+                        have hall : ¬ ∀ d, d ∣ m → d = 1 ∨ d = m := fun hall => h ⟨h₁, hall⟩
+                        rw [Classical.not_forall] at hall
+                        obtain ⟨d, hd⟩ := hall
+                        rw [Classical.not_imp, not_or] at hd
+                        exact ⟨d, hd.1, hd.2.1, hd.2.2⟩
+                obtain d ∈ ℕ, hd: d ∣ m, one: d ≠ 1, whole: d ≠ m
+                have nonzero: d ≠ 0
+                    by:
+                        rintro rfl
+                        rw [Nat.zero_dvd] at hd
+                        omega
+                have le: d ≤ m
+                    by: exact Nat.le_of_dvd (by omega) hd
+                have small: d < m
+                have big: d ≥ 2
+                have factor: ∃ p ∈ ℕ: Recursion.Prime(p) ∧ p ∣ d
+                obtain p ∈ ℕ, hp: Recursion.Prime(p), hpd: p ∣ d
+                use p
+                split
+                    left:
+                        strategy automatic
+                    right:
+                        by: exact Nat.dvd_trans hpd hd
