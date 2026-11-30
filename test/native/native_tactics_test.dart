@@ -862,6 +862,8 @@ theorem positive_min(d₁, d₂ ∈ ℝ, h₁: d₁ > 0, h₂: d₂ > 0): min(d�
 theorem product(m, t ∈ ℝ): |m * t| = |m| * |t|
 theorem cancel(m, e ∈ ℝ): (|m| + 1) * (e / (|m| + 1)) = e
 theorem scaled(m, x, e, k, j ∈ ℝ, hk: k = 2, hj: j = 3, hm: |m| + 1 > 0, hx: x < e / (|m| + 1)): (|m| + 1) * x < (|m| + 1) * (e / (|m| + 1))
+theorem squared(a ∈ ℝ, h: a = 2): a * a = 4
+theorem cast(n ∈ ℕ, h: (n: ℝ) > 5): (n: ℝ) > 3
 ''';
     late NativeModule m;
     setUpAll(() => m = NativeModule(source, mathlib: true));
@@ -910,6 +912,22 @@ theorem scaled(m, x, e, k, j ∈ ℝ, hk: k = 2, hj: j = 3, hm: |m| + 1 > 0, hx:
       // Two equations (four facts) besides `hm`, `hx` and the negated
       // goal: the products `hm · hx` still form.
       expect(proves('scaled', 'nlinarith'), isTrue);
+    });
+
+    test('an equation is still multiplied when the facts fit', () {
+      // `(a - 2)²`-style products of `h`'s halves bound `a · a` both ways.
+      expect(proves('squared', 'nlinarith'), isTrue);
+    });
+
+    test('a cast is one atom however Lean spells it', () {
+      // `Nat.cast n` and `NatCast.natCast n`: distinct heads, the kernel
+      // still compares them.
+      expect(proves('cast', 'linarith'), isTrue);
+      expect(proves('cast', 'have k : (n : ℝ) > 5 := h\nlinarith'), isTrue);
+    });
+
+    test('`exact by t; u` keeps `u` inside its `by`', () {
+      expect(proves('rewritten', 'exact by rw [h x, h a]; ring'), isTrue);
     });
   });
 

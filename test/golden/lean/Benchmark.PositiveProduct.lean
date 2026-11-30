@@ -33,8 +33,8 @@ theorem positive_product (a : ℝ) (b : ℝ) (h₁ : a > (0 : ℝ)) (h₂ : b > 
     | (intros; nlinarith; done)
     | (intros; positivity; done)
     | (intros; ring; done)
-    | (intros; field_simp; done)
     | (intros; aesop; done)
+    | (intros; field_simp; done)
 
 end Benchmark.PositiveProduct
 

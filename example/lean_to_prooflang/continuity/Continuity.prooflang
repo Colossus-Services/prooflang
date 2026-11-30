@@ -6,8 +6,6 @@ module Continuity
 -- The proofs are Lean tactic blocks, those of Baseline.lean word for word.
 -- Compare COMPARISON.md and ContinuityAutomated.prooflang.
 
-import lean Mathlib.Tactic.FieldSimp
-
 definition ContinuousAt(f: ℝ → ℝ, a ∈ ℝ) → Prop:
     ∀ ε ∈ ℝ: ε > 0 → ∃ δ ∈ ℝ: δ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ → |f(x) - f(a)| < ε
 

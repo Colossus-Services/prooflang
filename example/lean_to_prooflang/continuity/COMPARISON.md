@@ -45,17 +45,18 @@ automated proofs. What v0.27.0 added:
     (`|m| + 1 > 0` from `|m| ≥ 0`), not only for a positive constant. Such
     a proof does not expand a second non-constant denominator, so it
     cannot recurse.
-  - `nlinarith` multiplies inequalities only, not the halves of an
-    equation. Equations had pushed the facts past the products' limit, so
-    no products were formed.
-  - Atoms are compared in the kernel only when their heads agree. This
-    made the native build of this example about four times faster.
+  - Past the products' limit, `nlinarith` multiplies inequalities only,
+    not the halves of an equation. Equations had pushed the facts past
+    that limit, so no products were formed.
+  - Atoms skip the kernel comparison when they cannot be equal (`f(x)` and
+    `g(x)`, `|t|` and `min(u, v)`). This made the native build of this
+    example about four times faster.
 - **`strategy automatic`, in Lean:**
   - Before `linarith` runs, a bound on `|t|` is split by `abs_lt` or
-    `abs_le`, and `linarith` is given `|t| ≥ 0`, `t ≤ |t|` and `-|t| ≤ t`
+    `abs_le` (with `refine`, so `ε > |t|` splits too), and `linarith` is given `|t| ≥ 0`, `t ≤ |t|` and `-|t| ≤ t`
     for each `|t|` in the hypotheses and the goal. Lean's `linarith` does
     not see into `|·|`; ProofLang's does.
-  - `field_simp` is one of the alternatives, for `(|m| + 1) · (ε / (|m| +
+  - `field_simp` is the last alternative, for `(|m| + 1) · (ε / (|m| +
     1)) = ε`.
 
 ## The automated module

@@ -293,10 +293,9 @@ const List<String> automaticPortfolio = [
   'nlinarith',
   'positivity',
   'ring',
-  // Since 0.27.0: `(|m| + 1) * (ε / (|m| + 1)) = ε` (a division by a term
-  // known nonzero), which `ring` does not normalise.
-  'field_simp',
   'aesop',
+  // `field_simp` comes after all of these and the applied hypotheses: the
+  // Lean generator emits it last (since 0.27.0).
 ];
 
 /// Plans proofs for one build. Feed it each module's theorems in dependency

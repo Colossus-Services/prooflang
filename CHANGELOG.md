@@ -10,12 +10,16 @@ with Lean and 9 natively.
 - **`strategy automatic` in Lean:**
   - For each `|t|` in the hypotheses or the goal (up to 8),
     `linarith` is given `abs_nonneg`, `le_abs_self` and `neg_abs_le`.
-  - A bound on `|t|` in the goal is first split by `abs_lt` or `abs_le`.
-  - `field_simp` is added to the portfolio, and `Mathlib.Tactic.FieldSimp`
-    to the base imports.
-- **Native tactics:** a `by` term at a tactic's top level takes the rest
+  - A bound on `|t|` in the goal is first split with `refine abs_lt.mpr
+    ⟨?_, ?_⟩` or `abs_le`. `refine` works through `>`, which `rw [abs_lt]`
+    does not match.
+  - `field_simp` is the last alternative, after the applied hypotheses: a
+    heartbeat timeout escapes `first`. `Mathlib.Tactic.FieldSimp` joins
+    the base imports.
+- **Native tactics:** a term `by` at a tactic's top level takes the rest
   of its line, `;` included, as in Lean. For example, `have e : … := by
-  rw [h]; ring` runs `ring` inside the `have`.
+  rw [h]; ring` and `exact by rw [h]; ring` run `ring` inside the `by`.
+  The same goes for a `case … =>` or `next =>` body.
 - **Native `linarith`:**
   - `min(a, b) ≤ a` and `min(a, b) ≤ b`.
   - `|p · q| = |p| · |q|`.
@@ -23,12 +27,14 @@ with Lean and 9 natively.
     facts, not only for positive constants. Inside that positivity proof,
     a second non-constant denominator is not expanded, so the search
     cannot recurse forever.
-- **Native `nlinarith`:**
-  - Multiplies inequalities only, not the two halves of an equation.
-  - When there are more than 6 inequalities, it uses the latest 6, the
-    negated goal among them.
-- **Speed:** two atoms are compared in the kernel only when they have the
-  same head. The native build of the new example went from 76 s to 20 s.
+- **Native `nlinarith`:** past 6 facts, it multiplies only the
+  inequalities, not the two halves of an equation, and only the latest 6,
+  the negated goal among them. Before, it multiplied nothing.
+- **Speed:** two atoms skip the kernel comparison when they cannot be
+  equal: distinct locals that are not `let`s (`f(x)` and `g(x)`), or
+  distinct heads among `|·|`, `min`, `max`, `/`, `⁻¹` and `^`. Casts and
+  definitions are still compared. The native build of the new example
+  went from 76 s to 20 s.
 - **The snapshot:**
   - adds `Real.instMin`;
   - adds `min_le_left`, `min_le_right`, `lt_min` and `abs_mul` at ℝ, in

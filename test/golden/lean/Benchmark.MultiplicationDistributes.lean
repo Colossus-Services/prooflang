@@ -32,8 +32,8 @@ theorem mul_distributes_over_add (a : ℤ) (b : ℤ) (c : ℤ) :
     | (intros; nlinarith; done)
     | (intros; positivity; done)
     | (intros; ring; done)
-    | (intros; field_simp; done)
     | (intros; aesop; done)
+    | (intros; field_simp; done)
 
 end Benchmark.MultiplicationDistributes
 

@@ -35,8 +35,8 @@ theorem main_result :
     | (intros; nlinarith; done)
     | (intros; positivity; done)
     | (intros; ring; done)
-    | (intros; field_simp; done)
     | (intros; aesop; done)
+    | (intros; field_simp; done)
 
 end Main
 

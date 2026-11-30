@@ -115,9 +115,9 @@ typedef _RealPolynomial = Map<String, Rational>;
 /// A fact of the linear problem: [proof] proves `0 ≤ term`, or `0 < term`
 /// when [strict].
 /// [equation]: one of the two halves of an equation (`a = b` gives `0 ≤ b -
-/// a` and `0 ≤ a - b`), which the nonlinear round does not multiply (since
-/// 0.27.0): their products are rarely what a proof needs, and they would
-/// crowd out the inequalities past [_maxProductFacts].
+/// a` and `0 ≤ a - b`), which the nonlinear round leaves out when the
+/// facts are past [_maxProductFacts] (since 0.27.0), so that they do not
+/// crowd out the inequalities.
 typedef _RealFact = ({Expr proof, Expr term, bool strict, bool equation});
 
 extension _RealArithmetic on NativeProver {
@@ -147,14 +147,13 @@ extension _RealArithmetic on NativeProver {
     final beta = NativeProver._betaHead(tc, e);
     if (!identical(beta, e)) return _realTerm(tc, beta, atoms);
     _RealTerm atom() {
-      // The same term first; then one definitionally equal, tried only
-      // when the heads agree (the kernel test is costly, and an atom's
-      // head is what its elaborations share: `|u n - a|` from the tactics
-      // and from the statement differ in instances, not in their head).
+      // The same term first; then one definitionally equal, the kernel
+      // test skipped for pairs that cannot be ([_mayBeDefEq]): it is
+      // costly, and most pairs of atoms are of that kind.
       var i = atoms.indexOf(e);
       if (i < 0) {
         i = atoms.indexWhere(
-          (a) => _sameHead(a, e) && NativeProver._defEqWithin(tc, a, e),
+          (a) => _mayBeDefEq(tc, a, e) && NativeProver._defEqWithin(tc, a, e),
         );
       }
       if (i < 0) {
@@ -201,18 +200,48 @@ extension _RealArithmetic on NativeProver {
     return atom();
   }
 
-  /// Whether [a] and [b] apply the same head (a constant or a local) to as
-  /// many arguments: the cheap test before [_realTerm] compares two atoms
-  /// in the kernel (since 0.27.0).
-  static bool _sameHead(Expr a, Expr b) {
-    final (ha, xa) = appSpine(a);
-    final (hb, xb) = appSpine(b);
-    if (xa.length != xb.length) return false;
-    return switch ((ha, hb)) {
-      (Const(name: final x), Const(name: final y)) => identical(x, y),
-      (FVar(id: final x), FVar(id: final y)) => x == y,
-      _ => false,
-    };
+  /// Atom heads that do not unfold into one another, except `abs` into
+  /// `max` (`|t|` is `t ⊔ -t`), which [_mayBeDefEq] lets through.
+  static const _rigidAtomHeads = {
+    'abs',
+    'Min.min',
+    'Max.max',
+    'HDiv.hDiv',
+    'Inv.inv',
+    'HPow.hPow',
+  };
+
+  /// Whether atoms [a] and [b] can be definitionally equal, cheaply and
+  /// conservatively: false only for two applications of distinct locals
+  /// that are not `let`s (`f(x)` and `g(x)`), or of distinct heads of
+  /// [_rigidAtomHeads] (`|t|` and `min(u, v)`), other than `abs` beside
+  /// `max`. Anything else (the casts `Nat.cast` and `NatCast.natCast`, a
+  /// definition and its body, a projection) goes to the kernel. The test
+  /// [_realTerm] runs before comparing two atoms in the kernel (since
+  /// 0.27.0): most pairs are of the first kinds, and the kernel test made
+  /// a refutation take seconds.
+  static bool _mayBeDefEq(TypeChecker tc, Expr a, Expr b) {
+    final ha = appSpine(a).$1, hb = appSpine(b).$1;
+    switch ((ha, hb)) {
+      case (final FVar fa, final FVar fb) when fa.id != fb.id:
+        // A `let` (or a local the checker does not know) may unfold.
+        bool mayUnfold(FVar v) {
+          try {
+            return tc.localOf(v).value != null;
+          } on Object {
+            return true;
+          }
+        }
+        return mayUnfold(fa) || mayUnfold(fb);
+      case (Const(name: final x), Const(name: final y)) when x != y:
+        final (nx, ny) = ('$x', '$y');
+        if (!_rigidAtomHeads.contains(nx) || !_rigidAtomHeads.contains(ny)) {
+          return true;
+        }
+        return {nx, ny}.containsAll(const ['abs', 'Max.max']);
+      default:
+        return true;
+    }
   }
 
   /// [t]'s polynomial, or null past [_maxRealMonomials]. Compared by
@@ -784,8 +813,9 @@ extension _RealArithmetic on NativeProver {
         case 'HDiv.hDiv' when xs.length == 6 && _isReal(xs[0]):
           final (x, d) = (xs[4], xs[5]);
           final dPolynomial = _realPolynomial(_realTerm(tc, d, atoms));
-          final isConstant =
-              dPolynomial != null && dPolynomial.keys.every((m) => m.isEmpty);
+          // Past [_maxRealMonomials]: too large to prove positive.
+          if (dPolynomial == null) continue;
+          final isConstant = dPolynomial.keys.every((m) => m.isEmpty);
           // A constant denominator must be positive by itself; any other
           // (`|m| + 1`, since 0.27.0) from the problem's facts, linearly
           // (they may include the goal's negation: the fact is used only
@@ -827,10 +857,13 @@ extension _RealArithmetic on NativeProver {
     List<Expr> atoms,
   ) {
     final extended = [...facts];
-    // The inequalities among the facts (an equation's halves left out),
-    // the latest [_maxProductFacts] of them: the negated goal is last.
+    // All the facts when they fit; past [_maxProductFacts], the
+    // inequalities (an equation's halves left out), the latest of them:
+    // the negated goal is last.
     final inequalities = facts.where((f) => !f.equation).toList();
-    final multiplied = inequalities.length <= _maxProductFacts
+    final multiplied = facts.length <= _maxProductFacts
+        ? facts
+        : inequalities.length <= _maxProductFacts
         ? inequalities
         : inequalities.sublist(inequalities.length - _maxProductFacts);
     if (multiplied.isNotEmpty) {

@@ -724,6 +724,12 @@ final class _ModuleWriter {
             _line('$pad  | (intros; $h; done)');
           }
         }
+        // Since 0.27.0, after everything else: `(|m| + 1) * (ε / (|m| +
+        // 1)) = ε`, a division by a term known nonzero, which `ring` does
+        // not normalise. A `simp` with a discharger can run out of
+        // heartbeats, which `first` does not catch, so it must not come
+        // before an alternative that closes a goal.
+        _line('$pad  | (intros; field_simp; done)');
       case TacticPlan(:final text, :final span):
         final start = _nextLine;
         for (final l in text.split('\n')) {
@@ -1003,7 +1009,10 @@ final class _ModuleWriter {
         for (final lemma in const ['abs_nonneg', 'le_abs_self', 'neg_abs_le'])
           '$lemma (${_term(t, scope)})',
     ];
-    return '(first | (rw [abs_lt]; constructor) | (rw [abs_le]; constructor) '
+    // A bound on `|t|` splits first. `refine … .mpr`, not `rw`: it unifies
+    // through `>` (ProofLang writes `ε > |t|` as `GT.gt`), which `rw [abs_lt]`
+    // does not match.
+    return '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
         '| skip) <;> linarith [${facts.join(', ')}]';
   }
 
