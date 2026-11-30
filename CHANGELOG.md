@@ -16,6 +16,11 @@ natively.
   - Natively: `Nat.rec` nested `c` deep, each with its hypothesis unused.
   - A goal that casts `n` to another number type is refused (`induction`
     handles it).
+  - Nested in a case: a `cases m:` or `induction m strong` reverts only
+    what Lean still has, not the hypotheses the enclosing `cases` replaced.
+    `cases n:` on the variable an enclosing case analysis replaced is an
+    error. Natively, a strong induction under a replaced hypothesis on its
+    variable needs Lean.
   - `IrShapeCasesProof` (JSON kind `shapeCases`) and `ShapeCasesPlan`.
 - **ℕ, natively:**
   - `/` and `%` with their facts, `b · (a / b) + a % b = a` and `a % b <
@@ -29,7 +34,8 @@ natively.
   `0`, …, `k + c`. The hypotheses that mention `n` are reverted and
   introduced again. Any other `match` goes to the prover, as before.
 - **`strategy automatic` in Lean:** `decide` last, for a goal that
-  mentions no variable (`fib(1) < 2^1`). It comes last because evaluating
+  mentions no variable (`fib(1) < 2^1`). It comes after every other
+  alternative, `field_simp` and `subst_vars` included, because evaluating
   a large number can run out of heartbeats, which `first` does not catch.
 - **The snapshot** adds `Nat.div_add_mod`, `Nat.div_lt_self`,
   `Nat.div_pos`, `Nat.le_of_not_lt` and `Nat.mod_two_eq_zero_or_one`.

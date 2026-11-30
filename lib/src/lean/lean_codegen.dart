@@ -745,6 +745,8 @@ final class _ModuleWriter {
         ];
         final early = inSteps && alternatives.contains('assumption');
         for (final a in alternatives) {
+          // Held back to the very end, below.
+          if (a == 'decide') continue;
           _line('$pad  | (intros; $a; done)');
           if (early && a == 'assumption') {
             for (final h in applied) {
@@ -770,6 +772,13 @@ final class _ModuleWriter {
         // alternative failed already.
         if (_hasSubstitutableVariable(context)) {
           _line('$pad  | (intros; subst_vars; ring; done)');
+        }
+        // A goal without variables by evaluation (since 0.33.0), after
+        // every other alternative, `field_simp` and `subst_vars` included:
+        // evaluating a large number can run out of heartbeats, which
+        // `first` does not catch.
+        if (alternatives.contains('decide')) {
+          _line('$pad  | (intros; decide; done)');
         }
       case TacticPlan(:final text, :final span):
         final start = _nextLine;

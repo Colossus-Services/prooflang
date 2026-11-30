@@ -53,8 +53,8 @@ theorem NatAddMonoid.right_unit :
     | (intros; positivity; done)
     | (intros; ring; done)
     | (intros; aesop; done)
-    | (intros; decide; done)
     | (intros; field_simp; done)
+    | (intros; decide; done)
 
 def NatAddMonoid : Benchmark.Monoid.Monoid where
   carrier := ℕ
