@@ -1,3 +1,49 @@
+## 0.33.0
+
+ProofLang has case analysis on a number's shape: `cases n:`, with a block
+for `0:`, …, `c − 1:` and one for `k + c:`. The recursion example's
+structured proofs use it, `fib_pos` going from 20 lines to 13 and
+`fib_lt` from 24 to 13. The example adds `odd_part`: every `n ≥ 1` is
+`2ᵏ · m` with `m` odd. All 10 obligations are proved with Lean and
+natively.
+
+- **`cases n:`:** a closing step on a variable `n` of ℕ in context.
+  - Each block proves the goal at its shape. The hypotheses that mention
+    `n` come again at that shape, under their names, and `n` is not
+    nameable in the blocks.
+  - Lean: `revert` the hypotheses, `match n with | 0 => … | k + c => …`,
+    then `intro` them in each case.
+  - Natively: `Nat.rec` nested `c` deep, each with its hypothesis unused.
+  - A goal that casts `n` to another number type is refused (`induction`
+    handles it).
+  - Nested in a case: a `cases m:` or `induction m strong` reverts only
+    what Lean still has, not the hypotheses the enclosing `cases` replaced.
+    `cases n:` on the variable an enclosing case analysis replaced is an
+    error. Natively, a strong induction under a replaced hypothesis on its
+    variable needs Lean.
+  - `IrShapeCasesProof` (JSON kind `shapeCases`) and `ShapeCasesPlan`.
+- **ℕ, natively:**
+  - `/` and `%` with their facts, `b · (a / b) + a % b = a` and `a % b <
+    b` for a positive numeral `b`, as over ℤ since 0.30.0.
+  - `L ≤ R` by contradiction: with `R < L` among the facts, `1 ≤ 0` by the
+    simplex. Over ℕ the negation is tight, so `n / 2 ≥ 1` follows from `n
+    ≥ 1` and `n % 2 = 0`, which needs the integers.
+  - The case split on a term's values also uses the facts of `/` and `%`
+    for its bounds.
+  - An `∃` goal tries the hypotheses that conclude it (a strong
+    induction's `ih`) before small witnesses. `∃ k, m` nests that search
+    17 × 17 deep, which took `odd_part` to 160 seconds and 7 GB; it now
+    takes 16 seconds.
+- **Native tactics:** `match n with` on a natural number, with the cases
+  `0`, …, `k + c`. The hypotheses that mention `n` are reverted and
+  introduced again. Any other `match` goes to the prover, as before.
+- **`strategy automatic` in Lean:** `decide` last, for a goal that
+  mentions no variable (`fib(1) < 2^1`). It comes after every other
+  alternative, `field_simp` and `subst_vars` included, because evaluating
+  a large number can run out of heartbeats, which `first` does not catch.
+- **The snapshot** adds `Nat.div_add_mod`, `Nat.div_lt_self`,
+  `Nat.div_pos`, `Nat.le_of_not_lt` and `Nat.mod_two_eq_zero_or_one`.
+
 ## 0.32.0
 
 ProofLang has strong induction. A new example,

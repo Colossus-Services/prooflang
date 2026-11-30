@@ -470,6 +470,20 @@ final class _FieldSimp extends _Tactic {
   const _FieldSimp(this.text);
 }
 
+/// `match n with | 0 => … | 1 => … | k + c => …` on a natural number
+/// [variable] (since 0.33.0): [numerals]' tactics for `0`, …, `c − 1` in
+/// order, then [rest]'s for `k + c` ([predecessor] `k`). The hypotheses
+/// that mention `n` are reverted and introduced again in each case, as
+/// Lean's `match` generalizes them.
+final class _MatchNat extends _Tactic {
+  final String variable;
+  final List<List<_Tactic>> numerals;
+  final String predecessor;
+  final List<_Tactic> rest;
+
+  const _MatchNat(this.variable, this.numerals, this.predecessor, this.rest);
+}
+
 /// `push_cast` on the goal (since 0.31.0): casts ℕ → ℝ moved to the leaves
 /// (`↑(k + 1)` to `↑k + 1`, `↑(m * n)` to `↑m * ↑n`, `↑0` to `0`), by
 /// rewriting with the ℝ helpers of `NativeReal.lean` ([rules]), in rounds
@@ -726,6 +740,63 @@ final class _TacticParser {
         }
         if (cases.isEmpty) throw const _Unsupported('induction without cases');
         out.add(_Induction(variable, cases, using: using));
+        continue;
+      }
+      // `match n with`, its `| 0 => …`, …, `| k + c => …` cases (since
+      // 0.33.0); any other match stays the prover's.
+      final match = RegExp(r"^match\s+([\w'₀-₉]+)\s+with$").firstMatch(line);
+      if (match != null) {
+        final start = i;
+        final numerals = <int, List<_Tactic>>{};
+        String? predecessor;
+        int? offset;
+        List<_Tactic>? rest;
+        var shaped = true;
+        while (i < lines.length && lines[i].trim().startsWith('|')) {
+          final caseIndent = _indent(lines[i]);
+          final head = lines[i].trim().substring(1);
+          i++;
+          final arrow = head.indexOf('=>');
+          final body = <String>[
+            if (arrow >= 0 && head.substring(arrow + 2).trim().isNotEmpty)
+              ' ' * (caseIndent + 2) + head.substring(arrow + 2).trim(),
+          ];
+          while (i < lines.length && _indent(lines[i]) > caseIndent) {
+            body.add(lines[i]);
+            i++;
+          }
+          final pattern = arrow < 0 ? '' : head.substring(0, arrow).trim();
+          final numeral = int.tryParse(pattern);
+          final successor = RegExp(r"^([\w'₀-₉]+)\s*\+\s*(\d+)$")
+              .firstMatch(pattern);
+          if (numeral != null && !numerals.containsKey(numeral)) {
+            numerals[numeral] = _block(body);
+          } else if (successor != null && rest == null) {
+            predecessor = successor[1];
+            offset = int.parse(successor[2]!);
+            rest = _block(body);
+          } else {
+            shaped = false;
+          }
+        }
+        final c = offset ?? -1;
+        if (shaped &&
+            rest != null &&
+            c >= 1 &&
+            numerals.length == c &&
+            Iterable.generate(c).every(numerals.containsKey)) {
+          out.add(
+            _MatchNat(
+              match[1]!,
+              [for (var v = 0; v < c; v++) numerals[v]!],
+              predecessor!,
+              rest,
+            ),
+          );
+        } else {
+          // Not this shape: the whole `match` the prover's, as before.
+          out.add(_Finish([line, ...lines.sublist(start, i)].join(' ')));
+        }
         continue;
       }
       // `calc`, its steps on this line and the deeper ones.
@@ -1886,6 +1957,8 @@ final class _Run {
         throw const _Unsupported('no hypothesis matches');
       case _Induction():
         return _induction(t, g);
+      case _MatchNat():
+        return _matchNat(t, g);
       case _RCases(:final patterns, :final term):
         if (term != null) {
           return _destruct(g, _elaborateClosed(term, g, null), patterns.single);
@@ -3262,6 +3335,88 @@ final class _Run {
     if (!majorGiven) throw const _Unsupported('induction: no major premise');
     final proof = f;
     return (const [], (_) => mkApp(proof, deps));
+  }
+
+  /// [_MatchNat]'s step on [g] (since 0.33.0): the hypotheses after `n`
+  /// that mention it reverted (the motive `λ n, Π deps(n), goal(n)`), then
+  /// `Nat.rec` nested `c` deep, each with its hypothesis unused: at level
+  /// `i` the motive is the goal at `y + i`, its zero case the numeral `i`'s
+  /// tactics, its successor case the next level; level `c`, under `k`, is
+  /// the case `k + c`. Each case introduces the reverted hypotheses again
+  /// under their names, then runs its tactics (as [_induction] does).
+  _Split _matchNat(_MatchNat t, _Goal g) {
+    final x = _local(t.variable, g);
+    if (x == null || !_isNat(tc.whnf(_subst(tc.localOf(x).type)))) {
+      throw const _Unsupported('match on this variable');
+    }
+    final at = g.context.indexOf(x);
+    final deps = <FVar>[];
+    for (final h in g.context.skip(at + 1)) {
+      final type = _subst(tc.localOf(h).type);
+      if ([x, ...deps].any((d) => _mentionsFVar(type, d))) deps.add(h);
+    }
+    final others = [
+      for (final h in g.context)
+        if (h != x && !deps.contains(h)) h,
+    ];
+    final body = abstractFVars(tc.piOver(deps, g.type), [x]);
+    final nat = _c('Nat');
+    Expr plus(Expr e, int v) => v == 0
+        ? e
+        : mkApp(_c('HAdd.hAdd', [Level.zero, Level.zero, Level.zero]), [
+            nat,
+            nat,
+            nat,
+            mkApp(_c('instHAdd', [Level.zero]), [nat, _c('instAddNat')]),
+            e,
+            _natNumeral(BigInt.from(v)),
+          ]);
+    Expr runCase(List<FVar> context, Expr target, List<_Tactic> tactics) {
+      var type = target;
+      final fresh = <FVar>[];
+      for (final d in deps) {
+        final pi = _betaAll(type);
+        if (pi is! Pi) throw const _Unsupported('match: a case goal');
+        final y = tc.mkLocal(tc.localOf(d).name, pi.type);
+        fresh.add(y);
+        type = instantiate1(pi.body, y);
+      }
+      final proofs = _runAll([
+        _Goal([...context, ...fresh], _betaAll(type)),
+      ], tactics);
+      if (proofs == null) throw const _Unsupported('a match case');
+      return tc.lamOver(fresh, proofs.single);
+    }
+
+    final c = t.numerals.length;
+    // A proof of the motive at `e + i` ([e] a variable of [context]).
+    Expr level(int i, Expr e, List<FVar> context) {
+      final y = tc.mkLocal(KName.parse('y'), nat);
+      final motive = tc.lamOver([y], instantiate1(body, plus(y, i)));
+      final m = tc.mkLocal(KName.parse(i == c - 1 ? t.predecessor : 'm'), nat);
+      final unused = tc.mkLocal(
+        KName.parse('ih'),
+        instantiate1(body, plus(m, i)),
+      );
+      // Only the last case names its variable (`k`): the levels between
+      // bind theirs, which no case's goal mentions, outside its context.
+      final successor = i == c - 1
+          ? runCase([...context, m], instantiate1(body, plus(m, c)), t.rest)
+          : level(i + 1, m, context);
+      return mkApp(_c('Nat.rec', [Level.zero]), [
+        motive,
+        runCase(
+          context,
+          instantiate1(body, _natNumeral(BigInt.from(i))),
+          t.numerals[i],
+        ),
+        tc.lamOver([m, unused], successor),
+        e,
+      ]);
+    }
+
+    final proof = mkApp(level(0, x, others), deps);
+    return (const [], (_) => proof);
   }
 
   /// [e] with every β-redex reduced (`(λ x, b) a` anywhere): the case goals

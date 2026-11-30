@@ -66,6 +66,21 @@ proof fib_sum:
           show fibSum k + fib (k + 1) + 1 = fib (k + 1) + fib (k + 2)
           omega
 
+-- Every n ≥ 1 is a power of two times an odd number (since 0.33.0).
+theorem odd_part(n ∈ ℕ, h: n ≥ 1): ∃ k, m ∈ ℕ: n = 2^k * m ∧ m % 2 = 1
+
+proof odd_part:
+    by:
+        induction n using Nat.strongRecOn with
+        | ind n ih =>
+          rcases Nat.mod_two_eq_zero_or_one n with hn | hn
+          · obtain ⟨k, m, hk, hm⟩ := ih (n / 2) (Nat.div_lt_self (by omega) (by decide)) (by omega)
+            have hhalf : n = 2 * (n / 2) := by omega
+            refine ⟨k + 1, m, ?_, hm⟩
+            rw [hhalf, hk]
+            ring
+          · exact ⟨0, n, by ring, hn⟩
+
 theorem prime_factor:
     given:
         m ∈ ℕ

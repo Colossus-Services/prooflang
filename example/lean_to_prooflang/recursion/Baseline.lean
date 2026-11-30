@@ -57,6 +57,17 @@ theorem fib_sum (n : ℕ) : fibSum n + 1 = fib (n + 2) := by
     show fibSum k + fib (k + 1) + 1 = fib (k + 1) + fib (k + 2)
     omega
 
+theorem odd_part (n : ℕ) (h : n ≥ 1) : ∃ k m, n = 2 ^ k * m ∧ m % 2 = 1 := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    rcases Nat.mod_two_eq_zero_or_one n with hn | hn
+    · obtain ⟨k, m, hk, hm⟩ := ih (n / 2) (Nat.div_lt_self (by omega) (by decide)) (by omega)
+      have hhalf : n = 2 * (n / 2) := by omega
+      refine ⟨k + 1, m, ?_, hm⟩
+      rw [hhalf, hk]
+      ring
+    · exact ⟨0, n, by ring, hn⟩
+
 theorem prime_factor (m : ℕ) (h : m ≥ 2) : ∃ p, Prime p ∧ p ∣ m := by
   induction m using Nat.strongRecOn with
   | ind m ih =>

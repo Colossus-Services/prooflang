@@ -323,7 +323,14 @@ void main() {
       await nativeRecords('example/lean_to_prooflang/recursion'),
       {
         for (final m in ['Recursion', 'RecursionAutomated'])
-          for (final t in ['fib_pos', 'fib_lt', 'fib_sum', 'prime_factor'])
+          for (final t in [
+            'fib_pos',
+            'fib_lt',
+            'fib_sum',
+            // Since 0.33.0: ℕ division natively.
+            'odd_part',
+            'prime_factor',
+          ])
             '$m.$t',
       },
     );

@@ -251,6 +251,9 @@ final class _ModuleWriter {
     IrInductionProof(:final zero, :final succ) =>
       _specUsesSearch(zero) || _specUsesSearch(succ),
     IrStrongInductionProof(:final body) => _specUsesSearch(body),
+    IrShapeCasesProof(:final cases) => cases.any(
+      (c) => _specUsesSearch(c.proof),
+    ),
     _ => false,
   };
 
@@ -377,6 +380,12 @@ final class _ModuleWriter {
       case IrStrongInductionProof(:final hypothesisType, :final body):
         yield hypothesisType;
         yield* _proofTerms(body);
+      case IrShapeCasesProof(:final cases):
+        for (final c in cases) {
+          yield* c.hypotheses;
+          yield c.goal;
+          yield* _proofTerms(c.proof);
+        }
       case IrCalcProof(:final terms, :final proofs):
         yield* terms;
         for (final l in proofs) {
@@ -736,6 +745,8 @@ final class _ModuleWriter {
         ];
         final early = inSteps && alternatives.contains('assumption');
         for (final a in alternatives) {
+          // Held back to the very end, below.
+          if (a == 'decide') continue;
           _line('$pad  | (intros; $a; done)');
           if (early && a == 'assumption') {
             for (final h in applied) {
@@ -761,6 +772,13 @@ final class _ModuleWriter {
         // alternative failed already.
         if (_hasSubstitutableVariable(context)) {
           _line('$pad  | (intros; subst_vars; ring; done)');
+        }
+        // A goal without variables by evaluation (since 0.33.0), after
+        // every other alternative, `field_simp` and `subst_vars` included:
+        // evaluating a large number can run out of heartbeats, which
+        // `first` does not catch.
+        if (alternatives.contains('decide')) {
+          _line('$pad  | (intros; decide; done)');
         }
       case TacticPlan(:final text, :final span):
         final start = _nextLine;
@@ -906,6 +924,43 @@ final class _ModuleWriter {
         for (final part in [left, right]) {
           _line('$pad·');
           _emitPlan(part, scope, parts, indent + 2, leanName, inSteps: true);
+        }
+      // `cases n:` (since 0.33.0): the generalized hypotheses reverted,
+      // `match n with | 0 => … | k + c => …` (whose cases state the goal at
+      // `0`, …, `k + c` as ProofLang does), and each case's hypotheses
+      // introduced again under the scope's names.
+      case ShapeCasesPlan(
+        :final variable,
+        :final generalized,
+        :final predecessor,
+        :final cases,
+        context: final outer,
+      ):
+        final base = scope.length - outer.length;
+        final n = scope.nameAt(base + variable);
+        final reverted = [for (final g in generalized) scope.nameAt(base + g)];
+        if (reverted.isNotEmpty) _line('${pad}revert ${reverted.join(' ')}');
+        _line('${pad}match $n with');
+        for (var i = 0; i < cases.length; i++) {
+          var inner = scope;
+          final last = i == plan.offset;
+          if (last) inner = inner.child(predecessor);
+          final k = last ? inner.last : null;
+          final again = <String>[];
+          for (final g in generalized) {
+            inner = inner.child(outer[g].binder.name);
+            again.add(inner.last);
+          }
+          _line('$pad| ${last ? '$k + ${plan.offset}' : '$i'} =>');
+          if (again.isNotEmpty) _line('$pad    intro ${again.join(' ')}');
+          _emitPlan(
+            cases[i],
+            inner,
+            plan.caseContext(i),
+            indent + 4,
+            leanName,
+            inSteps: true,
+          );
         }
       // `induction n using Nat.strongRecOn with | ind n ih => …` (since
       // 0.32.0): Lean's case names `n` again, as ProofLang keeps it, so

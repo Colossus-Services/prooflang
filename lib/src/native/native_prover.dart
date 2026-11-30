@@ -505,6 +505,14 @@ final class NativeProver {
           args.length == 2 &&
           _isNat(args[0]) &&
           args[1] is Lam) {
+        // A hypothesis that concludes it first (since 0.33.0: a strong
+        // induction's `ih` at `n / 2`): `∃ k, m` nests the search 17 × 17
+        // deep, each attempt running every closer, which took `odd_part`
+        // past 100 seconds and 10 GB.
+        if (depth == 0 && hyps.isNotEmpty) {
+          final applied = _applyHypotheses(tc, goal, hyps, depth);
+          if (applied != null) return applied;
+        }
         final p = args[1] as Lam;
         for (var w = 0; w <= 16; w++) {
           final witness = mkApp(_c('OfNat.ofNat', [Level.zero]), [
@@ -959,6 +967,25 @@ final class NativeProver {
       sources.addAll([source, source]);
       source++;
     }
+    // The goal's divisions, `b * (a / b) + a % b = a` and `a % b < b`
+    // (since 0.33.0): as hypotheses are.
+    for (final (p, type)
+        in shallow ? _natDivisionFacts(tc, goal) : const <(Expr, Expr)>[]) {
+      final c = _comparison(tc, type);
+      if (c == null) continue;
+      final (factEq, fl, fr) = c;
+      if (factEq) {
+        eqs.add((fl, fr, p));
+        les.add((fl, fr, mkApp(_c('Nat.le_of_eq'), [fl, fr, p])));
+        final symm = mkApp(_c('Eq.symm', _one), [_c('Nat'), fl, fr, p]);
+        les.add((fr, fl, mkApp(_c('Nat.le_of_eq'), [fr, fl, symm])));
+        sources.addAll([source, source]);
+      } else {
+        les.add((fl, fr, p));
+        sources.add(source);
+      }
+      source++;
+    }
     if (isEq) {
       for (final (hl, hr, h) in eqs) {
         for (final c in _coefficients) {
@@ -986,7 +1013,9 @@ final class NativeProver {
       return null;
     }
     return _leFrom(tc, l, r, les, sources, programme: shallow) ??
-        _leFromPolynomials(tc, l, r, les, sources);
+        _leFromPolynomials(tc, l, r, les, sources) ??
+        // By contradiction, tight over ℕ (since 0.33.0).
+        (shallow ? _leByContradiction(tc, l, r, les, sources) : null);
   }
 
   // ===================================================================

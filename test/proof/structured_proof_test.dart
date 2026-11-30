@@ -209,6 +209,219 @@ void main() {
     });
   });
 
+  group('cases on a number\'s shape (0.33.0)', () {
+    const source =
+        'theorem t(n ∈ ℕ, h: n ≥ 1): n * n ≥ 1\n'
+        '\n'
+        'proof t:\n'
+        '    cases n:\n'
+        '        0:\n'
+        '            strategy automatic\n'
+        '        1:\n'
+        '            strategy automatic\n'
+        '        k + 2:\n'
+        '            have big: (k + 2) * (k + 2) ≥ 4\n'
+        '            strategy automatic\n';
+
+    IrShapeCasesProof casesOf(Compilation c) =>
+        moduleNamed(c, 'M').decls.whereType<IrTheorem>().single.proof!
+            as IrShapeCasesProof;
+
+    test('round-trip through the canonical printer', () {
+      final r = parseString(source);
+      expect(r.diagnostics, isEmpty);
+      final printed = const AstPrinter().printModule(r.module);
+      expect(printed, source);
+      expect(parseString(printed).module, r.module);
+    });
+
+    test('the IR: a case per shape, `h` again in each', () {
+      final c = compileOne(source);
+      expectClean(c);
+      final s = casesOf(c);
+      expect(s.cases, hasLength(3));
+      expect(s.offset, 2);
+      expect(s.generalized, [1]);
+      // `h: 0 ≥ 1` in the first case: the hypothesis at the shape.
+      for (final shape in s.cases) {
+        expect(shape.hypotheses, hasLength(1));
+      }
+      expect(s.cases.last.proof.steps.single, isA<IrHave>());
+    });
+
+    test('the generated Lean: revert, match, intro', () {
+      final out = lean(source);
+      expect(
+        out,
+        contains('  revert h\n  match n with\n  | 0 =>\n      intro h\''),
+      );
+      expect(out, contains('  | k + 2 =>\n      intro h\'\n      have big : '));
+    });
+
+    test('`n` is not nameable in the cases; `h` is, at the shape', () {
+      String proof(String step) =>
+          'theorem t(n ∈ ℕ, h: n ≥ 1): n ≥ 0\n'
+          '\n'
+          'proof t:\n'
+          '    cases n:\n'
+          '        0:\n'
+          '            $step\n'
+          '            strategy automatic\n'
+          '        k + 1:\n'
+          '            strategy automatic\n';
+      expect(
+        errorCodes(compileOne(proof('have e: n = 0'))),
+        contains(SemanticCodes.unknownName.id),
+      );
+      // The case's own `h: 0 ≥ 1` (the original, `n ≥ 1`, is replaced).
+      expectClean(compileOne(proof('have e: 0 ≥ 1')));
+      final c = compileOne(proof('have e: 0 ≥ 1'));
+      final first =
+          (moduleNamed(c, 'M').decls.whereType<IrTheorem>().single.proof!
+                  as IrShapeCasesProof)
+              .cases
+              .first;
+      expect(first.hypotheses.single, isA<IrBinary>());
+    });
+
+    test('the cases come in order, the last one `k + c`', () {
+      for (final arms in [
+        '        1:\n            strategy automatic\n'
+            '        k + 2:\n            strategy automatic\n',
+        '        0:\n            strategy automatic\n'
+            '        k + 2:\n            strategy automatic\n',
+        '        0:\n            strategy automatic\n',
+      ]) {
+        final r = parseString(
+          'theorem t(n ∈ ℕ): n ≥ 0\n\nproof t:\n    cases n:\n$arms',
+        );
+        expect(r.diagnostics, isNotEmpty, reason: arms);
+      }
+    });
+
+    test('a cast of the variable is refused (use induction)', () {
+      final c = compileOne(
+        'theorem t(x ∈ ℝ, n ∈ ℕ): n * x = n * x\n'
+        '\n'
+        'proof t:\n'
+        '    cases n:\n'
+        '        0:\n'
+        '            strategy automatic\n'
+        '        k + 1:\n'
+        '            strategy automatic\n',
+      );
+      expect(errorCodes(c), contains(TypeCodes.typeMismatch.id));
+    });
+
+    test('`decide` in the portfolio, for a goal without variables only', () {
+      final out = lean(
+        'definition f(n ∈ ℕ) → ℕ: n + 1\n'
+        'theorem t: f(2) = 3\n'
+        'proof t: strategy automatic\n'
+        'theorem u(n ∈ ℕ): f(n) = n + 1\n'
+        'proof u: strategy automatic\n',
+      );
+      expect('(intros; decide; done)'.allMatches(out).length, 1);
+      // Last of its portfolio: after `field_simp` (and anything else the
+      // codegen adds), as a heartbeat timeout escapes `first`.
+      final portfolio = out.substring(out.indexOf('theorem t'));
+      final decide = portfolio.indexOf('(intros; decide; done)');
+      expect(decide, greaterThan(portfolio.indexOf('field_simp')));
+      final next = portfolio.indexOf('\n', decide);
+      expect(
+        portfolio.substring(next + 1).trimLeft(),
+        isNot(startsWith('| (')),
+      );
+    });
+
+    test('a nested `cases` reverts only what Lean still has', () {
+      // `h: n ≥ m` is reverted by the outer `cases n:`; the inner `cases
+      // m:` reverts the case's own `h` (the original is gone in Lean).
+      final source =
+          'theorem t(m, n ∈ ℕ, h: n ≥ m): n + m ≥ m\n'
+          '\n'
+          'proof t:\n'
+          '    cases n:\n'
+          '        0:\n'
+          '            cases m:\n'
+          '                0:\n'
+          '                    strategy automatic\n'
+          '                j + 1:\n'
+          '                    strategy automatic\n'
+          '        k + 1:\n'
+          '            strategy automatic\n';
+      final c = compileOne(source);
+      expectClean(c);
+      final outer =
+          moduleNamed(c, 'M').decls.whereType<IrTheorem>().single.proof!
+              as IrShapeCasesProof;
+      final inner = outer.cases.first.proof.conclusion as IrShapeCasesProof;
+      // Context: m, n, h, h' (the case's): only h' (3) generalized.
+      expect(inner.generalized, [3]);
+      final out = lean(source);
+      expect(out, isNot(contains('revert h h')));
+    });
+
+    test('a nested strong induction does not ask the replaced hypothesis', () {
+      final c = compileOne(
+        'theorem t(m, n ∈ ℕ, h: n ≥ m): n + m ≥ m\n'
+        '\n'
+        'proof t:\n'
+        '    cases n:\n'
+        '        0:\n'
+        '            induction m strong, ih:\n'
+        '                strategy automatic\n'
+        '        k + 1:\n'
+        '            strategy automatic\n',
+      );
+      expectClean(c);
+      final outer =
+          moduleNamed(c, 'M').decls.whereType<IrTheorem>().single.proof!
+              as IrShapeCasesProof;
+      final inner =
+          outer.cases.first.proof.conclusion as IrStrongInductionProof;
+      expect(inner.generalized, [3]);
+    });
+
+    test('`cases n:` on the variable its enclosing `cases` replaced', () {
+      final c = compileOne(
+        'theorem t(n ∈ ℕ, h: n ≥ 1): n ≥ 0\n'
+        '\n'
+        'proof t:\n'
+        '    cases n:\n'
+        '        0:\n'
+        '            cases n:\n'
+        '                0:\n'
+        '                    strategy automatic\n'
+        '                j + 1:\n'
+        '                    strategy automatic\n'
+        '        k + 1:\n'
+        '            have e: k + 1 ≥ 0\n'
+        '            strategy automatic\n',
+      );
+      final messages = c.diagnostics.map((d) => d.message).join('\n');
+      expect(messages, contains("'cases' on 'n', which the enclosing"));
+      // The enclosing step still hides `n` afterwards: only one error.
+      expect(errorCodes(c), [SemanticCodes.unknownName.id]);
+    });
+
+    test('its errors name `cases`, not `induction`', () {
+      final c = compileOne(
+        'theorem t(n ∈ ℕ, h: n ≥ 1): n ≥ 0\n'
+        '\n'
+        'proof t:\n'
+        '    cases h:\n'
+        '        0:\n'
+        '            strategy automatic\n'
+        '        k + 1:\n'
+        '            strategy automatic\n',
+      );
+      final messages = c.diagnostics.map((d) => d.message).join('\n');
+      expect(messages, contains("'cases' needs a variable of ℕ"));
+      expect(messages, isNot(contains("'induction'")));
+    });
+  });
+
   group('strong induction (0.32.0)', () {
     const source =
         'theorem t(n ∈ ℕ, h: n ≥ 1): n * n ≥ 1\n'
