@@ -1,3 +1,28 @@
+## 0.34.0
+
+ProofLang has structural induction on user-defined types. A new example,
+`example/lean_to_prooflang/trees`, proves six theorems about binary trees
+(leaves and size, mirroring) and lists of naturals (length, appending).
+Each is proved twice, by Lean tactic blocks and by `induction t` steps,
+and all 12 obligations are proved with Lean and natively. v0.33.0 proved 4
+of the 6 tactic proofs natively, and the automated module did not compile.
+
+- **`induction t`** on a variable of a project inductive type, without
+  parameters or indices: one block per constructor, in the type's order,
+  `leaf:` or `node(l, r), ihl, ihr:`, with an induction hypothesis per
+  recursive field.
+  - The cases must match the constructors, their fields and recursive
+    fields. A mismatch is an error that says what was expected.
+  - `t` is not nameable in the cases, and no hypothesis may mention it.
+  - Lean: `induction t with | leaf => … | node l r ihl ihr => …`.
+  - Natively: `T.rec`, each minor premise taking the fields, then the
+    hypotheses.
+  - `IrStructuralInductionProof` (JSON kind `structuralInduction`) and
+    `StructuralInductionPlan`.
+- **Native tactics:** `induction xs with` on a project inductive type, by
+  its recursor. The cases are matched to the constructors in order: the
+  recursor's minor premises are not named after them.
+
 ## 0.33.0
 
 ProofLang has case analysis on a number's shape: `cases n:`, with a block

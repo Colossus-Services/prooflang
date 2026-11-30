@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.33.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.34.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -215,6 +215,11 @@ proof.
   proofs use `induction n strong, ih:` and `cases n:` on a number's shape.
   Since 0.33.0, all 10 obligations are proved with Lean and also without
   it.
+- **Structural induction on your own types**
+  ([`example/lean_to_prooflang/trees/`](example/lean_to_prooflang/trees/COMPARISON.md)).
+  Binary trees (leaves and size, mirroring) and lists of naturals (length,
+  appending), with `induction t` and a block per constructor. Since
+  0.34.0, all 12 obligations are proved with Lean and also without it.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.

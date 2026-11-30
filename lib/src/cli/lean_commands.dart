@@ -573,6 +573,7 @@ final class ExplainCommand extends _LeanCommand {
           IrInductionProof(:final predecessor) => 'by induction: zero, then succ $predecessor',
           IrStrongInductionProof(:final hypothesis) => 'by strong induction ($hypothesis: every smaller number)',
           IrShapeCasesProof(:final cases) => 'by cases on a number, ${cases.length} shapes',
+          IrStructuralInductionProof(:final inductive, :final cases) => 'by induction on ${inductive.name}, ${cases.length} cases',
         }}',
       );
     }

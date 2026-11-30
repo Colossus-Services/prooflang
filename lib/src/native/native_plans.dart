@@ -101,6 +101,8 @@ final class NativePlanProver {
         return _strongInduction(plan, context, goal);
       case ShapeCasesPlan():
         return _shapeCases(plan, context, goal);
+      case StructuralInductionPlan():
+        return _structuralInduction(plan, context, goal);
       case LemmaPlan(:final tactic, :final lemmas) when lemmas.isNotEmpty:
         // `strategy simplify(using = [l…])` / `rewrite(…)`: the lemmas
         // through the native tactics (`simp only [l…]`, `rw [l…]`), what
@@ -491,6 +493,68 @@ final class NativePlanProver {
         n,
       ]),
     );
+  }
+
+  /// `induction t` on a project inductive type `T` (since 0.34.0): `T.rec
+  /// (motive := λ t, G t) minor₁ … t`, each minor `λ fields ihs, case`, its
+  /// binders read off the recursor's own type (the fields, then a
+  /// hypothesis per recursive field), the case's proof applied to the
+  /// context, them, in order. For [prove], on a [StructuralInductionPlan].
+  Expr _structuralInduction(
+    StructuralInductionPlan plan,
+    List<IrContextEntry> context,
+    IrTerm goal,
+  ) {
+    final proofs = [
+      for (var i = 0; i < plan.cases.length; i++)
+        prove(
+          plan.cases[i],
+          plan.shapes[i].contextAfter(context),
+          plan.shapes[i].goal,
+        ),
+    ];
+    final tc = TypeChecker(env);
+    final (locals, g) = _open(tc, _statement(context, goal), context.length);
+    final t = locals[plan.variable];
+    final type = tc.whnf(tc.localOf(t).type);
+    final (head, params) = appSpine(type);
+    if (head is! Const || params.isNotEmpty) {
+      throw const NotNative('`induction` on a type with parameters');
+    }
+    final recName = head.name.str('rec');
+    final rec = env[recName];
+    if (rec is! RecursorDecl) {
+      throw NotNative('`induction`: no recursor ${head.name}.rec');
+    }
+    // Into `Prop`: the motive's level first, then the type's.
+    final levels = [Level.zero, ...head.levels];
+    final motive = Lam(KName.parse('t'), type, abstractFVars(g, [t]));
+    var recType = instantiateLevels(rec.type, rec.levelParams, levels);
+    Expr proof = Const(recName, levels);
+    // The motive.
+    var pi = tc.whnf(recType) as Pi;
+    proof = App(proof, motive);
+    recType = instantiate1(pi.body, motive);
+    for (var i = 0; i < proofs.length; i++) {
+      pi = tc.whnf(recType) as Pi;
+      // The minor's binders: the fields, then the hypotheses.
+      var minorType = pi.type;
+      final binders = <FVar>[];
+      while (true) {
+        final w = tc.whnf(minorType);
+        if (w is! Pi) break;
+        final x = tc.mkLocal(w.name, w.type);
+        binders.add(x);
+        minorType = instantiate1(w.body, x);
+      }
+      final minor = tc.lamOver(
+        binders,
+        mkApp(proofs[i], [...locals, ...binders]),
+      );
+      proof = App(proof, minor);
+      recType = instantiate1(pi.body, minor);
+    }
+    return tc.lamOver(locals, App(proof, t));
   }
 
   /// `cases n:` (since 0.33.0): `Nat.rec` nested `c` deep, each with its

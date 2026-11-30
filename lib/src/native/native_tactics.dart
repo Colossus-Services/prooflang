@@ -3226,8 +3226,27 @@ final class _Run {
   /// them as premises (`ih : d ≤ k → d ∣ k!`).
   _Split _induction(_Induction t, _Goal g) {
     final x = _local(t.variable, g);
-    if (x == null || !_isNat(tc.whnf(_subst(tc.localOf(x).type)))) {
-      throw const _Unsupported('induction on this variable');
+    if (x == null) throw const _Unsupported('induction on this variable');
+    final xType = tc.whnf(_subst(tc.localOf(x).type));
+    // On a project inductive type (since 0.34.0): its recursor, as `using`
+    // an eliminator, the cases named by its constructors (`| node l r ihl
+    // ihr`).
+    String? eliminator = t.using;
+    // The constructors' names in order, for a project type: the minors of
+    // its (natively generated) recursor are not named after them.
+    List<String>? constructors;
+    if (!_isNat(xType)) {
+      final (head, args) = appSpine(xType);
+      final ind = head is Const ? env[head.name] : null;
+      if (t.using != null ||
+          head is! Const ||
+          args.isNotEmpty ||
+          ind is! InductiveDecl ||
+          env[head.name.str('rec')] is! RecursorDecl) {
+        throw const _Unsupported('induction on this variable');
+      }
+      eliminator = '${head.name}.rec';
+      constructors = [for (final c in ind.ctors) '$c'.split('.').last];
     }
     final at = g.context.indexOf(x);
     // The hypotheses after `n` that depend on it (or on such a one).
@@ -3242,7 +3261,7 @@ final class _Run {
     ];
     // The motive: `λ n, Π deps(n), goal(n)`.
     final body = abstractFVars(tc.piOver(deps, g.type), [x]);
-    final motive = Lam(KName.parse('n'), _c('Nat'), body);
+    final motive = Lam(KName.parse('n'), xType, body);
 
     // A case whose goal is [target] (`Π deps(v), goal(v)`): the reverted
     // hypotheses introduced again under their names, then [tactics].
@@ -3263,7 +3282,7 @@ final class _Run {
       return tc.lamOver(fresh, proofs.single);
     }
 
-    if (t.using == null) {
+    if (eliminator == null) {
       final zero = t.cases['zero'], succ = t.cases['succ'];
       if (zero == null || succ == null || t.cases.length != 2) {
         throw const _Unsupported('induction cases other than zero and succ');
@@ -3297,27 +3316,36 @@ final class _Run {
       return (const [], (_) => mkApp(proof, deps));
     }
 
-    // `using r`: r's binders in order.
-    final name = _constant(t.using!);
+    // `using r`, or a project type's recursor: its binders in order.
+    final name = t.using != null
+        ? _constant(t.using!)
+        : KName.parse(eliminator);
     final decl = name == null ? null : env[name];
-    if (decl == null) throw _Unsupported('induction using ${t.using}');
+    if (decl == null) throw _Unsupported('induction using $eliminator');
     final levels = [for (final _ in decl.levelParams) Level.zero];
     Expr f = Const(name!, levels);
     var type = instantiateLevels(decl.type, decl.levelParams, levels);
     var motiveGiven = false, majorGiven = false;
+    var minors = 0;
     while (type is Pi) {
       final pi = type;
       final Expr arg;
       if (!motiveGiven) {
         arg = motive;
         motiveGiven = true;
-      } else if (!majorGiven && _defEq(pi.type, _c('Nat'))) {
+      } else if (!majorGiven && _defEq(pi.type, xType)) {
         arg = x;
         majorGiven = true;
       } else {
-        // A minor premise: its case's binders, then the motive's goal.
-        final c = t.cases['${pi.name}'];
-        if (c == null) throw _Unsupported('induction: no case ${pi.name}');
+        // A minor premise: its case's binders, then the motive's goal. Its
+        // case by its binder's name, or (a project type's recursor) by its
+        // constructor's, in order.
+        final key = constructors != null && minors < constructors.length
+            ? constructors[minors]
+            : '${pi.name}';
+        minors++;
+        final c = t.cases[key];
+        if (c == null) throw _Unsupported('induction: no case $key');
         var minor = _betaAll(pi.type);
         final locals = <FVar>[];
         for (final n in c.$1) {

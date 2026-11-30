@@ -336,6 +336,24 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Trees: all of it, natively', () async {
+    // `example/lean_to_prooflang/trees` (since 0.34.0): structural
+    // induction on user-defined types (binary trees, lists of naturals), as
+    // tactics on their recursors and as `induction t` steps.
+    expectAllNative(await nativeRecords('example/lean_to_prooflang/trees'), {
+      for (final m in ['Trees', 'TreesAutomated'])
+        for (final t in [
+          'leaves_size',
+          'mirror_mirror',
+          'size_mirror',
+          'length_append',
+          'append_nil',
+          'append_assoc',
+        ])
+          '$m.$t',
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('Sums: all of it, natively', () async {
     // `example/lean_to_prooflang/sums` (since 0.31.0): proofs by induction,
     // as Lean tactic blocks and as `induction` steps; sums defined by

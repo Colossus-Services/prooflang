@@ -228,6 +228,69 @@ final class IrInductionProof extends IrProofSpec {
   });
 }
 
+/// `induction t` on a project inductive type (a closing step, since
+/// 0.34.0): the goal proved once per constructor ([cases], in the type's
+/// order). [variable] is `t`'s position in the context; no later entry
+/// mentions it. [inductive] is the type.
+final class IrStructuralInductionProof extends IrProofSpec {
+  final int variable;
+  final ConstRef inductive;
+  final List<IrStructuralCase> cases;
+
+  IrStructuralInductionProof(
+    this.variable,
+    this.inductive,
+    List<IrStructuralCase> cases, {
+    super.span,
+  }) : cases = List.unmodifiable(cases);
+}
+
+/// One case of an [IrStructuralInductionProof]: the constructor
+/// [constructor], its fields under [fieldNames] at [fieldTypes] (each under
+/// the context and the fields before it), the induction hypotheses under
+/// [hypothesisNames] at [hypothesisTypes] (the goal at each recursive
+/// field, under the context, the fields and the hypotheses before it),
+/// [goal] at the constructor applied to the fields (under all of them),
+/// and [proof] of it.
+final class IrStructuralCase {
+  final ConstRef constructor;
+  final List<String> fieldNames;
+  final List<IrTerm> fieldTypes;
+  final List<String> hypothesisNames;
+  final List<IrTerm> hypothesisTypes;
+  final IrTerm goal;
+  final IrStructuredProof proof;
+
+  IrStructuralCase(
+    this.constructor,
+    List<String> fieldNames,
+    List<IrTerm> fieldTypes,
+    List<String> hypothesisNames,
+    List<IrTerm> hypothesisTypes,
+    this.goal,
+    this.proof,
+  ) : fieldNames = List.unmodifiable(fieldNames),
+      fieldTypes = List.unmodifiable(fieldTypes),
+      hypothesisNames = List.unmodifiable(hypothesisNames),
+      hypothesisTypes = List.unmodifiable(hypothesisTypes);
+
+  /// The context of this case: [context], then the fields (variables),
+  /// then the induction hypotheses.
+  List<IrContextEntry> contextAfter(List<IrContextEntry> context) => [
+    ...context,
+    for (var i = 0; i < fieldNames.length; i++)
+      IrContextEntry(
+        IrBinder(fieldNames[i], fieldTypes[i]),
+        ContextKind.variable,
+      ),
+    for (var i = 0; i < hypothesisNames.length; i++)
+      IrContextEntry(
+        IrBinder(hypothesisNames[i], hypothesisTypes[i]),
+        ContextKind.hypothesis,
+      ),
+  ];
+}
+
 /// `cases n:` (a closing step, since 0.33.0): the goal proved once per
 /// shape of `n` ([cases]: `0`, …, `c − 1`, then `k + c` with `k` named
 /// [predecessor], of [natType]). [variable] is `n`'s position in the

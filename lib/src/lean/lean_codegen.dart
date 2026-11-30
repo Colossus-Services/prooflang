@@ -254,6 +254,9 @@ final class _ModuleWriter {
     IrShapeCasesProof(:final cases) => cases.any(
       (c) => _specUsesSearch(c.proof),
     ),
+    IrStructuralInductionProof(:final cases) => cases.any(
+      (c) => _specUsesSearch(c.proof),
+    ),
     _ => false,
   };
 
@@ -383,6 +386,13 @@ final class _ModuleWriter {
       case IrShapeCasesProof(:final cases):
         for (final c in cases) {
           yield* c.hypotheses;
+          yield c.goal;
+          yield* _proofTerms(c.proof);
+        }
+      case IrStructuralInductionProof(:final cases):
+        for (final c in cases) {
+          yield* c.fieldTypes;
+          yield* c.hypothesisTypes;
           yield c.goal;
           yield* _proofTerms(c.proof);
         }
@@ -915,6 +925,38 @@ final class _ModuleWriter {
         for (final part in [left, right]) {
           _line('$pad·');
           _emitPlan(part, scope, parts, indent + 2, leanName, inSteps: true);
+        }
+      // `induction t with | leaf => … | node l r ihl ihr => …` (since
+      // 0.34.0): each case's fields, then its hypotheses, under the scope's
+      // names. `t` stays in the ProofLang context of each case, unused.
+      case StructuralInductionPlan(
+        :final variable,
+        :final shapes,
+        :final cases,
+        context: final outer,
+      ):
+        final t = scope.nameAt(scope.length - outer.length + variable);
+        _line('${pad}induction $t with');
+        for (var i = 0; i < cases.length; i++) {
+          final shape = shapes[i];
+          var inner = scope;
+          final names = <String>[];
+          for (final n in [...shape.fieldNames, ...shape.hypothesisNames]) {
+            inner = inner.child(n);
+            names.add(inner.last);
+          }
+          final constructor = LeanNames.component(
+            shape.constructor.name.split('.').last,
+          );
+          _line('$pad| ${[constructor, ...names].join(' ')} =>');
+          _emitPlan(
+            cases[i],
+            inner,
+            shape.contextAfter(outer),
+            indent + 4,
+            leanName,
+            inSteps: true,
+          );
         }
       // `cases n:` (since 0.33.0): the generalized hypotheses reverted,
       // `match n with | 0 => … | k + c => …` (whose cases state the goal at

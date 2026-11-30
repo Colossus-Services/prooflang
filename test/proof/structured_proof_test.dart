@@ -209,6 +209,117 @@ void main() {
     });
   });
 
+  group('structural induction on a user type (0.34.0)', () {
+    const types =
+        'inductive Tree:\n'
+        '    leaf\n'
+        '    node(l: Tree, r: Tree)\n'
+        '\n'
+        'definition size(t: Tree) → ℕ:\n'
+        '    match t:\n'
+        '        leaf ↦ 0\n'
+        '        node(l, r) ↦ size(l) + size(r) + 1\n'
+        '\n';
+    const source =
+        '${types}theorem nonneg(t: Tree): size(t) ≥ 0\n'
+        '\n'
+        'proof nonneg:\n'
+        '    induction t\n'
+        '        leaf:\n'
+        '            strategy automatic\n'
+        '        node(l, r), ihl, ihr:\n'
+        '            have step: size(node(l, r)) = size(l) + size(r) + 1\n'
+        '            strategy automatic\n';
+
+    IrStructuralInductionProof inductionOf(Compilation c) =>
+        moduleNamed(c, 'M').decls.whereType<IrTheorem>().single.proof!
+            as IrStructuralInductionProof;
+
+    test('round-trip through the canonical printer', () {
+      final r = parseString(source);
+      expect(r.diagnostics, isEmpty);
+      final printed = const AstPrinter().printModule(r.module);
+      expect(printed, source);
+      expect(parseString(printed).module, r.module);
+    });
+
+    test(
+      'the IR: a case per constructor, a hypothesis per recursive field',
+      () {
+        final c = compileOne(source);
+        expectClean(c);
+        final s = inductionOf(c);
+        expect(s.inductive.name, 'Tree');
+        expect(
+          [for (final c in s.cases) c.constructor.name],
+          ['Tree.leaf', 'Tree.node'],
+        );
+        expect(s.cases.last.fieldNames, ['l', 'r']);
+        expect(s.cases.last.hypothesisNames, ['ihl', 'ihr']);
+        expect(s.cases.first.hypothesisTypes, isEmpty);
+      },
+    );
+
+    test('the generated Lean: induction … with, its constructors', () {
+      final out = lean(source);
+      expect(out, contains('  induction t with\n  | leaf =>\n'));
+      expect(out, contains('  | node l r ihl ihr =>\n      have step : '));
+    });
+
+    test('the cases must follow the constructors, with their fields', () {
+      for (final (cases, message) in [
+        (
+          '        node(l, r), ihl, ihr:\n'
+              '            strategy automatic\n'
+              '        leaf:\n'
+              '            strategy automatic\n',
+          "case 'node' where 'leaf' comes",
+        ),
+        (
+          '        leaf:\n'
+              '            strategy automatic\n'
+              '        node(l), ihl:\n'
+              '            strategy automatic\n',
+          "'node' has 2 field(s), named 1 here",
+        ),
+        (
+          '        leaf:\n'
+              '            strategy automatic\n'
+              '        node(l, r), ih:\n'
+              '            strategy automatic\n',
+          "'node' has 2 recursive field(s)",
+        ),
+      ]) {
+        final c = compileOne(
+          '${types}theorem nonneg(t: Tree): size(t) ≥ 0\n'
+          '\n'
+          'proof nonneg:\n'
+          '    induction t\n'
+          '$cases',
+        );
+        expect(
+          c.diagnostics.map((d) => d.message).join('\n'),
+          contains(message),
+        );
+      }
+    });
+
+    test('the variable is not nameable in the cases', () {
+      final c = compileOne(
+        '${types}theorem nonneg(t: Tree): size(t) ≥ 0\n'
+        '\n'
+        'proof nonneg:\n'
+        '    induction t\n'
+        '        leaf:\n'
+        '            have e: size(t) = 0\n'
+        '            strategy automatic\n'
+        '        node(l, r), ihl, ihr:\n'
+        '            strategy automatic\n',
+      );
+      expect(errorCodes(c), contains(SemanticCodes.unknownName.id));
+    });
+  });
+
   group('cases on a number\'s shape (0.33.0)', () {
     const source =
         'theorem t(n ∈ ℕ, h: n ≥ 1): n * n ≥ 1\n'
