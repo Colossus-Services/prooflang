@@ -186,6 +186,57 @@ void main() {
           module: 'Imported',
         ).convert();
 
+    test('a known polymorphic extern converts back only at its own '
+        'implicit arguments (0.36.0)', () {
+      // As `@SupSet.sSup ℝ Real.instSupSet S` is `Sup(S)`: here `@Foo.sup ℕ
+      // Foo.inst n` is the project's `Sup(n)`. Another instance (a forged
+      // certificate's, built inline or named otherwise) is another
+      // statement, and the theorem does not convert.
+      const sup = ConstRef('Proj', 'Sup');
+      ImportedModule withInstance(String instance) => LeanToIr(
+        LeanExport.fromJson({
+          'version': 1,
+          'module': 'Foo',
+          'declarations': [
+            decl(
+              'Foo.t',
+              'theorem',
+              pi(
+                'n',
+                nat,
+                eq(
+                  nat,
+                  app(c('Foo.sup'), [nat, c(instance), bvar(0)]),
+                  bvar(0),
+                ),
+              ),
+            ),
+          ],
+          'constants': [decl('Nat', 'inductive', type1)],
+        }),
+        module: 'Imported',
+        knownConstants: const {'Foo.sup': sup},
+        knownHash: (_) => 'hash-of-Sup',
+        knownImplicitArguments: const {
+          'Foo.sup': ['Nat', 'Foo.inst'],
+        },
+      ).convert();
+
+      final ok = withInstance('Foo.inst');
+      expect(ok.theorems, hasLength(1), reason: '${ok.problems}');
+      final statement = ok.theorems.single.statement;
+      // `Sup(n) = n`: the extern applied to `n` alone.
+      expect(
+        (statement as IrBinary).left,
+        isA<IrApp>()
+            .having((a) => a.fn, 'fn', const IrConst(sup))
+            .having((a) => a.arg, 'arg', isA<IrBVar>()),
+      );
+      final forged = withInstance('Foo.other');
+      expect(forged.theorems, isEmpty);
+      expect(forged.problems.join(), contains('other implicit arguments'));
+    });
+
     test('a definition with a convertible body is a definition', () {
       // def Foo.double (n : ℕ) : ℕ := n + n ; theorem Foo.d (n) : double n = n + n
       final m = convert([

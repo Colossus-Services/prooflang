@@ -29,6 +29,7 @@ import '../lean/toolchain.dart';
 import '../lean/verification.dart';
 import '../kernel/kernel_check.dart';
 import '../native/native_elaborator.dart';
+import '../native/native_externs.dart';
 import '../native/native_linking.dart';
 
 /// The outcome of `verify --offline`: one record per obligation, and notes
@@ -170,6 +171,30 @@ OfflineVerification verifyOffline({
   // (its hash, or `unhashed:…` for constructors), so equal statements
   // hash equally.
   final linker = _StatementLinker(cert, known, identity, typeOf);
+  // An extern of a polymorphic constant ProofLang knows (since 0.36.0,
+  // [polymorphicExterns]: `extern Sup(S: Set(ℝ)) → ℝ = sSup`): the
+  // certificate states `@SupSet.sSup ℝ Real.instSupSet S`, which converts
+  // back to the extern with exactly those implicit arguments. Only when one
+  // extern of the project declares it at that type: with two, a certified
+  // term could be either's, and neither is linked (a weak link, not a
+  // wrong one).
+  final polymorphic = <String, List<IrExtern>>{};
+  for (final m in modules) {
+    for (final d in m.decls.whereType<IrExtern>()) {
+      final known = polymorphicExterns[d.leanName];
+      if (d.isClass || known == null || !known.matchesSignature(d)) continue;
+      (polymorphic[known.constant] ??= []).add(d);
+    }
+  }
+  for (final MapEntry(key: constant, value: externs) in polymorphic.entries) {
+    if (externs.length != 1) continue;
+    final known = polymorphicExterns[externs.single.leanName]!;
+    // The linker's only, not [known]: the meaning check links what
+    // [known] names as project declarations, and `SupSet.sSup` is the
+    // library's (pinned).
+    linker.externConstants[constant] = externs.single.ref;
+    linker.implicitArguments[constant] = known.implicitArguments;
+  }
   // A structure's projection functions convert to field accesses, as
   // ProofLang elaborates `p.x`. Not a class's: ProofLang elaborates class
   // fields as constants (`Zero.zero ℕ _`), which `known` links as such.
@@ -894,6 +919,21 @@ final class _StatementLinker {
   /// knownParentProjections]). Filled by [verifyOffline].
   final Map<String, (ConstRef, int)> parentProjections = {};
 
+  /// The polymorphic library constants of the project's externs, by Lean
+  /// name: their implicit leading arguments, required and dropped when
+  /// converting back ([LeanToIr.knownImplicitArguments]). Filled by
+  /// [verifyOffline] from [polymorphicExterns].
+  final Map<String, List<String>> implicitArguments = {};
+
+  /// Those constants, by Lean name: the externs they convert back to.
+  /// Beside [known] (not in it: they are the library's, pinned, not
+  /// project declarations to link). Filled by [verifyOffline].
+  final Map<String, ConstRef> externConstants = {};
+
+  /// [known] and [externConstants], as [LeanToIr] takes them.
+  Map<String, ConstRef> get _knownConstants =>
+      externConstants.isEmpty ? known : {...known, ...externConstants};
+
   _Link link(TheoremDecl decl, String? expected) {
     if (expected == null) return _Link.source;
     final export = LeanExport(
@@ -906,13 +946,14 @@ final class _StatementLinker {
       imported = LeanToIr(
         export,
         module: 'Offline',
-        knownConstants: known,
+        knownConstants: _knownConstants,
         knownHash: identity,
         knownInstancePositions: _instancePositions,
         knownType: typeOf,
         knownProjections: projections,
         knownStructureFields: structureFields,
         knownParentProjections: parentProjections,
+        knownImplicitArguments: implicitArguments,
       ).convert();
     } on Object {
       return _Link.source;
@@ -937,7 +978,7 @@ final class _StatementLinker {
           constants: _closure(source),
         ),
         module: 'Offline',
-        knownConstants: known,
+        knownConstants: _knownConstants,
         knownHash: identity,
         knownInstancePositions: _instancePositions,
         knownType: typeOf,
@@ -945,6 +986,7 @@ final class _StatementLinker {
         knownProjections: projections,
         knownStructureFields: structureFields,
         knownParentProjections: parentProjections,
+        knownImplicitArguments: implicitArguments,
       ).convert();
     } on Object {
       return null;

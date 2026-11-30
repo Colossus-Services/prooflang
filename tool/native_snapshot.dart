@@ -272,6 +272,13 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.mul_lt_mul_of_pos_right',
   'ProofLang.Native.Real.mul_div_assoc\'',
   'ProofLang.Native.Real.mul_div_mul_left', 'ProofLang.Native.Real.mul_sub',
+  // Since 0.36.0: the supremum (`extern … = sSup`) and the completeness
+  // lemmas the completeness example's tactic proofs cite.
+  'ProofLang.Native.Real.extern.sSup', 'ProofLang.Native.Real.le_csSup',
+  'ProofLang.Native.Real.csSup_le',
+  'ProofLang.Native.Real.exists_lt_of_lt_csSup',
+  'ProofLang.Native.Real.sub_lt_self',
+  'BddAbove', 'Set.Nonempty', 'upperBounds',
 ];
 
 /// Writes `init_snapshot.plcert` (from `Init`), or with `--mathlib`

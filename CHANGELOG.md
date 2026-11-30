@@ -1,3 +1,35 @@
+## 0.36.0
+
+A new example, `example/lean_to_prooflang/completeness`, covers the
+completeness of the reals. The supremum bounds a set, is its least bound,
+and has elements just below it, and a monotone bounded sequence converges
+to the supremum of its values. Mathlib's `sSup` is named by an extern.
+All 10 obligations are proved with Lean and natively, and `verify
+--offline` links them to their ProofLang statements.
+
+- **Polymorphic constants ProofLang knows at one type**
+  (`native_externs.dart`): `sSup` at ℝ, as `@SupSet.sSup ℝ
+  Real.instSupSet`. One table says it for both of the following.
+- **Natively, an extern of one** declared at that type (`Set(ℝ) → ℝ`)
+  compiles to the native snapshot's instance: `ProofLang.Native.Real.extern
+  .sSup := @SupSet.sSup ℝ _`, whose value must be that term. At another
+  type, or for any other constant with universe parameters or implicit or
+  instance arguments, the extern is refused, with that reason. Before,
+  `sSup` was "not in the native snapshot" (it is an export of
+  `SupSet.sSup`). A constant with implicit arguments but no universes used
+  to compile, ill-typed, and fail the kernel.
+- **Offline linking** reads `@SupSet.sSup ℝ Real.instSupSet S` back as the
+  extern `Sup(S)`, so the statements' hashes match. The implicit arguments
+  must be exactly those: a certificate with another instance states
+  something else, and does not link. With two such externs in a project,
+  neither links (a certified term could be either's). Its meaning is
+  checked against Mathlib's pins.
+- **New native ℝ helpers:** `le_csSup`, `csSup_le`,
+  `exists_lt_of_lt_csSup` and `sub_lt_self`; the snapshot is regenerated.
+- **CI** certifies the new example and verifies it offline.
+- **Tests:** the example with Lean, its baseline, natively, and a
+  polymorphic extern without an instance.
+
 ## 0.35.0
 
 The derivatives example has the product rule, the chain rule with an

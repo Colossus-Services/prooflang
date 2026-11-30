@@ -342,6 +342,30 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Completeness: all of it, natively', () async {
+    // `example/lean_to_prooflang/completeness` (since 0.36.0): Mathlib's
+    // `sSup` by `extern Sup = sSup`, compiled to the snapshot's `@sSup ℝ
+    // inst`, its lemmas at ℝ, and a monotone bounded sequence's limit.
+    expectAllNative(
+      await nativeRecords('example/lean_to_prooflang/completeness'),
+      {
+        for (final t in [
+          'sup_bounds',
+          'sup_least',
+          'sup_approx',
+          'sup_between',
+          'value_mem',
+          'values_nonempty',
+          'values_bounded',
+          'monotone_converges',
+        ])
+          'Completeness.$t',
+        'CompletenessAutomated.sup_between',
+        'CompletenessAutomated.monotone_converges',
+      },
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('Trees: all of it, natively', () async {
     // `example/lean_to_prooflang/trees` (since 0.34.0): structural
     // induction on user-defined types (binary trees, lists of naturals), as

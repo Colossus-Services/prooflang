@@ -67,6 +67,13 @@ final class NativeElaborator {
   /// carrier of an equation ([_carrier]). Without it, equations are at ℕ.
   final KernelEnv? env;
 
+  /// The externs whose library constant takes implicit arguments (since
+  /// 0.36.0: `extern Sup(S: Set(ℝ)) → ℝ = sSup`), by ProofLang reference:
+  /// the constant at them, as Lean elaborates it (`@sSup ℝ
+  /// Real.instSupSet`), which the explicit arguments then follow. Checked
+  /// before [constants].
+  final Map<ConstRef, Expr> externTerms = {};
+
   /// Why each project declaration that failed to compile natively failed:
   /// reported with every obligation that mentions it, which would otherwise
   /// only say it is not compiled.
@@ -1476,6 +1483,9 @@ final class NativeElaborator {
             throw const NativeUnsupported('this form of recursion');
           }
           return r;
+        }
+        if (externTerms[ref] case final term?) {
+          return mkApp(term, [for (final a in args) go(a)]);
         }
         final name = constants[ref];
         if (name == null) {
