@@ -171,6 +171,27 @@ proof decoy:
     expect(status['M.decoy'], 'verified', reason: '${unproved()}');
   });
 
+  test('an extern of a polymorphic constant needs the snapshot’s instance '
+      '(0.36.0)', () async {
+    // `id` has a universe and an implicit type: applied to the explicit
+    // argument alone it would be ill-typed, so it is not compiled, and the
+    // reason says so. (`sSup` has its instance, `extern.sSup`, in the
+    // snapshot: the completeness example.)
+    await build('''
+module M
+
+extern Same(x ∈ ℝ) → ℝ = id from Mathlib.Logic.Function.Defs
+
+theorem t(x ∈ ℝ): Same(x) = Same(x)
+proof t:
+    strategy automatic
+''');
+    expect(
+      '${unproved()['M.t']}',
+      contains('id is polymorphic, and the native snapshot has no instance'),
+    );
+  });
+
   test('never replaces the Lean-made certificate', () async {
     // What `build --certify` wrote stands for a Lean-made certificate.
     final lean = Directory(p.join(tmp.path, 'generated', 'certificate'))

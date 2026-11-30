@@ -1,3 +1,27 @@
+## 0.36.0
+
+A new example, `example/lean_to_prooflang/completeness`, covers the
+completeness of the reals. The supremum bounds a set, is its least bound,
+and has elements just below it, and a monotone bounded sequence converges
+to the supremum of its values. Mathlib's `sSup` is named by an extern.
+All 10 obligations are proved with Lean and natively, and `verify
+--offline` links them to their ProofLang statements.
+
+- **Natively, an extern of a polymorphic constant** compiles to the native
+  snapshot's instance of it: `ProofLang.Native.Real.extern.sSup :=
+  @SupSet.sSup ℝ _`, whose value is the term Lean elaborates `sSup S` to.
+  An extern of another polymorphic constant is refused, with that reason;
+  before, `sSup` was "not in the native snapshot" (it is an export of
+  `SupSet.sSup`).
+- **Offline linking** reads `@SupSet.sSup ℝ inst S` back as the extern
+  `Sup(S)`, its implicit arguments dropped, so the statements' hashes
+  match. Its meaning is checked against Mathlib's pins.
+- **New native ℝ helpers:** `le_csSup`, `csSup_le`,
+  `exists_lt_of_lt_csSup` and `sub_lt_self`; the snapshot is regenerated.
+- **CI** certifies the new example and verifies it offline.
+- **Tests:** the example with Lean, its baseline, natively, and a
+  polymorphic extern without an instance.
+
 ## 0.35.0
 
 The derivatives example has the product rule, the chain rule with an

@@ -173,7 +173,25 @@ NativeBuildResult buildNative({
       // pins like any library constant.
       if (d is IrExtern && !d.isClass) {
         final name = KName.parse(d.leanName);
-        if (kernel.env[name] != null) {
+        final library = kernel.env[name];
+        // The snapshot's instantiation of the constant, when it has one
+        // (since 0.36.0): `ProofLang.Native.Real.extern.sSup := @SupSet.sSup
+        // ℝ _`, its value the term Lean elaborates `sSup S` to (the type and
+        // instance implicit; `sSup` itself an export, no constant).
+        final helper = kernel
+            .env[KName.parse('ProofLang.Native.Real.extern.${d.leanName}')];
+        if (helper is DefinitionDecl) {
+          elaborator.externTerms[d.ref] = helper.value;
+          continue;
+        }
+        // A polymorphic constant without one is not compiled.
+        if (library != null && library.levelParams.isNotEmpty) {
+          elaborator.failures[d.ref] =
+              '${d.leanName} is polymorphic, and the native snapshot has no '
+              'instance of it';
+          continue;
+        }
+        if (library != null) {
           elaborator.constants[d.ref] = name;
         } else {
           elaborator.failures[d.ref] =

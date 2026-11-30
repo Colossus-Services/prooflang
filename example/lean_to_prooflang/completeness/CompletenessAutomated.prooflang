@@ -1,0 +1,47 @@
+module CompletenessAutomated
+
+-- Theorems of Completeness.prooflang with ProofLang's structured steps and
+-- its automation instead of Lean tactic blocks: the supremum's facts
+-- cited by `strategy search`, the arithmetic by `strategy automatic`.
+-- Compare COMPARISON.md.
+
+import Completeness
+
+-- The supremum lies between any element and any bound.
+theorem sup_between(S: Set(ℝ), x, b ∈ ℝ, hb: Completeness.UpperBound(S, b), hx: x ∈ S):
+    x ≤ Completeness.Sup(S) ∧ Completeness.Sup(S) ≤ b
+
+proof sup_between:
+    have bounded: ∃ c ∈ ℝ: Completeness.UpperBound(S, c)
+        use b
+        strategy automatic
+    have nonempty: ∃ y ∈ ℝ: y ∈ S
+        use x
+        strategy automatic
+    split
+        left:
+            strategy search
+        right:
+            strategy search
+
+-- A monotone bounded sequence converges, to the supremum of its values.
+theorem monotone_converges(u: ℕ → ℝ, M ∈ ℝ, hmono: ∀ m, n ∈ ℕ: m ≤ n → u(m) ≤ u(n), hb: ∀ n ∈ ℕ: u(n) ≤ M):
+    Completeness.ConvergesTo(u, Completeness.Sup(Completeness.Values(u)))
+
+proof monotone_converges:
+    have nonempty: ∃ y ∈ ℝ: y ∈ Completeness.Values(u)
+        strategy search
+    have bounded: Completeness.BoundedAbove(Completeness.Values(u))
+        strategy search
+    intro ε, hε
+    obtain y ∈ ℝ, hy: y ∈ Completeness.Values(u), hlt: Completeness.Sup(Completeness.Values(u)) - ε < y
+        strategy search
+    obtain N ∈ ℕ, hN: u(N) = y
+    use N
+    intro n, hn
+    have h₁: u(N) ≤ u(n)
+    have mem: u(n) ∈ Completeness.Values(u)
+        strategy search
+    have h₂: u(n) ≤ Completeness.Sup(Completeness.Values(u))
+        strategy search
+    strategy automatic

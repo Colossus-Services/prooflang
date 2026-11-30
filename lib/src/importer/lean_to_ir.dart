@@ -185,6 +185,12 @@ final class LeanToIr {
   /// through such a chain converts to the access on the outermost child.
   final Map<String, (ConstRef, int)> knownParentProjections;
 
+  /// For [knownConstants] that are polymorphic library constants of an
+  /// extern (since 0.36.0: `SupSet.sSup` of `extern Sup(S: Set(ℝ)) → ℝ =
+  /// sSup`), by Lean name: how many leading arguments (the type, the
+  /// instance) Lean's term has that the extern does not.
+  final Map<String, int> knownImplicitArity;
+
   LeanToIr(
     this.export, {
     required this.module,
@@ -196,6 +202,7 @@ final class LeanToIr {
     this.knownProjections = const {},
     this.knownStructureFields = const {},
     this.knownParentProjections = const {},
+    this.knownImplicitArity = const {},
   });
 
   final List<IrExtern> _externs = [];
@@ -842,13 +849,21 @@ final class LeanToIr {
     }
     final ref = known ?? std?.ref ?? definition ?? _extern(head.name);
     IrTerm fn = IrConst(ref);
+    // A known extern of a polymorphic constant (`extern Sup = sSup`, since
+    // 0.36.0, is `@SupSet.sSup ℝ inst S`): its implicit leading arguments
+    // are not ProofLang's.
+    final implicit = known == null ? 0 : knownImplicitArity[head.name] ?? 0;
+    if (args.length < implicit) {
+      throw _Unsupported('${head.name} without its implicit arguments');
+    }
+    final explicit = args.sublist(implicit);
     // An instance argument is a hole, as the elaborator leaves it for Lean
     // to infer: the Lean term's concrete instance (`instPreorderNat`) is
     // not part of the statement's meaning.
     final instances = _instancePositions(ref);
-    for (var i = 0; i < args.length; i++) {
+    for (var i = 0; i < explicit.length; i++) {
       final isInstance = i < instances.length && instances[i];
-      fn = IrApp(fn, isInstance ? const IrHole() : _term(args[i], s));
+      fn = IrApp(fn, isInstance ? const IrHole() : _term(explicit[i], s));
     }
     return fn;
   }

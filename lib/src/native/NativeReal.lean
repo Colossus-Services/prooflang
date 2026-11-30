@@ -25,6 +25,9 @@ import Mathlib.Basic.Real.Basic
 -- Sets and `Real.sqrt`, as `Prelude.set` and `sqrt` import them.
 import Mathlib.Data.Set.Basic
 import Mathlib.Analysis.Real.Sqrt
+-- ℝ's supremum (`sSup`, a conditionally complete order), for projects
+-- naming it (`extern Sup = sSup`, since 0.36.0).
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
 -- `Nat.Prime`, for projects naming it (`extern NatPrime = Nat.Prime`),
 -- with factorials and the infinitude of primes.
 import Mathlib.Data.Nat.Prime.Defs
@@ -339,5 +342,25 @@ theorem mul_div_mul_left (a b : ℝ) {c : ℝ} (hc : c ≠ 0) :
     c * a / (c * b) = a / b := _root_.mul_div_mul_left a b hc
 
 theorem mul_sub (a b c : ℝ) : a * (b - c) = a * b - a * c := _root_.mul_sub a b c
+
+-- Since 0.36.0, the completeness of ℝ: the supremum bounds a bounded set,
+-- is below every bound of a nonempty one, and has elements just below it.
+-- Mathlib's statements at ℝ, for the completeness example's tactic blocks.
+theorem le_csSup {s : Set ℝ} {a : ℝ} (h₁ : BddAbove s) (h₂ : a ∈ s) :
+    a ≤ sSup s := _root_.le_csSup h₁ h₂
+
+theorem csSup_le {s : Set ℝ} {a : ℝ} (h₁ : s.Nonempty) (h₂ : ∀ b ∈ s, b ≤ a) :
+    sSup s ≤ a := _root_.csSup_le h₁ h₂
+
+theorem exists_lt_of_lt_csSup {s : Set ℝ} {b : ℝ} (hs : s.Nonempty)
+    (hb : b < sSup s) : ∃ a ∈ s, b < a := _root_.exists_lt_of_lt_csSup hs hb
+
+theorem sub_lt_self (a : ℝ) {b : ℝ} (h : 0 < b) : a - b < a := _root_.sub_lt_self a h
+
+-- `sSup` at ℝ, as Lean elaborates `sSup S` for `S : Set ℝ`: what an
+-- `extern … = sSup` compiles to natively (its type and instance are
+-- implicit, which the native elaborator does not search for; and `sSup` is
+-- `SupSet.sSup`, exported).
+noncomputable def extern.sSup : Set ℝ → ℝ := @SupSet.sSup ℝ _
 
 end ProofLang.Native.Real

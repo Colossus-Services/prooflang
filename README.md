@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.35.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.36.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -193,6 +193,12 @@ proof.
   the chain rule with an affine inner function. Every quotient divides by
   `x − a`, which is only known to be nonzero. Since 0.35.0, all 19
   obligations are proved with Lean and also without it.
+- **The completeness of the reals**
+  ([`example/lean_to_prooflang/completeness/`](example/lean_to_prooflang/completeness/COMPARISON.md)).
+  Mathlib's supremum by an extern: it bounds a set, is its least bound,
+  has elements just below it, and a monotone bounded sequence converges to
+  the supremum of its values. Since 0.36.0, all 10 obligations are proved
+  with Lean and also without it, and `verify --offline` links them.
 - **Number theory over the integers**
   ([`example/lean_to_prooflang/integers/`](example/lean_to_prooflang/integers/COMPARISON.md)).
   Divisibility with negatives, parity, Euclidean division (`/` and `%`),
