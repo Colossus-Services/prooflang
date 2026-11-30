@@ -40,6 +40,13 @@ final class NativeProver {
   /// only, in polynomial mode.
   final Set<KName> recursiveDefinitions = {};
 
+  /// How many denominators' positivity proofs are under way (since
+  /// 0.27.0): proving `0 < d` for an atom `x / d` refutes again, over facts
+  /// that mention `x / d` themselves, so non-constant denominators are not
+  /// expanded inside one (it would recurse without end). For
+  /// `_atomFacts` (native_real.dart).
+  int _denominatorProofs = 0;
+
   NativeProver(this.env, {Set<KName>? projectDefinitions})
     : projectDefinitions = projectDefinitions ?? {};
 
@@ -1433,6 +1440,8 @@ final class NativeProver {
     // common index `max(N₁, N₂)`.
     'ProofLang.Native.Real.le_max_left',
     'ProofLang.Native.Real.le_max_right',
+    // `a < min(b, c)` from both (since 0.27.0): a common `δ` is positive.
+    'ProofLang.Native.Real.lt_min',
   ];
 
   /// A proof of [goal] by one of [_lemmas], or null. A closer of

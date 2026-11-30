@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.26.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.27.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -177,6 +177,14 @@ proof.
   again with ProofLang's own `intro`, `obtain` and `use` steps and
   `strategy automatic`, with Lean and without; since 0.26.0 five, with
   `suppose` (by contradiction), `cases` and `split` too.
+- **Continuity of real functions**
+  ([`example/lean_to_prooflang/continuity/`](example/lean_to_prooflang/continuity/COMPARISON.md)).
+  ε–δ continuity at a point: constants, the identity, linear functions,
+  sums, compositions, and positivity near a point. All six theorems are
+  proved twice, once with Lean tactic blocks and once with ProofLang's
+  structured steps, using a common δ `min(δ₁, δ₂)` and a δ of
+  `ε / (|m| + 1)`. Since 0.27.0, all 13 obligations are proved with Lean
+  and also without it.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.

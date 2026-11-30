@@ -214,6 +214,17 @@ theorem Nat.cast_le {m n : ℕ} : (m : ℝ) ≤ n ↔ m ≤ n := _root_.Nat.cast
 
 theorem le_or_gt (a b : ℝ) : a ≤ b ∨ b < a := _root_.le_or_gt a b
 
+-- Since 0.27.0, for the continuity example: `min` at ℝ (a common `δ`),
+-- and `|·|` of a product (also a fact `linarith` adds about its atoms).
+theorem min_le_left (a b : ℝ) : min a b ≤ a := _root_.min_le_left a b
+
+theorem min_le_right (a b : ℝ) : min a b ≤ b := _root_.min_le_right a b
+
+theorem lt_min {a b c : ℝ} (h₁ : a < b) (h₂ : a < c) : a < min b c :=
+  _root_.lt_min h₁ h₂
+
+theorem abs_mul (a b : ℝ) : |a * b| = |a| * |b| := _root_.abs_mul a b
+
 theorem le_max_left (a b : ℕ) : a ≤ max a b := _root_.le_max_left a b
 
 theorem le_max_right (a b : ℕ) : b ≤ max a b := _root_.le_max_right a b

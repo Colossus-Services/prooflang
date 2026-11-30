@@ -1,3 +1,40 @@
+## 0.27.0
+
+A new example, `example/lean_to_prooflang/continuity`, covers ε–δ
+continuity at a point: constants, the identity, linear functions, sums,
+compositions, and a function positive at a point is positive nearby. Each
+theorem has a Lean tactic version and a structured-steps version. All 13
+obligations are proved with Lean and natively. v0.26.0 proved 11 of them
+with Lean and 9 natively.
+
+- **`strategy automatic` in Lean:**
+  - For each `|t|` in the hypotheses or the goal (up to 8),
+    `linarith` is given `abs_nonneg`, `le_abs_self` and `neg_abs_le`.
+  - A bound on `|t|` in the goal is first split by `abs_lt` or `abs_le`.
+  - `field_simp` is added to the portfolio, and `Mathlib.Tactic.FieldSimp`
+    to the base imports.
+- **Native tactics:** a `by` term at a tactic's top level takes the rest
+  of its line, `;` included, as in Lean. For example, `have e : … := by
+  rw [h]; ring` runs `ring` inside the `have`.
+- **Native `linarith`:**
+  - `min(a, b) ≤ a` and `min(a, b) ≤ b`.
+  - `|p · q| = |p| · |q|`.
+  - `d · (x / d) = x` for a denominator whose positivity follows from the
+    facts, not only for positive constants. Inside that positivity proof,
+    a second non-constant denominator is not expanded, so the search
+    cannot recurse forever.
+- **Native `nlinarith`:**
+  - Multiplies inequalities only, not the two halves of an equation.
+  - When there are more than 6 inequalities, it uses the latest 6, the
+    negated goal among them.
+- **Speed:** two atoms are compared in the kernel only when they have the
+  same head. The native build of the new example went from 76 s to 20 s.
+- **The snapshot:**
+  - adds `Real.instMin`;
+  - adds `min_le_left`, `min_le_right`, `lt_min` and `abs_mul` at ℝ, in
+    `NativeReal.lean`;
+  - adds `lt_min` to the prover's lemmas.
+
 ## 0.26.0
 
 The structured proof language gains contradiction and two-way proofs.

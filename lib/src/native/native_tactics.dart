@@ -703,11 +703,40 @@ final class _TacticParser {
         out.add(_Finish(full));
         continue;
       }
-      for (final part in _splitTopLevel(full, ';')) {
+      // A `by` term at a tactic's top level (`have e : T := by rw [h]; ring`)
+      // takes the rest of the line, `;` included, as in Lean (since 0.27.0):
+      // the parts after it stay with it.
+      final parts = _splitTopLevel(full, ';');
+      for (var i = 0; i < parts.length; i++) {
+        var part = parts[i];
+        if (_hasTopLevelTermBy(part) && i + 1 < parts.length) {
+          part = parts.sublist(i).join(';');
+          i = parts.length;
+        }
         out.add(_tactic(part.trim()));
       }
     }
     return out;
+  }
+
+  /// Whether [s] has a `by` at its top level (outside brackets) right after
+  /// `:=` or `=>`: a term `by` block, which in Lean extends to the line's
+  /// end. For the `;` splitting of [parse].
+  static bool _hasTopLevelTermBy(String s) {
+    var depth = 0;
+    for (var i = 0; i < s.length; i++) {
+      final c = s[i];
+      if ('([{⟨'.contains(c)) depth++;
+      if (')]}⟩'.contains(c)) depth--;
+      if (depth != 0) continue;
+      for (final arrow in const [':=', '=>']) {
+        if (s.startsWith(arrow, i) &&
+            RegExp(r'\s*by\b').matchAsPrefix(s, i + arrow.length) != null) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /// A `calc` block's steps: the first from the text after `calc`

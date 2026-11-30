@@ -122,8 +122,10 @@ now takes an explicit ascription, `(1 / (n + 1) : ℕ)`.
 
 ## Limits
 
-- Division by anything but a positive constant is an atom to `linarith`;
-  `div_lt_iff₀` and its relatives must be cited, as here.
+- To `linarith`, a quotient is an atom unless its denominator is a
+  positive constant or its positivity follows from the facts (since
+  0.27.0, see [the continuity example](../continuity/COMPARISON.md)).
+  `div_lt_iff₀` and its relatives must be cited, as they are here.
 - `cases` proves its disjunction by `strategy automatic`; a disjunction
   automation cannot find (`x ≥ 0 ∨ x < 0`) goes first as a claim with its
   own step, as `square_nonneg` does.

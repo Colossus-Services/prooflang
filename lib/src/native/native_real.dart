@@ -114,7 +114,11 @@ typedef _RealPolynomial = Map<String, Rational>;
 
 /// A fact of the linear problem: [proof] proves `0 ≤ term`, or `0 < term`
 /// when [strict].
-typedef _RealFact = ({Expr proof, Expr term, bool strict});
+/// [equation]: one of the two halves of an equation (`a = b` gives `0 ≤ b -
+/// a` and `0 ≤ a - b`), which the nonlinear round does not multiply (since
+/// 0.27.0): their products are rarely what a proof needs, and they would
+/// crowd out the inequalities past [_maxProductFacts].
+typedef _RealFact = ({Expr proof, Expr term, bool strict, bool equation});
 
 extension _RealArithmetic on NativeProver {
   static final _realName = KName.parse('Real');
@@ -143,7 +147,16 @@ extension _RealArithmetic on NativeProver {
     final beta = NativeProver._betaHead(tc, e);
     if (!identical(beta, e)) return _realTerm(tc, beta, atoms);
     _RealTerm atom() {
-      var i = atoms.indexWhere((a) => NativeProver._defEqWithin(tc, a, e));
+      // The same term first; then one definitionally equal, tried only
+      // when the heads agree (the kernel test is costly, and an atom's
+      // head is what its elaborations share: `|u n - a|` from the tactics
+      // and from the statement differ in instances, not in their head).
+      var i = atoms.indexOf(e);
+      if (i < 0) {
+        i = atoms.indexWhere(
+          (a) => _sameHead(a, e) && NativeProver._defEqWithin(tc, a, e),
+        );
+      }
       if (i < 0) {
         atoms.add(e);
         i = atoms.length - 1;
@@ -186,6 +199,20 @@ extension _RealArithmetic on NativeProver {
         }
     }
     return atom();
+  }
+
+  /// Whether [a] and [b] apply the same head (a constant or a local) to as
+  /// many arguments: the cheap test before [_realTerm] compares two atoms
+  /// in the kernel (since 0.27.0).
+  static bool _sameHead(Expr a, Expr b) {
+    final (ha, xa) = appSpine(a);
+    final (hb, xb) = appSpine(b);
+    if (xa.length != xb.length) return false;
+    return switch ((ha, hb)) {
+      (Const(name: final x), Const(name: final y)) => identical(x, y),
+      (FVar(id: final x), FVar(id: final y)) => x == y,
+      _ => false,
+    };
   }
 
   /// [t]'s polynomial, or null past [_maxRealMonomials]. Compared by
@@ -595,8 +622,24 @@ extension _RealArithmetic on NativeProver {
     }
     if (!negated && n == 'Eq' && xs.length == 3 && _isReal(xs[0])) {
       return [
-        _realFact(tc, 'sub_nonneg_of_eq', xs[1], xs[2], proof, false),
-        _realFact(tc, 'sub_nonneg_of_eq\'', xs[1], xs[2], proof, false),
+        _realFact(
+          tc,
+          'sub_nonneg_of_eq',
+          xs[1],
+          xs[2],
+          proof,
+          false,
+          equation: true,
+        ),
+        _realFact(
+          tc,
+          'sub_nonneg_of_eq\'',
+          xs[1],
+          xs[2],
+          proof,
+          false,
+          equation: true,
+        ),
       ];
     }
     if (xs.length != 4 || !_isReal(xs[0])) return const [];
@@ -639,10 +682,16 @@ extension _RealArithmetic on NativeProver {
     Expr a,
     Expr b,
     Expr proof,
-    bool strict,
-  ) {
+    bool strict, {
+    bool equation = false,
+  }) {
     final fact = mkApp(_helper(helper), [a, b, proof]);
-    return (proof: fact, term: _factTerm(tc, fact), strict: strict);
+    return (
+      proof: fact,
+      term: _factTerm(tc, fact),
+      strict: strict,
+      equation: equation,
+    );
   }
 
   /// The `p` of a proof [fact] of `0 ≤ p` or `0 < p`, read off its type
@@ -669,7 +718,7 @@ extension _RealArithmetic on NativeProver {
     // The facts' own atoms, before [_atomFacts] adds those its facts
     // mention: the nonlinear round squares these.
     final factAtoms = [...atoms];
-    final known = _atomFacts(tc, atoms);
+    final known = _atomFacts(tc, atoms, facts);
     final linear = _certify(tc, [...facts, ...known], atoms);
     if (linear != null || !nonlinear) return linear;
     // The products over the facts themselves (the atoms' facts would only
@@ -688,12 +737,17 @@ extension _RealArithmetic on NativeProver {
   /// - a cast `(↑n : ℝ)` is nonnegative (`cast_nonneg`);
   /// - `|t|` is nonnegative and bounds `t` and `-t` (`abs_nonneg'`,
   ///   `le_abs_self'`, `neg_abs_le'`);
-  /// - `d · (x / d) = x` when `d` is a positive constant
-  ///   (`mul_div_cancel_of_pos`, `0 < d` by linear arithmetic): `x / 2` is
-  ///   then `½·x` to the certificate.
+  /// - `d · (x / d) = x` when `d` is positive (`mul_div_cancel_of_pos`, `0
+  ///   < d` by linear arithmetic): a constant `d` by itself (`x / 2` is
+  ///   then `½·x` to the certificate), any other from [problem]'s facts
+  ///   (`|m| + 1 > 0`, since 0.27.0).
   ///
   /// For [_refute], in both its rounds.
-  List<_RealFact> _atomFacts(TypeChecker tc, List<Expr> atoms) {
+  List<_RealFact> _atomFacts(
+    TypeChecker tc,
+    List<Expr> atoms,
+    List<_RealFact> problem,
+  ) {
     final facts = <_RealFact>[];
     void add(Expr proof) {
       final type = tc.infer(proof, inferOnly: true);
@@ -715,22 +769,44 @@ extension _RealArithmetic on NativeProver {
           add(App(_helper('abs_nonneg\''), t));
           add(App(_helper('le_abs_self\''), t));
           add(App(_helper('neg_abs_le\''), t));
+          // `|p · q| = |p| · |q|` (since 0.27.0).
+          final (times, factors) = appSpine(t);
+          if (times is Const &&
+              '${times.name}' == 'HMul.hMul' &&
+              factors.length == 6 &&
+              _isReal(factors[0])) {
+            add(mkApp(_helper('abs_mul'), [factors[4], factors[5]]));
+          }
+        // `min(a, b)` is at most both (since 0.27.0).
+        case 'Min.min' when xs.length == 4 && _isReal(xs[0]):
+          add(mkApp(_helper('min_le_left'), [xs[2], xs[3]]));
+          add(mkApp(_helper('min_le_right'), [xs[2], xs[3]]));
         case 'HDiv.hDiv' when xs.length == 6 && _isReal(xs[0]):
           final (x, d) = (xs[4], xs[5]);
           final dPolynomial = _realPolynomial(_realTerm(tc, d, atoms));
-          final isPositiveConstant =
-              dPolynomial != null &&
-              dPolynomial.length == 1 &&
-              (dPolynomial['']?.isPositive ?? false);
-          if (!isPositiveConstant) continue;
-          final positive = _realComparisonProof(
-            tc,
-            'lt',
-            _realZero,
-            d,
-            const [],
-            nonlinear: false,
-          );
+          final isConstant =
+              dPolynomial != null && dPolynomial.keys.every((m) => m.isEmpty);
+          // A constant denominator must be positive by itself; any other
+          // (`|m| + 1`, since 0.27.0) from the problem's facts, linearly
+          // (they may include the goal's negation: the fact is used only
+          // in the refutation, where that negation is in scope).
+          if (isConstant && !(dPolynomial['']?.isPositive ?? false)) continue;
+          // Not inside another denominator's proof ([_denominatorProofs]).
+          if (!isConstant && _denominatorProofs > 0) continue;
+          _denominatorProofs++;
+          final Expr? positive;
+          try {
+            positive = _realComparisonProof(
+              tc,
+              'lt',
+              _realZero,
+              d,
+              isConstant ? const [] : problem,
+              nonlinear: false,
+            );
+          } finally {
+            _denominatorProofs--;
+          }
           if (positive == null) continue;
           add(mkApp(_helper('mul_div_cancel_of_pos'), [x, d, positive]));
       }
@@ -739,9 +815,9 @@ extension _RealArithmetic on NativeProver {
   }
 
   /// [facts] with `nlinarith`'s extra facts: the products of every two of
-  /// them (`mul_nonneg`, `mul_pos`; a strict factor weakened by
-  /// `le_of_lt` beside a non-strict one), when there are at most
-  /// [_maxProductFacts], and the squares of [atoms] (the facts' own, not
+  /// their inequalities (`mul_nonneg`, `mul_pos`; a strict factor weakened
+  /// by `le_of_lt` beside a non-strict one), the latest
+  /// [_maxProductFacts] of them, and the squares of [atoms] (the facts' own, not
   /// those [_atomFacts] added: they would push a problem past the limit
   /// below) and, up to [_maxPairedAtoms] of them, of their pairwise sums and
   /// differences (`sq_nonneg`). For [_refute]'s second round.
@@ -751,7 +827,14 @@ extension _RealArithmetic on NativeProver {
     List<Expr> atoms,
   ) {
     final extended = [...facts];
-    if (facts.length <= _maxProductFacts) {
+    // The inequalities among the facts (an equation's halves left out),
+    // the latest [_maxProductFacts] of them: the negated goal is last.
+    final inequalities = facts.where((f) => !f.equation).toList();
+    final multiplied = inequalities.length <= _maxProductFacts
+        ? inequalities
+        : inequalities.sublist(inequalities.length - _maxProductFacts);
+    if (multiplied.isNotEmpty) {
+      final facts = multiplied;
       Expr weakened(_RealFact f) {
         if (!f.strict) return f.proof;
         final (_, xs) = appSpine(
@@ -776,6 +859,7 @@ extension _RealArithmetic on NativeProver {
             proof: product,
             term: _factTerm(tc, product),
             strict: strict,
+            equation: false,
           ));
         }
       }
@@ -792,7 +876,12 @@ extension _RealArithmetic on NativeProver {
     ];
     for (final x in squared) {
       final square = App(_helper('sq_nonneg'), x);
-      extended.add((proof: square, term: _factTerm(tc, square), strict: false));
+      extended.add((
+        proof: square,
+        term: _factTerm(tc, square),
+        strict: false,
+        equation: false,
+      ));
     }
     return extended;
   }
