@@ -105,6 +105,10 @@ proof squeeze:
         strategy search
     have upper: v(n) - L < ε
         strategy search
+    -- The two bounds on `u(n) - L`, so the search below only applies
+    -- `abs_of_bounds` (found well within its time on a slow machine too).
+    have above: u(n) - L < ε
+    have below: -ε < u(n) - L
     strategy search
 
 -- Uniqueness, by contradiction (since 0.26.0): `suppose` takes `a ≠ b`, the
