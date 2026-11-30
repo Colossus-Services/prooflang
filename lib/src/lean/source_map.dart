@@ -15,6 +15,12 @@ enum SourceMapKind {
   /// column-for-column back into the ProofLang file, so an error inside an
   /// author's tactic is reported exactly where the author wrote it.
   tactic,
+
+  /// Lines generated for one claim of a structured proof (`have`, `obtain`:
+  /// its statement and its proof, since 0.37.0). Maps to the claim's span,
+  /// so a claim Lean does not close is reported at the claim, not at its
+  /// theorem.
+  claim,
 }
 
 /// One mapped range of generated Lean lines (1-based, inclusive).
@@ -33,6 +39,10 @@ final class SourceMapEntry {
   /// the copied text starts on each generated line.
   final int leanIndent;
 
+  /// For [SourceMapKind.claim]: what the step is, as a failure names it
+  /// (`claim b₁`, `obtain δ₃`; since 0.37.0).
+  final String? label;
+
   const SourceMapEntry({
     required this.leanStartLine,
     required this.leanEndLine,
@@ -40,6 +50,7 @@ final class SourceMapEntry {
     required this.kind,
     this.declaration,
     this.leanIndent = 0,
+    this.label,
   });
 
   bool contains(int line) => line >= leanStartLine && line <= leanEndLine;
@@ -50,6 +61,7 @@ final class SourceMapEntry {
     'lean': {'start': leanStartLine, 'end': leanEndLine},
     'kind': kind.name,
     'declaration': ?declaration,
+    'label': ?label,
     'source': span.toJson(),
   };
 }
@@ -67,6 +79,20 @@ final class LeanSourceMap {
     SourceMapEntry? best;
     for (final e in entries) {
       if (e.contains(line) && (best == null || e.size < best.size)) best = e;
+    }
+    return best;
+  }
+
+  /// The innermost claim whose generated lines contain [line], or null
+  /// (since 0.37.0): where a Lean error in a structured proof is.
+  SourceMapEntry? claimAt(int line) {
+    SourceMapEntry? best;
+    for (final e in entries) {
+      if (e.kind == SourceMapKind.claim &&
+          e.contains(line) &&
+          (best == null || e.size < best.size)) {
+        best = e;
+      }
     }
     return best;
   }

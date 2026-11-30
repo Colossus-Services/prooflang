@@ -1,0 +1,43 @@
+module Claims
+
+-- A claim the prover cannot close, after one it can: the failure names it,
+-- with its goal and what was tried.
+theorem steps(a, b ∈ ℕ, h: a ≤ b): a < b + 1
+
+proof steps:
+    have one: a ≤ b + 1
+    have two: b < a
+    strategy automatic
+
+-- The innermost failing claim is the one named.
+theorem nested(a, b ∈ ℕ, h: a ≤ b): a < b + 2
+
+proof nested:
+    have outer: a < b + 2
+        have inner: b * b < a
+        strategy automatic
+    strategy automatic
+
+-- Several steps fail: the first in source order is the one named.
+theorem first(a, b ∈ ℕ, h: a ≤ b): b < a
+
+proof first:
+    have one: b < a
+    have two: b + 1 < a
+    strategy automatic
+
+-- A claim's own closing step fails: it is named by its claim.
+theorem inner_closing(a, b ∈ ℕ, h: a ≤ b): a < b + 2
+
+proof inner_closing:
+    have outer: b < a
+        have one: a ≤ b + 1
+        strategy automatic
+    strategy automatic
+
+-- A closing step that fails after claims that hold.
+theorem closing(a, b ∈ ℕ, h: a ≤ b): b + 3 < a
+
+proof closing:
+    have one: a ≤ b + 1
+    strategy automatic

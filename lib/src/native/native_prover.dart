@@ -82,6 +82,19 @@ final class NativeProver {
   /// `_atomFacts` (native_real.dart).
   int _denominatorProofs = 0;
 
+  /// Whether `--explain` asks what was tried (since 0.37.0). The plan
+  /// prover then sets [explanation] around each strategy goal.
+  bool explaining = false;
+
+  /// What [prove] tried on the goal the plan prover is at, when it is
+  /// [explaining]: one line per strategy, with how it ended. Null otherwise
+  /// (nothing is recorded: a `by:` block's or a lemma premise's prover
+  /// calls, and every call without `--explain`).
+  List<String>? explanation;
+
+  /// Adds [line] to [explanation], when it is recorded.
+  void explain(String line) => explanation?.add(line);
+
   NativeProver(this.env, {Set<KName>? projectDefinitions})
     : projectDefinitions = projectDefinitions ?? {};
 
@@ -120,14 +133,29 @@ final class NativeProver {
     if (cite != null) {
       proof = mkApp(Const(cite, const []), fvars);
     } else {
+      // Each strategy recorded for `--explain`, with how it ended.
+      Expr? attempt(String name, Expr? Function() strategy) {
+        final p = _strategy(tc, strategy);
+        explain('$name: ${p == null ? 'not closed' : 'closed'}');
+        return p;
+      }
+
       proof =
-          _strategy(tc, () => _close(tc, goal, fvars)) ??
-          _strategy(tc, () => _byImplications(tc, goal, fvars)) ??
-          _strategy(tc, () => _byWitnesses(tc, goal, fvars)) ??
+          attempt(
+            'the closers (assumption, rfl, ∧/∨/∃, linear arithmetic at ℕ, '
+            'ℤ and ℝ, ring, cases on bounded terms, hypotheses and lemmas '
+            'applied)',
+            () => _close(tc, goal, fvars),
+          ) ??
+          attempt(
+            'implications introduced',
+            () => _byImplications(tc, goal, fvars),
+          ) ??
+          attempt('witnesses tried', () => _byWitnesses(tc, goal, fvars)) ??
           (induction
-              ? _strategy(tc, () => _induction(tc, goal, fvars))
+              ? attempt('induction', () => _induction(tc, goal, fvars))
               : null) ??
-          _strategy(tc, () => _byRemainders(tc, goal, fvars));
+          attempt('remainders split', () => _byRemainders(tc, goal, fvars));
     }
     return proof == null ? null : tc.lamOver(fvars, proof);
   }

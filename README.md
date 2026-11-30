@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.36.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.37.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -121,6 +121,17 @@ dart run bin/prooflang.dart verify example/benchmark --offline
 # Build WITHOUT Lean: ProofLang proves the natural-number fragment itself
 dart run bin/prooflang.dart build example/automation --native
 #   Native: 34 proved without Lean, 7 need Lean (…)
+
+# Why a proof failed: the failing claim, its goal and context, and what was
+# tried there (natively: the prover's strategies, lemmas, rewrites; with
+# Lean: the alternatives of `strategy automatic`), since 0.37.0
+dart run bin/prooflang.dart build test/golden/explain --native --explain
+#   explain Claims.steps — claim two (b < a): no native proof found
+#     goal: a: ℕ, b: ℕ, h: a ≤ b, one: a ≤ b + 1 ⊢ b < a
+#     tried: …
+#   ✗ failed    Claims.steps — not proved natively (needs Lean): claim two (b < a): no native proof found
+dart run bin/prooflang.dart verify test/golden/explain --explain
+#   error[PL5001]: Lean, at claim two: `strategy automatic` did not close it (11 alternatives; …)
 
 # Look at the Lean that is generated, or explain one declaration
 dart run bin/prooflang.dart compile example/benchmark/05_positive_product.prooflang --target lean

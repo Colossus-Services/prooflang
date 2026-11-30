@@ -1,0 +1,13 @@
+module Search
+
+-- `strategy search` lists the lemmas it applied (`base`, whose premise
+-- `x < y` no hypothesis gives), and the rewrites tried (by `e`).
+theorem base(a, b ∈ ℕ, h: a < b): a + 1 ≤ b
+
+proof base:
+    strategy automatic
+
+theorem wanted(x, y ∈ ℕ, e: x = y): x + 1 ≤ y
+
+proof wanted:
+    strategy search

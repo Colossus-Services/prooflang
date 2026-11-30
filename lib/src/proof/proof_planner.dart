@@ -182,13 +182,17 @@ final class ObtainPlan extends StepPlan {
   final List<IrContextEntry> context;
   final ProofPlan plan;
 
+  /// The step's source (since 0.37.0), as [HavePlan.span].
+  final SourceSpan? span;
+
   ObtainPlan(
     this.witness,
     this.hypotheses,
     this.statement,
     this.context,
-    this.plan,
-  );
+    this.plan, {
+    this.span,
+  });
 }
 
 /// `suppose`: [entry] (`h : ¬G`) joins [context]; the goal becomes `False`.
@@ -450,7 +454,11 @@ final class HavePlan extends StepPlan {
   final List<IrContextEntry> context;
   final ProofPlan plan;
 
-  HavePlan(this.name, this.statement, this.context, this.plan);
+  /// The claim's source (since 0.37.0): its generated Lean lines map back to
+  /// it, so a Lean error in its proof is reported at the claim.
+  final SourceSpan? span;
+
+  HavePlan(this.name, this.statement, this.context, this.plan, {this.span});
 }
 
 /// The `strategy automatic` portfolio, in order (cheap and specific first,
@@ -686,7 +694,13 @@ final class ProofPlanner {
                 span: h.span,
               );
               planned.add(
-                HavePlan(h.name, h.statement, sub.context, plan(sub)),
+                HavePlan(
+                  h.name,
+                  h.statement,
+                  sub.context,
+                  plan(sub),
+                  span: h.span,
+                ),
               );
               context.add(
                 IrContextEntry(
@@ -713,6 +727,7 @@ final class ProofPlanner {
                   ob.statement,
                   sub.context,
                   plan(sub),
+                  span: ob.span,
                 ),
               );
               context.add(

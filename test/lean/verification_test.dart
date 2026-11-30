@@ -253,6 +253,178 @@ void main() {
     expect(span.startLocation.line, 5);
   });
 
+  test('an error in a claim’s proof maps to the claim (0.37.0)', () {
+    // The claim `two` Lean cannot close: its portfolio's lines map to the
+    // claim's span, not to the theorem's.
+    final c = compileOne(
+      'theorem steps(a ∈ ℕ): a = a\n'
+      'proof steps:\n'
+      '    have one: a + 0 = a\n'
+      '    have two: a = a + 1\n'
+      '    strategy automatic\n',
+    );
+    final env = c.environment;
+    final generated = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang');
+    final lines = generated.text.split('\n');
+    final have = lines.indexWhere((l) => l.trim().startsWith('have two'));
+    expect(have, isNonNegative);
+    // A line of the claim's portfolio, two below its `have`.
+    final span = generated.sourceMap.map(have + 3, 8)!;
+    expect(span.text, startsWith('have two: a = a + 1'));
+    expect(generated.sourceMap.declarationAt(have + 3), 'M.steps');
+  });
+
+  test('a claim strategy automatic did not close is named, with what it '
+      'tried (0.37.0)', () {
+    final c = compileOne(
+      'theorem steps(a ∈ ℕ): a = a\n'
+      'proof steps:\n'
+      '    have two: a = a + 1\n'
+      '    strategy automatic\n',
+    );
+    final env = c.environment;
+    final generated = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang');
+    final lines = generated.text.split('\n');
+    final have = lines.indexWhere((l) => l.trim().startsWith('have two'));
+    // Lean's `first` reports the last alternative's error, on its line.
+    final last = lines.indexWhere(
+      (l) => l.trim() == '| (intros; field_simp; done)',
+      have,
+    );
+    expect(last, greaterThan(have));
+    ModuleVerification run({required bool explain}) => verifyModule(
+      generated,
+      ModuleCompileResult(
+        messages: [
+          LeanMessage(
+            severity: 'error',
+            line: last + 1,
+            column: 8,
+            text: '`field_simp` made no progress on the goal',
+          ),
+          LeanMessage(
+            severity: 'information',
+            line: 99,
+            column: 0,
+            text: "'M.steps' depends on axioms: [propext]",
+          ),
+        ],
+        exitCode: 1,
+      ),
+      source: c.graph['M']!.parsed.file,
+      declaredAxioms: const {},
+      explain: explain,
+    );
+    final plain = run(explain: false);
+    expect(
+      plain.records.single.reason,
+      startsWith('Lean, at claim two: `strategy automatic` did not close it ('),
+    );
+    expect(
+      plain.records.single.reason,
+      endsWith(
+        'the last, `field_simp`: `field_simp` made no progress on the goal)',
+      ),
+    );
+    expect(plain.diagnostics.single.hints, isEmpty);
+    final explained = run(explain: true);
+    final hints = explained.diagnostics.single.hints;
+    expect(hints.first, 'tried: rfl');
+    expect(hints, contains('tried: linarith'));
+    expect(hints.last, 'tried: field_simp');
+    // The diagnostic points at the claim.
+    expect(
+      explained.diagnostics.single.span.text,
+      startsWith('have two: a = a + 1'),
+    );
+  });
+
+  test('an earlier alternative that stopped the portfolio, an error on the '
+      'claim itself, and a theorem’s own portfolio (0.37.0)', () {
+    final c = compileOne(
+      'theorem steps(a ∈ ℕ): a = a\n'
+      'proof steps:\n'
+      '    have two: a = a + 1\n'
+      '    strategy automatic\n'
+      'theorem plain(a ∈ ℕ): a = a + 1\n'
+      'proof plain: strategy automatic\n',
+    );
+    final env = c.environment;
+    final generated = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang');
+    final lines = generated.text.split('\n');
+    final have = lines.indexWhere((l) => l.trim().startsWith('have two'));
+    final linarith = lines.indexWhere(
+      (l) => l.trim() == '| (intros; linarith; done)',
+      have,
+    );
+    final plain = lines.indexWhere((l) => l.contains('theorem plain'));
+    final plainLast = lines.indexWhere(
+      (l) => l.trim() == '| (intros; field_simp; done)',
+      plain,
+    );
+    ModuleVerification run(int line, String text) => verifyModule(
+      generated,
+      ModuleCompileResult(
+        messages: [
+          LeanMessage(severity: 'error', line: line, column: 8, text: text),
+          for (final d in ['steps', 'plain'])
+            LeanMessage(
+              severity: 'information',
+              line: 99,
+              column: 0,
+              text: "'M.$d' depends on axioms: [propext]",
+            ),
+        ],
+        exitCode: 1,
+      ),
+      source: c.graph['M']!.parsed.file,
+      declaredAxioms: const {},
+      explain: true,
+    );
+
+    // A heartbeat timeout escapes `first`: `linarith` stopped it, and only
+    // the alternatives up to it ran.
+    final timeout = run(linarith + 1, '(deterministic) timeout');
+    final reason = timeout.records
+        .firstWhere((r) => r.declaration.endsWith('steps'))
+        .reason!;
+    expect(reason, contains('`linarith` (alternative'));
+    expect(reason, contains('stopped it: (deterministic) timeout'));
+    final hints = timeout.diagnostics.single.hints;
+    expect(hints.last, 'tried: linarith');
+    expect(hints, isNot(contains('tried: field_simp')));
+
+    // On the claim's own line (its statement): no portfolio ran.
+    final statement = run(have + 1, 'unknown identifier');
+    expect(statement.diagnostics.single.hints, isEmpty);
+    expect(
+      statement.diagnostics.single.message,
+      'Lean, at claim two: unknown identifier',
+    );
+
+    // A theorem's own portfolio, no claim: still said as what it means.
+    final own = run(plainLast + 1, '`field_simp` made no progress on the goal');
+    expect(
+      own.records.firstWhere((r) => r.declaration.endsWith('plain')).reason,
+      startsWith('Lean: `strategy automatic` did not close it ('),
+    );
+  });
+
   group('Lean output parsing', () {
     test('JSON messages', () {
       final m = LeanMessage.tryParse(

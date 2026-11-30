@@ -455,6 +455,31 @@ final class _ModuleWriter {
     }
   }
 
+  /// [write]'s lines as one claim's (since 0.37.0): mapped to the claim's
+  /// [span], inside its declaration [leanName]'s region. A tactic block in
+  /// the claim's proof maps more finely still (the innermost entry wins).
+  /// For [_emitPlan]'s `have` and `obtain` steps.
+  void _claimRegion(
+    SourceSpan? span,
+    String leanName,
+    String label,
+    void Function() write,
+  ) {
+    final start = _nextLine;
+    write();
+    if (span == null) return;
+    _map.add(
+      SourceMapEntry(
+        leanStartLine: start,
+        leanEndLine: _lines.length,
+        span: span,
+        kind: SourceMapKind.claim,
+        declaration: leanName,
+        label: label,
+      ),
+    );
+  }
+
   void _decl(IrDecl d, Map<String, IrObligation> obligations) {
     final name = LeanNames.component(d.ref.name);
     final full = LeanNames.declaration(d.ref);
@@ -1105,15 +1130,18 @@ final class _ModuleWriter {
               // The claim's own proof sees the earlier steps, not itself.
               final before = inner;
               inner = inner.child(h.name);
-              _line('${pad}have ${inner.last} : $statement := by');
-              _emitPlan(
-                h.plan,
-                before,
-                h.context,
-                indent + 2,
-                leanName,
-                inSteps: true,
-              );
+              final name = inner.last;
+              _claimRegion(h.span, leanName, 'claim ${h.name}', () {
+                _line('${pad}have $name : $statement := by');
+                _emitPlan(
+                  h.plan,
+                  before,
+                  h.context,
+                  indent + 2,
+                  leanName,
+                  inSteps: true,
+                );
+              });
             case IntroPlan(:final entries):
               final names = <String>[];
               for (final e in entries) {
@@ -1132,15 +1160,17 @@ final class _ModuleWriter {
                 inner = inner.child(h);
                 names.add(inner.last);
               }
-              _line('${pad}obtain ⟨${names.join(', ')}⟩ : $statement := by');
-              _emitPlan(
-                o.plan,
-                before,
-                o.context,
-                indent + 2,
-                leanName,
-                inSteps: true,
-              );
+              _claimRegion(o.span, leanName, 'obtain ${o.witness}', () {
+                _line('${pad}obtain ⟨${names.join(', ')}⟩ : $statement := by');
+                _emitPlan(
+                  o.plan,
+                  before,
+                  o.context,
+                  indent + 2,
+                  leanName,
+                  inSteps: true,
+                );
+              });
             case UsePlan(:final witness):
               _line('${pad}refine ⟨${_term(witness, inner)}, ?_⟩');
             case SupposePlan(:final entry):

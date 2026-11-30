@@ -35,7 +35,13 @@ final class NativeBuildResult {
   final List<String> proved;
   final Map<String, String> unproved;
 
-  NativeBuildResult(this.proved, this.unproved);
+  /// With `--explain` (since 0.37.0), for the [unproved] obligations: the
+  /// failing step's goal and what was tried there, one indented line each
+  /// (`  goal: …`, `  tried: …`). Printed by the CLI, not recorded in the
+  /// manifest.
+  final Map<String, List<String>> explanations;
+
+  NativeBuildResult(this.proved, this.unproved, {this.explanations = const {}});
 }
 
 /// The `Init` snapshot is missing or does not check: `build --native`
@@ -138,6 +144,7 @@ NativeBuildResult buildNative({
   required List<LeanModuleOutput> outputs,
   required String certificateDir,
   Map<String, String> scriptsUsed = const {},
+  bool explain = false,
 }) {
   // Library constants a project names itself (`extern … = Nat.Prime`) are
   // Mathlib's: the Mathlib snapshot too.
@@ -152,10 +159,13 @@ NativeBuildResult buildNative({
     mathlib: externs || instances || usesMathlib(outputs),
   );
   final kernel = Kernel(snapshot.env);
-  final prover = NativeProver(snapshot.env);
+  // `--explain` (since 0.37.0): the prover records what it tries, and a
+  // failure's reason lists it.
+  final prover = NativeProver(snapshot.env)..explaining = explain;
   final elaborator = NativeElaborator(null, snapshot.env);
   final proved = <String>[];
   final unproved = <String, String>{};
+  final explanations = <String, List<String>>{};
   final ids = <String, String>{};
   final byName = {for (final m in modules) m.name: m};
 
@@ -254,7 +264,14 @@ NativeBuildResult buildNative({
       }
     }
     for (final a in o.audits) {
-      final reason = _proveOne(a, elaborator, prover, kernel, proved);
+      final reason = _proveOne(
+        a,
+        elaborator,
+        prover,
+        kernel,
+        proved,
+        explanations,
+      );
       if (reason == null) {
         proved.add(a.leanName);
         ids[a.leanName] = a.obligation.id;
@@ -288,7 +305,7 @@ NativeBuildResult buildNative({
       'scripts': scriptsUsed,
     }),
   );
-  return NativeBuildResult(proved, unproved);
+  return NativeBuildResult(proved, unproved, explanations: explanations);
 }
 
 /// The declarations of [env] a certificate of [roots] must carry: their
@@ -434,6 +451,7 @@ String? _proveOne(
   NativeProver prover,
   Kernel kernel,
   List<String> proved,
+  Map<String, List<String>> explanations,
 ) {
   // Theorems and instance laws alike: a law's obligation is its statement
   // at the instance's fields.
@@ -467,7 +485,10 @@ String? _proveOne(
       leanName: a.leanName,
     ).prove(a.plan, a.obligation.context, a.obligation.goal);
   } on NotNative catch (e) {
-    return e.reason;
+    // At the step it failed at (since 0.37.0); what was tried there, with
+    // `--explain`, apart: the manifest's reason does not depend on it.
+    if (e.explanation.isNotEmpty) explanations[a.leanName] = e.explanation;
+    return e.located;
   } on KernelError catch (e) {
     return 'its native proof did not assemble ($e)';
   }
