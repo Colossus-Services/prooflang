@@ -1,3 +1,42 @@
+## 0.29.0
+
+A new example, `example/lean_to_prooflang/derivatives`, defines the
+derivative by ε–δ difference quotients. It covers constants, the identity,
+linear functions, `x²`, sums and constant multiples. Every quotient divides
+by `x − a`, which is only known to be nonzero. All 14 obligations are
+proved with Lean and natively. v0.28.0 proved 10 of them with Lean and 2
+natively.
+
+- **Native tactics:**
+  - `zero_div` and `div_self` are available at ℝ for `rw`.
+  - `field_simp` on a goal `n / d = r` leaves `n = r · d` for the `ring`
+    after it, and on `r = n / d` it leaves `r · d = n`, taking `d ≠ 0` from
+    a hypothesis. On any other goal, and with `at`, it is the prover, as
+    before.
+  - When the plain identity fails, `ring` reads `p / d` as `p · d⁻¹`, so
+    `(u − v) / d = u / d − v / d`. At ℝ this is no definitional equality,
+    so the rewrite is proved by `div_eq_mul_inv` and congruences.
+- **`strategy automatic`:**
+  - A function the hypotheses define is rewritten before `ring`.
+    - In Lean this is a new alternative, `simp only [hs] <;> ring`, after
+      the applied hypotheses. It takes `∀ y: F(y) = P` and `F(a) = P`.
+      It leaves out any equation whose `P` mentions its own `F`, or that
+      lies on a cycle through the others, so `simp only` terminates.
+    - Natively, `F` in `∀ y: F(y) = P` is replaced through `funext h`, in
+      passes, so that the definitions apply in any order.
+  - Natively, a quotient side `n / d` with `d ≠ 0` in context is cleared
+    to `n = r · d`, which the other closers prove.
+  - Natively, `f(…, A, …) = f(…, B, …)` follows from a hypothesis `A = B`.
+  - Natively, past its limit of 6 facts, `nlinarith` multiplies the
+    inequalities that share the most atoms with the negated goal. Before,
+    it took the latest 6.
+- **The continuity example:** the automated `linear_continuous` is now a
+  `calc:` chain and drops two claims. Its native build went from 20 s to
+  13 s.
+- **The snapshot** adds `Real.instInv` and the ℝ helpers `zero_div`,
+  `div_self`, `div_eq_of_eq_mul'`, `eq_div_of_mul_eq'`, `div_eq_mul_inv'`,
+  the congruences and `eq_of_rewritten`.
+
 ## 0.28.0
 
 - **`obtain` in parts:** `obtain x ∈ T, h₁: P₁, h₂: P₂` claims `∃ x ∈ T:

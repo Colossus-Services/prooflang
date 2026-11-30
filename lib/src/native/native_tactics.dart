@@ -458,6 +458,18 @@ final class _Finish extends _Tactic {
   const _Finish(this.text, {this.hints = const []});
 }
 
+/// `field_simp` (since 0.29.0): a goal `n / d = r` becomes `n = r * d`
+/// (`r = n / d` becomes `r * d = n`), `d ≠ 0` a hypothesis, as Lean's
+/// clears the denominator for the `ring` that usually follows. Any other
+/// goal goes to the prover, as a [_Finish] (`field_simp` closing it, as
+/// Lean's does when `ring_nf` finishes the job). [text] is kept for
+/// messages; simp lemmas after it (`field_simp [h]`) are not read.
+final class _FieldSimp extends _Tactic {
+  final String text;
+
+  const _FieldSimp(this.text);
+}
+
 sealed class _Term {
   const _Term();
 }
@@ -968,6 +980,10 @@ final class _TacticParser {
         return const _Exfalso();
       case 'assumption' when rest.isEmpty:
         return const _Assumption();
+      // At the goal only: `field_simp at h` leaves the goal alone in Lean,
+      // so it stays the prover's (a [_Finish]).
+      case 'field_simp' when !RegExp(r'\bat\b').hasMatch(rest):
+        return _FieldSimp(t);
     }
     return _Finish(t);
   }
@@ -1769,6 +1785,11 @@ final class _Run {
         );
       case _Constructor():
         return _constructor(g);
+      case _FieldSimp(:final text):
+        final cleared = _clearDenominator(g);
+        if (cleared != null) return cleared;
+        // Not a quotient equation: the prover, as for any finishing tactic.
+        return _step(_Finish(text), g);
       case _Assumption():
         for (final h in g.context.reversed) {
           if (_defEq(_subst(tc.localOf(h).type), g.type)) {
@@ -1856,6 +1877,57 @@ final class _Run {
 
   // -------------------------------------------------------------------
   // Tactics
+
+  /// [_FieldSimp]'s step on [g], or null when it is no quotient equation
+  /// over ℝ with a hypothesis `d ≠ 0` for its denominator: `n / d = r`
+  /// left as `n = r * d` (`div_eq_of_eq_mul'`), `r = n / d` as `r * d = n`
+  /// (`eq_div_of_mul_eq'`). The new goal is read off the helper's own
+  /// premise, so it is stated with ℝ's instances as the snapshot has them.
+  (List<_Goal>, Expr Function(List<Expr>))? _clearDenominator(_Goal g) {
+    final (eq, sides) = appSpine(tc.whnfCore(g.type));
+    if (eq is! Const || '${eq.name}' != 'Eq' || sides.length != 3) return null;
+    final type = sides[0];
+    if (type is! Const || '${type.name}' != 'Real') return null;
+    // `n / d` at ℝ: its numerator and denominator.
+    (Expr, Expr)? quotient(Expr e) {
+      final (div, xs) = appSpine(e);
+      if (div is! Const || '${div.name}' != 'HDiv.hDiv' || xs.length != 6) {
+        return null;
+      }
+      return (xs[4], xs[5]);
+    }
+
+    for (final (helper, side, other) in [
+      ('div_eq_of_eq_mul\'', sides[1], sides[2]),
+      ('eq_div_of_mul_eq\'', sides[2], sides[1]),
+    ]) {
+      final q = quotient(side);
+      if (q == null) continue;
+      final (n, d) = q;
+      final lemma = _c('ProofLang.Native.Real.$helper');
+      if (tc.env[KName.parse('ProofLang.Native.Real.$helper')] == null) {
+        return null;
+      }
+      final partial = mkApp(lemma, [n, d, other]);
+      final hdPi = _asPi(tc.whnf(tc.infer(partial, inferOnly: true)));
+      if (hdPi == null) return null;
+      // `d ≠ 0` from the context, as Lean's discharger finds it.
+      FVar? hd;
+      for (final h in g.context.reversed) {
+        if (_defEq(_subst(tc.localOf(h).type), hdPi.type)) {
+          hd = h;
+          break;
+        }
+      }
+      if (hd == null) continue;
+      final withHd = App(partial, hd);
+      final goalPi = _asPi(tc.whnf(tc.infer(withHd, inferOnly: true)));
+      if (goalPi == null) return null;
+      final cleared = _Goal(g.context, goalPi.type);
+      return ([cleared], (ps) => App(withHd, ps.single));
+    }
+    return null;
+  }
 
   /// `apply t`: [t]'s conclusion unified with the goal after as few
   /// explicit premises as needed; the premises left unassigned become the

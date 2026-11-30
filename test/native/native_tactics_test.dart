@@ -853,6 +853,104 @@ theorem square_plus_one(x ∈ ℝ): x^2 + 1 > 0
     });
   });
 
+  group('derivatives: quotients by a nonzero term (0.29.0)', () {
+    const source = '''
+theorem zeroed(c, d, e ∈ ℝ, he: e > 0): |(c - c) / d - 0| < e
+theorem selfdiv(x, a, e ∈ ℝ, he: e > 0, hne: x - a ≠ 0): |(x - a) / (x - a) - 1| < e
+theorem cleared(m, x, a ∈ ℝ, hne: x - a ≠ 0): (m * x - m * a) / (x - a) = m
+theorem flipped(m, x, a ∈ ℝ, hne: x - a ≠ 0): m = (m * x - m * a) / (x - a)
+theorem split(u, v, d ∈ ℝ): (u - v) / d = u / d - v / d
+theorem halves(u, d ∈ ℝ): (u + u) / d = 2 * (u / d)
+theorem defined(f, k: ℝ → ℝ, c, x, a ∈ ℝ, hk: ∀ y ∈ ℝ: k(y) = c * f(y)): (k(x) - k(a)) / (x - a) = c * ((f(x) - f(a)) / (x - a))
+theorem chained(f, k: ℝ → ℝ, x ∈ ℝ, hf: ∀ y ∈ ℝ: f(y) = 2 * y, hk: ∀ y ∈ ℝ: k(y) = f(y) + 1): k(x) = 2 * x + 1
+theorem nested(u, v, d ∈ ℝ): ((u - v) / d) / 2 = (u / d - v / d) / 2
+theorem congruent(r, s, t ∈ ℝ, h: r = s * t): |r| = |s * t|
+theorem quotient(f: ℝ → ℝ, m, x, a ∈ ℝ, hne: x - a ≠ 0, diff: f(x) - f(a) = m * (x - a)): (f(x) - f(a)) / (x - a) = m
+theorem relevant(c, t, e, p, q, r, s ∈ ℝ, hc: |c| + 1 > 0, ht: t < e / (|c| + 1), h1: p > 0, h2: q > 0, h3: r > 0, h4: s > 0, h5: p < q, h6: r < s): (|c| + 1) * t < (|c| + 1) * (e / (|c| + 1))
+''';
+    late NativeModule m;
+    setUpAll(() => m = NativeModule(source, mathlib: true));
+
+    /// Whether [name] is proved by [tactics] (the prover behind them, with
+    /// [fallback]), the kernel accepting the proof.
+    bool proves(String name, String tactics, {bool fallback = true}) {
+      final (statement, contextCount) = m.statements[name]!;
+      final run = NativeTactics(m.env, m.prover, fallback: fallback);
+      final proof = run.prove(statement, contextCount, tactics, 'M.$name');
+      if (proof == null) {
+        printOnFailure('$name not run: ${run.lastFailure}');
+        return false;
+      }
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    /// Whether the prover alone proves [name], the kernel accepting it.
+    bool prover(String name) {
+      final (statement, _) = m.statements[name]!;
+      final proof = m.prover.prove(statement);
+      if (proof == null) return false;
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('rw with zero_div and div_self, at ℝ', () {
+      // No prover: the rewrites themselves leave `0 < e`.
+      expect(
+        proves(
+          'zeroed',
+          'rw [sub_self, zero_div, sub_zero, abs_zero]\nexact he',
+          fallback: false,
+        ),
+        isTrue,
+      );
+      expect(
+        proves(
+          'selfdiv',
+          'rw [div_self hne, sub_self, abs_zero]\nexact he',
+          fallback: false,
+        ),
+        isTrue,
+      );
+    });
+
+    test('field_simp clears a nonzero denominator for ring', () {
+      // `ring` is the prover's (a finishing tactic), so the fallback is on.
+      expect(proves('cleared', 'field_simp\nring'), isTrue);
+      expect(proves('flipped', 'field_simp; ring'), isTrue);
+    });
+
+    test('ring reads p / d as p * d⁻¹', () {
+      expect(proves('split', 'ring', fallback: false), isFalse);
+      expect(proves('split', 'ring'), isTrue);
+      expect(proves('halves', 'ring'), isTrue);
+    });
+
+    test('the prover rewrites a function by its defining equation', () {
+      expect(prover('defined'), isTrue);
+      // `hk` brings in `f`, which `hf` (earlier in the context) defines.
+      expect(prover('chained'), isTrue);
+    });
+
+    test('a numeral denominator keeps its numerator rewritten', () {
+      expect(proves('nested', 'ring'), isTrue);
+    });
+
+    test('a congruence from a hypothesis', () {
+      expect(prover('congruent'), isTrue);
+    });
+
+    test('a quotient cleared, then linear arithmetic', () {
+      expect(prover('quotient'), isTrue);
+    });
+
+    test('the products are of the facts about the goal\'s atoms', () {
+      // Eight inequalities: `hc` and `ht`, the ones the product needs, are
+      // not the latest six.
+      expect(prover('relevant'), isTrue);
+    });
+  });
+
   group('continuity: min, |p · q|, quotients, `by …; t` (0.27.0)', () {
     // One module (one Mathlib snapshot load) for the group.
     const source = '''

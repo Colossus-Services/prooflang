@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.28.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.29.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -185,6 +185,13 @@ proof.
   structured steps, using a common δ `min(δ₁, δ₂)` and a δ of
   `ε / (|m| + 1)`. Since 0.27.0, all 13 obligations are proved with Lean
   and also without it.
+- **Derivatives of real functions**
+  ([`example/lean_to_prooflang/derivatives/`](example/lean_to_prooflang/derivatives/COMPARISON.md)).
+  ε–δ difference quotients, as a first course defines the derivative: of
+  constants, the identity, linear functions and `x²`, and of sums and
+  constant multiples. Every quotient divides by `x − a`, which is only
+  known to be nonzero. Since 0.29.0, all 14 obligations are proved with
+  Lean and also without it.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.

@@ -235,4 +235,42 @@ theorem le_of_max_le_left {a b c : ℕ} (h : max a b ≤ c) : a ≤ c :=
 theorem le_of_max_le_right {a b c : ℕ} (h : max a b ≤ c) : b ≤ c :=
   _root_.le_of_max_le_right h
 
+-- Since 0.29.0, for the derivatives example: quotients by a nonzero term.
+theorem zero_div (a : ℝ) : 0 / a = 0 := _root_.zero_div a
+
+theorem div_self {a : ℝ} (h : a ≠ 0) : a / a = 1 := _root_.div_self h
+
+/-! ## Quotients for `field_simp` and `ring` (since 0.29.0)
+
+Not Mathlib's names: what the native `field_simp` and `ring` build. -/
+
+/-- `field_simp` on a goal `n / d = r`: it becomes `n = r * d`. -/
+theorem div_eq_of_eq_mul' {n d r : ℝ} (hd : d ≠ 0) (h : n = r * d) :
+    n / d = r := (div_eq_iff hd).mpr h
+
+/-- `field_simp` on a goal `r = n / d`: it becomes `r * d = n`. -/
+theorem eq_div_of_mul_eq' {n d r : ℝ} (hd : d ≠ 0) (h : r * d = n) :
+    r = n / d := (eq_div_iff hd).mpr h
+
+/-- `ring` reads `p / d` as `p * d⁻¹` (not definitionally equal at ℝ). -/
+theorem div_eq_mul_inv' (p d : ℝ) : p / d = p * d⁻¹ := div_eq_mul_inv p d
+
+/-- The congruences that carry [div_eq_mul_inv'] through a ring term. -/
+theorem add_congr' {a a' b b' : ℝ} (ha : a = a') (hb : b = b') :
+    a + b = a' + b' := ha ▸ hb ▸ rfl
+
+theorem sub_congr' {a a' b b' : ℝ} (ha : a = a') (hb : b = b') :
+    a - b = a' - b' := ha ▸ hb ▸ rfl
+
+theorem mul_congr' {a a' b b' : ℝ} (ha : a = a') (hb : b = b') :
+    a * b = a' * b' := ha ▸ hb ▸ rfl
+
+theorem neg_congr' {a a' : ℝ} (ha : a = a') : -a = -a' := ha ▸ rfl
+theorem pow_congr' {a a' : ℝ} (n : ℕ) (ha : a = a') : a ^ n = a' ^ n :=
+  ha ▸ rfl
+
+/-- `a = b` from the ring identity `a' = b'` of their rewritten forms. -/
+theorem eq_of_rewritten {a a' b b' : ℝ} (ha : a = a') (hb : b = b')
+    (h : a' = b') : a = b := ha ▸ hb ▸ h
+
 end ProofLang.Native.Real

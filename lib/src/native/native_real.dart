@@ -383,7 +383,323 @@ extension _RealArithmetic on NativeProver {
     final (h, xs) = appSpine(tc.whnfCore(goal));
     if (h is! Const || '${h.name}' != 'Eq' || xs.length != 3) return null;
     if (!_isReal(xs[0])) return null;
-    return _realRingEq(tc, xs[1], xs[2]) ?? _realRingUnder(tc, xs[1], xs[2]);
+    return _realRingEq(tc, xs[1], xs[2]) ??
+        _realRingUnder(tc, xs[1], xs[2]) ??
+        _realRingWithInverses(tc, xs[1], xs[2]);
+  }
+
+  /// A proof of `a = b` over ℝ by ring normalisation once each quotient
+  /// `p / d` among their ring operations reads `p * d⁻¹`, `d⁻¹` an atom
+  /// (as Mathlib's `ring` reads it, since 0.29.0): `(u - v) / d = u / d - v
+  /// / d`. Null when neither side has such a quotient, or the rewritten
+  /// sides differ. The rewrite is proved ([_realInverses]), not
+  /// definitional at ℝ. A numeral denominator too (`2⁻¹` an atom): only
+  /// after the plain identity failed, where `ε / 2` stays an atom (the
+  /// facts [_atomFacts] knows of it). For [_realRing], after the plain
+  /// identity and congruence.
+  Expr? _realRingWithInverses(TypeChecker tc, Expr a, Expr b) {
+    final ra = _realInverses(tc, a), rb = _realInverses(tc, b);
+    if (ra == null && rb == null) return null;
+    final (a2, pa) = ra ?? (a, _reflReal(a));
+    final (b2, pb) = rb ?? (b, _reflReal(b));
+    final identity = _realRingEq(tc, a2, b2);
+    if (identity == null) return null;
+    return mkApp(_helper('eq_of_rewritten'), [a, a2, b, b2, pa, pb, identity]);
+  }
+
+  /// A proof of the ℝ equation [goal] by ring normalisation (quotients
+  /// read as products, [_realRingWithInverses]) after rewriting each local
+  /// function `F` the hypotheses define, `h : ∀ y, F y = P`, by `P` (since
+  /// 0.29.0): what Lean's `simp only [h] <;> ring` does. `F` is abstracted
+  /// in the goal and replaced by `λ y, P` through `funext h`, so every
+  /// application of it is rewritten. Null when no hypothesis defines a
+  /// function of the goal, or the rewritten goal is no ring identity. A
+  /// closer of [NativeProver._close], near the top only.
+  Expr? _realRingByDefinitions(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    if (!_realHelpersAvailable) return null;
+    var current = goal;
+    // The rewrites done, outermost first: `(current, rewritten, proof)`
+    // with `proof : current = rewritten` (an equation of propositions).
+    final rewrites = <(Expr, Expr, Expr)>[];
+    // Passes until none rewrites, each hypothesis used once: a definition
+    // may bring in a function another defines (`k y = f y + 1`, then
+    // `f y = 2 * y`), whatever their order in the context.
+    final pending = [...hyps];
+    for (var changed = true; changed;) {
+      changed = false;
+      for (final h in [...pending]) {
+        final r = _rewriteByDefinition(tc, current, h);
+        if (r == null) continue;
+        pending.remove(h);
+        rewrites.add((current, r.$1, r.$2));
+        current = r.$1;
+        changed = true;
+      }
+    }
+    if (rewrites.isEmpty) return null;
+    final identity = _realRing(tc, current);
+    if (identity == null) return null;
+    // `Eq.mpr step proof`, innermost rewrite first.
+    var proof = identity;
+    for (final (before, after, step) in rewrites.reversed) {
+      proof = mkApp(NativeProver._c('Eq.mpr', [Level.zero]), [
+        before,
+        after,
+        step,
+        proof,
+      ]);
+    }
+    try {
+      tc.infer(proof);
+    } on KernelError {
+      return null;
+    }
+    return proof;
+  }
+
+  /// [current] with the function the hypothesis [h] defines (`∀ y, F y =
+  /// P`, [_definedFunction]) replaced by `λ y, P`, and a proof of `current
+  /// = that` (`congrArg (λ F, current) (funext h)`, an equation of
+  /// propositions); null when [h] defines no function [current] mentions.
+  /// One rewrite of [_realRingByDefinitions].
+  (Expr, Expr)? _rewriteByDefinition(TypeChecker tc, Expr current, FVar h) {
+    final defined = _definedFunction(tc, tc.localOf(h).type);
+    if (defined == null) return null;
+    final (f, domain, value) = defined;
+    if (!NativeProver._mentions(current, f)) return null;
+    final functionType = tc.infer(f, inferOnly: true);
+    final domainLevel = _sortLevel(tc, domain);
+    final functionLevel = _sortLevel(tc, functionType);
+    if (domainLevel == null || functionLevel == null) return null;
+    final g = Lam(KName.parse('y'), domain, value, BinderInfo.defaultInfo);
+    // `funext h : F = λ y, P` (`h` is `∀ y, F y = (λ y, P) y` up to β).
+    final equal = mkApp(
+      NativeProver._c('funext', [domainLevel, NativeProver._one.single]),
+      [
+        domain,
+        Lam(
+          KName.parse('y'),
+          domain,
+          NativeProver._c('Real'),
+          BinderInfo.defaultInfo,
+        ),
+        f,
+        g,
+        h,
+      ],
+    );
+    final body = abstractFVars(current, [f]);
+    final motive = Lam(
+      KName.parse('F'),
+      functionType,
+      body,
+      BinderInfo.defaultInfo,
+    );
+    final rewritten = _betaRedexes(instantiate1(body, g));
+    // `congrArg motive (funext h) : current = rewritten` (by β); its `β`
+    // is `Prop`, a `Sort 1`.
+    final step = mkApp(
+      NativeProver._c('congrArg', [functionLevel, NativeProver._one.single]),
+      [functionType, Sort(Level.zero), f, g, motive, equal],
+    );
+    return (rewritten, step);
+  }
+
+  /// A proof of the ℝ equation [goal] with a quotient side, `n / d = r` or
+  /// `r = n / d`, from a hypothesis `d ≠ 0` and a proof of `n = r * d`
+  /// (`r * d = n`) by [NativeProver._close] one level down (since 0.29.0):
+  /// what Lean's `field_simp` then `linarith` do. Null when the goal has no
+  /// such side, no hypothesis gives `d ≠ 0`, or the cleared goal is not
+  /// proved. A closer of [NativeProver._close], near the top only.
+  Expr? _realClearedQuotient(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps,
+    int depth,
+  ) {
+    if (!_realHelpersAvailable) return null;
+    final (eq, sides) = appSpine(tc.whnfCore(goal));
+    if (eq is! Const || '${eq.name}' != 'Eq' || sides.length != 3) return null;
+    if (!_isReal(sides[0])) return null;
+    for (final (helper, side, other) in [
+      ('div_eq_of_eq_mul\'', sides[1], sides[2]),
+      ('eq_div_of_mul_eq\'', sides[2], sides[1]),
+    ]) {
+      final (div, xs) = appSpine(side);
+      if (div is! Const ||
+          '${div.name}' != 'HDiv.hDiv' ||
+          xs.length != 6 ||
+          !(_isReal(xs[0]) && _isReal(xs[1]) && _isReal(xs[2]))) {
+        continue;
+      }
+      final partial = mkApp(_helper(helper), [xs[4], xs[5], other]);
+      final hdPi = tc.whnf(tc.infer(partial, inferOnly: true));
+      if (hdPi is! Pi) continue;
+      Expr? hd;
+      for (final (proof, type) in _facts(tc, hyps)) {
+        if (NativeProver._defEqWithin(tc, type, hdPi.type)) {
+          hd = proof;
+          break;
+        }
+      }
+      if (hd == null) continue;
+      final withHd = App(partial, hd);
+      final clearedPi = tc.whnf(tc.infer(withHd, inferOnly: true));
+      if (clearedPi is! Pi) continue;
+      final cleared = _close(tc, clearedPi.type, hyps, depth + 1);
+      if (cleared != null) return App(withHd, cleared);
+    }
+    return null;
+  }
+
+  /// `(F, D, P)` when [type] is `∀ y : D, F y = P` at ℝ with `F` a free
+  /// variable not in `P` (`P` under the binder `y`), else null. For
+  /// [_realRingByDefinitions].
+  (FVar, Expr, Expr)? _definedFunction(TypeChecker tc, Expr type) {
+    final pi = tc.whnfCore(type);
+    if (pi is! Pi) return null;
+    final (eq, sides) = appSpine(pi.body);
+    if (eq is! Const || '${eq.name}' != 'Eq' || sides.length != 3) return null;
+    if (!_isReal(sides[0])) return null;
+    final lhs = sides[1];
+    if (lhs is! App ||
+        lhs.fn is! FVar ||
+        lhs.arg is! BVar ||
+        (lhs.arg as BVar).index != 0) {
+      return null;
+    }
+    final f = lhs.fn as FVar;
+    if (NativeProver._mentions(sides[2], f)) return null;
+    return (f, pi.type, sides[2]);
+  }
+
+  /// The level `u` of [type]'s sort `Sort u`, or null. For the universe
+  /// arguments of [_realRingByDefinitions]' `funext` and `congrArg`.
+  static Level? _sortLevel(TypeChecker tc, Expr type) {
+    final sort = tc.whnf(tc.infer(type, inferOnly: true));
+    return sort is Sort ? sort.level : null;
+  }
+
+  /// [e] with every β-redex `(λ y, b) a` reduced, nothing else: the goal
+  /// [_realRingByDefinitions] rewrites, `F x` become `P[x]` as the reifiers
+  /// read them.
+  static Expr _betaRedexes(Expr e) => switch (e) {
+    App(:final fn, :final arg) => switch (_betaRedexes(fn)) {
+      Lam(:final body) => _betaRedexes(instantiate1(body, _betaRedexes(arg))),
+      final f => App(f, _betaRedexes(arg)),
+    },
+    Lam(:final name, :final type, :final body, :final info) => Lam(
+      name,
+      _betaRedexes(type),
+      _betaRedexes(body),
+      info,
+    ),
+    Pi(:final name, :final type, :final body, :final info) => Pi(
+      name,
+      _betaRedexes(type),
+      _betaRedexes(body),
+      info,
+    ),
+    _ => e,
+  };
+
+  /// `@Eq.refl ℝ e`.
+  static Expr _reflReal(Expr e) => mkApp(
+    NativeProver._c('Eq.refl', NativeProver._one),
+    [NativeProver._c('Real'), e],
+  );
+
+  /// [e] with each `p / d` among its ring operations
+  /// (`+`, `-`, `*`, unary `-`, `^ n`) as `p * d⁻¹`, and a proof of `e =`
+  /// that; null when there is none. Atoms (`|t|`, `f(x)`, `d⁻¹` itself)
+  /// are left as they are. For [_realRingWithInverses].
+  (Expr, Expr)? _realInverses(TypeChecker tc, Expr e) {
+    final (h, xs) = appSpine(e);
+    if (h is! Const) return null;
+    bool homogeneous() =>
+        xs.length == 6 && _isReal(xs[0]) && _isReal(xs[1]) && _isReal(xs[2]);
+    // Both operands' rewrites, unchanged ones as themselves with `rfl`.
+    (Expr, Expr, Expr, Expr)? operands() {
+      final l = _realInverses(tc, xs[4]), r = _realInverses(tc, xs[5]);
+      if (l == null && r == null) return null;
+      final (l2, pl) = l ?? (xs[4], _reflReal(xs[4]));
+      final (r2, pr) = r ?? (xs[5], _reflReal(xs[5]));
+      return (l2, pl, r2, pr);
+    }
+
+    switch ('${h.name}') {
+      case final op && ('HAdd.hAdd' || 'HSub.hSub' || 'HMul.hMul')
+          when homogeneous():
+        final o = operands();
+        if (o == null) return null;
+        final (l2, pl, r2, pr) = o;
+        final congr = switch (op) {
+          'HAdd.hAdd' => 'add_congr\'',
+          'HSub.hSub' => 'sub_congr\'',
+          _ => 'mul_congr\'',
+        };
+        return (
+          mkApp(h, [...xs.sublist(0, 4), l2, r2]),
+          mkApp(_helper(congr), [xs[4], l2, xs[5], r2, pl, pr]),
+        );
+      case 'Neg.neg' when xs.length == 3 && _isReal(xs[0]):
+        final inner = _realInverses(tc, xs[2]);
+        if (inner == null) return null;
+        final (t2, pt) = inner;
+        return (
+          mkApp(h, [xs[0], xs[1], t2]),
+          mkApp(_helper('neg_congr\''), [xs[2], t2, pt]),
+        );
+      case 'HPow.hPow'
+          when xs.length == 6 &&
+              _isReal(xs[0]) &&
+              _isNat(xs[1]) &&
+              _isReal(xs[2]):
+        final inner = _realInverses(tc, xs[4]);
+        if (inner == null) return null;
+        final (t2, pt) = inner;
+        return (
+          mkApp(h, [...xs.sublist(0, 4), t2, xs[5]]),
+          mkApp(_helper('pow_congr\''), [xs[4], t2, xs[5], pt]),
+        );
+      case 'HDiv.hDiv' when homogeneous():
+        // `p / d = p * d⁻¹`, its right side read off the helper. A numeral
+        // `d` too (`2⁻¹` an atom): this runs only once the plain identity
+        // failed, where `p / 2` as an atom proves nothing either.
+        final (p, d) = (xs[4], xs[5]);
+        final split = mkApp(_helper('div_eq_mul_inv\''), [p, d]);
+        final (_, eqArgs) = appSpine(
+          tc.whnfCore(tc.infer(split, inferOnly: true)),
+        );
+        final product = eqArgs[2];
+        final inner = _realInverses(tc, p);
+        if (inner == null) return (product, split);
+        // `p * d⁻¹ = p' * d⁻¹` after it, `p` rewritten too.
+        final (p2, pp) = inner;
+        final (mul, mulArgs) = appSpine(product);
+        final inverse = mulArgs[5];
+        final product2 = mkApp(mul, [...mulArgs.sublist(0, 4), p2, inverse]);
+        final carry = mkApp(_helper('mul_congr\''), [
+          p,
+          p2,
+          inverse,
+          inverse,
+          pp,
+          _reflReal(inverse),
+        ]);
+        return (
+          product2,
+          mkApp(NativeProver._c('Eq.trans', NativeProver._one), [
+            NativeProver._c('Real'),
+            e,
+            product,
+            product2,
+            split,
+            carry,
+          ]),
+        );
+    }
+    return null;
   }
 
   /// A proof of `f(…, A, …) = f(…, B, …)` over ℝ from `A = B` by ring
@@ -391,7 +707,19 @@ extension _RealArithmetic on NativeProver {
   /// function (`|u n + v n - (a + b)| = |u n - a + (v n - b)|`). The two
   /// sides must apply the same constant to arguments that agree but for
   /// one, at ℝ. For [_realRing], when the sides are no ring identity.
-  Expr? _realRingUnder(TypeChecker tc, Expr a, Expr b) {
+  Expr? _realRingUnder(TypeChecker tc, Expr a, Expr b) =>
+      _realCongruence(tc, a, b, (x, y) => _realRingEq(tc, x, y));
+
+  /// A proof of `f(…, A, …) = f(…, B, …)` over ℝ (the same constant, its
+  /// arguments agreeing but for one, at ℝ) by `congr_real` from [inner]'s
+  /// proof of `A = B`, or null. For [_realRingUnder] (a ring identity) and
+  /// [_realCongruenceByFact] (a hypothesis).
+  Expr? _realCongruence(
+    TypeChecker tc,
+    Expr a,
+    Expr b,
+    Expr? Function(Expr, Expr) inner,
+  ) {
     final (ha, xa) = appSpine(a);
     final (hb, xb) = appSpine(b);
     if (ha is! Const || hb is! Const || !identical(ha.name, hb.name)) {
@@ -415,8 +743,8 @@ extension _RealArithmetic on NativeProver {
         !NativeProver._defEqWithin(tc, tc.infer(a, inferOnly: true), real)) {
       return null;
     }
-    final inner = _realRingEq(tc, xa[i], xb[i]);
-    if (inner == null) return null;
+    final equal = inner(xa[i], xb[i]);
+    if (equal == null) return null;
     // `fun x => f(…, x, …)`: the other arguments are closed (no loose
     // bound variables), so they go under the binder as they are.
     final f = Lam(
@@ -425,7 +753,43 @@ extension _RealArithmetic on NativeProver {
       mkApp(ha, [for (var k = 0; k < xa.length; k++) k == i ? BVar(0) : xa[k]]),
       BinderInfo.defaultInfo,
     );
-    return mkApp(_helper('congr_real'), [f, xa[i], xb[i], inner]);
+    return mkApp(_helper('congr_real'), [f, xa[i], xb[i], equal]);
+  }
+
+  /// A proof of the ℝ equation [goal], `f(…, A, …) = f(…, B, …)`, from a
+  /// hypothesis `A = B` (or `B = A`) by `congr_real` (since 0.29.0):
+  /// `|r - c * d| = |c * (q - d)|` from `r - c * d = c * (q - d)`, as
+  /// Lean's `rw [h]` does. Null otherwise. A closer of
+  /// [NativeProver._close].
+  Expr? _realCongruenceByFact(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    if (!_realHelpersAvailable) return null;
+    final (eq, sides) = appSpine(tc.whnfCore(goal));
+    if (eq is! Const || '${eq.name}' != 'Eq' || sides.length != 3) return null;
+    if (!_isReal(sides[0])) return null;
+    final facts = _facts(tc, hyps);
+    Expr? fact(Expr x, Expr y) {
+      for (final (proof, type) in facts) {
+        final (e, s) = appSpine(tc.whnfCore(type));
+        if (e is! Const || '${e.name}' != 'Eq' || s.length != 3) continue;
+        if (!_isReal(s[0])) continue;
+        if (NativeProver._defEqWithin(tc, s[1], x) &&
+            NativeProver._defEqWithin(tc, s[2], y)) {
+          return proof;
+        }
+        if (NativeProver._defEqWithin(tc, s[1], y) &&
+            NativeProver._defEqWithin(tc, s[2], x)) {
+          return mkApp(NativeProver._c('Eq.symm', NativeProver._one), [
+            s[0],
+            s[1],
+            s[2],
+            proof,
+          ]);
+        }
+      }
+      return null;
+    }
+
+    return _realCongruence(tc, sides[1], sides[2], fact);
   }
 
   /// A proof of `a = b` over ℝ by ring normalisation (`ring_eq`), or null
@@ -844,13 +1208,57 @@ extension _RealArithmetic on NativeProver {
     return facts;
   }
 
+  /// [_maxProductFacts] of [inequalities] for the nonlinear round: the last
+  /// (the negated goal), then those sharing the most atoms with it, the
+  /// latest first among equals (since 0.29.0; the latest only before). A
+  /// product the goal needs is of facts about its own atoms (`|c| + 1 > 0`
+  /// times `|Q| < ε / (|c| + 1)` for `(|c| + 1) · |Q| < …`), wherever the
+  /// steps put them. Kept in their order. For [_withProducts].
+  List<_RealFact> _relevantInequalities(
+    TypeChecker tc,
+    List<_RealFact> inequalities,
+  ) {
+    final atoms = <Expr>[];
+    Set<int> atomsOf(_RealTerm t) => switch (t) {
+      _RealAtom(:final index) => {index},
+      _RealBinary(:final left, :final right) => {
+        ...atomsOf(left),
+        ...atomsOf(right),
+      },
+      _RealNegation(:final operand) => atomsOf(operand),
+      _RealPower(:final base) => atomsOf(base),
+      _ => const {},
+    };
+    final of = [
+      for (final f in inequalities) atomsOf(_realTerm(tc, f.term, atoms)),
+    ];
+    final goal = of.last;
+    final ranked = [for (var i = 0; i < inequalities.length - 1; i++) i]
+      ..sort((i, j) {
+        final shared = of[j]
+            .intersection(goal)
+            .length
+            .compareTo(of[i].intersection(goal).length);
+        return shared != 0 ? shared : j.compareTo(i);
+      });
+    final chosen = {
+      ...ranked.take(_maxProductFacts - 1),
+      inequalities.length - 1,
+    };
+    return [
+      for (var i = 0; i < inequalities.length; i++)
+        if (chosen.contains(i)) inequalities[i],
+    ];
+  }
+
   /// [facts] with `nlinarith`'s extra facts: the products of every two of
-  /// their inequalities (`mul_nonneg`, `mul_pos`; a strict factor weakened
-  /// by `le_of_lt` beside a non-strict one), the latest
-  /// [_maxProductFacts] of them, and the squares of [atoms] (the facts' own, not
-  /// those [_atomFacts] added: they would push a problem past the limit
+  /// them (`mul_nonneg`, `mul_pos`; a strict factor weakened by `le_of_lt`
+  /// beside a non-strict one), and the squares of [atoms] (the facts' own,
+  /// not those [_atomFacts] added: they would push a problem past the limit
   /// below) and, up to [_maxPairedAtoms] of them, of their pairwise sums and
-  /// differences (`sq_nonneg`). For [_refute]'s second round.
+  /// differences (`sq_nonneg`). Past [_maxProductFacts] facts, only their
+  /// inequalities multiply; past it again, the [_relevantInequalities].
+  /// For [_refute]'s second round.
   List<_RealFact> _withProducts(
     TypeChecker tc,
     List<_RealFact> facts,
@@ -858,14 +1266,14 @@ extension _RealArithmetic on NativeProver {
   ) {
     final extended = [...facts];
     // All the facts when they fit; past [_maxProductFacts], the
-    // inequalities (an equation's halves left out), the latest of them:
-    // the negated goal is last.
+    // inequalities (an equation's halves left out), past it again the most
+    // relevant of them ([_relevantInequalities]).
     final inequalities = facts.where((f) => !f.equation).toList();
     final multiplied = facts.length <= _maxProductFacts
         ? facts
         : inequalities.length <= _maxProductFacts
         ? inequalities
-        : inequalities.sublist(inequalities.length - _maxProductFacts);
+        : _relevantInequalities(tc, inequalities);
     if (multiplied.isNotEmpty) {
       final facts = multiplied;
       Expr weakened(_RealFact f) {

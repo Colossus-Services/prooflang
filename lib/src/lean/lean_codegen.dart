@@ -709,6 +709,12 @@ final class _ModuleWriter {
           // one knows it: each `|t|` nonnegative and bounding `±t`, and a
           // goal `|t| < e` (or `≤`) split by `abs_lt` (`abs_le`) first.
           ?_absoluteValueAlternative(scope, context, absoluteValues),
+          // The functions rewritten by their defining equations, then a
+          // ring identity (since 0.29.0): `<;>`, as `simp only` may close
+          // the goal itself.
+          if (_definingEquations(scope, context) case final eqs
+              when eqs.isNotEmpty)
+            'simp only [${eqs.join(', ')}] <;> ring',
         ];
         final early = inSteps && alternatives.contains('assumption');
         for (final a in alternatives) {
@@ -1028,6 +1034,90 @@ final class _ModuleWriter {
   /// The most hypotheses [_applicableHypotheses] offers (latest first): each
   /// is one more portfolio alternative Lean tries when the others fail.
   static const _maxAppliedHypotheses = 8;
+
+  /// The names of [context]'s hypotheses that define one of its function
+  /// variables (since 0.29.0): `∀ y…: F(y…) = P` (unbounded `∀`s) or
+  /// `F(a…) = P`, `F` a variable of the context, latest first. For the
+  /// portfolio's `simp only [them] <;> ring` alternative, which `linarith`
+  /// cannot stand in for under a quotient (`(k x - k a) / (x - a)` with
+  /// `k x = f x + g x`). Empty when [scope] does not name the context.
+  ///
+  /// `simp only` must terminate: a heartbeat or recursion limit escapes
+  /// `first`, failing the declaration. So an equation whose `P` mentions
+  /// its own `F` (`f(x) = f(-x)`) is left out, and so is every equation on
+  /// a cycle through the others (`f = g` with `g = f`).
+  static List<String> _definingEquations(
+    _Scope scope,
+    List<IrContextEntry> context,
+  ) {
+    if (scope.length != context.length) return const [];
+    // The context entry of [t]'s head when it is a context variable (a
+    // bound variable past the [depth] `∀`s) applied to an argument.
+    int? localFunction(IrTerm t, int depth, int position) {
+      if (t is! IrApp) return null;
+      var head = t.fn;
+      while (head is IrApp) {
+        head = head.fn;
+      }
+      if (head is! IrBVar || head.index < depth) return null;
+      final entry = position - 1 - (head.index - depth);
+      return entry >= 0 && context[entry].kind == ContextKind.variable
+          ? entry
+          : null;
+    }
+
+    // The context entries [t] mentions, under [depth] binders of its own.
+    Set<int> mentioned(IrTerm t, int depth, int position) {
+      final out = <int>{};
+      visitTerm(t, (s, inner) {
+        if (s is IrBVar && s.index >= depth + inner) {
+          out.add(position - 1 - (s.index - depth - inner));
+        }
+      });
+      return out;
+    }
+
+    // `(F's entry, the entries P mentions)` when [t] defines a function.
+    (int, Set<int>)? definition(IrTerm t, int depth, int position) =>
+        switch (t) {
+          IrQuant(kind: IrQuantKind.forall, bound: null, :final body) =>
+            definition(body, depth + 1, position),
+          IrBinary(op: IrBinaryOp.eq, :final left, :final right) =>
+            switch (localFunction(left, depth, position)) {
+              final f? => (f, mentioned(right, depth, position)),
+              null => null,
+            },
+          _ => null,
+        };
+
+    final definitions = <int, (int, Set<int>)>{
+      for (var i = context.length - 1; i >= 0; i--)
+        if (context[i].kind == ContextKind.hypothesis)
+          i: ?definition(context[i].binder.type, 0, i),
+    };
+    // Whether the function [f] is reached again from what defines it.
+    bool cyclic(int f) {
+      final seen = <int>{};
+      final pending = [
+        for (final (g, uses) in definitions.values)
+          if (g == f) ...uses,
+      ];
+      while (pending.isNotEmpty) {
+        final g = pending.removeLast();
+        if (g == f) return true;
+        if (!seen.add(g)) continue;
+        for (final (h, uses) in definitions.values) {
+          if (h == g) pending.addAll(uses);
+        }
+      }
+      return false;
+    }
+
+    return [
+      for (final MapEntry(key: i, value: (f, _)) in definitions.entries)
+        if (!cyclic(f)) scope.nameAt(i),
+    ].take(_maxAppliedHypotheses).toList();
+  }
 
   /// The Lean names of [context]'s hypotheses that `apply` could use on a
   /// goal: a `∀`, an implication, or a defined proposition

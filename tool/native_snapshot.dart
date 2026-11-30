@@ -222,6 +222,16 @@ const mathlibSnapshotRoots = [
   'Real.instMin', 'ProofLang.Native.Real.min_le_left',
   'ProofLang.Native.Real.min_le_right', 'ProofLang.Native.Real.lt_min',
   'ProofLang.Native.Real.abs_mul',
+  // Since 0.29.0: quotients by a nonzero term, for `rw`, `field_simp` and
+  // `ring` (`p / d` read as `p * d⁻¹`).
+  'Real.instInv', 'ProofLang.Native.Real.zero_div',
+  'ProofLang.Native.Real.div_self', 'ProofLang.Native.Real.div_eq_of_eq_mul\'',
+  'ProofLang.Native.Real.eq_div_of_mul_eq\'',
+  'ProofLang.Native.Real.div_eq_mul_inv\'', 'ProofLang.Native.Real.add_congr\'',
+  'ProofLang.Native.Real.sub_congr\'', 'ProofLang.Native.Real.mul_congr\'',
+  'ProofLang.Native.Real.neg_congr\'',
+  'ProofLang.Native.Real.pow_congr\'',
+  'ProofLang.Native.Real.eq_of_rewritten',
 ];
 
 /// Writes `init_snapshot.plcert` (from `Init`), or with `--mathlib`

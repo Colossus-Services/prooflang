@@ -340,6 +340,47 @@ void main() {
     });
   });
 
+  group('the portfolio rewrites defined functions (0.29.0)', () {
+    test('simp only by the defining equations, then ring', () {
+      final out = lean(
+        'theorem t(f, k: ℝ → ℝ, c, x ∈ ℝ, hk: ∀ y ∈ ℝ: k(y) = c * f(y), '
+        'kx: k(x) = c * f(x)): k(x) = c * f(x)\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(out, contains('(intros; simp only [kx, hk] <;> ring; done)'));
+    });
+
+    test('no alternative without a defining equation', () {
+      // `h` defines no function of the context: `x` is no function.
+      final out = lean(
+        'theorem t(x, y ∈ ℝ, h: x = y + 1): x = y + 1\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(out, isNot(contains('simp only [')));
+    });
+
+    test('an equation simp would loop on is left out', () {
+      // `f(x) = f(-x)` mentions `f` again; `g = f` with `f = g` cycle. Each
+      // would run `simp only` out of heartbeats, which `first` does not
+      // catch. `hk` stays.
+      final out = lean(
+        'theorem t(f, g, k: ℝ → ℝ, x ∈ ℝ, heven: ∀ y ∈ ℝ: f(y) = f(-y), '
+        'h₁: ∀ y ∈ ℝ: f(y) = g(y), h₂: ∀ y ∈ ℝ: g(y) = f(y), '
+        'hk: ∀ y ∈ ℝ: k(y) = 2 * y): k(x) = 2 * x\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(out, contains('simp only [hk] <;> ring'));
+    });
+
+    test('a bounded ∀ is no definition', () {
+      final out = lean(
+        'theorem t(f: ℕ → ℕ, s: Set(ℕ), h: ∀ y ∈ s: f(y) = 0): f(0) = f(0)\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(out, isNot(contains('simp only [h]')));
+    });
+  });
+
   group('obtain in parts (0.28.0)', () {
     const source =
         'theorem t(f: ℝ → ℝ, h: ∃ d ∈ ℝ: d > 0 ∧ ∀ x ∈ ℝ: f(x) < d): ∃ d ∈ ℝ: d > 0\n'

@@ -490,6 +490,27 @@ final class NativeProver {
       if (depth <= 1) {
         final substituted = _ringBySubstitution(tc, goal, hyps);
         if (substituted != null) return substituted;
+        // ℝ: the functions the hypotheses define rewritten (since 0.29.0).
+        final defined = _withinFuel(
+          tc,
+          _realFuel,
+          () => _realRingByDefinitions(tc, goal, hyps),
+        );
+        if (defined != null) return defined;
+        // ℝ: a congruence from a hypothesis (since 0.29.0).
+        final congruent = _withinFuel(
+          tc,
+          _realFuel,
+          () => _realCongruenceByFact(tc, goal, hyps),
+        );
+        if (congruent != null) return congruent;
+        // ℝ: a quotient cleared of its nonzero denominator (since 0.29.0).
+        final cleared = _withinFuel(
+          tc,
+          _realFuel,
+          () => _realClearedQuotient(tc, goal, hyps, depth),
+        );
+        if (cleared != null) return cleared;
       }
     }
     final dvd = _divisibility(tc, goal, hyps, depth);
