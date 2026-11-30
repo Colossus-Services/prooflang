@@ -1,3 +1,34 @@
+## 0.26.0
+
+The structured proof language gains contradiction and two-way proofs.
+`LimitsAutomated.prooflang` now also proves `limit_unique` with ProofLang's
+steps, and its theorems have no Lean tactic lines left: 14 of 14 with Lean
+and natively (20 of 20 for the example).
+
+- **`suppose h`** proves by contradiction: `h: ¬G`, and the goal becomes
+  `False`. Lean: `refine Classical.byContradiction (fun h => ?_)`, which
+  keeps `h: ¬¬q` on a goal `¬q` (Batteries' `by_contra` would give `h: q`).
+  Natively: `Classical.byContradiction`.
+- **`cases h: P ∨ Q`** is a closing step with `left:` and `right:` blocks.
+  The disjunction is proved by `strategy automatic`; each block is a
+  structured proof with `h` in context. Lean: `obtain h | h : P ∨ Q := by
+  …`, then bullets. Natively: `Or.elim`.
+- **`split`** is a closing step on `A ∧ B` or `A ↔ B`, its two blocks
+  proving the parts. Lean: `refine ⟨?_, ?_⟩` or `constructor`. Natively:
+  `And.intro` or `Iff.intro`.
+- **Fixed: Lean's `strategy search` inside a structured proof.** A
+  declaration's heartbeats count from its start. A search, which runs
+  unlimited under its own `set_option`, could leave the rest of the
+  declaration over the default budget, so it timed out after the search
+  had succeeded (`squeeze`'s last step). A theorem whose proof is
+  structured and contains a search now gets fifty times the default
+  budget (`set_option maxHeartbeats 10000000 in`). It is finite, so a
+  runaway tactic elsewhere in the proof still fails that theorem rather
+  than the whole module. The search itself bounds itself by depth and
+  time.
+- **The prover:** `le_max_left`/`le_max_right` join its lemmas (a common
+  index `max(N₁, N₂)`), and `NativeReal.lean` gains `le_or_gt` at ℝ.
+
 ## 0.25.0
 
 ∀ and ∃ in ProofLang's own structured proofs. `example/lean_to_prooflang/limits`

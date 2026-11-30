@@ -29,13 +29,13 @@ void main() {
 
   group('Limits example', skip: skip, () {
     test('both modules are kernel-verified by Lean', () async {
-      // Limits (6) and, since 0.25.0, LimitsAutomated (8): its `intro`,
-      // `obtain` and `use` steps and `strategy automatic` claims closed by
-      // Lean's own tactics too.
+      // Limits (6) and, since 0.25.0, LimitsAutomated (14 since 0.26.0):
+      // its `intro`, `obtain`, `use`, `suppose`, `cases` and `split` steps
+      // and `strategy automatic` claims closed by Lean's own tactics too.
       final out = StringBuffer();
       final code = await runCli(['verify', dir], out: out, err: out);
       expect(code, 0, reason: '$out');
-      expect('$out', contains('14 obligations: 14 verified, 0 failed, 0 open'));
+      expect('$out', contains('20 obligations: 20 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test(

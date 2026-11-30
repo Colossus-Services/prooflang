@@ -174,6 +174,66 @@ final class ObtainStep extends StructuredStep {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitObtainStep(this);
 }
 
+/// `suppose h` (since 0.26.0): a proof by contradiction, `h` the negation
+/// of the goal, which becomes `False` (Lean's `by_contra h`).
+final class SupposeStep extends StructuredStep {
+  final Identifier name;
+
+  const SupposeStep(super.span, this.name);
+
+  @override
+  Map<String, Object?> get fields => {'name': name};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitSupposeStep(this);
+}
+
+/// `cases h: P ∨ Q` (since 0.26.0), then a `left:` and a `right:` block: the
+/// disjunction proved by `strategy automatic`, each block a structured
+/// proof of the goal with `h` (`: P`, then `: Q`) in context. A closing
+/// step: the blocks finish the proof (Lean's `rcases … with h | h`).
+final class CasesStep extends ProofStep {
+  final Identifier name;
+  final Expr disjunction;
+  final StructuredProof left;
+  final StructuredProof right;
+
+  const CasesStep(
+    super.span,
+    this.name,
+    this.disjunction,
+    this.left,
+    this.right,
+  );
+
+  @override
+  Map<String, Object?> get fields => {
+    'name': name,
+    'disjunction': disjunction,
+    'left': left,
+    'right': right,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitCasesStep(this);
+}
+
+/// `split` (since 0.26.0), then a `left:` and a `right:` block: a goal `A ∧
+/// B` (or `A ↔ B`) proved part by part, `A` (`A → B`) by the left block and
+/// `B` (`B → A`) by the right. A closing step (Lean's `constructor`).
+final class SplitStep extends ProofStep {
+  final StructuredProof left;
+  final StructuredProof right;
+
+  const SplitStep(super.span, this.left, this.right);
+
+  @override
+  Map<String, Object?> get fields => {'left': left, 'right': right};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitSplitStep(this);
+}
+
 /// `use e` (since 0.25.0): [witness] for the goal `∃ x: P`, which becomes
 /// `P` of it (Lean's `refine ⟨e, ?_⟩`).
 final class UseStep extends StructuredStep {

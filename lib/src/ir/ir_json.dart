@@ -193,9 +193,28 @@ abstract final class IrJson {
                 'proof': proof(obtained),
               },
             IrUse(:final witness) => {'kind': 'use', 'witness': term(witness)},
+            IrSuppose(:final entry) => {
+              'kind': 'suppose',
+              'name': entry.binder.name,
+            },
           },
       ],
       'conclusion': proof(conclusion),
+    },
+    // Since 0.26.0: the closing steps with two branches.
+    IrCasesProof(:final name, :final disjunction, :final left, :final right) =>
+      {
+        'kind': 'cases',
+        'name': name,
+        'disjunction': term(disjunction),
+        'left': proof(left),
+        'right': proof(right),
+      },
+    IrSplitProof(:final iff, :final left, :final right) => {
+      'kind': 'split',
+      'iff': iff,
+      'left': proof(left),
+      'right': proof(right),
     },
     IrTacticProof(:final text) => {'kind': 'tactic', 'text': text},
     IrStrategyProof(:final name, :final args) => {

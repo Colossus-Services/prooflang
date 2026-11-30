@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.25.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.26.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -175,7 +175,8 @@ proof.
   boundedness, the squeeze theorem and 1/(n+1) → 0. Since 0.23.0, all 6
   are also proved without Lean. Since 0.25.0, four of them are proved
   again with ProofLang's own `intro`, `obtain` and `use` steps and
-  `strategy automatic`, with Lean and without.
+  `strategy automatic`, with Lean and without; since 0.26.0 five, with
+  `suppose` (by contradiction), `cases` and `split` too.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.

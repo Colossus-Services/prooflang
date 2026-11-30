@@ -165,6 +165,13 @@ final class AstPrinter {
     StrategyStep(:final name, :final args) =>
       'strategy ${name.name}'
           '${args == null ? '' : '(${args.map((a) => '${a.name.name} = ${_list(a.value)}').join(', ')})'}',
+    // `cases h: P ∨ Q` / `split`, then each branch's label one level deeper
+    // and its proof one level deeper still.
+    CasesStep(:final name, :final disjunction, :final left, :final right) =>
+      'cases ${name.name}: ${printExpr(disjunction, indent: lineIndent)}\n'
+          '${_branches(left, right, lineIndent)}',
+    SplitStep(:final left, :final right) =>
+      'split\n${_branches(left, right, lineIndent)}',
     TacticStep(:final text, inline: true) => 'by: $text',
     TacticStep(:final text) =>
       'by:\n${text.split('\n').map((l) => l.isEmpty ? '' : '$lineIndent$_step$l').join('\n')}',
@@ -185,6 +192,20 @@ final class AstPrinter {
       if (conclusion != null) _proofStep(conclusion, lineIndent),
     ].join('\n$lineIndent'),
   };
+
+  /// The `left:` and `right:` blocks of a `cases` or `split` step at
+  /// [lineIndent]: each label one level deeper, its proof one more. For
+  /// [_proofStep].
+  String _branches(
+    StructuredProof left,
+    StructuredProof right,
+    String lineIndent,
+  ) {
+    final label = '$lineIndent$_step';
+    final body = '$label$_step';
+    return '${label}left:\n$body${_proofStep(left, body)}\n'
+        '${label}right:\n$body${_proofStep(right, body)}';
+  }
 
   /// One step of a structured proof, its justification (if any) indented
   /// under it. For [_proofStep]'s structured proofs.
@@ -210,6 +231,7 @@ final class AstPrinter {
             '${justified(justification)}',
       UseStep(:final witness) =>
         'use ${printExpr(witness, indent: lineIndent)}',
+      SupposeStep(:final name) => 'suppose ${name.name}',
     };
   }
 

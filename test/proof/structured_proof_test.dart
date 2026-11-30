@@ -145,6 +145,137 @@ void main() {
     );
   });
 
+  group('suppose, cases and split (0.26.0)', () {
+    const source =
+        'theorem unique(a, b ∈ ℝ, h: a ≤ b, k: b ≤ a): a = b\n'
+        '\n'
+        'proof unique:\n'
+        '    suppose hab\n'
+        '    strategy automatic\n'
+        '\n'
+        'theorem square(x ∈ ℝ): x * x ≥ 0\n'
+        '\n'
+        'proof square:\n'
+        '    cases h: x ≥ 0 ∨ x < 0\n'
+        '        left:\n'
+        '            strategy automatic\n'
+        '        right:\n'
+        '            have neg: -x > 0\n'
+        '            strategy automatic\n'
+        '\n'
+        'theorem both(x ∈ ℝ, h: x > 1): x > 0 ∧ x > -1\n'
+        '\n'
+        'proof both:\n'
+        '    split\n'
+        '        left:\n'
+        '            strategy automatic\n'
+        '        right:\n'
+        '            strategy automatic\n';
+
+    test('round-trip through the canonical printer', () {
+      final r = parseString(source);
+      expect(r.diagnostics, isEmpty);
+      final printed = const AstPrinter().printModule(r.module);
+      expect(printed, source);
+      expect(parseString(printed).module, r.module);
+    });
+
+    test('the IR: a suppose step, a cases and a split proof', () {
+      final c = compileOne(source);
+      expectClean(c);
+      IrProofSpec? proofOf(String name) => moduleNamed(c, 'M').decls
+          .whereType<IrTheorem>()
+          .firstWhere((t) => t.ref.name == name)
+          .proof;
+      final unique = proofOf('unique')! as IrStructuredProof;
+      expect(unique.steps.single, isA<IrSuppose>());
+      // After `suppose`, the goal is `False`.
+      expect(unique.goal, const IrBoolProp(false));
+      // A proof that is only `cases` (or `split`) is that step itself.
+      final cases = proofOf('square')! as IrCasesProof;
+      expect(cases.disjunction.op, IrBinaryOp.or);
+      expect(cases.right.steps.single, isA<IrHave>());
+      final both = proofOf('both');
+      expect(both, isA<IrSplitProof>());
+      expect((both! as IrSplitProof).iff, isFalse);
+    });
+
+    test('the generated Lean: by_contra, obtain h | h, bullets', () {
+      final out = lean(source);
+      // `h : ¬G` exactly (Batteries' `by_contra` would strip a `¬`).
+      expect(
+        out,
+        contains('  refine Classical.byContradiction (fun hab => ?_)\n'),
+      );
+      expect(
+        out,
+        contains('  obtain h | h : (x ≥ (0 : ℝ)) ∨ (x < (0 : ℝ)) := by\n'),
+      );
+      expect(out, contains('  ·\n'));
+      expect(out, contains('  refine ⟨?_, ?_⟩\n'));
+    });
+
+    test('`cases` needs a disjunction, `split` an ∧ or ↔ goal', () {
+      String messages(String s) =>
+          compileOne(s).diagnostics.map((d) => d.message).join('\n');
+      expect(
+        messages(
+          'theorem t(x ∈ ℝ): x = x\n'
+          'proof t:\n'
+          '    cases h: x ≥ 0\n'
+          '        left:\n'
+          '            strategy automatic\n'
+          '        right:\n'
+          '            strategy automatic\n',
+        ),
+        contains("'cases' needs a disjunction"),
+      );
+      expect(
+        messages(
+          'theorem t(x ∈ ℝ): x = x\n'
+          'proof t:\n'
+          '    split\n'
+          '        left:\n'
+          '            strategy automatic\n'
+          '        right:\n'
+          '            strategy automatic\n',
+        ),
+        contains("'split' needs a goal `A ∧ B` or `A ↔ B`"),
+      );
+    });
+
+    test('a structured proof with a search lifts the heartbeat limit', () {
+      final out = lean(
+        'theorem lemma1(x ∈ ℝ, h: x > 0): x ≥ 0\n'
+        'proof lemma1: strategy automatic\n'
+        'theorem t(x ∈ ℝ, h: x > 0): x ≥ 0 ∧ x ≥ 0\n'
+        'proof t:\n'
+        '    have half: x ≥ 0\n'
+        '        strategy search\n'
+        '    strategy automatic\n',
+      );
+      // A larger budget, finite: a runaway alternative still fails the
+      // theorem.
+      expect(out, contains('set_option maxHeartbeats 10000000 in\ntheorem t '));
+    });
+
+    test('`suppose` on a negated goal keeps the double negation', () {
+      // `h : ¬¬(x < 0)`, as ProofLang states it, in the IR as in Lean.
+      final c = compileOne(
+        'theorem t(x ∈ ℝ, p: x > 0): ¬(x < 0)\n'
+        'proof t:\n'
+        '    suppose h\n'
+        '    by: exact h (by intro hn; linarith)\n',
+      );
+      expectClean(c);
+      final t = moduleNamed(c, 'M').decls.whereType<IrTheorem>().single;
+      final step = (t.proof! as IrStructuredProof).steps.single as IrSuppose;
+      final type = step.entry.binder.type;
+      expect(type, isA<IrUnary>());
+      expect((type as IrUnary).operand, isA<IrUnary>());
+    });
+  });
+
   group('intro, obtain and use (0.25.0)', () {
     const limit =
         'definition Tends(u: ℕ → ℝ, L ∈ ℝ) → Prop:\n'
@@ -277,6 +408,13 @@ void main() {
     });
 
     test('`intro`, `obtain` and `use` stay ordinary names outside proofs', () {
+      expectClean(
+        compileOne(
+          'definition suppose(n ∈ ℕ) → ℕ: n\n'
+          'definition cases(n ∈ ℕ) → ℕ: n\n'
+          'definition split(n ∈ ℕ) → ℕ: n\n',
+        ),
+      );
       expectClean(
         compileOne(
           'definition intro(n ∈ ℕ) → ℕ: n\n'

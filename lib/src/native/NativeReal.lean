@@ -212,6 +212,8 @@ theorem exists_nat_gt (x : ℝ) : ∃ n : ℕ, x < n := _root_.exists_nat_gt x
 
 theorem Nat.cast_le {m n : ℕ} : (m : ℝ) ≤ n ↔ m ≤ n := _root_.Nat.cast_le
 
+theorem le_or_gt (a b : ℝ) : a ≤ b ∨ b < a := _root_.le_or_gt a b
+
 theorem le_max_left (a b : ℕ) : a ≤ max a b := _root_.le_max_left a b
 
 theorem le_max_right (a b : ℕ) : b ≤ max a b := _root_.le_max_right a b

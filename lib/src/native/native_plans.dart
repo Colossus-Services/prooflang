@@ -90,6 +90,10 @@ final class NativePlanProver {
         return _steps(plan, context, goal);
       case CalcPlan():
         return _calc(plan, context);
+      case CasesPlan():
+        return _cases(plan, context, goal);
+      case SplitPlan():
+        return _split(plan, context, goal);
       case LemmaPlan(:final tactic, :final lemmas) when lemmas.isNotEmpty:
         // `strategy simplify(using = [l…])` / `rewrite(…)`: the lemmas
         // through the native tactics (`simp only [l…]`, `rw [l…]`), what
@@ -294,6 +298,22 @@ final class NativePlanProver {
             claim,
             tc.lamOver([locals[k], locals[k + 1]], body),
           ]);
+        case SupposePlan():
+          // `Classical.byContradiction (λ h, body)`: `body` proves `False`
+          // from `h : ¬G`, which gives `G`.
+          final h = locals[k];
+          final (not, negated) = appSpine(tc.whnfCore(tc.localOf(h).type));
+          if (not is! Const || '${not.name}' != 'Not' || negated.length != 1) {
+            throw const NotNative('`suppose` without a negated goal');
+          }
+          body = mkApp(
+            Const(KName.parse('Classical.byContradiction'), const []),
+            [
+              negated.single,
+              tc.lamOver([h], body),
+            ],
+          );
+          proves = negated.single;
         case UsePlan(:final context, :final existential, :final witness):
           // `@Exists.intro α p w body`, proving the `∃` goal.
           final exists = opened(_statement(context, existential), k);
@@ -318,6 +338,89 @@ final class NativePlanProver {
       }
     }
     return tc.lamOver(locals.sublist(0, context.length), body);
+  }
+
+  /// [statement] (`Π context, goal`, as built) opened: a local per context
+  /// entry, and the goal at them. For [_cases] and [_split].
+  (List<FVar>, Expr) _open(TypeChecker tc, Expr statement, int count) {
+    final locals = <FVar>[];
+    var type = statement;
+    for (var i = 0; i < count; i++) {
+      final pi = type as Pi;
+      final x = tc.mkLocal(pi.name, pi.type);
+      locals.add(x);
+      type = instantiate1(pi.body, x);
+    }
+    return (locals, type);
+  }
+
+  /// `cases h: P ∨ Q` (since 0.26.0): `Or.elim d (λ h, left) (λ h, right)`,
+  /// `d` the disjunction's proof, each branch's proof under the context and
+  /// its case's `h`.
+  Expr _cases(CasesPlan plan, List<IrContextEntry> context, IrTerm goal) {
+    final disjunction = prove(plan.disjunctionPlan, context, plan.disjunction);
+    Expr branch(IrTerm fact, ProofPlan p) => prove(p, [
+      ...context,
+      IrContextEntry(IrBinder(plan.name, fact), ContextKind.hypothesis),
+    ], ir.shiftLooseBVars(goal, 1));
+    final left = branch(plan.disjunction.left, plan.left);
+    final right = branch(plan.disjunction.right, plan.right);
+    final tc = TypeChecker(env);
+    final (locals, g) = _open(tc, _statement(context, goal), context.length);
+    final d = mkApp(disjunction, locals);
+    final (or, sides) = appSpine(tc.whnf(tc.infer(d)));
+    if (or is! Const || '${or.name}' != 'Or' || sides.length != 2) {
+      throw const NotNative('`cases` on a claim that is no `∨`');
+    }
+    Expr arm(Expr fact, Expr proof) {
+      final h = tc.mkLocal(KName.parse(plan.name), fact);
+      return tc.lamOver([h], mkApp(proof, [...locals, h]));
+    }
+
+    return tc.lamOver(
+      locals,
+      mkApp(Const(KName.parse('Or.elim'), const []), [
+        sides[0],
+        sides[1],
+        g,
+        d,
+        arm(sides[0], left),
+        arm(sides[1], right),
+      ]),
+    );
+  }
+
+  /// `split` (since 0.26.0): `And.intro left right` for `A ∧ B`, `Iff.intro
+  /// mp mpr` for `A ↔ B` (the parts `A → B`, `B → A`), each part's proof
+  /// under the context.
+  Expr _split(SplitPlan plan, List<IrContextEntry> context, IrTerm goal) {
+    final left = prove(plan.left, context, plan.leftGoal);
+    final right = prove(plan.right, context, plan.rightGoal);
+    final tc = TypeChecker(env);
+    final (locals, _) = _open(tc, _statement(context, goal), context.length);
+    final l = mkApp(left, locals), r = mkApp(right, locals);
+    final Expr body;
+    if (plan.iff) {
+      // `mp : A → B` gives `A` and `B`.
+      final mp = tc.whnf(tc.infer(l));
+      if (mp is! Pi || mp.body.hasLooseBVars) {
+        throw const NotNative('`split` of an `↔` without its implications');
+      }
+      body = mkApp(Const(KName.parse('Iff.intro'), const []), [
+        mp.type,
+        mp.body,
+        l,
+        r,
+      ]);
+    } else {
+      body = mkApp(Const(KName.parse('And.intro'), const []), [
+        tc.infer(l),
+        tc.infer(r),
+        l,
+        r,
+      ]);
+    }
+    return tc.lamOver(locals, body);
   }
 
   /// A calculation: each link `tᵢ opᵢ tᵢ₊₁` proved under its context, then

@@ -184,6 +184,55 @@ final class ObtainPlan extends StepPlan {
   );
 }
 
+/// `suppose`: [entry] (`h : ¬G`) joins [context]; the goal becomes `False`.
+final class SupposePlan extends StepPlan {
+  final IrContextEntry entry;
+  @override
+  final List<IrContextEntry> context;
+
+  SupposePlan(this.entry, this.context);
+}
+
+/// `cases h: P ∨ Q`: [disjunction] proved by [disjunctionPlan] under
+/// [context], then the goal by [left] (with `h : P`) and [right] (`h : Q`).
+final class CasesPlan extends ProofPlan {
+  final String name;
+  final IrBinary disjunction;
+  final ProofPlan disjunctionPlan;
+  final ProofPlan left;
+  final ProofPlan right;
+  final List<IrContextEntry> context;
+
+  const CasesPlan(
+    this.name,
+    this.disjunction,
+    this.disjunctionPlan,
+    this.left,
+    this.right,
+    this.context,
+  );
+}
+
+/// `split`: the goal's parts, [leftGoal] by [left] and [rightGoal] by
+/// [right], under [context]; `A ↔ B` ([iff]) as `A → B` and `B → A`.
+final class SplitPlan extends ProofPlan {
+  final bool iff;
+  final IrTerm leftGoal;
+  final IrTerm rightGoal;
+  final ProofPlan left;
+  final ProofPlan right;
+  final List<IrContextEntry> context;
+
+  const SplitPlan(
+    this.leftGoal,
+    this.rightGoal,
+    this.left,
+    this.right,
+    this.context, {
+    required this.iff,
+  });
+}
+
 /// `use`: [witness] for the goal [existential] (`∃ x, P`), which becomes
 /// [goal] (all under [context]).
 final class UsePlan extends StepPlan {
@@ -495,6 +544,9 @@ final class ProofPlanner {
                     ContextKind.hypothesis,
                   ),
                 );
+            case IrSuppose(:final entry):
+              planned.add(SupposePlan(entry, List.unmodifiable(context)));
+              context.add(entry);
             case IrUse(:final witness, :final existential, goal: final after):
               planned.add(
                 UsePlan(
@@ -552,6 +604,64 @@ final class ProofPlanner {
         );
       case final IrCalcProof c:
         return _calcPlan(c, o.context, o.origin);
+      case final IrCasesProof c:
+        // The disjunction an obligation of its own; each branch the goal
+        // under the context and its case's hypothesis.
+        final disjunction = plan(
+          IrObligation(
+            id: c.disjunctionId,
+            origin: o.origin,
+            context: o.context,
+            goal: c.disjunction,
+            proof: c.disjunctionProof,
+            span: c.span,
+          ),
+        );
+        ProofPlan branch(IrTerm fact, IrStructuredProof body, String side) =>
+            plan(
+              IrObligation(
+                id: '${c.disjunctionId}:$side',
+                origin: o.origin,
+                context: [
+                  ...o.context,
+                  IrContextEntry(
+                    IrBinder(c.name, fact),
+                    ContextKind.hypothesis,
+                  ),
+                ],
+                goal: shiftLooseBVars(o.goal, 1),
+                proof: body,
+                span: c.span,
+              ),
+            );
+        return CasesPlan(
+          c.name,
+          c.disjunction,
+          disjunction,
+          branch(c.disjunction.left, c.left, 'left'),
+          branch(c.disjunction.right, c.right, 'right'),
+          List.unmodifiable(o.context),
+        );
+      case final IrSplitProof s:
+        ProofPlan part(IrTerm goal, IrStructuredProof body, String side) =>
+            plan(
+              IrObligation(
+                id: '${o.id}:$side',
+                origin: o.origin,
+                context: o.context,
+                goal: goal,
+                proof: body,
+                span: s.span,
+              ),
+            );
+        return SplitPlan(
+          s.leftGoal,
+          s.rightGoal,
+          part(s.leftGoal, s.left, 'left'),
+          part(s.rightGoal, s.right, 'right'),
+          List.unmodifiable(o.context),
+          iff: s.iff,
+        );
       case IrStrategyProof(:final name, :final args):
         final self = switch (o.origin) {
           TheoremOrigin(:final theorem) => theorem,

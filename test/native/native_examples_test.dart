@@ -208,6 +208,13 @@ void main() {
         'add_converges',
         'eventually_bounded',
         'squeeze',
+        // Since 0.26.0: `suppose`, `cases` and `split`.
+        'gap',
+        'triangle_sub',
+        'sign_cases',
+        'limit_unique',
+        'square_nonneg',
+        'abs_bounds',
       ])
         'LimitsAutomated.$t',
     });

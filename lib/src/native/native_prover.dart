@@ -1429,6 +1429,10 @@ final class NativeProver {
     // bounds both (the ℕ facts of `NativeReal.lean`).
     'ProofLang.Native.Real.le_of_max_le_left',
     'ProofLang.Native.Real.le_of_max_le_right',
+    // `N₁ ≤ max(N₁, N₂)` (since 0.26.0): a hypothesis applied at the
+    // common index `max(N₁, N₂)`.
+    'ProofLang.Native.Real.le_max_left',
+    'ProofLang.Native.Real.le_max_right',
   ];
 
   /// A proof of [goal] by one of [_lemmas], or null. A closer of

@@ -242,6 +242,11 @@ final class _ModuleWriter {
           _specUsesSearch(conclusion),
     // A calculation's links are proofs too (null: `strategy automatic`).
     IrCalcProof(:final proofs) => proofs.any(_specUsesSearch),
+    IrCasesProof(:final left, :final right) ||
+    IrSplitProof(
+      :final left,
+      :final right,
+    ) => _specUsesSearch(left) || _specUsesSearch(right),
     _ => false,
   };
 
@@ -333,10 +338,26 @@ final class _ModuleWriter {
             case IrUse(:final witness, goal: final after):
               yield witness;
               yield after;
+            case IrSuppose(:final entry):
+              yield entry.binder.type;
           }
         }
         if (goal != null) yield goal;
         yield* _proofTerms(conclusion);
+      case IrCasesProof(:final disjunction, :final left, :final right):
+        yield disjunction;
+        yield* _proofTerms(left);
+        yield* _proofTerms(right);
+      case IrSplitProof(
+        :final leftGoal,
+        :final rightGoal,
+        :final left,
+        :final right,
+      ):
+        yield leftGoal;
+        yield rightGoal;
+        yield* _proofTerms(left);
+        yield* _proofTerms(right);
       case IrCalcProof(:final terms, :final proofs):
         yield* terms;
         for (final l in proofs) {
@@ -428,6 +449,17 @@ final class _ModuleWriter {
         _region(span: d.span, declaration: full, () {
           final scope = _Scope();
           final binders = _binders(context, scope);
+          // A search inside a structured proof spends far more heartbeats
+          // than the declaration's default budget under its own unlimited
+          // `set_option` (it bounds itself, by depth and time). Heartbeats
+          // count from the declaration's start, so the steps after it, and
+          // the elaboration that ends the declaration, would then time out:
+          // the declaration gets a larger budget too (since 0.26.0). Finite,
+          // so a runaway alternative elsewhere in the proof still fails
+          // this theorem, not the whole module at the driver's timeout.
+          if (o.proof is! IrStrategyProof && _specUsesSearch(o.proof)) {
+            _line('set_option maxHeartbeats $_searchDeclarationHeartbeats in');
+          }
           _line('theorem $name$binders :');
           _line('    ${_term(statement, scope)} := by');
           _proof(o, scope, context);
@@ -767,6 +799,71 @@ final class _ModuleWriter {
           _line('$pad  | ($known; done)');
           _line('$pad  | ($search)');
         }
+      // `obtain h | h : P ∨ Q := by …`, then each case as a bullet (since
+      // 0.26.0).
+      case CasesPlan(
+        :final name,
+        :final disjunction,
+        :final disjunctionPlan,
+        :final left,
+        :final right,
+        context: final cases,
+      ):
+        final inner = scope.child(name);
+        final h = inner.last;
+        _line('${pad}obtain $h | $h : ${_term(disjunction, scope)} := by');
+        _emitPlan(
+          disjunctionPlan,
+          scope,
+          cases,
+          indent + 2,
+          leanName,
+          inSteps: true,
+        );
+        final caseContext = [
+          ...cases,
+          IrContextEntry(
+            IrBinder(name, disjunction.left),
+            ContextKind.hypothesis,
+          ),
+        ];
+        _line('$pad·');
+        _emitPlan(
+          left,
+          inner,
+          caseContext,
+          indent + 2,
+          leanName,
+          inSteps: true,
+        );
+        _line('$pad·');
+        _emitPlan(
+          right,
+          inner,
+          [
+            ...cases,
+            IrContextEntry(
+              IrBinder(name, disjunction.right),
+              ContextKind.hypothesis,
+            ),
+          ],
+          indent + 2,
+          leanName,
+          inSteps: true,
+        );
+      // `refine ⟨?_, ?_⟩` for `∧`, `constructor` for `↔`, then each part
+      // as a bullet (since 0.26.0).
+      case SplitPlan(
+        :final iff,
+        :final left,
+        :final right,
+        context: final parts,
+      ):
+        _line(iff ? '${pad}constructor' : '${pad}refine ⟨?_, ?_⟩');
+        for (final part in [left, right]) {
+          _line('$pad·');
+          _emitPlan(part, scope, parts, indent + 2, leanName, inSteps: true);
+        }
       case LemmaPlan(:final tactic, :final lemmas, :final alternatives):
         final names = _lemmaNames(lemmas);
         _line('${pad}intros');
@@ -850,6 +947,14 @@ final class _ModuleWriter {
               );
             case UsePlan(:final witness):
               _line('${pad}refine ⟨${_term(witness, inner)}, ?_⟩');
+            case SupposePlan(:final entry):
+              inner = inner.child(entry.binder.name);
+              // `h : ¬G` exactly, as ProofLang and the native proof state it:
+              // Batteries' `by_contra h` gives `h : q` on a goal `¬q`.
+              _line(
+                '${pad}refine Classical.byContradiction '
+                '(fun ${inner.last} => ?_)',
+              );
           }
         }
         // A closing calculation's terms mention the steps' scope, and a
@@ -878,6 +983,12 @@ final class _ModuleWriter {
         }
     }
   }
+
+  /// The heartbeat budget (in Lean's thousands) of a theorem whose
+  /// structured proof contains a search: fifty times Lean's default
+  /// (200000), room for the searches it runs and the steps after them. See
+  /// the theorem case of `_decl`.
+  static const _searchDeclarationHeartbeats = 10000000;
 
   /// The most hypotheses [_applicableHypotheses] offers (latest first): each
   /// is one more portfolio alternative Lean tries when the others fail.
