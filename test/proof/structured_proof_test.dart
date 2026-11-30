@@ -165,9 +165,8 @@ void main() {
       // Twelve earlier `|cᵢ|` would fill the list in the context's order and
       // leave the goal's `|p + q|` out; and `|p + q|`, `|p · q|` bring the
       // triangle inequality and `abs_mul`.
-      final hypotheses = [
-        for (var i = 0; i < 12; i++) 'h$i: |c$i| > 0',
-      ].join(', ');
+      final hypotheses = [for (var i = 0; i < 12; i++) 'h$i: |c$i| > 0']
+          .join(', ');
       final variables = [for (var i = 0; i < 12; i++) 'c$i'].join(', ');
       final out = lean(
         'theorem t($variables, p, q, e ∈ ℝ, $hypotheses, '

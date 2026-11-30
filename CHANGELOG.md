@@ -1,3 +1,47 @@
+## 0.35.0
+
+The derivatives example has the product rule, the chain rule with an
+affine inner function, continuity, and a bound near `a`. All 19
+obligations are proved with Lean and natively; v0.34.0 had 14. The
+automated module proves continuity and the product rule with structured
+steps, and no longer cites the triangle inequality.
+
+- **Native `linarith` in large contexts** (the product rule's last step
+  has thirty facts):
+  - `|p + q| ≤ |p| + |q|` of each `|p + q|` atom, so a sum of bounded
+    terms is bounded with no `abs_add_le` cited.
+  - The atoms of the negated goal and the latest facts are read first,
+    within the 24 atoms whose facts `linarith` adds. A quotient by a
+    constant (`ε / 3`) is cancelled past that limit too.
+  - `nlinarith` ranks the facts to multiply by the goal's atoms they
+    share, less those they bring.
+  - The facts alone are tried before the atoms' facts are added. A fact
+    too large to read as a polynomial is left out, not the certificate.
+  - Atoms are compared argument by argument under the same head (`|A·B|`
+    and `|C·D|`), and distinct ring operations below an atom are not sent
+    to the kernel. The product rule's `linarith` went from 151 s (and a
+    failure) to 7 s.
+  - An equation's two facts are not both used with the same weight, since
+    together they cancel.
+- **Lean's `|·|` hints** list the goal's terms first, then the latest
+  hypotheses', 12 at most (8, in context order, before). `|p · q|` brings
+  `abs_mul p q`, and `|p + q|` brings `abs_add_le p q`.
+- **`strategy search` applying a lemma natively** unifies the premises
+  that mention its open arguments with the hypotheses first. After `apply
+  deriv_continuous`, `HasDerivative(g, ?d, a)` fixes `?d` from `hg`.
+  Before, the prover filled `?d : ℝ` with the first real at hand.
+- **A theorem restating an earlier one, with steps,** cites it natively
+  over its own context. It was applied to the steps' locals too, and the
+  kernel rejected the proof.
+- **Native `apply` and `exact`** postpone a numeral argument whose type
+  is still open (`min 1 (ε / …)`), so a later argument fixes it at ℝ
+  rather than ℕ.
+- **New native ℝ helpers** for the tactic proofs: `div_mul_cancel₀`,
+  `one_pos`, `abs_nonneg`, `abs_sub_le'`, `mul_le_mul_of_nonneg_left`,
+  `mul_lt_mul_of_pos_left`/`right`, `mul_div_assoc'`, `mul_div_mul_left`
+  and `mul_sub`.
+- **Tests** for each of the above, natively and in the generated Lean.
+
 ## 0.34.0
 
 ProofLang has structural induction on user-defined types. A new example,
