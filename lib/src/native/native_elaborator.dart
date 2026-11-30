@@ -56,6 +56,13 @@ final class NativeElaborator {
   /// of their values compiles against.
   final Map<ConstRef, IrInductive> inductives;
 
+  /// The kernel names of [inductives] (since 0.34.0): the types whose
+  /// `induction … with` the native tactics run by their recursor
+  /// ([NativeTactics.projectInductives]).
+  Set<KName> get inductiveNames => {
+    for (final ref in inductives.keys) ?constants[ref],
+  };
+
   /// The environment the compiled constants are in, for inferring the
   /// carrier of an equation ([_carrier]). Without it, equations are at ℕ.
   final KernelEnv? env;

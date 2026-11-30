@@ -14,6 +14,11 @@ of the 6 tactic proofs natively, and the automated module did not compile.
   - The cases must match the constructors, their fields and recursive
     fields. A mismatch is an error that says what was expected.
   - `t` is not nameable in the cases, and no hypothesis may mention it.
+  - A type with constructors `zero` and `succ(n)` takes `zero:` with
+    `succ(k), ih:` or with ℕ's `succ k, ih:`: both are its constructors'
+    cases.
+  - A field that holds the type other than directly (`f: ℕ → T`) is
+    refused, as mutual types are.
   - Lean: `induction t with | leaf => … | node l r ihl ihr => …`.
   - Natively: `T.rec`, each minor premise taking the fields, then the
     hypotheses.
@@ -22,6 +27,13 @@ of the 6 tactic proofs natively, and the automated module did not compile.
 - **Native tactics:** `induction xs with` on a project inductive type, by
   its recursor. The cases are matched to the constructors in order: the
   recursor's minor premises are not named after them.
+  - Only the project's own types: Lean's `induction` takes a type's
+    `@[induction_eliminator]` (Mathlib's for ℤ), whose cases differ.
+  - One alternative per constructor. An unknown or repeated one is
+    refused, as Lean refuses it.
+  - A case with fewer names than binders (`| node l r =>`) leaves the
+    rest unnamed. Before, the reverted hypotheses took the names meant for
+    the binders, under the wrong types.
 
 ## 0.33.0
 
@@ -55,6 +67,10 @@ natively.
     ≥ 1` and `n % 2 = 0`, which needs the integers.
   - The case split on a term's values also uses the facts of `/` and `%`
     for its bounds.
+  - An `∃` goal tries the hypotheses that conclude it (a strong
+    induction's `ih`) before small witnesses. `∃ k, m` nests that search
+    17 × 17 deep, which took `odd_part` to 160 seconds and 7 GB; it now
+    takes 16 seconds.
 - **Native tactics:** `match n with` on a natural number, with the cases
   `0`, …, `k + c`. The hypotheses that mention `n` are reverted and
   introduced again. Any other `match` goes to the prover, as before.

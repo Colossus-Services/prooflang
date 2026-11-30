@@ -1175,7 +1175,29 @@ final class _ModuleElaborator {
         try {
           return switch (step) {
             CasesStep() => _casesProof(step, locals, open),
-            InductionStep() => _inductionProof(step, locals, open),
+            InductionStep() =>
+              _projectInductive(step.variable, locals)
+                  ? _structuralInductionProof(
+                      StructuralInductionStep(step.span, step.variable, [
+                        InductionCase(
+                          step.zero.span,
+                          Identifier(step.zero.span, 'zero'),
+                          const [],
+                          const [],
+                          step.zero,
+                        ),
+                        InductionCase(
+                          step.succ.span,
+                          Identifier(step.succ.span, 'succ'),
+                          [step.predecessor],
+                          [step.hypothesis],
+                          step.succ,
+                        ),
+                      ]),
+                      locals,
+                      open,
+                    )
+                  : _inductionProof(step, locals, open),
             StrongInductionStep() => _strongInductionProof(step, locals, open),
             ShapeCasesStep() => _shapeCasesProof(step, locals, open),
             StructuralInductionStep() => _structuralInductionProof(
@@ -1662,7 +1684,10 @@ final class _ModuleElaborator {
     List<_Local> context, {
     bool generalizing = false,
     String what = 'induction',
+    bool natOnly = true,
   }) {
+    // [natOnly] false (since 0.34.0): any variable; the caller checks its
+    // type ([_structuralInductionProof], a project inductive).
     final name = variable.name;
     final position = context.lastIndexWhere((l) => l.fvar.name == name);
     if (position < 0) {
@@ -1683,9 +1708,10 @@ final class _ModuleElaborator {
       );
     }
     final type = _unifier.whnf(_meta.instantiate(n.type));
-    if (n.kind != ContextKind.variable ||
-        type is! IrConst ||
-        type.ref != Prelude.nat.ref) {
+    if (natOnly &&
+        (n.kind != ContextKind.variable ||
+            type is! IrConst ||
+            type.ref != Prelude.nat.ref)) {
       _fail(
         TypeCodes.typeMismatch,
         variable.span,
@@ -1810,30 +1836,30 @@ final class _ModuleElaborator {
   /// goal at it) in context. `t` is not nameable in the blocks
   /// ([_Local.consumed]), as Lean's `induction` replaces it. For
   /// [_proofSpec].
+  /// Whether [variable] names, in [context], a variable of a project
+  /// inductive type (since 0.34.0): `induction m` with `zero:` and `succ k,
+  /// ih:` is then its constructors' cases (a type of its own with `zero`
+  /// and `succ(n)`), not ℕ's. For [_proofSpec], on an [InductionStep].
+  bool _projectInductive(Identifier variable, List<_Local> context) {
+    final position = context.lastIndexWhere(
+      (l) => l.fvar.name == variable.name,
+    );
+    if (position < 0) return false;
+    final type = _unifier.whnf(_meta.instantiate(context[position].type));
+    return type is IrConst &&
+        type.ref != Prelude.nat.ref &&
+        env[type.ref]?.decl is IrInductive;
+  }
+
   IrStructuralInductionProof? _structuralInductionProof(
     StructuralInductionStep s,
     List<_Local> context,
     IrTerm goal,
   ) {
     final name = s.variable.name;
-    final position = context.lastIndexWhere((l) => l.fvar.name == name);
-    if (position < 0) {
-      _fail(
-        SemanticCodes.unknownName,
-        s.variable.span,
-        "'induction' on '$name', which is not in the context",
-      );
-    }
+    // Found, not replaced, no later entry mentioning it: as for ℕ.
+    final position = _inductionVariable(s.variable, context, natOnly: false);
     final t = context[position];
-    if (t.consumed) {
-      _fail(
-        SemanticCodes.unknownName,
-        s.variable.span,
-        "'induction' on '$name', which the enclosing case analysis or "
-        'induction replaced',
-        hints: ['name the case\'s own variable instead'],
-      );
-    }
     final type = _unifier.whnf(_meta.instantiate(t.type));
     final decl = type is IrConst ? env[type.ref]?.decl : null;
     if (t.kind != ContextKind.variable ||
@@ -1850,30 +1876,33 @@ final class _ModuleElaborator {
         hints: ['on ℕ, the cases are `zero:` and `succ k, ih:`'],
       );
     }
-    bool mentions(IrTerm term) {
+    final constructors = decl.constructors;
+    // A recursive occurrence other than a field of the type itself (`f: ℕ →
+    // T`, `List(T)`): its recursor's hypotheses are not one per field, so
+    // refused, as mutual types are.
+    bool mentionsType(IrTerm term) {
       var found = false;
-      visitTerm(_meta.instantiate(term), (x, _) {
-        if (x is IrFVar && x.id == t.fvar.id) found = true;
+      visitTerm(term, (x, _) {
+        if (x is IrConst && x.ref == decl.ref) found = true;
       });
       return found;
     }
 
-    for (final later in context.sublist(position + 1)) {
-      // Not in Lean's context: an enclosing step reverted it.
-      if (later.consumed) continue;
-      if (mentions(later.type)) {
-        _fail(
-          TypeCodes.typeMismatch,
-          s.variable.span,
-          "'induction' on '$name', which '${later.fvar.name}' mentions",
-          hints: [
-            'state it in the goal instead (`… → …`), and `intro` it in each '
-                'case',
-          ],
-        );
+    for (final c in constructors) {
+      for (final f in c.fields) {
+        final ft = f.binder.type;
+        final direct = ft is IrConst && ft.ref == decl.ref;
+        if (!direct && mentionsType(ft)) {
+          _fail(
+            TypeCodes.typeMismatch,
+            s.variable.span,
+            "'induction' on '$name': the field '${f.binder.name}' of "
+            "'${c.name}' holds ${decl.ref.name} other than directly (of "
+            'type ${_pp(ft)}), which is not supported',
+          );
+        }
       }
     }
-    final constructors = decl.constructors;
     final expected = constructors.map((c) => c.name).join(', ');
     if (s.cases.length != constructors.length) {
       _fail(

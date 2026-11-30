@@ -48,7 +48,19 @@ final class NativeTactics {
   /// a tactic.
   final bool fallback;
 
-  NativeTactics(this.env, this.prover, {this.fallback = true});
+  /// The project's inductive types (since 0.34.0), by kernel name: the
+  /// only ones `induction … with` runs on by their recursor. Lean's
+  /// `induction` takes a type's `@[induction_eliminator]` when it has one
+  /// (ℤ's, in Mathlib, with cases `hz`, `hp`, `hn`), so another type's
+  /// cases need not be its recursor's. Empty: none.
+  final Set<KName> projectInductives;
+
+  NativeTactics(
+    this.env,
+    this.prover, {
+    this.fallback = true,
+    this.projectInductives = const {},
+  });
 
   /// Why the last [prove] failed: the first tactic that did not run (or
   /// the parse error), for the build's message. Null after a success.
@@ -735,6 +747,11 @@ final class _TacticParser {
           while (i < lines.length && _indent(lines[i]) > caseIndent) {
             body.add(lines[i]);
             i++;
+          }
+          // A second alternative of the same name is an error in Lean; the
+          // map would keep only the last.
+          if (cases.containsKey(binders.first)) {
+            throw _Unsupported('induction: case ${binders.first} twice');
           }
           cases[binders.first] = (binders.sublist(1), _block(body));
         }
@@ -3267,11 +3284,20 @@ final class _Run {
           head is! Const ||
           args.isNotEmpty ||
           ind is! InductiveDecl ||
+          !tactics.projectInductives.contains(head.name) ||
           env[head.name.str('rec')] is! RecursorDecl) {
         throw const _Unsupported('induction on this variable');
       }
       eliminator = '${head.name}.rec';
       constructors = [for (final c in ind.ctors) '$c'.split('.').last];
+      // One alternative per constructor, no other: Lean rejects an unknown
+      // alternative name, and needs every constructor's.
+      if (t.cases.length != constructors.length ||
+          !constructors.every(t.cases.containsKey)) {
+        throw _Unsupported(
+          'induction: the cases must be ${constructors.join(', ')}',
+        );
+      }
     }
     final at = g.context.indexOf(x);
     // The hypotheses after `n` that depend on it (or on such a one).
@@ -3371,15 +3397,30 @@ final class _Run {
         minors++;
         final c = t.cases[key];
         if (c == null) throw _Unsupported('induction: no case $key');
-        var minor = _betaAll(pi.type);
+        // The minor's own binders (the fields, then the hypotheses),
+        // counted before β: after it the motive's body adds the reverted
+        // hypotheses' Πs (`Π deps, goal`), which are the case's to
+        // introduce, not these names'. Fewer names than binders is Lean's
+        // `| node l r =>`: the rest inaccessible; more, an error there.
+        var own = 0;
+        for (var m = pi.type; m is Pi; m = m.body) {
+          own++;
+        }
+        final names = c.$1;
+        if (names.length > own) {
+          throw const _Unsupported('induction: more names than binders');
+        }
+        var minor = pi.type;
         final locals = <FVar>[];
-        for (final n in c.$1) {
+        for (var j = 0; j < own; j++) {
           final p = minor is Pi ? minor : null;
           if (p == null) throw const _Unsupported('induction: case binders');
-          final y = tc.mkLocal(KName.parse(n), _betaAll(p.type));
+          final name = j < names.length ? names[j] : '${p.name}✝';
+          final y = tc.mkLocal(KName.parse(name), _betaAll(p.type));
           locals.add(y);
-          minor = _betaAll(instantiate1(p.body, y));
+          minor = instantiate1(p.body, y);
         }
+        minor = _betaAll(minor);
         arg = tc.lamOver(locals, runCase([...others, ...locals], minor, c.$2));
       }
       f = App(f, arg);

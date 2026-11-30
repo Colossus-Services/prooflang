@@ -1065,9 +1065,12 @@ final class Parser {
   /// [_parseInduction], when the first block is not `zero:`.
   StructuralInductionStep _parseStructuralInduction(
     int start,
-    Identifier variable,
-  ) {
-    final cases = <InductionCase>[];
+    Identifier variable, [
+    List<InductionCase> parsed = const [],
+  ]) {
+    // [parsed]: the cases [_parseInduction] read before telling the forms
+    // apart (a project type's `zero:`).
+    final cases = <InductionCase>[...parsed];
     while (_at(TokenKind.identifier)) {
       final caseStart = _current.span.start;
       final constructor = _expectIdentifier('naming the constructor');
@@ -1187,12 +1190,21 @@ final class Parser {
     // Any other first block: a project inductive type's constructors
     // (since 0.34.0).
     if (!_atWord('zero')) return _parseStructuralInduction(start, variable);
-    label('zero', 'zero:');
+    final zeroStart = _current.span.start;
+    final zeroName = _expectIdentifier('naming the `zero` case');
     _expectColon('after `zero`');
     _expectLineEnd('after `zero:`');
     _expectIndent('with the proof of the `zero` case');
     final zero = _parseStructuredProof();
     while (_accept(TokenKind.newline)) {}
+    // ℕ's form is `succ k, ih:`, the predecessor right after `succ`.
+    // Anything else (`succ(k), ih:`, a third block) is a project type with
+    // a `zero` constructor (since 0.34.0); its `zero:` is its first case.
+    if (!(_atWord('succ') && _peek().kind == TokenKind.identifier)) {
+      return _parseStructuralInduction(start, variable, [
+        InductionCase(_spanFrom(zeroStart), zeroName, const [], const [], zero),
+      ]);
+    }
     label('succ', 'succ k, ih:');
     final predecessor = _expectIdentifier("after 'succ'");
     _expect(

@@ -346,6 +346,78 @@ void main() {
       expect(errorCodes(c), contains(SemanticCodes.unknownName.id));
     });
 
+    group('a type of its own with `zero` and `succ`', () {
+      const peano =
+          'inductive MyNat:\n'
+          '    zero\n'
+          '    succ(n: MyNat)\n'
+          '\n'
+          'definition twice(m: MyNat) → ℕ:\n'
+          '    match m:\n'
+          '        zero ↦ 0\n'
+          '        succ(n) ↦ twice(n) + 2\n'
+          '\n'
+          'theorem even(m: MyNat): twice(m) ≥ 0\n'
+          '\n'
+          'proof even:\n'
+          '    induction m\n'
+          '        zero:\n'
+          '            strategy automatic\n';
+
+      test('`succ(k), ih:`: its constructors, and the printer agrees', () {
+        final source =
+            '$peano'
+            '        succ(k), ih:\n'
+            '            strategy automatic\n';
+        final r = parseString(source);
+        expect(r.diagnostics, isEmpty);
+        final printed = const AstPrinter().printModule(r.module);
+        expect(printed, source);
+        expect(parseString(printed).module, r.module);
+        final c = compileOne(source);
+        expectClean(c);
+        final s = inductionOf(c);
+        expect(s.inductive.name, 'MyNat');
+        expect(s.cases.last.hypothesisNames, ['ih']);
+      });
+
+      test('`succ k, ih:` (ℕ\'s form) is its constructors\' cases too', () {
+        final c = compileOne(
+          '$peano'
+          '        succ k, ih:\n'
+          '            strategy automatic\n',
+        );
+        expectClean(c);
+        final s = inductionOf(c);
+        expect(
+          [for (final c in s.cases) c.constructor.name],
+          ['MyNat.zero', 'MyNat.succ'],
+        );
+        expect(s.cases.last.fieldNames, ['k']);
+      });
+    });
+
+    test('a recursive field other than the type itself is refused', () {
+      final c = compileOne(
+        'inductive Wide:\n'
+        '    leaf\n'
+        '    node(f: ℕ → Wide)\n'
+        '\n'
+        'theorem t(w: Wide): w = w\n'
+        '\n'
+        'proof t:\n'
+        '    induction w\n'
+        '        leaf:\n'
+        '            strategy automatic\n'
+        '        node(f):\n'
+        '            strategy automatic\n',
+      );
+      expect(
+        c.diagnostics.map((d) => d.message).join('\n'),
+        contains("the field 'f' of 'node' holds Wide other than directly"),
+      );
+    });
+
     test('`induction t` again inside its own case is refused', () {
       final c = compileOne(
         '${types}theorem nonneg(t: Tree): size(t) ≥ 0\n'

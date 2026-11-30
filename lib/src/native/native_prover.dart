@@ -505,7 +505,7 @@ final class NativeProver {
           args.length == 2 &&
           _isNat(args[0]) &&
           args[1] is Lam) {
-        // A hypothesis that concludes it first (since 0.35.0: a strong
+        // A hypothesis that concludes it first (since 0.33.0: a strong
         // induction's `ih` at `n / 2`): `∃ k, m` nests the search 17 × 17
         // deep, each attempt running every closer, which took `odd_part`
         // past 100 seconds and 10 GB.
