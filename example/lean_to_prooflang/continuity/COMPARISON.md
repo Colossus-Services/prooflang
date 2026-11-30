@@ -64,12 +64,8 @@ automated proofs. What v0.27.0 added:
 ```
 proof add_continuous:
     intro ε, hε
-    obtain δ₁ ∈ ℝ, h₁: δ₁ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ₁ → |f(x) - f(a)| < ε / 2
-    obtain δ₂ ∈ ℝ, h₂: δ₂ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < ε / 2
-    have p₁: δ₁ > 0
-    have p₂: δ₂ > 0
-    have c₁: ∀ x ∈ ℝ: |x - a| < δ₁ → |f(x) - f(a)| < ε / 2
-    have c₂: ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < ε / 2
+    obtain δ₁ ∈ ℝ, p₁: δ₁ > 0, c₁: ∀ x ∈ ℝ: |x - a| < δ₁ → |f(x) - f(a)| < ε / 2
+    obtain δ₂ ∈ ℝ, p₂: δ₂ > 0, c₂: ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < ε / 2
     use min(δ₁, δ₂)
     split
         left:
@@ -85,13 +81,17 @@ proof add_continuous:
 
 - **The shape of each proof.**
   1. `intro` takes ε and its premise.
-  2. `obtain` takes the δ that a hypothesis gives.
+  2. `obtain` takes the δ that a hypothesis gives, and its two facts by
+     name: `δ₁ > 0` and the bound.
   3. `use` states the new δ.
   4. `split` separates the two parts of the `∧`: `δ > 0` on the left, the
      bound on the right.
-- **The claims.** An `obtain` fact that is an `∧` is taken apart by `have`
-  claims (`p₁`, `c₁`). Each claim is `strategy automatic`, which applies a
+- **The claims.** Each claim is `strategy automatic`, which applies a
   hypothesis or uses linear arithmetic.
+- **Since 0.28.0,** `obtain` names the parts of an `∧` fact
+  (`p₁: δ₁ > 0, c₁: …`), as Lean's `obtain ⟨δ₁, hδ₁, h₁⟩` does. In 0.27.0
+  each part needed its own `have` claim. That was ten lines in
+  `add_continuous`, `comp_continuous` and `positive_near`.
 - **`linear_continuous`** follows the calc of the tactic version, one
   claim per line. `|f(x) − f(a)|` is first rewritten to `|m · (x − a)|`,
   then split by `abs_mul`.
@@ -112,7 +112,7 @@ definition ContinuousAt(f: ℝ → ℝ, a ∈ ℝ) → Prop:
 
 ## Limits
 
-- An `∧` fact from `obtain` still needs one `have` per part. `obtain` does
-  not take `⟨hδ, h⟩` apart as Lean's pattern does.
+- `obtain` takes an `∧` apart, but not an `∨` or a nested `∃`. Those need
+  `cases` or a second `obtain`.
 - A function is given by an equation (`h: ∀ x ∈ ℝ: f(x) = m * x + b`), not
   as a λ-term, so the statements do not depend on how definitions unfold.

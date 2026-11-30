@@ -242,7 +242,8 @@ void main() {
       ]);
       expect(code, 0);
       final json = jsonDecode(out) as Map;
-      expect(json['version'], 1);
+      // 2 since 0.28.0 (an `obtain` step's `hypotheses`).
+      expect(json['version'], 2);
       expect(json['module'], 'Benchmark.PositiveProduct');
       final decl = (json['declarations'] as List).single as Map;
       expect(decl['kind'], 'theorem');

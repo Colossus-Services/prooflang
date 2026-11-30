@@ -80,6 +80,32 @@ proof mixed:
     expect(status['M.mixed'], 'verified', reason: '${unproved()}');
   });
 
+  test('an obtain in parts takes its ∧ apart (0.28.0)', () async {
+    // Three parts, the last an `∧` itself (kept whole): each used by name.
+    final (out, _) = await build('''
+module M
+
+theorem parts(p, q, r, s: Prop, h: ∃ n ∈ ℕ: p ∧ q ∧ (r ∧ s)): q ∧ (r ∧ s)
+proof parts:
+    obtain n ∈ ℕ, hp: p, hq: q, hrs: r ∧ s
+    have both: q ∧ (r ∧ s)
+    strategy automatic
+
+theorem bound(h: ∃ d ∈ ℕ: d > 2 ∧ d < 5): ∃ d ∈ ℕ: d > 1
+proof bound:
+    obtain d ∈ ℕ, big: d > 2, small: d < 5
+    use d
+    strategy automatic
+''', json: true);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    final status = {
+      for (final r in records.cast<Map<String, Object?>>())
+        r['declaration']: r['status'],
+    };
+    expect(status['M.parts'], 'verified', reason: '${unproved()}');
+    expect(status['M.bound'], 'verified', reason: '${unproved()}');
+  });
+
   test('never replaces the Lean-made certificate', () async {
     // What `build --certify` wrote stands for a Lean-made certificate.
     final lean = Directory(p.join(tmp.path, 'generated', 'certificate'))

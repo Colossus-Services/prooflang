@@ -340,6 +340,77 @@ void main() {
     });
   });
 
+  group('obtain in parts (0.28.0)', () {
+    const source =
+        'theorem t(f: ℝ → ℝ, h: ∃ d ∈ ℝ: d > 0 ∧ ∀ x ∈ ℝ: f(x) < d): ∃ d ∈ ℝ: d > 0\n'
+        '\n'
+        'proof t:\n'
+        '    obtain d ∈ ℝ, pos: d > 0, below: ∀ x ∈ ℝ: f(x) < d\n'
+        '    use d\n'
+        '    strategy automatic\n';
+
+    test('parses into its parts and prints back', () {
+      final r = parseString(source);
+      expect(r.diagnostics, isEmpty);
+      final printed = const AstPrinter().printModule(r.module);
+      expect(printed, contains('obtain d ∈ ℝ, pos: d > 0, below: ∀ x ∈ ℝ:'));
+      expect(parseString(printed).module, r.module);
+    });
+
+    test('the claim is the parts\' ∧; each part joins the context', () {
+      final c = compileOne(source);
+      expectClean(c);
+      final t = moduleNamed(c, 'M').decls.whereType<IrTheorem>().single;
+      final ob = (t.proof! as IrStructuredProof).steps.first as IrObtain;
+      expect(ob.hypotheses, ['pos', 'below']);
+      expect(
+        ob.statement.body,
+        isA<IrBinary>().having((b) => b.op, 'op', IrBinaryOp.and),
+      );
+      // The second part sits after the first: shifted past it.
+      expect(ob.parts, hasLength(2));
+      expect(ob.parts[1], isA<IrQuant>());
+    });
+
+    test('Lean takes the ∧ apart in the pattern', () {
+      expect(
+        lean(source),
+        contains(
+          '  obtain ⟨d, pos, below⟩ : ∃ d : ℝ, (d > (0 : ℝ)) ∧ '
+          '(∀ x : ℝ, f x < d) := by\n',
+        ),
+      );
+    });
+
+    test('a name repeated among the witness and the parts is an error', () {
+      for (final names in ['a: n > 0, a: n < 5', 'n: n > 0, b: n < 5']) {
+        final c = compileOne(
+          'theorem t(h: ∃ n ∈ ℕ: n > 0 ∧ n < 5): 1 = 1\n'
+          'proof t:\n'
+          '    obtain n ∈ ℕ, $names\n'
+          '    strategy automatic\n',
+        );
+        expect(
+          errorCodes(c),
+          contains(SemanticCodes.duplicateStepName.id),
+          reason: names,
+        );
+      }
+    });
+
+    test('a part cannot name the parts before it', () {
+      final c = compileOne(
+        'theorem t(h: ∃ n ∈ ℕ: n > 0 ∧ n > 0): 1 = 1\n'
+        'proof t:\n'
+        '    obtain n ∈ ℕ, a: n > 0, b: a\n'
+        '    strategy automatic\n',
+      );
+      // `a` alone is unknown: the only error.
+      expect(errorCodes(c), [SemanticCodes.unknownName.id]);
+      expect(c.diagnostics.map((d) => d.message).join(), contains("'a'"));
+    });
+  });
+
   group('intro, obtain and use (0.25.0)', () {
     const limit =
         'definition Tends(u: ℕ → ℝ, L ∈ ℝ) → Prop:\n'

@@ -13,6 +13,7 @@ library;
 import 'package:meta/meta.dart';
 
 import '../source/source_file.dart';
+import 'ir_ops.dart';
 import 'ir_term.dart';
 
 /// Whether a telescope entry is data, an assumption, or a class instance.
@@ -104,23 +105,56 @@ final class IrIntro extends IrProofStep {
 
 /// `obtain x ∈ T, h: P`: the claim [statement] (`∃ x : T, P`, under the
 /// context), proved by [proof] (its obligation [id]); then the witness
-/// [witness] `: T` and the fact [hypothesis] `: P` join the context.
+/// [witness] `: T` and the fact `: P` join the context, under the one name
+/// of [hypotheses].
+///
+/// In parts (since 0.28.0), `obtain x ∈ T, h₁: P₁, …, hₙ: Pₙ`: `P` is
+/// `P₁ ∧ (P₂ ∧ … Pₙ)`, and each part joins under its name ([parts]).
 final class IrObtain extends IrProofStep {
   final String witness;
-  final String hypothesis;
+  final List<String> hypotheses;
   final IrQuant statement;
   final IrProofSpec proof;
   final String id;
   final SourceSpan? span;
 
-  const IrObtain(
+  IrObtain(
     this.witness,
-    this.hypothesis,
+    List<String> hypotheses,
     this.statement,
     this.proof, {
     required this.id,
     this.span,
-  });
+  }) : hypotheses = List.unmodifiable(hypotheses);
+
+  /// The fact's parts, one per name of [hypotheses], each as a context
+  /// entry's type: [statement]'s body split at its `∧`s, `n − 1` of them
+  /// (a last part that is an `∧` itself stays whole), part `i` under the
+  /// context, the witness and the `i` parts before it.
+  List<IrTerm> get parts => [
+    for (final (i, p) in obtainedParts(
+      statement.body,
+      hypotheses.length,
+    ).indexed)
+      shiftLooseBVars(p, i),
+  ];
+}
+
+/// [fact] split into [count] parts at its right-nested `∧`s (`P₁ ∧ (P₂ ∧
+/// P₃)` into three), all under [fact]'s own context: what an `obtain` names
+/// ([IrObtain.parts]).
+List<IrTerm> obtainedParts(IrTerm fact, int count) {
+  final parts = <IrTerm>[];
+  var rest = fact;
+  for (var i = 1; i < count; i++) {
+    if (rest case IrBinary(op: IrBinaryOp.and, :final left, :final right)) {
+      parts.add(left);
+      rest = right;
+    } else {
+      throw StateError('an obtained fact with fewer than $count parts');
+    }
+  }
+  return [...parts, rest];
 }
 
 /// `suppose h`: [entry] (`h : ¬G`, `G` the goal, under the context) joins
