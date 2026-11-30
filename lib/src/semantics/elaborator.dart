@@ -1825,6 +1825,15 @@ final class _ModuleElaborator {
       );
     }
     final t = context[position];
+    if (t.consumed) {
+      _fail(
+        SemanticCodes.unknownName,
+        s.variable.span,
+        "'induction' on '$name', which the enclosing case analysis or "
+        'induction replaced',
+        hints: ['name the case\'s own variable instead'],
+      );
+    }
     final type = _unifier.whnf(_meta.instantiate(t.type));
     final decl = type is IrConst ? env[type.ref]?.decl : null;
     if (t.kind != ContextKind.variable ||
@@ -1850,6 +1859,8 @@ final class _ModuleElaborator {
     }
 
     for (final later in context.sublist(position + 1)) {
+      // Not in Lean's context: an enclosing step reverted it.
+      if (later.consumed) continue;
       if (mentions(later.type)) {
         _fail(
           TypeCodes.typeMismatch,

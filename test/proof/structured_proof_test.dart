@@ -318,6 +318,27 @@ void main() {
       );
       expect(errorCodes(c), contains(SemanticCodes.unknownName.id));
     });
+
+    test('`induction t` again inside its own case is refused', () {
+      final c = compileOne(
+        '${types}theorem nonneg(t: Tree): size(t) ≥ 0\n'
+        '\n'
+        'proof nonneg:\n'
+        '    induction t\n'
+        '        leaf:\n'
+        '            induction t\n'
+        '                leaf:\n'
+        '                    strategy automatic\n'
+        '                node(a, b), iha, ihb:\n'
+        '                    strategy automatic\n'
+        '        node(l, r), ihl, ihr:\n'
+        '            strategy automatic\n',
+      );
+      expect(
+        c.diagnostics.map((d) => d.message).join('\n'),
+        contains("'induction' on 't', which the enclosing"),
+      );
+    });
   });
 
   group('cases on a number\'s shape (0.33.0)', () {
