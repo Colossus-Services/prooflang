@@ -381,6 +381,80 @@ void main() {
     });
   });
 
+  group(
+    'integers: witnesses for ∣, claims with steps, substitution (0.30.0)',
+    () {
+      test('`use` gives the witness of a divisibility `a ∣ b`', () {
+        final out = lean(
+          'theorem t(a, b ∈ ℤ, h: a ∣ b): a ∣ -b\n'
+          '\n'
+          'proof t:\n'
+          '    obtain k ∈ ℤ, hk: b = a * k\n'
+          '    use -k\n'
+          '    strategy automatic\n',
+        );
+        expect(out, contains('refine ⟨-k, ?_⟩'));
+      });
+
+      test('`use` on `2 ∣ n` reads the type off the right side', () {
+        // The numeral `2` shows no type of its own: `n` does.
+        final c = compileOne(
+          'theorem t(n, k ∈ ℤ, h: n = 2 * k): 2 ∣ n\n'
+          '\n'
+          'proof t:\n'
+          '    use k\n'
+          '    strategy automatic\n',
+        );
+        expectClean(c);
+      });
+
+      const nested =
+          'theorem t(n ∈ ℤ, h: n % 2 = 0): ∃ k ∈ ℤ: n = 2 * k\n'
+          '\n'
+          'proof t:\n'
+          '    have even: ∃ k ∈ ℤ: n = 2 * k\n'
+          '        use n / 2\n'
+          '        strategy automatic\n'
+          '    strategy automatic\n';
+
+      test('a claim proved by steps of its own parses and prints back', () {
+        final r = parseString(nested);
+        expect(r.diagnostics, isEmpty);
+        final printed = const AstPrinter().printModule(r.module);
+        expect(printed, nested);
+        expect(parseString(printed).module, r.module);
+      });
+
+      test('the claim\'s steps reach Lean under its `have`', () {
+        final out = lean(nested);
+        expect(
+          out,
+          contains(
+            'have even : ∃ k : ℤ, n = ((2 : ℤ) * k) := by\n'
+            '    refine ⟨n / (2 : ℤ), ?_⟩',
+          ),
+        );
+      });
+
+      test('subst_vars, then ring, when a variable has an equation', () {
+        final out = lean(
+          'theorem t(a, b, c, k, m ∈ ℤ, hk: b = a * k, hm: c = b * m): c = a * (k * m)\n'
+          'proof t: strategy automatic\n',
+        );
+        expect(out, contains('(intros; subst_vars; ring; done)'));
+      });
+
+      test('no substitution without a variable side', () {
+        // `a - b` is no variable, and `x = x + 0` mentions `x` on both sides.
+        final out = lean(
+          'theorem t(a, b, n, k, x ∈ ℤ, hk: a - b = n * k, hx: x = x + 0): a - b = n * k\n'
+          'proof t: strategy automatic\n',
+        );
+        expect(out, isNot(contains('subst_vars')));
+      });
+    },
+  );
+
   group('obtain in parts (0.28.0)', () {
     const source =
         'theorem t(f: ℝ → ℝ, h: ∃ d ∈ ℝ: d > 0 ∧ ∀ x ∈ ℝ: f(x) < d): ∃ d ∈ ℝ: d > 0\n'

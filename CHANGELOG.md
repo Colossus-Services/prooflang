@@ -1,3 +1,47 @@
+## 0.30.0
+
+A new example, `example/lean_to_prooflang/integers`, covers number
+theory over ℤ: divisibility with negatives, parity, Euclidean division
+(`/` and `%`), congruences kept by `+`, `·` and powers, and Bézout's
+identity from Mathlib. All 23 obligations are proved with Lean and
+natively. v0.29.0 proved 3 of the tactic module's 13 natively, and the
+automated module did not compile.
+
+- **The language:**
+  - `use` on a goal `a ∣ b` gives the `c` of `b = a · c`, as Lean's
+    `refine ⟨c, ?_⟩` does. The number type comes from a side whose type
+    shows: a variable, an operation on one, or a cast.
+  - A `have` may be proved by structured steps of its own, indented under
+    it (`use`, `obtain`, …, then a closing step).
+- **The native elaborator and tactics:**
+  - `/`, `%` and `∣` at ℤ, with Lean's instances (`Int.instDiv`,
+    `Int.instMod`, `Int.instDvd`).
+  - Negation in tactic terms (`⟨-k, …⟩`), at Lean's precedence
+    (`prefix:75`).
+  - `left` and `right` on a goal `P ∨ Q`.
+- **`strategy automatic`:**
+  - A variable with an equation (`x = P` or `P = x`, where `P` does not
+    mention `x`) is replaced by it before `ring`.
+    - In Lean this is a new alternative, `subst_vars; ring`.
+    - Natively, each variable is rewritten once, through `congrArg`.
+  - Natively, an equation over ℤ is proved as an integer combination of
+    the equations in context, the coefficients found by exact Gaussian
+    elimination (`a + c − (b + d) = n · (k + m)` from `a − b = n · k` and
+    `c − d = n · m`).
+  - Natively, the ℤ closers know the facts of each `a / b` and `a % b`:
+    `b · (a / b) + a % b = a`, and `0 ≤ a % b < b` for a positive numeral
+    `b`.
+  - Natively, a disjunction `t = c₀ ∨ … ∨ t = cₙ` of consecutive numerals
+    holds case by case, from bounds on `t` (`n % 2 = 0 ∨ n % 2 = 1`).
+  - Natively, `a ≠ b` over ℤ follows from `a < b` or `b < a`.
+- **`ring` over ℤ, natively:** it now compares the two normal forms as a
+  `Bool` the kernel evaluates (`Expr.eq_of_toPoly_eq`). Comparing them by
+  definitional equality overflowed the stack on `a · k · m = a · (k · m)`.
+- **The snapshot** adds `Lean.Grind.CommRing.Expr.eq_of_toPoly_eq`, the
+  ℤ instances of `/`, `%` and `∣`, and `Int.mul_ediv_add_emod`,
+  `Int.emod_nonneg`, `Int.emod_lt_of_pos`, `Int.emod_two_eq`,
+  `Int.ne_of_lt`, `Int.ne_of_gt` and `Int.lt_or_le`, among others.
+
 ## 0.29.0
 
 A new example, `example/lean_to_prooflang/derivatives`, defines the

@@ -98,6 +98,16 @@ const snapshotRoots = [
   'Lean.Grind.CommRing.Expr.pow', 'Lean.Grind.CommRing.Expr.denote',
   'Lean.Grind.CommRing.Expr.toPoly', 'Lean.Grind.CommRing.Poly.denote',
   'Lean.Grind.CommRing.Expr.denote_toPoly', 'Int.instNatPow',
+  // Since 0.30.0: equal normal forms compared as a `Bool` (the kernel
+  // evaluates `==`; comparing two `toPoly` calls by lazy unfolding
+  // overflowed the stack on `a * k * m = a * (k * m)`).
+  'Lean.Grind.CommRing.Expr.eq_of_toPoly_eq',
+  // Since 0.30.0: Euclidean division and divisibility over ℤ, and the
+  // lemmas relating `/` and `%` (the prover's atom facts, `by:` blocks).
+  'Int.instDiv', 'Int.instMod', 'Int.instDvd', 'Int.mul_ediv_add_emod',
+  'Int.emod_add_ediv_mul', 'Int.emod_nonneg', 'Int.emod_lt_of_pos',
+  'Int.emod_two_eq', 'Int.ediv_emod_unique', 'Int.ne_of_lt', 'Int.ne_of_gt',
+  'Int.lt_or_le',
   // Commutative-semiring normalisation by reflection (sums of monomials).
   'Nat.Internal.SOM.Expr.eq_of_toPoly_eq', 'Nat.Internal.SOM.Expr.num',
   'Nat.Internal.SOM.Expr.var', 'Nat.Internal.SOM.Expr.add',

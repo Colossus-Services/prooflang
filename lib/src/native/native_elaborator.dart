@@ -1576,8 +1576,9 @@ final class NativeElaborator {
   }
 
   /// [op] at ℤ, as Lean elaborates it (`Int.instAdd`, `Int.instLEInt`, …):
-  /// for [_binary], when the left operand is an integer. `/` and `%` on ℤ
-  /// are outside the fragment.
+  /// for [_binary], when the left operand is an integer. `/` and `%` are
+  /// Euclidean division (`Int.instDiv`, `Int.instMod`: `0 ≤ a % b`), `∣`
+  /// is `Int.instDvd` (`∃ c, b = a * c`).
   Expr _intBinary(IrBinaryOp op, Expr a, Expr Function() b) {
     Expr arith(String h, String inst) =>
         mkApp(_c(h, [Level.zero, Level.zero, Level.zero]), [
@@ -1597,6 +1598,9 @@ final class NativeElaborator {
       IrBinaryOp.add => arith('HAdd.hAdd', 'Int.instAdd'),
       IrBinaryOp.sub => arith('HSub.hSub', 'Int.instSub'),
       IrBinaryOp.mul => arith('HMul.hMul', 'Int.instMul'),
+      IrBinaryOp.div => arith('HDiv.hDiv', 'Int.instDiv'),
+      IrBinaryOp.mod => arith('HMod.hMod', 'Int.instMod'),
+      IrBinaryOp.dvd => rel('Dvd.dvd', 'Int.instDvd'),
       // `@HPow.hPow ℤ ℕ ℤ (@instHPow ℤ ℕ (@instPowNat ℤ Int.instNatPow))
       // a b`, as Lean elaborates it with `Init` (Mathlib's generated
       // modules pick `Monoid.Pow`; statements link by hash, which leaves

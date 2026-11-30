@@ -266,6 +266,32 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Integers: all of it, natively', () async {
+    // `example/lean_to_prooflang/integers` (since 0.30.0): `∣`, `/` and `%`
+    // at ℤ, witnesses given and taken apart, variables replaced by their
+    // equations, equations combined, and a remainder's cases (v0.29.0
+    // proved 3 of the 13; the automated module did not compile).
+    expectAllNative(await nativeRecords('example/lean_to_prooflang/integers'), {
+      for (final m in ['Integers', 'IntegersAutomated'])
+        for (final t in [
+          'dvd_neg',
+          'dvd_trans',
+          'dvd_combination',
+          'even_or_odd',
+          'even_add',
+          'odd_mul',
+          'square_sub_even',
+          'mod_bounds',
+          'congruent_add',
+          'congruent_mul',
+        ])
+          '$m.$t',
+      'Integers.div_add_mod',
+      'Integers.congruent_pow',
+      'Integers.bezout',
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('proves exactly its pinned obligations natively', () async {
     final tmp = Directory.systemTemp.createTempSync('prooflang_examples_');
     addTearDown(() => tmp.deleteSync(recursive: true));
