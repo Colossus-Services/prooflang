@@ -382,14 +382,32 @@ void main() {
       );
     });
 
+    test('a name repeated among the witness and the parts is an error', () {
+      for (final names in ['a: n > 0, a: n < 5', 'n: n > 0, b: n < 5']) {
+        final c = compileOne(
+          'theorem t(h: ∃ n ∈ ℕ: n > 0 ∧ n < 5): 1 = 1\n'
+          'proof t:\n'
+          '    obtain n ∈ ℕ, $names\n'
+          '    strategy automatic\n',
+        );
+        expect(
+          errorCodes(c),
+          contains(SemanticCodes.duplicateStepName.id),
+          reason: names,
+        );
+      }
+    });
+
     test('a part cannot name the parts before it', () {
       final c = compileOne(
-        'theorem t(h: ∃ n ∈ ℕ: n > 0 ∧ n > 0): True\n'
+        'theorem t(h: ∃ n ∈ ℕ: n > 0 ∧ n > 0): 1 = 1\n'
         'proof t:\n'
         '    obtain n ∈ ℕ, a: n > 0, b: a\n'
         '    strategy automatic\n',
       );
-      expect(errorCodes(c), contains(SemanticCodes.unknownName.id));
+      // `a` alone is unknown: the only error.
+      expect(errorCodes(c), [SemanticCodes.unknownName.id]);
+      expect(c.diagnostics.map((d) => d.message).join(), contains("'a'"));
     });
   });
 

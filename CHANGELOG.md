@@ -9,11 +9,15 @@
   - Lean: `obtain ⟨x, h₁, h₂⟩ : …`.
   - Natively: `Exists.elim`, whose λ gives `And.left` and `And.right` of
     the whole fact to a λ over the parts.
+  - A name repeated among the witness and the parts is an error (PL2019).
   - `IrObtain.hypotheses` replaces `hypothesis`, and `parts` splits the
     fact.
+  - The IR's JSON format is now version 2, because an `obtain` step's
+    `hypothesis` became `hypotheses`, a list.
 - **`ContinuityAutomated.prooflang` is ten lines shorter.** Its three
   `obtain`s of `δ > 0 ∧ …` name the parts directly, so the `have` claims
-  that took them apart are gone. It is still 13/13 with Lean and natively.
+  that took them apart are gone. The file is still 7/7 and the example
+  13/13, with Lean and natively.
 
 ## 0.27.0
 

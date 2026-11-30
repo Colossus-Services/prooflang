@@ -237,6 +237,15 @@ abstract final class SemanticCodes {
     'theorem has no proof',
     defaultSeverity: Severity.info,
   );
+
+  /// Two names in one binding step (since 0.28.0: an `obtain`'s witness and
+  /// parts, `obtain n ∈ ℕ, a: P, a: Q`), where the later would hide the
+  /// earlier for good.
+  static const duplicateStepName = DiagnosticCode(
+    'PL2019',
+    CompilerPhase.semantic,
+    'name repeated in one step',
+  );
 }
 
 /// Codes emitted by the proof engine (PL4xxx).

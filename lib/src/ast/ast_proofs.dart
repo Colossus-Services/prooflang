@@ -142,9 +142,9 @@ final class IntroStep extends StructuredStep {
 
 /// `obtain x ∈ T, h: P` (since 0.25.0), optionally followed by an indented
 /// step: the claim `∃ x ∈ T: P` proved by that step (`null` means
-/// `strategy automatic`), then its witness [witness] and the fact
-/// [hypotheses] (`P` of it) in context for what follows (Lean's `obtain ⟨x,
-/// h⟩ : ∃ x : T, P := …`).
+/// `strategy automatic`), then its witness [witness] and the fact (`P` of
+/// it, [statements]' one proposition) in context for what follows, under
+/// [hypotheses]' one name (Lean's `obtain ⟨x, h⟩ : ∃ x : T, P := …`).
 ///
 /// Since 0.28.0 the fact may come in parts, `obtain x ∈ T, h₁: P₁, h₂: P₂`:
 /// the claim is `∃ x ∈ T: P₁ ∧ P₂` (the parts' `∧`, nested to the right),

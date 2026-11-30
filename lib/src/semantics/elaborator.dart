@@ -1427,6 +1427,21 @@ final class _ModuleElaborator {
             :final statements,
             :final justification,
           ):
+            // The witness and each part named once: a repeat would hide the
+            // earlier for good (an error, not the shadowing warning).
+            final seen = {witness.name};
+            for (final h in hypotheses) {
+              if (h.name != '_' && !seen.add(h.name)) {
+                ok = false;
+                sink.add(
+                  Diagnostic(
+                    SemanticCodes.duplicateStepName,
+                    h.span,
+                    "'${h.name}' is named twice in this obtain",
+                  ),
+                );
+              }
+            }
             final t = _elabType(type);
             final x = _push(
               witness.name,

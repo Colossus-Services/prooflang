@@ -14,7 +14,9 @@ import 'ir_term.dart';
 /// formats. Enums are written by name. [formatVersion] changes on any
 /// incompatible change; readers reject newer major versions.
 abstract final class IrJson {
-  static const formatVersion = 1;
+  /// 2 since 0.28.0: an `obtain` step's `hypothesis` (a name) became
+  /// `hypotheses` (its parts' names).
+  static const formatVersion = 2;
 
   // ---------------------------------------------------------------------
   // Encoding
