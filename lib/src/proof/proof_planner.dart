@@ -46,7 +46,16 @@ final class PortfolioPlan extends ProofPlan {
   /// alternative that gives `linarith` what `|·|` hides (since 0.27.0).
   final List<IrTerm> absoluteValues;
 
-  const PortfolioPlan(this.alternatives, {this.absoluteValues = const []});
+  /// The goal (under the obligation's context), when the planner knows it
+  /// (since 0.38.0): code generation looks into it and the context for the
+  /// supremum's alternative (`le_csSup`, `csSup_le`).
+  final IrTerm? goal;
+
+  const PortfolioPlan(
+    this.alternatives, {
+    this.absoluteValues = const [],
+    this.goal,
+  });
 }
 
 /// No proof was given: the declaration is emitted with `sorry` and stays
@@ -1030,28 +1039,32 @@ final class ProofPlanner {
               obligationId: o.id,
             );
           case 'automatic':
-            return PortfolioPlan([
-              // `P ∨ ¬P`, excluded middle (since 0.32.0: a `cases`
-              // step's `Prime(m) ∨ ¬Prime(m)`), which no other alternative
-              // proves for a defined `P`. Only for that goal, so other
-              // portfolios stay as they were.
-              if (o.goal
-                  case IrBinary(
-                    op: IrBinaryOp.or,
-                    :final left,
-                    right: IrUnary(op: IrUnaryOp.not, operand: final negated),
-                  )
-                  when negated == left)
-                'exact Classical.em _',
-              ...automaticPortfolio,
-              // A goal that mentions no variable (since 0.33.0: a `cases
-              // n:` case `fib(1) < 2^1`), by evaluation, which nothing
-              // above does for a defined function. Last: evaluating a large
-              // number can run out of heartbeats, which `first` does not
-              // catch. The Lean codegen emits it after its own additions
-              // too (the applied hypotheses, `field_simp`, `subst_vars`).
-              if (!hasLooseBVars(o.goal)) 'decide',
-            ], absoluteValues: _absoluteValues(o.context, o.goal));
+            return PortfolioPlan(
+              [
+                // `P ∨ ¬P`, excluded middle (since 0.32.0: a `cases`
+                // step's `Prime(m) ∨ ¬Prime(m)`), which no other alternative
+                // proves for a defined `P`. Only for that goal, so other
+                // portfolios stay as they were.
+                if (o.goal
+                    case IrBinary(
+                      op: IrBinaryOp.or,
+                      :final left,
+                      right: IrUnary(op: IrUnaryOp.not, operand: final negated),
+                    )
+                    when negated == left)
+                  'exact Classical.em _',
+                ...automaticPortfolio,
+                // A goal that mentions no variable (since 0.33.0: a `cases
+                // n:` case `fib(1) < 2^1`), by evaluation, which nothing
+                // above does for a defined function. Last: evaluating a large
+                // number can run out of heartbeats, which `first` does not
+                // catch. The Lean codegen emits it after its own additions
+                // too (the applied hypotheses, `field_simp`, `subst_vars`).
+                if (!hasLooseBVars(o.goal)) 'decide',
+              ],
+              absoluteValues: _absoluteValues(o.context, o.goal),
+              goal: o.goal,
+            );
         }
         // Strategy names are validated at elaboration, so this is a bug.
         throw StateError('no plan for strategy $name');

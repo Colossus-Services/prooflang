@@ -747,7 +747,11 @@ final class _ModuleWriter {
           '${pad}exact ${LeanNames.declaration(theorem)}'
           '${args.map((a) => ' $a').join()}',
         );
-      case PortfolioPlan(:final alternatives, :final absoluteValues):
+      case PortfolioPlan(
+        :final alternatives,
+        :final absoluteValues,
+        :final goal,
+      ):
         _line('${pad}first');
         // A hypothesis applied, its premises closed by the arithmetic
         // tactics (since 0.25.0): what a `∀`/`→` fact in context gives an
@@ -771,6 +775,8 @@ final class _ModuleWriter {
           // one knows it: each `|t|` nonnegative and bounding `±t`, and a
           // goal `|t| < e` (or `≤`) split by `abs_lt` (`abs_le`) first.
           ?_absoluteValueAlternative(scope, context, absoluteValues),
+          // The supremum's facts, then `linarith` (since 0.38.0).
+          ?_supremumAlternative(scope, context, goal),
           // The functions rewritten by their defining equations, then a
           // ring identity (since 0.29.0): `<;>`, as `simp only` may close
           // the goal itself.
@@ -1239,6 +1245,89 @@ final class _ModuleWriter {
     // does not match.
     return '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
         '| skip) <;> linarith [${facts.join(', ')}]';
+  }
+
+  /// The portfolio alternative for the supremum (since 0.38.0), or null: for
+  /// each `Sup(T)` ([goal] or a hypothesis mentions it; `Sup` an extern of
+  /// `sSup`), what the hypotheses about `T` give, each fact tried on its own
+  /// (`try have`, as a candidate may not typecheck), then `linarith`:
+  /// - `le_csSup hb hx : x ≤ sSup T`, for each `hx : x ∈ T` and each other
+  ///   hypothesis `hb` mentioning `T` (one that is `BddAbove T`, through
+  ///   its definitions: `BoundedAbove(T)`);
+  /// - `csSup_le hne hub : sSup T ≤ b`, for each two others (`hne`
+  ///   nonemptiness, `hub` a bound).
+  ///
+  /// The native `linarith` adds the same facts. Null when the scope does
+  /// not name the context or there is no `Sup`. For [_emitPlan]'s portfolio.
+  String? _supremumAlternative(
+    _Scope scope,
+    List<IrContextEntry> context,
+    IrTerm? goal,
+  ) {
+    if (goal == null || scope.length != context.length) return null;
+    bool isSup(IrTerm t) =>
+        t is IrApp &&
+        t.fn is IrConst &&
+        gen.externOf((t.fn as IrConst).ref)?.leanName == 'sSup';
+    // The hypotheses (index, statement under the whole context).
+    final hypotheses = [
+      for (var i = 0; i < context.length; i++)
+        if (context[i].kind == ContextKind.hypothesis)
+          (i, shiftLooseBVars(context[i].binder.type, context.length - i)),
+    ];
+    final sets = <IrTerm>[];
+    void collect(IrTerm term) => visitTerm(term, (t, depth) {
+      if (depth == 0 && isSup(t)) {
+        final s = (t as IrApp).arg;
+        if (!sets.contains(s)) sets.add(s);
+      }
+    });
+    collect(goal);
+    for (final (_, type) in hypotheses) {
+      collect(type);
+    }
+    if (sets.isEmpty) return null;
+    // [s] under [term]'s own binders too (`∃ y: y ∈ S`): shifted past them.
+    bool mentions(IrTerm term, IrTerm s) {
+      var found = false;
+      visitTerm(term, (t, depth) {
+        if (t == (depth == 0 ? s : shiftLooseBVars(s, depth))) found = true;
+      });
+      return found;
+    }
+
+    String nameOf(int i) => scope.nameAt(scope.length - context.length + i);
+    final facts = <String>[];
+    for (final s in sets) {
+      final memberships = [
+        for (final (i, type) in hypotheses)
+          if (type case IrBinary(op: IrBinaryOp.mem, :final right)
+              when right == s)
+            i,
+      ];
+      final others = [
+        for (final (i, type) in hypotheses)
+          if (!memberships.contains(i) && !isSup(type) && mentions(type, s)) i,
+      ];
+      for (final hb in others) {
+        for (final hx in memberships) {
+          facts.add('le_csSup ${nameOf(hb)} ${nameOf(hx)}');
+        }
+      }
+      for (final hne in others) {
+        for (final hub in others) {
+          if (hne != hub) facts.add('csSup_le ${nameOf(hne)} ${nameOf(hub)}');
+        }
+      }
+    }
+    if (facts.isEmpty) return null;
+    // A bound on `|t|` split first, as in [_absoluteValueAlternative]
+    // (`|u(n) − Sup(S)| < ε`).
+    return [
+      for (final f in facts) '(try have := $f)',
+      '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
+          '| skip) <;> linarith',
+    ].join('; ');
   }
 
   /// The heartbeat budget (in Lean's thousands) of a theorem whose

@@ -1,9 +1,10 @@
 module CompletenessAutomated
 
 -- Theorems of Completeness.prooflang with ProofLang's structured steps and
--- its automation instead of Lean tactic blocks: the supremum's facts
--- cited by `strategy search`, the arithmetic by `strategy automatic`.
--- Compare COMPARISON.md.
+-- its automation instead of Lean tactic blocks. Since 0.38.0 `strategy
+-- automatic` knows the supremum's facts (`x ≤ Sup(S)` from `x ∈ S` and a
+-- bound, `Sup(S) ≤ b` from a bound of a nonempty set); the lemmas on a
+-- sequence's values are cited by `strategy search`. Compare COMPARISON.md.
 
 import Completeness
 
@@ -20,9 +21,9 @@ proof sup_between:
         strategy automatic
     split
         left:
-            strategy search
+            strategy automatic
         right:
-            strategy search
+            strategy automatic
 
 -- A monotone bounded sequence converges, to the supremum of its values.
 theorem monotone_converges(u: ℕ → ℝ, M ∈ ℝ, hmono: ∀ m, n ∈ ℕ: m ≤ n → u(m) ≤ u(n), hb: ∀ n ∈ ℕ: u(n) ≤ M):
@@ -41,7 +42,5 @@ proof monotone_converges:
     intro n, hn
     have h₁: u(N) ≤ u(n)
     have mem: u(n) ∈ Completeness.Values(u)
-        strategy search
-    have h₂: u(n) ≤ Completeness.Sup(Completeness.Values(u))
         strategy search
     strategy automatic

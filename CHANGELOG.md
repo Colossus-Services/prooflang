@@ -1,3 +1,25 @@
+## 0.38.0
+
+`strategy automatic` knows the supremum. On a goal or hypotheses that
+mention `Sup(S)` (an extern of `sSup`), it takes `x ≤ Sup(S)` from `x ∈ S`
+and a bound, and `Sup(S) ≤ b` from a bound `b` of a nonempty `S`, then
+does linear arithmetic. The completeness example's automated module no
+longer cites the supremum's lemmas: both halves of `sup_between`, and the
+monotone sequence's `u(n) ≤ Sup(Values(u))`, are now automatic.
+
+- **Natively**, these are facts `linarith` adds for each `sSup S` atom,
+  from the hypotheses that mention `S`: `le_csSup hb hx` for each
+  membership `hx` and each other `hb`, and `csSup_le hne hub` for each two
+  others and each real argument of `hub`. Each is kept only if the kernel
+  accepts it, so the project's `BoundedAbove(S)` and `UpperBound(S, b)`
+  count through their definitions.
+- **In Lean**, a new portfolio alternative tries each such candidate
+  (`(try have := le_csSup hb hx)`), then `linarith`, after splitting a
+  bound on `|t|`.
+- **Tests:** native end to end (with an unbounded set getting nothing),
+  the generated alternative, and the example at 10/10 with Lean, natively
+  and offline.
+
 ## 0.37.0
 
 ProofLang says why a proof failed. A structured proof's failure names the

@@ -58,8 +58,6 @@ proof monotone_converges:
     have h₁: u(N) ≤ u(n)
     have mem: u(n) ∈ Completeness.Values(u)
         strategy search
-    have h₂: u(n) ≤ Completeness.Sup(Completeness.Values(u))
-        strategy search
     strategy automatic
 ```
 
@@ -68,9 +66,26 @@ proof monotone_converges:
 - **`y`** is an element just below the supremum (`sup_approx`), and
   **`N`** the index it is the value at: `y ∈ Values(u)` unfolds to `∃ n:
   u(n) = y`.
-- **`h₁`** is monotonicity at `N ≤ n`, and **`h₂`** that the supremum
-  bounds the values (`sup_bounds`).
-- The goal `|u(n) − Sup(Values(u))| < ε` is linear arithmetic over these.
+- **`h₁`** is monotonicity at `N ≤ n`.
+- The goal `|u(n) − Sup(Values(u))| < ε` is linear arithmetic over these
+  and, since 0.38.0, `u(n) ≤ Sup(Values(u))`, which `strategy automatic`
+  takes from `mem` and `bounded` itself (`le_csSup`). Before, it was a
+  claim `h₂`, proved by `strategy search` citing `sup_bounds`; so were both
+  halves of `sup_between`.
+
+## The supremum in `strategy automatic` (0.38.0)
+
+On a goal or hypotheses that mention `Sup(S)`, `strategy automatic` knows,
+from the hypotheses about `S`:
+
+- `x ≤ Sup(S)`, from `x ∈ S` and a bound (`le_csSup`; the project's
+  `BoundedAbove(S)` is Mathlib's `BddAbove S` once unfolded);
+- `Sup(S) ≤ b`, from `S` nonempty and `UpperBound(S, b)` (`csSup_le`).
+
+Natively these are facts of `linarith`, each kept only when the kernel
+accepts it. In Lean, a portfolio alternative tries each candidate (`try
+have := le_csSup hb hx`) before `linarith`. Without a bound, nothing is
+added: for an unbounded set, `sSup` is 0 and `x ≤ Sup(S)` is false.
 
 The search steps come before `intro ε` where they can: with fewer
 hypotheses in context, `strategy search` tries fewer applications of each
@@ -80,6 +95,6 @@ lemma.
 
 - `sSup` only, at ℝ: `sInf`, and the supremum over other orders, would
   each need their instance in the native snapshot.
-- The supremum's facts are cited, from Mathlib by the tactic module and
-  from it by the automated one: `strategy automatic` knows nothing of
-  `Sup`.
+- An element just below the supremum (`sup_approx`) is still cited:
+  `strategy automatic` knows the two bounds above, not the existence of
+  such an element (an `∃`, which `linarith` does not produce).

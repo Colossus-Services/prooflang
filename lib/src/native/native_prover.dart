@@ -82,6 +82,11 @@ final class NativeProver {
   /// `_atomFacts` (native_real.dart).
   int _denominatorProofs = 0;
 
+  /// The hypotheses of the ℝ `linarith` under way (since 0.38.0), for the
+  /// atom facts that need them (`_supremumFacts`, native_real.dart). Set
+  /// by `_realLinarith`, restored after it.
+  List<FVar> _linarithHyps = const [];
+
   /// Whether `--explain` asks what was tried (since 0.37.0). The plan
   /// prover then sets [explanation] around each strategy goal.
   bool explaining = false;
