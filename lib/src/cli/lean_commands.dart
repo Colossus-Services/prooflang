@@ -570,6 +570,7 @@ final class ExplainCommand extends _LeanCommand {
               'then the goal',
           IrCasesProof(:final name) => 'by cases on $name, two branches',
           IrSplitProof(:final iff) => 'split into two parts (${iff ? '↔' : '∧'})',
+          IrInductionProof(:final predecessor) => 'by induction: zero, then succ $predecessor',
         }}',
       );
     }

@@ -273,4 +273,27 @@ theorem pow_congr' {a a' : ℝ} (n : ℕ) (ha : a = a') : a ^ n = a' ^ n :=
 theorem eq_of_rewritten {a a' b b' : ℝ} (ha : a = a') (hb : b = b')
     (h : a' = b') : a = b := ha ▸ hb ▸ h
 
+/-! ## Casts ℕ → ℝ at the leaves (since 0.31.0)
+
+Not definitional equalities at ℝ: what an `induction` step's `succ` case
+(`↑(k + 1)` as `↑k + 1`) and the native `push_cast` rewrite with. -/
+
+theorem natCast_succ (n : ℕ) : ((n + 1 : ℕ) : ℝ) = (n : ℝ) + 1 :=
+  Nat.cast_succ n
+
+theorem natCast_add (m n : ℕ) : ((m + n : ℕ) : ℝ) = (m : ℝ) + (n : ℝ) :=
+  Nat.cast_add m n
+
+theorem natCast_mul (m n : ℕ) : ((m * n : ℕ) : ℝ) = (m : ℝ) * (n : ℝ) :=
+  Nat.cast_mul m n
+
+theorem natCast_zero : ((0 : ℕ) : ℝ) = 0 := Nat.cast_zero
+
+theorem natCast_one : ((1 : ℕ) : ℝ) = 1 := Nat.cast_one
+
+-- Since 0.31.0, for the sums example (Bernoulli's inequality): a bound
+-- multiplied by a nonnegative factor, by Mathlib's name.
+theorem mul_le_mul_of_nonneg_right {a b c : ℝ} (h : b ≤ c) (hc : 0 ≤ a) :
+    b * a ≤ c * a := _root_.mul_le_mul_of_nonneg_right h hc
+
 end ProofLang.Native.Real

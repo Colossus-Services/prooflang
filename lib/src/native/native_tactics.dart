@@ -470,6 +470,23 @@ final class _FieldSimp extends _Tactic {
   const _FieldSimp(this.text);
 }
 
+/// `push_cast` on the goal (since 0.31.0): casts ℕ → ℝ moved to the leaves
+/// (`↑(k + 1)` to `↑k + 1`, `↑(m * n)` to `↑m * ↑n`, `↑0` to `0`), by
+/// rewriting with the ℝ helpers of `NativeReal.lean` ([rules]). It never
+/// fails, as Lean's does not: nothing to move leaves the goal as it is.
+final class _PushCast extends _Tactic {
+  const _PushCast();
+
+  /// The helpers, applied in order, each as often as it rewrites.
+  static const rules = [
+    'ProofLang.Native.Real.natCast_succ',
+    'ProofLang.Native.Real.natCast_add',
+    'ProofLang.Native.Real.natCast_mul',
+    'ProofLang.Native.Real.natCast_zero',
+    'ProofLang.Native.Real.natCast_one',
+  ];
+}
+
 sealed class _Term {
   const _Term();
 }
@@ -999,6 +1016,9 @@ final class _TacticParser {
       // so it stays the prover's (a [_Finish]).
       case 'field_simp' when !RegExp(r'\bat\b').hasMatch(rest):
         return _FieldSimp(t);
+      // At the goal, with no simp lemmas of its own (since 0.31.0).
+      case 'push_cast' when rest.isEmpty:
+        return const _PushCast();
     }
     return _Finish(t);
   }
@@ -1809,6 +1829,18 @@ final class _Run {
         if (cleared != null) return cleared;
         // Not a quotient equation: the prover, as for any finishing tactic.
         return _step(_Finish(text), g);
+      case _PushCast():
+        try {
+          return _rewriteTactic(
+            g,
+            _Rewrite([
+              for (final r in _PushCast.rules) (_Name(r), false),
+            ], rfl: false),
+          );
+        } on _Unsupported {
+          // Nothing to move (or no ℝ helpers): the goal as it is.
+          return ([g], (ps) => ps.single);
+        }
       case _Assumption():
         for (final h in g.context.reversed) {
           if (_defEq(_subst(tc.localOf(h).type), g.type)) {
@@ -2684,34 +2716,10 @@ final class _Run {
     return (next, congr);
   }
 
-  /// [e] with every occurrence of [pattern] (closed: no loose variables)
-  /// replaced by a new bound variable 0, for a rewrite's motive (see
-  /// [_rewriteOnce]); under binders, the index rises.
-  static Expr _abstractTerm(Expr e, Expr pattern) {
-    Expr go(Expr x, int depth) {
-      if (x == pattern) return BVar(depth);
-      return switch (x) {
-        App(:final fn, :final arg) => App(go(fn, depth), go(arg, depth)),
-        Lam(:final name, :final type, :final body, :final info) => Lam(
-          name,
-          go(type, depth),
-          go(body, depth + 1),
-          info,
-        ),
-        Pi(:final name, :final type, :final body, :final info) => Pi(
-          name,
-          go(type, depth),
-          go(body, depth + 1),
-          info,
-        ),
-        _ => x.hasLooseBVars ? x : liftLooseBVars(x, 1),
-      };
-    }
-
-    // Loose variables of [e] (none: goals are closed over locals) would
-    // need lifting; leaves are lifted above for safety.
-    return go(e, 0);
-  }
+  /// [e] with every occurrence of [pattern] abstracted, for a rewrite's
+  /// motive (see [_rewriteOnce]): [abstractOccurrences].
+  static Expr _abstractTerm(Expr e, Expr pattern) =>
+      abstractOccurrences(e, pattern);
 
   /// [e] with each recursor application whose major premise reduces to a
   /// constructor taken one step (`Nat.rec z s (k + 1)` → `s k (Nat.rec z s

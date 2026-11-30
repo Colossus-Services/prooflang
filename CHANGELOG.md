@@ -1,3 +1,37 @@
+## 0.31.0
+
+ProofLang has an `induction` step. A new example,
+`example/lean_to_prooflang/sums`, proves six theorems by induction:
+Gauss's sum, the sums of the odd numbers, of the squares and of the powers
+of two, `n < 2ⁿ`, and Bernoulli's inequality over ℝ. Each is proved twice,
+by Lean tactic blocks and by `induction` steps, and all 12 obligations are
+proved with Lean and natively. v0.30.0 proved 5 of the 6 tactic proofs
+natively, and the automated module did not parse. The integers example's
+automated module proves `congruent_pow` by an `induction` step too: 24
+obligations, all proved with Lean and natively.
+
+- **`induction n`:** a closing step on a variable `n` of ℕ in context,
+  then a `zero:` block (the goal at `0`) and a `succ k, ih:` block (the
+  goal at `k + 1`, with `k : ℕ` and `ih`, the goal at `k`).
+  - Lean: `induction n with | zero => … | succ k ih => …`. A predecessor
+    named as `n` is renamed (`k'`).
+  - Natively: `Nat.rec`, its motive the goal as a function of `n`.
+  - No hypothesis may mention `n`, as Lean would move it into the goal.
+  - In the `succ` case, a cast `↑n` becomes `↑k + 1`, the casts at the
+    leaves, as everywhere else. Lean's case starts with `push_cast`, and
+    natively the case's proof is carried over by `Nat.cast_succ`.
+  - `IrInductionProof` (JSON kind `induction`) and `InductionCasesPlan`.
+- **Native tactics:** `push_cast` moves casts ℕ → ℝ to the leaves, and
+  leaves the goal as it is when there is nothing to move, as Lean's does.
+- **Natively:**
+  - The ℤ ring rewrites `x^(e + 1)` to `x^e · x` by Init's `Int.pow_succ`.
+    At ℤ this is no definitional equality.
+  - The rewrite portfolio also rewrites with all the equations in context
+    at once, then closes the goal by an assumption.
+- **The snapshot** adds `Int.pow_succ`, and the ℝ helpers `natCast_succ`,
+  `natCast_add`, `natCast_mul`, `natCast_zero`, `natCast_one` and
+  `mul_le_mul_of_nonneg_right`.
+
 ## 0.30.0
 
 A new example, `example/lean_to_prooflang/integers`, covers number

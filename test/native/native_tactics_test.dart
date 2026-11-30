@@ -853,6 +853,39 @@ theorem square_plus_one(x ∈ ℝ): x^2 + 1 > 0
     });
   });
 
+  group('sums: push_cast (0.31.0)', () {
+    test('`↑(k + 1)` becomes `↑k + 1`, which `linarith` then uses', () {
+      expect(
+        runs(
+          'theorem t(k ∈ ℕ, x ∈ ℝ, h: k * x ≤ 1): (k + 1) * x ≤ 1 + x',
+          // The statement casts at the leaves already: `push_cast` finds
+          // nothing to move, and must not fail.
+          'push_cast\nlinarith',
+          mathlib: true,
+          fallback: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('a cast of a sum is moved to its leaves', () {
+      // `((k + 1 : ℕ) : ℝ)` casts the sum whole, as Lean's `induction`
+      // states it: no ring identity until `push_cast` moves the cast.
+      expect(
+        runs(
+          'theorem t(k ∈ ℕ, x ∈ ℝ): x = x',
+          'have h : ((k + 1 : ℕ) : ℝ) = (k : ℝ) + 1 := by\n'
+              '  push_cast\n'
+              '  ring\n'
+              'rfl',
+          mathlib: true,
+          fallback: true,
+        ),
+        isTrue,
+      );
+    });
+  });
+
   group('derivatives: quotients by a nonzero term (0.29.0)', () {
     const source = '''
 theorem zeroed(c, d, e ∈ ℝ, he: e > 0): |(c - c) / d - 0| < e

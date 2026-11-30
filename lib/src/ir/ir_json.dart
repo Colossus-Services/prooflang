@@ -218,6 +218,23 @@ abstract final class IrJson {
       'left': proof(left),
       'right': proof(right),
     },
+    // Since 0.31.0: a new kind, a compatible addition (the format version
+    // stays 2, as for `cases` and `split` in 0.26.0).
+    IrInductionProof(
+      :final variable,
+      :final predecessor,
+      :final hypothesis,
+      :final zero,
+      :final succ,
+    ) =>
+      {
+        'kind': 'induction',
+        'variable': variable,
+        'predecessor': predecessor,
+        'hypothesis': hypothesis,
+        'zero': proof(zero),
+        'succ': proof(succ),
+      },
     IrTacticProof(:final text) => {'kind': 'tactic', 'text': text},
     IrStrategyProof(:final name, :final args) => {
       'kind': 'strategy',

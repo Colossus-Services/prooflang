@@ -289,6 +289,27 @@ void main() {
       'Integers.div_add_mod',
       'Integers.congruent_pow',
       'Integers.bezout',
+      // Since 0.31.0, by an `induction` step.
+      'IntegersAutomated.congruent_pow',
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('Sums: all of it, natively', () async {
+    // `example/lean_to_prooflang/sums` (since 0.31.0): proofs by induction,
+    // as Lean tactic blocks and as `induction` steps; sums defined by
+    // recursion, powers of two, and Bernoulli's inequality over ℝ (its
+    // `succ` case with `↑(k + 1)` as `↑k + 1`).
+    expectAllNative(await nativeRecords('example/lean_to_prooflang/sums'), {
+      for (final m in ['Sums', 'SumsAutomated'])
+        for (final t in [
+          'gauss',
+          'odd_sum',
+          'square_sum',
+          'geometric_sum',
+          'lt_two_pow',
+          'bernoulli',
+        ])
+          '$m.$t',
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
 

@@ -172,6 +172,20 @@ final class AstPrinter {
           '${_branches(left, right, lineIndent)}',
     SplitStep(:final left, :final right) =>
       'split\n${_branches(left, right, lineIndent)}',
+    // `induction n`, then each case's label one level deeper and its proof
+    // one level deeper still.
+    InductionStep(
+      :final variable,
+      :final zero,
+      :final predecessor,
+      :final hypothesis,
+      :final succ,
+    ) =>
+      'induction ${variable.name}\n'
+          '$lineIndent${_step}zero:\n'
+          '$lineIndent$_step$_step${_proofStep(zero, '$lineIndent$_step$_step')}\n'
+          '$lineIndent${_step}succ ${predecessor.name}, ${hypothesis.name}:\n'
+          '$lineIndent$_step$_step${_proofStep(succ, '$lineIndent$_step$_step')}',
     TacticStep(:final text, inline: true) => 'by: $text',
     TacticStep(:final text) =>
       'by:\n${text.split('\n').map((l) => l.isEmpty ? '' : '$lineIndent$_step$l').join('\n')}',

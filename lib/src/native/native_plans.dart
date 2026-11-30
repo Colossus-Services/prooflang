@@ -7,6 +7,7 @@ import '../ir/ir_ops.dart' as ir;
 import '../ir/ir_term.dart';
 import '../kernel/kernel_env.dart';
 import '../kernel/kernel_expr.dart';
+import '../kernel/kernel_level.dart';
 import '../kernel/kernel_name.dart';
 import '../kernel/kernel_type_checker.dart';
 import '../lean/lean_names.dart';
@@ -94,6 +95,8 @@ final class NativePlanProver {
         return _cases(plan, context, goal);
       case SplitPlan():
         return _split(plan, context, goal);
+      case InductionCasesPlan():
+        return _inductionCases(plan, context, goal);
       case LemmaPlan(:final tactic, :final lemmas) when lemmas.isNotEmpty:
         // `strategy simplify(using = [l…])` / `rewrite(…)`: the lemmas
         // through the native tactics (`simp only [l…]`, `rw [l…]`), what
@@ -168,6 +171,11 @@ final class NativePlanProver {
   /// for each (`Totient(p) = p - 1` turns the goal `a ^ (p - 1) ≡ 1` into
   /// the hypothesis `a ^ Totient(p) ≡ 1`). Null when none closes it. For
   /// `strategy automatic` and the other strategies, after the prover.
+  ///
+  /// Since 0.31.0 then all of them at once, left to right (`rwa [h₁, h₂,
+  /// …]`, each rewriting what it finds): an induction's `succ` case turns
+  /// `C(a ^ (j + 1), b ^ (j + 1))` into the claim `C(a ^ j * a, b ^ j * b)`
+  /// by two equations, one per power.
   Expr? _rewritePortfolio(Expr statement, List<IrContextEntry> context) {
     final equations = [
       for (final e in context)
@@ -176,16 +184,18 @@ final class NativePlanProver {
             (e.binder.type as IrBinary).op == IrBinaryOp.eq)
           e.binder.name,
     ];
+    Expr? attempt(String rules) => NativeTactics(
+      env,
+      prover,
+      fallback: false,
+    ).prove(statement, context.length, 'rwa [$rules]', leanName);
     for (final h in equations) {
       for (final rule in ['← $h', h]) {
-        final proof = NativeTactics(
-          env,
-          prover,
-          fallback: false,
-        ).prove(statement, context.length, 'rwa [$rule]', leanName);
+        final proof = attempt(rule);
         if (proof != null) return proof;
       }
     }
+    if (equations.length > 1) return attempt(equations.join(', '));
     return null;
   }
 
@@ -433,6 +443,91 @@ final class NativePlanProver {
         arm(sides[1], right),
       ]),
     );
+  }
+
+  /// `induction n` (since 0.31.0): `Nat.rec (motive := λ n, G n) zero (λ k
+  /// ih, succ) n`, each case's proof under the context (`succ`'s also
+  /// under `k` and `ih`). The cases state `G 0` and `G (k + 1)` with the
+  /// numerals the elaborator writes; the kernel takes them as `G Nat.zero`
+  /// and `G (Nat.succ k)` by unfolding.
+  Expr _inductionCases(
+    InductionCasesPlan plan,
+    List<IrContextEntry> context,
+    IrTerm goal,
+  ) {
+    final zero = prove(plan.zero, context, plan.zeroGoal);
+    final succ = prove(plan.succ, plan.succContext, plan.succGoal);
+    final tc = TypeChecker(env);
+    final (locals, g) = _open(tc, _statement(context, goal), context.length);
+    final n = locals[plan.variable];
+    final nat = Const(KName.parse('Nat'), const []);
+    final motive = Lam(
+      KName.parse(plan.predecessor),
+      nat,
+      abstractFVars(g, [n]),
+    );
+    final k = tc.mkLocal(KName.parse(plan.predecessor), nat);
+    // `ih`'s type as the `succ` case's proof states it (the motive at `k`,
+    // by unfolding).
+    final atK = tc.whnf(tc.infer(mkApp(succ, [...locals, k])));
+    if (atK is! Pi) {
+      throw const NotNative(
+        '`induction`: a `succ` case without its hypothesis',
+      );
+    }
+    final ih = tc.mkLocal(KName.parse(plan.hypothesis), atK.type);
+    var succCase = mkApp(succ, [...locals, k, ih]);
+    if (plan.castsPushed) succCase = _castsAtLeaves(tc, motive, k, succCase);
+    return tc.lamOver(
+      locals,
+      mkApp(Const(KName.parse('Nat.rec'), [Level.zero]), [
+        motive,
+        mkApp(zero, locals),
+        tc.lamOver([k, ih], succCase),
+        n,
+      ]),
+    );
+  }
+
+  /// [proof] of the `succ` case as ProofLang states it, `↑k + 1` for each
+  /// `↑n` at ℝ (`IrInductionProof.castsPushed`), as a proof of [motive] at
+  /// `k + 1` (`↑(k + 1)`): `Eq.mpr (congrArg (λ z, G[z]) (natCast_succ k))
+  /// proof`, by the ℝ helper of `NativeReal.lean`. At ℤ the two are
+  /// definitionally equal (`Int.ofNat` adds), so a goal without an ℝ cast
+  /// of `k + 1` is [proof] as it is. For [_inductionCases].
+  Expr _castsAtLeaves(TypeChecker tc, Lam motive, FVar k, Expr proof) {
+    final helper = KName.parse('ProofLang.Native.Real.natCast_succ');
+    if (env[helper] == null) {
+      throw const NotNative(
+        '`induction`: a cast of `k + 1` to ℝ needs the Mathlib snapshot',
+      );
+    }
+    final eq = App(Const(helper, const []), k);
+    // `↑(k + 1) = ↑k + 1`, its sides as Lean elaborated them: the left
+    // side's `k + 1` is the motive's argument, so the cast in the motive's
+    // body is the left side, syntactically.
+    final (_, sides) = appSpine(tc.whnfCore(tc.infer(eq)));
+    final lhs = sides[1], rhs = sides[2];
+    final (_, castArgs) = appSpine(lhs);
+    final target = instantiate1(motive.body, castArgs.last);
+    final body = abstractOccurrences(target, lhs);
+    if (body == liftLooseBVars(target, 1)) return proof;
+    final real = Const(KName.parse('Real'), const []);
+    final one = [Level.zero.succ()];
+    final rewrite = mkApp(Const(KName.parse('congrArg'), [one[0], one[0]]), [
+      real,
+      Sort(Level.zero),
+      lhs,
+      rhs,
+      Lam(KName.parse('z'), real, body),
+      eq,
+    ]);
+    return mkApp(Const(KName.parse('Eq.mpr'), [Level.zero]), [
+      target,
+      instantiate1(body, rhs),
+      rewrite,
+      proof,
+    ]);
   }
 
   /// `split` (since 0.26.0): `And.intro left right` for `A ∧ B`, `Iff.intro

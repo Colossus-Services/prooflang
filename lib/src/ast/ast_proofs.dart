@@ -226,6 +226,40 @@ final class CasesStep extends ProofStep {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitCasesStep(this);
 }
 
+/// `induction n` (since 0.31.0), then a `zero:` and a `succ k, ih:` block:
+/// the goal proved for `n = 0` by the first, and for `n = k + 1` by the
+/// second with `ih`, the goal at `k`, in context. `n` is a variable of ℕ
+/// in context that no hypothesis mentions. A closing step (Lean's
+/// `induction n with | zero => … | succ k ih => …`).
+final class InductionStep extends ProofStep {
+  final Identifier variable;
+  final StructuredProof zero;
+  final Identifier predecessor;
+  final Identifier hypothesis;
+  final StructuredProof succ;
+
+  const InductionStep(
+    super.span,
+    this.variable,
+    this.zero,
+    this.predecessor,
+    this.hypothesis,
+    this.succ,
+  );
+
+  @override
+  Map<String, Object?> get fields => {
+    'variable': variable,
+    'zero': zero,
+    'predecessor': predecessor,
+    'hypothesis': hypothesis,
+    'succ': succ,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitInductionStep(this);
+}
+
 /// `split` (since 0.26.0), then a `left:` and a `right:` block: a goal `A ∧
 /// B` (or `A ↔ B`) proved part by part, `A` (`A → B`) by the left block and
 /// `B` (`B → A`) by the right. A closing step (Lean's `constructor`).

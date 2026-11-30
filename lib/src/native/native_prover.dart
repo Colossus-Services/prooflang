@@ -12,6 +12,38 @@ import 'native_simplex.dart';
 part 'native_integer.dart';
 part 'native_real.dart';
 
+/// [e] with every occurrence of [pattern] (closed: no loose variables)
+/// replaced by a new bound variable 0, the body of a rewrite's motive `λ
+/// z, e[z]`; under binders, the index rises. Used by the tactics' `rw`
+/// (`NativeTactics._rewriteOnce`), the ℤ ring's `Int.pow_succ` rewrites
+/// ([NativeProver._intRing]), and the native plans' `induction`
+/// (`NativePlans`), which rewrites `↑(k + 1)` to `↑k + 1` at ℝ.
+Expr abstractOccurrences(Expr e, Expr pattern) {
+  Expr go(Expr x, int depth) {
+    if (x == pattern) return BVar(depth);
+    return switch (x) {
+      App(:final fn, :final arg) => App(go(fn, depth), go(arg, depth)),
+      Lam(:final name, :final type, :final body, :final info) => Lam(
+        name,
+        go(type, depth),
+        go(body, depth + 1),
+        info,
+      ),
+      Pi(:final name, :final type, :final body, :final info) => Pi(
+        name,
+        go(type, depth),
+        go(body, depth + 1),
+        info,
+      ),
+      _ => x.hasLooseBVars ? x : liftLooseBVars(x, 1),
+    };
+  }
+
+  // Loose variables of [e] (none: goals are closed over locals) would need
+  // lifting; leaves are lifted above for safety.
+  return go(e, 0);
+}
+
 /// Proves kernel statements without Lean, by producing proof *terms* —
 /// which ProofLang's kernel then checks like any other: this prover is not
 /// trusted, only fallible. Null when it finds no proof.
@@ -2604,8 +2636,14 @@ final class NativeProver {
   static const _cring = 'Lean.Grind.CommRing';
 
   /// A proof of an equation over ℤ by ring normalisation, or null. A
-  /// closer of [_close], after the linear ones.
-  Expr? _intRing(TypeChecker tc, Expr goal) {
+  /// closer of [_close], after the linear ones. Since 0.31.0 also with
+  /// powers `x ^ (e + 1)` rewritten to `x ^ e * x` first
+  /// ([_intRingByPowSucc]), as an induction's `succ` case has them.
+  Expr? _intRing(TypeChecker tc, Expr goal) =>
+      _intRingDirect(tc, goal) ?? _intRingByPowSucc(tc, goal);
+
+  /// [_intRing] without rewriting: the two sides reified and compared.
+  Expr? _intRingDirect(TypeChecker tc, Expr goal) {
     final (h, xs) = appSpine(tc.whnfCore(goal));
     if (h is! Const || '${h.name}' != 'Eq' || xs.length != 3) return null;
     if (!_isInt(xs[0])) return null;

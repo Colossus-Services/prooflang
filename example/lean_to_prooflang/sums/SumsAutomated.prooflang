@@ -1,0 +1,75 @@
+module SumsAutomated
+
+-- The theorems of Sums.prooflang with ProofLang's `induction` step
+-- instead of Lean tactic blocks: each case a structured proof, the `succ`
+-- case with its induction hypothesis in context. Compare COMPARISON.md.
+
+import Sums
+
+theorem gauss(n ∈ ℕ): 2 * Sums.sum(n) = n * (n + 1)
+
+proof gauss:
+    induction n
+        zero:
+            strategy automatic
+        succ k, ih:
+            have step: Sums.sum(k + 1) = Sums.sum(k) + (k + 1)
+            strategy automatic
+
+theorem odd_sum(n ∈ ℕ): Sums.oddSum(n) = n^2
+
+proof odd_sum:
+    induction n
+        zero:
+            strategy automatic
+        succ k, ih:
+            have step: Sums.oddSum(k + 1) = Sums.oddSum(k) + (2 * k + 1)
+            strategy automatic
+
+theorem square_sum(n ∈ ℕ): 6 * Sums.squareSum(n) = n * (n + 1) * (2 * n + 1)
+
+proof square_sum:
+    induction n
+        zero:
+            strategy automatic
+        succ k, ih:
+            have step: Sums.squareSum(k + 1) = Sums.squareSum(k) + (k + 1)^2
+            strategy automatic
+
+theorem geometric_sum(n ∈ ℕ): Sums.geometric(n) + 1 = 2^n
+
+proof geometric_sum:
+    induction n
+        zero:
+            strategy automatic
+        succ k, ih:
+            have step: Sums.geometric(k + 1) = Sums.geometric(k) + 2^k
+            have power: 2^(k + 1) = 2 * 2^k
+            strategy automatic
+
+theorem lt_two_pow(n ∈ ℕ): n < 2^n
+
+proof lt_two_pow:
+    induction n
+        zero:
+            strategy automatic
+        succ k, ih:
+            have positive: 1 ≤ 2^k
+                by: exact Nat.one_le_two_pow
+            have power: 2^(k + 1) = 2 * 2^k
+            strategy automatic
+
+theorem bernoulli(x ∈ ℝ, hx: -1 ≤ x, n ∈ ℕ): 1 + n * x ≤ (1 + x)^n
+
+proof bernoulli:
+    induction n
+        zero:
+            strategy automatic
+        succ k, ih:
+            have power: (1 + x)^(k + 1) = (1 + x)^k * (1 + x)
+                by: exact pow_succ (1 + x) k
+            have positive: 0 ≤ 1 + x
+            have product: (1 + k * x) * (1 + x) ≤ (1 + x)^k * (1 + x)
+                by: exact mul_le_mul_of_nonneg_right ih positive
+            have square: 0 ≤ k * x^2
+            strategy automatic
