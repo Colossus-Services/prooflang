@@ -265,6 +265,69 @@ final class InductionCasesPlan extends ProofPlan {
   );
 }
 
+/// `cases n:` (since 0.33.0): one plan per case ([cases], the numerals'
+/// then the last's), each under [caseContext]. The other fields as
+/// [IrShapeCasesProof]'s.
+final class ShapeCasesPlan extends ProofPlan {
+  final int variable;
+  final List<int> generalized;
+  final String predecessor;
+  final IrTerm natType;
+  final List<IrShapeCase> shapes;
+  final List<ProofPlan> cases;
+  final List<IrContextEntry> context;
+
+  const ShapeCasesPlan(
+    this.variable,
+    this.generalized,
+    this.predecessor,
+    this.natType,
+    this.shapes,
+    this.cases,
+    this.context,
+  );
+
+  /// The number of numeral cases (`c` of `k + c`).
+  int get offset => shapes.length - 1;
+
+  /// The context case [i] proves its goal in.
+  List<IrContextEntry> caseContext(int i) => shapeCaseContext(
+    context,
+    generalized,
+    i == offset ? predecessor : null,
+    natType,
+    [for (final g in generalized) context[g].binder.name],
+    shapes[i].hypotheses,
+  );
+}
+
+/// [context], then (the last case of a `cases n:`) the predecessor
+/// [predecessor] of [natType], then the generalized hypotheses again, under
+/// [names], at [types] (`n` replaced). For [ShapeCasesPlan.caseContext]
+/// and the planner's case obligations.
+///
+/// The originals at the positions [generalized] stay, so the entries keep
+/// their positions, but as variables, not hypotheses: Lean has reverted
+/// them, so nothing may name them (the portfolio's applied hypotheses, its
+/// equations to rewrite by). The case's own copies are the hypotheses.
+List<IrContextEntry> shapeCaseContext(
+  List<IrContextEntry> context,
+  List<int> generalized,
+  String? predecessor,
+  IrTerm natType,
+  List<String> names,
+  List<IrTerm> types,
+) => [
+  for (final (i, e) in context.indexed)
+    generalized.contains(i)
+        ? IrContextEntry(e.binder, ContextKind.variable)
+        : e,
+  if (predecessor != null)
+    IrContextEntry(IrBinder(predecessor, natType), ContextKind.variable),
+  for (var i = 0; i < names.length; i++)
+    IrContextEntry(IrBinder(names[i], types[i]), ContextKind.hypothesis),
+];
+
 /// `induction n strong, ih:` (since 0.32.0): the goal by [body] under
 /// [context] and `ih` ([hypothesis], of [hypothesisType], the goal at every
 /// smaller number). [variable]: `n`'s position in [context]; [generalized]
@@ -745,6 +808,37 @@ final class ProofPlanner {
           branch(c.disjunction.right, c.right, 'right'),
           List.unmodifiable(o.context),
         );
+      case final IrShapeCasesProof s:
+        // Each case an obligation of its own, under its context.
+        final names = [for (final g in s.generalized) o.context[g].binder.name];
+        return ShapeCasesPlan(
+          s.variable,
+          s.generalized,
+          s.predecessor,
+          s.natType,
+          s.cases,
+          [
+            for (var i = 0; i < s.cases.length; i++)
+              plan(
+                IrObligation(
+                  id: '${o.id}:case$i',
+                  origin: o.origin,
+                  context: shapeCaseContext(
+                    o.context,
+                    s.generalized,
+                    i == s.offset ? s.predecessor : null,
+                    s.natType,
+                    names,
+                    s.cases[i].hypotheses,
+                  ),
+                  goal: s.cases[i].goal,
+                  proof: s.cases[i].proof,
+                  span: s.span,
+                ),
+              ),
+          ],
+          List.unmodifiable(o.context),
+        );
       case final IrStrongInductionProof s:
         // One case: the goal itself (under `ih`), as an obligation of its
         // own.
@@ -901,6 +995,12 @@ final class ProofPlanner {
                   when negated == left)
                 'exact Classical.em _',
               ...automaticPortfolio,
+              // A goal that mentions no variable (since 0.33.0: a `cases
+              // n:` case `fib(1) < 2^1`), by evaluation, which nothing
+              // above does for a defined function. Last: evaluating a large
+              // number can run out of heartbeats, which `first` does not
+              // catch.
+              if (!hasLooseBVars(o.goal)) 'decide',
             ], absoluteValues: _absoluteValues(o.context, o.goal));
         }
         // Strategy names are validated at elaboration, so this is a bug.

@@ -220,6 +220,9 @@ String renderTable(
         step(succ);
       case StrongInductionStep(:final body):
         step(body);
+      case ShapeCasesStep(:final numerals, :final rest):
+        numerals.forEach(step);
+        step(rest);
     }
   }
 

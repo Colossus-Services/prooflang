@@ -32,7 +32,7 @@ void main() {
       final out = StringBuffer();
       final code = await runCli(['verify', dir], out: out, err: out);
       expect(code, 0, reason: '$out');
-      expect('$out', contains('8 obligations: 8 verified, 0 failed, 0 open'));
+      expect('$out', contains('10 obligations: 10 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test(
@@ -41,6 +41,7 @@ void main() {
         'RecursionBaseline.fib_pos',
         'RecursionBaseline.fib_lt',
         'RecursionBaseline.fib_sum',
+        'RecursionBaseline.odd_part',
         'RecursionBaseline.prime_factor',
       ]),
       timeout: const Timeout(Duration(minutes: 5)),

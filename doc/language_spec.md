@@ -611,6 +611,13 @@ proof gauss:
   asks it of each `k` (`given: m ≥ 2` gives `ih: ∀ k: k < m → k ≥ 2 →
   …`). Lean: `induction n using Nat.strongRecOn with | ind n ih => …`.
   Natively: `Nat.strongRecOn`.
+- **Case analysis on a number's shape** (since 0.33.0): `cases n:`, then
+  the blocks `0:`, `1:`, …, `c − 1:` in order and `k + c:`. Each proves
+  the goal with `n` replaced. The hypotheses that mention `n` come again
+  at the shape, under their names, and `n` is not nameable in the blocks.
+  A goal that casts `n` is refused. Lean: `revert` the hypotheses, `match
+  n with | 0 => … | k + c => …`, then `intro` them. Natively: `Nat.rec`
+  nested `c` deep.
 - **Casts of `n` go to the leaves** in the `succ` case: `↑n` becomes `↑k
   + 1`, as the elaborator writes casts everywhere else, so that `ih`'s
   `↑k` and the goal's are the same term. Lean's goal is rewritten by

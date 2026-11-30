@@ -115,6 +115,9 @@ const snapshotRoots = [
   // factor, and truncated subtraction undone.
   'Nat.strongRecOn', 'Nat.le_of_mul_le_mul_left', 'Nat.sub_add_cancel',
   'Nat.lt_or_ge',
+  // Since 0.33.0: ℕ division and remainder, as ℤ's since 0.30.0.
+  'Nat.div_add_mod', 'Nat.div_lt_self', 'Nat.div_pos', 'Nat.le_of_not_lt',
+  'Nat.mod_two_eq_zero_or_one',
   'Prod', 'Prod.mk', 'Prod.fst', 'Prod.snd',
   // Commutative-semiring normalisation by reflection (sums of monomials).
   'Nat.Internal.SOM.Expr.eq_of_toPoly_eq', 'Nat.Internal.SOM.Expr.num',

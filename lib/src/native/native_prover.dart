@@ -959,6 +959,25 @@ final class NativeProver {
       sources.addAll([source, source]);
       source++;
     }
+    // The goal's divisions, `b * (a / b) + a % b = a` and `a % b < b`
+    // (since 0.33.0): as hypotheses are.
+    for (final (p, type)
+        in shallow ? _natDivisionFacts(tc, goal) : const <(Expr, Expr)>[]) {
+      final c = _comparison(tc, type);
+      if (c == null) continue;
+      final (factEq, fl, fr) = c;
+      if (factEq) {
+        eqs.add((fl, fr, p));
+        les.add((fl, fr, mkApp(_c('Nat.le_of_eq'), [fl, fr, p])));
+        final symm = mkApp(_c('Eq.symm', _one), [_c('Nat'), fl, fr, p]);
+        les.add((fr, fl, mkApp(_c('Nat.le_of_eq'), [fr, fl, symm])));
+        sources.addAll([source, source]);
+      } else {
+        les.add((fl, fr, p));
+        sources.add(source);
+      }
+      source++;
+    }
     if (isEq) {
       for (final (hl, hr, h) in eqs) {
         for (final c in _coefficients) {
@@ -986,7 +1005,9 @@ final class NativeProver {
       return null;
     }
     return _leFrom(tc, l, r, les, sources, programme: shallow) ??
-        _leFromPolynomials(tc, l, r, les, sources);
+        _leFromPolynomials(tc, l, r, les, sources) ??
+        // By contradiction, tight over ℕ (since 0.33.0).
+        (shallow ? _leByContradiction(tc, l, r, les, sources) : null);
   }
 
   // ===================================================================

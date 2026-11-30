@@ -228,6 +228,49 @@ final class IrInductionProof extends IrProofSpec {
   });
 }
 
+/// `cases n:` (a closing step, since 0.33.0): the goal proved once per
+/// shape of `n` ([cases]: `0`, …, `c − 1`, then `k + c` with `k` named
+/// [predecessor], of [natType]). [variable] is `n`'s position in the
+/// context (0 the first entry); no later variable mentions it, and the
+/// hypotheses that do, at the positions [generalized], come again in each
+/// case with `n` replaced (as Lean's `match` after `revert`).
+final class IrShapeCasesProof extends IrProofSpec {
+  final int variable;
+  final List<int> generalized;
+  final String predecessor;
+  final IrTerm natType;
+
+  /// The numerals' cases in order, then the last (`k + c`), `c` the
+  /// numerals' number.
+  final List<IrShapeCase> cases;
+
+  IrShapeCasesProof(
+    this.variable,
+    List<int> generalized,
+    this.predecessor,
+    this.natType,
+    List<IrShapeCase> cases, {
+    super.span,
+  }) : generalized = List.unmodifiable(generalized),
+       cases = List.unmodifiable(cases);
+
+  /// The number of numeral cases (`c` of `k + c`).
+  int get offset => cases.length - 1;
+}
+
+/// One case of an [IrShapeCasesProof]: [hypotheses], the generalized
+/// hypotheses' types with `n` replaced (each under the context, `k` in the
+/// last case, and the ones before it), [goal] under all of them, and
+/// [proof] of it.
+final class IrShapeCase {
+  final List<IrTerm> hypotheses;
+  final IrTerm goal;
+  final IrStructuredProof proof;
+
+  IrShapeCase(List<IrTerm> hypotheses, this.goal, this.proof)
+    : hypotheses = List.unmodifiable(hypotheses);
+}
+
 /// `induction n strong, ih:` (a closing step, since 0.32.0): the goal
 /// proved by [body] under the context and `ih` (named [hypothesis], of
 /// [hypothesisType]: `∀ k : ℕ, k < n → G(k)` under the context), the goal

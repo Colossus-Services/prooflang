@@ -260,6 +260,42 @@ final class InductionStep extends ProofStep {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitInductionStep(this);
 }
 
+/// `cases n:` (since 0.33.0), then one block per shape of the natural
+/// number `n`: the numerals `0:`, …, `c − 1:`, then `k + c:`. Each block is
+/// a structured proof of the goal with `n` replaced (and the hypotheses
+/// that mention `n` with it). A closing step (Lean's `match n with | 0 =>
+/// … | k + c => …`).
+final class ShapeCasesStep extends ProofStep {
+  final Identifier variable;
+
+  /// The blocks of `0:`, `1:`, …, in order.
+  final List<StructuredProof> numerals;
+
+  /// The last block's predecessor name (`k` of `k + c:`), its offset `c`
+  /// (the number of [numerals]), and its proof.
+  final Identifier predecessor;
+  final StructuredProof rest;
+
+  ShapeCasesStep(
+    super.span,
+    this.variable,
+    List<StructuredProof> numerals,
+    this.predecessor,
+    this.rest,
+  ) : numerals = List.unmodifiable(numerals);
+
+  @override
+  Map<String, Object?> get fields => {
+    'variable': variable,
+    'numerals': numerals,
+    'predecessor': predecessor,
+    'rest': rest,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitShapeCasesStep(this);
+}
+
 /// `induction n strong, ih:` (since 0.32.0), then one block: the goal
 /// proved for `n` with `ih: ∀ k ∈ ℕ: k < n → G(k)` in context, the goal at
 /// every smaller number. `n` is a variable of ℕ in context that no later

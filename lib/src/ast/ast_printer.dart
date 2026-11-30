@@ -172,6 +172,23 @@ final class AstPrinter {
           '${_branches(left, right, lineIndent)}',
     SplitStep(:final left, :final right) =>
       'split\n${_branches(left, right, lineIndent)}',
+    // `cases n:`, then each case's label one level deeper and its proof
+    // one level deeper still.
+    ShapeCasesStep(
+      :final variable,
+      :final numerals,
+      :final predecessor,
+      :final rest,
+    ) =>
+      [
+        'cases ${variable.name}:',
+        for (final (i, p) in numerals.indexed) ...[
+          '$lineIndent$_step$i:',
+          '$lineIndent$_step$_step${_proofStep(p, '$lineIndent$_step$_step')}',
+        ],
+        '$lineIndent$_step${predecessor.name} + ${numerals.length}:',
+        '$lineIndent$_step$_step${_proofStep(rest, '$lineIndent$_step$_step')}',
+      ].join('\n'),
     // `induction n strong, ih:`, then its proof one level deeper.
     StrongInductionStep(:final variable, :final hypothesis, :final body) =>
       'induction ${variable.name} strong, ${hypothesis.name}:\n'

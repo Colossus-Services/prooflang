@@ -7,28 +7,23 @@ module RecursionAutomated
 import Recursion
 
 -- `n ≥ 1` mentions `n`: the step generalizes it, so `ih` asks it of each
--- smaller number too (`ih: ∀ k ∈ ℕ: k < n → k ≥ 1 → fib(k) ≥ 1`).
+-- smaller number too (`ih: ∀ k ∈ ℕ: k < n → k ≥ 1 → fib(k) ≥ 1`). Then
+-- `cases n:` (since 0.33.0) takes `n` apart: `h` and `ih` come again at
+-- each shape (`h: 0 ≥ 1` in the first case, a contradiction).
 theorem fib_pos(n ∈ ℕ, h: n ≥ 1): Recursion.fib(n) ≥ 1
 
 proof fib_pos:
     induction n strong, ih:
-        cases small: n < 3 ∨ n ≥ 3
-            left:
-                have values: n = 1 ∨ n = 2
-                cases e: n = 1 ∨ n = 2
-                    left:
-                        have value: Recursion.fib(n) = 1
-                        strategy automatic
-                    right:
-                        have value: Recursion.fib(n) = 1
-                        strategy automatic
-            right:
-                have shape: ∃ k ∈ ℕ: n = k + 3
-                    use n - 3
-                    strategy automatic
-                obtain k ∈ ℕ, hk: n = k + 3
+        cases n:
+            0:
+                strategy automatic
+            1:
+                strategy automatic
+            2:
+                strategy automatic
+            k + 3:
                 have before: Recursion.fib(k + 2) ≥ 1
-                have step: Recursion.fib(n) = Recursion.fib(k + 1) + Recursion.fib(k + 2)
+                have step: Recursion.fib(k + 3) = Recursion.fib(k + 1) + Recursion.fib(k + 2)
                 strategy automatic
 
 -- Fibonacci's recursion reaches two steps back: `ih` at `k` and `k + 1`.
@@ -36,27 +31,16 @@ theorem fib_lt(n ∈ ℕ): Recursion.fib(n) < 2^n
 
 proof fib_lt:
     induction n strong, ih:
-        cases small: n < 2 ∨ n ≥ 2
-            left:
-                have values: n = 0 ∨ n = 1
-                cases e: n = 0 ∨ n = 1
-                    left:
-                        have value: Recursion.fib(n) = 0
-                        have power: 2^n = 1
-                        strategy automatic
-                    right:
-                        have value: Recursion.fib(n) = 1
-                        have power: 2^n = 2
-                        strategy automatic
-            right:
-                have shape: ∃ k ∈ ℕ: n = k + 2
-                    use n - 2
-                    strategy automatic
-                obtain k ∈ ℕ, hk: n = k + 2
+        cases n:
+            0:
+                strategy automatic
+            1:
+                strategy automatic
+            k + 2:
                 have a: Recursion.fib(k) < 2^k
                 have b: Recursion.fib(k + 1) < 2^(k + 1)
-                have step: Recursion.fib(n) = Recursion.fib(k) + Recursion.fib(k + 1)
-                have power: 2^n = 4 * 2^k
+                have step: Recursion.fib(k + 2) = Recursion.fib(k) + Recursion.fib(k + 1)
+                have power: 2^(k + 2) = 4 * 2^k
                 strategy automatic
 
 -- By ordinary induction: the sum's step is one more Fibonacci number.
@@ -70,6 +54,40 @@ proof fib_sum:
             have sum: Recursion.fibSum(k + 1) = Recursion.fibSum(k) + Recursion.fib(k + 1)
             have next: Recursion.fib(k + 1 + 2) = Recursion.fib(k + 1) + Recursion.fib(k + 2)
             strategy automatic
+
+-- Every n ≥ 1 is 2^k · m with m odd (since 0.33.0): n itself when odd,
+-- else twice the odd part of n / 2 (`ih`, at a smaller number).
+theorem odd_part(n ∈ ℕ, h: n ≥ 1): ∃ k, m ∈ ℕ: n = 2^k * m ∧ m % 2 = 1
+
+proof odd_part:
+    induction n strong, ih:
+        cases parity: n % 2 = 0 ∨ n % 2 = 1
+            left:
+                have smaller: n / 2 < n
+                    by: exact Nat.div_lt_self (by omega) (by decide)
+                have positive: n / 2 ≥ 1
+                have inner: ∃ k, m ∈ ℕ: n / 2 = 2^k * m ∧ m % 2 = 1
+                obtain k ∈ ℕ, rest: ∃ m ∈ ℕ: n / 2 = 2^k * m ∧ m % 2 = 1
+                obtain m ∈ ℕ, hm: n / 2 = 2^k * m, odd: m % 2 = 1
+                -- Not `n = 2 * (n / 2)`: as a rewrite rule (Lean's
+                -- `simp_all`) it would never stop, `n` again on its right.
+                have half: 2 * (n / 2) = n
+                have power: 2^(k + 1) * m = 2 * (2^k * m)
+                use k + 1
+                use m
+                split
+                    left:
+                        strategy automatic
+                    right:
+                        strategy automatic
+            right:
+                use 0
+                use n
+                split
+                    left:
+                        strategy automatic
+                    right:
+                        strategy automatic
 
 -- Every number from 2 on has a prime factor: itself, or one of a smaller
 -- divisor's, by `ih` (and `m ≥ 2` generalized, as for `fib_pos`).

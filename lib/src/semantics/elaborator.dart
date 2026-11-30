@@ -1147,7 +1147,8 @@ final class _ModuleElaborator {
       case CasesStep() ||
           SplitStep() ||
           InductionStep() ||
-          StrongInductionStep():
+          StrongInductionStep() ||
+          ShapeCasesStep():
         // In a context (a structured proof's closing step, or a claim's),
         // or as a theorem's whole proof.
         final List<_Local> locals;
@@ -1175,6 +1176,7 @@ final class _ModuleElaborator {
             CasesStep() => _casesProof(step, locals, open),
             InductionStep() => _inductionProof(step, locals, open),
             StrongInductionStep() => _strongInductionProof(step, locals, open),
+            ShapeCasesStep() => _shapeCasesProof(step, locals, open),
             _ => _splitProof(step as SplitStep, locals, open),
           };
         } on _ElabError {
@@ -1569,7 +1571,8 @@ final class _ModuleElaborator {
     if (p.conclusion is CasesStep ||
         p.conclusion is SplitStep ||
         p.conclusion is InductionStep ||
-        p.conclusion is StrongInductionStep) {
+        p.conclusion is StrongInductionStep ||
+        p.conclusion is ShapeCasesStep) {
       goalChanged = true;
     }
     // The goal the steps leave, under the context they leave.
@@ -1772,6 +1775,142 @@ final class _ModuleElaborator {
     } finally {
       _locals.removeRange(mark, _locals.length);
     }
+  }
+
+  /// `cases n:` on [goal] (open) under [context] (since 0.33.0): `n` a
+  /// variable of ℕ that no later variable mentions ([_inductionVariable]);
+  /// each block proves the goal at its shape (`0`, …, `k + c`), with the
+  /// hypotheses that mention `n` again at that shape, under their names.
+  /// `n` and those hypotheses are not nameable in the blocks
+  /// ([_Local.consumed]), as Lean's `match` replaces them. A cast of `n`
+  /// (`↑n`) is refused: Lean's goal would state `↑(k + 2)`, not ProofLang's
+  /// leaf casts. For [_proofSpec].
+  IrShapeCasesProof? _shapeCasesProof(
+    ShapeCasesStep s,
+    List<_Local> context,
+    IrTerm goal,
+  ) {
+    final position = _inductionVariable(
+      s.variable,
+      context,
+      generalizing: true,
+    );
+    final n = context[position];
+    final nat = Prelude.nat.term;
+    bool mentionsN(IrTerm t) {
+      var found = false;
+      visitTerm(_meta.instantiate(t), (x, _) {
+        if (x is IrFVar && x.id == n.fvar.id) found = true;
+      });
+      return found;
+    }
+
+    bool castsN(IrTerm t) {
+      var found = false;
+      visitTerm(_meta.instantiate(t), (x, _) {
+        if (x case IrCoe(term: IrFVar(:final id)) when id == n.fvar.id) {
+          found = true;
+        }
+      });
+      return found;
+    }
+
+    final generalized = [
+      for (var i = position + 1; i < context.length; i++)
+        if (mentionsN(context[i].type)) i,
+    ];
+    if (castsN(goal) || generalized.any((i) => castsN(context[i].type))) {
+      _fail(
+        TypeCodes.typeMismatch,
+        s.variable.span,
+        "'cases ${s.variable.name}:' on a goal that casts '${s.variable.name}' "
+        'to another number type',
+        hints: ['use `induction` (its `succ` case handles the cast)'],
+      );
+    }
+    final ids = [for (final l in context) l.fvar.id];
+    final consumed = [n, for (final i in generalized) context[i]];
+    final cases = <IrShapeCase>[];
+    var ok = true;
+    for (final l in consumed) {
+      l.consumed = true;
+    }
+    try {
+      final c = s.numerals.length;
+      for (var i = 0; i <= c; i++) {
+        final mark = _locals.length;
+        try {
+          final last = i == c;
+          final k = last
+              ? _push(
+                  s.predecessor.name,
+                  nat,
+                  ContextKind.variable,
+                  span: s.predecessor.span,
+                )
+              : null;
+          final value = last
+              ? IrBinary(IrBinaryOp.add, k!.fvar, IrNatLit(BigInt.from(c), nat))
+              : IrNatLit(BigInt.from(i), nat);
+          IrTerm at(IrTerm t) => instantiate(_abstractOne(t, n.fvar.id), value);
+          final scope = [...ids, ?k?.fvar.id];
+          final again = <_Local>[];
+          final types = <IrTerm>[];
+          for (final g in generalized) {
+            final type = at(context[g].type);
+            types.add(
+              _finish(
+                _abstractAll(type, [
+                  ...scope,
+                  for (final h in again) h.fvar.id,
+                ]),
+                s.span,
+              ),
+            );
+            again.add(_push(context[g].name, type, ContextKind.hypothesis));
+          }
+          final caseGoal = at(goal);
+          final proof = _structuredSteps(
+            last ? s.rest : s.numerals[i],
+            [...context, ?k, ...again],
+            caseGoal,
+            ownGoal: true,
+          );
+          if (proof == null) {
+            ok = false;
+            continue;
+          }
+          cases.add(
+            IrShapeCase(
+              types,
+              _finish(
+                _abstractAll(caseGoal, [
+                  ...scope,
+                  for (final h in again) h.fvar.id,
+                ]),
+                s.span,
+              ),
+              proof,
+            ),
+          );
+        } finally {
+          _locals.removeRange(mark, _locals.length);
+        }
+      }
+    } finally {
+      for (final l in consumed) {
+        l.consumed = false;
+      }
+    }
+    if (!ok) return null;
+    return IrShapeCasesProof(
+      position,
+      generalized,
+      s.predecessor.name,
+      nat,
+      cases,
+      span: s.span,
+    );
   }
 
   /// `induction n` on [goal] (open) under [context] (since 0.31.0): `n` a

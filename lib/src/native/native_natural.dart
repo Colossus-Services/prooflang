@@ -40,11 +40,104 @@ const _maxSubtractions = 4;
 /// splits on: each doubles the cases.
 const _maxDisequalitySplits = 2;
 
+/// The most `a / b`, `a % b` pairs [_NaturalArithmetic._natDivisionFacts]
+/// gives facts for.
+const _maxNatDivisionPairs = 4;
+
 /// The most values [_NaturalArithmetic._natBoundedCases] splits a term
 /// into (one case each).
 const _maxNatBoundedCases = 12;
 
 extension _NaturalArithmetic on NativeProver {
+  /// `L ≤ R` over ℕ by contradiction: `R < L` (that is `R + 1 ≤ L`) joins
+  /// [les], and `1 ≤ 0` follows by a combination (the simplex, see
+  /// [_leByProgramme]); then `Nat.le_of_not_lt`. Null when it does not.
+  /// Over ℕ the negation is tight: `1 ≤ q` fails exactly when `q ≤ 0`,
+  /// which the rational simplex then refutes with `2q ≥ 1`, where it could
+  /// not prove `q ≥ 1` from `2q ≥ 1` directly (since 0.33.0: `n / 2 ≥ 1`
+  /// from `n ≥ 1` and `n % 2 = 0`, as Lean's `omega` has it). For
+  /// [NativeProver._fromHypotheses], near the top of `_close`, last.
+  Expr? _leByContradiction(
+    TypeChecker tc,
+    Expr l,
+    Expr r,
+    List<(Expr, Expr, Expr)> les,
+    List<int> sources,
+  ) {
+    final nat = NativeProver._c('Nat');
+    final lt = mkApp(NativeProver._c('LT.lt', [Level.zero]), [
+      nat,
+      NativeProver._c('instLTNat'),
+      r,
+      l,
+    ]);
+    final h = tc.mkLocal(KName.parse('h'), lt);
+    final c = _comparison(tc, lt);
+    if (c == null) return null;
+    final (_, lo, hi) = c;
+    final source = sources.fold(0, (a, b) => a > b ? a : b) + 1;
+    final oneLeZero = _leFrom(
+      tc,
+      NativeProver._numeral(1),
+      NativeProver._numeral(0),
+      [...les, (lo, hi, h)],
+      [...sources, source],
+      programme: true,
+    );
+    if (oneLeZero == null) return null;
+    final falsity = mkApp(NativeProver._c('Nat.not_succ_le_zero'), [
+      NativeProver._numeral(0),
+      oneLeZero,
+    ]);
+    return mkApp(NativeProver._c('Nat.le_of_not_lt'), [
+      r,
+      l,
+      tc.lamOver([h], falsity),
+    ]);
+  }
+
+  /// Facts of division for each `a / b` or `a % b` over ℕ in [goal]
+  /// (outside binders, the first [_maxNatDivisionPairs] pairs): `b * (a /
+  /// b) + a % b = a` (`Nat.div_add_mod`), and for a positive numeral `b`
+  /// also `a % b < b` (`Nat.mod_lt`, its premise by `decide`), as (proof,
+  /// type). The linear closers read `a / b` and `a % b` as atoms; with
+  /// these they see `n = 2 * (n / 2)` from `n % 2 = 0`, as Lean's `omega`
+  /// does (since 0.33.0, as ℤ's `_intDivisionFacts` since 0.30.0). For
+  /// [NativeProver._fromHypotheses], near the top of `_close`.
+  List<(Expr, Expr)> _natDivisionFacts(TypeChecker tc, Expr goal) {
+    final pairs = <(Expr, Expr)>[];
+    void visit(Expr e) {
+      if (e.hasLooseBVars || pairs.length == _maxNatDivisionPairs) return;
+      final (h, xs) = appSpine(e);
+      if (h is Const &&
+          ('${h.name}' == 'HDiv.hDiv' || '${h.name}' == 'HMod.hMod') &&
+          xs.length == 6 &&
+          _isNat(xs[0]) &&
+          !pairs.any((p) => p.$1 == xs[4] && p.$2 == xs[5])) {
+        pairs.add((xs[4], xs[5]));
+      }
+      xs.forEach(visit);
+    }
+
+    visit(goal);
+    final out = <(Expr, Expr)>[];
+    for (final (a, b) in pairs) {
+      final identity = mkApp(NativeProver._c('Nat.div_add_mod'), [a, b]);
+      out.add((identity, tc.infer(identity)));
+      final d = NativeProver._literalOf(b);
+      if (d == null || d <= BigInt.zero) continue;
+      // `Nat.mod_lt a {b} (premise)`: the premise read off the lemma.
+      final partial = mkApp(NativeProver._c('Nat.mod_lt'), [a, b]);
+      final type = tc.whnf(tc.infer(partial));
+      if (type is! Pi) continue;
+      final premise = _decide(tc, type.type);
+      if (premise == null) continue;
+      final fact = App(partial, premise);
+      out.add((fact, tc.infer(fact)));
+    }
+    return out;
+  }
+
   /// A proof of a disjunction `t = c₀ ∨ t = c₁ ∨ …` over ℕ (one term `t`,
   /// numerals covering a range `lo … hi` with no gaps, in any order) from
   /// bounds `lo ≤ t` and `t ≤ hi` that [NativeProver._close] proves (at
@@ -135,15 +228,21 @@ extension _NaturalArithmetic on NativeProver {
       ]),
     );
 
+    // A bound: by the closers below the depth that splits again, else
+    // with the facts of `/` and `%` (`n % 2 ≤ 1`, from `n % 2 < 2`).
+    Expr? bound(Expr comparison, List<FVar> context) =>
+        _close(tc, comparison, context, 2) ??
+        _fromHypotheses(tc, comparison, context, shallow: true);
+
     // The goal from [atLeast] (`v ≤ t`) under [context].
     Expr? from(BigInt v, Expr atLeast, List<FVar> context) {
       if (v == hi) {
-        final atMost = _close(tc, le(t, numeral(hi)), context, 2);
+        final atMost = bound(le(t, numeral(hi)), context);
         return atMost == null ? null : equal(v, atMost, atLeast);
       }
       final next = numeral(v + BigInt.one);
       final below = tc.mkLocal(KName.parse('h'), lt(t, next));
-      final atMost = _close(tc, le(t, numeral(v)), [...context, below], 2);
+      final atMost = bound(le(t, numeral(v)), [...context, below]);
       if (atMost == null) return null;
       final above = tc.mkLocal(KName.parse('h'), ge(t, next));
       final later = from(v + BigInt.one, above, [...context, above]);
@@ -158,7 +257,7 @@ extension _NaturalArithmetic on NativeProver {
       ]);
     }
 
-    final atLeast = _close(tc, le(numeral(lo), t), hyps, 2);
+    final atLeast = bound(le(numeral(lo), t), hyps);
     if (atLeast == null) return null;
     final proof = from(lo, atLeast, hyps);
     if (proof == null) return null;

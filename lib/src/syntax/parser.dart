@@ -1057,6 +1057,63 @@ final class Parser {
     return (left, right);
   }
 
+  /// The indented blocks after `cases n:` (from [start], the step's): `0:`,
+  /// `1:`, …, each numeral the next, then `k + c:` with `c` their number
+  /// (at least one numeral), through the block's DEDENT. For
+  /// [_parseProofStep].
+  ShapeCasesStep _parseShapeCases(int start, Identifier variable) {
+    const what = "'cases n:'";
+    _expectIndent('with the cases of $what: `0:`, …, then `k + c:`');
+    final numerals = <StructuredProof>[];
+    while (_at(TokenKind.nat)) {
+      final value = _current.value as BigInt;
+      if (value != BigInt.from(numerals.length)) {
+        _fail(
+          ParseCodes.expectedProofStep,
+          'expected the case `${numerals.length}:` in $what, found '
+          '`$value:`',
+          hints: ['the numerals come in order from 0, then `k + c:`'],
+        );
+      }
+      _advance();
+      _expectColon('after the case number');
+      _expectLineEnd('after the case number');
+      _expectIndent('with the proof of the case');
+      numerals.add(_parseStructuredProof());
+      while (_accept(TokenKind.newline)) {}
+    }
+    if (numerals.isEmpty || !_at(TokenKind.identifier)) {
+      _fail(
+        ParseCodes.expectedProofStep,
+        'expected `0:` … then `k + c:` in $what',
+        hints: ['e.g. `0:`, `1:`, then `k + 2:`'],
+      );
+    }
+    final predecessor = _expectIdentifier('naming the predecessor');
+    _expect(TokenKind.plus, 'after the predecessor (`k + c:`)');
+    if (!_at(TokenKind.nat) || _current.value != BigInt.from(numerals.length)) {
+      _fail(
+        ParseCodes.expectedProofStep,
+        'expected `${predecessor.name} + ${numerals.length}:` after the '
+        'cases 0 … ${numerals.length - 1} of $what',
+      );
+    }
+    _advance();
+    _expectColon('after `${predecessor.name} + ${numerals.length}`');
+    _expectLineEnd('after the last case');
+    _expectIndent('with the proof of the last case');
+    final rest = _parseStructuredProof();
+    while (_accept(TokenKind.newline)) {}
+    _expectDedent('after the last case of $what');
+    return ShapeCasesStep(
+      _spanFrom(start),
+      variable,
+      numerals,
+      predecessor,
+      rest,
+    );
+  }
+
   /// The indented `zero:` and `succ k, ih:` blocks after `induction n`
   /// (from [start], the step's), each a structured proof, through the
   /// block's DEDENT. For [_parseProofStep].
@@ -1243,6 +1300,18 @@ final class Parser {
     final start = _current.span.start;
     if (_atWord('calc') && _peek().kind == TokenKind.colon) {
       return _parseCalc();
+    }
+    // `cases n:` with nothing after the colon: the shapes of a natural
+    // number, one block each (since 0.33.0).
+    if (_atWord('cases') &&
+        _peek().kind == TokenKind.identifier &&
+        _peek(2).kind == TokenKind.colon &&
+        _peek(3).kind == TokenKind.newline) {
+      _advance(); // 'cases'
+      final variable = _expectIdentifier("after 'cases'");
+      _expectColon('after the case variable');
+      _expectLineEnd("after 'cases n:'");
+      return _parseShapeCases(start, variable);
     }
     // `cases h: P ∨ Q` and `split`, each followed by its `left:` and
     // `right:` blocks (since 0.26.0).

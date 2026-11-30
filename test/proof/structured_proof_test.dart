@@ -209,6 +209,122 @@ void main() {
     });
   });
 
+  group('cases on a number\'s shape (0.33.0)', () {
+    const source =
+        'theorem t(n ∈ ℕ, h: n ≥ 1): n * n ≥ 1\n'
+        '\n'
+        'proof t:\n'
+        '    cases n:\n'
+        '        0:\n'
+        '            strategy automatic\n'
+        '        1:\n'
+        '            strategy automatic\n'
+        '        k + 2:\n'
+        '            have big: (k + 2) * (k + 2) ≥ 4\n'
+        '            strategy automatic\n';
+
+    IrShapeCasesProof casesOf(Compilation c) =>
+        moduleNamed(c, 'M').decls.whereType<IrTheorem>().single.proof!
+            as IrShapeCasesProof;
+
+    test('round-trip through the canonical printer', () {
+      final r = parseString(source);
+      expect(r.diagnostics, isEmpty);
+      final printed = const AstPrinter().printModule(r.module);
+      expect(printed, source);
+      expect(parseString(printed).module, r.module);
+    });
+
+    test('the IR: a case per shape, `h` again in each', () {
+      final c = compileOne(source);
+      expectClean(c);
+      final s = casesOf(c);
+      expect(s.cases, hasLength(3));
+      expect(s.offset, 2);
+      expect(s.generalized, [1]);
+      // `h: 0 ≥ 1` in the first case: the hypothesis at the shape.
+      for (final shape in s.cases) {
+        expect(shape.hypotheses, hasLength(1));
+      }
+      expect(s.cases.last.proof.steps.single, isA<IrHave>());
+    });
+
+    test('the generated Lean: revert, match, intro', () {
+      final out = lean(source);
+      expect(
+        out,
+        contains('  revert h\n  match n with\n  | 0 =>\n      intro h\''),
+      );
+      expect(out, contains('  | k + 2 =>\n      intro h\'\n      have big : '));
+    });
+
+    test('`n` is not nameable in the cases; `h` is, at the shape', () {
+      String proof(String step) =>
+          'theorem t(n ∈ ℕ, h: n ≥ 1): n ≥ 0\n'
+          '\n'
+          'proof t:\n'
+          '    cases n:\n'
+          '        0:\n'
+          '            $step\n'
+          '            strategy automatic\n'
+          '        k + 1:\n'
+          '            strategy automatic\n';
+      expect(
+        errorCodes(compileOne(proof('have e: n = 0'))),
+        contains(SemanticCodes.unknownName.id),
+      );
+      // The case's own `h: 0 ≥ 1` (the original, `n ≥ 1`, is replaced).
+      expectClean(compileOne(proof('have e: 0 ≥ 1')));
+      final c = compileOne(proof('have e: 0 ≥ 1'));
+      final first =
+          (moduleNamed(c, 'M').decls.whereType<IrTheorem>().single.proof!
+                  as IrShapeCasesProof)
+              .cases
+              .first;
+      expect(first.hypotheses.single, isA<IrBinary>());
+    });
+
+    test('the cases come in order, the last one `k + c`', () {
+      for (final arms in [
+        '        1:\n            strategy automatic\n'
+            '        k + 2:\n            strategy automatic\n',
+        '        0:\n            strategy automatic\n'
+            '        k + 2:\n            strategy automatic\n',
+        '        0:\n            strategy automatic\n',
+      ]) {
+        final r = parseString(
+          'theorem t(n ∈ ℕ): n ≥ 0\n\nproof t:\n    cases n:\n$arms',
+        );
+        expect(r.diagnostics, isNotEmpty, reason: arms);
+      }
+    });
+
+    test('a cast of the variable is refused (use induction)', () {
+      final c = compileOne(
+        'theorem t(x ∈ ℝ, n ∈ ℕ): n * x = n * x\n'
+        '\n'
+        'proof t:\n'
+        '    cases n:\n'
+        '        0:\n'
+        '            strategy automatic\n'
+        '        k + 1:\n'
+        '            strategy automatic\n',
+      );
+      expect(errorCodes(c), contains(TypeCodes.typeMismatch.id));
+    });
+
+    test('`decide` in the portfolio, for a goal without variables only', () {
+      final out = lean(
+        'definition f(n ∈ ℕ) → ℕ: n + 1\n'
+        'theorem t: f(2) = 3\n'
+        'proof t: strategy automatic\n'
+        'theorem u(n ∈ ℕ): f(n) = n + 1\n'
+        'proof u: strategy automatic\n',
+      );
+      expect('(intros; decide; done)'.allMatches(out).length, 1);
+    });
+  });
+
   group('strong induction (0.32.0)', () {
     const source =
         'theorem t(n ∈ ℕ, h: n ≥ 1): n * n ≥ 1\n'
