@@ -221,13 +221,13 @@ final class AstPrinter {
       ObtainStep(
         :final witness,
         :final type,
-        :final hypothesis,
-        :final statement,
+        :final hypotheses,
+        :final statements,
         :final justification,
       ) =>
         'obtain ${witness.name} ∈ '
             '${_expr(type, BinaryOperator.relationPower + 1, tail: false, indent: lineIndent)}'
-            ', ${hypothesis.name}: ${printExpr(statement, indent: lineIndent)}'
+            '${[for (var i = 0; i < hypotheses.length; i++) ', ${hypotheses[i].name}: ${printExpr(statements[i], indent: lineIndent)}'].join()}'
             '${justified(justification)}',
       UseStep(:final witness) =>
         'use ${printExpr(witness, indent: lineIndent)}',

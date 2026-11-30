@@ -534,6 +534,13 @@ proof add_converges:
 - **`obtain x ∈ T, h: P`** is the claim `∃ x ∈ T: P`, proved by its
   indented step or `strategy automatic`; then the witness `x` and the fact
   `h` join the context. Lean: `obtain ⟨x, h⟩ : ∃ x : T, P := by …`.
+  - Since 0.28.0 the fact may come in parts, `obtain x ∈ T, h₁: P₁, h₂:
+    P₂`. The claim is `∃ x ∈ T: P₁ ∧ P₂` (nested to the right, as `∧`
+    parses), and each part joins the context under its own name. A part
+    ends at a top-level `,`, does not see the names of the parts before
+    it, and a last part that is an `∧` itself stays whole. Lean: `obtain
+    ⟨x, h₁, h₂⟩ : …`. Natively: `Exists.elim`, then `And.left` and
+    `And.right`.
 - **`use e`** answers a goal `∃ x: P` (an unbounded `∃`) with the witness
   `e`; the goal becomes `P` of it. Lean: `refine ⟨e, ?_⟩`.
 - The words are soft keywords, at the start of a proof line only.

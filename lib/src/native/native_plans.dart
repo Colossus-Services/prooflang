@@ -219,6 +219,26 @@ final class NativePlanProver {
     return null;
   }
 
+  /// The [count] parts of [whole] (a proof of `P₁ ∧ (P₂ ∧ … Pₙ)`): `And.left
+  /// whole`, `And.left (And.right whole)`, …, the last `And.right` alone.
+  /// For [_steps]' `obtain` in parts (since 0.28.0), whose λ over the parts
+  /// takes them.
+  static List<Expr> _andParts(TypeChecker tc, Expr whole, int count) {
+    final out = <Expr>[];
+    var rest = whole;
+    for (var i = 1; i < count; i++) {
+      final (and, sides) = appSpine(tc.whnf(tc.infer(rest, inferOnly: true)));
+      if (and is! Const || '${and.name}' != 'And' || sides.length != 2) {
+        throw const NotNative('an `obtain` fact with fewer `∧` parts');
+      }
+      out.add(
+        mkApp(Const(KName.parse('And.left'), const []), [...sides, rest]),
+      );
+      rest = mkApp(Const(KName.parse('And.right'), const []), [...sides, rest]);
+    }
+    return [...out, rest];
+  }
+
   /// `Π context, goal` as a kernel term; [NotNative] outside the fragment.
   Expr _statement(List<IrContextEntry> context, IrTerm goal) {
     try {
@@ -283,7 +303,12 @@ final class NativePlanProver {
           final introduced = locals.sublist(k, k + entries.length);
           body = tc.lamOver(introduced, body);
           proves = tc.piOver(introduced, proves);
-        case ObtainPlan(:final plan, :final context, :final statement):
+        case ObtainPlan(
+          :final plan,
+          :final context,
+          :final statement,
+          :final hypotheses,
+        ):
           // `@Exists.elim α p b claim (λ x h, body)`.
           final claim = mkApp(prove(plan, context, statement), before);
           final exists = opened(_statement(context, statement), k);
@@ -291,12 +316,32 @@ final class NativePlanProver {
           if (head is! Const || args.length != 2) {
             throw const NotNative('an `obtain` claim that is no `∃`');
           }
+          final x = locals[k];
+          final parts = locals.sublist(k + 1, k + 1 + hypotheses.length);
+          // In parts (0.28.0): `λ x h, (λ h₁ … hₙ, body) h.1 h.2.1 … h.2…2`,
+          // `h` the whole `∧`.
+          final Expr elim;
+          if (parts.length == 1) {
+            elim = tc.lamOver([x, parts.single], body);
+          } else {
+            final whole = tc.mkLocal(
+              KName.parse(hypotheses.join('_')),
+              tc.whnfCore(App(args[1], x)),
+            );
+            elim = tc.lamOver(
+              [x, whole],
+              mkApp(
+                tc.lamOver(parts, body),
+                _andParts(tc, whole, parts.length),
+              ),
+            );
+          }
           body = mkApp(Const(KName.parse('Exists.elim'), head.levels), [
             args[0],
             args[1],
             proves,
             claim,
-            tc.lamOver([locals[k], locals[k + 1]], body),
+            elim,
           ]);
         case SupposePlan():
           // `Classical.byContradiction (λ h, body)`: `body` proves `False`

@@ -143,30 +143,38 @@ final class IntroStep extends StructuredStep {
 /// `obtain x ∈ T, h: P` (since 0.25.0), optionally followed by an indented
 /// step: the claim `∃ x ∈ T: P` proved by that step (`null` means
 /// `strategy automatic`), then its witness [witness] and the fact
-/// [hypothesis] (`P` of it) in context for what follows (Lean's `obtain ⟨x,
+/// [hypotheses] (`P` of it) in context for what follows (Lean's `obtain ⟨x,
 /// h⟩ : ∃ x : T, P := …`).
+///
+/// Since 0.28.0 the fact may come in parts, `obtain x ∈ T, h₁: P₁, h₂: P₂`:
+/// the claim is `∃ x ∈ T: P₁ ∧ P₂` (the parts' `∧`, nested to the right),
+/// and each part joins the context under its own name (Lean's `obtain ⟨x,
+/// h₁, h₂⟩`). [hypotheses] and [statements] are the parts' names and
+/// propositions, in order, one or more.
 final class ObtainStep extends StructuredStep {
   final Identifier witness;
   final Expr type;
-  final Identifier hypothesis;
-  final Expr statement;
+  final List<Identifier> hypotheses;
+  final List<Expr> statements;
   final ProofStep? justification;
 
-  const ObtainStep(
+  ObtainStep(
     super.span,
     this.witness,
     this.type,
-    this.hypothesis,
-    this.statement,
+    List<Identifier> hypotheses,
+    List<Expr> statements,
     this.justification,
-  );
+  ) : hypotheses = _frozen(hypotheses),
+      statements = _frozen(statements),
+      assert(hypotheses.isNotEmpty && hypotheses.length == statements.length);
 
   @override
   Map<String, Object?> get fields => {
     'witness': witness,
     'type': type,
-    'hypothesis': hypothesis,
-    'statement': statement,
+    'hypotheses': hypotheses,
+    'statements': statements,
     'justification': justification,
   };
 

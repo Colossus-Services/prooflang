@@ -68,12 +68,8 @@ theorem add_continuous(f, g, k: ℝ → ℝ, a ∈ ℝ, hf: Continuity.Continuou
 
 proof add_continuous:
     intro ε, hε
-    obtain δ₁ ∈ ℝ, h₁: δ₁ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ₁ → |f(x) - f(a)| < ε / 2
-    obtain δ₂ ∈ ℝ, h₂: δ₂ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < ε / 2
-    have p₁: δ₁ > 0
-    have p₂: δ₂ > 0
-    have c₁: ∀ x ∈ ℝ: |x - a| < δ₁ → |f(x) - f(a)| < ε / 2
-    have c₂: ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < ε / 2
+    obtain δ₁ ∈ ℝ, p₁: δ₁ > 0, c₁: ∀ x ∈ ℝ: |x - a| < δ₁ → |f(x) - f(a)| < ε / 2
+    obtain δ₂ ∈ ℝ, p₂: δ₂ > 0, c₂: ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < ε / 2
     use min(δ₁, δ₂)
     split
         left:
@@ -97,12 +93,8 @@ theorem comp_continuous(f, g, k: ℝ → ℝ, a ∈ ℝ, hg: Continuity.Continuo
 
 proof comp_continuous:
     intro ε, hε
-    obtain δ₁ ∈ ℝ, h₁: δ₁ > 0 ∧ ∀ y ∈ ℝ: |y - g(a)| < δ₁ → |f(y) - f(g(a))| < ε
-    have p₁: δ₁ > 0
-    have c₁: ∀ y ∈ ℝ: |y - g(a)| < δ₁ → |f(y) - f(g(a))| < ε
-    obtain δ₂ ∈ ℝ, h₂: δ₂ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < δ₁
-    have p₂: δ₂ > 0
-    have c₂: ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < δ₁
+    obtain δ₁ ∈ ℝ, p₁: δ₁ > 0, c₁: ∀ y ∈ ℝ: |y - g(a)| < δ₁ → |f(y) - f(g(a))| < ε
+    obtain δ₂ ∈ ℝ, p₂: δ₂ > 0, c₂: ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < δ₁
     use δ₂
     split
         left:
@@ -119,9 +111,7 @@ theorem positive_near(f: ℝ → ℝ, a ∈ ℝ, hf: Continuity.ContinuousAt(f, 
     ∃ δ ∈ ℝ: δ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ → f(x) > 0
 
 proof positive_near:
-    obtain δ ∈ ℝ, h: δ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ → |f(x) - f(a)| < f(a)
-    have p: δ > 0
-    have c: ∀ x ∈ ℝ: |x - a| < δ → |f(x) - f(a)| < f(a)
+    obtain δ ∈ ℝ, p: δ > 0, c: ∀ x ∈ ℝ: |x - a| < δ → |f(x) - f(a)| < f(a)
     use δ
     split
         left:

@@ -943,11 +943,14 @@ final class _ModuleWriter {
               final statement = _term(o.statement, inner);
               final before = inner;
               inner = inner.child(o.witness);
-              final witness = inner.last;
-              inner = inner.child(o.hypothesis);
-              _line(
-                '${pad}obtain ⟨$witness, ${inner.last}⟩ : $statement := by',
-              );
+              final names = [inner.last];
+              // `⟨x, h₁, h₂⟩`: Lean's anonymous constructor pattern takes
+              // the right-nested `∧` apart, as the parts are (0.28.0).
+              for (final h in o.hypotheses) {
+                inner = inner.child(h);
+                names.add(inner.last);
+              }
+              _line('${pad}obtain ⟨${names.join(', ')}⟩ : $statement := by');
               _emitPlan(
                 o.plan,
                 before,

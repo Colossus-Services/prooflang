@@ -1,3 +1,20 @@
+## 0.28.0
+
+- **`obtain` in parts:** `obtain x ∈ T, h₁: P₁, h₂: P₂` claims `∃ x ∈ T:
+  P₁ ∧ P₂` and puts each part in context under its own name.
+  - The parts nest to the right, as `∧` parses.
+  - A last part that is an `∧` itself stays whole.
+  - A part cannot name the parts before it, since together they are one
+    `∧`.
+  - Lean: `obtain ⟨x, h₁, h₂⟩ : …`.
+  - Natively: `Exists.elim`, whose λ gives `And.left` and `And.right` of
+    the whole fact to a λ over the parts.
+  - `IrObtain.hypotheses` replaces `hypothesis`, and `parts` splits the
+    fact.
+- **`ContinuityAutomated.prooflang` is ten lines shorter.** Its three
+  `obtain`s of `δ > 0 ∧ …` name the parts directly, so the `have` claims
+  that took them apart are gone. It is still 13/13 with Lean and natively.
+
 ## 0.27.0
 
 A new example, `example/lean_to_prooflang/continuity`, covers ε–δ

@@ -1423,8 +1423,8 @@ final class _ModuleElaborator {
           case ObtainStep(
             :final witness,
             :final type,
-            :final hypothesis,
-            :final statement,
+            :final hypotheses,
+            :final statements,
             :final justification,
           ):
             final t = _elabType(type);
@@ -1434,15 +1434,25 @@ final class _ModuleElaborator {
               ContextKind.variable,
               span: witness.span,
             );
-            final fact = _elab(statement, expected: IrSort.prop);
-            _expectProp(fact, statement);
+            // Each part under the context and the witness (they are one
+            // `∧`: a part does not see the names of those before it).
+            final parts = <IrTerm>[];
+            for (final statement in statements) {
+              final part = _elab(statement, expected: IrSort.prop);
+              _expectProp(part, statement);
+              parts.add(part.term);
+            }
             _defaultLiterals();
+            // `P₁ ∧ (P₂ ∧ … Pₙ)`, nested to the right as `∧` parses.
+            final fact = parts.reversed.reduce(
+              (right, left) => IrBinary(IrBinaryOp.and, left, right),
+            );
             // `∃ x : T, P` under the context before the witness.
             final claim = IrQuant(
               IrQuantKind.exists,
               IrBinder(witness.name, closed(t.term, s.span)),
               null,
-              _finish(_abstractAll(fact.term, [...ids(), x.fvar.id]), s.span),
+              _finish(_abstractAll(fact, [...ids(), x.fvar.id]), s.span),
               span: s.span,
             );
             // The claim's own proof is in the context before the witness:
@@ -1457,7 +1467,7 @@ final class _ModuleElaborator {
               steps.add(
                 IrObtain(
                   witness.name,
-                  hypothesis.name,
+                  [for (final h in hypotheses) h.name],
                   claim,
                   proof,
                   id: _hasher.hashSequent(_finishTelescope(locals), claim),
@@ -1465,16 +1475,12 @@ final class _ModuleElaborator {
                 ),
               );
             }
-            locals
-              ..add(x)
-              ..add(
-                _push(
-                  hypothesis.name,
-                  fact.term,
-                  ContextKind.hypothesis,
-                  span: hypothesis.span,
-                ),
+            locals.add(x);
+            for (final (i, h) in hypotheses.indexed) {
+              locals.add(
+                _push(h.name, parts[i], ContextKind.hypothesis, span: h.span),
               );
+            }
             goalChanged = true;
           case SupposeStep(:final name):
             // A proof by contradiction: the negated goal, then `False`.

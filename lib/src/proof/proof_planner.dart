@@ -171,10 +171,12 @@ final class IntroPlan extends StepPlan {
 }
 
 /// `obtain`: the claim [statement] (`∃ x : T, P`) proved by [plan] under
-/// [context]; then the witness [witness] and the fact [hypothesis] join it.
+/// [context]; then the witness [witness] and the fact join it, under the
+/// one name of [hypotheses] or (since 0.28.0) in parts, one per name
+/// ([IrObtain.parts]).
 final class ObtainPlan extends StepPlan {
   final String witness;
-  final String hypothesis;
+  final List<String> hypotheses;
   final IrQuant statement;
   @override
   final List<IrContextEntry> context;
@@ -182,7 +184,7 @@ final class ObtainPlan extends StepPlan {
 
   ObtainPlan(
     this.witness,
-    this.hypothesis,
+    this.hypotheses,
     this.statement,
     this.context,
     this.plan,
@@ -532,25 +534,27 @@ final class ProofPlanner {
               planned.add(
                 ObtainPlan(
                   ob.witness,
-                  ob.hypothesis,
+                  ob.hypotheses,
                   ob.statement,
                   sub.context,
                   plan(sub),
                 ),
               );
-              context
-                ..add(
+              context.add(
+                IrContextEntry(
+                  IrBinder(ob.witness, ob.statement.binder.type),
+                  ContextKind.variable,
+                ),
+              );
+              // The fact, or each of its parts under its name (0.28.0).
+              for (final (i, part) in ob.parts.indexed) {
+                context.add(
                   IrContextEntry(
-                    IrBinder(ob.witness, ob.statement.binder.type),
-                    ContextKind.variable,
-                  ),
-                )
-                ..add(
-                  IrContextEntry(
-                    IrBinder(ob.hypothesis, ob.statement.body),
+                    IrBinder(ob.hypotheses[i], part),
                     ContextKind.hypothesis,
                   ),
                 );
+              }
             case IrSuppose(:final entry):
               planned.add(SupposePlan(entry, List.unmodifiable(context)));
               context.add(entry);

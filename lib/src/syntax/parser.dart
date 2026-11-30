@@ -1084,7 +1084,8 @@ final class Parser {
         _expectLineEnd('after the introduced names');
         return IntroStep(_spanFrom(stepStart), names);
       case 'obtain':
-        // `obtain x ∈ T, h: P`: the witness and its type, then the fact.
+        // `obtain x ∈ T, h: P`: the witness and its type, then the fact,
+        // in parts since 0.28.0 (`h₁: P₁, h₂: P₂`, their `∧`).
         final witness = _expectIdentifier("after 'obtain'");
         if (!_accept(TokenKind.mem)) {
           _expectColon('after the witness name');
@@ -1093,9 +1094,14 @@ final class Parser {
         // domain after `∈`).
         final type = _parseExpr(BinaryOperator.relationPower + 1);
         _expect(TokenKind.comma, 'after the witness type');
-        final hypothesis = _expectIdentifier('naming the obtained fact');
-        _expectColon('after the fact name');
-        final statement = _parseExpr();
+        final hypotheses = <Identifier>[];
+        final statements = <Expr>[];
+        do {
+          hypotheses.add(_expectIdentifier('naming the obtained fact'));
+          _expectColon('after the fact name');
+          // A part ends at a top-level `,` (a quantifier's body included).
+          statements.add(_parseExpr());
+        } while (_accept(TokenKind.comma));
         _expectLineEnd('after the obtained fact');
         // Parsed before the span is taken, so the span covers it.
         final proof = justification();
@@ -1103,8 +1109,8 @@ final class Parser {
           _spanFrom(stepStart),
           witness,
           type,
-          hypothesis,
-          statement,
+          hypotheses,
+          statements,
           proof,
         );
       case 'use':

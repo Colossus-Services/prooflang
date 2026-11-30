@@ -181,14 +181,14 @@ abstract final class IrJson {
             },
             IrObtain(
               :final witness,
-              :final hypothesis,
+              :final hypotheses,
               :final statement,
               proof: final obtained,
             ) =>
               {
                 'kind': 'obtain',
                 'witness': witness,
-                'hypothesis': hypothesis,
+                'hypotheses': hypotheses,
                 'statement': term(statement),
                 'proof': proof(obtained),
               },

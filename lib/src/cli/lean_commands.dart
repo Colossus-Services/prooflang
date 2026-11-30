@@ -626,8 +626,8 @@ final class ExplainCommand extends _LeanCommand {
     IrHave(:final name) => 'have $name',
     IrIntro(:final entries) =>
       'intro ${entries.map((e) => e.binder.name).join(', ')}',
-    IrObtain(:final witness, :final hypothesis) =>
-      'obtain $witness, $hypothesis',
+    IrObtain(:final witness, :final hypotheses) =>
+      'obtain $witness, ${hypotheses.join(', ')}',
     IrUse() => 'use',
     IrSuppose(:final entry) => 'suppose ${entry.binder.name}',
   };
