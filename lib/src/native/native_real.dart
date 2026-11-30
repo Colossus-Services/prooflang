@@ -230,7 +230,7 @@ extension _RealArithmetic on NativeProver {
   /// hypothesis and of a helper's statement, through other instance terms)
   /// failed for want of fuel. Still conservative: false only where those
   /// rules say so.
-  static bool _mayBeDefEq(TypeChecker tc, Expr a, Expr b, [int depth = 0]) {
+  bool _mayBeDefEq(TypeChecker tc, Expr a, Expr b, [int depth = 0]) {
     final (ha, xa) = appSpine(a);
     final (hb, xb) = appSpine(b);
     // A `let` (or a local the checker does not know) may unfold.
@@ -242,6 +242,12 @@ extension _RealArithmetic on NativeProver {
       }
     }
 
+    // An application of one of [_structuralHeads] at ℝ (its first argument
+    // the type): the rules below that say "cannot be" hold for ℝ's
+    // instances only. At ℕ, `n + 0` reduces to `n`.
+    bool structuralAtReal(String head, List<Expr> xs) =>
+        _structuralHeads.contains(head) && xs.isNotEmpty && _isReal(xs[0]);
+
     switch ((ha, hb)) {
       case (final FVar fa, final FVar fb) when fa.id != fb.id:
         return mayUnfold(fa) || mayUnfold(fb);
@@ -250,24 +256,20 @@ extension _RealArithmetic on NativeProver {
         final rigid =
             _rigidAtomHeads.contains(nx) && _rigidAtomHeads.contains(ny);
         // Below an atom (depth > 0), ℝ's ring operations do not unfold into
-        // one another or into a rigid head either, except `a − b` into
-        // `a + −b` (ℝ's `Sub` is `fun a b ↦ a + −b`).
+        // one another or into a rigid head either, except where ℝ's
+        // instances define one by another: `a − b` is `a + −b`, `a / b` is
+        // `a · b⁻¹`, and `a ^ n` unfolds into products.
         final structural =
-            depth > 0 &&
-            _structuralHeads.contains(nx) &&
-            _structuralHeads.contains(ny);
+            depth > 0 && structuralAtReal(nx, xa) && structuralAtReal(ny, xb);
         if (!rigid && !structural) return true;
         if ({nx, ny}.containsAll(const ['abs', 'Max.max'])) return true;
         return structural &&
-            ({nx, ny}.containsAll(const ['HAdd.hAdd', 'HSub.hSub']) ||
-                {nx, ny}.containsAll(const ['HSub.hSub', 'Neg.neg']));
+            _unfoldingPairs.any((pair) => {nx, ny}.containsAll(pair));
       // An opaque local's application (`g x`) against one of a structural
-      // head (`|t|`, `p - q`): neither reduces to the other.
-      case (final FVar f, Const(name: final c))
-          when _structuralHeads.contains('$c'):
+      // head at ℝ (`|t|`, `p - q`): neither reduces to the other.
+      case (final FVar f, Const(name: final c)) when structuralAtReal('$c', xb):
         return mayUnfold(f);
-      case (Const(name: final c), final FVar f)
-          when _structuralHeads.contains('$c'):
+      case (Const(name: final c), final FVar f) when structuralAtReal('$c', xa):
         return mayUnfold(f);
       default:
         break;
@@ -296,6 +298,17 @@ extension _RealArithmetic on NativeProver {
     'HMul.hMul',
     'Neg.neg',
   };
+
+  /// Pairs of [_structuralHeads] that ℝ's instances define one by the
+  /// other, so [_mayBeDefEq] leaves them to the kernel: `Sub` is `a + −b`,
+  /// `Div` is `a · b⁻¹`, and `Monoid.npow` unfolds into products.
+  static const _unfoldingPairs = [
+    ['HAdd.hAdd', 'HSub.hSub'],
+    ['HSub.hSub', 'Neg.neg'],
+    ['HDiv.hDiv', 'HMul.hMul'],
+    ['HDiv.hDiv', 'Inv.inv'],
+    ['HPow.hPow', 'HMul.hMul'],
+  ];
 
   /// [t]'s polynomial, or null past [_maxRealMonomials]. Compared by
   /// [_realRingEq] before the kernel evaluates anything, and the rows of
@@ -1206,7 +1219,9 @@ extension _RealArithmetic on NativeProver {
     final (h, xs) = appSpine(atom);
     if (h is! Const || '${h.name}' != 'HDiv.hDiv') return false;
     if (xs.length != 6 || !_isReal(xs[0])) return false;
-    final d = _realPolynomial(_realTerm(tc, xs[5], atoms));
+    // Read into a copy: a denominator that is no constant (`|g a| + 1`)
+    // must not register its atoms past the limit.
+    final d = _realPolynomial(_realTerm(tc, xs[5], [...atoms]));
     if (d == null || !d.keys.every((m) => m.isEmpty)) return false;
     return d['']?.isPositive ?? false;
   }
@@ -1312,9 +1327,9 @@ extension _RealArithmetic on NativeProver {
   }
 
   /// [_maxProductFacts] of [inequalities] for the nonlinear round: the last
-  /// (the negated goal), then those sharing the most atoms with it (less
-  /// the atoms they do not share, since 0.35.0), the latest first among
-  /// equals (since 0.29.0; the latest only before). A
+  /// (the negated goal), then those sharing the most atoms with it, those
+  /// bringing fewer other atoms first among equals (since 0.35.0), then the
+  /// latest (since 0.29.0; the latest only before). A
   /// product the goal needs is of facts about its own atoms (`|c| + 1 > 0`
   /// times `|Q| < ε / (|c| + 1)` for `(|c| + 1) · |Q| < …`), wherever the
   /// steps put them. Kept in their order. For [_withProducts].
@@ -1337,18 +1352,19 @@ extension _RealArithmetic on NativeProver {
       for (final f in inequalities) atomsOf(_realTerm(tc, f.term, atoms)),
     ];
     final goal = of.last;
-    // Atoms shared with the goal, less those that are not (since 0.35.0):
-    // `|d| + 1 > 0` (one atom, the goal's) beside `|x − a| < δ` (one
-    // shared, one not) for `(|d| + 1)·|x − a| < (|d| + 1)·(ε / (|d| + 1))`.
-    int relevance(int i) {
-      final shared = of[i].intersection(goal).length;
-      return shared - (of[i].length - shared);
-    }
+    // The atoms shared with the goal, then (since 0.35.0) the fewer brought
+    // that are not: `|d| + 1 > 0` (one atom, the goal's) before `|x − a| <
+    // δ` (one shared, one not) for `(|d| + 1)·|x − a| < (|d| + 1)·(ε / (|d|
+    // + 1))`. Only a tie-break: a fact sharing more atoms is still first.
+    int shared(int i) => of[i].intersection(goal).length;
+    int brought(int i) => of[i].length - shared(i);
 
     final ranked = [for (var i = 0; i < inequalities.length - 1; i++) i]
       ..sort((i, j) {
-        final byRelevance = relevance(j).compareTo(relevance(i));
-        return byRelevance != 0 ? byRelevance : j.compareTo(i);
+        final byShared = shared(j).compareTo(shared(i));
+        if (byShared != 0) return byShared;
+        final byBrought = brought(i).compareTo(brought(j));
+        return byBrought != 0 ? byBrought : j.compareTo(i);
       });
     final chosen = {
       ...ranked.take(_maxProductFacts - 1),
@@ -1536,9 +1552,15 @@ extension _RealArithmetic on NativeProver {
     final result = [...scaled];
     for (var i = 0; i + 1 < facts.length; i++) {
       if (!facts[i].equation || !facts[i + 1].equation) continue;
-      final (_, x) = appSpine(facts[i].proof);
-      final (_, y) = appSpine(facts[i + 1].proof);
-      // The same equation: the same sides and proof, under the two helpers.
+      final (hx, x) = appSpine(facts[i].proof);
+      final (hy, y) = appSpine(facts[i + 1].proof);
+      // The same equation: the same sides and proof, under the two helpers
+      // (one each: two of the same half would not cancel).
+      if (hx is! Const || hy is! Const) continue;
+      if ('${hx.name}' != '$_realHelpers.sub_nonneg_of_eq' ||
+          '${hy.name}' != '$_realHelpers.sub_nonneg_of_eq\'') {
+        continue;
+      }
       if (x.length != 3 || y.length != 3) continue;
       if (x[0] != y[0] || x[1] != y[1] || x[2] != y[2]) continue;
       final common = result[i] < result[i + 1] ? result[i] : result[i + 1];

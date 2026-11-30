@@ -1212,6 +1212,7 @@ theorem nested(c ∈ ℝ): (∃ k ∈ ℕ: k = 0) ∧ ∀ ε ∈ ℝ: ε > 0 →
     const source = '''
 theorem triangle(s, p, q, r, e ∈ ℝ, same: |s| = |p + q + r|, hp: |p| < e / 3, hq: |q| < e / 3, hr: |r| < e / 3): |s| < e
 theorem late(f, g, k: ℝ → ℝ, x, a, d₁, d₂, ε, δ₁, δ₂, δ₃ ∈ ℝ, q: (k(x) - k(a)) / (x - a) - (d₁ * g(a) + f(a) * d₂) = ((f(x) - f(a)) / (x - a) - d₁) * g(x) + d₁ * (g(x) - g(a)) + f(a) * ((g(x) - g(a)) / (x - a) - d₂), hε: ε > 0, p₁: |g(a)| + 1 > 0, p₂: |f(a)| + 1 > 0, p₃: |d₁| + 1 > 0, hδ₁: δ₁ > 0, hδ₂: δ₂ > 0, hδ₃: δ₃ > 0, hx: 0 < |x - a| ∧ |x - a| < min(δ₁, min(δ₂, δ₃)), e₁: |(f(x) - f(a)) / (x - a) - d₁| < ε / 3 / (|g(a)| + 1), e₂: |(g(x) - g(a)) / (x - a) - d₂| < ε / 3 / (|f(a)| + 1), e₃: |g(x) - g(a)| < min(1, ε / 3 / (|d₁| + 1)), gx: |g(x)| ≤ |g(a)| + 1, b₁: |((f(x) - f(a)) / (x - a) - d₁) * g(x)| < ε / 3, b₂: |d₁ * (g(x) - g(a))| < ε / 3, b₃: |f(a) * ((g(x) - g(a)) / (x - a) - d₂)| < ε / 3): |((f(x) - f(a)) / (x - a) - d₁) * g(x) + d₁ * (g(x) - g(a)) + f(a) * ((g(x) - g(a)) / (x - a) - d₂)| < ε
+theorem natural(u: ℕ → ℝ, n ∈ ℕ, h: u(n + 1 - 1) ≤ 1): u(n) < 2
 theorem ranked(f: ℝ → ℝ, d, a, δ, ε, x ∈ ℝ, hε: ε > 0, p: δ > 0, hd: |d| + 1 > 0, hx: |x - a| < min(δ, ε / (|d| + 1)), m₁: min(δ, ε / (|d| + 1)) ≤ δ, m₂: min(δ, ε / (|d| + 1)) ≤ ε / (|d| + 1), close: |x - a| < δ, b: |f(x) - f(a)| ≤ (|d| + 1) * |x - a|, c: |x - a| < ε / (|d| + 1)): (|d| + 1) * |x - a| < (|d| + 1) * (ε / (|d| + 1))
 ''';
     late NativeModule m;
@@ -1237,6 +1238,13 @@ theorem ranked(f: ℝ → ℝ, d, a, δ, ε, x ∈ ℝ, hε: ε > 0, p: δ > 0, 
       // `q`'s quotients and products come first and push `ε / 3` past the
       // atoms `linarith` looks into; `3 · (ε / 3) = ε` must still be known.
       expect(prover('late'), isTrue);
+    });
+
+    test('atoms whose arguments differ only at ℕ still reach the kernel', () {
+      // `n + 1 - 1` reduces to `n` at ℕ: `u(n + 1 - 1)` and `u(n)` are one
+      // atom. The "cannot be equal" rules for `+`, `−` hold at ℝ only (a
+      // guard: the prover may also reach it otherwise).
+      expect(prover('natural'), isTrue);
     });
 
     test('the nonlinear round keeps the facts about the goal’s atoms', () {

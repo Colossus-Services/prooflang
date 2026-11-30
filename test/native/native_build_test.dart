@@ -151,6 +151,14 @@ proof weak:
 theorem picked(f, g: ℕ → ℕ, c, e, a ∈ ℕ, hf: Above(f, c, a), hg: Above(g, e, a), he: e > 0): ∀ n ∈ ℕ: n ≥ a → g(n) > 0
 proof picked:
     strategy search
+
+theorem weak2(f: ℕ → ℕ, d, a ∈ ℕ, hd: d > 0, h: Above(f, d, a)): ∀ n ∈ ℕ: n ≥ a → f(n) > 0
+proof weak2:
+    by: intro n hn; have := h n hn; omega
+
+theorem decoy(g: ℕ → ℕ, c, e, a ∈ ℕ, he: e > 0, hg: Above(g, e, a), hc: c > 0): ∀ n ∈ ℕ: n ≥ a → g(n) > 0
+proof decoy:
+    by: apply weak2
 ''', json: true);
     final records = (jsonDecode(out) as Map)['records'] as List;
     final status = {
@@ -158,6 +166,9 @@ proof picked:
         r['declaration']: r['status'],
     };
     expect(status['M.picked'], 'verified', reason: '${unproved()}');
+    // `?d > 0` would match `hc` (the latest) and fix `?d := c`; the
+    // premise about `g` is unified first, fixing `?d := e`.
+    expect(status['M.decoy'], 'verified', reason: '${unproved()}');
   });
 
   test('never replaces the Lean-made certificate', () async {

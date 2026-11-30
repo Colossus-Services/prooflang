@@ -1685,17 +1685,61 @@ final class _Run {
   /// null. A tactic block's last resort.
   List<Expr>? _fallback(List<_Goal> goals) {
     if (!tactics.fallback) return null;
-    // First the goals whose type mentions an open metavariable (a premise
-    // `HasDerivative(g, ?d, a)` after `apply deriv_continuous`; not `?d :
-    // ℝ` itself): each unified with a hypothesis, the latest first, which
-    // assigns the metavariables (since 0.35.0). Before, the prover took the
-    // goals in order, and `?d : ℝ` first: it chose the first real at hand
-    // (`d₁`), and the premise then failed beside the `hg :
-    // HasDerivative(g, d₂, a)` that fixes it.
+    // With the premises unified first, then (that failing, its assignments
+    // undone) as before 0.35.0: in order, each to the prover.
+    final saved = _saveMetas();
+    final unifying = _fallbackOnce(goals, unifyFirst: true);
+    if (unifying != null) return unifying;
+    _restoreMetas(saved);
+    final plain = _fallbackOnce(goals, unifyFirst: false);
+    if (plain == null) _restoreMetas(saved);
+    return plain;
+  }
+
+  /// The heads of a comparison goal: [_fallbackOnce] unifies these last,
+  /// as `?d > 0` matches any positive hypothesis, and a premise of another
+  /// head (`HasDerivative(g, ?d, a)`) fixes `?d` by what it is about.
+  static const _comparisonHeads = {
+    'LT.lt',
+    'LE.le',
+    'GT.gt',
+    'GE.ge',
+    'Eq',
+    'Ne',
+  };
+
+  /// [_fallback]'s one attempt. With [unifyFirst], first the goals whose
+  /// type mentions an open metavariable (a premise `HasDerivative(g, ?d,
+  /// a)` after `apply deriv_continuous`; not `?d : ℝ` itself), comparisons
+  /// last: each unified with a hypothesis, the latest first, which assigns
+  /// the metavariables (since 0.35.0). Without it, the prover takes the
+  /// goals in order, and `?d : ℝ` first: it chose the first real at hand
+  /// (`d₁`), and the premise then failed beside the `hg :
+  /// HasDerivative(g, d₂, a)` that fixes it.
+  List<Expr>? _fallbackOnce(List<_Goal> goals, {required bool unifyFirst}) {
     final unified = <int, Expr>{};
-    for (final (i, g) in goals.indexed) {
-      if (g.meta != null && _metasResolved[g.meta!.id] != null) continue;
+    bool isComparison(int i) {
+      final (h, _) = appSpine(_subst(goals[i].type));
+      return h is Const && _comparisonHeads.contains('${h.name}');
+    }
+
+    final candidates =
+        [
+          if (unifyFirst)
+            for (final (i, g) in goals.indexed)
+              if ((g.meta == null || _metasResolved[g.meta!.id] == null) &&
+                  _hasMeta(_subst(g.type)))
+                i,
+        ]..sort((i, j) {
+          final byKind = (isComparison(i) ? 1 : 0).compareTo(
+            isComparison(j) ? 1 : 0,
+          );
+          return byKind != 0 ? byKind : i.compareTo(j);
+        });
+    for (final i in candidates) {
+      final g = goals[i];
       final type = _subst(g.type);
+      // An earlier unification may have closed its metavariables.
       if (!_hasMeta(type)) continue;
       for (final h in g.context.reversed) {
         final snapshot = _saveMetas();

@@ -261,8 +261,9 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.mul_le_mul_of_nonneg_right',
   // Since 0.32.0: `x ^ (n + 1)` rewritten by the native ring.
   'ProofLang.Native.Real.pow_succ',
-  // Since 0.35.0: a quotient times its denominator, and the triangle
-  // inequality (also an atom fact for `linarith`).
+  // Since 0.35.0, for tactic blocks: a quotient times its denominator, the
+  // triangle inequality of a difference, and the other lemmas the
+  // derivatives example's tactic proofs cite.
   'ProofLang.Native.Real.div_mul_cancel₀', 'ProofLang.Native.Real.one_pos',
   'ProofLang.Native.Real.abs_nonneg',
   'ProofLang.Native.Real.abs_sub_le\'',

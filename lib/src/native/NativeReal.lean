@@ -243,7 +243,9 @@ theorem div_self {a : ℝ} (h : a ≠ 0) : a / a = 1 := _root_.div_self h
 -- Since 0.35.0, for the derivatives example: a quotient times its nonzero
 -- denominator (`f x − f a` as the difference quotient times `x − a`), and
 -- the triangle inequality of a difference (`abs_add_le`, above, of a sum),
--- both also facts `linarith` adds about its atoms.
+-- both for tactic blocks only. `linarith`'s own atom facts are other
+-- helpers (`mul_div_cancel_of_pos`, `abs_add_le`), and it splits no
+-- `|p − q|`.
 theorem div_mul_cancel₀ (a : ℝ) {b : ℝ} (h : b ≠ 0) : a / b * b = a :=
   _root_.div_mul_cancel₀ a h
 
