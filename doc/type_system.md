@@ -75,8 +75,11 @@ over metavariables. That is enough for what the surface syntax needs:
   at ℝ with `n ∈ ℕ` is `1 / (↑n + 1)`, real division, never `↑(1 / (n +
   1))`. A call's arguments keep their own types (`g(n - 1)` with `g` on ℕ
   is truncated subtraction, its result cast), and natural division under a
-  cast takes an explicit ascription, `(1 / (n + 1) : ℕ)`. Until 0.23.0, the
-  smaller operand was cast whole.
+  cast takes an explicit ascription, `(1 / (n + 1) : ℕ)`. A leaf also takes
+  a declared `coercion f` (`-p` at ℤ is `-f(p)`). Until 0.23.0, the smaller
+  operand was cast whole. Two forms Lean rejects are errors here too: `∣`
+  between different number types (it is no `binrel%`; ascribe a side), and
+  `|·|` on ℕ (no additive group; ascribe the operand to ℤ or ℝ).
 - coercion through a visible user coercion `f: A → B` where a `B` (or a
   type above `B` in the tower) is expected and an `A` is given. The
   inserted call is an ordinary `f(x)` in the IR, so it hashes exactly as if

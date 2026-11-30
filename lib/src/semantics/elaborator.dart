@@ -2136,6 +2136,21 @@ final class _ModuleElaborator {
         return _elabArithmetic(e, expected);
       case AbsExpr(:final operand):
         final x = _elab(operand, expected: expected);
+        // Mathlib's `|·|` needs an additive group: none on ℕ (Lean fails to
+        // synthesize `AddGroup ℕ`). Inside a larger tree `|n - m|` is a leaf,
+        // its body truncated subtraction: an error here, not a later one in
+        // Lean.
+        if (_numericRank(x.type) == 0) {
+          _fail(
+            TypeCodes.typeMismatch,
+            s,
+            "'|·|' needs a type with negation, but '${operand.span.text}' "
+            'has type ${_pp(x.type)}',
+            hints: [
+              'ascribe the operand to ℤ or ℝ: `|(${operand.span.text} : ℤ)|`',
+            ],
+          );
+        }
         return (term: IrUnary(IrUnaryOp.abs, x.term, span: s), type: x.type);
       // `Type(u)` / `Sort(u)`: a sort at a universe level (`Type(u)` is
       // `Sort(u + 1)`, as in Lean).
@@ -2483,7 +2498,8 @@ final class _ModuleElaborator {
     }
   }
 
-  /// The leaves of [tree], left to right.
+  /// The leaves of [tree], left to right. For [_treeType], which reads
+  /// their types for the largest number type.
   static Iterable<_ArithLeaf> _leaves(_Arith tree) sync* {
     switch (tree) {
       case _ArithLeaf():
@@ -2500,7 +2516,8 @@ final class _ModuleElaborator {
 
   /// The type the [trees] share: the largest number type among their
   /// leaves' types and [expected] (when it is one); else the first leaf's
-  /// type, every other leaf unified with it.
+  /// type, every other leaf unified with it (by [_arithTerm]). For
+  /// [_elabArithmetic] (one tree) and [_elabComparison] (both sides).
   IrTerm _treeType(List<_Arith> trees, IrTerm? expected) {
     IrTerm? best;
     var bestRank = -1;
@@ -2521,22 +2538,16 @@ final class _ModuleElaborator {
     return best ?? _leaves(trees.first).first.typed.type;
   }
 
-  /// [tree] as an IR term at [type]: each leaf unified with it, or cast up
-  /// to it when the leaf is a smaller number (`IrCoe`, at the leaf).
+  /// [tree] as an IR term at [type]: each leaf unified with it, or coerced
+  /// to it (`IrCoe` at the leaf for a smaller number, or a declared
+  /// coercion). Called by [_elabArithmetic] and [_elabComparison] once
+  /// [_treeType] has fixed the type.
   IrTerm _arithTerm(_Arith tree, IrTerm type) {
     switch (tree) {
+      // Unified, or coerced as any term is (`_coerceTo`): up the number
+      // tower, or by a declared `coercion f` (`-p` at ℤ is `-taxicab(p)`).
       case _ArithLeaf(:final source, :final typed):
-        if (_unifier.unify(typed.type, type)) return typed.term;
-        final from = _numericRank(typed.type), to = _numericRank(type);
-        if (from != null && to != null && from < to) {
-          return IrCoe(typed.term, _meta.instantiate(type), span: source.span);
-        }
-        _fail(
-          TypeCodes.typeMismatch,
-          source.span,
-          "type mismatch: '${source.span.text}' has type ${_pp(typed.type)}, "
-          'but the other side has type ${_pp(type)}',
-        );
+        return _coerceTo(typed, type, source).term;
       case _ArithBinary(:final op, :final left, :final right, :final span):
         return IrBinary(
           op,
@@ -2655,10 +2666,27 @@ final class _ModuleElaborator {
           BinaryOperator.ge:
         return _elabComparison(e);
 
-      // Divisibility is no `binrel%` in Lean: its sides meet as two terms.
+      // Divisibility is no `binrel%` in Lean: its left side fixes the type,
+      // and a right side of another number type is an error there (no cast
+      // is inserted). So here too: casting either side whole would change
+      // its meaning (`↑(n - 1) ∣ a`, truncated subtraction).
       case BinaryOperator.divides:
         final l = _elab(e.left);
         final r = _elab(e.right);
+        final lr = _numericRank(l.type), rr = _numericRank(r.type);
+        if (lr != null && rr != null && lr != rr) {
+          _fail(
+            TypeCodes.typeMismatch,
+            e.right.span,
+            "type mismatch: the sides of '∣' have types ${_pp(l.type)} and "
+            '${_pp(r.type)}',
+            hints: [
+              'divisibility takes one number type, as in Lean: ascribe a '
+                  'side, e.g. `(${e.left.span.text} : ${_pp(r.type)}) ∣ '
+                  '${e.right.span.text}`',
+            ],
+          );
+        }
         final (lt, rt, _) = _sameType(l, r, e.right);
         return _prop(IrBinary(IrBinaryOp.dvd, lt, rt, span: s));
 
@@ -2693,15 +2721,16 @@ final class _ModuleElaborator {
           type: collectionType,
         );
 
-      // `+ - * / % ^` are `binop%` trees, elaborated before this switch
-      // (`_elabArithmetic`).
+      // `+ - * / % ^` are `binop%` trees, which `_elabCore` sends to
+      // `_elabArithmetic` with the expected type before this method: here
+      // they would lose it.
       case BinaryOperator.add ||
           BinaryOperator.sub ||
           BinaryOperator.mul ||
           BinaryOperator.div ||
           BinaryOperator.mod ||
           BinaryOperator.pow:
-        return _elabArithmetic(e, null);
+        throw StateError('arithmetic reached _elabBinary: use _elabArithmetic');
 
       case BinaryOperator.compose:
         final f = _elab(e.left);

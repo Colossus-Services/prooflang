@@ -84,6 +84,42 @@ void main() {
     );
   });
 
+  test('a declared coercion applies at a leaf too', () {
+    // `coercion taxicab`: `-p` and `p + 1` at ℤ are `-taxicab(p)` and
+    // `taxicab(p) + 1`, as a lone `p` at ℤ is `taxicab(p)`.
+    const point =
+        'structure Point2:\n'
+        '    x: ℤ\n'
+        '    y: ℤ\n'
+        'definition taxicab(p: Point2) → ℤ: |p.x| + |p.y|\n'
+        'coercion taxicab\n';
+    same(
+      '${point}definition f(p: Point2) → ℤ: -p\ntheorem t(p: Point2): f(p) = f(p)',
+      '${point}definition f(p: Point2) → ℤ: -taxicab(p)\n'
+          'theorem t(p: Point2): f(p) = f(p)',
+    );
+    same(
+      '${point}definition f(p: Point2) → ℤ: p + 1\n'
+          'theorem t(p: Point2): f(p) = f(p)',
+      '${point}definition f(p: Point2) → ℤ: taxicab(p) + 1\n'
+          'theorem t(p: Point2): f(p) = f(p)',
+    );
+  });
+
+  test('`∣` takes one number type, as in Lean: mixed sides are an error', () {
+    // Lean rejects `n - 1 ∣ a` (ℕ, ℤ); a whole-side cast would be
+    // `↑(n - 1) ∣ a`, truncated subtraction.
+    final c = compileOne('theorem t(n ∈ ℕ, a ∈ ℤ): n - 1 ∣ a\n');
+    expect(c.hasErrors, isTrue);
+    expectClean(compileOne('theorem t(n ∈ ℕ, a ∈ ℤ): (n - 1 : ℤ) ∣ a\n'));
+  });
+
+  test('`|·|` on ℕ is an error, as in Lean (no `AddGroup ℕ`)', () {
+    final c = compileOne('theorem t(n, m ∈ ℕ, x ∈ ℝ): |n - m| ≤ x\n');
+    expect(c.hasErrors, isTrue);
+    expectClean(compileOne('theorem t(n, m ∈ ℕ, x ∈ ℝ): |(n - m : ℝ)| ≤ x\n'));
+  });
+
   test('operands of unrelated types are still an error', () {
     final c = compileOne('theorem t(n ∈ ℕ, p: Prop): n + p = n\n');
     expect(c.hasErrors, isTrue);
