@@ -213,6 +213,50 @@ proof t:
     },
   );
 
+  test('strategy automatic knows the supremum’s facts (0.38.0)', () async {
+    // `x ≤ Sup(S)` from `x ∈ S` and a bound (`le_csSup`), `Sup(S) ≤ b` from
+    // a bound of a nonempty set (`csSup_le`), each through the project's
+    // definitions, then linear arithmetic. Without a bound, nothing.
+    final (out, _) = await build('''
+module M
+
+extern Sup(S: Set(ℝ)) → ℝ = sSup from Mathlib.Algebra.Order.Archimedean.Real.Basic
+
+definition UpperBound(S: Set(ℝ), b ∈ ℝ) → Prop:
+    ∀ x ∈ S: x ≤ b
+
+definition BoundedAbove(S: Set(ℝ)) → Prop:
+    ∃ b ∈ ℝ: UpperBound(S, b)
+
+theorem below(S: Set(ℝ), x ∈ ℝ, hS: BoundedAbove(S), hx: x ∈ S, h3: Sup(S) < 3): x < 3
+proof below:
+    strategy automatic
+
+theorem least(S: Set(ℝ), b ∈ ℝ, hne: ∃ y ∈ ℝ: y ∈ S, hb: UpperBound(S, b)): Sup(S) - 1 < b
+proof least:
+    strategy automatic
+
+theorem unbounded(S: Set(ℝ), x ∈ ℝ, hx: x ∈ S): x ≤ Sup(S)
+proof unbounded:
+    strategy automatic
+
+theorem inline(S: Set(ℝ), b ∈ ℝ, hne: ∃ y ∈ ℝ: y ∈ S, hb: ∀ x ∈ S: x ≤ b): Sup(S) ≤ b + 1
+proof inline:
+    strategy automatic
+''', json: true);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    final status = {
+      for (final r in records.cast<Map<String, Object?>>())
+        r['declaration']: r['status'],
+    };
+    expect(status['M.below'], 'verified', reason: '${unproved()}');
+    expect(status['M.least'], 'verified', reason: '${unproved()}');
+    // A bound written inline: `b` from its conclusion, as Lean infers it.
+    expect(status['M.inline'], 'verified', reason: '${unproved()}');
+    // False for an unbounded `S` (`sSup` is 0 there): no fact, no proof.
+    expect(status['M.unbounded'], isNot('verified'));
+  });
+
   test('never replaces the Lean-made certificate', () async {
     // What `build --certify` wrote stands for a Lean-made certificate.
     final lean = Directory(p.join(tmp.path, 'generated', 'certificate'))

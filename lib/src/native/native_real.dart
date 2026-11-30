@@ -935,6 +935,25 @@ extension _RealArithmetic on NativeProver {
     bool nonlinear = true,
   }) {
     if (!_realHelpersAvailable) return null;
+    final outerHyps = _linarithHyps;
+    final outerCache = _supremumFactsCache;
+    _linarithHyps = hyps;
+    _supremumFactsCache = {};
+    try {
+      return _realLinarithWith(tc, goal, hyps, nonlinear: nonlinear);
+    } finally {
+      _linarithHyps = outerHyps;
+      _supremumFactsCache = outerCache;
+    }
+  }
+
+  /// [_realLinarith], with [_linarithHyps] set.
+  Expr? _realLinarithWith(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps, {
+    required bool nonlinear,
+  }) {
     final facts = [
       for (final (proof, type) in _facts(tc, hyps))
         ..._realFactsOf(tc, proof, type),
@@ -1207,6 +1226,139 @@ extension _RealArithmetic on NativeProver {
     return _certify(tc, [...extended, ...known], atoms);
   }
 
+  /// The proofs of what [_linarithHyps] give about `sSup S` (since 0.38.0),
+  /// each checked by the kernel (a candidate that does not typecheck is
+  /// left out):
+  /// - `le_csSup hb hx : x ≤ sSup S`, for each `hx : x ∈ S` and each other
+  ///   hypothesis `hb` mentioning `S` (one that is `BddAbove S`, up to the
+  ///   definitions it unfolds to: the project's `BoundedAbove(S)`);
+  /// - `csSup_le hne hub : sSup S ≤ b`, for each two hypotheses mentioning
+  ///   `S`, `hne` nonemptiness and `hub` a bound, `b` a real argument of
+  ///   `hub`'s statement (`UpperBound(S, b)`).
+  ///
+  /// For [_atomFacts]: what `strategy automatic` knows of the supremum.
+  List<Expr> _supremumFacts(TypeChecker tc, Expr s) =>
+      _supremumFactsCache[s] ??= _supremumFactsOf(tc, s);
+
+  /// The most candidates [_supremumFactsOf] checks for one set: each is a
+  /// kernel check through `BddAbove`/`upperBounds` (since 0.38.0).
+  static const _maxSupremumCandidates = 16;
+
+  /// The reduction budget of each candidate's check in [_supremumFactsOf],
+  /// apart from the `linarith`'s own: a failing one (a hypothesis of
+  /// another shape) must not starve the certificate after it.
+  static const _supremumCandidateFuel = 200000;
+
+  /// [_supremumFacts], computed.
+  List<Expr> _supremumFactsOf(TypeChecker tc, Expr s) {
+    final memberships = <(FVar, Expr)>[];
+    final others = <(FVar, Expr)>[];
+    const sup = 'SupSet.sSup';
+    for (final h in _linarithHyps) {
+      final Expr type;
+      try {
+        type = tc.whnfCore(tc.localOf(h).type);
+      } on KernelError {
+        continue;
+      }
+      final (head, args) = appSpine(type);
+      if (head is Const &&
+          '${head.name}' == 'Membership.mem' &&
+          args.length == 5 &&
+          args[3] == s) {
+        memberships.add((h, args[4]));
+        continue;
+      }
+      // About `S` itself, not only through `Sup(S)` (`h: Sup(S) < 3`
+      // bounds nothing).
+      final all = _countTerm(type, s);
+      final insideSup = _countTerm(type, s, under: sup);
+      if (all > insideSup) others.add((h, type));
+    }
+    // A candidate, if the kernel accepts it (the hypothesis is of the
+    // premise's type, through definitions), within a budget of its own.
+    var candidates = 0;
+    Expr? checked(Expr proof) {
+      if (candidates++ >= _maxSupremumCandidates) return null;
+      final ok = NativeProver._withinFuel(tc, _supremumCandidateFuel, () {
+        try {
+          tc.infer(proof);
+          return true;
+        } on KernelError {
+          return null;
+        } on StackOverflowError {
+          return null;
+        }
+      });
+      return ok == true ? proof : null;
+    }
+
+    final out = <Expr>[];
+    for (final (hb, _) in others) {
+      for (final (hx, x) in memberships) {
+        final p = checked(mkApp(_helper('le_csSup'), [s, x, hb, hx]));
+        if (p != null) out.add(p);
+      }
+    }
+    for (final (hne, _) in others) {
+      for (final (hub, type) in others) {
+        if (hub == hne) continue;
+        for (final b in _boundCandidates(type, s)) {
+          final p = checked(mkApp(_helper('csSup_le'), [s, b, hne, hub]));
+          if (p != null) out.add(p);
+        }
+      }
+    }
+    return out;
+  }
+
+  /// The `b`s a bound [type] may be about: the real arguments of a
+  /// definition's application (`UpperBound(S, b)`), or the right side of
+  /// the comparison an inline bound concludes (`∀ x, x ∈ S → x ≤ b`). For
+  /// [_supremumFactsOf]'s `csSup_le`.
+  static List<Expr> _boundCandidates(Expr type, Expr s) {
+    var t = type;
+    while (t is Pi) {
+      t = t.body;
+    }
+    if (!identical(t, type)) {
+      final (le, args) = appSpine(t);
+      if (le is Const &&
+          '${le.name}' == 'LE.le' &&
+          args.length == 4 &&
+          !args[3].hasLooseBVars) {
+        return [args[3]];
+      }
+      return const [];
+    }
+    return [
+      for (final b in appSpine(type).$2)
+        if (b != s && !b.hasLooseBVars) b,
+    ];
+  }
+
+  /// How many times [term] occurs in [e] (structurally); with [under], only
+  /// those inside an application of that constant (`sSup T`). For
+  /// [_supremumFactsOf], which looks at the hypotheses about the set itself.
+  static int _countTerm(Expr e, Expr term, {String? under}) {
+    int go(Expr x, bool inside) {
+      if (x == term) return under == null || inside ? 1 : 0;
+      final (h, _) = appSpine(x);
+      final now = inside || (h is Const && '${h.name}' == under);
+      return switch (x) {
+        App(:final fn, :final arg) => go(fn, now) + go(arg, now),
+        Lam(:final type, :final body) ||
+        Pi(:final type, :final body) => go(type, now) + go(body, now),
+        Let(:final type, :final value, :final body) =>
+          go(type, now) + go(value, now) + go(body, now),
+        Proj(:final of) => go(of, now),
+        _ => 0,
+      };
+    }
+
+    return go(e, false);
+  }
+
   /// The most atoms [_atomFacts] looks at: it reads the atoms its facts
   /// mention too (`x` of `x / 2`), so the list grows while it runs. Past
   /// it, only the quotients of [_isConstantQuotient].
@@ -1260,7 +1412,11 @@ extension _RealArithmetic on NativeProver {
       // product rule's context `ε / 3` came 26th, after the quotients and
       // `|·|`s of an equation before it, and the bound `|p + q + r| < ε`
       // from three `< ε / 3` then failed for want of `3 · (ε / 3) = ε`.
-      if (i >= _maxFactAtoms && !_isConstantQuotient(tc, atom, atoms)) {
+      // Nor `sSup S` (since 0.38.0): its facts are what Lean's portfolio
+      // gives too, wherever the atom comes.
+      if (i >= _maxFactAtoms &&
+          !_isConstantQuotient(tc, atom, atoms) &&
+          '${h.name}' != 'SupSet.sSup') {
         continue;
       }
       switch ('${h.name}') {
@@ -1287,6 +1443,12 @@ extension _RealArithmetic on NativeProver {
             if (helper != null) {
               add(mkApp(_helper(helper), [operands[4], operands[5]]));
             }
+          }
+        // `sSup S` (since 0.38.0): what the hypotheses about `S` give, as
+        // `le_csSup` and `csSup_le` state it ([_supremumFacts]).
+        case 'SupSet.sSup' when xs.length == 3 && _isReal(xs[0]):
+          for (final f in _supremumFacts(tc, xs[2])) {
+            add(f);
           }
         // `min(a, b)` is at most both (since 0.27.0).
         case 'Min.min' when xs.length == 4 && _isReal(xs[0]):

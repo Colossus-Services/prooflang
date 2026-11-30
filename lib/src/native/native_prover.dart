@@ -82,6 +82,17 @@ final class NativeProver {
   /// `_atomFacts` (native_real.dart).
   int _denominatorProofs = 0;
 
+  /// The hypotheses of the ℝ `linarith` under way (since 0.38.0), for the
+  /// atom facts that need them (`_supremumFacts`, native_real.dart). Set
+  /// by `_realLinarith`, restored after it.
+  List<FVar> _linarithHyps = const [];
+
+  /// The supremum's facts for each set (`_supremumFacts`), within the ℝ
+  /// `linarith` under way: its rounds and `|·|` splits read the same atoms
+  /// again, and each fact costs kernel checks. Replaced with
+  /// [_linarithHyps].
+  Map<Expr, List<Expr>> _supremumFactsCache = {};
+
   /// Whether `--explain` asks what was tried (since 0.37.0). The plan
   /// prover then sets [explanation] around each strategy goal.
   bool explaining = false;

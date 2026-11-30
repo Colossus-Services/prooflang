@@ -187,6 +187,42 @@ void main() {
       expect(out, contains('abs_nonneg (c2)'));
     });
 
+    test('the supremum’s facts, each tried, then linarith (0.38.0)', () {
+      final out = lean(
+        'extern Sup(S: Set(ℝ)) → ℝ = sSup from '
+        'Mathlib.Algebra.Order.Archimedean.Real.Basic\n'
+        'definition UpperBound(S: Set(ℝ), b ∈ ℝ) → Prop: ∀ x ∈ S: x ≤ b\n'
+        'theorem t(S: Set(ℝ), x, b ∈ ℝ, hne: ∃ y ∈ ℝ: y ∈ S, '
+        'hb: UpperBound(S, b), hx: x ∈ S, h3: Sup(S) < 3): x - 1 < Sup(S)\n'
+        'proof t: strategy automatic\n',
+      );
+      // `le_csSup` from each other hypothesis about `S` and `hx`;
+      // `csSup_le` from each two (`hne` under its `∃`, too).
+      expect(out, contains('(try have := le_csSup hne hx)'));
+      expect(out, contains('(try have := le_csSup hb hx)'));
+      expect(out, contains('(try have := csSup_le hne hb)'));
+      expect(
+        out,
+        contains(
+          '(try have := csSup_le hb hne); (first | refine abs_lt.mpr '
+          '⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ | skip) <;> linarith',
+        ),
+      );
+      // `h3` mentions `S` only inside `Sup(S)`: it bounds nothing.
+      expect(out, isNot(contains('le_csSup h3')));
+      expect(out, isNot(contains('csSup_le h3')));
+      // Late in the portfolio, after `field_simp`.
+      expect(
+        out.indexOf('le_csSup'),
+        greaterThan(out.indexOf('(intros; field_simp; done)')),
+      );
+      // No `Sup`, no such alternative.
+      final plain = lean(
+        'theorem t(x ∈ ℝ, h: x > 0): x ≥ 0\nproof t: strategy automatic\n',
+      );
+      expect(plain, isNot(contains('le_csSup')));
+    });
+
     test('field_simp is the last alternative, and its module imported', () {
       final out = lean(
         'theorem t(e ∈ ℝ): e = e\n'
