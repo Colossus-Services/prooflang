@@ -2327,18 +2327,29 @@ final class NativeProver {
   /// A proof of an integer comparison [goal] by linear arithmetic, from
   /// [hyps] (combinations of one or two, as over ℕ) or none; an equation
   /// as `≤` both ways. A closer of [_close].
-  Expr? _intLinear(TypeChecker tc, Expr goal, List<FVar> hyps) {
+  ///
+  /// Since 0.30.0 also from the facts of each `a / b` and `a % b` in the
+  /// goal ([_intDivisionFacts]), or [divisionFacts] when the caller has
+  /// them (`_intBoundedCases` and `_intNotEqual` call this repeatedly on
+  /// one problem, and compute them once). They come before the hypotheses,
+  /// so they are tried last ([_intLeFrom] tries the newest first, within a
+  /// budget of combinations): the hypotheses' own combinations are not
+  /// crowded out. Only the goal's: a `%` in a hypothesis alone does not
+  /// add facts to every comparison.
+  Expr? _intLinear(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps, {
+    List<(Expr, Expr)>? divisionFacts,
+  }) {
     final shape = _intComparison(tc, goal);
     if (shape == null) return null;
     final (isEq, l, r) = shape;
     final les = <(Expr, Expr, Expr)>[];
     final sources = <int>[];
-    final hypotheses = _facts(tc, hyps);
-    // With the facts of `/` and `%` (since 0.30.0), after the hypotheses:
-    // tried first, as the newest.
     final facts = [
-      ...hypotheses,
-      ..._intDivisionFacts(tc, [goal, for (final (_, t) in hypotheses) t]),
+      ...divisionFacts ?? _intDivisionFacts(tc, [goal]),
+      ..._facts(tc, hyps),
     ];
     for (var i = 0; i < facts.length; i++) {
       final (proof, type) = facts[i];

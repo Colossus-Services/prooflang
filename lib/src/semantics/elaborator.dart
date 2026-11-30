@@ -1785,24 +1785,25 @@ final class _ModuleElaborator {
   }
 
   /// The type of the open term [t] when its shape shows it: a local's
-  /// declared type, through arithmetic (`+ - * / % ^`, negation: the left
-  /// operand's type) and casts. For [_divisibilityWitness]; a numeral or an
-  /// application gives null.
+  /// declared type, through arithmetic (`+ - * / %`: either operand's, the
+  /// left first, as both have the result's type; `^`: the base's, as the
+  /// exponent is ℕ), negation and casts. For [_divisibilityWitness]; a
+  /// numeral or an application gives null.
   IrTerm? _evidentNumberType(IrTerm t) => switch (t) {
     IrFVar(:final id) => [
       for (final l in _locals)
         if (l.fvar.id == id) l.type,
     ].lastOrNull,
-    IrBinary(:final op, :final left)
+    IrBinary(op: IrBinaryOp.pow, :final left) => _evidentNumberType(left),
+    IrBinary(:final op, :final left, :final right)
         when const {
           IrBinaryOp.add,
           IrBinaryOp.sub,
           IrBinaryOp.mul,
           IrBinaryOp.div,
           IrBinaryOp.mod,
-          IrBinaryOp.pow,
         }.contains(op) =>
-      _evidentNumberType(left),
+      _evidentNumberType(left) ?? _evidentNumberType(right),
     IrUnary(op: IrUnaryOp.neg, :final operand) => _evidentNumberType(operand),
     IrCoe(:final targetType) => targetType,
     _ => null,

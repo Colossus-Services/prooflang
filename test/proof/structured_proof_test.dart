@@ -408,6 +408,18 @@ void main() {
         expectClean(c);
       });
 
+      test('`use` on `2 ∣ 2 * k` reads the type inside an operation', () {
+        // Both sides lead with a numeral: `k`, the right operand, shows it.
+        final c = compileOne(
+          'theorem t(k ∈ ℤ): 2 ∣ 2 * k\n'
+          '\n'
+          'proof t:\n'
+          '    use k\n'
+          '    strategy automatic\n',
+        );
+        expectClean(c);
+      });
+
       const nested =
           'theorem t(n ∈ ℤ, h: n % 2 = 0): ∃ k ∈ ℤ: n = 2 * k\n'
           '\n'
@@ -442,6 +454,26 @@ void main() {
           'proof t: strategy automatic\n',
         );
         expect(out, contains('(intros; subst_vars; ring; done)'));
+        // Last, after `field_simp`: a slow `ring` there times out only
+        // goals that every other alternative failed.
+        expect(
+          out.indexOf('subst_vars'),
+          greaterThan(out.indexOf('(intros; field_simp; done)')),
+        );
+      });
+
+      test('in a structured proof, substitution still comes last', () {
+        // Where the applied hypotheses come early (after `assumption`).
+        final out = lean(
+          'theorem t(a, b, k ∈ ℤ, hk: b = a * k): b = a * k\n'
+          '\n'
+          'proof t:\n'
+          '    have h: b = a * k\n'
+          '    strategy automatic\n',
+        );
+        final first = out.indexOf('subst_vars');
+        expect(first, greaterThan(out.indexOf('(intros; field_simp; done)')));
+        expect(first, greaterThan(out.indexOf('(intros; linarith; done)')));
       });
 
       test('no substitution without a variable side', () {

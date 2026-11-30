@@ -715,9 +715,6 @@ final class _ModuleWriter {
           if (_definingEquations(scope, context) case final eqs
               when eqs.isNotEmpty)
             'simp only [${eqs.join(', ')}] <;> ring',
-          // The variables replaced by their equations, then a ring identity
-          // (since 0.30.0): `subst_vars` always terminates.
-          if (_hasSubstitutableVariable(context)) 'subst_vars; ring',
         ];
         final early = inSteps && alternatives.contains('assumption');
         for (final a in alternatives) {
@@ -739,6 +736,14 @@ final class _ModuleWriter {
         // heartbeats, which `first` does not catch, so it must not come
         // before an alternative that closes a goal.
         _line('$pad  | (intros; field_simp; done)');
+        // The variables replaced by their equations, then a ring identity
+        // (since 0.30.0). Last, never early: `subst_vars` terminates, but
+        // `ring` on what it leaves may be slow, and a heartbeat timeout
+        // escapes `first`; here it can only fail goals that every other
+        // alternative failed already.
+        if (_hasSubstitutableVariable(context)) {
+          _line('$pad  | (intros; subst_vars; ring; done)');
+        }
       case TacticPlan(:final text, :final span):
         final start = _nextLine;
         for (final l in text.split('\n')) {

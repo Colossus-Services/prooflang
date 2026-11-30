@@ -38,8 +38,9 @@ part of 'native_prover.dart';
 // Mathlib's `linear_combination` does the same, with the coefficients
 // given; here they are found.
 
-/// The most equations a combination draws on: Gaussian elimination is
-/// cubic in them, and the facts in scope are usually few.
+/// The most hypotheses' equations a combination draws on (the identities
+/// of `/` and `%` come on top): Gaussian elimination is cubic in them, and
+/// the facts in scope are usually few.
 const _maxCombinedEquations = 8;
 
 /// The most `a / b`, `a % b` pairs [_IntegerArithmetic._intDivisionFacts]
@@ -125,7 +126,9 @@ extension _IntegerArithmetic on NativeProver {
     if (hi - lo + BigInt.one != BigInt.from(values.toSet().length)) {
       return null;
     }
-    // [p] proving disjunct [i] as a proof of the disjunction from [at].
+    // [p], a proof of disjunct [i] of [disjunction] (right-nested), as a
+    // proof of [disjunction]: `Or.inr` i times, then `Or.inl` (none for
+    // the last disjunct).
     Expr inject(Expr disjunction, int i, Expr p) {
       final (h, xs) = appSpine(tc.whnfCore(disjunction));
       if (h is! Const || '${h.name}' != 'Or' || xs.length != 2) return p;
@@ -150,18 +153,22 @@ extension _IntegerArithmetic on NativeProver {
       ]),
     );
 
+    // The facts of `/` and `%` in the disjunction (`0 ≤ n % 2 < 2`), once
+    // for every bound below: they are closed proofs, valid in each case's
+    // larger context too.
+    final division = _intDivisionFacts(tc, [goal]);
+    Expr? linear(Expr comparison, List<FVar> context) =>
+        _intLinear(tc, comparison, context, divisionFacts: division);
+
     // The goal from [atLeast] (`v ≤ t`) under [context].
     Expr? from(BigInt v, Expr atLeast, List<FVar> context) {
       if (v == hi) {
-        final atMost = _intLinear(tc, _intLe(t, _intNumeral(hi)), context);
+        final atMost = linear(_intLe(t, _intNumeral(hi)), context);
         return atMost == null ? null : equal(v, atMost, atLeast);
       }
       final next = _intNumeral(v + BigInt.one);
       final below = tc.mkLocal(KName.parse('h'), _intLt(t, next));
-      final atMost = _intLinear(tc, _intLe(t, _intNumeral(v)), [
-        ...context,
-        below,
-      ]);
+      final atMost = linear(_intLe(t, _intNumeral(v)), [...context, below]);
       if (atMost == null) return null;
       final above = tc.mkLocal(KName.parse('h'), _intLe(next, t));
       final later = from(v + BigInt.one, above, [...context, above]);
@@ -176,7 +183,7 @@ extension _IntegerArithmetic on NativeProver {
       ]);
     }
 
-    final atLeast = _intLinear(tc, _intLe(_intNumeral(lo), t), hyps);
+    final atLeast = linear(_intLe(_intNumeral(lo), t), hyps);
     if (atLeast == null) return null;
     final proof = from(lo, atLeast, hyps);
     if (proof == null) return null;
@@ -334,11 +341,13 @@ extension _IntegerArithmetic on NativeProver {
       x,
       y,
     ]);
-    final lt = _intLinear(tc, less(a, b), hyps);
+    // The facts of `/` and `%` once, for both directions.
+    final division = _intDivisionFacts(tc, [goal]);
+    final lt = _intLinear(tc, less(a, b), hyps, divisionFacts: division);
     if (lt != null) {
       return mkApp(NativeProver._c('Int.ne_of_lt'), [a, b, lt]);
     }
-    final gt = _intLinear(tc, less(b, a), hyps);
+    final gt = _intLinear(tc, less(b, a), hyps, divisionFacts: division);
     if (gt != null) {
       return mkApp(NativeProver._c('Int.ne_of_gt'), [a, b, gt]);
     }
@@ -346,7 +355,8 @@ extension _IntegerArithmetic on NativeProver {
   }
 
   /// `(l, r)` when [e] is `l = r` over ℤ, else null. For
-  /// [_intLinearCombination], on the goal and the hypotheses.
+  /// [_intLinearCombination] and [_intRingBySubstitution] (on the goal and
+  /// the hypotheses), and [_intBoundedCases] (on each disjunct).
   (Expr, Expr)? _intEquation(TypeChecker tc, Expr e) {
     final (h, xs) = appSpine(tc.whnfCore(e));
     if (h is! Const || '${h.name}' != 'Eq' || xs.length != 3) return null;
@@ -435,17 +445,26 @@ extension _IntegerArithmetic on NativeProver {
     final equations = <(Expr proof, Expr l, Expr r)>[];
     final rows = <_RealPolynomial>[];
     final hypotheses = _facts(tc, hyps);
-    for (final (proof, type) in [
-      ..._intDivisionFacts(tc, [goal, for (final (_, t) in hypotheses) t]),
-      ...hypotheses,
+    // The hypotheses' equations newest first (the ones just obtained are
+    // the likeliest to take part), up to the cap; then the identities of
+    // `/` and `%` (at most [_maxDivisionPairs]), which the cap leaves be.
+    var fromHypotheses = 0;
+    for (final (proof, type, capped) in [
+      for (final (p, t) in hypotheses.reversed) (p, t, true),
+      for (final (p, t) in _intDivisionFacts(tc, [
+        goal,
+        for (final (_, t) in hypotheses) t,
+      ]))
+        (p, t, false),
     ]) {
+      if (capped && fromHypotheses == _maxCombinedEquations) continue;
       final e = _intEquation(tc, type);
       if (e == null) continue;
       final p = difference(e.$1, e.$2);
       if (p == null || p.isEmpty) continue;
       equations.add((proof, e.$1, e.$2));
       rows.add(p);
-      if (equations.length == _maxCombinedEquations) break;
+      if (capped) fromHypotheses++;
     }
     if (equations.isEmpty) return null;
     final coefficients = _combination(rows, target);
