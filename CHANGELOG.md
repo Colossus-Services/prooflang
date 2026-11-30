@@ -55,6 +55,10 @@ natively.
     ≥ 1` and `n % 2 = 0`, which needs the integers.
   - The case split on a term's values also uses the facts of `/` and `%`
     for its bounds.
+  - An `∃` goal tries the hypotheses that conclude it (a strong
+    induction's `ih`) before small witnesses. `∃ k, m` nests that search
+    17 × 17 deep, which took `odd_part` to 160 seconds and 7 GB; it now
+    takes 16 seconds.
 - **Native tactics:** `match n with` on a natural number, with the cases
   `0`, …, `k + c`. The hypotheses that mention `n` are reverted and
   introduced again. Any other `match` goes to the prover, as before.
