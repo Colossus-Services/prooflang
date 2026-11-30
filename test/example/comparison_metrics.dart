@@ -179,10 +179,20 @@ String renderTable(
         strategies++;
       case TacticStep():
         tactics++;
-      case StructuredProof(steps: final haves, :final conclusion):
-        for (final h in haves) {
-          // A claim without a step is proved by `strategy automatic`.
-          if (h.justification case final s?) {
+      case StructuredProof(:final steps, :final conclusion):
+        for (final h in steps) {
+          // A claim (`have`, `obtain`) without a step is proved by
+          // `strategy automatic`; `intro` and `use` prove nothing of their
+          // own.
+          final ProofStep? justification;
+          switch (h) {
+            case HaveStep(justification: final j) ||
+                ObtainStep(justification: final j):
+              justification = j;
+            case IntroStep() || UseStep():
+              continue;
+          }
+          if (justification case final s?) {
             step(s);
           } else {
             strategies++;

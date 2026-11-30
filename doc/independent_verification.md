@@ -460,8 +460,8 @@ example (`…/inequalities`) all 26, and the **limits** example
 Next, by value:
 - more of ℝ: division in `ring` (fields), `max` in statements, and
   `positivity`'s own rules (functions such as `sqrt`, `exp`);
-- structured proofs that name a witness from a hypothesis (`obtain`), so
-  ε–N proofs can be written with ProofLang's automation;
+- a structured step for proof by contradiction (`by_contra`), after
+  0.25.0's `intro`, `obtain` and `use`;
 - more tactics: `cases`, `conv` beyond a rewrite, `simp` with lemma sets;
 - decidability of more predicates (`Nat.Prime`), and `Finset` over other
   carriers.

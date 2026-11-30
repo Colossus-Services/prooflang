@@ -160,7 +160,7 @@ abstract final class IrJson {
       'ops': [for (final o in ops) o.name],
       'proofs': [for (final q in proofs) proof(q)],
     },
-    IrStructuredProof(:final haves, :final conclusion) => {
+    IrStructuredProof(:final haves, :final steps, :final conclusion) => {
       'kind': 'structured',
       'haves': [
         for (final h in haves)
@@ -168,6 +168,31 @@ abstract final class IrJson {
             'name': h.name,
             'statement': term(h.statement),
             'proof': proof(h.proof),
+          },
+      ],
+      // Every step in order (since 0.25.0), the claims among them.
+      'steps': [
+        for (final s in steps)
+          switch (s) {
+            IrHave(:final name) => {'kind': 'have', 'name': name},
+            IrIntro(:final entries) => {
+              'kind': 'intro',
+              'names': [for (final e in entries) e.binder.name],
+            },
+            IrObtain(
+              :final witness,
+              :final hypothesis,
+              :final statement,
+              proof: final obtained,
+            ) =>
+              {
+                'kind': 'obtain',
+                'witness': witness,
+                'hypothesis': hypothesis,
+                'statement': term(statement),
+                'proof': proof(obtained),
+              },
+            IrUse(:final witness) => {'kind': 'use', 'witness': term(witness)},
           },
       ],
       'conclusion': proof(conclusion),

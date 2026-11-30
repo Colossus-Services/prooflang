@@ -1,3 +1,39 @@
+## 0.25.0
+
+∀ and ∃ in ProofLang's own structured proofs. `example/lean_to_prooflang/limits`
+gains `LimitsAutomated.prooflang`: four ε–N theorems written with these
+steps and `strategy automatic` instead of Lean tactic blocks. Lean and
+`build --native` both prove all 8 of its obligations (14 of 14 for the
+example).
+
+- **New proof steps** (soft keywords; `doc/language_spec.md` §6.1). Each
+  later step, and the closing one, works in the context and on the goal
+  the earlier steps leave.
+  - `intro x, h` introduces the goal's `∀` variables and `→` premises,
+    looking through definitions.
+  - `obtain x ∈ T, h: P` proves the claim `∃ x ∈ T: P`, then puts its
+    witness and fact in context.
+  - `use e` answers an `∃` goal.
+  - In Lean they are `intro`, `obtain ⟨x, h⟩ : ∃ … := by …` and
+    `refine ⟨e, ?_⟩`. Natively they are a λ, `Exists.elim` and
+    `Exists.intro`.
+- **`strategy automatic` applies hypotheses.**
+  - **In Lean:** each hypothesis that is a `∀`, an implication or a defined
+    proposition gives one portfolio alternative, `apply_assumption only [h]
+    <;> first | assumption | linarith | omega | positivity | norm_num`.
+    These come right after `assumption`, so they fail fast before the
+    expensive tactics.
+  - **Natively:** the hypothesis's conclusion is matched against the goal,
+    through definitions and under binders (an `∃`'s predicate), and its
+    premises are closed. A `≥`/`>` fact also matches a `≤`/`<` premise
+    (`max(N₁, N₂) ≤ n` from `n ≥ max(N₁, N₂)`), and `le_of_max_le_left`
+    (and `right`) join the lemmas.
+- **`max`/`min` in statements** elaborate natively: the prelude maps them
+  to `Max.max`/`Min.min`.
+- **`linarith` proves `|t| < e`** (and `≤`) as `-e < t` and `t < e`
+  (`abs_lt_intro`, `abs_le_intro`).
+- **The Mathlib snapshot:** 14,655 declarations.
+
 ## 0.24.0
 
 Numbers of different types meet as in Lean. **This changes the meaning

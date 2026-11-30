@@ -515,6 +515,32 @@ proof sq_sum_le:
   the theorem, even if the goal is true.
 - Structured proofs are for theorems. An instance law takes a single step.
 
+Since 0.25.0, steps may also work on the **goal**. Each later step, and the
+closing one, sees the context and the goal the earlier steps leave:
+
+```
+proof add_converges:
+    intro ε, hε                                   -- the goal's ∀ ε, ε > 0 →
+    obtain N₁ ∈ ℕ, h₁: ∀ n ∈ ℕ: n ≥ N₁ → |u(n) - a| < ε / 2
+    use N₁                                        -- the goal's ∃ N
+    intro n, hn
+    strategy automatic
+```
+
+- **`intro x, h, …`** names the goal's leading `∀` variables and `→`
+  premises in order, looking through definitions (`ConvergesTo(u, a)` is
+  its `∀ ε`). A bounded `∀ x ∈ S` gives `x`, then `x ∈ S`. Lean: `intro x
+  h`.
+- **`obtain x ∈ T, h: P`** is the claim `∃ x ∈ T: P`, proved by its
+  indented step or `strategy automatic`; then the witness `x` and the fact
+  `h` join the context. Lean: `obtain ⟨x, h⟩ : ∃ x : T, P := by …`.
+- **`use e`** answers a goal `∃ x: P` (an unbounded `∃`) with the witness
+  `e`; the goal becomes `P` of it. Lean: `refine ⟨e, ?_⟩`.
+- The words are soft keywords, at the start of a proof line only.
+- `strategy automatic` also applies a hypothesis whose conclusion matches
+  the goal (`hu (ε / 2)`, its premise `ε / 2 > 0` proved too). In Lean
+  that is one `apply_assumption only [h]` alternative per hypothesis.
+
 ### 6.2 Calculations
 
 A `calc:` step proves a relation by a chain of links, each justified on

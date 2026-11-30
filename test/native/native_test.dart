@@ -283,6 +283,36 @@ theorem wrong(x, y ∈ ℤ): (x + y) ^ 2 = x ^ 2 + y ^ 2
     });
   });
 
+  group('hypotheses applied, bounds on |t| (0.25.0)', () {
+    test('a ∀ hypothesis applied; its premises closed or matched', () {
+      expect(
+        provesEach('''
+definition Tends(u: ℕ → ℝ, L ∈ ℝ) → Prop:
+    ∀ ε ∈ ℝ: ε > 0 → ∃ N ∈ ℕ: ∀ n ∈ ℕ: n ≥ N → |u(n) - L| < ε
+theorem sequence(u: ℕ → ℝ, a ∈ ℝ, N, n ∈ ℕ, hN: ∀ m ∈ ℕ: m ≥ N → u(m) < a, hn: n ≥ N): u(n) < a
+theorem maximum(N₁, N₂, n ∈ ℕ, hn: n ≥ max(N₁, N₂)): n ≥ N₁
+theorem defined(u: ℕ → ℝ, a, ε ∈ ℝ, hu: Tends(u, a), hε: ε > 0): ∃ N ∈ ℕ: ∀ n ∈ ℕ: n ≥ N → |u(n) - a| < ε / 2
+theorem abs_goal(x, c, ε ∈ ℝ, hx: x = c, hε: ε > 0): |x - c| < ε
+theorem wrong_point(u: ℕ → ℝ, a ∈ ℝ, N, n ∈ ℕ, hN: ∀ m ∈ ℕ: m ≥ N → u(m) < a): u(n) < a
+''', mathlib: true),
+        {
+          // The sequence at the head (`u m` against `u n`), the premise
+          // `n ≥ N` a hypothesis.
+          'sequence': true,
+          // `le_of_max_le_left` takes `max(N₁, N₂) ≤ n`: `hn`, flipped.
+          'maximum': true,
+          // `hu` unfolds to its `∀ ε`, instantiated at `ε / 2`, whose
+          // premise is by linear arithmetic.
+          'defined': true,
+          // `|x - c| < ε` as `-ε < x - c` and `x - c < ε`.
+          'abs_goal': true,
+          // `n ≥ N` is not known: no proof.
+          'wrong_point': false,
+        },
+      );
+    });
+  });
+
   group('implications and witnesses (0.21.0)', () {
     test('modus ponens, a case split, a witness; and what does not follow', () {
       expect(

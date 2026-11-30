@@ -565,8 +565,9 @@ final class ExplainCommand extends _LeanCommand {
           IrStrategyProof(:final name) => 'strategy $name',
           IrTacticProof() => 'Lean tactics (by:)',
           IrCalcProof(:final ops) => 'calculation: ${ops.length} link(s)',
-          IrStructuredProof(:final haves) => 'structured: ${haves.length} claim(s) '
-              '(${haves.map((h) => h.name).join(', ')}), then the goal',
+          // Every step in order (since 0.25.0: `intro`, `obtain`, `use` too).
+          IrStructuredProof(:final steps) => 'structured: ${steps.length} step(s) (${steps.map(_describeStep).join(', ')}), '
+              'then the goal',
         }}',
       );
     }
@@ -616,6 +617,17 @@ final class ExplainCommand extends _LeanCommand {
     }
     return true;
   }
+
+  /// One step of a structured proof, briefly (`have h`, `intro ε, hε`,
+  /// `obtain N, hN`, `use`). For `explain`'s proof line.
+  static String _describeStep(IrProofStep s) => switch (s) {
+    IrHave(:final name) => 'have $name',
+    IrIntro(:final entries) =>
+      'intro ${entries.map((e) => e.binder.name).join(', ')}',
+    IrObtain(:final witness, :final hypothesis) =>
+      'obtain $witness, $hypothesis',
+    IrUse() => 'use',
+  };
 
   static String _kind(IrDecl d) => switch (d) {
     IrDefinition() => 'definition',

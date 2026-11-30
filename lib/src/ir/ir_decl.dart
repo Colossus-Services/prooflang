@@ -61,15 +61,77 @@ final class IrStrategyProof extends IrProofSpec {
     : args = Map.unmodifiable(args);
 }
 
-/// A structured proof: claims proved one by one, then the goal. Each
-/// [IrHave.statement] is under the obligation's context followed by the
-/// earlier claims (as hypotheses), like a telescope.
+/// A structured proof: steps one by one, then the goal. Each step's terms
+/// are under the obligation's context followed by what the earlier steps
+/// added to it (a claim's hypothesis, introduced variables, an obtained
+/// witness and fact), like a telescope.
 final class IrStructuredProof extends IrProofSpec {
-  final List<IrHave> haves;
+  final List<IrProofStep> steps;
   final IrProofSpec conclusion;
 
-  IrStructuredProof(List<IrHave> haves, this.conclusion, {super.span})
-    : haves = List.unmodifiable(haves);
+  /// The goal [conclusion] closes, under the context the steps leave, with
+  /// its obligation id; null when only claims ([IrHave]) precede it, which
+  /// leave the theorem's own goal (planned against the theorem's context,
+  /// for direct resolution).
+  final IrTerm? goal;
+  final String? goalId;
+
+  IrStructuredProof(
+    List<IrProofStep> steps,
+    this.conclusion, {
+    this.goal,
+    this.goalId,
+    super.span,
+  }) : steps = List.unmodifiable(steps);
+
+  /// The claims among [steps].
+  Iterable<IrHave> get haves => steps.whereType<IrHave>();
+}
+
+/// A step of an [IrStructuredProof].
+@immutable
+sealed class IrProofStep {
+  const IrProofStep();
+}
+
+/// `intro x, h, …`: the goal's leading binders as [entries] (each under the
+/// context before the step and the entries before it).
+final class IrIntro extends IrProofStep {
+  final List<IrContextEntry> entries;
+
+  IrIntro(List<IrContextEntry> entries) : entries = List.unmodifiable(entries);
+}
+
+/// `obtain x ∈ T, h: P`: the claim [statement] (`∃ x : T, P`, under the
+/// context), proved by [proof] (its obligation [id]); then the witness
+/// [witness] `: T` and the fact [hypothesis] `: P` join the context.
+final class IrObtain extends IrProofStep {
+  final String witness;
+  final String hypothesis;
+  final IrQuant statement;
+  final IrProofSpec proof;
+  final String id;
+  final SourceSpan? span;
+
+  const IrObtain(
+    this.witness,
+    this.hypothesis,
+    this.statement,
+    this.proof, {
+    required this.id,
+    this.span,
+  });
+}
+
+/// `use e`: [witness] (under the context) for the goal [existential] (`∃ x,
+/// P`, as the goal unfolds to it), which becomes [goal] (`P` of it, under
+/// the same context).
+final class IrUse extends IrProofStep {
+  final IrTerm witness;
+  final IrQuant existential;
+  final IrTerm goal;
+
+  const IrUse(this.witness, this.existential, this.goal);
 }
 
 /// A calculation: `terms[0] ops[0] terms[1] ops[1] … terms[n]`, each link
@@ -96,8 +158,7 @@ final class IrCalcProof extends IrProofSpec {
 }
 
 /// `have name: statement`, proved by [proof].
-@immutable
-final class IrHave {
+final class IrHave extends IrProofStep {
   final String name;
   final IrTerm statement;
   final IrProofSpec proof;

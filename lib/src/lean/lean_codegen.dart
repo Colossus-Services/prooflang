@@ -231,8 +231,15 @@ final class _ModuleWriter {
 
   static bool _specUsesSearch(IrProofSpec? p) => switch (p) {
     IrStrategyProof(:final name) => name == 'search',
-    IrStructuredProof(:final haves, :final conclusion) =>
-      haves.any((h) => _specUsesSearch(h.proof)) || _specUsesSearch(conclusion),
+    IrStructuredProof(:final steps, :final conclusion) =>
+      steps.any(
+            (s) => switch (s) {
+              IrHave(:final proof) ||
+              IrObtain(:final proof) => _specUsesSearch(proof),
+              _ => false,
+            },
+          ) ||
+          _specUsesSearch(conclusion),
     // A calculation's links are proofs too (null: `strategy automatic`).
     IrCalcProof(:final proofs) => proofs.any(_specUsesSearch),
     _ => false,
@@ -312,11 +319,23 @@ final class _ModuleWriter {
   /// imports and their universe variables declarations like any other.
   static Iterable<IrTerm> _proofTerms(IrProofSpec? p) sync* {
     switch (p) {
-      case IrStructuredProof(:final haves, :final conclusion):
-        for (final h in haves) {
-          yield h.statement;
-          yield* _proofTerms(h.proof);
+      case IrStructuredProof(:final steps, :final conclusion, :final goal):
+        for (final s in steps) {
+          switch (s) {
+            case IrHave(:final statement, :final proof):
+              yield statement;
+              yield* _proofTerms(proof);
+            case IrObtain(:final statement, :final proof):
+              yield statement;
+              yield* _proofTerms(proof);
+            case IrIntro(:final entries):
+              yield* entries.map((e) => e.binder.type);
+            case IrUse(:final witness, goal: final after):
+              yield witness;
+              yield after;
+          }
         }
+        if (goal != null) yield goal;
         yield* _proofTerms(conclusion);
       case IrCalcProof(:final terms, :final proofs):
         yield* terms;
@@ -606,13 +625,17 @@ final class _ModuleWriter {
 
   /// Writes the tactic lines of [plan] at [indent] spaces. [context] are
   /// the binders the plan's goal is under, the last ones on [scope].
+  /// [inSteps]: the plan is a step of a structured proof (or under one),
+  /// where the automatic portfolio tries hypotheses early (see the
+  /// [PortfolioPlan] case).
   void _emitPlan(
     ProofPlan plan,
     _Scope scope,
     List<IrContextEntry> context,
     int indent,
-    String leanName,
-  ) {
+    String leanName, {
+    bool inSteps = false,
+  }) {
     final pad = ' ' * indent;
     switch (plan) {
       case SorryPlan():
@@ -631,8 +654,38 @@ final class _ModuleWriter {
         );
       case PortfolioPlan(:final alternatives):
         _line('${pad}first');
+        // A hypothesis applied, its premises closed by the arithmetic
+        // tactics (since 0.25.0): what a `∀`/`→` fact in context gives an
+        // `obtain` or a `have` (`hu (ε / 2) (by linarith)`). One alternative
+        // per hypothesis, as `apply_assumption` commits to the first that
+        // applies; `apply_assumption only [h]` rather than `apply h`, which
+        // does not unfold a defined `h : ConvergesTo(u, a)` to its `∀`.
+        // In a structured proof ([inSteps]) they come right after
+        // `assumption`: they fail fast when the conclusion does not unify,
+        // while `simp_all`, `nlinarith` and `aesop` can spend the
+        // declaration's whole heartbeat budget over its many steps.
+        // Elsewhere they come last, after the portfolio as it was: a
+        // heartbeat timeout is not caught by `first`, so an alternative put
+        // before the one that closed a goal could fail a theorem that
+        // passed.
+        final applied = [
+          for (final h in _applicableHypotheses(scope, context))
+            'apply_assumption only [$h] <;> '
+                'first | assumption | linarith | omega | positivity | norm_num',
+        ];
+        final early = inSteps && alternatives.contains('assumption');
         for (final a in alternatives) {
           _line('$pad  | (intros; $a; done)');
+          if (early && a == 'assumption') {
+            for (final h in applied) {
+              _line('$pad  | (intros; $h; done)');
+            }
+          }
+        }
+        if (!early) {
+          for (final h in applied) {
+            _line('$pad  | (intros; $h; done)');
+          }
         }
       case TacticPlan(:final text, :final span):
         final start = _nextLine;
@@ -733,32 +786,125 @@ final class _ModuleWriter {
               ? _term(IrBinary(ops[0], terms[0], terms[1]), scope)
               : '_ ${_leanOp(ops[i])} ${_operand(terms[i + 1], scope)}';
           _line('$pad    $step := by');
-          _emitPlan(links[i], scope, plan.context, indent + 6, leanName);
+          _emitPlan(
+            links[i],
+            scope,
+            plan.context,
+            indent + 6,
+            leanName,
+            inSteps: inSteps,
+          );
         }
       case StepsPlan(
-        :final haves,
+        :final steps,
         :final conclusion,
-        :final conclusionUnderClaims,
+        :final conclusionUnderSteps,
+        :final conclusionContext,
       ):
-        // `have name : P := by …` per claim (each name joins the scope for
-        // the later claims), then the closing step in the same block.
+        // One Lean tactic per step, each name joining the scope for the
+        // steps after it, then the closing step in the same block:
+        // - `have name : P := by …`;
+        // - `intro x h`;
+        // - `obtain ⟨x, h⟩ : ∃ x : T, P := by …`;
+        // - `refine ⟨w, ?_⟩`.
         var inner = scope;
-        for (final h in haves) {
-          final statement = _term(h.statement, inner);
-          // The claim's own proof sees the earlier claims, not itself.
-          final before = inner;
-          inner = inner.child(h.name);
-          final name = inner.last;
-          _line('${pad}have $name : $statement := by');
-          _emitPlan(h.plan, before, h.context, indent + 2, leanName);
+        for (final s in steps) {
+          switch (s) {
+            case HavePlan h:
+              final statement = _term(h.statement, inner);
+              // The claim's own proof sees the earlier steps, not itself.
+              final before = inner;
+              inner = inner.child(h.name);
+              _line('${pad}have ${inner.last} : $statement := by');
+              _emitPlan(
+                h.plan,
+                before,
+                h.context,
+                indent + 2,
+                leanName,
+                inSteps: true,
+              );
+            case IntroPlan(:final entries):
+              final names = <String>[];
+              for (final e in entries) {
+                inner = inner.child(e.binder.name);
+                names.add(inner.last);
+              }
+              _line('${pad}intro ${names.join(' ')}');
+            case ObtainPlan o:
+              final statement = _term(o.statement, inner);
+              final before = inner;
+              inner = inner.child(o.witness);
+              final witness = inner.last;
+              inner = inner.child(o.hypothesis);
+              _line(
+                '${pad}obtain ⟨$witness, ${inner.last}⟩ : $statement := by',
+              );
+              _emitPlan(
+                o.plan,
+                before,
+                o.context,
+                indent + 2,
+                leanName,
+                inSteps: true,
+              );
+            case UsePlan(:final witness):
+              _line('${pad}refine ⟨${_term(witness, inner)}, ?_⟩');
+          }
         }
-        // A closing calculation's terms mention the claims' scope.
-        if (conclusionUnderClaims && conclusion is CalcPlan) {
-          _emitPlan(conclusion, inner, conclusion.context, indent, leanName);
+        // A closing calculation's terms mention the steps' scope, and a
+        // goal the steps changed is under it.
+        if (conclusionUnderSteps) {
+          final closingContext = conclusion is CalcPlan
+              ? conclusion.context
+              : conclusionContext;
+          _emitPlan(
+            conclusion,
+            inner,
+            closingContext,
+            indent,
+            leanName,
+            inSteps: true,
+          );
         } else {
-          _emitPlan(conclusion, scope, context, indent, leanName);
+          _emitPlan(
+            conclusion,
+            scope,
+            context,
+            indent,
+            leanName,
+            inSteps: true,
+          );
         }
     }
+  }
+
+  /// The most hypotheses [_applicableHypotheses] offers (latest first): each
+  /// is one more portfolio alternative Lean tries when the others fail.
+  static const _maxAppliedHypotheses = 8;
+
+  /// The Lean names of [context]'s hypotheses that `apply` could use on a
+  /// goal: a `∀`, an implication, or a defined proposition
+  /// (`ConvergesTo(u, a)`, which `apply` unfolds), latest first. Empty when
+  /// [scope] does not name [context] entry for entry. For the automatic
+  /// portfolio ([_emitPlan]).
+  static List<String> _applicableHypotheses(
+    _Scope scope,
+    List<IrContextEntry> context,
+  ) {
+    if (scope.length != context.length) return const [];
+    bool applicable(IrTerm t) => switch (t) {
+      IrQuant(kind: IrQuantKind.forall) || IrPi() => true,
+      IrBinary(op: IrBinaryOp.implies) => true,
+      IrApp() => true,
+      _ => false,
+    };
+    return [
+      for (var i = context.length - 1; i >= 0; i--)
+        if (context[i].kind == ContextKind.hypothesis &&
+            applicable(context[i].binder.type))
+          scope.nameAt(i),
+    ].take(_maxAppliedHypotheses).toList();
   }
 
   /// A level in Lean syntax, parenthesized unless atomic.
