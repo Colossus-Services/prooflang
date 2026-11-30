@@ -853,6 +853,84 @@ theorem square_plus_one(x ∈ ℝ): x^2 + 1 > 0
     });
   });
 
+  group('continuity: min, |p · q|, quotients, `by …; t` (0.27.0)', () {
+    // One module (one Mathlib snapshot load) for the group.
+    const source = '''
+theorem rewritten(f: ℝ → ℝ, m, b, a, x ∈ ℝ, h: ∀ y ∈ ℝ: f(y) = m * y + b): f(x) - f(a) = m * (x - a)
+theorem below_min(d₁, d₂, x ∈ ℝ, h: x < min(d₁, d₂)): x < d₁
+theorem positive_min(d₁, d₂ ∈ ℝ, h₁: d₁ > 0, h₂: d₂ > 0): min(d₁, d₂) > 0
+theorem product(m, t ∈ ℝ): |m * t| = |m| * |t|
+theorem cancel(m, e ∈ ℝ): (|m| + 1) * (e / (|m| + 1)) = e
+theorem scaled(m, x, e, k, j ∈ ℝ, hk: k = 2, hj: j = 3, hm: |m| + 1 > 0, hx: x < e / (|m| + 1)): (|m| + 1) * x < (|m| + 1) * (e / (|m| + 1))
+theorem squared(a ∈ ℝ, h: a = 2): a * a = 4
+theorem cast(n ∈ ℕ, h: (n: ℝ) > 5): (n: ℝ) > 3
+''';
+    late NativeModule m;
+    setUpAll(() => m = NativeModule(source, mathlib: true));
+
+    /// Whether theorem [name] is proved by [tactics] natively (the prover
+    /// behind them), the kernel accepting the proof.
+    bool proves(String name, String tactics) {
+      final (statement, contextCount) = m.statements[name]!;
+      final run = NativeTactics(m.env, m.prover, fallback: true);
+      final proof = run.prove(statement, contextCount, tactics, 'M.$name');
+      if (proof == null) {
+        printOnFailure('$name not run: ${run.lastFailure}');
+        return false;
+      }
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('a `by` term takes the rest of its line, `;` included', () {
+      // `ring` is the `have`'s, not a step of the block after it.
+      expect(
+        proves(
+          'rewritten',
+          'have e : f x - f a = m * (x - a) := by rw [h x, h a]; ring\n'
+              'exact e',
+        ),
+        isTrue,
+      );
+    });
+
+    test('linarith: min bounds both, |p · q| = |p| · |q|', () {
+      expect(proves('below_min', 'linarith'), isTrue);
+      expect(proves('product', 'linarith'), isTrue);
+    });
+
+    test('a common δ is positive (lt_min)', () {
+      expect(proves('positive_min', 'positivity'), isTrue);
+    });
+
+    test('a quotient by a non-constant positive term cancels', () {
+      // `|m| + 1 > 0` from `|m| ≥ 0`, so `(|m| + 1) · (e / (|m| + 1)) = e`.
+      expect(proves('cancel', 'linarith'), isTrue);
+    });
+
+    test('equations do not crowd out the products of inequalities', () {
+      // Two equations (four facts) besides `hm`, `hx` and the negated
+      // goal: the products `hm · hx` still form.
+      expect(proves('scaled', 'nlinarith'), isTrue);
+    });
+
+    test('an equation is still multiplied when the facts fit', () {
+      // `(a - 2)²`-style products of `h`'s halves bound `a · a` both ways.
+      expect(proves('squared', 'nlinarith'), isTrue);
+    });
+
+    test('a cast is one atom however Lean spells it', () {
+      // `Nat.cast n` and `NatCast.natCast n`: distinct heads, the kernel
+      // still compares them.
+      expect(proves('cast', 'linarith'), isTrue);
+      expect(proves('cast', 'have k : (n : ℝ) > 5 := h\nlinarith'), isTrue);
+    });
+
+    test('`exact by t; u` keeps `u` inside its `by`', () {
+      expect(proves('rewritten', 'exact by rw [h x, h a]; ring'), isTrue);
+    });
+  });
+
   group('limits: |x|, casts, max, division (0.23.0)', () {
     // One module (one Mathlib snapshot load) for the group.
     const source = '''

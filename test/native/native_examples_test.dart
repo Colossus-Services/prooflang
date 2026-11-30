@@ -220,6 +220,28 @@ void main() {
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Continuity: all of it, natively', () async {
+    // `example/lean_to_prooflang/continuity` (since 0.27.0): ε–δ continuity
+    // with `min(δ₁, δ₂)`, `|p · q|`, a quotient by `|m| + 1`, and Lean's
+    // `rw …; ring` after a `by` (v0.26.0 proved 9 of the 13).
+    expectAllNative(
+      await nativeRecords('example/lean_to_prooflang/continuity'),
+      {
+        for (final m in ['Continuity', 'ContinuityAutomated'])
+          for (final t in [
+            'const_continuous',
+            'id_continuous',
+            'linear_continuous',
+            'add_continuous',
+            'comp_continuous',
+            'positive_near',
+          ])
+            '$m.$t',
+        'ContinuityAutomated.triangle',
+      },
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('proves exactly its pinned obligations natively', () async {
     final tmp = Directory.systemTemp.createTempSync('prooflang_examples_');
     addTearDown(() => tmp.deleteSync(recursive: true));

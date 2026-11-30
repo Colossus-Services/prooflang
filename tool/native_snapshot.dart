@@ -218,6 +218,10 @@ const mathlibSnapshotRoots = [
   // Since 0.26.0: the order's two cases at ℝ, by Mathlib's name.
   'ProofLang.Native.Real.le_or_gt', 'Classical.byContradiction', 'Or.elim',
   'And.intro', 'Iff.intro',
+  // Since 0.27.0: `min` at ℝ and `|·|` of a product.
+  'Real.instMin', 'ProofLang.Native.Real.min_le_left',
+  'ProofLang.Native.Real.min_le_right', 'ProofLang.Native.Real.lt_min',
+  'ProofLang.Native.Real.abs_mul',
 ];
 
 /// Writes `init_snapshot.plcert` (from `Init`), or with `--mathlib`

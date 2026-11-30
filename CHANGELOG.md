@@ -1,3 +1,46 @@
+## 0.27.0
+
+A new example, `example/lean_to_prooflang/continuity`, covers ε–δ
+continuity at a point: constants, the identity, linear functions, sums,
+compositions, and a function positive at a point is positive nearby. Each
+theorem has a Lean tactic version and a structured-steps version. All 13
+obligations are proved with Lean and natively. v0.26.0 proved 11 of them
+with Lean and 9 natively.
+
+- **`strategy automatic` in Lean:**
+  - For each `|t|` in the hypotheses or the goal (up to 8),
+    `linarith` is given `abs_nonneg`, `le_abs_self` and `neg_abs_le`.
+  - A bound on `|t|` in the goal is first split with `refine abs_lt.mpr
+    ⟨?_, ?_⟩` or `abs_le`. `refine` works through `>`, which `rw [abs_lt]`
+    does not match.
+  - `field_simp` is the last alternative, after the applied hypotheses: a
+    heartbeat timeout escapes `first`. `Mathlib.Tactic.FieldSimp` joins
+    the base imports.
+- **Native tactics:** a term `by` at a tactic's top level takes the rest
+  of its line, `;` included, as in Lean. For example, `have e : … := by
+  rw [h]; ring` and `exact by rw [h]; ring` run `ring` inside the `by`.
+  The same goes for a `case … =>` or `next =>` body.
+- **Native `linarith`:**
+  - `min(a, b) ≤ a` and `min(a, b) ≤ b`.
+  - `|p · q| = |p| · |q|`.
+  - `d · (x / d) = x` for a denominator whose positivity follows from the
+    facts, not only for positive constants. Inside that positivity proof,
+    a second non-constant denominator is not expanded, so the search
+    cannot recurse forever.
+- **Native `nlinarith`:** past 6 facts, it multiplies only the
+  inequalities, not the two halves of an equation, and only the latest 6,
+  the negated goal among them. Before, it multiplied nothing.
+- **Speed:** two atoms skip the kernel comparison when they cannot be
+  equal: distinct locals that are not `let`s (`f(x)` and `g(x)`), or
+  distinct heads among `|·|`, `min`, `max`, `/`, `⁻¹` and `^`. Casts and
+  definitions are still compared. The native build of the new example
+  went from 76 s to 20 s.
+- **The snapshot:**
+  - adds `Real.instMin`;
+  - adds `min_le_left`, `min_le_right`, `lt_min` and `abs_mul` at ℝ, in
+    `NativeReal.lean`;
+  - adds `lt_min` to the prover's lemmas.
+
 ## 0.26.0
 
 The structured proof language gains contradiction and two-way proofs.

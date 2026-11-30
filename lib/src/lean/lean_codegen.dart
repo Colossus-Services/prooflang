@@ -79,6 +79,7 @@ const List<String> baseLeanImports = [
   'Mathlib.Tactic.NormNum',
   'Mathlib.Tactic.Positivity',
   'Mathlib.Tactic.Ring',
+  'Mathlib.Tactic.FieldSimp',
 ];
 
 /// IR → Lean 4 source, deterministically (`doc/lean_backend.md` §2).
@@ -684,7 +685,7 @@ final class _ModuleWriter {
           '${pad}exact ${LeanNames.declaration(theorem)}'
           '${args.map((a) => ' $a').join()}',
         );
-      case PortfolioPlan(:final alternatives):
+      case PortfolioPlan(:final alternatives, :final absoluteValues):
         _line('${pad}first');
         // A hypothesis applied, its premises closed by the arithmetic
         // tactics (since 0.25.0): what a `∀`/`→` fact in context gives an
@@ -704,6 +705,10 @@ final class _ModuleWriter {
           for (final h in _applicableHypotheses(scope, context))
             'apply_assumption only [$h] <;> '
                 'first | assumption | linarith | omega | positivity | norm_num',
+          // `linarith` with what `|·|` hides (since 0.27.0), as the native
+          // one knows it: each `|t|` nonnegative and bounding `±t`, and a
+          // goal `|t| < e` (or `≤`) split by `abs_lt` (`abs_le`) first.
+          ?_absoluteValueAlternative(scope, context, absoluteValues),
         ];
         final early = inSteps && alternatives.contains('assumption');
         for (final a in alternatives) {
@@ -719,6 +724,12 @@ final class _ModuleWriter {
             _line('$pad  | (intros; $h; done)');
           }
         }
+        // Since 0.27.0, after everything else: `(|m| + 1) * (ε / (|m| +
+        // 1)) = ε`, a division by a term known nonzero, which `ring` does
+        // not normalise. A `simp` with a discharger can run out of
+        // heartbeats, which `first` does not catch, so it must not come
+        // before an alternative that closes a goal.
+        _line('$pad  | (intros; field_simp; done)');
       case TacticPlan(:final text, :final span):
         final start = _nextLine;
         for (final l in text.split('\n')) {
@@ -982,6 +993,27 @@ final class _ModuleWriter {
           );
         }
     }
+  }
+
+  /// The portfolio alternative for the `|t|` of [absoluteValues] (under
+  /// [context], named by [scope]), or null when there are none or the scope
+  /// does not name the context. For [_emitPlan]'s automatic portfolio.
+  String? _absoluteValueAlternative(
+    _Scope scope,
+    List<IrContextEntry> context,
+    List<IrTerm> absoluteValues,
+  ) {
+    if (absoluteValues.isEmpty || scope.length != context.length) return null;
+    final facts = [
+      for (final t in absoluteValues)
+        for (final lemma in const ['abs_nonneg', 'le_abs_self', 'neg_abs_le'])
+          '$lemma (${_term(t, scope)})',
+    ];
+    // A bound on `|t|` splits first. `refine … .mpr`, not `rw`: it unifies
+    // through `>` (ProofLang writes `ε > |t|` as `GT.gt`), which `rw [abs_lt]`
+    // does not match.
+    return '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
+        '| skip) <;> linarith [${facts.join(', ')}]';
   }
 
   /// The heartbeat budget (in Lean's thousands) of a theorem whose

@@ -703,11 +703,46 @@ final class _TacticParser {
         out.add(_Finish(full));
         continue;
       }
-      for (final part in _splitTopLevel(full, ';')) {
+      // A `by` term at a tactic's top level (`have e : T := by rw [h]; ring`,
+      // `exact by simp; ring`) and a `case … =>` or `next =>` body take the
+      // rest of the line, `;` included, as in Lean (since 0.27.0): the
+      // parts after them stay with them.
+      final parts = _splitTopLevel(full, ';');
+      for (var i = 0; i < parts.length; i++) {
+        var part = parts[i];
+        if (_takesRestOfLine(part) && i + 1 < parts.length) {
+          part = parts.sublist(i).join(';');
+          i = parts.length;
+        }
         out.add(_tactic(part.trim()));
       }
     }
     return out;
+  }
+
+  /// Whether tactic [s] extends, in Lean, to the end of its line, a `;`
+  /// included: a `case … =>` or `next … =>` (its body is a tactic
+  /// sequence), or one with a term `by` at its top level (outside
+  /// brackets), the word `by` anywhere past the tactic's own first word.
+  /// For the `;` splitting of [parse].
+  static bool _takesRestOfLine(String s) {
+    final t = s.trimLeft();
+    if (RegExp(r'^(case|next)\b').hasMatch(t) && t.contains('=>')) return true;
+    var depth = 0;
+    for (var i = 0; i < t.length; i++) {
+      final c = t[i];
+      if ('([{⟨'.contains(c)) depth++;
+      if (')]}⟩'.contains(c)) depth--;
+      if (depth != 0 || i == 0) continue;
+      // `by` as a word: not inside an identifier (`hby`, `by_cases`).
+      final before = t[i - 1];
+      if (t.startsWith('by', i) &&
+          !RegExp(r'[\w.\x27]').hasMatch(before) &&
+          RegExp(r'by(?![\w\x27])').matchAsPrefix(t, i) != null) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// A `calc` block's steps: the first from the text after `calc`

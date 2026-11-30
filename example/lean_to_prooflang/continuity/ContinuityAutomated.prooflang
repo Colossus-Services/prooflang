@@ -1,0 +1,132 @@
+module ContinuityAutomated
+
+-- The theorems of Continuity.prooflang with ProofLang's structured steps
+-- and its automation instead of Lean tactic blocks. Compare
+-- COMPARISON.md.
+
+import Continuity
+
+-- The triangle inequality, with the sum named, for `strategy search`: the
+-- one fact here from Mathlib by name (no automation finds it).
+theorem triangle(x, y, z ∈ ℝ, h: z = x + y): |z| ≤ |x| + |y|
+
+proof triangle:
+    by: rw [h]; exact abs_add_le x y
+
+theorem const_continuous(f: ℝ → ℝ, c, a ∈ ℝ, h: ∀ x ∈ ℝ: f(x) = c): Continuity.ContinuousAt(f, a)
+
+proof const_continuous:
+    intro ε, hε
+    use 1
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have fx: f(x) = c
+            have fa: f(a) = c
+            strategy automatic
+
+theorem id_continuous(f: ℝ → ℝ, a ∈ ℝ, h: ∀ x ∈ ℝ: f(x) = x): Continuity.ContinuousAt(f, a)
+
+proof id_continuous:
+    intro ε, hε
+    use ε
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have fx: f(x) = x
+            have fa: f(a) = a
+            strategy automatic
+
+theorem linear_continuous(f: ℝ → ℝ, m, b, a ∈ ℝ, h: ∀ x ∈ ℝ: f(x) = m * x + b): Continuity.ContinuousAt(f, a)
+
+proof linear_continuous:
+    intro ε, hε
+    have hm: |m| + 1 > 0
+    use ε / (|m| + 1)
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have fx: f(x) = m * x + b
+            have fa: f(a) = m * a + b
+            have diff: f(x) - f(a) = m * (x - a)
+            have same: |f(x) - f(a)| = |m * (x - a)|
+            have prod: |m * (x - a)| = |m| * |x - a|
+            have near: |x - a| ≥ 0
+            have bound: |m| * |x - a| ≤ (|m| + 1) * |x - a|
+            have strict: (|m| + 1) * |x - a| < (|m| + 1) * (ε / (|m| + 1))
+            have cancel: (|m| + 1) * (ε / (|m| + 1)) = ε
+            strategy automatic
+
+theorem add_continuous(f, g, k: ℝ → ℝ, a ∈ ℝ, hf: Continuity.ContinuousAt(f, a), hg: Continuity.ContinuousAt(g, a), hk: ∀ x ∈ ℝ: k(x) = f(x) + g(x)):
+    Continuity.ContinuousAt(k, a)
+
+proof add_continuous:
+    intro ε, hε
+    obtain δ₁ ∈ ℝ, h₁: δ₁ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ₁ → |f(x) - f(a)| < ε / 2
+    obtain δ₂ ∈ ℝ, h₂: δ₂ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < ε / 2
+    have p₁: δ₁ > 0
+    have p₂: δ₂ > 0
+    have c₁: ∀ x ∈ ℝ: |x - a| < δ₁ → |f(x) - f(a)| < ε / 2
+    have c₂: ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < ε / 2
+    use min(δ₁, δ₂)
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have m₁: min(δ₁, δ₂) ≤ δ₁
+            have m₂: min(δ₁, δ₂) ≤ δ₂
+            have n₁: |x - a| < δ₁
+            have n₂: |x - a| < δ₂
+            have e₁: |f(x) - f(a)| < ε / 2
+            have e₂: |g(x) - g(a)| < ε / 2
+            have kx: k(x) = f(x) + g(x)
+            have ka: k(a) = f(a) + g(a)
+            have tri: |k(x) - k(a)| ≤ |f(x) - f(a)| + |g(x) - g(a)|
+                strategy search
+            strategy automatic
+
+theorem comp_continuous(f, g, k: ℝ → ℝ, a ∈ ℝ, hg: Continuity.ContinuousAt(g, a), hf: Continuity.ContinuousAt(f, g(a)), hk: ∀ x ∈ ℝ: k(x) = f(g(x))):
+    Continuity.ContinuousAt(k, a)
+
+proof comp_continuous:
+    intro ε, hε
+    obtain δ₁ ∈ ℝ, h₁: δ₁ > 0 ∧ ∀ y ∈ ℝ: |y - g(a)| < δ₁ → |f(y) - f(g(a))| < ε
+    have p₁: δ₁ > 0
+    have c₁: ∀ y ∈ ℝ: |y - g(a)| < δ₁ → |f(y) - f(g(a))| < ε
+    obtain δ₂ ∈ ℝ, h₂: δ₂ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < δ₁
+    have p₂: δ₂ > 0
+    have c₂: ∀ x ∈ ℝ: |x - a| < δ₂ → |g(x) - g(a)| < δ₁
+    use δ₂
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have inner: |g(x) - g(a)| < δ₁
+            have outer: |f(g(x)) - f(g(a))| < ε
+            have kx: k(x) = f(g(x))
+            have ka: k(a) = f(g(a))
+            strategy automatic
+
+theorem positive_near(f: ℝ → ℝ, a ∈ ℝ, hf: Continuity.ContinuousAt(f, a), ha: f(a) > 0):
+    ∃ δ ∈ ℝ: δ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ → f(x) > 0
+
+proof positive_near:
+    obtain δ ∈ ℝ, h: δ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ → |f(x) - f(a)| < f(a)
+    have p: δ > 0
+    have c: ∀ x ∈ ℝ: |x - a| < δ → |f(x) - f(a)| < f(a)
+    use δ
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have close: |f(x) - f(a)| < f(a)
+            strategy automatic

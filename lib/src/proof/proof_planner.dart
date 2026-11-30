@@ -41,7 +41,12 @@ final class ReferencePlan extends ProofPlan {
 final class PortfolioPlan extends ProofPlan {
   final List<String> alternatives;
 
-  const PortfolioPlan(this.alternatives);
+  /// The `t` of each `|t|` the goal or a hypothesis mentions (under the
+  /// obligation's context; none under a binder of its own), for the
+  /// alternative that gives `linarith` what `|·|` hides (since 0.27.0).
+  final List<IrTerm> absoluteValues;
+
+  const PortfolioPlan(this.alternatives, {this.absoluteValues = const []});
 }
 
 /// No proof was given: the declaration is emitted with `sorry` and stays
@@ -289,6 +294,8 @@ const List<String> automaticPortfolio = [
   'positivity',
   'ring',
   'aesop',
+  // `field_simp` comes after all of these and the applied hypotheses: the
+  // Lean generator emits it last (since 0.27.0).
 ];
 
 /// Plans proofs for one build. Feed it each module's theorems in dependency
@@ -718,11 +725,45 @@ final class ProofPlanner {
               obligationId: o.id,
             );
           case 'automatic':
-            return const PortfolioPlan(automaticPortfolio);
+            return PortfolioPlan(
+              automaticPortfolio,
+              absoluteValues: _absoluteValues(o.context, o.goal),
+            );
         }
         // Strategy names are validated at elaboration, so this is a bug.
         throw StateError('no plan for strategy $name');
     }
+  }
+
+  /// The most `|t|` terms [_absoluteValues] collects for one obligation:
+  /// each adds three facts to a `linarith` call.
+  static const _maxAbsoluteValues = 8;
+
+  /// The `t` of each `|t|` in [goal] and in [context]'s hypotheses, as
+  /// terms under the whole context (a hypothesis's own, shifted past the
+  /// entries after it), distinct and in order; those under a binder of
+  /// their own (`∀ x, |x - a| < δ`) are left out, as they name no term of
+  /// the context. For the automatic portfolio's `|·|` alternative.
+  static List<IrTerm> _absoluteValues(
+    List<IrContextEntry> context,
+    IrTerm goal,
+  ) {
+    final found = <IrTerm>[];
+    void collect(IrTerm term, int shift) {
+      visitTerm(term, (t, depth) {
+        if (t is IrUnary && t.op == IrUnaryOp.abs && depth == 0) {
+          final operand = shiftLooseBVars(t.operand, shift);
+          if (!found.contains(operand)) found.add(operand);
+        }
+      });
+    }
+
+    for (var i = 0; i < context.length; i++) {
+      if (context[i].kind != ContextKind.hypothesis) continue;
+      collect(context[i].binder.type, context.length - i);
+    }
+    collect(goal, 0);
+    return found.take(_maxAbsoluteValues).toList();
   }
 }
 

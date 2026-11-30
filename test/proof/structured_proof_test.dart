@@ -145,6 +145,70 @@ void main() {
     );
   });
 
+  group('the portfolio sees |·| and divisions (0.27.0)', () {
+    test('linarith with the facts |·| hides, a bound on |t| split', () {
+      final out = lean(
+        'theorem t(x, a, e ∈ ℝ, h: |x - a| < e): x < a + e\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(
+        out,
+        contains(
+          '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
+          '| skip) <;> linarith [abs_nonneg (x - a), le_abs_self (x - a), '
+          'neg_abs_le (x - a)]',
+        ),
+      );
+    });
+
+    test('field_simp is the last alternative, and its module imported', () {
+      final out = lean(
+        'theorem t(e ∈ ℝ): e = e\n'
+        'proof t: strategy automatic\n',
+      );
+      // After aesop: a heartbeat timeout escapes `first`.
+      expect(
+        out,
+        contains(
+          '    | (intros; aesop; done)\n'
+          '    | (intros; field_simp; done)\n',
+        ),
+      );
+    });
+
+    test('field_simp comes after the applied hypotheses too', () {
+      final out = lean(
+        'theorem t(p, q: Prop, hpq: p → q, hp: p): q\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(
+        out,
+        contains(
+          'linarith | omega | positivity | norm_num; done)\n'
+          '    | (intros; field_simp; done)\n',
+        ),
+      );
+      expect(out, contains('import Mathlib.Tactic.FieldSimp'));
+    });
+
+    test('a bound written with > splits too (refine, not rw)', () {
+      final out = lean(
+        'theorem t(x, e ∈ ℝ, h: |x| < e / 2, he: e > 0): e > |x|\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(out, contains('refine abs_lt.mpr ⟨?_, ?_⟩'));
+      expect(out, isNot(contains('rw [abs_lt]')));
+    });
+
+    test('a |t| under a binder of its own is left out', () {
+      final out = lean(
+        'theorem t(a, e ∈ ℝ, h: ∀ x ∈ ℝ: |x - a| < e): e > 0 ∨ e ≤ 0\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(out, isNot(contains('abs_nonneg')));
+    });
+  });
+
   group('suppose, cases and split (0.26.0)', () {
     const source =
         'theorem unique(a, b ∈ ℝ, h: a ≤ b, k: b ≤ a): a = b\n'
