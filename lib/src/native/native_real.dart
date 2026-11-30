@@ -220,18 +220,30 @@ extension _RealArithmetic on NativeProver {
   /// [_realTerm] runs before comparing two atoms in the kernel (since
   /// 0.27.0): most pairs are of the first kinds, and the kernel test made
   /// a refutation take seconds.
-  static bool _mayBeDefEq(TypeChecker tc, Expr a, Expr b) {
-    final ha = appSpine(a).$1, hb = appSpine(b).$1;
+  ///
+  /// With the same head on both sides (since 0.35.0), a local that is no
+  /// `let` or one of [_structuralHeads], the arguments are compared so, to
+  /// [depth] 3: `|((f x − f a)/(x − a) − d₁) · g x|` and `|d₁ · (g x − g
+  /// a)|` differ below `·`. Each kernel test is charged to the caller's
+  /// fuel, so a context of a dozen such atoms (the product rule's) spent it
+  /// on pairs that cannot match, and then two that do (`|t|` of a
+  /// hypothesis and of a helper's statement, through other instance terms)
+  /// failed for want of fuel. Still conservative: false only where those
+  /// rules say so.
+  static bool _mayBeDefEq(TypeChecker tc, Expr a, Expr b, [int depth = 0]) {
+    final (ha, xa) = appSpine(a);
+    final (hb, xb) = appSpine(b);
+    // A `let` (or a local the checker does not know) may unfold.
+    bool mayUnfold(FVar v) {
+      try {
+        return tc.localOf(v).value != null;
+      } on Object {
+        return true;
+      }
+    }
+
     switch ((ha, hb)) {
       case (final FVar fa, final FVar fb) when fa.id != fb.id:
-        // A `let` (or a local the checker does not know) may unfold.
-        bool mayUnfold(FVar v) {
-          try {
-            return tc.localOf(v).value != null;
-          } on Object {
-            return true;
-          }
-        }
         return mayUnfold(fa) || mayUnfold(fb);
       case (Const(name: final x), Const(name: final y)) when x != y:
         final (nx, ny) = ('$x', '$y');
@@ -240,9 +252,32 @@ extension _RealArithmetic on NativeProver {
         }
         return {nx, ny}.containsAll(const ['abs', 'Max.max']);
       default:
-        return true;
+        break;
     }
+    final sameHead = switch ((ha, hb)) {
+      (final FVar fa, final FVar fb) => fa.id == fb.id && !mayUnfold(fa),
+      (Const(name: final x), Const(name: final y)) =>
+        x == y && _structuralHeads.contains('$x'),
+      _ => false,
+    };
+    if (depth < 3 && sameHead && xa.length == xb.length) {
+      for (var i = 0; i < xa.length; i++) {
+        if (!_mayBeDefEq(tc, xa[i], xb[i], depth + 1)) return false;
+      }
+    }
+    return true;
   }
+
+  /// The heads whose applications [_mayBeDefEq] compares argument by
+  /// argument: the rigid atom heads, and ℝ's ring operations, which on
+  /// arguments of opaque applications (`f x`, `g a`) do not reduce.
+  static const _structuralHeads = {
+    ..._rigidAtomHeads,
+    'HAdd.hAdd',
+    'HSub.hSub',
+    'HMul.hMul',
+    'Neg.neg',
+  };
 
   /// [t]'s polynomial, or null past [_maxRealMonomials]. Compared by
   /// [_realRingEq] before the kernel evaluates anything, and the rows of
@@ -1121,6 +1156,12 @@ extension _RealArithmetic on NativeProver {
     // The facts' own atoms, before [_atomFacts] adds those its facts
     // mention: the nonlinear round squares these.
     final factAtoms = [...atoms];
+    // The facts alone first (since 0.35.0), as Lean's `linarith` reads
+    // them: in a large context (the product rule's, a dozen `|·|` and
+    // quotient atoms) the atoms' facts can grow the problem past
+    // [_maxRealMonomials] when the hypotheses already suffice.
+    final plain = _certify(tc, facts, [...atoms]);
+    if (plain != null) return plain;
     final known = _atomFacts(tc, atoms, facts);
     final linear = _certify(tc, [...facts, ...known], atoms);
     if (linear != null || !nonlinear) return linear;
@@ -1357,11 +1398,18 @@ extension _RealArithmetic on NativeProver {
   /// A proof of `False` from a certificate over [facts] (see the section
   /// comment), or null when the simplex finds none or the proof fails its
   /// ring identity. [atoms] is shared with the caller's readings.
-  Expr? _certify(TypeChecker tc, List<_RealFact> facts, List<Expr> atoms) {
+  Expr? _certify(TypeChecker tc, List<_RealFact> given, List<Expr> atoms) {
+    // A fact too large to read as a polynomial ([_maxRealMonomials]) is
+    // left out (since 0.35.0), not the whole certificate: the product
+    // rule's `q`, an equation of products of quotients, sits in the context
+    // of a `linarith` its other facts suffice for. With fewer facts the
+    // certificate is still a proof; without the goal's own, none is found.
+    final facts = <_RealFact>[];
     final polynomials = <_RealPolynomial>[];
-    for (final f in facts) {
+    for (final f in given) {
       final p = _realPolynomial(_realTerm(tc, f.term, atoms));
-      if (p == null) return null;
+      if (p == null) continue;
+      facts.add(f);
       polynomials.add(p);
     }
     final coefficients = _certificate(polynomials, [

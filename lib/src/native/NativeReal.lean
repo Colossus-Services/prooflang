@@ -240,6 +240,22 @@ theorem zero_div (a : ℝ) : 0 / a = 0 := _root_.zero_div a
 
 theorem div_self {a : ℝ} (h : a ≠ 0) : a / a = 1 := _root_.div_self h
 
+-- Since 0.35.0, for the derivatives example: a quotient times its nonzero
+-- denominator (`f x − f a` as the difference quotient times `x − a`), and
+-- the triangle inequality of a difference (`abs_add_le`, above, of a sum),
+-- both also facts `linarith` adds about its atoms.
+theorem div_mul_cancel₀ (a : ℝ) {b : ℝ} (h : b ≠ 0) : a / b * b = a :=
+  _root_.div_mul_cancel₀ a h
+
+theorem one_pos : (0 : ℝ) < 1 := _root_.one_pos
+
+-- By Mathlib's name, for tactic blocks (`abs_nonneg'` is the atom fact).
+theorem abs_nonneg (a : ℝ) : 0 ≤ |a| := _root_.abs_nonneg a
+
+theorem abs_sub_le' (a b : ℝ) : |a - b| ≤ |a| + |b| := by
+  have h := _root_.abs_add_le a (-b)
+  rwa [← sub_eq_add_neg, abs_neg] at h
+
 /-! ## Quotients for `field_simp` and `ring` (since 0.29.0)
 
 Not Mathlib's names: what the native `field_simp` and `ring` build. -/
@@ -299,5 +315,27 @@ theorem pow_succ (a : ℝ) (n : ℕ) : a ^ (n + 1) = a ^ n * a := _root_.pow_suc
 -- multiplied by a nonnegative factor, by Mathlib's name.
 theorem mul_le_mul_of_nonneg_right {a b c : ℝ} (h : b ≤ c) (hc : 0 ≤ a) :
     b * a ≤ c * a := _root_.mul_le_mul_of_nonneg_right h hc
+
+-- Since 0.35.0, for the derivatives example (the product and chain
+-- rules): bounds multiplied by a factor, on either side, by Mathlib's
+-- names.
+theorem mul_le_mul_of_nonneg_left {a b c : ℝ} (h : b ≤ c) (ha : 0 ≤ a) :
+    a * b ≤ a * c := _root_.mul_le_mul_of_nonneg_left h ha
+
+theorem mul_lt_mul_of_pos_left {a b c : ℝ} (h : b < c) (ha : 0 < a) :
+    a * b < a * c := _root_.mul_lt_mul_of_pos_left h ha
+
+theorem mul_lt_mul_of_pos_right {a b c : ℝ} (h : b < c) (ha : 0 < a) :
+    b * a < c * a := _root_.mul_lt_mul_of_pos_right h ha
+
+-- The chain rule's quotient, `m · (N / (m · (x − a))) = N / (x − a)`, by
+-- rewriting, and a common factor taken out.
+theorem mul_div_assoc' (a b c : ℝ) : a * (b / c) = a * b / c :=
+  _root_.mul_div_assoc' a b c
+
+theorem mul_div_mul_left (a b : ℝ) {c : ℝ} (hc : c ≠ 0) :
+    c * a / (c * b) = a / b := _root_.mul_div_mul_left a b hc
+
+theorem mul_sub (a b c : ℝ) : a * (b - c) = a * b - a * c := _root_.mul_sub a b c
 
 end ProofLang.Native.Real

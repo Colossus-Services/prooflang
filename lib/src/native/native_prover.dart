@@ -505,6 +505,14 @@ final class NativeProver {
           args.length == 2 &&
           _isNat(args[0]) &&
           args[1] is Lam) {
+        // A hypothesis that concludes it first (since 0.35.0: a strong
+        // induction's `ih` at `n / 2`): `∃ k, m` nests the search 17 × 17
+        // deep, each attempt running every closer, which took `odd_part`
+        // past 100 seconds and 10 GB.
+        if (depth == 0 && hyps.isNotEmpty) {
+          final applied = _applyHypotheses(tc, goal, hyps, depth);
+          if (applied != null) return applied;
+        }
         final p = args[1] as Lam;
         for (var w = 0; w <= 16; w++) {
           final witness = mkApp(_c('OfNat.ofNat', [Level.zero]), [

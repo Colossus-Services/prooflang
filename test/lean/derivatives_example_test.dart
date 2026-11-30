@@ -41,6 +41,10 @@ void main() {
         'DerivativeBaseline.square_deriv',
         'DerivativeBaseline.add_deriv',
         'DerivativeBaseline.scalar_deriv',
+        'DerivativeBaseline.deriv_bounded',
+        'DerivativeBaseline.deriv_continuous',
+        'DerivativeBaseline.mul_deriv',
+        'DerivativeBaseline.comp_affine_deriv',
       ]),
       timeout: const Timeout(Duration(minutes: 5)),
     );

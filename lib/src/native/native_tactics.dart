@@ -4124,6 +4124,15 @@ final class _Run {
         final m = _newMeta(_subst(pi.type));
         deferred.add((m, queue.removeAt(0)));
         a = m;
+      } else if (queue.firstOrNull is _Num &&
+          _subst(pi.type) is FVar &&
+          _metasResolved.containsKey((_subst(pi.type) as FVar).id)) {
+        // A numeral at a type still open (since 0.35.0: `min 1 (ε / …)`,
+        // `min`'s `α`): postponed like a `fun`, so a later argument fixes
+        // the type (ℝ) rather than the numeral defaulting it to ℕ.
+        final m = _newMeta(_subst(pi.type));
+        deferred.add((m, queue.removeAt(0)));
+        a = m;
       } else if (queue.isNotEmpty) {
         a = _elaborate(queue.removeAt(0), g, _subst(pi.type));
       } else {
