@@ -644,6 +644,27 @@ final class NativePlanProver {
     return tc.lamOver(locals, mkApp(level(0, n), hypotheses));
   }
 
+  /// Whether [e] mentions the free variable [v]. For [_strongInduction], to
+  /// find a later entry on the variable that is not generalized.
+  static bool _mentionsFVar(Expr e, FVar v) {
+    final seen = <Expr>{};
+    bool go(Expr x) {
+      if (!x.hasFVar || !seen.add(x)) return false;
+      return switch (x) {
+        FVar(:final id) => id == v.id,
+        App(:final fn, :final arg) => go(fn) || go(arg),
+        Lam(:final type, :final body) ||
+        Pi(:final type, :final body) => go(type) || go(body),
+        Let(:final type, :final value, :final body) =>
+          go(type) || go(value) || go(body),
+        Proj(:final of) => go(of),
+        _ => false,
+      };
+    }
+
+    return go(e);
+  }
+
   /// `induction n strong, ih:` (since 0.32.0): `Nat.strongRecOn (motive :=
   /// λ n, H₁ n → … → G n) n (λ n' ih h₁' …, step) h₁ …`, the step's proof
   /// under the context with `n'` in `n`'s place, each generalized
@@ -663,6 +684,18 @@ final class NativePlanProver {
     final tc = TypeChecker(env);
     final (locals, g) = _open(tc, _statement(context, goal), context.length);
     final n = locals[plan.variable];
+    // A later entry that mentions `n` but is not generalized: one an
+    // enclosing `cases` replaced (Lean reverted it, so its `ih` does not
+    // ask it). The step takes it at `n'`, which nothing here proves.
+    for (var i = plan.variable + 1; i < locals.length; i++) {
+      if (!plan.generalized.contains(i) &&
+          _mentionsFVar(tc.localOf(locals[i]).type, n)) {
+        throw const NotNative(
+          '`induction … strong` inside a case analysis that replaced a '
+          'hypothesis on its variable',
+        );
+      }
+    }
     final nat = Const(KName.parse('Nat'), const []);
     final name = KName.parse(context[plan.variable].binder.name);
     final hypotheses = [for (final i in plan.generalized) locals[i]];

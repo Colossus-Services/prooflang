@@ -1033,7 +1033,8 @@ final class ProofPlanner {
               // n:` case `fib(1) < 2^1`), by evaluation, which nothing
               // above does for a defined function. Last: evaluating a large
               // number can run out of heartbeats, which `first` does not
-              // catch.
+              // catch. The Lean codegen emits it after its own additions
+              // too (the applied hypotheses, `field_simp`, `subst_vars`).
               if (!hasLooseBVars(o.goal)) 'decide',
             ], absoluteValues: _absoluteValues(o.context, o.goal));
         }

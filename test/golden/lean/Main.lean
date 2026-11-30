@@ -36,8 +36,8 @@ theorem main_result :
     | (intros; positivity; done)
     | (intros; ring; done)
     | (intros; aesop; done)
-    | (intros; decide; done)
     | (intros; field_simp; done)
+    | (intros; decide; done)
 
 end Main
 

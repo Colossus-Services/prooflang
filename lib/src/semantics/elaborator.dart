@@ -1651,11 +1651,17 @@ final class _ModuleElaborator {
   /// hypothesis into the goal, changing the cases' shape), or with
   /// [generalizing] no later variable: a hypothesis may then mention it
   /// (strong induction generalizes it, see [_strongInductionProof]). An
-  /// error otherwise. For [_inductionProof] and [_strongInductionProof].
+  /// error otherwise, also when an enclosing step consumed it
+  /// ([_Local.consumed]: Lean's `match`/`induction` replaced it). Entries
+  /// consumed so are not in Lean's context, so they are not checked for
+  /// mentions. [what] names the step in the messages (`induction`,
+  /// `cases`). For [_inductionProof], [_strongInductionProof] and
+  /// [_shapeCasesProof].
   int _inductionVariable(
     Identifier variable,
     List<_Local> context, {
     bool generalizing = false,
+    String what = 'induction',
   }) {
     final name = variable.name;
     final position = context.lastIndexWhere((l) => l.fvar.name == name);
@@ -1663,10 +1669,19 @@ final class _ModuleElaborator {
       _fail(
         SemanticCodes.unknownName,
         variable.span,
-        "'induction' on '$name', which is not in the context",
+        "'$what' on '$name', which is not in the context",
       );
     }
     final n = context[position];
+    if (n.consumed) {
+      _fail(
+        SemanticCodes.unknownName,
+        variable.span,
+        "'$what' on '$name', which the enclosing case analysis or induction "
+        'replaced',
+        hints: ['name the case\'s own variable instead'],
+      );
+    }
     final type = _unifier.whnf(_meta.instantiate(n.type));
     if (n.kind != ContextKind.variable ||
         type is! IrConst ||
@@ -1674,7 +1689,7 @@ final class _ModuleElaborator {
       _fail(
         TypeCodes.typeMismatch,
         variable.span,
-        "'induction' needs a variable of ℕ, but '$name' is "
+        "'$what' needs a variable of ℕ, but '$name' is "
         '${n.kind == ContextKind.variable ? 'of type ${_pp(type)}' : 'a hypothesis'}',
       );
     }
@@ -1687,12 +1702,13 @@ final class _ModuleElaborator {
     }
 
     for (final later in context.sublist(position + 1)) {
+      if (later.consumed) continue;
       if (generalizing && later.kind == ContextKind.hypothesis) continue;
       if (mentions(later.type)) {
         _fail(
           TypeCodes.typeMismatch,
           variable.span,
-          "'induction' on '$name', which '${later.fvar.name}' mentions",
+          "'$what' on '$name', which '${later.fvar.name}' mentions",
           hints: [
             'state it in the goal instead (`… → …`), and `intro` it in each '
                 'case',
@@ -1730,9 +1746,11 @@ final class _ModuleElaborator {
       return found;
     }
 
+    // Not the entries an enclosing `cases`/`induction` consumed: Lean
+    // reverted them already, and its `ih` does not ask them.
     final generalized = [
       for (var i = position + 1; i < context.length; i++)
-        if (mentionsN(context[i].type)) i,
+        if (!context[i].consumed && mentionsN(context[i].type)) i,
     ];
     // `∀ k: k < n → H₁(k) → … → G(k)`: each of `H₁ … G` with `n`
     // abstracted is itself at the binder (bound variable 0), under `→`s,
@@ -2007,6 +2025,7 @@ final class _ModuleElaborator {
       s.variable,
       context,
       generalizing: true,
+      what: 'cases',
     );
     final n = context[position];
     final nat = Prelude.nat.term;
@@ -2028,9 +2047,11 @@ final class _ModuleElaborator {
       return found;
     }
 
+    // Not the entries an enclosing `cases`/`induction` consumed: Lean
+    // reverted them already, so `revert` could not name them.
     final generalized = [
       for (var i = position + 1; i < context.length; i++)
-        if (mentionsN(context[i].type)) i,
+        if (!context[i].consumed && mentionsN(context[i].type)) i,
     ];
     if (castsN(goal) || generalized.any((i) => castsN(context[i].type))) {
       _fail(
@@ -2043,6 +2064,10 @@ final class _ModuleElaborator {
     }
     final ids = [for (final l in context) l.fvar.id];
     final consumed = [n, for (final i in generalized) context[i]];
+    // Each flag as it was, restored afterwards: all are false today
+    // ([_inductionVariable] refuses a consumed `n`, and [generalized] skips
+    // consumed entries), but an enclosing step's hiding must survive.
+    final wasConsumed = [for (final l in consumed) l.consumed];
     final cases = <IrShapeCase>[];
     var ok = true;
     for (final l in consumed) {
@@ -2111,8 +2136,8 @@ final class _ModuleElaborator {
         }
       }
     } finally {
-      for (final l in consumed) {
-        l.consumed = false;
+      for (final (i, l) in consumed.indexed) {
+        l.consumed = wasConsumed[i];
       }
     }
     if (!ok) return null;
