@@ -736,6 +736,14 @@ final class _ModuleWriter {
         // heartbeats, which `first` does not catch, so it must not come
         // before an alternative that closes a goal.
         _line('$pad  | (intros; field_simp; done)');
+        // The variables replaced by their equations, then a ring identity
+        // (since 0.30.0). Last, never early: `subst_vars` terminates, but
+        // `ring` on what it leaves may be slow, and a heartbeat timeout
+        // escapes `first`; here it can only fail goals that every other
+        // alternative failed already.
+        if (_hasSubstitutableVariable(context)) {
+          _line('$pad  | (intros; subst_vars; ring; done)');
+        }
       case TacticPlan(:final text, :final span):
         final start = _nextLine;
         for (final l in text.split('\n')) {
@@ -1117,6 +1125,48 @@ final class _ModuleWriter {
       for (final MapEntry(key: i, value: (f, _)) in definitions.entries)
         if (!cyclic(f)) scope.nameAt(i),
     ].take(_maxAppliedHypotheses).toList();
+  }
+
+  /// Whether one of [context]'s hypotheses is `x = P` or `P = x` for a
+  /// variable `x` of the context that `P` does not mention (since 0.30.0):
+  /// then `subst_vars; ring` may close a goal that is a ring identity once
+  /// the variables are replaced (`c = a * (k * m)` from `c = b * m` and `b
+  /// = a * k`), which `linarith` cannot (the products are its atoms). For
+  /// the automatic portfolio ([_emitPlan]).
+  static bool _hasSubstitutableVariable(List<IrContextEntry> context) {
+    // The context entry the bound variable [t] names at [position], if it
+    // is a variable.
+    int? variable(IrTerm t, int position) {
+      if (t is! IrBVar) return null;
+      final entry = position - 1 - t.index;
+      return entry >= 0 && context[entry].kind == ContextKind.variable
+          ? entry
+          : null;
+    }
+
+    bool mentions(IrTerm t, int entry, int position) {
+      var found = false;
+      visitTerm(t, (s, inner) {
+        if (s is IrBVar && position - 1 - (s.index - inner) == entry) {
+          found = true;
+        }
+      });
+      return found;
+    }
+
+    for (var i = 0; i < context.length; i++) {
+      if (context[i].kind != ContextKind.hypothesis) continue;
+      final type = context[i].binder.type;
+      if (type is! IrBinary || type.op != IrBinaryOp.eq) continue;
+      for (final (side, other) in [
+        (type.left, type.right),
+        (type.right, type.left),
+      ]) {
+        final x = variable(side, i);
+        if (x != null && !mentions(other, x, i)) return true;
+      }
+    }
+    return false;
   }
 
   /// The Lean names of [context]'s hypotheses that `apply` could use on a

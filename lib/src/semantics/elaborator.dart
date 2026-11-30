@@ -1170,6 +1170,21 @@ final class _ModuleElaborator {
           return null;
         }
       case StructuredProof():
+        // A claim's own steps (since 0.30.0: `have even: IsEven(n)` with
+        // `use n / 2` under it), in the claim's context, on its statement.
+        if (context != null && goal != null) {
+          final mark = _locals.length;
+          try {
+            return _structuredSteps(
+              step,
+              [...context],
+              instantiateTelescope(goal, [for (final l in context) l.fvar]),
+              ownGoal: true,
+            );
+          } finally {
+            _locals.removeRange(mark, _locals.length);
+          }
+        }
         if (theorem == null) {
           sink.add(
             Diagnostic(
@@ -1511,7 +1526,8 @@ final class _ModuleElaborator {
             goal = const IrBoolProp(false);
             goalChanged = true;
           case UseStep(:final witness):
-            final g = _goalHead(goal);
+            final head = _goalHead(goal);
+            final g = _divisibilityWitness(head) ?? head;
             if (g is! IrQuant ||
                 g.kind != IrQuantKind.exists ||
                 g.bound != null) {
@@ -1745,6 +1761,53 @@ final class _ModuleElaborator {
     }
     return g;
   }
+
+  /// The goal `a ∣ b` (open) as the `∃ c: b = a * c` it unfolds to in Lean
+  /// (`Nat.instDvd`, `Int.instDvd`), for `use` (since 0.30.0); null when
+  /// [g] is no divisibility, or the number type of neither side is evident
+  /// from its shape ([_evidentNumberType]; both sides have one type, `2 ∣
+  /// n` shows it on the right). Lean's `refine ⟨w, ?_⟩` and the native
+  /// `Exists.intro` both take the goal so, by unfolding.
+  IrTerm? _divisibilityWitness(IrTerm g) {
+    if (g is! IrBinary || g.op != IrBinaryOp.dvd) return null;
+    final type = _evidentNumberType(g.left) ?? _evidentNumberType(g.right);
+    if (type == null) return null;
+    return IrQuant(
+      IrQuantKind.exists,
+      IrBinder('c', type),
+      null,
+      IrBinary(
+        IrBinaryOp.eq,
+        g.right,
+        IrBinary(IrBinaryOp.mul, g.left, const IrBVar(0, 'c')),
+      ),
+    );
+  }
+
+  /// The type of the open term [t] when its shape shows it: a local's
+  /// declared type, through arithmetic (`+ - * / %`: either operand's, the
+  /// left first, as both have the result's type; `^`: the base's, as the
+  /// exponent is ℕ), negation and casts. For [_divisibilityWitness]; a
+  /// numeral or an application gives null.
+  IrTerm? _evidentNumberType(IrTerm t) => switch (t) {
+    IrFVar(:final id) => [
+      for (final l in _locals)
+        if (l.fvar.id == id) l.type,
+    ].lastOrNull,
+    IrBinary(op: IrBinaryOp.pow, :final left) => _evidentNumberType(left),
+    IrBinary(:final op, :final left, :final right)
+        when const {
+          IrBinaryOp.add,
+          IrBinaryOp.sub,
+          IrBinaryOp.mul,
+          IrBinaryOp.div,
+          IrBinaryOp.mod,
+        }.contains(op) =>
+      _evidentNumberType(left) ?? _evidentNumberType(right),
+    IrUnary(op: IrUnaryOp.neg, :final operand) => _evidentNumberType(operand),
+    IrCoe(:final targetType) => targetType,
+    _ => null,
+  };
 
   /// [theorem]'s context reopened as locals (a fresh elaboration state),
   /// for steps that elaborate terms in it.

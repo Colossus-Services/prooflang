@@ -1,0 +1,129 @@
+module Integers
+
+-- Number theory over the integers, as a first course states it:
+-- divisibility with negatives, parity, Euclidean division (`/` and `%`)
+-- and congruences, and Bézout's identity from Mathlib. The proofs are Lean
+-- tactic blocks, those of Baseline.lean word for word. Compare
+-- COMPARISON.md and IntegersAutomated.prooflang.
+
+extern Gcd(a, b ∈ ℤ) → ℕ = Int.gcd from Mathlib.Data.Int.GCD
+
+-- `n` is even: twice an integer.
+definition IsEven(n ∈ ℤ) → Prop:
+    ∃ k ∈ ℤ: n = 2 * k
+
+-- `n` is odd: twice an integer, plus one.
+definition IsOdd(n ∈ ℤ) → Prop:
+    ∃ k ∈ ℤ: n = 2 * k + 1
+
+-- `a ≡ b (mod n)`: `n` divides their difference.
+definition Congruent(n, a, b ∈ ℤ) → Prop:
+    n ∣ a - b
+
+-- Divisibility.
+
+theorem dvd_neg(a, b ∈ ℤ, h: a ∣ b): a ∣ -b
+
+proof dvd_neg:
+    by:
+        obtain ⟨k, hk⟩ := h
+        exact ⟨-k, by rw [hk]; ring⟩
+
+theorem dvd_trans(a, b, c ∈ ℤ, h₁: a ∣ b, h₂: b ∣ c): a ∣ c
+
+proof dvd_trans:
+    by:
+        obtain ⟨k, hk⟩ := h₁
+        obtain ⟨m, hm⟩ := h₂
+        exact ⟨k * m, by rw [hm, hk]; ring⟩
+
+theorem dvd_combination(a, b, c, x, y ∈ ℤ, h₁: a ∣ b, h₂: a ∣ c): a ∣ b * x + c * y
+
+proof dvd_combination:
+    by:
+        obtain ⟨k, hk⟩ := h₁
+        obtain ⟨m, hm⟩ := h₂
+        exact ⟨k * x + m * y, by rw [hk, hm]; ring⟩
+
+-- Parity.
+
+theorem even_or_odd(n ∈ ℤ): IsEven(n) ∨ IsOdd(n)
+
+proof even_or_odd:
+    by:
+        rcases Int.emod_two_eq n with h | h
+        · left; exact ⟨n / 2, by omega⟩
+        · right; exact ⟨n / 2, by omega⟩
+
+theorem even_add(a, b ∈ ℤ, ha: IsEven(a), hb: IsEven(b)): IsEven(a + b)
+
+proof even_add:
+    by:
+        obtain ⟨k, hk⟩ := ha
+        obtain ⟨m, hm⟩ := hb
+        exact ⟨k + m, by rw [hk, hm]; ring⟩
+
+theorem odd_mul(a, b ∈ ℤ, ha: IsOdd(a), hb: IsOdd(b)): IsOdd(a * b)
+
+proof odd_mul:
+    by:
+        obtain ⟨k, hk⟩ := ha
+        obtain ⟨m, hm⟩ := hb
+        exact ⟨2 * k * m + k + m, by rw [hk, hm]; ring⟩
+
+theorem square_sub_even(n ∈ ℤ): IsEven(n^2 - n)
+
+proof square_sub_even:
+    by:
+        rcases even_or_odd n with ⟨k, hk⟩ | ⟨k, hk⟩
+        · exact ⟨2 * k ^ 2 - k, by rw [hk]; ring⟩
+        · exact ⟨2 * k ^ 2 + k, by rw [hk]; ring⟩
+
+-- Euclidean division: `a / b` rounds so that `0 ≤ a % b`.
+
+theorem div_add_mod(a, b ∈ ℤ): b * (a / b) + a % b = a
+
+proof div_add_mod:
+    by: exact Int.mul_ediv_add_emod a b
+
+theorem mod_bounds(a, b ∈ ℤ, hb: b > 0): 0 ≤ a % b ∧ a % b < b
+
+proof mod_bounds:
+    by: exact ⟨Int.emod_nonneg a (by omega), Int.emod_lt_of_pos a hb⟩
+
+-- Congruences.
+
+theorem congruent_add(n, a, b, c, d ∈ ℤ, h₁: Congruent(n, a, b), h₂: Congruent(n, c, d)): Congruent(n, a + c, b + d)
+
+proof congruent_add:
+    by:
+        obtain ⟨k, hk⟩ := h₁
+        obtain ⟨m, hm⟩ := h₂
+        exact ⟨k + m, by linarith⟩
+
+theorem congruent_mul(n, a, b, c, d ∈ ℤ, h₁: Congruent(n, a, b), h₂: Congruent(n, c, d)): Congruent(n, a * c, b * d)
+
+proof congruent_mul:
+    by:
+        obtain ⟨k, hk⟩ := h₁
+        obtain ⟨m, hm⟩ := h₂
+        have ha : a = b + n * k := by linarith
+        have hc : c = d + n * m := by linarith
+        exact ⟨b * m + k * d + n * k * m, by rw [ha, hc]; ring⟩
+
+theorem congruent_pow(n, a, b ∈ ℤ, h: Congruent(n, a, b), k ∈ ℕ): Congruent(n, a^k, b^k)
+
+proof congruent_pow:
+    by:
+        induction k with
+        | zero => exact ⟨0, by ring⟩
+        | succ k ih =>
+          rw [pow_succ, pow_succ]
+          exact congruent_mul n _ _ _ _ ih h
+
+-- Bézout's identity, from Mathlib's extended Euclidean algorithm.
+
+theorem bezout(a, b ∈ ℤ): ∃ u, v ∈ ℤ: Gcd(a, b) = a * u + b * v
+
+proof bezout:
+    by: exact ⟨Int.gcdA a b, Int.gcdB a b, Int.gcd_eq_gcd_ab a b⟩

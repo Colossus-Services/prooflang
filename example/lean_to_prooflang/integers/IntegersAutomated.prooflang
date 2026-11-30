@@ -1,0 +1,109 @@
+module IntegersAutomated
+
+-- The theorems of Integers.prooflang with ProofLang's structured steps
+-- and its automation instead of Lean tactic blocks: witnesses taken apart
+-- (`obtain`) and given (`use`), parity by cases, and `strategy automatic`
+-- substituting, combining equations and reading `/` and `%`. Compare
+-- COMPARISON.md.
+
+import Integers
+
+theorem dvd_neg(a, b ∈ ℤ, h: a ∣ b): a ∣ -b
+
+proof dvd_neg:
+    obtain k ∈ ℤ, hk: b = a * k
+    use -k
+    strategy automatic
+
+theorem dvd_trans(a, b, c ∈ ℤ, h₁: a ∣ b, h₂: b ∣ c): a ∣ c
+
+proof dvd_trans:
+    obtain k ∈ ℤ, hk: b = a * k
+    obtain m ∈ ℤ, hm: c = b * m
+    use k * m
+    strategy automatic
+
+theorem dvd_combination(a, b, c, x, y ∈ ℤ, h₁: a ∣ b, h₂: a ∣ c): a ∣ b * x + c * y
+
+proof dvd_combination:
+    obtain k ∈ ℤ, hk: b = a * k
+    obtain m ∈ ℤ, hm: c = a * m
+    use k * x + m * y
+    strategy automatic
+
+theorem even_or_odd(n ∈ ℤ): Integers.IsEven(n) ∨ Integers.IsOdd(n)
+
+proof even_or_odd:
+    have parity: n % 2 = 0 ∨ n % 2 = 1
+    cases h: n % 2 = 0 ∨ n % 2 = 1
+        left:
+            have even: Integers.IsEven(n)
+                use n / 2
+                strategy automatic
+            strategy automatic
+        right:
+            have odd: Integers.IsOdd(n)
+                use n / 2
+                strategy automatic
+            strategy automatic
+
+theorem even_add(a, b ∈ ℤ, ha: Integers.IsEven(a), hb: Integers.IsEven(b)): Integers.IsEven(a + b)
+
+proof even_add:
+    obtain k ∈ ℤ, hk: a = 2 * k
+    obtain m ∈ ℤ, hm: b = 2 * m
+    use k + m
+    strategy automatic
+
+theorem odd_mul(a, b ∈ ℤ, ha: Integers.IsOdd(a), hb: Integers.IsOdd(b)): Integers.IsOdd(a * b)
+
+proof odd_mul:
+    obtain k ∈ ℤ, hk: a = 2 * k + 1
+    obtain m ∈ ℤ, hm: b = 2 * m + 1
+    use 2 * k * m + k + m
+    strategy automatic
+
+theorem square_sub_even(n ∈ ℤ): Integers.IsEven(n^2 - n)
+
+proof square_sub_even:
+    have parity: Integers.IsEven(n) ∨ Integers.IsOdd(n)
+        strategy search
+    cases h: Integers.IsEven(n) ∨ Integers.IsOdd(n)
+        left:
+            obtain k ∈ ℤ, hk: n = 2 * k
+            use 2 * k^2 - k
+            strategy automatic
+        right:
+            obtain k ∈ ℤ, hk: n = 2 * k + 1
+            use 2 * k^2 + k
+            strategy automatic
+
+theorem mod_bounds(a, b ∈ ℤ, hb: b > 0): 0 ≤ a % b ∧ a % b < b
+
+proof mod_bounds:
+    have nonzero: b ≠ 0
+    split
+        left:
+            by: exact Int.emod_nonneg a nonzero
+        right:
+            by: exact Int.emod_lt_of_pos a hb
+
+theorem congruent_add(n, a, b, c, d ∈ ℤ, h₁: Integers.Congruent(n, a, b), h₂: Integers.Congruent(n, c, d)):
+    Integers.Congruent(n, a + c, b + d)
+
+proof congruent_add:
+    obtain k ∈ ℤ, hk: a - b = n * k
+    obtain m ∈ ℤ, hm: c - d = n * m
+    use k + m
+    strategy automatic
+
+theorem congruent_mul(n, a, b, c, d ∈ ℤ, h₁: Integers.Congruent(n, a, b), h₂: Integers.Congruent(n, c, d)):
+    Integers.Congruent(n, a * c, b * d)
+
+proof congruent_mul:
+    obtain k ∈ ℤ, hk: a - b = n * k
+    obtain m ∈ ℤ, hm: c - d = n * m
+    have ha: a = b + n * k
+    have hc: c = d + n * m
+    use b * m + k * d + n * k * m
+    strategy automatic

@@ -519,6 +519,15 @@ final class _NotTerm extends _Term {
   const _NotTerm(this.operand);
 }
 
+/// `-t`: negation at ℤ or ℝ (Lean's `prefix:75`, so `-x ^ 2` is
+/// `-(x ^ 2)` and `-a * b` is `(-a) * b`). Since 0.30.0, for witnesses
+/// such as `⟨-k, …⟩`.
+final class _NegTerm extends _Term {
+  final _Term operand;
+
+  const _NegTerm(this.operand);
+}
+
 /// `∀ x y, body`, `∃ x, body` or `fun x y => body` ([kind] `∀`, `∃`,
 /// `fun`), the binders' type given (`∀ x : T, …`) or inferred from use.
 final class _BinderTerm extends _Term {
@@ -978,6 +987,12 @@ final class _TacticParser {
         return const _Constructor();
       case 'exfalso' when rest.isEmpty:
         return const _Exfalso();
+      // A disjunct of `∨` (since 0.30.0): Lean's `left`/`right` apply the
+      // first or second constructor, `Or.inl`/`Or.inr` at `∨`.
+      case 'left' when rest.isEmpty:
+        return const _Apply(_Name('Or.inl'));
+      case 'right' when rest.isEmpty:
+        return const _Apply(_Name('Or.inr'));
       case 'assumption' when rest.isEmpty:
         return const _Assumption();
       // At the goal only: `field_simp at h` leaves the goal alone in Lean,
@@ -1169,6 +1184,10 @@ final class _TermParser {
       _i++;
       // `¬ a = b` is `¬ (a = b)`; `¬ p ∧ q` is `(¬ p) ∧ q`.
       left = _NotTerm(_expr(40));
+    } else if (_i < s.length && s[_i] == '-' && !s.startsWith('->', _i)) {
+      _i++;
+      // Lean's `prefix:75 "-"`: the operand takes `^` (75), not `*` (70).
+      left = _NegTerm(_expr(74));
     } else {
       left = _application();
     }
@@ -3349,6 +3368,8 @@ final class _Run {
         return _operation(op, left, right, g, expected);
       case _NotTerm(:final operand):
         return App(_c('Not'), _proposition(operand, g));
+      case _NegTerm(:final operand):
+        return _negation(operand, g, expected);
       case _GoalHole():
         if (expected == null) throw const _Unsupported('`?_` without a type');
         final type = _subst(expected);
@@ -3607,6 +3628,26 @@ final class _Run {
     return result;
   }
 
+  /// `-t` at ℤ (`@Neg.neg ℤ Int.instNegInt t`) or ℝ (`Real.instNeg`), as
+  /// the native elaborator writes them: the operand at [expected] when
+  /// that is a number type (a numeral takes it), else at its own type.
+  /// For [_elaborate]'s [_NegTerm] case.
+  Expr _negation(_Term operand, _Goal g, Expr? expected) {
+    final target = expected == null ? null : tc.whnf(_subst(expected));
+    final t = _elaborate(
+      operand,
+      g,
+      target != null && _numericRank(target) != null ? target : null,
+    );
+    final type = tc.whnf(_subst(_inferType(_subst(t))));
+    final instance = switch (type is Const ? '${type.name}' : '') {
+      'Int' => 'Int.instNegInt',
+      'Real' => 'Real.instNeg',
+      _ => throw const _Unsupported('negation outside ℤ and ℝ'),
+    };
+    return mkApp(_c('Neg.neg', [Level.zero]), [type, _c(instance), t]);
+  }
+
   /// `@HAdd.hAdd T T T (@instHAdd T inst) a b` and the like: Lean's
   /// homogeneous operator [cls] (`HAdd`) at [type], by [inst].
   static Expr _homogeneous(String cls, Expr type, Expr inst, Expr a, Expr b) =>
@@ -3662,11 +3703,11 @@ final class _Run {
         _c('Int.instAdd'),
         _c('Int.instSub'),
         _c('Int.instMul'),
-        null,
-        null,
+        _c('Int.instDiv'),
+        _c('Int.instMod'),
         _c('Int.instLEInt'),
         _c('Int.instLTInt'),
-        null,
+        _c('Int.instDvd'),
         mkApp(_c('instPowNat', [Level.zero]), [
           _c('Int'),
           _c('Int.instNatPow'),
@@ -3697,8 +3738,7 @@ final class _Run {
       (carrier, '+'): (t, a, b) => _homogeneous('HAdd', t, add, a, b),
       (carrier, '-'): (t, a, b) => _homogeneous('HSub', t, sub, a, b),
       (carrier, '*'): (t, a, b) => _homogeneous('HMul', t, mul, a, b),
-      if (div != null)
-        (carrier, '/'): (t, a, b) => _homogeneous('HDiv', t, div, a, b),
+      (carrier, '/'): (t, a, b) => _homogeneous('HDiv', t, div, a, b),
       if (mod != null)
         (carrier, '%'): (t, a, b) => _homogeneous('HMod', t, mod, a, b),
       (carrier, '≤'): (t, a, b) => _relation('LE.le', t, le, a, b),

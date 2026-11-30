@@ -9,6 +9,7 @@ import '../kernel/kernel_name.dart';
 import '../kernel/kernel_type_checker.dart';
 import 'native_simplex.dart';
 
+part 'native_integer.dart';
 part 'native_real.dart';
 
 /// Proves kernel statements without Lean, by producing proof *terms* —
@@ -474,6 +475,9 @@ final class NativeProver {
     if (ring != null) return ring;
     final integer = _intLinear(tc, goal, hyps);
     if (integer != null) return integer;
+    // ℤ: `a ≠ b` from a strict order (since 0.30.0).
+    final distinct = _intNotEqual(tc, goal, hyps);
+    if (distinct != null) return distinct;
     final intRing = _intRing(tc, goal);
     if (intRing != null) return intRing;
     // ℝ ring identities (native_real.dart), within a budget of their own:
@@ -481,6 +485,17 @@ final class NativeProver {
     // closers below instead of ending the strategy.
     final realRing = _withinFuel(tc, _realFuel, () => _realRing(tc, goal));
     if (realRing != null) return realRing;
+    // ℤ: a term bounded to a few values, case by case (since 0.30.0); its
+    // bounds may come from the goal alone (`0 ≤ n % 2 < 2`), so before the
+    // closers that need hypotheses.
+    if (depth <= 1) {
+      final cases = _withinFuel(
+        tc,
+        _heuristicFuel,
+        () => _intBoundedCases(tc, goal, hyps),
+      );
+      if (cases != null) return cases;
+    }
     if (hyps.isNotEmpty) {
       final combined = _fromHypotheses(tc, goal, hyps);
       if (combined != null) return combined;
@@ -490,6 +505,20 @@ final class NativeProver {
       if (depth <= 1) {
         final substituted = _ringBySubstitution(tc, goal, hyps);
         if (substituted != null) return substituted;
+        // ℤ: variables replaced by their equations (since 0.30.0).
+        final replaced = _withinFuel(
+          tc,
+          _heuristicFuel,
+          () => _intRingBySubstitution(tc, goal, hyps),
+        );
+        if (replaced != null) return replaced;
+        // ℤ: a combination of equation hypotheses (since 0.30.0).
+        final combination = _withinFuel(
+          tc,
+          _heuristicFuel,
+          () => _intLinearCombination(tc, goal, hyps),
+        );
+        if (combination != null) return combination;
         // ℝ: the functions the hypotheses define rewritten (since 0.29.0).
         final defined = _withinFuel(
           tc,
@@ -2298,13 +2327,30 @@ final class NativeProver {
   /// A proof of an integer comparison [goal] by linear arithmetic, from
   /// [hyps] (combinations of one or two, as over ℕ) or none; an equation
   /// as `≤` both ways. A closer of [_close].
-  Expr? _intLinear(TypeChecker tc, Expr goal, List<FVar> hyps) {
+  ///
+  /// Since 0.30.0 also from the facts of each `a / b` and `a % b` in the
+  /// goal ([_intDivisionFacts]), or [divisionFacts] when the caller has
+  /// them (`_intBoundedCases` and `_intNotEqual` call this repeatedly on
+  /// one problem, and compute them once). They come before the hypotheses,
+  /// so they are tried last ([_intLeFrom] tries the newest first, within a
+  /// budget of combinations): the hypotheses' own combinations are not
+  /// crowded out. Only the goal's: a `%` in a hypothesis alone does not
+  /// add facts to every comparison.
+  Expr? _intLinear(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps, {
+    List<(Expr, Expr)>? divisionFacts,
+  }) {
     final shape = _intComparison(tc, goal);
     if (shape == null) return null;
     final (isEq, l, r) = shape;
     final les = <(Expr, Expr, Expr)>[];
     final sources = <int>[];
-    final facts = _facts(tc, hyps);
+    final facts = [
+      ...divisionFacts ?? _intDivisionFacts(tc, [goal]),
+      ..._facts(tc, hyps),
+    ];
     for (var i = 0; i < facts.length; i++) {
       final (proof, type) = facts[i];
       final h = _intComparison(tc, type);
@@ -2547,11 +2593,9 @@ final class NativeProver {
   // ===================================================================
   // Commutative-ring normalisation over ℤ, by reflection through `grind`'s
   // ring engine (`Lean.Grind.CommRing`, in `Init`). Both sides are reified
-  // as `CommRing.Expr`s over atoms; Init's `Expr.denote_toPoly` says each
-  // denotes what its normal form `toPoly` denotes, so equal normal forms
-  // (checked by the kernel, evaluating `toPoly`) give the equation:
-  //
-  //     e₁.denote = e₁.toPoly.denote ≡ e₂.toPoly.denote = e₂.denote
+  // as `CommRing.Expr`s over atoms; Init's `Expr.eq_of_toPoly_eq` says
+  // equal normal forms (`e₁.toPoly == e₂.toPoly`, which the kernel
+  // evaluates) give the equation `e₁.denote = e₂.denote`.
   //
   // `(x + y)^2 = x^2 + 2xy + y^2` over ℤ, which linear arithmetic cannot.
 
@@ -2573,41 +2617,33 @@ final class NativeProver {
     final integer = _c('Int');
     final inst = _c('Lean.Grind.instCommRingInt');
     final ring = mkApp(_c('$_cring.toRing', [Level.zero]), [integer, inst]);
-    Expr toPoly(Expr e) => App(_c('$_cring.Expr.toPoly'), e);
-    Expr polyDenote(Expr e) => mkApp(_c('$_cring.Poly.denote', [Level.zero]), [
-      integer,
-      ring,
-      ctx,
-      toPoly(e),
-    ]);
     Expr exprDenote(Expr e) =>
         mkApp(_c('$_cring.Expr.denote', [Level.zero]), [integer, ring, ctx, e]);
-    Expr denoteToPoly(Expr e) => mkApp(
-      _c('$_cring.Expr.denote_toPoly', [Level.zero]),
-      [integer, inst, ctx, e],
-    );
-    // The normal forms must agree (the kernel evaluates them; bounded, as
-    // a failing check is a common outcome), and the denotations must be
-    // the goal's sides.
-    if (!_defEqWithin(tc, toPoly(lhs), toPoly(rhs))) return null;
+    // `Expr.eq_of_toPoly_eq ctx e₁ e₂ (rfl : (e₁.toPoly == e₂.toPoly) =
+    // true)`: the normal forms compared as a `Bool`, which the kernel
+    // evaluates outright. (Comparing the two `toPoly` calls by definitional
+    // equality unfolds them lazily, side against side, and overflowed the
+    // stack on `a * k * m = a * (k * m)`; ℝ's `ring_eq` does the same.)
+    final lemma = mkApp(_c('$_cring.Expr.eq_of_toPoly_eq', [Level.zero]), [
+      integer,
+      inst,
+      ctx,
+      lhs,
+      rhs,
+    ]);
+    final premise = tc.whnf(tc.infer(lemma, inferOnly: true));
+    if (premise is! Pi) return null;
+    final (_, sides) = appSpine(premise.type);
+    if (sides.length != 3) return null;
+    // Bounded, as a failing comparison is a common outcome.
+    final equal = _withinFuel(tc, _heuristicFuel, () => tc.whnf(sides[1]));
+    if (equal is! Const || '${equal.name}' != 'Bool.true') return null;
+    // The denotations must be the goal's sides.
     if (!_defEqWithin(tc, exprDenote(lhs), xs[1]) ||
         !_defEqWithin(tc, exprDenote(rhs), xs[2])) {
       return null;
     }
-    final symm = mkApp(_c('Eq.symm', _one), [
-      integer,
-      polyDenote(lhs),
-      exprDenote(lhs),
-      denoteToPoly(lhs),
-    ]);
-    final proof = mkApp(_c('Eq.trans', _one), [
-      integer,
-      exprDenote(lhs),
-      polyDenote(rhs),
-      exprDenote(rhs),
-      symm,
-      denoteToPoly(rhs),
-    ]);
+    final proof = App(lemma, _rflTrue);
     // The proof states `e₁.denote = e₂.denote`; the goal is that by
     // definitional unfolding (checked by the kernel when it checks the
     // proof against the goal).
@@ -2694,11 +2730,14 @@ final class NativeProver {
         return mkApp(_c('Int.decLe'), [args[2], args[3]]);
       case 'LT.lt' when args.length == 4 && _isInt(args[0]):
         return mkApp(_c('Int.decLt'), [args[2], args[3]]);
-      case 'Ne' when args.length == 3 && _isNat(args[0]):
+      case 'Ne' when args.length == 3 && (_isNat(args[0]) || _isInt(args[0])):
         final eq = mkApp(_c('Eq', _one), args);
         return mkApp(_c('instDecidableNot'), [
           eq,
-          mkApp(_c('instDecidableEqNat'), [args[1], args[2]]),
+          mkApp(_c(_isNat(args[0]) ? 'instDecidableEqNat' : 'Int.decEq'), [
+            args[1],
+            args[2],
+          ]),
         ]);
       case 'LE.le' when args.length == 4 && _isNat(args[0]):
         return mkApp(_c('Nat.decLe'), [args[2], args[3]]);

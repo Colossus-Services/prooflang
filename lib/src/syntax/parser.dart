@@ -1061,9 +1061,11 @@ final class Parser {
   StructuredStep _parseClaim() {
     final keyword = _current.lexeme;
     final stepStart = _advance().span.start;
-    // An indented step under a claim proves it.
+    // An indented step under a claim proves it; since 0.30.0 also a
+    // structured proof of its own (`use`, `obtain`, … then a closing step).
     ProofStep? justification() {
       if (!_accept(TokenKind.indent)) return null;
+      if (_atStructuredStepStart()) return _parseStructuredProof();
       final step = _parseProofStep();
       _expectLineEnd('after the step proving the claim');
       _expectDedent('after the step proving the claim');
