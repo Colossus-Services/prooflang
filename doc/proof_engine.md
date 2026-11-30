@@ -126,17 +126,26 @@ hash of its sequent) as a key and echoes it in its found-message.
 **Search** (`lib/src/lean/ProofLangSearch.lean`) is a best-first search
 *inside Lean*. Every candidate step runs on the real goal state, so Lean is
 the oracle with no re-elaboration.
-- **Steps.** A fixed alphabet (`rfl`, `decide`, `omega`, `simp`,
-  `simp_all`, `ring`, `linarith`, `nlinarith`, `positivity`, `constructor`,
-  `aesop`, …). Then `intro` with an accessible name and `induction` on each
-  local ℕ. Then `rw`, `simp only`, `apply` and `simp_all` with the index's
-  lemmas and the goal's definitions.
+- **Steps,** at each state, in this order (since 0.40.0): the cheap
+  tactics (`rfl`, `assumption`, `decide`, `omega`, `norm_num`, `ring`,
+  `linarith`, `positivity`, `constructor`, `left`, `right`, `exfalso`);
+  `intro` with an accessible name and `induction` on each local ℕ; `apply`
+  with each offered lemma, in the order offered; `rw` and `simp only` with
+  each; then the expensive steps, `simp_all` with them all and `simp`,
+  `simp_all`, `ring_nf`, `nlinarith`, `aesop`. Before 0.40.0 the expensive
+  tactics came first, and in a large context they could spend the
+  wall-clock limit on the first state.
+- **Offers,** in this order (since 0.40.0): the shape index's (ranked as
+  above), then the lemma index's, then the goal's definitions.
 - **Ranking.** By remaining goals, then their printed size.
 - **Depth.** It counts the steps that do not close a goal, so a proof that
   splits into cases is not penalised for finishing each one. The script
   length is capped at 4 × depth.
-- **Budgets.** Each step has its own heartbeat budget, there is a
-  wall-clock limit, and repeated goal states are skipped.
+- **Budgets.** Each step has its own heartbeat budget (40 000 000), the
+  expensive ones a fifth of it below the first state (since 0.40.0: at the
+  first state they keep the full one, so a one-step `aesop` proof is found
+  as before). There is a wall-clock limit, and repeated goal states are
+  skipped.
 - **Outcome.** The first closed state wins: Lean logs the script, ProofLang
   reports it as `PL4003` with a `by:` hint, and the verification record
   stores it under `search`. Nothing found is a Lean error, never a `sorry`.

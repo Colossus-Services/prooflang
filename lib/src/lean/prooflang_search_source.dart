@@ -52,8 +52,9 @@ def cheapSteps : List String :=
   [ "rfl", "assumption", "decide", "omega", "norm_num", "ring", "linarith",
     "positivity", "constructor", "left", "right", "exfalso" ]
 
-/-- Tactics tried at every state last, each on [expensiveHeartbeats] (since
-0.40.0): in a large context each can take its whole budget, and before
+/-- Tactics tried at every state last, each on [expensiveHeartbeats] below
+the root (since 0.40.0): in a large context each can take its whole budget,
+and before
 0.40.0 they came before the lemma steps, spending the search's time limit
 on the root state alone (the product rule's `strategy search`, after a
 dozen hypotheses, found `apply deriv_continuous` only when moved up). -/
@@ -157,11 +158,13 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
     node.state.restore (restoreInfo := true)
     let goalsBefore := (← getGoals).length
     -- Cheap, then the goal's own and the lemmas', then the expensive ones
-    -- on a smaller budget each (since 0.40.0).
+    -- (since 0.40.0): on the full budget at the root, as before 0.40.0 (a
+    -- one-step `aesop` proof is still found), on a smaller one deeper.
     let (lemmaCheap, lemmaExpensive) := lemmaSteps lemmas
     let cheap := cheapSteps.toArray ++ (← goalSteps) ++ lemmaCheap
     let expensive := lemmaExpensive ++ expensiveSteps.toArray
-    let steps := cheap.map (·, stepHeartbeats) ++ expensive.map (·, expensiveHeartbeats)
+    let deep := if node.script.isEmpty then stepHeartbeats else expensiveHeartbeats
+    let steps := cheap.map (·, stepHeartbeats) ++ expensive.map (·, deep)
     for (step, budget) in steps do
       if (← IO.monoMsNow) > deadline then break
       node.state.restore (restoreInfo := true)
