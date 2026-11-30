@@ -51,6 +51,10 @@ final class LeanBuildOptions {
   /// scripts the certified build used.
   final String? searchScriptsFrom;
 
+  /// `--explain` (since 0.37.0): a Lean error in a claim's portfolio lists
+  /// the alternatives Lean tried there.
+  final bool explain;
+
   const LeanBuildOptions({
     required this.outputDir,
     this.sharedPackages,
@@ -60,6 +64,7 @@ final class LeanBuildOptions {
     this.extraImports = const [],
     this.certify = false,
     this.searchScriptsFrom,
+    this.explain = false,
   });
 }
 
@@ -251,6 +256,7 @@ Future<LeanBuildResult> buildLean({
       result,
       source: sources[out.proofLangModule]!,
       declaredAxioms: declaredAxioms,
+      explain: options.explain,
     );
     records.addAll(v.records);
     diagnostics.addAll(v.diagnostics);

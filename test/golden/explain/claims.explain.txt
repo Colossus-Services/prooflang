@@ -1,0 +1,21 @@
+✗ failed    Claims.steps — not proved natively (needs Lean): claim two (b < a): no native proof found
+  goal: a: ℕ, b: ℕ, h: a ≤ b, one: a ≤ b + 1 ⊢ b < a
+  tried: the closers (assumption, rfl, ∧/∨/∃, linear arithmetic at ℕ, ℤ and ℝ, ring, cases on bounded terms, hypotheses and lemmas applied): not closed
+  tried: implications introduced: not closed
+  tried: witnesses tried: not closed
+  tried: induction: not closed
+  tried: remainders split: not closed
+✗ failed    Claims.nested — not proved natively (needs Lean): claim inner (b * b < a): no native proof found
+  goal: a: ℕ, b: ℕ, h: a ≤ b ⊢ b * b < a
+  tried: the closers (assumption, rfl, ∧/∨/∃, linear arithmetic at ℕ, ℤ and ℝ, ring, cases on bounded terms, hypotheses and lemmas applied): not closed
+  tried: implications introduced: not closed
+  tried: witnesses tried: not closed
+  tried: induction: not closed
+  tried: remainders split: not closed
+✗ failed    Claims.closing — not proved natively (needs Lean): the closing step (b < a): no native proof found
+  goal: a: ℕ, b: ℕ, h: a ≤ b, one: a ≤ b + 1 ⊢ b < a
+  tried: the closers (assumption, rfl, ∧/∨/∃, linear arithmetic at ℕ, ℤ and ℝ, ring, cases on bounded terms, hypotheses and lemmas applied): not closed
+  tried: implications introduced: not closed
+  tried: witnesses tried: not closed
+  tried: induction: not closed
+  tried: remainders split: not closed

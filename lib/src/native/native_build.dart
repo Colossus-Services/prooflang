@@ -138,6 +138,7 @@ NativeBuildResult buildNative({
   required List<LeanModuleOutput> outputs,
   required String certificateDir,
   Map<String, String> scriptsUsed = const {},
+  bool explain = false,
 }) {
   // Library constants a project names itself (`extern … = Nat.Prime`) are
   // Mathlib's: the Mathlib snapshot too.
@@ -152,7 +153,9 @@ NativeBuildResult buildNative({
     mathlib: externs || instances || usesMathlib(outputs),
   );
   final kernel = Kernel(snapshot.env);
-  final prover = NativeProver(snapshot.env);
+  // `--explain` (since 0.37.0): the prover records what it tries, and a
+  // failure's reason lists it.
+  final prover = NativeProver(snapshot.env)..explanation = explain ? [] : null;
   final elaborator = NativeElaborator(null, snapshot.env);
   final proved = <String>[];
   final unproved = <String, String>{};
@@ -467,7 +470,8 @@ String? _proveOne(
       leanName: a.leanName,
     ).prove(a.plan, a.obligation.context, a.obligation.goal);
   } on NotNative catch (e) {
-    return e.reason;
+    // With the step it failed at (since 0.37.0).
+    return '$e';
   } on KernelError catch (e) {
     return 'its native proof did not assemble ($e)';
   }

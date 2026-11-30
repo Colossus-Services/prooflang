@@ -91,6 +91,14 @@ Two modes:
   map nowhere attach to the declaration that contains them.
 - Mapped messages become `PL5xxx` diagnostics (phase `leanCompile`). The
   original Lean text and position go in `related`.
+- Since 0.37.0 each claim of a structured proof (`have`, `obtain`) has an
+  entry of its own (kind `claim`, with a `label`: `claim b₁`), covering its
+  statement and proof. An error inside it is reported at the claim, and
+  named by it: `Lean, at claim b₁: …`. When the error is on an alternative
+  of the claim's `strategy automatic` portfolio (Lean's `first` reports the
+  last alternative's), it reads `` `strategy automatic` did not close it
+  (n alternatives; the last, `field_simp`: …) ``. With `--explain`, the
+  diagnostic's hints list each alternative tried, in order.
 
 ## 5. Verification records
 

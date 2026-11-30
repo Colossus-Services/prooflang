@@ -1,0 +1,10 @@
+✗ failed    Search.wanted — not proved natively (needs Lean): no native proof found
+  goal: x: ℕ, y: ℕ, e: x = y ⊢ x + 1 ≤ y
+  tried: the closers (assumption, rfl, ∧/∨/∃, linear arithmetic at ℕ, ℤ and ℝ, ring, cases on bounded terms, hypotheses and lemmas applied): not closed
+  tried: implications introduced: not closed
+  tried: witnesses tried: not closed
+  tried: induction: not closed
+  tried: remainders split: not closed
+  tried: search: apply Search.base: its conclusion or premises not closed
+  tried: rwa [← e]: not closed
+  tried: rwa [e]: not closed

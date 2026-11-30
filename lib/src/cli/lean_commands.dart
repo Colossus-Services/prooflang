@@ -113,6 +113,7 @@ abstract base class _LeanCommand extends SourceCommand {
     MathlibLocation? mathlib,
     bool certify = false,
     String? searchScriptsFrom,
+    bool explain = false,
   }) => buildLean(
     modules: c.elaboration.modules,
     sources: sourcesOf(c),
@@ -129,6 +130,7 @@ abstract base class _LeanCommand extends SourceCommand {
           : 1,
       certify: certify,
       searchScriptsFrom: searchScriptsFrom,
+      explain: explain,
     ),
   );
 }
@@ -176,6 +178,15 @@ final class BuildCommand extends _LeanCommand {
             'write a certificate of it (generated/certificate-native/, '
             'apart from the one `--certify` makes), and check it with '
             'ProofLang\'s kernel. The rest is reported as needing Lean.',
+      )
+      ..addFlag(
+        'explain',
+        defaultsTo: false,
+        help:
+            'Say why a proof failed in more detail: natively, what was '
+            'tried at the failing claim (the prover\'s strategies, the '
+            'lemmas `search` applied, the rewrites); with Lean, the '
+            'alternatives `strategy automatic` tried there.',
       );
     if (strict) {
       argParser
@@ -240,6 +251,7 @@ final class BuildCommand extends _LeanCommand {
             ],
             certificateDir: dir,
             scriptsUsed: generated.scriptsUsed,
+            explain: argResults!['explain'] as bool,
           );
         } on NativeSnapshotError catch (e) {
           err.writeln('prooflang: $e');
@@ -294,7 +306,13 @@ final class BuildCommand extends _LeanCommand {
         out.writeln(
           'Mathlib: ${mathlib.workspace} (${mathlib.source.description})',
         );
-        result = await lean(c, run: true, mathlib: mathlib, certify: certify);
+        result = await lean(
+          c,
+          run: true,
+          mathlib: mathlib,
+          certify: certify,
+          explain: argResults!['explain'] as bool,
+        );
       } on LeanSetupError catch (e) {
         err.writeln('prooflang: $e');
         return false;

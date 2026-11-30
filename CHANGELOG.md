@@ -1,3 +1,30 @@
+## 0.37.0
+
+ProofLang says why a proof failed. A structured proof's failure names the
+claim or closing step at fault, with its statement. With `--explain` it
+also shows the goal and context there, and what was tried. Before, a
+failure said "no native proof found", and a Lean error in a claim was
+reported at its theorem.
+
+- **Natively**, a failure is located at the innermost claim, `obtain` or
+  closing step that failed: `claim two (b < a): no native proof found`.
+- **`build --native --explain`** adds, at that step:
+  - the goal, with its hypotheses (`goal: a: ℕ, b: ℕ, h: a ≤ b ⊢ b < a`);
+  - each of the prover's strategies and how it ended;
+  - the lemmas `strategy search` applied, the rewrites tried by
+    hypotheses, and the class portfolio.
+- **With Lean**, an error inside a claim is reported at the claim (a new
+  source-map kind, `claim`, with a label), and named by it: `Lean, at
+  claim b₁: …`. An error on an alternative of the claim's `strategy
+  automatic` portfolio (Lean's `first` reports the last one's) reads
+  `` `strategy automatic` did not close it (11 alternatives; the last,
+  `field_simp`: …) ``, not the misleading "`field_simp` made no progress".
+- **`verify --explain`** lists those alternatives, in order, as the
+  diagnostic's hints; the goal Lean reports stays in the first hint.
+- **Golden tests** of the native explanations
+  (`test/golden/explain/*.explain.txt`, regenerated with
+  `UPDATE_GOLDENS=1`), and of the Lean mapping and messages.
+
 ## 0.36.0
 
 A new example, `example/lean_to_prooflang/completeness`, covers the
