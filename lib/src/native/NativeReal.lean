@@ -161,6 +161,14 @@ theorem neg_abs_le' (t : ℝ) : -t ≤ |t| := by
 theorem mul_div_cancel_of_pos (x : ℝ) {d : ℝ} (h : 0 < d) : d * (x / d) = x :=
   mul_div_cancel₀ x h.ne'
 
+/-- A bound on `|t|` from bounds on `t` (since 0.25.0): `linarith`'s goal
+`|t| < e` split in two, each by linear arithmetic. -/
+theorem abs_lt_intro {t e : ℝ} (h1 : -e < t) (h2 : t < e) : |t| < e :=
+  _root_.abs_lt.mpr ⟨h1, h2⟩
+
+theorem abs_le_intro {t e : ℝ} (h1 : -e ≤ t) (h2 : t ≤ e) : |t| ≤ e :=
+  _root_.abs_le.mpr ⟨h1, h2⟩
+
 /-- Congruence for one argument, at ℝ: a ring identity under a function
 (`|A| = |B|` from `A = B`). -/
 theorem congr_real (f : ℝ → ℝ) {a b : ℝ} (h : a = b) : f a = f b := congrArg f h

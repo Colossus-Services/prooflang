@@ -64,6 +64,10 @@ final class StdEntry {
     'ℚ' => 'Rat',
     'ℝ' => 'Real',
     'ℂ' => 'Complex',
+    // Exported from their classes (`export Max (max)`): the constants are
+    // the class fields.
+    'max' => 'Max.max',
+    'min' => 'Min.min',
     _ => leanName,
   };
 

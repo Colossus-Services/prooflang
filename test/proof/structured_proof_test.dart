@@ -144,4 +144,114 @@ void main() {
       contains('  have once : (n + 0) = n := by\n    exact M.add_zero n\n'),
     );
   });
+
+  group('intro, obtain and use (0.25.0)', () {
+    const limit =
+        'definition Tends(u: ℕ → ℝ, L ∈ ℝ) → Prop:\n'
+        '    ∀ ε ∈ ℝ: ε > 0 → ∃ N ∈ ℕ: ∀ n ∈ ℕ: n ≥ N → |u(n) - L| < ε\n'
+        '\n'
+        'theorem t(u: ℕ → ℝ, a ∈ ℝ, hu: Tends(u, a)): Tends(u, a)\n'
+        '\n'
+        'proof t:\n'
+        '    intro ε, hε\n'
+        '    obtain N ∈ ℕ, hN: ∀ n ∈ ℕ: n ≥ N → |u(n) - a| < ε\n'
+        '    use N\n'
+        '    intro n, hn\n'
+        '    have close: |u(n) - a| < ε\n'
+        '    strategy automatic\n';
+
+    test('round-trip through the canonical printer', () {
+      final r = parseString(limit);
+      expect(r.diagnostics, isEmpty);
+      final printed = const AstPrinter().printModule(r.module);
+      // The proof prints as written (the definition goes on one line).
+      expect(printed, endsWith(limit.substring(limit.indexOf('proof t:'))));
+      expect(parseString(printed).module, r.module);
+    });
+
+    test('the steps reach the IR, the goal they leave with them', () {
+      final c = compileOne(limit);
+      expectClean(c);
+      final t = moduleNamed(c, 'M').decls.whereType<IrTheorem>().single;
+      final p = t.proof! as IrStructuredProof;
+      expect(p.steps.map((s) => s.runtimeType), [
+        IrIntro,
+        IrObtain,
+        IrUse,
+        IrIntro,
+        IrHave,
+      ]);
+      expect((p.steps[0] as IrIntro).entries.map((e) => e.binder.name), [
+        'ε',
+        'hε',
+      ]);
+      // `intro` saw through `Tends` to its `∀ ε`; the obtain claim is an
+      // `∃` of its own; the conclusion has a goal and an id of its own.
+      expect((p.steps[1] as IrObtain).statement.kind, IrQuantKind.exists);
+      expect(p.goal, isNotNull);
+      expect(p.goalId, isNotNull);
+    });
+
+    test('the generated Lean has one tactic per step', () {
+      final out = lean(limit);
+      expect(out, contains('  intro ε hε\n'));
+      expect(
+        out,
+        contains(
+          '  obtain ⟨N, hN⟩ : ∃ N : ℕ, ∀ n : ℕ, (n ≥ N) → '
+          '(|u n - a| < ε) := by\n',
+        ),
+      );
+      expect(out, contains('  refine ⟨N, ?_⟩\n'));
+      expect(out, contains('  intro n hn\n'));
+      // The automatic portfolio applies a hypothesis too, right after
+      // `assumption`: `apply_assumption only [h]` unfolds `Tends`.
+      expect(
+        out,
+        contains(
+          '      | (intros; assumption; done)\n'
+          '      | (intros; apply_assumption only [hN] <;> first | '
+          'assumption | linarith | omega | positivity | norm_num; done)\n',
+        ),
+      );
+    });
+
+    test('`intro` with nothing to introduce is an error', () {
+      final c = compileOne(
+        'theorem t(n ∈ ℕ): n = n\n'
+        'proof t:\n'
+        '    intro m\n'
+        '    by: rfl\n',
+      );
+      expect(c.hasErrors, isTrue);
+      expect(
+        c.diagnostics.map((d) => d.message).join('\n'),
+        contains("nothing to introduce as 'm'"),
+      );
+    });
+
+    test('`use` needs an `∃` goal', () {
+      final c = compileOne(
+        'theorem t(n ∈ ℕ): n = n\n'
+        'proof t:\n'
+        '    use 0\n'
+        '    by: rfl\n',
+      );
+      expect(c.hasErrors, isTrue);
+      expect(
+        c.diagnostics.map((d) => d.message).join('\n'),
+        contains("'use' needs a goal `∃ x: P`"),
+      );
+    });
+
+    test('`intro`, `obtain` and `use` stay ordinary names outside proofs', () {
+      expectClean(
+        compileOne(
+          'definition intro(n ∈ ℕ) → ℕ: n\n'
+          'definition obtain(n ∈ ℕ) → ℕ: n\n'
+          'definition use(n ∈ ℕ) → ℕ: n\n',
+        ),
+      );
+    });
+  });
 }

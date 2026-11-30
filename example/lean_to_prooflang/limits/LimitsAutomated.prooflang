@@ -1,0 +1,93 @@
+module LimitsAutomated
+
+-- Theorems of Limits.prooflang, proved with ProofLang's structured steps
+-- (since 0.25.0) and its automation instead of Lean tactic blocks:
+-- `intro` takes the goal's `∀` variables and premises, `obtain` takes a
+-- witness from an `∃` (its claim proved by `strategy automatic`), `use`
+-- gives the witness of an `∃` goal, and `have` claims fill the gaps.
+-- Compare COMPARISON.md.
+
+import Limits
+
+-- The triangle inequality, with the sum named: `strategy search` finds it
+-- by its conclusion's shape, and the equation is a premise the prover
+-- closes. The one fact here from Mathlib by name.
+theorem triangle(x, y, z ∈ ℝ, h: z = x + y): |z| ≤ |x| + |y|
+
+proof triangle:
+    by: rw [h]; exact abs_add_le x y
+
+-- `|x| < e` as two bounds, and back: what Lean's `linarith` cannot see in
+-- `|·|` (ProofLang's native one can), found by `strategy search`.
+theorem below_of_abs(x, e ∈ ℝ, h: |x| < e): -e < x
+
+proof below_of_abs:
+    by: exact (abs_lt.mp h).1
+
+theorem above_of_abs(x, e ∈ ℝ, h: |x| < e): x < e
+
+proof above_of_abs:
+    by: exact (abs_lt.mp h).2
+
+theorem abs_of_bounds(x, e ∈ ℝ, h1: -e < x, h2: x < e): |x| < e
+
+proof abs_of_bounds:
+    by: exact abs_lt.mpr ⟨h1, h2⟩
+
+theorem const_converges(u: ℕ → ℝ, c ∈ ℝ, h: ∀ n ∈ ℕ: u(n) = c): Limits.ConvergesTo(u, c)
+
+proof const_converges:
+    intro ε, hε
+    use 0
+    intro n, hn
+    have value: u(n) = c
+    strategy automatic
+
+theorem add_converges(u, v, w: ℕ → ℝ, a, b ∈ ℝ, hu: Limits.ConvergesTo(u, a), hv: Limits.ConvergesTo(v, b), hw: ∀ n ∈ ℕ: w(n) = u(n) + v(n)):
+    Limits.ConvergesTo(w, a + b)
+
+proof add_converges:
+    intro ε, hε
+    obtain N₁ ∈ ℕ, h₁: ∀ n ∈ ℕ: n ≥ N₁ → |u(n) - a| < ε / 2
+    obtain N₂ ∈ ℕ, h₂: ∀ n ∈ ℕ: n ≥ N₂ → |v(n) - b| < ε / 2
+    use max(N₁, N₂)
+    intro n, hn
+    have e₁: |u(n) - a| < ε / 2
+    have e₂: |v(n) - b| < ε / 2
+    have value: w(n) = u(n) + v(n)
+    have tri: |w(n) - (a + b)| ≤ |u(n) - a| + |v(n) - b|
+        strategy search
+    strategy automatic
+
+theorem eventually_bounded(u: ℕ → ℝ, a ∈ ℝ, hu: Limits.ConvergesTo(u, a)):
+    ∃ N ∈ ℕ: ∀ n ∈ ℕ: n ≥ N → |u(n)| ≤ |a| + 1
+
+proof eventually_bounded:
+    obtain N ∈ ℕ, hN: ∀ n ∈ ℕ: n ≥ N → |u(n) - a| < 1
+    use N
+    intro n, hn
+    have close: |u(n) - a| < 1
+    have tri: |u(n)| ≤ |u(n) - a| + |a|
+        strategy search
+    strategy automatic
+
+theorem squeeze(l, u, v: ℕ → ℝ, L ∈ ℝ, hl: Limits.ConvergesTo(l, L), hv: Limits.ConvergesTo(v, L), h₁: ∀ n ∈ ℕ: l(n) ≤ u(n), h₂: ∀ n ∈ ℕ: u(n) ≤ v(n)):
+    Limits.ConvergesTo(u, L)
+
+proof squeeze:
+    intro ε, hε
+    obtain N₁ ∈ ℕ, e₁: ∀ n ∈ ℕ: n ≥ N₁ → |l(n) - L| < ε
+    obtain N₂ ∈ ℕ, e₂: ∀ n ∈ ℕ: n ≥ N₂ → |v(n) - L| < ε
+    use max(N₁, N₂)
+    intro n, hn
+    have a₁: |l(n) - L| < ε
+    have a₂: |v(n) - L| < ε
+    have b₁: l(n) ≤ u(n)
+    have b₂: u(n) ≤ v(n)
+    have lower: -ε < l(n) - L
+        strategy search
+    have upper: v(n) - L < ε
+        strategy search
+    -- Lean's search runs out of heartbeats here (ProofLang's native one
+    -- finds `abs_of_bounds`), so the citation is spelled out.
+    by: exact abs_of_bounds _ _ (by linarith) (by linarith)

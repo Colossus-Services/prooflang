@@ -211,6 +211,10 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.le_max_left', 'ProofLang.Native.Real.le_max_right',
   'ProofLang.Native.Real.le_of_max_le_left',
   'ProofLang.Native.Real.le_of_max_le_right',
+  // Structured steps (since 0.25.0): `obtain` eliminates an `∃`, `use`
+  // introduces one; a bound on `|t|` split in two for `linarith`.
+  'Exists.elim', 'Exists.intro', 'ProofLang.Native.Real.abs_lt_intro',
+  'ProofLang.Native.Real.abs_le_intro',
 ];
 
 /// Writes `init_snapshot.plcert` (from `Init`), or with `--mathlib`

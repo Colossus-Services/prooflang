@@ -186,7 +186,9 @@ void main() {
   test('Limits: all of it, natively', () async {
     // `example/lean_to_prooflang/limits` (since 0.23.0): ε–N limits of
     // real sequences, with `|x|`, casts ℕ → ℝ, `max`, `ε / 2` and
-    // `1 / (n + 1)` (v0.22.0 proved none of the 6).
+    // `1 / (n + 1)` (v0.22.0 proved none of the 6). Since 0.25.0 also the
+    // automated module: `intro`, `obtain`, `use` and `strategy automatic`,
+    // hypotheses applied, `strategy search` finding the module's lemmas.
     expectAllNative(await nativeRecords('example/lean_to_prooflang/limits'), {
       for (final t in [
         'const_converges',
@@ -197,6 +199,17 @@ void main() {
         'inv_succ_converges',
       ])
         'Limits.$t',
+      for (final t in [
+        'triangle',
+        'below_of_abs',
+        'above_of_abs',
+        'abs_of_bounds',
+        'const_converges',
+        'add_converges',
+        'eventually_bounded',
+        'squeeze',
+      ])
+        'LimitsAutomated.$t',
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
 

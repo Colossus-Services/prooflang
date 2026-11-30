@@ -234,51 +234,90 @@ final class NativePlanProver {
   /// as a closed statement of its own, then put together under the
   /// context, each claim a β-redex (`(λ cᵢ, rest) (proofᵢ ctx c₁ …)`) so
   /// that no proof is repeated.
+  ///
+  /// Since 0.25.0 the steps also work on the goal: `intro` is a λ over the
+  /// locals it introduces, `obtain` an `Exists.elim` of its claim's proof
+  /// (its witness and fact the λ's binders), `use` an `Exists.intro` with
+  /// the witness. The full context (the theorem's, then everything the
+  /// steps add) is opened once, a local per entry; the conclusion's proof
+  /// is applied to them all, then each step wraps it, innermost first.
   Expr _steps(StepsPlan plan, List<IrContextEntry> context, IrTerm goal) {
-    final haves = plan.haves;
-    final claimProofs = [
-      for (final h in haves) prove(h.plan, h.context, h.statement),
-    ];
-    // The conclusion's context: the theorem's and every claim.
-    final full = haves.isEmpty
-        ? context
-        : [
-            ...haves.last.context,
-            IrContextEntry(
-              IrBinder(haves.last.name, haves.last.statement),
-              ContextKind.hypothesis,
-            ),
-          ];
-    // The goal is under the context alone: past the claims, its variables
-    // shift by their number.
-    final conclusionGoal = ir.shiftLooseBVars(goal, haves.length);
-    final conclusion = prove(plan.conclusion, full, conclusionGoal);
+    final full = plan.conclusionContext;
+    // The goal the conclusion proves under the full context: the one the
+    // steps left, or the theorem's, shifted past the claims.
+    final finalGoal =
+        plan.conclusionGoal ??
+        ir.shiftLooseBVars(goal, full.length - context.length);
+    final conclusion = prove(plan.conclusion, full, finalGoal);
 
     final tc = TypeChecker(env);
-    final statement = _statement(full, conclusionGoal);
-    final ctx = <FVar>[];
-    var type = statement;
-    // The statement's Πs as built (one per context entry, then per claim).
-    for (var i = 0; i < context.length; i++) {
+    final locals = <FVar>[];
+    var type = _statement(full, finalGoal);
+    // The statement's Πs as built, one per context entry.
+    for (var i = 0; i < full.length; i++) {
       final pi = type as Pi;
       final x = tc.mkLocal(pi.name, pi.type);
-      ctx.add(x);
+      locals.add(x);
       type = instantiate1(pi.body, x);
     }
-    final claims = <FVar>[];
-    final values = <Expr>[];
-    for (var i = 0; i < haves.length; i++) {
-      final pi = type as Pi;
-      final c = tc.mkLocal(KName.parse(haves[i].name), pi.type);
-      values.add(mkApp(claimProofs[i], [...ctx, ...claims]));
-      claims.add(c);
-      type = instantiate1(pi.body, c);
+    // [statement] (`Π s.context, …`) at the locals its context names.
+    Expr opened(Expr statement, int count) =>
+        instantiateRev(_strip(statement, count), locals.sublist(0, count));
+
+    var body = mkApp(conclusion, locals);
+    // What [body] proves: the goal at that point (each step, undone from
+    // the innermost, restores the goal before it).
+    var proves = type;
+    for (final s in plan.steps.reversed) {
+      final k = s.context.length;
+      final before = locals.sublist(0, k);
+      switch (s) {
+        case HavePlan(:final plan, :final context, :final statement):
+          final value = mkApp(prove(plan, context, statement), before);
+          body = App(tc.lamOver([locals[k]], body), value);
+        case IntroPlan(:final entries):
+          final introduced = locals.sublist(k, k + entries.length);
+          body = tc.lamOver(introduced, body);
+          proves = tc.piOver(introduced, proves);
+        case ObtainPlan(:final plan, :final context, :final statement):
+          // `@Exists.elim α p b claim (λ x h, body)`.
+          final claim = mkApp(prove(plan, context, statement), before);
+          final exists = opened(_statement(context, statement), k);
+          final (head, args) = appSpine(tc.whnf(exists));
+          if (head is! Const || args.length != 2) {
+            throw const NotNative('an `obtain` claim that is no `∃`');
+          }
+          body = mkApp(Const(KName.parse('Exists.elim'), head.levels), [
+            args[0],
+            args[1],
+            proves,
+            claim,
+            tc.lamOver([locals[k], locals[k + 1]], body),
+          ]);
+        case UsePlan(:final context, :final existential, :final witness):
+          // `@Exists.intro α p w body`, proving the `∃` goal.
+          final exists = opened(_statement(context, existential), k);
+          final (head, args) = appSpine(tc.whnf(exists));
+          if (head is! Const || args.length != 2) {
+            throw const NotNative('`use` at a goal that is no `∃`');
+          }
+          // The witness as the native elaborator writes it: the left side
+          // of `w = w` under the context.
+          final reflexive = opened(
+            _statement(context, IrBinary(IrBinaryOp.eq, witness, witness)),
+            k,
+          );
+          final w = appSpine(reflexive).$2[1];
+          body = mkApp(Const(KName.parse('Exists.intro'), head.levels), [
+            args[0],
+            args[1],
+            w,
+            body,
+          ]);
+          proves = exists;
+      }
     }
-    var body = mkApp(conclusion, [...ctx, ...claims]);
-    for (var i = haves.length - 1; i >= 0; i--) {
-      body = App(tc.lamOver([claims[i]], body), values[i]);
-    }
-    return tc.lamOver(ctx, body);
+    return tc.lamOver(locals.sublist(0, context.length), body);
   }
 
   /// A calculation: each link `tᵢ opᵢ tᵢ₊₁` proved under its context, then

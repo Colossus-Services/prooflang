@@ -181,12 +181,37 @@ final class AstPrinter {
     // One claim per line, each justification indented under its claim;
     // the caller has already written [lineIndent] before the first line.
     StructuredProof(:final steps, :final conclusion) => [
-      for (final s in steps)
-        'have ${s.name.name}: ${printExpr(s.statement, indent: lineIndent)}'
-            '${s.justification == null ? '' : '\n$lineIndent$_step${_proofStep(s.justification!, '$lineIndent$_step')}'}',
+      for (final s in steps) _claim(s, lineIndent),
       if (conclusion != null) _proofStep(conclusion, lineIndent),
     ].join('\n$lineIndent'),
   };
+
+  /// One step of a structured proof, its justification (if any) indented
+  /// under it. For [_proofStep]'s structured proofs.
+  String _claim(ProofClaim s, String lineIndent) {
+    String justified(ProofStep? j) => j == null
+        ? ''
+        : '\n$lineIndent$_step${_proofStep(j, '$lineIndent$_step')}';
+    return switch (s) {
+      HaveStep(:final name, :final statement, :final justification) =>
+        'have ${name.name}: ${printExpr(statement, indent: lineIndent)}'
+            '${justified(justification)}',
+      IntroStep(:final names) => 'intro ${names.map((n) => n.name).join(', ')}',
+      ObtainStep(
+        :final witness,
+        :final type,
+        :final hypothesis,
+        :final statement,
+        :final justification,
+      ) =>
+        'obtain ${witness.name} ∈ '
+            '${_expr(type, BinaryOperator.relationPower + 1, tail: false, indent: lineIndent)}'
+            ', ${hypothesis.name}: ${printExpr(statement, indent: lineIndent)}'
+            '${justified(justification)}',
+      UseStep(:final witness) =>
+        'use ${printExpr(witness, indent: lineIndent)}',
+    };
+  }
 
   String _params(List<Binder>? params) =>
       params == null ? '' : '(${params.map(_paramBinder).join(', ')})';

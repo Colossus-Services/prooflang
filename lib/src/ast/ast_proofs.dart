@@ -79,15 +79,18 @@ final class TacticStep extends ProofStep {
 /// ```
 ///
 /// Each claim is elaborated and type-checked like any statement, and may
-/// use the theorem's parameters and the earlier claims.
+/// use the theorem's parameters and the earlier claims. Since 0.25.0 the
+/// steps may also work on the goal ([IntroStep], [ObtainStep], [UseStep]):
+/// each later step, and the closing one, sees the context and the goal
+/// they leave.
 final class StructuredProof extends ProofStep {
-  final List<HaveStep> steps;
+  final List<ProofClaim> steps;
 
   /// How the goal is closed once every claim is proved; `null` means
   /// `strategy automatic`.
   final ProofStep? conclusion;
 
-  StructuredProof(super.span, List<HaveStep> steps, this.conclusion)
+  StructuredProof(super.span, List<ProofClaim> steps, this.conclusion)
     : steps = _frozen(steps);
 
   @override
@@ -97,9 +100,14 @@ final class StructuredProof extends ProofStep {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitStructuredProof(this);
 }
 
+/// A step of a [StructuredProof] before its closing step.
+sealed class ProofClaim extends AstNode {
+  const ProofClaim(super.span);
+}
+
 /// `have name: statement`, optionally followed by an indented step that
 /// proves it (`null` means `strategy automatic`).
-final class HaveStep extends AstNode {
+final class HaveStep extends ProofClaim {
   final Identifier name;
   final Expr statement;
   final ProofStep? justification;
@@ -115,6 +123,69 @@ final class HaveStep extends AstNode {
 
   @override
   R accept<R>(AstVisitor<R> visitor) => visitor.visitHaveStep(this);
+}
+
+/// `intro x, h, …` (since 0.25.0): names for the goal's leading `∀`
+/// variables and `→` premises, introduced in order (Lean's `intro`). A
+/// bounded `∀ x ∈ S` introduces `x`, then its membership as the next name.
+final class IntroStep extends ProofClaim {
+  final List<Identifier> names;
+
+  IntroStep(super.span, List<Identifier> names) : names = _frozen(names);
+
+  @override
+  Map<String, Object?> get fields => {'names': names};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitIntroStep(this);
+}
+
+/// `obtain x ∈ T, h: P` (since 0.25.0), optionally followed by an indented
+/// step: the claim `∃ x ∈ T: P` proved by that step (`null` means
+/// `strategy automatic`), then its witness [witness] and the fact
+/// [hypothesis] (`P` of it) in context for what follows (Lean's `obtain ⟨x,
+/// h⟩ : ∃ x : T, P := …`).
+final class ObtainStep extends ProofClaim {
+  final Identifier witness;
+  final Expr type;
+  final Identifier hypothesis;
+  final Expr statement;
+  final ProofStep? justification;
+
+  const ObtainStep(
+    super.span,
+    this.witness,
+    this.type,
+    this.hypothesis,
+    this.statement,
+    this.justification,
+  );
+
+  @override
+  Map<String, Object?> get fields => {
+    'witness': witness,
+    'type': type,
+    'hypothesis': hypothesis,
+    'statement': statement,
+    'justification': justification,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitObtainStep(this);
+}
+
+/// `use e` (since 0.25.0): [witness] for the goal `∃ x: P`, which becomes
+/// `P` of it (Lean's `refine ⟨e, ?_⟩`).
+final class UseStep extends ProofClaim {
+  final Expr witness;
+
+  const UseStep(super.span, this.witness);
+
+  @override
+  Map<String, Object?> get fields => {'witness': witness};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitUseStep(this);
 }
 
 /// A calculation (language spec §6.2): a starting term, then links

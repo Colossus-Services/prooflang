@@ -512,6 +512,15 @@ final class NativeProver {
       if (realLinear != null) return realLinear;
     }
     if (depth <= 1) {
+      // A hypothesis applied (`hu (ε / 2) _`), at the goal only, before the
+      // lemmas: more specific than any of them, and their premise searches
+      // can spend the strategy's fuel first. Its own premises are closed
+      // one level down, where the lemmas still run (`le_of_max_le_left` for
+      // `n ≥ N₁` from `n ≥ max(N₁, N₂)`).
+      if (depth == 0 && hyps.isNotEmpty) {
+        final applied = _applyHypotheses(tc, goal, hyps, depth);
+        if (applied != null) return applied;
+      }
       final lemma = _applyLemmas(tc, goal, hyps, depth);
       if (lemma != null) return lemma;
       if (!realComparison) {
@@ -1416,6 +1425,10 @@ final class NativeProver {
     // `0 < a / b` (since 0.23.0): `positivity`'s rule for a quotient, its
     // premises by linear arithmetic.
     'ProofLang.Native.Real.div_pos',
+    // `a ≤ c` from `max a b ≤ c` (since 0.25.0): a witness `max(N₁, N₂)`
+    // bounds both (the ℕ facts of `NativeReal.lean`).
+    'ProofLang.Native.Real.le_of_max_le_left',
+    'ProofLang.Native.Real.le_of_max_le_right',
   ];
 
   /// A proof of [goal] by one of [_lemmas], or null. A closer of
@@ -1486,10 +1499,84 @@ final class NativeProver {
   ) {
     final lemma = env[KName.parse(name)];
     if (lemma == null || lemma.levelParams.isNotEmpty) return null;
+    return _applyFact(
+      tc,
+      goal,
+      hyps,
+      depth,
+      Const(lemma.name, const []),
+      lemma.type,
+    );
+  }
+
+  /// [type] as `LE.le`/`LT.lt` when it is `GE.ge a b`/`GT.gt a b` (`b ≤ a`,
+  /// `b < a`: what they unfold to), else null. For [_applyFact]'s premises
+  /// matched against hypotheses, and as [_applyLemmas] flips a goal.
+  static Expr? _flippedComparison(Expr type) {
+    final (rel, args) = appSpine(type);
+    if (rel is! Const || args.length != 4) return null;
+    final flipped = switch ('${rel.name}') {
+      'GE.ge' => 'LE.le',
+      'GT.gt' => 'LT.lt',
+      _ => null,
+    };
+    if (flipped == null) return null;
+    return mkApp(Const(KName.parse(flipped), rel.levels), [
+      args[0],
+      args[1],
+      args[3],
+      args[2],
+    ]);
+  }
+
+  /// A proof of [goal] by one of [hyps] applied (since 0.25.0): each fact
+  /// whose type is a `Π` once project definitions at its head unfold
+  /// (`hu : ConvergesTo(u, a)` is `∀ ε, ε > 0 → ∃ N, …`), its conclusion
+  /// matched against the goal and its premises closed ([_applyFact]). What
+  /// `apply h` does in Lean, as the generated Lean's portfolio tries it.
+  /// Null when none applies. A closer of [_close], near the top only.
+  Expr? _applyHypotheses(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps,
+    int depth,
+  ) {
+    for (final (proof, type) in _facts(tc, hyps).reversed) {
+      var t = tc.whnfCore(type);
+      for (var unfolded = 0; t is! Pi && unfolded < 4; unfolded++) {
+        final next = _unfoldProjectHead(tc, t);
+        if (next == null) break;
+        t = next;
+      }
+      if (t is! Pi) continue;
+      final factType = t;
+      final applied = _withinFuel(
+        tc,
+        _lemmaFuel,
+        () => _applyFact(tc, goal, hyps, depth, proof, factType),
+      );
+      if (applied != null) return applied;
+    }
+    return null;
+  }
+
+  /// [goal] by the fact [head] of type [factType] (`Π binders, conclusion`)
+  /// applied: its conclusion matched against the goal (its binders as
+  /// holes), each premise closed by [_close] or matched against a
+  /// hypothesis. For [_applyLemma] (a library lemma) and
+  /// [_applyHypotheses] (a hypothesis: `h₁ : ∀ n, n ≥ N₁ → |u n - a| < ε`).
+  Expr? _applyFact(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps,
+    int depth,
+    Expr head,
+    Expr factType,
+  ) {
     // The binders as holes (locals), each type under the holes before it.
     final holes = <FVar>[];
     final premises = <bool>[];
-    var type = lemma.type;
+    var type = factType;
     while (type is Pi) {
       final hole = tc.mkLocal(type.name, type.type);
       holes.add(hole);
@@ -1510,14 +1597,38 @@ final class NativeProver {
       }
       final (ph, pa) = appSpine(pattern);
       final (th, ta) = appSpine(term);
-      if (ph is Const &&
-          th is Const &&
-          identical(ph.name, th.name) &&
-          pa.length == ta.length) {
+      // The same head, a constant or a local that is no hole (`u m`
+      // against `u n`, `u` a sequence in context): argument by argument.
+      final sameHead = switch ((ph, th)) {
+        (Const(name: final a), Const(name: final b)) => identical(a, b),
+        (FVar(id: final a), FVar(id: final b)) =>
+          a == b && holes.every((h) => h.id != a),
+        _ => false,
+      };
+      if (sameHead && pa.isNotEmpty && pa.length == ta.length) {
         for (var k = 0; k < pa.length; k++) {
           if (!match(pa[k], ta[k])) return false;
         }
         return true;
+      }
+      // Under binders (an `∃`'s predicate `λ N, ∀ n, …`, a `∀` premise):
+      // the binder types matched, then the bodies at one fresh local.
+      if (_hasHole(pattern, holes)) {
+        switch ((pattern, term)) {
+          case (
+                Lam(type: final pt, body: final pb),
+                Lam(type: final tt, body: final tb),
+              ) ||
+              (
+                Pi(type: final pt, body: final pb),
+                Pi(type: final tt, body: final tb),
+              ):
+            if (!match(pt, tt)) return false;
+            final x = tc.mkLocal(KName.parse('x'), tt);
+            return match(instantiate1(pb, x), instantiate1(tb, x));
+          default:
+            break;
+        }
       }
       return !_hasHole(pattern, holes) && _defEqWithin(tc, pattern, term);
     }
@@ -1547,20 +1658,25 @@ final class NativeProver {
         }
       }
       for (final (factProof, factType) in facts) {
-        final saved = Map.of(assigned);
-        if (match(premise, factType)) {
-          assigned[i] = factProof;
-          if (solve(i + 1)) return true;
+        // The fact as stated, and as `≤`/`<` when it is a `≥`/`>` (`hn : n
+        // ≥ max(N₁, N₂)` is `max(N₁, N₂) ≤ n`, which `le_of_max_le_left`
+        // takes; the kernel accepts the proof at either by unfolding).
+        for (final candidate in [factType, ?_flippedComparison(factType)]) {
+          final saved = Map.of(assigned);
+          if (match(premise, candidate)) {
+            assigned[i] = factProof;
+            if (solve(i + 1)) return true;
+          }
+          assigned
+            ..clear()
+            ..addAll(saved);
         }
-        assigned
-          ..clear()
-          ..addAll(saved);
       }
       return false;
     }
 
     if (!solve(0)) return null;
-    final application = mkApp(Const(lemma.name, const []), [
+    final application = mkApp(head, [
       for (var i = 0; i < holes.length; i++) fill(assigned[i]!),
     ]);
     // The application must state the goal (a cheap check before the

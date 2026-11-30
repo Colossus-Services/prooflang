@@ -1308,64 +1308,239 @@ final class _ModuleElaborator {
   /// locals, each claim then joining it as a hypothesis for the next ones —
   /// so they are type-checked ProofLang statements, not opaque text.
   /// Reports and returns null if a claim or a step is invalid.
+  ///
+  /// Since 0.25.0 the steps may also work on the goal, kept open here (the
+  /// context's variables in place of its bound ones): `intro` takes its
+  /// leading binders into the context, `obtain` adds a witness and its fact
+  /// (after proving the `∃` claim), `use` instantiates an `∃` goal. The
+  /// closing step then proves the goal they leave, in the context they
+  /// leave.
   IrStructuredProof? _structuredProof(StructuredProof p, IrTheorem theorem) {
     final locals = _reopenContext(theorem);
-    final contextLength = locals.length;
-    final haves = <IrHave>[];
+    final steps = <IrProofStep>[];
+    var goal = instantiateTelescope(theorem.statement, [
+      for (final l in locals) l.fvar,
+    ]);
+    // Whether a step other than `have` changed the goal or the context: the
+    // closing step then proves a goal of its own.
+    var goalChanged = false;
     var ok = true;
+    List<int> ids() => [for (final l in locals) l.fvar.id];
+    // [t] (open) under the current context's telescope.
+    IrTerm closed(IrTerm t, SourceSpan? span) =>
+        _finish(_abstractAll(t, ids()), span);
+    IrProofSpec? proofOf(ProofStep? step, IrTerm statement, SourceSpan span) =>
+        step == null
+        ? IrStrategyProof('automatic', const {}, span: span)
+        : _proofSpec(step, context: locals, goal: statement);
     for (final s in p.steps) {
       try {
-        final claim = _elab(s.statement, expected: IrSort.prop);
-        _expectProp(claim, s.statement);
-        _defaultLiterals();
-        final statement = _finish(
-          _abstractAll(claim.term, [for (final l in locals) l.fvar.id]),
-          s.span,
-        );
-        final proof = s.justification == null
-            ? IrStrategyProof('automatic', const {}, span: s.span)
-            : _proofSpec(s.justification!, context: locals, goal: statement);
-        if (proof == null) {
-          ok = false;
-        } else {
-          haves.add(
-            IrHave(
-              s.name.name,
-              statement,
-              proof,
-              id: _hasher.hashSequent(_finishTelescope(locals), statement),
+        switch (s) {
+          case HaveStep(:final name, :final statement, :final justification):
+            final claim = _elab(statement, expected: IrSort.prop);
+            _expectProp(claim, statement);
+            _defaultLiterals();
+            final closedClaim = closed(claim.term, s.span);
+            final proof = proofOf(justification, closedClaim, s.span);
+            if (proof == null) {
+              ok = false;
+            } else {
+              steps.add(
+                IrHave(
+                  name.name,
+                  closedClaim,
+                  proof,
+                  id: _hasher.hashSequent(
+                    _finishTelescope(locals),
+                    closedClaim,
+                  ),
+                  span: s.span,
+                ),
+              );
+            }
+            // Later steps may use this one, as a hypothesis named after it.
+            locals.add(
+              _push(
+                name.name,
+                claim.term,
+                ContextKind.hypothesis,
+                span: name.span,
+              ),
+            );
+          case IntroStep(:final names):
+            final before = locals.length;
+            for (final n in names) {
+              final (local, rest) = _introduce(goal, n);
+              locals.add(local);
+              goal = rest;
+            }
+            steps.add(IrIntro(_finishTelescope(locals).sublist(before)));
+            goalChanged = true;
+          case ObtainStep(
+            :final witness,
+            :final type,
+            :final hypothesis,
+            :final statement,
+            :final justification,
+          ):
+            final t = _elabType(type);
+            final x = _push(
+              witness.name,
+              t.term,
+              ContextKind.variable,
+              span: witness.span,
+            );
+            final fact = _elab(statement, expected: IrSort.prop);
+            _expectProp(fact, statement);
+            _defaultLiterals();
+            // `∃ x : T, P` under the context before the witness.
+            final claim = IrQuant(
+              IrQuantKind.exists,
+              IrBinder(witness.name, closed(t.term, s.span)),
+              null,
+              _finish(_abstractAll(fact.term, [...ids(), x.fvar.id]), s.span),
               span: s.span,
-            ),
-          );
+            );
+            final proof = proofOf(justification, claim, s.span);
+            if (proof == null) {
+              ok = false;
+            } else {
+              steps.add(
+                IrObtain(
+                  witness.name,
+                  hypothesis.name,
+                  claim,
+                  proof,
+                  id: _hasher.hashSequent(_finishTelescope(locals), claim),
+                  span: s.span,
+                ),
+              );
+            }
+            locals
+              ..add(x)
+              ..add(
+                _push(
+                  hypothesis.name,
+                  fact.term,
+                  ContextKind.hypothesis,
+                  span: hypothesis.span,
+                ),
+              );
+            goalChanged = true;
+          case UseStep(:final witness):
+            final g = _goalHead(goal);
+            if (g is! IrQuant ||
+                g.kind != IrQuantKind.exists ||
+                g.bound != null) {
+              _fail(
+                TypeCodes.typeMismatch,
+                s.span,
+                "'use' needs a goal `∃ x: P`, but the goal is "
+                '${_pp(_meta.instantiate(goal))}',
+              );
+            }
+            final w = _elab(witness, expected: g.binder.type);
+            _defaultLiterals();
+            final existential = closed(g, s.span) as IrQuant;
+            goal = instantiate(g.body, _meta.instantiate(w.term));
+            steps.add(
+              IrUse(closed(w.term, s.span), existential, closed(goal, s.span)),
+            );
+            goalChanged = true;
         }
-        // Later claims may use this one, as a hypothesis named after it.
-        locals.add(
-          _push(
-            s.name.name,
-            claim.term,
-            ContextKind.hypothesis,
-            span: s.name.span,
-          ),
-        );
       } on _ElabError {
-        // Reported; later claims that use this one fail quietly with it.
+        // Reported; later steps that use this one fail quietly with it.
         return null;
       }
     }
-    // The goal under the context and every claim: shifted past the claims'
-    // binders.
+    // The goal the steps leave, under the context they leave.
+    final finalGoal = closed(goal, p.span);
     final conclusion = p.conclusion == null
         ? IrStrategyProof('automatic', const {}, span: p.span)
-        : _proofSpec(
-            p.conclusion!,
-            context: locals,
-            goal: shiftLooseBVars(
-              theorem.statement,
-              locals.length - contextLength,
-            ),
-          );
+        : _proofSpec(p.conclusion!, context: locals, goal: finalGoal);
     if (!ok || conclusion == null) return null;
-    return IrStructuredProof(haves, conclusion, span: p.span);
+    return IrStructuredProof(
+      steps,
+      conclusion,
+      goal: goalChanged ? finalGoal : null,
+      goalId: goalChanged
+          ? _hasher.hashSequent(_finishTelescope(locals), finalGoal)
+          : null,
+      span: p.span,
+    );
+  }
+
+  /// [goal] (open) with its leading binder introduced as [name]: the new
+  /// local (a variable for `∀ x`, a hypothesis for a premise `A →`) and the
+  /// goal after it. A bounded `∀ x ∈ S, P` leaves `x ∈ S → P`, so the next
+  /// name is the membership, as in Lean. For `intro` ([_structuredProof]);
+  /// an error when the goal has no leading binder.
+  (_Local, IrTerm) _introduce(IrTerm goal, Identifier name) {
+    final g = _goalHead(goal);
+    switch (g) {
+      case IrQuant(kind: IrQuantKind.forall, :final binder, :final bound):
+        final x = _push(
+          name.name,
+          binder.type,
+          ContextKind.variable,
+          span: name.span,
+        );
+        final body = instantiate(g.body, x.fvar);
+        return (
+          x,
+          bound == null
+              ? body
+              : IrBinary(
+                  IrBinaryOp.implies,
+                  IrBinary(IrBinaryOp.mem, x.fvar, bound),
+                  body,
+                ),
+        );
+      case IrBinary(op: IrBinaryOp.implies, :final left, :final right):
+        return (
+          _push(name.name, left, ContextKind.hypothesis, span: name.span),
+          right,
+        );
+      case IrPi(:final binder, :final body):
+        final x = _push(
+          name.name,
+          binder.type,
+          ContextKind.variable,
+          span: name.span,
+        );
+        return (x, instantiate(body, x.fvar));
+      default:
+        _fail(
+          TypeCodes.typeMismatch,
+          name.span,
+          "nothing to introduce as '${name.name}': the goal is "
+          '${_pp(_meta.instantiate(goal))}',
+          hints: ['`intro` takes the variables of `∀` and the premises of `→`'],
+        );
+    }
+  }
+
+  /// [goal] with project definitions at its head unfolded until it shows a
+  /// quantifier, an implication or a Π (`ConvergesTo(u, a)` is its `∀ ε`),
+  /// as Lean's `intro` and `refine ⟨_, ?_⟩` see through them. For
+  /// [_introduce] and `use`.
+  IrTerm _goalHead(IrTerm goal) {
+    var g = _unifier.whnf(_meta.instantiate(goal));
+    for (var unfolded = 0; unfolded < 16; unfolded++) {
+      if (g is IrQuant || g is IrPi) return g;
+      if (g is IrBinary && g.op == IrBinaryOp.implies) return g;
+      final args = <IrTerm>[];
+      var head = g;
+      while (head is IrApp) {
+        args.insert(0, head.arg);
+        head = head.fn;
+      }
+      if (head is! IrConst) return g;
+      final d = env[head.ref]?.decl;
+      if (d is! IrDefinition || d.params.length != args.length) return g;
+      g = _unifier.whnf(instantiateTelescope(d.value, args));
+    }
+    return g;
   }
 
   /// [theorem]'s context reopened as locals (a fresh elaboration state),

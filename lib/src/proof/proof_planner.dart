@@ -115,23 +115,85 @@ enum LemmaTactic {
   const LemmaTactic(this.lean);
 }
 
-/// A structured proof: each claim proved by its own plan (in the theorem's
-/// context extended with the earlier claims), then [conclusion] closes the
-/// goal with every claim available.
+/// A structured proof: its steps in order (each claim proved by its own
+/// plan, in the context the earlier steps leave), then [conclusion] closes
+/// the goal with everything they added available.
 final class StepsPlan extends ProofPlan {
-  final List<HavePlan> haves;
+  final List<StepPlan> steps;
   final ProofPlan conclusion;
 
-  /// Whether [conclusion] is under the context *and the claims* (a
-  /// calculation, whose terms were elaborated with the claims in scope)
-  /// rather than under the theorem's context alone.
+  /// Whether [conclusion] is under the context the steps leave (a
+  /// calculation, whose terms were elaborated with the claims in scope, or
+  /// a goal the steps changed: `intro`, `obtain`, `use`) rather than under
+  /// the theorem's context alone.
   final bool conclusionUnderClaims;
 
+  /// The context the steps leave (the theorem's, then everything the steps
+  /// added), which [conclusion] is planned under when
+  /// [conclusionUnderClaims].
+  final List<IrContextEntry> conclusionContext;
+
+  /// The goal [conclusion] proves under [conclusionContext] when the steps
+  /// changed it (`intro`, `obtain`, `use`); null when it is the theorem's.
+  final IrTerm? conclusionGoal;
+
   const StepsPlan(
-    this.haves,
+    this.steps,
     this.conclusion, {
     this.conclusionUnderClaims = false,
+    this.conclusionContext = const [],
+    this.conclusionGoal,
   });
+
+  /// The claims among [steps].
+  Iterable<HavePlan> get haves => steps.whereType<HavePlan>();
+}
+
+/// One step of a [StepsPlan].
+sealed class StepPlan {
+  /// The context the step runs in (the theorem's, then what the earlier
+  /// steps added).
+  List<IrContextEntry> get context;
+}
+
+/// `intro`: [entries] join [context].
+final class IntroPlan extends StepPlan {
+  final List<IrContextEntry> entries;
+  @override
+  final List<IrContextEntry> context;
+
+  IntroPlan(this.entries, this.context);
+}
+
+/// `obtain`: the claim [statement] (`∃ x : T, P`) proved by [plan] under
+/// [context]; then the witness [witness] and the fact [hypothesis] join it.
+final class ObtainPlan extends StepPlan {
+  final String witness;
+  final String hypothesis;
+  final IrQuant statement;
+  @override
+  final List<IrContextEntry> context;
+  final ProofPlan plan;
+
+  ObtainPlan(
+    this.witness,
+    this.hypothesis,
+    this.statement,
+    this.context,
+    this.plan,
+  );
+}
+
+/// `use`: [witness] for the goal [existential] (`∃ x, P`), which becomes
+/// [goal] (all under [context]).
+final class UsePlan extends StepPlan {
+  final IrTerm witness;
+  final IrQuant existential;
+  final IrTerm goal;
+  @override
+  final List<IrContextEntry> context;
+
+  UsePlan(this.witness, this.existential, this.goal, this.context);
 }
 
 /// A calculation: each link `terms[i] ops[i] terms[i+1]` proved by its own
@@ -146,17 +208,18 @@ final class CalcPlan extends ProofPlan {
 }
 
 /// One claim of a [StepsPlan].
-final class HavePlan {
+final class HavePlan extends StepPlan {
   final String name;
 
   /// Under [context].
   final IrTerm statement;
 
-  /// The theorem's context followed by the earlier claims.
+  /// The theorem's context followed by what the earlier steps added.
+  @override
   final List<IrContextEntry> context;
   final ProofPlan plan;
 
-  const HavePlan(this.name, this.statement, this.context, this.plan);
+  HavePlan(this.name, this.statement, this.context, this.plan);
 }
 
 /// The `strategy automatic` portfolio, in order (cheap and specific first,
@@ -366,26 +429,100 @@ final class ProofPlanner {
         return const SorryPlan();
       case IrTacticProof(:final text, :final span):
         return TacticPlan(text, span);
-      case IrStructuredProof(:final haves, :final conclusion):
+      case IrStructuredProof(
+        :final steps,
+        :final conclusion,
+        :final goal,
+        :final goalId,
+      ):
         // Each claim is planned as an obligation of its own, so direct
-        // resolution and the strategies apply to it unchanged.
+        // resolution and the strategies apply to it unchanged; `intro`,
+        // `obtain` and `use` extend the context (or change the goal) for
+        // the steps after them.
         final context = [...o.context];
-        final planned = <HavePlan>[];
-        for (final h in haves) {
-          final sub = IrObligation(
-            id: h.id,
+        final planned = <StepPlan>[];
+        for (final s in steps) {
+          switch (s) {
+            case IrHave h:
+              final sub = IrObligation(
+                id: h.id,
+                origin: o.origin,
+                context: List.of(context),
+                goal: h.statement,
+                proof: h.proof,
+                span: h.span,
+              );
+              planned.add(
+                HavePlan(h.name, h.statement, sub.context, plan(sub)),
+              );
+              context.add(
+                IrContextEntry(
+                  IrBinder(h.name, h.statement),
+                  ContextKind.hypothesis,
+                ),
+              );
+            case IrIntro(:final entries):
+              planned.add(IntroPlan(entries, List.unmodifiable(context)));
+              context.addAll(entries);
+            case IrObtain ob:
+              final sub = IrObligation(
+                id: ob.id,
+                origin: o.origin,
+                context: List.of(context),
+                goal: ob.statement,
+                proof: ob.proof,
+                span: ob.span,
+              );
+              planned.add(
+                ObtainPlan(
+                  ob.witness,
+                  ob.hypothesis,
+                  ob.statement,
+                  sub.context,
+                  plan(sub),
+                ),
+              );
+              context
+                ..add(
+                  IrContextEntry(
+                    IrBinder(ob.witness, ob.statement.binder.type),
+                    ContextKind.variable,
+                  ),
+                )
+                ..add(
+                  IrContextEntry(
+                    IrBinder(ob.hypothesis, ob.statement.body),
+                    ContextKind.hypothesis,
+                  ),
+                );
+            case IrUse(:final witness, :final existential, goal: final after):
+              planned.add(
+                UsePlan(
+                  witness,
+                  existential,
+                  after,
+                  List.unmodifiable(context),
+                ),
+              );
+          }
+        }
+        // A goal the steps changed: the closing step proves it, as an
+        // obligation of its own, in the context they leave.
+        if (goal != null) {
+          final closing = IrObligation(
+            id: goalId!,
             origin: o.origin,
-            context: List.of(context),
-            goal: h.statement,
-            proof: h.proof,
-            span: h.span,
+            context: List.unmodifiable(context),
+            goal: goal,
+            proof: conclusion,
+            span: o.span,
           );
-          planned.add(HavePlan(h.name, h.statement, sub.context, plan(sub)));
-          context.add(
-            IrContextEntry(
-              IrBinder(h.name, h.statement),
-              ContextKind.hypothesis,
-            ),
+          return StepsPlan(
+            planned,
+            plan(closing),
+            conclusionUnderClaims: true,
+            conclusionContext: closing.context,
+            conclusionGoal: goal,
           );
         }
         // A closing calculation was elaborated with the claims in scope, so
@@ -395,6 +532,7 @@ final class ProofPlanner {
             planned,
             _calcPlan(conclusion, context, o.origin),
             conclusionUnderClaims: true,
+            conclusionContext: List.unmodifiable(context),
           );
         }
         // The goal itself is the theorem's: resolve it against the
@@ -407,7 +545,11 @@ final class ProofPlanner {
           proof: conclusion,
           span: o.span,
         );
-        return StepsPlan(planned, plan(closing));
+        return StepsPlan(
+          planned,
+          plan(closing),
+          conclusionContext: List.unmodifiable(context),
+        );
       case final IrCalcProof c:
         return _calcPlan(c, o.context, o.origin);
       case IrStrategyProof(:final name, :final args):

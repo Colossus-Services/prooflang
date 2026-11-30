@@ -982,25 +982,38 @@ final class Parser {
     return ListExpr(_spanFrom(start), elements);
   }
 
-  /// `have name:` — a soft keyword, only at the start of a proof line and
-  /// followed by a name and `:`.
+  /// The start of a structured proof's step (soft keywords, only at the
+  /// start of a proof line): `have name:`, `intro name`, `obtain name ∈`
+  /// (or `:`), or `use` followed by a term. A closing step starts with
+  /// `strategy`, `by` or `calc`, so none of these is one.
   bool _atHaveStart() =>
-      _atWord('have') &&
-      _peek().kind == TokenKind.identifier &&
-      _peek(2).kind == TokenKind.colon;
+      (_atWord('have') &&
+          _peek().kind == TokenKind.identifier &&
+          _peek(2).kind == TokenKind.colon) ||
+      (_atWord('intro') && _peek().kind == TokenKind.identifier) ||
+      (_atWord('obtain') &&
+          _peek().kind == TokenKind.identifier &&
+          (_peek(2).kind == TokenKind.mem ||
+              _peek(2).kind == TokenKind.colon)) ||
+      (_atWord('use') &&
+          _peek().kind != TokenKind.newline &&
+          _peek().kind != TokenKind.colon);
 
-  /// The block of a [StructuredProof], after its INDENT: `have` lines, then
-  /// optionally one closing step, then the block's DEDENT.
+  /// The block of a [StructuredProof], after its INDENT: its steps
+  /// (`have`, `intro`, `obtain`, `use` lines), then optionally one closing
+  /// step, then the block's DEDENT.
   StructuredProof _parseStructuredProof() {
     final start = _current.span.start;
-    final steps = <HaveStep>[];
+    final steps = <ProofClaim>[];
     ProofStep? conclusion;
     _parseBlockItems('of the proof', () {
       if (conclusion != null) {
         _fail(
           ParseCodes.expectedProofStep,
           'the closing step must be the last line of the proof',
-          hints: ['move the `have` lines above it'],
+          hints: [
+            'move the `have`, `intro`, `obtain` and `use` lines above it',
+          ],
         );
       }
       if (!_atHaveStart()) {
@@ -1008,21 +1021,67 @@ final class Parser {
         _expectLineEnd('after the closing step');
         return;
       }
-      final haveStart = _advance().span.start; // 'have'
-      final name = _expectIdentifier("after 'have'");
-      _expectColon('after the claim name');
-      final statement = _parseExpr();
-      ProofStep? justification;
-      _expectLineEnd('after the claim');
-      if (_accept(TokenKind.indent)) {
-        // `have h: P` followed by an indented step that proves P.
-        justification = _parseProofStep();
-        _expectLineEnd('after the step proving the claim');
-        _expectDedent('after the step proving the claim');
-      }
-      steps.add(HaveStep(_spanFrom(haveStart), name, statement, justification));
+      steps.add(_parseClaim());
     });
     return StructuredProof(_spanFrom(start), steps, conclusion);
+  }
+
+  /// One step of a structured proof, at its keyword ([_atHaveStart]).
+  ProofClaim _parseClaim() {
+    final keyword = _current.lexeme;
+    final stepStart = _advance().span.start;
+    // An indented step under a claim proves it.
+    ProofStep? justification() {
+      if (!_accept(TokenKind.indent)) return null;
+      final step = _parseProofStep();
+      _expectLineEnd('after the step proving the claim');
+      _expectDedent('after the step proving the claim');
+      return step;
+    }
+
+    switch (keyword) {
+      case 'intro':
+        // `intro ε, hε`: the names, comma-separated.
+        final names = [_expectIdentifier("after 'intro'")];
+        while (_accept(TokenKind.comma)) {
+          names.add(_expectIdentifier("after ',' in 'intro'"));
+        }
+        _expectLineEnd('after the introduced names');
+        return IntroStep(_spanFrom(stepStart), names);
+      case 'obtain':
+        // `obtain x ∈ T, h: P`: the witness and its type, then the fact.
+        final witness = _expectIdentifier("after 'obtain'");
+        if (!_accept(TokenKind.mem)) {
+          _expectColon('after the witness name');
+        }
+        // Tighter than `,`-free relations: `ℕ`, `Set(ℝ)`, … (as a binder's
+        // domain after `∈`).
+        final type = _parseExpr(BinaryOperator.relationPower + 1);
+        _expect(TokenKind.comma, 'after the witness type');
+        final hypothesis = _expectIdentifier('naming the obtained fact');
+        _expectColon('after the fact name');
+        final statement = _parseExpr();
+        _expectLineEnd('after the obtained fact');
+        return ObtainStep(
+          _spanFrom(stepStart),
+          witness,
+          type,
+          hypothesis,
+          statement,
+          justification(),
+        );
+      case 'use':
+        final witness = _parseExpr();
+        _expectLineEnd('after the witness');
+        return UseStep(_spanFrom(stepStart), witness);
+      default:
+        // `have h: P`, optionally followed by an indented step proving P.
+        final name = _expectIdentifier("after 'have'");
+        _expectColon('after the claim name');
+        final statement = _parseExpr();
+        _expectLineEnd('after the claim');
+        return HaveStep(_spanFrom(stepStart), name, statement, justification());
+    }
   }
 
   /// The relations a calculation link may use: transitive ones.

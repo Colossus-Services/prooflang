@@ -477,7 +477,51 @@ extension _RealArithmetic on NativeProver {
       if (ge == null) return null;
       return mkApp(_helper('le_antisymm'), [a, b, le, ge]);
     }
-    return _realComparisonProof(tc, rel, a, b, facts, nonlinear: nonlinear);
+    return _realComparisonProof(tc, rel, a, b, facts, nonlinear: nonlinear) ??
+        _realAbsBound(tc, rel, a, b, facts, nonlinear: nonlinear);
+  }
+
+  /// A proof of `|t| < e` (`|t| ≤ e`) as `-e < t` and `t < e` (`abs_lt_intro`,
+  /// `abs_le_intro`), each by linear arithmetic from [facts], or null when
+  /// [a] is no `|t|`. The facts give no upper bound on `|t|` by themselves
+  /// (only `±t ≤ |t|`): what `rw [abs_lt]; constructor <;> linarith` does
+  /// in Lean. For [_realLinarith], after the bound by itself fails (since
+  /// 0.25.0).
+  Expr? _realAbsBound(
+    TypeChecker tc,
+    String rel,
+    Expr a,
+    Expr b,
+    List<_RealFact> facts, {
+    required bool nonlinear,
+  }) {
+    final (h, xs) = appSpine(a);
+    if (h is! Const || '${h.name}' != 'abs' || xs.length != 4) return null;
+    final helper = mkApp(
+      _helper(rel == 'lt' ? 'abs_lt_intro' : 'abs_le_intro'),
+      [xs[3], b],
+    );
+    // The two premises, as the helper states them (`-e < t`, `t < e`).
+    final type = tc.whnfCore(tc.infer(helper, inferOnly: true));
+    if (type is! Pi || type.body.hasLooseBVars) return null;
+    final second = tc.whnfCore(type.body);
+    if (second is! Pi) return null;
+    final proofs = <Expr>[];
+    for (final premise in [type.type, second.type]) {
+      final c = _realGoal(tc, premise);
+      if (c == null) return null;
+      final proof = _realComparisonProof(
+        tc,
+        c.$1,
+        c.$2,
+        c.$3,
+        facts,
+        nonlinear: nonlinear,
+      );
+      if (proof == null) return null;
+      proofs.add(proof);
+    }
+    return mkApp(helper, proofs);
   }
 
   /// [goal] as a comparison over ℝ (`le`, `lt` or `eq`, its sides; `≥`

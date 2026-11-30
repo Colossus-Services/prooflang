@@ -16,6 +16,7 @@ with `import-lean`; the module only imports the Mathlib module that gives
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
 | [`Limits.prooflang`](Limits.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (6/6), ProofLang's kernel without Lean (6/6), and `verify --offline` (6/6) |
+| [`LimitsAutomated.prooflang`](LimitsAutomated.prooflang) | four of the theorems again, in ProofLang's structured steps (since 0.25.0), with four small lemmas | Lean (8/8) and ProofLang's kernel without Lean (8/8) |
 
 ## Without Lean
 
@@ -47,6 +48,45 @@ What v0.23.0 added:
   - `positivity` on `1 / (↑n + 1)` goes through `div_pos`.
   - `ring_nf` proves `|A| = |B|` from the ring identity `A = B`.
 
+## The automated module (since 0.25.0)
+
+`LimitsAutomated.prooflang` proves `const_converges`, `add_converges`,
+`eventually_bounded` and `squeeze` with ProofLang's own steps instead of
+Lean tactic blocks:
+
+```
+proof add_converges:
+    intro ε, hε
+    obtain N₁ ∈ ℕ, h₁: ∀ n ∈ ℕ: n ≥ N₁ → |u(n) - a| < ε / 2
+    obtain N₂ ∈ ℕ, h₂: ∀ n ∈ ℕ: n ≥ N₂ → |v(n) - b| < ε / 2
+    use max(N₁, N₂)
+    intro n, hn
+    have e₁: |u(n) - a| < ε / 2
+    have e₂: |v(n) - b| < ε / 2
+    have value: w(n) = u(n) + v(n)
+    have tri: |w(n) - (a + b)| ≤ |u(n) - a| + |v(n) - b|
+        strategy search
+    strategy automatic
+```
+
+- **The steps.** `intro` takes the goal's `∀` variables and premises.
+  `obtain` states the witness and its property, and the `∃` claim is
+  proved by `strategy automatic`. `use` gives the witness of an `∃` goal.
+- **The claims.** Each `have` without a step is `strategy automatic`. That
+  now applies a hypothesis: `hu (ε / 2)` with its premise `ε / 2 > 0` by
+  linear arithmetic, and `h₁ n` with `n ≥ N₁` from `n ≥ max(N₁, N₂)`.
+- **The lemmas.** `strategy search` finds the module's `triangle` lemma by
+  the shape of its conclusion.
+- **What is still Lean.** The four theorems take 29 ProofLang steps (13
+  `have`, 7 `intro`, 5 `obtain`, 4 `use`) and one Lean line: `squeeze`'s
+  last step, where Lean's `strategy search` runs out of heartbeats
+  (ProofLang's native search finds `abs_of_bounds` there). The four
+  lemmas are one-line Lean citations of Mathlib: `abs_add_le` and
+  `abs_lt`, which Lean's `linarith` cannot see into.
+- **Not automated.** `limit_unique` (a proof by contradiction) and
+  `inv_succ_converges` (the Archimedean property and division) stay in
+  `Limits.prooflang` only.
+
 ## The two versions side by side
 
 The proofs are the same tactic calls in both. The statement reads closer
@@ -76,9 +116,7 @@ now takes an explicit ascription, `(1 / (n + 1) : ℕ)`.
 
 ## Limits
 
-- `max` in a statement (not a tactic) is not yet elaborated natively.
 - Division by anything but a positive constant is an atom to `linarith`;
   `div_lt_iff₀` and its relatives must be cited, as here.
-- There is no automated module: ProofLang's structured proofs have no way
-  yet to name a witness taken from a hypothesis (`obtain ⟨N, hN⟩ := …`), so
-  every proof here is a tactic block.
+- Structured proofs have no step for a proof by contradiction yet (Lean's
+  `by_contra`).
