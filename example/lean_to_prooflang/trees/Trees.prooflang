@@ -1,0 +1,107 @@
+module Trees
+
+-- Structural induction on user-defined types: binary trees (their size,
+-- their leaves, their mirror image) and lists of natural numbers (their
+-- length, appending). The proofs are Lean tactic blocks, those of
+-- Baseline.lean word for word. Compare COMPARISON.md and
+-- TreesAutomated.prooflang.
+
+-- A binary tree with no labels.
+inductive Tree:
+    leaf
+    node(l: Tree, r: Tree)
+
+-- The number of internal nodes.
+definition size(t: Tree) → ℕ:
+    match t:
+        leaf ↦ 0
+        node(l, r) ↦ size(l) + size(r) + 1
+
+-- The number of leaves.
+definition leaves(t: Tree) → ℕ:
+    match t:
+        leaf ↦ 1
+        node(l, r) ↦ leaves(l) + leaves(r)
+
+-- The tree reflected left to right.
+definition mirror(t: Tree) → Tree:
+    match t:
+        leaf ↦ leaf
+        node(l, r) ↦ node(mirror(r), mirror(l))
+
+-- A list of natural numbers.
+inductive NatList:
+    nil
+    cons(head ∈ ℕ, tail: NatList)
+
+-- `xs` then `ys`.
+definition append(xs: NatList, ys: NatList) → NatList:
+    match xs:
+        nil ↦ ys
+        cons(h, t) ↦ cons(h, append(t, ys))
+
+-- The number of elements.
+definition length(xs: NatList) → ℕ:
+    match xs:
+        nil ↦ 0
+        cons(h, t) ↦ length(t) + 1
+
+theorem leaves_size(t: Tree): leaves(t) = size(t) + 1
+
+proof leaves_size:
+    by:
+        induction t with
+        | leaf => rfl
+        | node l r ihl ihr =>
+          simp only [leaves, size]
+          omega
+
+theorem mirror_mirror(t: Tree): mirror(mirror(t)) = t
+
+proof mirror_mirror:
+    by:
+        induction t with
+        | leaf => rfl
+        | node l r ihl ihr =>
+          simp only [mirror]
+          rw [ihl, ihr]
+
+theorem size_mirror(t: Tree): size(mirror(t)) = size(t)
+
+proof size_mirror:
+    by:
+        induction t with
+        | leaf => rfl
+        | node l r ihl ihr =>
+          simp only [mirror, size]
+          omega
+
+theorem length_append(xs, ys: NatList): length(append(xs, ys)) = length(xs) + length(ys)
+
+proof length_append:
+    by:
+        induction xs with
+        | nil => simp only [append, length, Nat.zero_add]
+        | cons h t ih =>
+          simp only [append, length]
+          omega
+
+theorem append_nil(xs: NatList): append(xs, nil) = xs
+
+proof append_nil:
+    by:
+        induction xs with
+        | nil => rfl
+        | cons h t ih =>
+          simp only [append]
+          rw [ih]
+
+theorem append_assoc(xs, ys, zs: NatList): append(append(xs, ys), zs) = append(xs, append(ys, zs))
+
+proof append_assoc:
+    by:
+        induction xs with
+        | nil => rfl
+        | cons h t ih =>
+          simp only [append]
+          rw [ih]

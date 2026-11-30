@@ -172,6 +172,17 @@ final class AstPrinter {
           '${_branches(left, right, lineIndent)}',
     SplitStep(:final left, :final right) =>
       'split\n${_branches(left, right, lineIndent)}',
+    // `induction t`, then each constructor's case one level deeper and its
+    // proof one level deeper still.
+    StructuralInductionStep(:final variable, :final cases) => [
+      'induction ${variable.name}',
+      for (final c in cases) ...[
+        '$lineIndent$_step${c.constructor.name}'
+            '${c.bindings.isEmpty ? '' : '(${c.bindings.map((b) => b.name).join(', ')})'}'
+            '${c.hypotheses.map((h) => ', ${h.name}').join()}:',
+        '$lineIndent$_step$_step${_proofStep(c.body, '$lineIndent$_step$_step')}',
+      ],
+    ].join('\n'),
     // `cases n:`, then each case's label one level deeper and its proof
     // one level deeper still.
     ShapeCasesStep(

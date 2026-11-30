@@ -235,6 +235,26 @@ abstract final class IrJson {
         'zero': proof(zero),
         'succ': proof(succ),
       },
+    // Since 0.34.0, as compatible an addition.
+    IrStructuralInductionProof(
+      :final variable,
+      :final inductive,
+      :final cases,
+    ) =>
+      {
+        'kind': 'structuralInduction',
+        'variable': variable,
+        'inductive': ref(inductive),
+        'cases': [
+          for (final c in cases)
+            {
+              'constructor': ref(c.constructor),
+              'fields': c.fieldNames,
+              'hypotheses': c.hypothesisNames,
+              'proof': proof(c.proof),
+            },
+        ],
+      },
     // Since 0.33.0, as compatible an addition.
     IrShapeCasesProof(:final variable, :final predecessor, :final cases) => {
       'kind': 'shapeCases',

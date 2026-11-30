@@ -223,6 +223,10 @@ String renderTable(
       case ShapeCasesStep(:final numerals, :final rest):
         numerals.forEach(step);
         step(rest);
+      case StructuralInductionStep(:final cases):
+        for (final c in cases) {
+          step(c.body);
+        }
     }
   }
 

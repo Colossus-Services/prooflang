@@ -1,0 +1,74 @@
+module TreesAutomated
+
+-- The theorems of Trees.prooflang with ProofLang's `induction t` step on a
+-- user-defined type instead of Lean tactic blocks: one block per
+-- constructor, an induction hypothesis per recursive field. Compare
+-- COMPARISON.md.
+
+import Trees
+
+theorem leaves_size(t: Trees.Tree): Trees.leaves(t) = Trees.size(t) + 1
+
+proof leaves_size:
+    induction t
+        leaf:
+            strategy automatic
+        node(l, r), ihl, ihr:
+            have leaves: Trees.leaves(Trees.node(l, r)) = Trees.leaves(l) + Trees.leaves(r)
+            have size: Trees.size(Trees.node(l, r)) = Trees.size(l) + Trees.size(r) + 1
+            strategy automatic
+
+theorem mirror_mirror(t: Trees.Tree): Trees.mirror(Trees.mirror(t)) = t
+
+proof mirror_mirror:
+    induction t
+        leaf:
+            strategy automatic
+        node(l, r), ihl, ihr:
+            have unfolded: Trees.mirror(Trees.mirror(Trees.node(l, r))) = Trees.node(Trees.mirror(Trees.mirror(l)), Trees.mirror(Trees.mirror(r)))
+            strategy automatic
+
+theorem size_mirror(t: Trees.Tree): Trees.size(Trees.mirror(t)) = Trees.size(t)
+
+proof size_mirror:
+    induction t
+        leaf:
+            strategy automatic
+        node(l, r), ihl, ihr:
+            have unfolded: Trees.size(Trees.mirror(Trees.node(l, r))) = Trees.size(Trees.mirror(r)) + Trees.size(Trees.mirror(l)) + 1
+            have size: Trees.size(Trees.node(l, r)) = Trees.size(l) + Trees.size(r) + 1
+            strategy automatic
+
+theorem length_append(xs, ys: Trees.NatList): Trees.length(Trees.append(xs, ys)) = Trees.length(xs) + Trees.length(ys)
+
+proof length_append:
+    induction xs
+        nil:
+            have empty: Trees.append(Trees.nil, ys) = ys
+            have zero: Trees.length(Trees.nil) = 0
+            strategy automatic
+        cons(h, t), ih:
+            have unfolded: Trees.length(Trees.append(Trees.cons(h, t), ys)) = Trees.length(Trees.append(t, ys)) + 1
+            have length: Trees.length(Trees.cons(h, t)) = Trees.length(t) + 1
+            strategy automatic
+
+theorem append_nil(xs: Trees.NatList): Trees.append(xs, Trees.nil) = xs
+
+proof append_nil:
+    induction xs
+        nil:
+            strategy automatic
+        cons(h, t), ih:
+            have unfolded: Trees.append(Trees.cons(h, t), Trees.nil) = Trees.cons(h, Trees.append(t, Trees.nil))
+            strategy automatic
+
+theorem append_assoc(xs, ys, zs: Trees.NatList): Trees.append(Trees.append(xs, ys), zs) = Trees.append(xs, Trees.append(ys, zs))
+
+proof append_assoc:
+    induction xs
+        nil:
+            strategy automatic
+        cons(h, t), ih:
+            have left: Trees.append(Trees.append(Trees.cons(h, t), ys), zs) = Trees.cons(h, Trees.append(Trees.append(t, ys), zs))
+            have right: Trees.append(Trees.cons(h, t), Trees.append(ys, zs)) = Trees.cons(h, Trees.append(t, Trees.append(ys, zs)))
+            strategy automatic

@@ -62,6 +62,17 @@ final class NativePlanProver {
     required this.leanName,
   });
 
+  /// The tactics runner for this obligation, every one built here: with
+  /// [fallback] (as [NativeTactics.fallback]) and the project's inductive
+  /// types (since 0.34.0), the only ones whose `induction … with` it runs
+  /// by their recursor (Lean may use another eliminator for Mathlib's).
+  NativeTactics _tactics({bool fallback = true}) => NativeTactics(
+    env,
+    prover,
+    fallback: fallback,
+    projectInductives: elaborator.inductiveNames,
+  );
+
   /// A closed proof of `Π context, goal` by [plan]; [NotNative] when it is
   /// not found natively.
   Expr prove(ProofPlan plan, List<IrContextEntry> context, IrTerm goal) {
@@ -70,7 +81,7 @@ final class NativePlanProver {
         throw const NotNative('no proof given');
       case TacticPlan(:final text):
         final statement = _statement(context, goal);
-        final tactics = NativeTactics(env, prover);
+        final tactics = _tactics();
         final proof = tactics.prove(statement, context.length, text, leanName);
         if (proof == null) {
           throw NotNative(
@@ -101,6 +112,8 @@ final class NativePlanProver {
         return _strongInduction(plan, context, goal);
       case ShapeCasesPlan():
         return _shapeCases(plan, context, goal);
+      case StructuralInductionPlan():
+        return _structuralInduction(plan, context, goal);
       case LemmaPlan(:final tactic, :final lemmas) when lemmas.isNotEmpty:
         // `strategy simplify(using = [l…])` / `rewrite(…)`: the lemmas
         // through the native tactics (`simp only [l…]`, `rw [l…]`), what
@@ -113,7 +126,7 @@ final class NativePlanProver {
         final text = tactic == LemmaTactic.simp
             ? 'simp only [${names.join(', ')}]'
             : 'rw [${names.join(', ')}]';
-        final tactics = NativeTactics(env, prover);
+        final tactics = _tactics();
         final proof = tactics.prove(statement, context.length, text, leanName);
         if (proof != null) return proof;
         final byProver = prover.prove(statement, induction: true);
@@ -161,10 +174,12 @@ final class NativePlanProver {
       if (name == null) continue;
       if (l.ref != null && !proved.contains(name)) continue;
       if (env[KName.parse(name)] == null) continue;
-      final proof = NativeTactics(
-        env,
-        prover,
-      ).prove(statement, context.length, 'apply @_root_.$name', leanName);
+      final proof = _tactics().prove(
+        statement,
+        context.length,
+        'apply @_root_.$name',
+        leanName,
+      );
       if (proof != null) return proof;
     }
     return null;
@@ -188,11 +203,9 @@ final class NativePlanProver {
             (e.binder.type as IrBinary).op == IrBinaryOp.eq)
           e.binder.name,
     ];
-    Expr? attempt(String rules) => NativeTactics(
-      env,
-      prover,
-      fallback: false,
-    ).prove(statement, context.length, 'rwa [$rules]', leanName);
+    Expr? attempt(String rules) =>
+        _tactics(fallback: false)
+            .prove(statement, context.length, 'rwa [$rules]', leanName);
     for (final h in equations) {
       for (final rule in ['← $h', h]) {
         final proof = attempt(rule);
@@ -224,10 +237,7 @@ final class NativePlanProver {
                 'simp only [$_classLaws] at this\nexact this',
     ];
     for (final text in blocks) {
-      final proof = NativeTactics(
-        env,
-        prover,
-      ).prove(statement, context.length, text, leanName);
+      final proof = _tactics().prove(statement, context.length, text, leanName);
       if (proof != null) return proof;
     }
     return null;
@@ -491,6 +501,68 @@ final class NativePlanProver {
         n,
       ]),
     );
+  }
+
+  /// `induction t` on a project inductive type `T` (since 0.34.0): `T.rec
+  /// (motive := λ t, G t) minor₁ … t`, each minor `λ fields ihs, case`, its
+  /// binders read off the recursor's own type (the fields, then a
+  /// hypothesis per recursive field), the case's proof applied to the
+  /// context, them, in order. For [prove], on a [StructuralInductionPlan].
+  Expr _structuralInduction(
+    StructuralInductionPlan plan,
+    List<IrContextEntry> context,
+    IrTerm goal,
+  ) {
+    final proofs = [
+      for (var i = 0; i < plan.cases.length; i++)
+        prove(
+          plan.cases[i],
+          plan.shapes[i].contextAfter(context),
+          plan.shapes[i].goal,
+        ),
+    ];
+    final tc = TypeChecker(env);
+    final (locals, g) = _open(tc, _statement(context, goal), context.length);
+    final t = locals[plan.variable];
+    final type = tc.whnf(tc.localOf(t).type);
+    final (head, params) = appSpine(type);
+    if (head is! Const || params.isNotEmpty) {
+      throw const NotNative('`induction` on a type with parameters');
+    }
+    final recName = head.name.str('rec');
+    final rec = env[recName];
+    if (rec is! RecursorDecl) {
+      throw NotNative('`induction`: no recursor ${head.name}.rec');
+    }
+    // Into `Prop`: the motive's level first, then the type's.
+    final levels = [Level.zero, ...head.levels];
+    final motive = Lam(KName.parse('t'), type, abstractFVars(g, [t]));
+    var recType = instantiateLevels(rec.type, rec.levelParams, levels);
+    Expr proof = Const(recName, levels);
+    // The motive.
+    var pi = tc.whnf(recType) as Pi;
+    proof = App(proof, motive);
+    recType = instantiate1(pi.body, motive);
+    for (var i = 0; i < proofs.length; i++) {
+      pi = tc.whnf(recType) as Pi;
+      // The minor's binders: the fields, then the hypotheses.
+      var minorType = pi.type;
+      final binders = <FVar>[];
+      while (true) {
+        final w = tc.whnf(minorType);
+        if (w is! Pi) break;
+        final x = tc.mkLocal(w.name, w.type);
+        binders.add(x);
+        minorType = instantiate1(w.body, x);
+      }
+      final minor = tc.lamOver(
+        binders,
+        mkApp(proofs[i], [...locals, ...binders]),
+      );
+      proof = App(proof, minor);
+      recType = instantiate1(pi.body, minor);
+    }
+    return tc.lamOver(locals, App(proof, t));
   }
 
   /// `cases n:` (since 0.33.0): `Nat.rec` nested `c` deep, each with its

@@ -260,6 +260,60 @@ final class InductionStep extends ProofStep {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitInductionStep(this);
 }
 
+/// One block of a [StructuralInductionStep] (since 0.34.0): `node(l, r),
+/// ihl, ihr:`, the constructor, names for its fields ([bindings]), one name
+/// per induction hypothesis (one per recursive field, in order), and the
+/// proof.
+final class InductionCase extends AstNode {
+  final Identifier constructor;
+
+  /// The names of the constructor's fields (`l`, `r`).
+  final List<Identifier> bindings;
+  final List<Identifier> hypotheses;
+  final StructuredProof body;
+
+  InductionCase(
+    super.span,
+    this.constructor,
+    List<Identifier> bindings,
+    List<Identifier> hypotheses,
+    this.body,
+  ) : bindings = List.unmodifiable(bindings),
+      hypotheses = List.unmodifiable(hypotheses);
+
+  @override
+  Map<String, Object?> get fields => {
+    'constructor': constructor,
+    'bindings': bindings,
+    'hypotheses': hypotheses,
+    'body': body,
+  };
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitInductionCase(this);
+}
+
+/// `induction t` (since 0.34.0) on a value of a project inductive type,
+/// then one block per constructor in order ([cases]): each proves the goal
+/// at `ctor(fields)`, with an induction hypothesis (the goal at the field)
+/// per recursive field. A closing step (Lean's `induction t with | leaf =>
+/// … | node l r ihl ihr => …`). On ℕ, `induction n` with `zero:` and
+/// `succ k, ih:` is [InductionStep].
+final class StructuralInductionStep extends ProofStep {
+  final Identifier variable;
+  final List<InductionCase> cases;
+
+  StructuralInductionStep(super.span, this.variable, List<InductionCase> cases)
+    : cases = List.unmodifiable(cases);
+
+  @override
+  Map<String, Object?> get fields => {'variable': variable, 'cases': cases};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) =>
+      visitor.visitStructuralInductionStep(this);
+}
+
 /// `cases n:` (since 0.33.0), then one block per shape of the natural
 /// number `n`: the numerals `0:`, …, `c − 1:`, then `k + c:`. Each block is
 /// a structured proof of the goal with `n` replaced (and the hypotheses

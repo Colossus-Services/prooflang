@@ -189,6 +189,102 @@ definition fib(n ∈ ℕ) → ℕ:
       );
     });
 
+    group('`induction … with` on a project type (0.34.0)', () {
+      const tree = '''
+inductive Tree:
+    leaf
+    node(l: Tree, r: Tree)
+
+definition size(t: Tree) → ℕ:
+    match t:
+        leaf ↦ 0
+        node(l, r) ↦ size(l) + size(r) + 1
+
+''';
+      // As the native build runs them: the project's types known.
+      String? failure;
+      bool runsOnTree(String statement, String text) {
+        final m = NativeModule('$tree$statement');
+        final (s, contextCount) = m.statements['t']!;
+        final run = NativeTactics(
+          m.env,
+          m.prover,
+          fallback: false,
+          projectInductives: m.elaborator.inductiveNames,
+        );
+        final proof = run.prove(s, contextCount, text, 'M.t');
+        failure = run.lastFailure;
+        if (proof == null) return false;
+        expect(m.accepts(s, proof), isTrue, reason: 'kernel');
+        return true;
+      }
+
+      test('its recursor, the cases by constructor', () {
+        expect(
+          runsOnTree(
+            'theorem t(t: Tree): size(t) ≥ 0',
+            'induction t with\n'
+                '| leaf => exact Nat.zero_le _\n'
+                '| node l r ihl ihr => exact Nat.zero_le _',
+          ),
+          isTrue,
+          reason: failure,
+        );
+      });
+
+      test('an unknown or duplicate alternative is refused', () {
+        for (final text in [
+          'induction t with\n'
+              '| leaf => exact Nat.zero_le _\n'
+              '| node l r ihl ihr => exact Nat.zero_le _\n'
+              '| bogus => exact Nat.zero_le _',
+          'induction t with\n'
+              '| leaf => exact Nat.zero_le _\n'
+              '| leaf => exact Nat.zero_le _',
+        ]) {
+          expect(runsOnTree('theorem t(t: Tree): size(t) ≥ 0', text), isFalse);
+          expect(failure, contains('induction'));
+        }
+      });
+
+      test('a type the project does not define is refused', () {
+        // ℤ's `induction` is Mathlib's `Int.induction_on` in Lean, with
+        // other cases than its recursor's.
+        final m = NativeModule('theorem t(x ∈ ℤ): x = x');
+        final (s, contextCount) = m.statements['t']!;
+        final run = NativeTactics(
+          m.env,
+          m.prover,
+          fallback: false,
+          projectInductives: m.elaborator.inductiveNames,
+        );
+        expect(
+          run.prove(
+            s,
+            contextCount,
+            'induction x with\n| ofNat n => rfl\n| negSucc n => rfl',
+            'M.t',
+          ),
+          isNull,
+        );
+      });
+
+      test('fewer names than binders: the hypotheses stay with the goal', () {
+        // `h` mentions `t`, so it is reverted: in `| node l r =>` the
+        // hypotheses are unnamed, and `h` is the case's, at `node l r`.
+        expect(
+          runsOnTree(
+            'theorem t(t: Tree, h: size(t) ≥ 1): size(t) ≥ 1',
+            'induction t with\n'
+                '| leaf => exact h\n'
+                '| node l r => exact h',
+          ),
+          isTrue,
+          reason: failure,
+        );
+      });
+    });
+
     test('`h.2.1`: projections in a chain', () {
       expect(
         runs(

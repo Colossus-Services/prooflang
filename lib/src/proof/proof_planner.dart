@@ -265,6 +265,26 @@ final class InductionCasesPlan extends ProofPlan {
   );
 }
 
+/// `induction t` on a project inductive type (since 0.34.0): one plan per
+/// constructor ([cases], in order), each under its case's context
+/// ([IrStructuralCase.contextAfter]). [variable]: `t`'s position in
+/// [context].
+final class StructuralInductionPlan extends ProofPlan {
+  final int variable;
+  final ConstRef inductive;
+  final List<IrStructuralCase> shapes;
+  final List<ProofPlan> cases;
+  final List<IrContextEntry> context;
+
+  const StructuralInductionPlan(
+    this.variable,
+    this.inductive,
+    this.shapes,
+    this.cases,
+    this.context,
+  );
+}
+
 /// `cases n:` (since 0.33.0): one plan per case ([cases], the numerals'
 /// then the last's), each under [caseContext]. The other fields as
 /// [IrShapeCasesProof]'s.
@@ -808,6 +828,20 @@ final class ProofPlanner {
           branch(c.disjunction.right, c.right, 'right'),
           List.unmodifiable(o.context),
         );
+      case final IrStructuralInductionProof s:
+        return StructuralInductionPlan(s.variable, s.inductive, s.cases, [
+          for (final (i, c) in s.cases.indexed)
+            plan(
+              IrObligation(
+                id: '${o.id}:${c.constructor.name}#$i',
+                origin: o.origin,
+                context: c.contextAfter(o.context),
+                goal: c.goal,
+                proof: c.proof,
+                span: s.span,
+              ),
+            ),
+        ], List.unmodifiable(o.context));
       case final IrShapeCasesProof s:
         // Each case an obligation of its own, under its context.
         final names = [for (final g in s.generalized) o.context[g].binder.name];

@@ -1148,7 +1148,8 @@ final class _ModuleElaborator {
           SplitStep() ||
           InductionStep() ||
           StrongInductionStep() ||
-          ShapeCasesStep():
+          ShapeCasesStep() ||
+          StructuralInductionStep():
         // In a context (a structured proof's closing step, or a claim's),
         // or as a theorem's whole proof.
         final List<_Local> locals;
@@ -1174,9 +1175,36 @@ final class _ModuleElaborator {
         try {
           return switch (step) {
             CasesStep() => _casesProof(step, locals, open),
-            InductionStep() => _inductionProof(step, locals, open),
+            InductionStep() =>
+              _projectInductive(step.variable, locals)
+                  ? _structuralInductionProof(
+                      StructuralInductionStep(step.span, step.variable, [
+                        InductionCase(
+                          step.zero.span,
+                          Identifier(step.zero.span, 'zero'),
+                          const [],
+                          const [],
+                          step.zero,
+                        ),
+                        InductionCase(
+                          step.succ.span,
+                          Identifier(step.succ.span, 'succ'),
+                          [step.predecessor],
+                          [step.hypothesis],
+                          step.succ,
+                        ),
+                      ]),
+                      locals,
+                      open,
+                    )
+                  : _inductionProof(step, locals, open),
             StrongInductionStep() => _strongInductionProof(step, locals, open),
             ShapeCasesStep() => _shapeCasesProof(step, locals, open),
+            StructuralInductionStep() => _structuralInductionProof(
+              step,
+              locals,
+              open,
+            ),
             _ => _splitProof(step as SplitStep, locals, open),
           };
         } on _ElabError {
@@ -1572,7 +1600,8 @@ final class _ModuleElaborator {
         p.conclusion is SplitStep ||
         p.conclusion is InductionStep ||
         p.conclusion is StrongInductionStep ||
-        p.conclusion is ShapeCasesStep) {
+        p.conclusion is ShapeCasesStep ||
+        p.conclusion is StructuralInductionStep) {
       goalChanged = true;
     }
     // The goal the steps leave, under the context they leave.
@@ -1655,7 +1684,10 @@ final class _ModuleElaborator {
     List<_Local> context, {
     bool generalizing = false,
     String what = 'induction',
+    bool natOnly = true,
   }) {
+    // [natOnly] false (since 0.34.0): any variable; the caller checks its
+    // type ([_structuralInductionProof], a project inductive).
     final name = variable.name;
     final position = context.lastIndexWhere((l) => l.fvar.name == name);
     if (position < 0) {
@@ -1676,9 +1708,10 @@ final class _ModuleElaborator {
       );
     }
     final type = _unifier.whnf(_meta.instantiate(n.type));
-    if (n.kind != ContextKind.variable ||
-        type is! IrConst ||
-        type.ref != Prelude.nat.ref) {
+    if (natOnly &&
+        (n.kind != ContextKind.variable ||
+            type is! IrConst ||
+            type.ref != Prelude.nat.ref)) {
       _fail(
         TypeCodes.typeMismatch,
         variable.span,
@@ -1793,6 +1826,226 @@ final class _ModuleElaborator {
     } finally {
       _locals.removeRange(mark, _locals.length);
     }
+  }
+
+  /// `induction t` on [goal] (open) under [context] (since 0.34.0), `t` a
+  /// variable of a project inductive type without parameters or indices,
+  /// that no later entry mentions (as for ℕ, [_inductionVariable]); one
+  /// block per constructor in order, each proving the goal at `ctor(fields)`
+  /// with the fields and an induction hypothesis per recursive field (the
+  /// goal at it) in context. `t` is not nameable in the blocks
+  /// ([_Local.consumed]), as Lean's `induction` replaces it. For
+  /// [_proofSpec].
+  /// Whether [variable] names, in [context], a variable of a project
+  /// inductive type (since 0.34.0): `induction m` with `zero:` and `succ k,
+  /// ih:` is then its constructors' cases (a type of its own with `zero`
+  /// and `succ(n)`), not ℕ's. For [_proofSpec], on an [InductionStep].
+  bool _projectInductive(Identifier variable, List<_Local> context) {
+    final position = context.lastIndexWhere(
+      (l) => l.fvar.name == variable.name,
+    );
+    if (position < 0) return false;
+    final type = _unifier.whnf(_meta.instantiate(context[position].type));
+    return type is IrConst &&
+        type.ref != Prelude.nat.ref &&
+        env[type.ref]?.decl is IrInductive;
+  }
+
+  IrStructuralInductionProof? _structuralInductionProof(
+    StructuralInductionStep s,
+    List<_Local> context,
+    IrTerm goal,
+  ) {
+    final name = s.variable.name;
+    // Found, not replaced, no later entry mentioning it: as for ℕ.
+    final position = _inductionVariable(s.variable, context, natOnly: false);
+    final t = context[position];
+    final type = _unifier.whnf(_meta.instantiate(t.type));
+    final decl = type is IrConst ? env[type.ref]?.decl : null;
+    if (t.kind != ContextKind.variable ||
+        decl is! IrInductive ||
+        decl.params.isNotEmpty ||
+        decl.indexed ||
+        decl.mutual) {
+      _fail(
+        TypeCodes.typeMismatch,
+        s.variable.span,
+        "'induction' with constructor cases needs a variable of an inductive "
+        "type without parameters or indices, but '$name' is of type "
+        '${_pp(type)}',
+        hints: ['on ℕ, the cases are `zero:` and `succ k, ih:`'],
+      );
+    }
+    final constructors = decl.constructors;
+    // A recursive occurrence other than a field of the type itself (`f: ℕ →
+    // T`, `List(T)`): its recursor's hypotheses are not one per field, so
+    // refused, as mutual types are.
+    bool mentionsType(IrTerm term) {
+      var found = false;
+      visitTerm(term, (x, _) {
+        if (x is IrConst && x.ref == decl.ref) found = true;
+      });
+      return found;
+    }
+
+    for (final c in constructors) {
+      for (final f in c.fields) {
+        final ft = f.binder.type;
+        final direct = ft is IrConst && ft.ref == decl.ref;
+        if (!direct && mentionsType(ft)) {
+          _fail(
+            TypeCodes.typeMismatch,
+            s.variable.span,
+            "'induction' on '$name': the field '${f.binder.name}' of "
+            "'${c.name}' holds ${decl.ref.name} other than directly (of "
+            'type ${_pp(ft)}), which is not supported',
+          );
+        }
+      }
+    }
+    final expected = constructors.map((c) => c.name).join(', ');
+    if (s.cases.length != constructors.length) {
+      _fail(
+        TypeCodes.typeMismatch,
+        s.span,
+        "'induction' on '$name' needs a case per constructor of "
+        '${decl.ref.name}, in order: $expected',
+      );
+    }
+    final body = _abstractOne(goal, t.fvar.id);
+    final ids = [for (final l in context) l.fvar.id];
+    final cases = <IrStructuralCase>[];
+    var ok = true;
+    t.consumed = true;
+    try {
+      for (final (i, c) in s.cases.indexed) {
+        final ctor = constructors[i];
+        if (c.constructor.name != ctor.name) {
+          _fail(
+            TypeCodes.typeMismatch,
+            c.constructor.span,
+            "case '${c.constructor.name}' where '${ctor.name}' comes: the "
+            'cases follow the constructors of ${decl.ref.name} in order '
+            '($expected)',
+          );
+        }
+        if (c.bindings.length != ctor.fields.length) {
+          _fail(
+            TypeCodes.typeMismatch,
+            c.constructor.span,
+            "'${ctor.name}' has ${ctor.fields.length} field(s), named "
+            '${c.bindings.length} here',
+          );
+        }
+        final mark = _locals.length;
+        try {
+          final fields = <_Local>[];
+          final fieldTypes = <IrTerm>[];
+          for (final (j, f) in ctor.fields.indexed) {
+            final fieldType = instantiateTelescope(f.binder.type, [
+              for (final x in fields) x.fvar,
+            ]);
+            fieldTypes.add(
+              _finish(
+                _abstractAll(fieldType, [
+                  ...ids,
+                  for (final x in fields) x.fvar.id,
+                ]),
+                c.span,
+              ),
+            );
+            fields.add(
+              _push(
+                c.bindings[j].name,
+                fieldType,
+                ContextKind.variable,
+                span: c.bindings[j].span,
+              ),
+            );
+          }
+          final recursive = [
+            for (final x in fields)
+              if (_unifier.whnf(x.type) case IrConst(:final ref)
+                  when ref == decl.ref)
+                x,
+          ];
+          if (c.hypotheses.length != recursive.length) {
+            _fail(
+              TypeCodes.typeMismatch,
+              c.constructor.span,
+              "'${ctor.name}' has ${recursive.length} recursive field(s), so "
+              '${recursive.length} induction hypothesis name(s), not '
+              '${c.hypotheses.length}',
+            );
+          }
+          final hypotheses = <_Local>[];
+          final hypothesisTypes = <IrTerm>[];
+          for (final (j, r) in recursive.indexed) {
+            final ihType = instantiate(body, r.fvar);
+            hypothesisTypes.add(
+              _finish(
+                _abstractAll(ihType, [
+                  ...ids,
+                  for (final x in fields) x.fvar.id,
+                  for (final h in hypotheses) h.fvar.id,
+                ]),
+                c.span,
+              ),
+            );
+            hypotheses.add(
+              _push(
+                c.hypotheses[j].name,
+                ihType,
+                ContextKind.hypothesis,
+                span: c.hypotheses[j].span,
+              ),
+            );
+          }
+          final constructorRef = ConstRef(
+            decl.ref.module,
+            '${decl.ref.name}.${ctor.name}',
+          );
+          final caseGoal = instantiate(
+            body,
+            mkApps(IrConst(constructorRef), [for (final x in fields) x.fvar]),
+          );
+          final proof = _structuredSteps(
+            c.body,
+            [...context, ...fields, ...hypotheses],
+            caseGoal,
+            ownGoal: true,
+          );
+          if (proof == null) {
+            ok = false;
+            continue;
+          }
+          cases.add(
+            IrStructuralCase(
+              constructorRef,
+              [for (final b in c.bindings) b.name],
+              fieldTypes,
+              [for (final h in c.hypotheses) h.name],
+              hypothesisTypes,
+              _finish(
+                _abstractAll(caseGoal, [
+                  ...ids,
+                  for (final x in fields) x.fvar.id,
+                  for (final h in hypotheses) h.fvar.id,
+                ]),
+                c.span,
+              ),
+              proof,
+            ),
+          );
+        } finally {
+          _locals.removeRange(mark, _locals.length);
+        }
+      }
+    } finally {
+      t.consumed = false;
+    }
+    if (!ok) return null;
+    return IrStructuralInductionProof(position, decl.ref, cases, span: s.span);
   }
 
   /// `cases n:` on [goal] (open) under [context] (since 0.33.0): `n` a

@@ -611,6 +611,12 @@ proof gauss:
   asks it of each `k` (`given: m ≥ 2` gives `ih: ∀ k: k < m → k ≥ 2 →
   …`). Lean: `induction n using Nat.strongRecOn with | ind n ih => …`.
   Natively: `Nat.strongRecOn`.
+- **Structural induction** (since 0.34.0): `induction t` on a variable of
+  a project inductive type without parameters or indices, then one block
+  per constructor in order: `leaf:`, `node(l, r), ihl, ihr:` (the field
+  names, then an induction hypothesis per recursive field). Each proves
+  the goal at the constructor applied to its fields. Lean: `induction t
+  with | leaf => … | node l r ihl ihr => …`. Natively: `T.rec`.
 - **Case analysis on a number's shape** (since 0.33.0): `cases n:`, then
   the blocks `0:`, `1:`, …, `c − 1:` in order and `k + c:`. Each proves
   the goal with `n` replaced. The hypotheses that mention `n` come again

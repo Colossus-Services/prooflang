@@ -44,6 +44,8 @@ abstract interface class AstVisitor<R> {
   R visitInductionStep(InductionStep node);
   R visitStrongInductionStep(StrongInductionStep node);
   R visitShapeCasesStep(ShapeCasesStep node);
+  R visitStructuralInductionStep(StructuralInductionStep node);
+  R visitInductionCase(InductionCase node);
   R visitCalcStep(CalcStep node);
   R visitCalcLink(CalcLink node);
   R visitBinder(Binder node);

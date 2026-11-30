@@ -1057,6 +1057,60 @@ final class Parser {
     return (left, right);
   }
 
+  /// The blocks of `induction t` on a project inductive type (from
+  /// [start], the step's; after the INDENT), one per constructor: `leaf:`,
+  /// `node(l, r), ihl, ihr:` (field names in parentheses, then the
+  /// induction hypotheses' names after commas), through the block's DEDENT.
+  /// Their match with the type's constructors is the elaborator's. For
+  /// [_parseInduction], when the first block is not `zero:`.
+  StructuralInductionStep _parseStructuralInduction(
+    int start,
+    Identifier variable, [
+    List<InductionCase> parsed = const [],
+  ]) {
+    // [parsed]: the cases [_parseInduction] read before telling the forms
+    // apart (a project type's `zero:`).
+    final cases = <InductionCase>[...parsed];
+    while (_at(TokenKind.identifier)) {
+      final caseStart = _current.span.start;
+      final constructor = _expectIdentifier('naming the constructor');
+      final bindings = <Identifier>[];
+      if (_accept(TokenKind.lParen)) {
+        do {
+          bindings.add(_expectIdentifier('naming a field'));
+        } while (_accept(TokenKind.comma));
+        _expect(TokenKind.rParen, 'after the field names');
+      }
+      final hypotheses = <Identifier>[];
+      while (_accept(TokenKind.comma)) {
+        hypotheses.add(_expectIdentifier('naming an induction hypothesis'));
+      }
+      _expectColon('after the case');
+      _expectLineEnd('after the case');
+      _expectIndent('with the proof of the case');
+      final body = _parseStructuredProof();
+      cases.add(
+        InductionCase(
+          _spanFrom(caseStart),
+          constructor,
+          bindings,
+          hypotheses,
+          body,
+        ),
+      );
+      while (_accept(TokenKind.newline)) {}
+    }
+    if (cases.isEmpty) {
+      _fail(
+        ParseCodes.expectedProofStep,
+        "expected a case per constructor after 'induction'",
+        hints: ['e.g. `leaf:`, then `node(l, r), ihl, ihr:`'],
+      );
+    }
+    _expectDedent("after the cases of 'induction'");
+    return StructuralInductionStep(_spanFrom(start), variable, cases);
+  }
+
   /// The indented blocks after `cases n:` (from [start], the step's): `0:`,
   /// `1:`, …, each numeral the next, then `k + c:` with `c` their number
   /// (at least one numeral), through the block's DEDENT. For
@@ -1117,7 +1171,7 @@ final class Parser {
   /// The indented `zero:` and `succ k, ih:` blocks after `induction n`
   /// (from [start], the step's), each a structured proof, through the
   /// block's DEDENT. For [_parseProofStep].
-  InductionStep _parseInduction(int start, Identifier variable) {
+  ProofStep _parseInduction(int start, Identifier variable) {
     const what = "'induction'";
     _expectIndent('with the `zero:` and `succ k, ih:` cases of $what');
     void label(String word, String hint) {
@@ -1133,12 +1187,24 @@ final class Parser {
       _advance();
     }
 
-    label('zero', 'zero:');
+    // Any other first block: a project inductive type's constructors
+    // (since 0.34.0).
+    if (!_atWord('zero')) return _parseStructuralInduction(start, variable);
+    final zeroStart = _current.span.start;
+    final zeroName = _expectIdentifier('naming the `zero` case');
     _expectColon('after `zero`');
     _expectLineEnd('after `zero:`');
     _expectIndent('with the proof of the `zero` case');
     final zero = _parseStructuredProof();
     while (_accept(TokenKind.newline)) {}
+    // ℕ's form is `succ k, ih:`, the predecessor right after `succ`.
+    // Anything else (`succ(k), ih:`, a third block) is a project type with
+    // a `zero` constructor (since 0.34.0); its `zero:` is its first case.
+    if (!(_atWord('succ') && _peek().kind == TokenKind.identifier)) {
+      return _parseStructuralInduction(start, variable, [
+        InductionCase(_spanFrom(zeroStart), zeroName, const [], const [], zero),
+      ]);
+    }
     label('succ', 'succ k, ih:');
     final predecessor = _expectIdentifier("after 'succ'");
     _expect(

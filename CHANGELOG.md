@@ -1,3 +1,40 @@
+## 0.34.0
+
+ProofLang has structural induction on user-defined types. A new example,
+`example/lean_to_prooflang/trees`, proves six theorems about binary trees
+(leaves and size, mirroring) and lists of naturals (length, appending).
+Each is proved twice, by Lean tactic blocks and by `induction t` steps,
+and all 12 obligations are proved with Lean and natively. v0.33.0 proved 4
+of the 6 tactic proofs natively, and the automated module did not compile.
+
+- **`induction t`** on a variable of a project inductive type, without
+  parameters or indices: one block per constructor, in the type's order,
+  `leaf:` or `node(l, r), ihl, ihr:`, with an induction hypothesis per
+  recursive field.
+  - The cases must match the constructors, their fields and recursive
+    fields. A mismatch is an error that says what was expected.
+  - `t` is not nameable in the cases, and no hypothesis may mention it.
+  - A type with constructors `zero` and `succ(n)` takes `zero:` with
+    `succ(k), ih:` or with ℕ's `succ k, ih:`: both are its constructors'
+    cases.
+  - A field that holds the type other than directly (`f: ℕ → T`) is
+    refused, as mutual types are.
+  - Lean: `induction t with | leaf => … | node l r ihl ihr => …`.
+  - Natively: `T.rec`, each minor premise taking the fields, then the
+    hypotheses.
+  - `IrStructuralInductionProof` (JSON kind `structuralInduction`) and
+    `StructuralInductionPlan`.
+- **Native tactics:** `induction xs with` on a project inductive type, by
+  its recursor. The cases are matched to the constructors in order: the
+  recursor's minor premises are not named after them.
+  - Only the project's own types: Lean's `induction` takes a type's
+    `@[induction_eliminator]` (Mathlib's for ℤ), whose cases differ.
+  - One alternative per constructor. An unknown or repeated one is
+    refused, as Lean refuses it.
+  - A case with fewer names than binders (`| node l r =>`) leaves the
+    rest unnamed. Before, the reverted hypotheses took the names meant for
+    the binders, under the wrong types.
+
 ## 0.33.0
 
 ProofLang has case analysis on a number's shape: `cases n:`, with a block
