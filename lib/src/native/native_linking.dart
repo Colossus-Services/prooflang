@@ -177,10 +177,11 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
   final statement = tc.piOver(xs, eqAt(xs));
 
   final (head, args) = appSpine(value);
-  // Course-of-values recursion by a window (since 0.32.0: `fib`).
+  // Course-of-values recursion by a window (since 0.32.0: `fib`); any other
+  // `Prod.fst` goes on to the paths below.
   if (head is Const && '${head.name}' == 'Prod.fst') {
     final proof = _windowProof(tc, theirs, xs, value, result, level);
-    return proof == null ? null : (statement, proof);
+    if (proof != null) return (statement, proof);
   }
   final rec = head is Const ? env[head.name] : null;
   if (rec is! RecursorDecl) {
@@ -295,7 +296,8 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
 ///   recursion).
 ///
 /// Then `theirs n = (tuple n).1 = (window n).1 = native n`: `Eq.symm` of
-/// `congrArg Prod.fst (P n)`. The kernel checks every unfolding.
+/// `congrArg Prod.fst (P n)`. The kernel checks every unfolding. For
+/// [_statementAndProof], when native's body has `Prod.fst` at its head.
 Expr? _windowProof(
   TypeChecker tc,
   DefinitionDecl theirs,

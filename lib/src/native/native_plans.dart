@@ -495,7 +495,8 @@ final class NativePlanProver {
   /// λ n, H₁ n → … → G n) n (λ n' ih h₁' …, step) h₁ …`, the step's proof
   /// under the context with `n'` in `n`'s place, each generalized
   /// hypothesis `hᵢ : Hᵢ n` a new `hᵢ' : Hᵢ n'` (the other entries do not
-  /// mention `n`, so they stay), and `ih`.
+  /// mention `n`, so they stay), and `ih`. For [prove], on a
+  /// [StrongInductionPlan].
   Expr _strongInduction(
     StrongInductionPlan plan,
     List<IrContextEntry> context,

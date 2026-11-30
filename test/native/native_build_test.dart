@@ -355,6 +355,38 @@ instance NatAdd: Monoid:
     expect(err, contains('Native: 1 proved without Lean'));
   });
 
+  test(
+    'a step that reads the matched parameter itself is not compiled',
+    () async {
+      // In Lean f(4) = 4 + f(2) = 4 + 2 + f(0) = 6. A shared `Nat.rec` step
+      // reading the outer `n` would add 4 each time (8): such a step is
+      // refused, so neither statement is proved natively, and the false one
+      // never is.
+      for (final value in [6, 8]) {
+        for (final arms in [
+          '        0 ↦ 0\n        1 ↦ 0\n        k + 2 ↦ n + f(k)\n',
+          '        0 ↦ 0\n        k + 1 ↦ n + f(k)\n',
+        ]) {
+          await build(
+            'module M\n'
+            '\n'
+            'definition f(n ∈ ℕ) → ℕ:\n'
+            '    match n:\n'
+            '$arms'
+            '\n'
+            'theorem t: f(4) = $value\n'
+            'proof t: strategy automatic\n',
+          );
+          expect(
+            unproved().values.join('\n'),
+            contains('mentions the matched parameter itself'),
+            reason: '$arms = $value',
+          );
+        }
+      }
+    },
+  );
+
   test('says why a definition it depends on did not compile', () async {
     await build('''
 module M

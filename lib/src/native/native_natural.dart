@@ -177,8 +177,10 @@ extension _NaturalArithmetic on NativeProver {
   /// case does not close. Linear arithmetic reads no `≠`, Lean's `omega`
   /// splits it (since 0.32.0: `d < m` from `d ≤ m` and `d ≠ m`, `d ≥ 2`
   /// from `d ≠ 0` and `d ≠ 1`). A closer of [NativeProver._close], near
-  /// the top.
+  /// the top, for a comparison over ℕ only: on any other goal the cases'
+  /// closes, below the depth of the ℤ and ℝ closers, would only fail.
   Expr? _byDisequalities(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    if (_comparison(tc, goal) == null) return null;
     final splits = <(Expr, Expr, Expr)>[];
     for (final (proof, type) in _facts(tc, hyps)) {
       final (h, xs) = appSpine(tc.whnfCore(type));
@@ -275,11 +277,13 @@ extension _NaturalArithmetic on NativeProver {
   /// [e] over ℕ as a linear form in [atoms] (shared, growing; an atom
   /// matches an earlier one by identity, then bounded definitional
   /// equality): numerals, `+`, `*` by a numeral, `Nat.succ`; anything else
-  /// (a product of atoms, a power, an application) is an atom, as the
-  /// kernel's linear normal form ([NativeProver._reify]) has it. Where the
-  /// kernel reads further (`2^(k + 1)` as `2 · 2^k`), it maps an atom to
-  /// a nonnegative combination of others, which keeps a form nonnegative:
-  /// what is valid here stays valid there. Null past [_maxRealMonomials].
+  /// (a product of atoms, an application) is an atom, and a power with a
+  /// numeral base reads as the kernel's linear normal form reads it
+  /// ([NativeProver._reify], [NativeProver._pow]: `2^(k + 1)` as `2 · 2^k`,
+  /// `2^(k + 1 + 2)` as `4 · (2 · 2^k)`, a power left after a successor's
+  /// one step an atom), so the
+  /// coefficients found here pass the kernel's check. Null past
+  /// [_maxRealMonomials]. For [_leByProgramme], on the goal and each fact.
   _RealPolynomial? _natLinearForm(TypeChecker tc, Expr e, List<Expr> atoms) {
     final beta = NativeProver._betaHead(tc, e);
     if (!identical(beta, e)) return _natLinearForm(tc, beta, atoms);
@@ -346,10 +350,28 @@ extension _NaturalArithmetic on NativeProver {
                   Rational(base.pow(exponent.toInt())),
                 );
         }
-        Expr power(Expr x) => mkApp(h, [...xs.take(5), x]);
+        // `c · b^x`, `b^x` read again after `x + c` (as the kernel's form
+        // does), an atom after a successor (the kernel's one step).
+        _RealPolynomial? again(BigInt c, Expr x) {
+          final p = _natLinearForm(tc, mkApp(h, [...xs.take(5), x]), atoms);
+          return p == null
+              ? null
+              : {for (final m in p.entries) m.key: m.value * Rational(c)};
+        }
+
         _RealPolynomial scaled(BigInt c, Expr x) {
-          final p = _natLinearForm(tc, power(x), atoms)!;
-          return {for (final m in p.entries) m.key: m.value * Rational(c)};
+          final power = mkApp(h, [...xs.take(5), x]);
+          var i = atoms.indexOf(power);
+          if (i < 0) {
+            i = atoms.indexWhere(
+              (a) => NativeProver._defEqWithin(tc, a, power),
+            );
+          }
+          if (i < 0) {
+            atoms.add(power);
+            i = atoms.length - 1;
+          }
+          return {'$i': Rational(c)};
         }
 
         final (add, ys) = appSpine(xs[5]);
@@ -361,7 +383,7 @@ extension _NaturalArithmetic on NativeProver {
           if (c != null &&
               c > BigInt.one &&
               c <= BigInt.from(NativeProver._maxExpandedExponent)) {
-            return scaled(base.pow(c.toInt()), ys[4]);
+            return again(base.pow(c.toInt()), ys[4]);
           }
         }
         final (succ, zs) = appSpine(tc.whnf(xs[5]));

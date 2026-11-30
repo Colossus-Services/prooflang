@@ -802,6 +802,13 @@ final class NativeElaborator {
         }, self: d.ref),
       ),
     );
+    // Under `k`, the matched parameter is index j + 1: the step must not
+    // read it ([_mentionsBVar]).
+    if (_mentionsBVar(step, j + 1)) {
+      throw const NativeUnsupported(
+        'a recursive step that mentions the matched parameter itself',
+      );
+    }
     final stepBody = abstractFVars(liftLooseBVars(step, 1), [marker]);
     final motiveType = liftLooseBVars(result, 1);
     return mkApp(Const(KName.parse('Nat.rec'), _one), [
@@ -939,6 +946,12 @@ final class NativeElaborator {
         }, self: d.ref),
       ),
     );
+    // Under `k`, the matched parameter is index j + 1 ([_mentionsBVar]).
+    if (_mentionsBVar(step, j + 1)) {
+      throw const NativeUnsupported(
+        'a recursive step that mentions the matched parameter itself',
+      );
+    }
     final t = FVar(-1 - c);
     // The markers as `t`'s components: lifted past `k` first (index 0 in
     // [step]), so the markers' new indices `0 … c − 1` take no loose
@@ -963,6 +976,30 @@ final class NativeElaborator {
       BVar(j),
     ]);
     return component(recursion, 0, c);
+  }
+
+  /// Whether the bound variable [index] occurs loose in [e] (under each
+  /// binder the index it would have rises). For [_natRec] and
+  /// [_natCourseOfValues]: a step that mentions the matched parameter
+  /// itself (`k + 2 ↦ n + fib(k)`) would read, inside the shared `Nat.rec`
+  /// step, the final `n` rather than `k + c` at each level, a different
+  /// function than Lean's.
+  static bool _mentionsBVar(Expr e, int index) {
+    bool go(Expr x, int depth) {
+      if (x.looseBVarRange <= index + depth) return false;
+      return switch (x) {
+        BVar(index: final i) => i == index + depth,
+        App(:final fn, :final arg) => go(fn, depth) || go(arg, depth),
+        Lam(:final type, :final body) ||
+        Pi(:final type, :final body) => go(type, depth) || go(body, depth + 1),
+        Let(:final type, :final value, :final body) =>
+          go(type, depth) || go(value, depth) || go(body, depth + 1),
+        Proj(:final of) => go(of, depth),
+        _ => false,
+      };
+    }
+
+    return go(e, 0);
   }
 
   /// Whether [t] mentions the constant [ref] anywhere. [definition] and

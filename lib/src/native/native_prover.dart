@@ -553,7 +553,7 @@ final class NativeProver {
       if (cases != null) return cases;
     }
     if (hyps.isNotEmpty) {
-      final combined = _fromHypotheses(tc, goal, hyps);
+      final combined = _fromHypotheses(tc, goal, hyps, shallow: depth <= 1);
       if (combined != null) return combined;
       // Near the top only (a goal, or a divisibility witness's equation):
       // two ring evaluations per equation hypothesis, which every `∃`
@@ -930,7 +930,17 @@ final class NativeProver {
   /// A proof of [goal] from a linear combination of [hyps], or null. The
   /// last arithmetic closer of [_close], tried only when there are
   /// hypotheses; it dispatches to [_eqFrom] and [_leFrom].
-  Expr? _fromHypotheses(TypeChecker tc, Expr goal, List<FVar> hyps) {
+  ///
+  /// [shallow]: near the top of [_close] (depth ≤ 1). Only there the
+  /// goal's subtractions get their facts and [_leFrom] falls back on the
+  /// simplex (since 0.32.0): both cost kernel work per fact, which every
+  /// `∃` witness and `∧`/`∨` branch deeper down would repeat.
+  Expr? _fromHypotheses(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps, {
+    bool shallow = false,
+  }) {
     final shape = _comparison(tc, goal);
     if (shape == null) return null;
     final (isEq, l, r) = shape;
@@ -938,7 +948,10 @@ final class NativeProver {
     // The goal's subtractions, `a - b + b = a` where `b ≤ a` follows
     // (since 0.32.0): each an equation, both ways a `≤`, its own source.
     var source = sources.fold(0, (a, b) => a > b ? a : b) + 1;
-    for (final (fl, fr, p) in _subtractionFacts(tc, goal, les, sources)) {
+    for (final (fl, fr, p)
+        in shallow
+            ? _subtractionFacts(tc, goal, les, sources)
+            : const <(Expr, Expr, Expr)>[]) {
       eqs.add((fl, fr, p));
       les.add((fl, fr, mkApp(_c('Nat.le_of_eq'), [fl, fr, p])));
       final symm = mkApp(_c('Eq.symm', _one), [_c('Nat'), fl, fr, p]);
@@ -963,14 +976,16 @@ final class NativeProver {
           if (p != null) return p;
         }
       }
-      final le = _leFrom(tc, l, r, les, sources);
-      final ge = le == null ? null : _leFrom(tc, r, l, les, sources);
+      final le = _leFrom(tc, l, r, les, sources, programme: shallow);
+      final ge = le == null
+          ? null
+          : _leFrom(tc, r, l, les, sources, programme: shallow);
       if (le != null && ge != null) {
         return mkApp(_c('Nat.le_antisymm'), [l, r, le, ge]);
       }
       return null;
     }
-    return _leFrom(tc, l, r, les, sources) ??
+    return _leFrom(tc, l, r, les, sources, programme: shallow) ??
         _leFromPolynomials(tc, l, r, les, sources);
   }
 
@@ -2041,13 +2056,18 @@ final class NativeProver {
   /// The candidates are generated lazily, newest facts first: in an
   /// induction step the hypothesis is the last fact, and must not be cut
   /// by [_maxCombinations]. Two facts from one equation are never paired.
+  ///
+  /// With [programme] (since 0.32.0: [_fromHypotheses] near the top of
+  /// [_close]), any number of facts, the coefficients by the simplex
+  /// ([_leByProgramme]), when one or two do not suffice.
   Expr? _leFrom(
     TypeChecker tc,
     Expr l,
     Expr r,
     List<(Expr, Expr, Expr)> les,
-    List<int> sources,
-  ) {
+    List<int> sources, {
+    bool programme = false,
+  }) {
     Iterable<List<(int, (Expr, Expr, Expr))>> picks() sync* {
       for (var i = les.length - 1; i >= 0; i--) {
         for (final c in _coefficients) {
@@ -2071,7 +2091,7 @@ final class NativeProver {
       if (p != null) return p;
     }
     // Since 0.32.0: any number of facts, the coefficients by the simplex.
-    return _leByProgramme(tc, l, r, les);
+    return programme ? _leByProgramme(tc, l, r, les) : null;
   }
 
   /// `L ≤ R` from the weighted hypotheses [pick] (see the section
@@ -2312,7 +2332,11 @@ final class NativeProver {
       if (c != null &&
           c > BigInt.one &&
           c <= BigInt.from(_maxExpandedExponent)) {
-        Expr? power = atom(powerOf(addArgs[4]));
+        // `b^x` read again (an atom only if it is none of these shapes):
+        // `2^(k + 1 + 2)` is `4 · (2 · 2^k)`, as `2^(k + 1)` alone is `2 ·
+        // 2^k`, so the two share the atom `2^k`. Each round peels a
+        // syntactic `+ c`, and the successor below one step, so it ends.
+        Expr? power = go(powerOf(addArgs[4]));
         for (var i = 0; i < c.toInt(); i++) {
           power = times(power);
         }

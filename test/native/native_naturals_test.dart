@@ -27,6 +27,7 @@ theorem substituted(n, k ∈ ℕ, hk: n = k + 2): fib(n) = fib(k) + fib(k + 1)
 theorem zero(n ∈ ℕ, e: n = 0): fib(n) = 0
 theorem powers(k ∈ ℕ): 2^(k + 2) = 4 * 2^k
 theorem four(n, k ∈ ℕ, a: fib(k) < 2^k, b: fib(k + 1) < 2^(k + 1), step: fib(n) = fib(k) + fib(k + 1), p: 2^n = 4 * 2^k): fib(n) < 2^n
+theorem nested(f, g, y, k ∈ ℕ, a: f ≤ 2^(k + 1 + 2), b: 2^(k + 1) ≤ g, c: y ≤ 1): f + y ≤ 4 * g + 1
 theorem undone(n ∈ ℕ, h: n ≥ 2): n - 2 + 2 = n
 theorem kept(n ∈ ℕ, h: n ≥ 1): n - 2 + 2 = n
 theorem below(m, d ∈ ℕ, le: d ≤ m, whole: d ≠ m): d < m
@@ -68,6 +69,13 @@ theorem middle(m ∈ ℕ): Prime(m) ∨ ¬Prime(m)
       // One or two facts with small coefficients do not suffice here; a
       // fractional solution is scaled, the factor cancelled.
       expect(prover('four'), isTrue);
+    });
+
+    test('the simplex reads powers as the kernel does', () {
+      // `2^(k + 1 + 2)` is `4 · (2 · 2^k)`, and `2^(k + 1)` is `2 · 2^k`,
+      // to the kernel and to the simplex alike: one atom `2^k`, and the
+      // coefficients the simplex finds pass the kernel's check.
+      expect(prover('nested'), isTrue);
     });
 
     test('truncated subtraction undone where it does not truncate', () {
