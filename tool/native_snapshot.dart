@@ -229,7 +229,8 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.eq_div_of_mul_eq\'',
   'ProofLang.Native.Real.div_eq_mul_inv\'', 'ProofLang.Native.Real.add_congr\'',
   'ProofLang.Native.Real.sub_congr\'', 'ProofLang.Native.Real.mul_congr\'',
-  'ProofLang.Native.Real.neg_congr\'', 'ProofLang.Native.Real.pow_congr\'',
+  'ProofLang.Native.Real.neg_congr\'',
+  'ProofLang.Native.Real.pow_congr\'',
   'ProofLang.Native.Real.eq_of_rewritten',
 ];
 

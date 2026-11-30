@@ -862,6 +862,8 @@ theorem flipped(m, x, a ∈ ℝ, hne: x - a ≠ 0): m = (m * x - m * a) / (x - a
 theorem split(u, v, d ∈ ℝ): (u - v) / d = u / d - v / d
 theorem halves(u, d ∈ ℝ): (u + u) / d = 2 * (u / d)
 theorem defined(f, k: ℝ → ℝ, c, x, a ∈ ℝ, hk: ∀ y ∈ ℝ: k(y) = c * f(y)): (k(x) - k(a)) / (x - a) = c * ((f(x) - f(a)) / (x - a))
+theorem chained(f, k: ℝ → ℝ, x ∈ ℝ, hf: ∀ y ∈ ℝ: f(y) = 2 * y, hk: ∀ y ∈ ℝ: k(y) = f(y) + 1): k(x) = 2 * x + 1
+theorem nested(u, v, d ∈ ℝ): ((u - v) / d) / 2 = (u / d - v / d) / 2
 theorem congruent(r, s, t ∈ ℝ, h: r = s * t): |r| = |s * t|
 theorem quotient(f: ℝ → ℝ, m, x, a ∈ ℝ, hne: x - a ≠ 0, diff: f(x) - f(a) = m * (x - a)): (f(x) - f(a)) / (x - a) = m
 theorem relevant(c, t, e, p, q, r, s ∈ ℝ, hc: |c| + 1 > 0, ht: t < e / (|c| + 1), h1: p > 0, h2: q > 0, h3: r > 0, h4: s > 0, h5: p < q, h6: r < s): (|c| + 1) * t < (|c| + 1) * (e / (|c| + 1))
@@ -926,6 +928,12 @@ theorem relevant(c, t, e, p, q, r, s ∈ ℝ, hc: |c| + 1 > 0, ht: t < e / (|c| 
 
     test('the prover rewrites a function by its defining equation', () {
       expect(prover('defined'), isTrue);
+      // `hk` brings in `f`, which `hf` (earlier in the context) defines.
+      expect(prover('chained'), isTrue);
+    });
+
+    test('a numeral denominator keeps its numerator rewritten', () {
+      expect(proves('nested', 'ring'), isTrue);
     });
 
     test('a congruence from a hypothesis', () {

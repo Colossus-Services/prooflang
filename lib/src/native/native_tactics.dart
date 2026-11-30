@@ -980,7 +980,9 @@ final class _TacticParser {
         return const _Exfalso();
       case 'assumption' when rest.isEmpty:
         return const _Assumption();
-      case 'field_simp':
+      // At the goal only: `field_simp at h` leaves the goal alone in Lean,
+      // so it stays the prover's (a [_Finish]).
+      case 'field_simp' when !RegExp(r'\bat\b').hasMatch(rest):
         return _FieldSimp(t);
     }
     return _Finish(t);

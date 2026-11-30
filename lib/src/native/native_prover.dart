@@ -498,10 +498,18 @@ final class NativeProver {
         );
         if (defined != null) return defined;
         // ℝ: a congruence from a hypothesis (since 0.29.0).
-        final congruent = _realCongruenceByFact(tc, goal, hyps);
+        final congruent = _withinFuel(
+          tc,
+          _realFuel,
+          () => _realCongruenceByFact(tc, goal, hyps),
+        );
         if (congruent != null) return congruent;
         // ℝ: a quotient cleared of its nonzero denominator (since 0.29.0).
-        final cleared = _realClearedQuotient(tc, goal, hyps, depth);
+        final cleared = _withinFuel(
+          tc,
+          _realFuel,
+          () => _realClearedQuotient(tc, goal, hyps, depth),
+        );
         if (cleared != null) return cleared;
       }
     }

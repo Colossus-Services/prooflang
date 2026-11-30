@@ -40,8 +40,8 @@ automated proofs. What v0.29.0 added:
     other goal it is the prover, as before.
   - `ring` reads `p / d` as `p · d⁻¹`, as Mathlib's does, so
     `(u − v) / d = u / d − v / d`. At ℝ this is no definitional equality,
-    so the rewrite is proved (`div_eq_mul_inv` and congruences). A numeral
-    denominator (`ε / 2`) stays an atom, as before.
+    so the rewrite is proved (`div_eq_mul_inv` and congruences). It runs
+    only when the plain identity fails.
 - **`strategy automatic`, with Lean and natively:**
   - A function given by a hypothesis `hk: ∀ x ∈ ℝ: k(x) = f(x) + g(x)` is
     rewritten by it before `ring`. In Lean this is a new alternative,

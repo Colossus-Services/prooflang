@@ -9,18 +9,21 @@ natively.
 
 - **Native tactics:**
   - `zero_div` and `div_self` are available at ℝ for `rw`.
-  - `field_simp` on a goal `n / d = r` (or `r = n / d`) leaves `n = r · d`
-    for the `ring` after it, taking `d ≠ 0` from a hypothesis. On any
-    other goal it is the prover, as before.
-  - `ring` reads `p / d` as `p · d⁻¹`, so `(u − v) / d = u / d − v / d`.
-    At ℝ this is no definitional equality, so the rewrite is proved by
-    `div_eq_mul_inv` and congruences. A numeral denominator stays an atom.
+  - `field_simp` on a goal `n / d = r` leaves `n = r · d` for the `ring`
+    after it, and on `r = n / d` it leaves `r · d = n`, taking `d ≠ 0` from
+    a hypothesis. On any other goal, and with `at`, it is the prover, as
+    before.
+  - When the plain identity fails, `ring` reads `p / d` as `p · d⁻¹`, so
+    `(u − v) / d = u / d − v / d`. At ℝ this is no definitional equality,
+    so the rewrite is proved by `div_eq_mul_inv` and congruences.
 - **`strategy automatic`:**
-  - A function given by a hypothesis `∀ y: F(y) = P` (or `F(a) = P`) is
-    rewritten by it before `ring`.
+  - A function the hypotheses define is rewritten before `ring`.
     - In Lean this is a new alternative, `simp only [hs] <;> ring`, after
-      the applied hypotheses.
-    - Natively, `F` is replaced through `funext h`.
+      the applied hypotheses. It takes `∀ y: F(y) = P` and `F(a) = P`.
+      It leaves out any equation whose `P` mentions its own `F`, or that
+      lies on a cycle through the others, so `simp only` terminates.
+    - Natively, `F` in `∀ y: F(y) = P` is replaced through `funext h`, in
+      passes, so that the definitions apply in any order.
   - Natively, a quotient side `n / d` with `d ≠ 0` in context is cleared
     to `n = r · d`, which the other closers prove.
   - Natively, `f(…, A, …) = f(…, B, …)` follows from a hypothesis `A = B`.

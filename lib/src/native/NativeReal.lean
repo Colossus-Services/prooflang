@@ -266,7 +266,6 @@ theorem mul_congr' {a a' b b' : ℝ} (ha : a = a') (hb : b = b') :
     a * b = a' * b' := ha ▸ hb ▸ rfl
 
 theorem neg_congr' {a a' : ℝ} (ha : a = a') : -a = -a' := ha ▸ rfl
-
 theorem pow_congr' {a a' : ℝ} (n : ℕ) (ha : a = a') : a ^ n = a' ^ n :=
   ha ▸ rfl
 

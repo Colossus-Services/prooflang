@@ -393,8 +393,10 @@ extension _RealArithmetic on NativeProver {
   /// (as Mathlib's `ring` reads it, since 0.29.0): `(u - v) / d = u / d - v
   /// / d`. Null when neither side has such a quotient, or the rewritten
   /// sides differ. The rewrite is proved ([_realInverses]), not
-  /// definitional at ℝ. A numeral denominator (`ε / 2`) stays an atom, as
-  /// before. For [_realRing], after the plain identity and congruence.
+  /// definitional at ℝ. A numeral denominator too (`2⁻¹` an atom): only
+  /// after the plain identity failed, where `ε / 2` stays an atom (the
+  /// facts [_atomFacts] knows of it). For [_realRing], after the plain
+  /// identity and congruence.
   Expr? _realRingWithInverses(TypeChecker tc, Expr a, Expr b) {
     final ra = _realInverses(tc, a), rb = _realInverses(tc, b);
     if (ra == null && rb == null) return null;
@@ -419,48 +421,20 @@ extension _RealArithmetic on NativeProver {
     // The rewrites done, outermost first: `(current, rewritten, proof)`
     // with `proof : current = rewritten` (an equation of propositions).
     final rewrites = <(Expr, Expr, Expr)>[];
-    for (final h in hyps) {
-      final defined = _definedFunction(tc, tc.localOf(h).type);
-      if (defined == null) continue;
-      final (f, domain, value) = defined;
-      if (!NativeProver._mentions(current, f)) continue;
-      final functionType = tc.infer(f, inferOnly: true);
-      final domainLevel = _sortLevel(tc, domain);
-      final functionLevel = _sortLevel(tc, functionType);
-      if (domainLevel == null || functionLevel == null) continue;
-      final g = Lam(KName.parse('y'), domain, value, BinderInfo.defaultInfo);
-      // `funext h : F = λ y, P` (`h` is `∀ y, F y = (λ y, P) y` up to β).
-      final equal = mkApp(
-        NativeProver._c('funext', [domainLevel, NativeProver._one.single]),
-        [
-          domain,
-          Lam(
-            KName.parse('y'),
-            domain,
-            NativeProver._c('Real'),
-            BinderInfo.defaultInfo,
-          ),
-          f,
-          g,
-          h,
-        ],
-      );
-      final body = abstractFVars(current, [f]);
-      final motive = Lam(
-        KName.parse('F'),
-        functionType,
-        body,
-        BinderInfo.defaultInfo,
-      );
-      final rewritten = _betaRedexes(instantiate1(body, g));
-      // `congrArg motive (funext h) : current = rewritten` (by β); its `β`
-      // is `Prop`, a `Sort 1`.
-      final step = mkApp(
-        NativeProver._c('congrArg', [functionLevel, NativeProver._one.single]),
-        [functionType, Sort(Level.zero), f, g, motive, equal],
-      );
-      rewrites.add((current, rewritten, step));
-      current = rewritten;
+    // Passes until none rewrites, each hypothesis used once: a definition
+    // may bring in a function another defines (`k y = f y + 1`, then
+    // `f y = 2 * y`), whatever their order in the context.
+    final pending = [...hyps];
+    for (var changed = true; changed;) {
+      changed = false;
+      for (final h in [...pending]) {
+        final r = _rewriteByDefinition(tc, current, h);
+        if (r == null) continue;
+        pending.remove(h);
+        rewrites.add((current, r.$1, r.$2));
+        current = r.$1;
+        changed = true;
+      }
     }
     if (rewrites.isEmpty) return null;
     final identity = _realRing(tc, current);
@@ -481,6 +455,54 @@ extension _RealArithmetic on NativeProver {
       return null;
     }
     return proof;
+  }
+
+  /// [current] with the function the hypothesis [h] defines (`∀ y, F y =
+  /// P`, [_definedFunction]) replaced by `λ y, P`, and a proof of `current
+  /// = that` (`congrArg (λ F, current) (funext h)`, an equation of
+  /// propositions); null when [h] defines no function [current] mentions.
+  /// One rewrite of [_realRingByDefinitions].
+  (Expr, Expr)? _rewriteByDefinition(TypeChecker tc, Expr current, FVar h) {
+    final defined = _definedFunction(tc, tc.localOf(h).type);
+    if (defined == null) return null;
+    final (f, domain, value) = defined;
+    if (!NativeProver._mentions(current, f)) return null;
+    final functionType = tc.infer(f, inferOnly: true);
+    final domainLevel = _sortLevel(tc, domain);
+    final functionLevel = _sortLevel(tc, functionType);
+    if (domainLevel == null || functionLevel == null) return null;
+    final g = Lam(KName.parse('y'), domain, value, BinderInfo.defaultInfo);
+    // `funext h : F = λ y, P` (`h` is `∀ y, F y = (λ y, P) y` up to β).
+    final equal = mkApp(
+      NativeProver._c('funext', [domainLevel, NativeProver._one.single]),
+      [
+        domain,
+        Lam(
+          KName.parse('y'),
+          domain,
+          NativeProver._c('Real'),
+          BinderInfo.defaultInfo,
+        ),
+        f,
+        g,
+        h,
+      ],
+    );
+    final body = abstractFVars(current, [f]);
+    final motive = Lam(
+      KName.parse('F'),
+      functionType,
+      body,
+      BinderInfo.defaultInfo,
+    );
+    final rewritten = _betaRedexes(instantiate1(body, g));
+    // `congrArg motive (funext h) : current = rewritten` (by β); its `β`
+    // is `Prop`, a `Sort 1`.
+    final step = mkApp(
+      NativeProver._c('congrArg', [functionLevel, NativeProver._one.single]),
+      [functionType, Sort(Level.zero), f, g, motive, equal],
+    );
+    return (rewritten, step);
   }
 
   /// A proof of the ℝ equation [goal] with a quotient side, `n / d = r` or
@@ -504,7 +526,10 @@ extension _RealArithmetic on NativeProver {
       ('eq_div_of_mul_eq\'', sides[2], sides[1]),
     ]) {
       final (div, xs) = appSpine(side);
-      if (div is! Const || '${div.name}' != 'HDiv.hDiv' || xs.length != 6) {
+      if (div is! Const ||
+          '${div.name}' != 'HDiv.hDiv' ||
+          xs.length != 6 ||
+          !(_isReal(xs[0]) && _isReal(xs[1]) && _isReal(xs[2]))) {
         continue;
       }
       final partial = mkApp(_helper(helper), [xs[4], xs[5], other]);
@@ -584,7 +609,7 @@ extension _RealArithmetic on NativeProver {
     [NativeProver._c('Real'), e],
   );
 
-  /// [e] with each `p / d` (a non-numeral `d`) among its ring operations
+  /// [e] with each `p / d` among its ring operations
   /// (`+`, `-`, `*`, unary `-`, `^ n`) as `p * d⁻¹`, and a proof of `e =`
   /// that; null when there is none. Atoms (`|t|`, `f(x)`, `d⁻¹` itself)
   /// are left as they are. For [_realRingWithInverses].
@@ -638,13 +663,10 @@ extension _RealArithmetic on NativeProver {
           mkApp(_helper('pow_congr\''), [xs[4], t2, xs[5], pt]),
         );
       case 'HDiv.hDiv' when homogeneous():
+        // `p / d = p * d⁻¹`, its right side read off the helper. A numeral
+        // `d` too (`2⁻¹` an atom): this runs only once the plain identity
+        // failed, where `p / 2` as an atom proves nothing either.
         final (p, d) = (xs[4], xs[5]);
-        // `ε / 2`: an atom, as [_realTerm] and [_atomFacts] know it.
-        final (dh, dx) = appSpine(d);
-        if (dh is Const && '${dh.name}' == 'OfNat.ofNat' && dx.length == 3) {
-          return null;
-        }
-        // `p / d = p * d⁻¹`, its right side read off the helper.
         final split = mkApp(_helper('div_eq_mul_inv\''), [p, d]);
         final (_, eqArgs) = appSpine(
           tc.whnfCore(tc.infer(split, inferOnly: true)),
@@ -1186,13 +1208,6 @@ extension _RealArithmetic on NativeProver {
     return facts;
   }
 
-  /// [facts] with `nlinarith`'s extra facts: the products of every two of
-  /// their inequalities (`mul_nonneg`, `mul_pos`; a strict factor weakened
-  /// by `le_of_lt` beside a non-strict one), the latest
-  /// [_maxProductFacts] of them, and the squares of [atoms] (the facts' own, not
-  /// those [_atomFacts] added: they would push a problem past the limit
-  /// below) and, up to [_maxPairedAtoms] of them, of their pairwise sums and
-  /// differences (`sq_nonneg`). For [_refute]'s second round.
   /// [_maxProductFacts] of [inequalities] for the nonlinear round: the last
   /// (the negated goal), then those sharing the most atoms with it, the
   /// latest first among equals (since 0.29.0; the latest only before). A
@@ -1236,6 +1251,14 @@ extension _RealArithmetic on NativeProver {
     ];
   }
 
+  /// [facts] with `nlinarith`'s extra facts: the products of every two of
+  /// them (`mul_nonneg`, `mul_pos`; a strict factor weakened by `le_of_lt`
+  /// beside a non-strict one), and the squares of [atoms] (the facts' own,
+  /// not those [_atomFacts] added: they would push a problem past the limit
+  /// below) and, up to [_maxPairedAtoms] of them, of their pairwise sums and
+  /// differences (`sq_nonneg`). Past [_maxProductFacts] facts, only their
+  /// inequalities multiply; past it again, the [_relevantInequalities].
+  /// For [_refute]'s second round.
   List<_RealFact> _withProducts(
     TypeChecker tc,
     List<_RealFact> facts,
