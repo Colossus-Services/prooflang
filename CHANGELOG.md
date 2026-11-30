@@ -1,3 +1,26 @@
+## 0.40.0
+
+`strategy search` is faster in a large context. At each state it tries
+cheap tactics first, then `apply` with each offered lemma (best first),
+then the rewrites, and the expensive tactics (`simp`, `simp_all`,
+`ring_nf`, `nlinarith`, `aesop`) last, each on a fifth of the former
+budget. Before, the expensive ones came first, and in a context of a dozen
+hypotheses they spent the search's 30 s on its first state. The
+derivatives example's product rule now runs its `strategy search` where
+the proof needs it, after `intro ε` and five claims; 0.35.0 had to move it
+first, and a fresh `verify` of the example takes 24 s instead of 37 s.
+
+- **The lemma offers** list the lemmas that conclude the goal's shape
+  first (ranked by how many of their premises the hypotheses give, as
+  before), then the rewrite rules and the goal's definitions. The native
+  search tries them in that order too.
+- **The search's steps** at each state: cheap tactics, `intro` and
+  `induction` on the goal, `apply L` for each lemma, `rw [L]` and `simp
+  only [L]`; then `simp_all [L, …]` and the expensive tactics, each on
+  8 000 000 heartbeats instead of 40 000 000.
+- **Tests:** the lemma order, the search's step order, and the
+  derivatives example verified from scratch (CI has no stored scripts).
+
 ## 0.39.0
 
 The native prover proves field identities over ℝ: any equation with

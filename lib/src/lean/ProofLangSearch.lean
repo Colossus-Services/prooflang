@@ -38,11 +38,24 @@ structure Node where
   score : Nat
   cost : Nat
 
-/-- Tactics tried at every state, cheap and specific first. -/
-def fixedSteps : List String :=
-  [ "rfl", "assumption", "decide", "omega", "norm_num", "simp", "simp_all",
-    "ring", "ring_nf", "linarith", "nlinarith", "positivity", "constructor",
-    "left", "right", "exfalso", "aesop" ]
+/-- Tactics tried at every state first: cheap, and failing fast. -/
+def cheapSteps : List String :=
+  [ "rfl", "assumption", "decide", "omega", "norm_num", "ring", "linarith",
+    "positivity", "constructor", "left", "right", "exfalso" ]
+
+/-- Tactics tried at every state last, each on [expensiveHeartbeats] (since
+0.40.0): in a large context each can take its whole budget, and before
+0.40.0 they came before the lemma steps, spending the search's time limit
+on the root state alone (the product rule's `strategy search`, after a
+dozen hypotheses, found `apply deriv_continuous` only when moved up). -/
+def expensiveSteps : List String :=
+  [ "simp", "simp_all", "ring_nf", "nlinarith", "aesop" ]
+
+/-- The heartbeat budget (in thousands) of a cheap or lemma step. -/
+def stepHeartbeats : Nat := 40000
+
+/-- The heartbeat budget (in thousands) of an expensive step. -/
+def expensiveHeartbeats : Nat := 8000
 
 /-- The goals, pretty-printed: the key that detects repeated states. -/
 def goalsKey : TacticM String := do
@@ -74,23 +87,32 @@ def goalSteps : TacticM (Array String) := do
         steps := steps.push s!"induction {d.userName}"
     return steps
 
-/-- Steps built from the lemma index: rewrite, simplify, apply. -/
-def lemmaSteps (lemmas : Array String) : Array String := Id.run do
-  if lemmas.isEmpty then return #[]
-  let mut steps := #[s!"simp_all [{String.intercalate ", " lemmas.toList}]"]
-  for l in lemmas do
-    steps := steps ++ #[s!"rw [{l}]", s!"simp only [{l}]", s!"apply {l}"]
-  return steps
+/-- Steps built from the lemma index, in its order (ProofLang ranks the
+lemmas, best first): every `apply` first, which fails fast when the
+conclusion does not unify; then the rewrites; the `simp_all` with them all
+last, an expensive step (since 0.40.0; before, per lemma `rw`, `simp only`,
+`apply`, after a first `simp_all`). -/
+def lemmaSteps (lemmas : Array String) : Array String × Array String :=
+  Id.run do
+    if lemmas.isEmpty then return (#[], #[])
+    let mut steps := #[]
+    for l in lemmas do
+      steps := steps.push s!"apply {l}"
+    for l in lemmas do
+      steps := steps ++ #[s!"rw [{l}]", s!"simp only [{l}]"]
+    return (steps, #[s!"simp_all [{String.intercalate ", " lemmas.toList}]"])
 
-/-- Parses and runs one tactic, with its own heartbeat budget (so one slow
-step cannot exhaust the declaration's), on the current state. -/
-def runStep (text : String) : TacticM Unit := do
+/-- Parses and runs one tactic, with its own heartbeat budget [heartbeats]
+(in thousands: so one slow step cannot exhaust the declaration's), on the
+current state. -/
+def runStep (text : String) (heartbeats : Nat := stepHeartbeats) :
+    TacticM Unit := do
   match Parser.runParserCategory (← getEnv) `tactic text with
   | .error e => throwError e
   | .ok stx =>
     let start ← IO.getNumHeartbeats
     withTheReader Core.Context
-      (fun c => { c with initHeartbeats := start, maxHeartbeats := 40000 * 1000 })
+      (fun c => { c with initHeartbeats := start, maxHeartbeats := heartbeats * 1000 })
       (evalTactic stx)
 
 /-- Best-first search from the current state; see the file header. Every
@@ -125,12 +147,17 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
     if node.script.size ≥ maxScript then continue
     node.state.restore (restoreInfo := true)
     let goalsBefore := (← getGoals).length
-    let steps := fixedSteps.toArray ++ (← goalSteps) ++ lemmaSteps lemmas
-    for step in steps do
+    -- Cheap, then the goal's own and the lemmas', then the expensive ones
+    -- on a smaller budget each (since 0.40.0).
+    let (lemmaCheap, lemmaExpensive) := lemmaSteps lemmas
+    let cheap := cheapSteps.toArray ++ (← goalSteps) ++ lemmaCheap
+    let expensive := lemmaExpensive ++ expensiveSteps.toArray
+    let steps := cheap.map (·, stepHeartbeats) ++ expensive.map (·, expensiveHeartbeats)
+    for (step, budget) in steps do
       if (← IO.monoMsNow) > deadline then break
       node.state.restore (restoreInfo := true)
       tried := tried + 1
-      let ok ← tryCatchRuntimeEx (do runStep step; pure true) (fun _ => pure false)
+      let ok ← tryCatchRuntimeEx (do runStep step budget; pure true) (fun _ => pure false)
       if !ok then continue
       let script := node.script.push step
       if (← getGoals).isEmpty then

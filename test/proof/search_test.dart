@@ -61,6 +61,48 @@ void main() {
     expect(out.text, contains('prooflang_search 3 30000 [M.d, M.double] "'));
   });
 
+  test('lemmas that conclude the goal come before the rewrite rules '
+      '(0.40.0)', () {
+    // `bound` concludes `a ≤ b`-shaped goals (applied); `d` is a rewrite
+    // rule for `double` (indexed). The search tries them in this order,
+    // every `apply` before any rewrite.
+    final out = generate(
+      'definition double(n ∈ ℕ) → ℕ: n + n\n'
+      'theorem d(n ∈ ℕ): double(n) = 2 * n\n'
+      'proof d: strategy simplify(using = [double])\n'
+      'theorem bound(a, b ∈ ℕ, h: a + 1 ≤ b): double(a) ≤ double(b)\n'
+      'proof bound: by: unfold double; omega\n'
+      'theorem p(x, y ∈ ℕ, h: x + 1 ≤ y, k: y ≤ 5): double(x) ≤ double(y)\n'
+      'proof p: strategy search\n',
+    );
+    final call = RegExp(r'prooflang_search 3 30000 \[([^\]]*)\]')
+        .firstMatch(out.text)!
+        .group(1)!;
+    final lemmas = call.split(', ');
+    expect(lemmas.indexOf('M.bound'), lessThan(lemmas.indexOf('M.d')));
+  });
+
+  test('the search tries apply first, the expensive steps last, on a '
+      'smaller budget (0.40.0)', () {
+    final source = File('lib/src/lean/ProofLangSearch.lean').readAsStringSync();
+    // The order of a node's steps.
+    expect(
+      source,
+      contains(
+        'let cheap := cheapSteps.toArray ++ (← goalSteps) ++ lemmaCheap',
+      ),
+    );
+    expect(
+      source,
+      contains('let expensive := lemmaExpensive ++ expensiveSteps.toArray'),
+    );
+    expect(source, contains('def expensiveHeartbeats : Nat := 8000'));
+    expect(
+      source,
+      contains('"simp", "simp_all", "ring_nf", "nlinarith", "aesop"'),
+    );
+  });
+
   group('script reuse', () {
     const source = 'theorem t(n ∈ ℕ): n + 0 = n\nproof t: strategy search\n';
 
