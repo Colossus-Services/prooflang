@@ -198,7 +198,8 @@ final class IrCasesProof extends IrProofSpec {
 ///
 /// [succGoal] has its casts of `n` at the leaves, `↑k + 1` for `↑n`
 /// ([castsPushed] when there were any), where Lean's `induction` states
-/// `↑(k + 1)`: Lean's `push_cast` turns the one into the other, and the
+/// `↑(k + 1)`: Lean's `simp only [Nat.cast_succ]` turns the one into the
+/// other (those casts only, as here), and the
 /// native build proves it with `Nat.cast_succ`.
 final class IrInductionProof extends IrProofSpec {
   final bool castsPushed;

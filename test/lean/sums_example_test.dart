@@ -38,8 +38,10 @@ void main() {
       'the Lean baseline compiles and uses only standard axioms',
       () => expectBaselineCompilesWithStandardAxioms(workspace!, dir, [
         'SumBaseline.gauss',
+        'SumBaseline.odd_sum',
         'SumBaseline.square_sum',
         'SumBaseline.geometric_sum',
+        'SumBaseline.lt_two_pow',
         'SumBaseline.bernoulli',
       ]),
       timeout: const Timeout(Duration(minutes: 5)),

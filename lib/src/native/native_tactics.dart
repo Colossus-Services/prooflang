@@ -472,12 +472,19 @@ final class _FieldSimp extends _Tactic {
 
 /// `push_cast` on the goal (since 0.31.0): casts ℕ → ℝ moved to the leaves
 /// (`↑(k + 1)` to `↑k + 1`, `↑(m * n)` to `↑m * ↑n`, `↑0` to `0`), by
-/// rewriting with the ℝ helpers of `NativeReal.lean` ([rules]). It never
-/// fails, as Lean's does not: nothing to move leaves the goal as it is.
+/// rewriting with the ℝ helpers of `NativeReal.lean` ([rules]), in rounds
+/// until nothing changes ([maxRounds] at most), the goal left open as
+/// Lean's leaves it. It never fails, as Lean's does not: nothing to
+/// move leaves the goal as it is. Not moved: a numeral `↑2` (Mathlib's
+/// `Nat.cast_ofNat` takes an `AtLeastTwo` instance, which the native
+/// tactics cannot synthesize), which the ℝ ring reads as `2` anyway.
 final class _PushCast extends _Tactic {
   const _PushCast();
 
-  /// The helpers, applied in order, each as often as it rewrites.
+  /// The most rounds of [rules]: each moves at least one cast.
+  static const maxRounds = 16;
+
+  /// The helpers, in order.
   static const rules = [
     'ProofLang.Native.Real.natCast_succ',
     'ProofLang.Native.Real.natCast_add',
@@ -1830,17 +1837,36 @@ final class _Run {
         // Not a quotient equation: the prover, as for any finishing tactic.
         return _step(_Finish(text), g);
       case _PushCast():
-        try {
-          return _rewriteTactic(
-            g,
-            _Rewrite([
-              for (final r in _PushCast.rules) (_Name(r), false),
-            ], rfl: false),
-          );
-        } on _Unsupported {
-          // Nothing to move (or no ℝ helpers): the goal as it is.
-          return ([g], (ps) => ps.single);
+        // Rounds of the rules until nothing changes: within a round, each
+        // rule rewrites the instances of its first match only (`↑(a + 1)`,
+        // then `↑(b + 1)` the next round), and a rule may expose work for
+        // an earlier one (`↑(m * (n + 1))`). The goal stays open even when
+        // its sides become the same: Lean's `push_cast` leaves `↑k + 1 =
+        // ↑k + 1` too (checked against Lean 4.36.0 and Mathlib), for the
+        // tactic after it.
+        var goal = g;
+        Expr Function(Expr) wrap = (p) => p;
+        final rewrite = _Rewrite([
+          for (final r in _PushCast.rules) (_Name(r), false),
+        ], rfl: false);
+        for (var round = 0; round < _PushCast.maxRounds; round++) {
+          final _Split split;
+          try {
+            split = _rewriteTactic(goal, rewrite);
+          } on _Unsupported {
+            break; // Nothing (more) to move, or no ℝ helpers.
+          }
+          final (goals, build) = split;
+          final outer = wrap;
+          if (goals.isEmpty) {
+            final closed = build(const []);
+            return (const [], (_) => outer(closed));
+          }
+          goal = goals.single;
+          wrap = (p) => outer(build([p]));
         }
+        final done = wrap;
+        return ([goal], (ps) => done(ps.single));
       case _Assumption():
         for (final h in g.context.reversed) {
           if (_defEq(_subst(tc.localOf(h).type), g.type)) {
@@ -3419,7 +3445,10 @@ final class _Run {
         // number (`(N : ℝ)` is `↑N`). Anything else is elaborated at the
         // type, as Lean does: its leaves get the casts (`(n + 1 : ℝ)` is
         // `↑n + 1`, `(1 / 2 : ℝ)` real division), never the whole term.
-        if (term is! _Name) {
+        // An ascription inside fixes its own type, so it is cast whole,
+        // like a name (since 0.31.0: `((k + 1 : ℕ) : ℝ)` is `↑(k + 1)`, as
+        // Lean's `induction` states the `succ` case).
+        if (term is! _Name && term is! _AscriptionTerm) {
           final e = _elaborate(term, g, target);
           if (!_unify(_inferType(_subst(e)), target)) {
             throw const _Unsupported('an ascription at another type');

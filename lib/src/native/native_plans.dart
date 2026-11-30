@@ -496,6 +496,31 @@ final class NativePlanProver {
   /// definitionally equal (`Int.ofNat` adds), so a goal without an ℝ cast
   /// of `k + 1` is [proof] as it is. For [_inductionCases].
   Expr _castsAtLeaves(TypeChecker tc, Lam motive, FVar k, Expr proof) {
+    // Only a cast of the variable to ℝ needs the rewrite (and the helper,
+    // in the Mathlib snapshot): a module over ℤ needs neither.
+    var castToReal = false;
+    void visit(Expr e) {
+      final (h, xs) = appSpine(e);
+      if (h is Const &&
+          '${h.name}' == 'Nat.cast' &&
+          xs.length == 3 &&
+          xs[0] is Const &&
+          '${(xs[0] as Const).name}' == 'Real') {
+        castToReal = true;
+      }
+      if (castToReal) return;
+      switch (h) {
+        case Lam(:final type, :final body) || Pi(:final type, :final body):
+          visit(type);
+          visit(body);
+        default:
+          break;
+      }
+      xs.forEach(visit);
+    }
+
+    visit(motive.body);
+    if (!castToReal) return proof;
     final helper = KName.parse('ProofLang.Native.Real.natCast_succ');
     if (env[helper] == null) {
       throw const NotNative(

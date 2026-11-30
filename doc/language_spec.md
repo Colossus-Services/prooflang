@@ -606,7 +606,8 @@ proof gauss:
   and change both cases: state it in the goal (`P → Q`) instead.
 - **Casts of `n` go to the leaves** in the `succ` case: `↑n` becomes `↑k
   + 1`, as the elaborator writes casts everywhere else, so that `ih`'s
-  `↑k` and the goal's are the same term. Lean's goal is `push_cast` first.
+  `↑k` and the goal's are the same term. Lean's goal is rewritten by
+  `simp only [Nat.cast_succ]` first, which moves exactly those casts.
 
 ### 6.2 Calculations
 

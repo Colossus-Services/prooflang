@@ -922,8 +922,11 @@ final class _ModuleWriter {
         _line('$pad| zero =>');
         _emitPlan(zero, scope, outer, indent + 4, leanName, inSteps: true);
         _line('$pad| succ $k $ih =>');
-        // `↑(k + 1)` as `↑k + 1`, as ProofLang states the case.
-        if (plan.castsPushed) _line('$pad    push_cast');
+        // `↑(k + 1)` as `↑k + 1`, as ProofLang states the case: exactly
+        // those casts, at any type (`push_cast` would also move casts the
+        // case does not, `↑(2 * (k + 1))`, leaving Lean's goal unlike
+        // ProofLang's).
+        if (plan.castsPushed) _line('$pad    simp only [Nat.cast_succ]');
         _emitPlan(
           succ,
           inner,

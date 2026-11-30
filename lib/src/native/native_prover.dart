@@ -15,9 +15,10 @@ part 'native_real.dart';
 /// [e] with every occurrence of [pattern] (closed: no loose variables)
 /// replaced by a new bound variable 0, the body of a rewrite's motive `λ
 /// z, e[z]`; under binders, the index rises. Used by the tactics' `rw`
-/// (`NativeTactics._rewriteOnce`), the ℤ ring's `Int.pow_succ` rewrites
-/// ([NativeProver._intRing]), and the native plans' `induction`
-/// (`NativePlans`), which rewrites `↑(k + 1)` to `↑k + 1` at ℝ.
+/// (`NativeTactics._rewriteOnce`, native_tactics.dart), the ℤ ring's
+/// `Int.pow_succ` rewrite (`_intRingByPowSucc`, native_integer.dart), and
+/// the native plans' `induction` (`NativePlanProver._castsAtLeaves`,
+/// native_plans.dart), which rewrites `↑(k + 1)` to `↑k + 1` at ℝ.
 Expr abstractOccurrences(Expr e, Expr pattern) {
   Expr go(Expr x, int depth) {
     if (x == pattern) return BVar(depth);

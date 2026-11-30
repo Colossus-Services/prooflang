@@ -18,7 +18,8 @@ obligations, all proved with Lean and natively.
   - Natively: `Nat.rec`, its motive the goal as a function of `n`.
   - No hypothesis may mention `n`, as Lean would move it into the goal.
   - In the `succ` case, a cast `↑n` becomes `↑k + 1`, the casts at the
-    leaves, as everywhere else. Lean's case starts with `push_cast`, and
+    leaves, as everywhere else. Lean's case starts with `simp only
+    [Nat.cast_succ]` (those casts exactly, unlike `push_cast`), and
     natively the case's proof is carried over by `Nat.cast_succ`.
   - `IrInductionProof` (JSON kind `induction`) and `InductionCasesPlan`.
 - **Native tactics:** `push_cast` moves casts ℕ → ℝ to the leaves, and

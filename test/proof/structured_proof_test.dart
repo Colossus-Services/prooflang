@@ -261,7 +261,7 @@ void main() {
 
     test('a cast of the variable is pushed to the leaves', () {
       // `↑n` at ℝ: the `succ` case states `↑k + 1`, and Lean's goal is
-      // `push_cast` first.
+      // rewritten by `Nat.cast_succ` first (those casts only).
       const bernoulli =
           'theorem t(x ∈ ℝ, hx: -1 ≤ x, n ∈ ℕ): 1 + n * x ≤ (1 + x)^n\n'
           '\n'
@@ -274,7 +274,10 @@ void main() {
       final c = compileOne(bernoulli);
       expectClean(c);
       expect(inductionOf(c, 't').castsPushed, isTrue);
-      expect(lean(bernoulli), contains('  | succ k ih =>\n      push_cast\n'));
+      expect(
+        lean(bernoulli),
+        contains('  | succ k ih =>\n      simp only [Nat.cast_succ]\n'),
+      );
     });
 
     test('a predecessor named as the variable is renamed in Lean', () {
@@ -314,6 +317,34 @@ void main() {
         '            strategy automatic\n',
       );
       expect(errorCodes(unknown), contains(SemanticCodes.unknownName.id));
+    });
+
+    test('the variable is not nameable inside its cases', () {
+      // Lean's `induction n with` removes `n` from both cases: a step
+      // naming it would be accepted here and fail there.
+      for (final step in ['have h: n ≥ 0', 'use n']) {
+        for (final block in ['zero', 'succ']) {
+          final zero = block == 'zero' ? '            $step\n' : '';
+          final succ = block == 'succ' ? '            $step\n' : '';
+          final c = compileOne(
+            'theorem t(n ∈ ℕ): ∃ m ∈ ℕ: m ≥ 0\n'
+            '\n'
+            'proof t:\n'
+            '    induction n\n'
+            '        zero:\n'
+            '$zero'
+            '            strategy automatic\n'
+            '        succ k, ih:\n'
+            '$succ'
+            '            strategy automatic\n',
+          );
+          expect(
+            errorCodes(c),
+            contains(SemanticCodes.unknownName.id),
+            reason: '$step in $block',
+          );
+        }
+      }
     });
 
     test('no hypothesis may mention the variable', () {

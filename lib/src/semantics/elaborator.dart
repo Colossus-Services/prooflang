@@ -95,6 +95,11 @@ final class _Local {
   /// variable: its telescope binder is implicit, so callers never pass it.
   bool implicit = false;
 
+  /// An `induction` variable inside its cases (since 0.31.0): it stays in
+  /// the context, so entries keep their positions, but no name resolves to
+  /// it, as Lean's `induction n with` removes `n` from both cases.
+  bool consumed = false;
+
   _Local(this.fvar, this.type, this.kind, {this.span, this.bound});
 
   String get name => fvar.name;
@@ -1685,6 +1690,33 @@ final class _ModuleElaborator {
     IrTerm at(IrTerm value) => instantiate(body, value);
     final ids = [for (final l in context) l.fvar.id];
     final zeroGoal = at(IrNatLit(BigInt.zero, nat));
+    // `n` is not nameable in either case ([_Local.consumed]), as in Lean:
+    // a step mentioning it would be accepted here and fail there. (So
+    // `succ n, ih` reusing its name shadows nothing either.)
+    n.consumed = true;
+    try {
+      return _inductionCases(s, context, position, goal, body, ids, zeroGoal);
+    } finally {
+      n.consumed = false;
+    }
+  }
+
+  /// The two cases of [_inductionProof], on the variable at [position] of
+  /// [context]: [goal] is the goal (open), [body] it as a function of the
+  /// variable (bound variable 0), [zeroGoal] it at 0, [ids] the context's
+  /// variables.
+  IrInductionProof? _inductionCases(
+    InductionStep s,
+    List<_Local> context,
+    int position,
+    IrTerm goal,
+    IrTerm body,
+    List<int> ids,
+    IrTerm zeroGoal,
+  ) {
+    final n = context[position];
+    final nat = Prelude.nat.term;
+    IrTerm at(IrTerm value) => instantiate(body, value);
     final mark = _locals.length;
     final IrStructuredProof? zero;
     try {
@@ -1695,14 +1727,11 @@ final class _ModuleElaborator {
     final IrStructuredProof? succ;
     final IrTerm hypothesisType, succGoal;
     try {
-      // `succ n, ih` naming the predecessor as the variable is no
-      // shadowing worth a warning: `n` is gone from the case (unused here,
-      // dropped by Lean), so no span, which the warning needs.
       final k = _push(
         s.predecessor.name,
         nat,
         ContextKind.variable,
-        span: s.predecessor.name == name ? null : s.predecessor.span,
+        span: s.predecessor.span,
       );
       hypothesisType = at(k.fvar);
       final ih = _push(
@@ -1712,10 +1741,11 @@ final class _ModuleElaborator {
         span: s.hypothesis.span,
       );
       // `↑n` becomes `↑k + 1`, not `↑(k + 1)`: casts at the leaves, as the
-      // elaborator writes them everywhere else (and Lean's `push_cast`
-      // does), so `ih`'s `↑k` and the goal's are one atom of the
-      // arithmetic. Lean's goal states `↑(k + 1)`: the codegen pushes its
-      // casts ([IrInductionProof.castsPushed]).
+      // elaborator writes them everywhere else, so `ih`'s `↑k` and the
+      // goal's are one atom of the arithmetic. Only a cast of `n` itself:
+      // a cast of a compound term (`↑(2 * n)`, from a function's argument)
+      // stays whole. Lean's goal states `↑(k + 1)`: the codegen rewrites
+      // exactly those by `Nat.cast_succ` ([IrInductionProof.castsPushed]).
       var castsPushed = false;
       final leafCasts = transformTerm(_meta.instantiate(goal), (t, _) {
         if (t case IrCoe(term: IrFVar(:final id), :final targetType)
@@ -2158,7 +2188,11 @@ final class _ModuleElaborator {
     // `_` binds nothing nameable: a wildcard is never referenced.
     if (name == '_') return null;
     for (var i = _locals.length - 1; i >= 0; i--) {
-      if (_locals[i].name == name) return _locals[i];
+      // A consumed `induction` variable hides nothing outer either: Lean
+      // has no `n` there at all, so neither does ProofLang.
+      if (_locals[i].name == name) {
+        return _locals[i].consumed ? null : _locals[i];
+      }
     }
     return null;
   }

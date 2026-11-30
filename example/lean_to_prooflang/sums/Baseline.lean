@@ -4,7 +4,7 @@ baseline for the ProofLang modules (see COMPARISON.md). Sums defined by
 recursion (of the naturals, of the odd numbers, of the squares, of the
 powers of two), a bound by powers of two, and Bernoulli's inequality.
 -/
-import Mathlib.Data.Real.Basic
+import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring

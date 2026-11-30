@@ -85,7 +85,8 @@ proof bernoulli:
 - **The cast.** The goal has `n` cast to ℝ (`n * x`). In the `succ` case
   ProofLang states it as `(↑k + 1) * x`, the cast at the leaves, so `ih`'s
   `↑k` and the goal's are the same term. Lean's `induction` states
-  `↑(k + 1) * x`, so the generated Lean begins the case with `push_cast`.
+  `↑(k + 1) * x`, so the generated Lean begins the case with `simp only
+  [Nat.cast_succ]`, which moves exactly those casts.
   Natively, the case's proof is carried over by `Nat.cast_succ`.
 - **`product`** is `ih` times `1 + x ≥ 0`. With `square` (`k·x² ≥ 0`), the
   goal is linear in the products, as on paper: `(1 + x)^(k+1) ≥ (1 +
