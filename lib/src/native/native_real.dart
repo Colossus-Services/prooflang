@@ -220,29 +220,95 @@ extension _RealArithmetic on NativeProver {
   /// [_realTerm] runs before comparing two atoms in the kernel (since
   /// 0.27.0): most pairs are of the first kinds, and the kernel test made
   /// a refutation take seconds.
-  static bool _mayBeDefEq(TypeChecker tc, Expr a, Expr b) {
-    final ha = appSpine(a).$1, hb = appSpine(b).$1;
+  ///
+  /// With the same head on both sides (since 0.35.0), a local that is no
+  /// `let` or one of [_structuralHeads], the arguments are compared so, to
+  /// [depth] 3: `|((f x − f a)/(x − a) − d₁) · g x|` and `|d₁ · (g x − g
+  /// a)|` differ below `·`. Each kernel test is charged to the caller's
+  /// fuel, so a context of a dozen such atoms (the product rule's) spent it
+  /// on pairs that cannot match, and then two that do (`|t|` of a
+  /// hypothesis and of a helper's statement, through other instance terms)
+  /// failed for want of fuel. Still conservative: false only where those
+  /// rules say so.
+  bool _mayBeDefEq(TypeChecker tc, Expr a, Expr b, [int depth = 0]) {
+    final (ha, xa) = appSpine(a);
+    final (hb, xb) = appSpine(b);
+    // A `let` (or a local the checker does not know) may unfold.
+    bool mayUnfold(FVar v) {
+      try {
+        return tc.localOf(v).value != null;
+      } on Object {
+        return true;
+      }
+    }
+
+    // An application of one of [_structuralHeads] at ℝ (its first argument
+    // the type): the rules below that say "cannot be" hold for ℝ's
+    // instances only. At ℕ, `n + 0` reduces to `n`.
+    bool structuralAtReal(String head, List<Expr> xs) =>
+        _structuralHeads.contains(head) && xs.isNotEmpty && _isReal(xs[0]);
+
     switch ((ha, hb)) {
       case (final FVar fa, final FVar fb) when fa.id != fb.id:
-        // A `let` (or a local the checker does not know) may unfold.
-        bool mayUnfold(FVar v) {
-          try {
-            return tc.localOf(v).value != null;
-          } on Object {
-            return true;
-          }
-        }
         return mayUnfold(fa) || mayUnfold(fb);
       case (Const(name: final x), Const(name: final y)) when x != y:
         final (nx, ny) = ('$x', '$y');
-        if (!_rigidAtomHeads.contains(nx) || !_rigidAtomHeads.contains(ny)) {
-          return true;
-        }
-        return {nx, ny}.containsAll(const ['abs', 'Max.max']);
+        final rigid =
+            _rigidAtomHeads.contains(nx) && _rigidAtomHeads.contains(ny);
+        // Below an atom (depth > 0), ℝ's ring operations do not unfold into
+        // one another or into a rigid head either, except where ℝ's
+        // instances define one by another: `a − b` is `a + −b`, `a / b` is
+        // `a · b⁻¹`, and `a ^ n` unfolds into products.
+        final structural =
+            depth > 0 && structuralAtReal(nx, xa) && structuralAtReal(ny, xb);
+        if (!rigid && !structural) return true;
+        if ({nx, ny}.containsAll(const ['abs', 'Max.max'])) return true;
+        return structural &&
+            _unfoldingPairs.any((pair) => {nx, ny}.containsAll(pair));
+      // An opaque local's application (`g x`) against one of a structural
+      // head at ℝ (`|t|`, `p - q`): neither reduces to the other.
+      case (final FVar f, Const(name: final c)) when structuralAtReal('$c', xb):
+        return mayUnfold(f);
+      case (Const(name: final c), final FVar f) when structuralAtReal('$c', xa):
+        return mayUnfold(f);
       default:
-        return true;
+        break;
     }
+    final sameHead = switch ((ha, hb)) {
+      (final FVar fa, final FVar fb) => fa.id == fb.id && !mayUnfold(fa),
+      (Const(name: final x), Const(name: final y)) =>
+        x == y && _structuralHeads.contains('$x'),
+      _ => false,
+    };
+    if (depth < 3 && sameHead && xa.length == xb.length) {
+      for (var i = 0; i < xa.length; i++) {
+        if (!_mayBeDefEq(tc, xa[i], xb[i], depth + 1)) return false;
+      }
+    }
+    return true;
   }
+
+  /// The heads whose applications [_mayBeDefEq] compares argument by
+  /// argument: the rigid atom heads, and ℝ's ring operations, which on
+  /// arguments of opaque applications (`f x`, `g a`) do not reduce.
+  static const _structuralHeads = {
+    ..._rigidAtomHeads,
+    'HAdd.hAdd',
+    'HSub.hSub',
+    'HMul.hMul',
+    'Neg.neg',
+  };
+
+  /// Pairs of [_structuralHeads] that ℝ's instances define one by the
+  /// other, so [_mayBeDefEq] leaves them to the kernel: `Sub` is `a + −b`,
+  /// `Div` is `a · b⁻¹`, and `Monoid.npow` unfolds into products.
+  static const _unfoldingPairs = [
+    ['HAdd.hAdd', 'HSub.hSub'],
+    ['HSub.hSub', 'Neg.neg'],
+    ['HDiv.hDiv', 'HMul.hMul'],
+    ['HDiv.hDiv', 'Inv.inv'],
+    ['HPow.hPow', 'HMul.hMul'],
+  ];
 
   /// [t]'s polynomial, or null past [_maxRealMonomials]. Compared by
   /// [_realRingEq] before the kernel evaluates anything, and the rows of
@@ -1115,12 +1181,22 @@ extension _RealArithmetic on NativeProver {
     bool nonlinear = true,
   }) {
     final atoms = <Expr>[];
-    for (final f in facts) {
+    // The latest facts' atoms first (since 0.35.0): the negated goal's and
+    // the steps just before it, which [_atomFacts] then reaches within
+    // [_maxFactAtoms] (the product rule's `|p + q + r|`, after thirty
+    // steps, was past it).
+    for (final f in facts.reversed) {
       _realTerm(tc, f.term, atoms);
     }
     // The facts' own atoms, before [_atomFacts] adds those its facts
     // mention: the nonlinear round squares these.
     final factAtoms = [...atoms];
+    // The facts alone first (since 0.35.0), as Lean's `linarith` reads
+    // them: in a large context (the product rule's, a dozen `|·|` and
+    // quotient atoms) the atoms' facts can grow the problem past
+    // [_maxRealMonomials] when the hypotheses already suffice.
+    final plain = _certify(tc, facts, [...atoms]);
+    if (plain != null) return plain;
     final known = _atomFacts(tc, atoms, facts);
     final linear = _certify(tc, [...facts, ...known], atoms);
     if (linear != null || !nonlinear) return linear;
@@ -1132,8 +1208,23 @@ extension _RealArithmetic on NativeProver {
   }
 
   /// The most atoms [_atomFacts] looks at: it reads the atoms its facts
-  /// mention too (`x` of `x / 2`), so the list grows while it runs.
+  /// mention too (`x` of `x / 2`), so the list grows while it runs. Past
+  /// it, only the quotients of [_isConstantQuotient].
   static const _maxFactAtoms = 24;
+
+  /// Whether [atom] is `x / c` over ℝ with `c` a positive constant (a
+  /// numeral, or a sum and product of numerals): its fact needs no proof
+  /// search. For [_atomFacts], which looks at these past [_maxFactAtoms].
+  bool _isConstantQuotient(TypeChecker tc, Expr atom, List<Expr> atoms) {
+    final (h, xs) = appSpine(atom);
+    if (h is! Const || '${h.name}' != 'HDiv.hDiv') return false;
+    if (xs.length != 6 || !_isReal(xs[0])) return false;
+    // Read into a copy: a denominator that is no constant (`|g a| + 1`)
+    // must not register its atoms past the limit.
+    final d = _realPolynomial(_realTerm(tc, xs[5], [...atoms]));
+    if (d == null || !d.keys.every((m) => m.isEmpty)) return false;
+    return d['']?.isPositive ?? false;
+  }
 
   /// What `linarith` knows of [atoms] it cannot see into (growing [atoms]
   /// with the atoms these facts mention):
@@ -1160,10 +1251,18 @@ extension _RealArithmetic on NativeProver {
       }
     }
 
-    for (var i = 0; i < atoms.length && i < _maxFactAtoms; i++) {
+    for (var i = 0; i < atoms.length; i++) {
       final atom = atoms[i];
       final (h, xs) = appSpine(atom);
       if (h is! Const) continue;
+      // Past [_maxFactAtoms], only a quotient by a constant (`ε / 3`): one
+      // fact, its denominator positive by itself (since 0.35.0). In the
+      // product rule's context `ε / 3` came 26th, after the quotients and
+      // `|·|`s of an equation before it, and the bound `|p + q + r| < ε`
+      // from three `< ε / 3` then failed for want of `3 · (ε / 3) = ε`.
+      if (i >= _maxFactAtoms && !_isConstantQuotient(tc, atom, atoms)) {
+        continue;
+      }
       switch ('${h.name}') {
         case 'Nat.cast' || 'NatCast.natCast' when xs.length == 3:
           add(App(_helper('cast_nonneg'), xs[2]));
@@ -1172,13 +1271,22 @@ extension _RealArithmetic on NativeProver {
           add(App(_helper('abs_nonneg\''), t));
           add(App(_helper('le_abs_self\''), t));
           add(App(_helper('neg_abs_le\''), t));
-          // `|p · q| = |p| · |q|` (since 0.27.0).
-          final (times, factors) = appSpine(t);
-          if (times is Const &&
-              '${times.name}' == 'HMul.hMul' &&
-              factors.length == 6 &&
-              _isReal(factors[0])) {
-            add(mkApp(_helper('abs_mul'), [factors[4], factors[5]]));
+          // `|p · q| = |p| · |q|` (since 0.27.0); the triangle inequality
+          // `|p + q| ≤ |p| + |q|` (since 0.35.0: `linarith` then bounds a
+          // sum of terms each bounded, with no `abs_add_le` cited; the
+          // `|p|`, `|q|` atoms get these facts in turn, so `|p + q + r|`
+          // splits all the way). Not `|p − q|`: `|x − a|` is in every ε-δ
+          // context, and `|x|`, `|a|` would only crowd the problem.
+          final (op, operands) = appSpine(t);
+          if (op is Const && operands.length == 6 && _isReal(operands[0])) {
+            final helper = switch ('${op.name}') {
+              'HMul.hMul' => 'abs_mul',
+              'HAdd.hAdd' => 'abs_add_le',
+              _ => null,
+            };
+            if (helper != null) {
+              add(mkApp(_helper(helper), [operands[4], operands[5]]));
+            }
           }
         // `min(a, b)` is at most both (since 0.27.0).
         case 'Min.min' when xs.length == 4 && _isReal(xs[0]):
@@ -1219,8 +1327,9 @@ extension _RealArithmetic on NativeProver {
   }
 
   /// [_maxProductFacts] of [inequalities] for the nonlinear round: the last
-  /// (the negated goal), then those sharing the most atoms with it, the
-  /// latest first among equals (since 0.29.0; the latest only before). A
+  /// (the negated goal), then those sharing the most atoms with it, those
+  /// bringing fewer other atoms first among equals (since 0.35.0), then the
+  /// latest (since 0.29.0; the latest only before). A
   /// product the goal needs is of facts about its own atoms (`|c| + 1 > 0`
   /// times `|Q| < ε / (|c| + 1)` for `(|c| + 1) · |Q| < …`), wherever the
   /// steps put them. Kept in their order. For [_withProducts].
@@ -1243,13 +1352,19 @@ extension _RealArithmetic on NativeProver {
       for (final f in inequalities) atomsOf(_realTerm(tc, f.term, atoms)),
     ];
     final goal = of.last;
+    // The atoms shared with the goal, then (since 0.35.0) the fewer brought
+    // that are not: `|d| + 1 > 0` (one atom, the goal's) before `|x − a| <
+    // δ` (one shared, one not) for `(|d| + 1)·|x − a| < (|d| + 1)·(ε / (|d|
+    // + 1))`. Only a tie-break: a fact sharing more atoms is still first.
+    int shared(int i) => of[i].intersection(goal).length;
+    int brought(int i) => of[i].length - shared(i);
+
     final ranked = [for (var i = 0; i < inequalities.length - 1; i++) i]
       ..sort((i, j) {
-        final shared = of[j]
-            .intersection(goal)
-            .length
-            .compareTo(of[i].intersection(goal).length);
-        return shared != 0 ? shared : j.compareTo(i);
+        final byShared = shared(j).compareTo(shared(i));
+        if (byShared != 0) return byShared;
+        final byBrought = brought(i).compareTo(brought(j));
+        return byBrought != 0 ? byBrought : j.compareTo(i);
       });
     final chosen = {
       ...ranked.take(_maxProductFacts - 1),
@@ -1357,18 +1472,26 @@ extension _RealArithmetic on NativeProver {
   /// A proof of `False` from a certificate over [facts] (see the section
   /// comment), or null when the simplex finds none or the proof fails its
   /// ring identity. [atoms] is shared with the caller's readings.
-  Expr? _certify(TypeChecker tc, List<_RealFact> facts, List<Expr> atoms) {
+  Expr? _certify(TypeChecker tc, List<_RealFact> given, List<Expr> atoms) {
+    // A fact too large to read as a polynomial ([_maxRealMonomials]) is
+    // left out (since 0.35.0), not the whole certificate: the product
+    // rule's `q`, an equation of products of quotients, sits in the context
+    // of a `linarith` its other facts suffice for. With fewer facts the
+    // certificate is still a proof; without the goal's own, none is found.
+    final facts = <_RealFact>[];
     final polynomials = <_RealPolynomial>[];
-    for (final f in facts) {
+    for (final f in given) {
       final p = _realPolynomial(_realTerm(tc, f.term, atoms));
-      if (p == null) return null;
+      if (p == null) continue;
+      facts.add(f);
       polynomials.add(p);
     }
     final coefficients = _certificate(polynomials, [
       for (final f in facts) f.strict,
     ]);
     if (coefficients == null) return null;
-    final (scaled, constant) = coefficients;
+    final (found, constant) = coefficients;
+    final scaled = _withoutCancellingEquations(facts, found);
     // The positive sum: strict terms first, so it is strict from the start.
     final terms = <({Expr proof, bool strict})>[
       for (var i = 0; i < facts.length; i++)
@@ -1413,6 +1536,39 @@ extension _RealArithmetic on NativeProver {
     final isZero = _realRingEq(tc, total, appSpine(zero).$2[2]);
     if (isZero == null) return null;
     return mkApp(_helper('false_of_pos_eq_zero'), [total, sum, isZero]);
+  }
+
+  /// [scaled] with each equation's two facts (`0 ≤ b − a`, `0 ≤ a − b`,
+  /// adjacent, as [_realFactsOf] makes them) reduced by their common
+  /// coefficient: `n·(b − a) + n·(a − b)` is zero, so the certificate stays
+  /// one. The simplex may return such a vertex (since 0.35.0: the product
+  /// rule's `q`, an equation of products of quotients the bound does not
+  /// need, then entered the sum, and the ring identity over its expansion
+  /// failed — or not, depending on the hypotheses' order). For [_certify].
+  static List<BigInt> _withoutCancellingEquations(
+    List<_RealFact> facts,
+    List<BigInt> scaled,
+  ) {
+    final result = [...scaled];
+    for (var i = 0; i + 1 < facts.length; i++) {
+      if (!facts[i].equation || !facts[i + 1].equation) continue;
+      final (hx, x) = appSpine(facts[i].proof);
+      final (hy, y) = appSpine(facts[i + 1].proof);
+      // The same equation: the same sides and proof, under the two helpers
+      // (one each: two of the same half would not cancel).
+      if (hx is! Const || hy is! Const) continue;
+      if ('${hx.name}' != '$_realHelpers.sub_nonneg_of_eq' ||
+          '${hy.name}' != '$_realHelpers.sub_nonneg_of_eq\'') {
+        continue;
+      }
+      if (x.length != 3 || y.length != 3) continue;
+      if (x[0] != y[0] || x[1] != y[1] || x[2] != y[2]) continue;
+      final common = result[i] < result[i + 1] ? result[i] : result[i + 1];
+      result[i] -= common;
+      result[i + 1] -= common;
+      i++;
+    }
+    return result;
   }
 
   /// A Farkas certificate for the facts `0 ≤ pᵢ` / `0 < pᵢ` ([polynomials],

@@ -1,6 +1,6 @@
 # Derivatives of real functions: Lean 4 and ProofLang
 
-Six theorems about derivatives at a point, defined by ε–δ difference
+Ten theorems about derivatives at a point, defined by ε–δ difference
 quotients as a first analysis course defines them:
 
 - a constant has derivative 0;
@@ -8,7 +8,12 @@ quotients as a first analysis course defines them:
 - `m·x + b` has derivative `m`;
 - `x²` has derivative `2a`;
 - a sum has the sum of the derivatives;
-- `c·f` has derivative `c·d`.
+- `c·f` has derivative `c·d`;
+- near `a`, `|f(x) − f(a)| ≤ (|d| + 1)·|x − a|` (since 0.35.0);
+- a function with a derivative at `a` is continuous there (0.35.0);
+- the product rule, `(f·g)' = f'·g + f·g'` (0.35.0);
+- the chain rule with an affine inner function: `f(m·x + b)` has
+  derivative `m·d` (0.35.0).
 
 The derivative is spelled out as `HasDerivative(f, d, a)`, not taken from
 Mathlib's filters, as [the continuity example](../continuity/COMPARISON.md)
@@ -20,8 +25,8 @@ which is only known to be nonzero (`0 < |x − a|`), not positive.
 | File | What it is | Checked by |
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
-| [`Derivatives.prooflang`](Derivatives.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (6/6), ProofLang's kernel without Lean (6/6), and `verify --offline` (6/6) |
-| [`DerivativesAutomated.prooflang`](DerivativesAutomated.prooflang) | all six again in ProofLang's structured steps, and two lemmas (`x − a ≠ 0` from `0 < |x − a|`, and the triangle inequality) | Lean (8/8) and ProofLang's kernel without Lean (8/8) |
+| [`Derivatives.prooflang`](Derivatives.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (10/10), ProofLang's kernel without Lean (10/10), and `verify --offline` (10/10) |
+| [`DerivativesAutomated.prooflang`](DerivativesAutomated.prooflang) | the first six, continuity and the product rule in ProofLang's structured steps, and a lemma (`x − a ≠ 0` from `0 < |x − a|`) | Lean (9/9) and ProofLang's kernel without Lean (9/9) |
 
 ## Without Lean
 
@@ -29,6 +34,37 @@ which is only known to be nonzero (`0 < |x − a|`), not positive.
 |---|---|---|
 | v0.28.0 | 2 of 14 | 10 of 14 |
 | v0.29.0 | **14 of 14** | **14 of 14** |
+| v0.35.0 | **19 of 19** | **19 of 19** |
+
+## The product rule (0.35.0)
+
+The product rule's proof bounds three terms by `ε / 3` each, then their
+sum by the triangle inequality. Its last `linarith` runs in a context of
+thirty facts, among them an equation of products of quotients. What
+v0.35.0 added, natively unless said:
+
+- **`linarith` knows `|p + q| ≤ |p| + |q|`** of each `|p + q|` it sees,
+  and in turn of `|p|` and `|q|`. So `|p + q + r| < ε` follows from three
+  bounds, with no `abs_add_le` cited. The automated module dropped its
+  `triangle` lemma. In Lean, the portfolio's `|·|` alternative passes
+  `abs_add_le p q` (and `abs_mul p q` for `|p · q|`).
+- **The atoms of the latest facts come first.** `linarith` looks into 24
+  atoms at most (`|t| ≥ 0`, `d · (x / d) = x`, …). The negated goal's and
+  the last steps' are those the conclusion needs; a long context's first
+  hypotheses filled the list before. A quotient by a constant (`ε / 3`)
+  is cancelled past the limit too, being cheap.
+- **`nlinarith` ranks facts by the goal's atoms they share, less those
+  they bring.** `|d| + 1 > 0` (one atom, the goal's) now comes before
+  `|x − a| < δ` (one of the goal's, one not).
+- **Lean's `|·|` hints start with the goal's terms**, then the latest
+  hypotheses', 12 at most. Before: 8, in the context's order, and the
+  product rule's goal terms were past them.
+- **`apply` by `strategy search` unifies premises with the hypotheses
+  first.** After `apply deriv_continuous`, the premise
+  `HasDerivative(g, ?d, a)` fixes `?d` from `hg`. Before, the prover took
+  `?d : ℝ` first and chose the first real in context.
+
+## The automated module
 
 v0.28.0 proved natively only the two lemmas. With Lean, it failed on four
 automated proofs. What v0.29.0 added:
@@ -84,7 +120,13 @@ proof linear_deriv:
   needed the claims `f(x) = m·x + b` and `f(a) = m·a + b` first.
 - **`quotient`** clears the denominator with `ne` and uses `diff`.
 - **`add_deriv`** splits the sum's quotient in one claim, proved by `hk`
-  and `ring`, then uses the module's `triangle` lemma.
+  and `ring`, then states `|Q| = |A + B|`; the triangle inequality is
+  `linarith`'s own since 0.35.0 (a cited `triangle` lemma before).
+- **`deriv_continuous`** obtains the bound of `deriv_bounded` by
+  `strategy search`, then takes `δ = min(δ₀, ε / (|d| + 1))`.
+- **`mul_deriv`** obtains `g`'s continuity from `deriv_continuous` by
+  `strategy search`, then bounds each of the three terms in four claims
+  (`|A · g(x)| ≤ |A| · (|g(a)| + 1) < ε / 3`, …).
 - **`scalar_deriv`** follows `linear_continuous` from the continuity
   example: `|c·Q| = |c|·|Q|`, then a bound by `(|c| + 1)·|Q|` and the
   quotient `ε / (|c| + 1)`.

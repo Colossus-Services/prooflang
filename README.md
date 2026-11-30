@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.34.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.35.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -189,9 +189,10 @@ proof.
   ([`example/lean_to_prooflang/derivatives/`](example/lean_to_prooflang/derivatives/COMPARISON.md)).
   ε–δ difference quotients, as a first course defines the derivative: of
   constants, the identity, linear functions and `x²`, and of sums and
-  constant multiples. Every quotient divides by `x − a`, which is only
-  known to be nonzero. Since 0.29.0, all 14 obligations are proved with
-  Lean and also without it.
+  constant multiples; since 0.35.0 also continuity, the product rule and
+  the chain rule with an affine inner function. Every quotient divides by
+  `x − a`, which is only known to be nonzero. Since 0.35.0, all 19
+  obligations are proved with Lean and also without it.
 - **Number theory over the integers**
   ([`example/lean_to_prooflang/integers/`](example/lean_to_prooflang/integers/COMPARISON.md)).
   Divisibility with negatives, parity, Euclidean division (`/` and `%`),

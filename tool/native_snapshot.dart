@@ -261,6 +261,17 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.mul_le_mul_of_nonneg_right',
   // Since 0.32.0: `x ^ (n + 1)` rewritten by the native ring.
   'ProofLang.Native.Real.pow_succ',
+  // Since 0.35.0, for tactic blocks: a quotient times its denominator, the
+  // triangle inequality of a difference, and the other lemmas the
+  // derivatives example's tactic proofs cite.
+  'ProofLang.Native.Real.div_mul_cancel₀', 'ProofLang.Native.Real.one_pos',
+  'ProofLang.Native.Real.abs_nonneg',
+  'ProofLang.Native.Real.abs_sub_le\'',
+  'ProofLang.Native.Real.mul_le_mul_of_nonneg_left',
+  'ProofLang.Native.Real.mul_lt_mul_of_pos_left',
+  'ProofLang.Native.Real.mul_lt_mul_of_pos_right',
+  'ProofLang.Native.Real.mul_div_assoc\'',
+  'ProofLang.Native.Real.mul_div_mul_left', 'ProofLang.Native.Real.mul_sub',
 ];
 
 /// Writes `init_snapshot.plcert` (from `Init`), or with `--mathlib`

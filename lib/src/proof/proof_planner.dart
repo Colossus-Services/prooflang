@@ -1044,14 +1044,19 @@ final class ProofPlanner {
   }
 
   /// The most `|t|` terms [_absoluteValues] collects for one obligation:
-  /// each adds three facts to a `linarith` call.
-  static const _maxAbsoluteValues = 8;
+  /// each adds three facts to a `linarith` call (12 since 0.35.0, 8
+  /// before: the product rule's last step has a dozen).
+  static const _maxAbsoluteValues = 12;
 
   /// The `t` of each `|t|` in [goal] and in [context]'s hypotheses, as
   /// terms under the whole context (a hypothesis's own, shifted past the
-  /// entries after it), distinct and in order; those under a binder of
-  /// their own (`∀ x, |x - a| < δ`) are left out, as they name no term of
-  /// the context. For the automatic portfolio's `|·|` alternative.
+  /// entries after it), distinct; those under a binder of their own (`∀ x,
+  /// |x - a| < δ`) are left out, as they name no term of the context. The
+  /// goal's first, then the hypotheses' from the latest (since 0.35.0;
+  /// in the context's order before, so a long context's earliest filled
+  /// [_maxAbsoluteValues] and the goal's own were left out: the steps just
+  /// before a claim are those it builds on). For the automatic portfolio's
+  /// `|·|` alternative.
   static List<IrTerm> _absoluteValues(
     List<IrContextEntry> context,
     IrTerm goal,
@@ -1066,11 +1071,11 @@ final class ProofPlanner {
       });
     }
 
-    for (var i = 0; i < context.length; i++) {
+    collect(goal, 0);
+    for (var i = context.length - 1; i >= 0; i--) {
       if (context[i].kind != ContextKind.hypothesis) continue;
       collect(context[i].binder.type, context.length - i);
     }
-    collect(goal, 0);
     return found.take(_maxAbsoluteValues).toList();
   }
 }
