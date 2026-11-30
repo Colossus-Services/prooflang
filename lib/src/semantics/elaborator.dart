@@ -2097,6 +2097,11 @@ final class _ModuleElaborator {
           'a list `[…]` is only meaningful as a strategy argument',
           hints: ['for a finite set, write `{a, b}`'],
         );
+      // Arithmetic is a `binop%` tree, at the expected type when it is a
+      // larger number type (see `_elabArithmetic`).
+      case BinaryExpr(:final op)
+          when _arithmeticOps.containsKey(op) || op == BinaryOperator.pow:
+        return _elabArithmetic(e, expected);
       case BinaryExpr():
         return _elabBinary(e);
       // Notation for prelude constants, referenced directly so a module's
@@ -2127,11 +2132,25 @@ final class _ModuleElaborator {
         final p = _elab(operand, expected: IrSort.prop);
         _expectProp(p, operand);
         return _prop(IrUnary(IrUnaryOp.not, p.term, span: s));
-      case UnaryExpr(op: UnaryOperator.neg, :final operand):
-        final x = _elab(operand, expected: expected);
-        return (term: IrUnary(IrUnaryOp.neg, x.term, span: s), type: x.type);
+      case UnaryExpr(op: UnaryOperator.neg):
+        return _elabArithmetic(e, expected);
       case AbsExpr(:final operand):
         final x = _elab(operand, expected: expected);
+        // Mathlib's `|·|` needs an additive group: none on ℕ (Lean fails to
+        // synthesize `AddGroup ℕ`). Inside a larger tree `|n - m|` is a leaf,
+        // its body truncated subtraction: an error here, not a later one in
+        // Lean.
+        if (_numericRank(x.type) == 0) {
+          _fail(
+            TypeCodes.typeMismatch,
+            s,
+            "'|·|' needs a type with negation, but '${operand.span.text}' "
+            'has type ${_pp(x.type)}',
+            hints: [
+              'ascribe the operand to ℤ or ℝ: `|(${operand.span.text} : ℤ)|`',
+            ],
+          );
+        }
         return (term: IrUnary(IrUnaryOp.abs, x.term, span: s), type: x.type);
       // `Type(u)` / `Sort(u)`: a sort at a universe level (`Type(u)` is
       // `Sort(u + 1)`, as in Lean).
@@ -2427,6 +2446,150 @@ final class _ModuleElaborator {
     );
   }
 
+  // -------------------------------------------------------------------
+  // Arithmetic, as Lean's `binop%` and `binrel%` elaborate it
+  //
+  // An arithmetic expression is a tree: its operators (`+ - * / %`,
+  // negation, and the base of `^`) and its leaves (anything else: names,
+  // numerals, calls, ascriptions). A comparison's two sides make one tree.
+  // Each leaf is elaborated on its own; the tree's type is the largest
+  // number type among the leaves (and the expected type); a leaf of a
+  // smaller number type is cast up *there*, at the leaf. So `1 / (n + 1)`
+  // at ℝ, with `n ∈ ℕ`, is `1 / (↑n + 1)` — real division, as Lean reads
+  // it — never `↑(1 / (n + 1))`, natural division cast afterwards.
+
+  /// The operators of an arithmetic tree, with their IR operators.
+  static const _arithmeticOps = {
+    BinaryOperator.add: IrBinaryOp.add,
+    BinaryOperator.sub: IrBinaryOp.sub,
+    BinaryOperator.mul: IrBinaryOp.mul,
+    BinaryOperator.div: IrBinaryOp.div,
+    BinaryOperator.mod: IrBinaryOp.mod,
+  };
+
+  /// The comparisons whose two sides make one arithmetic tree.
+  static const _comparisonOps = {
+    BinaryOperator.eq: IrBinaryOp.eq,
+    BinaryOperator.neq: IrBinaryOp.ne,
+    BinaryOperator.lt: IrBinaryOp.lt,
+    BinaryOperator.le: IrBinaryOp.le,
+    BinaryOperator.gt: IrBinaryOp.gt,
+    BinaryOperator.ge: IrBinaryOp.ge,
+  };
+
+  /// [e] as an arithmetic tree, its leaves elaborated without an expected
+  /// type. For [_elabArithmetic] and [_elabComparison].
+  _Arith _arithTree(Expr e) {
+    switch (e) {
+      case BinaryExpr(:final op, :final left, :final right)
+          when _arithmeticOps.containsKey(op):
+        return _ArithBinary(
+          _arithmeticOps[op]!,
+          _arithTree(left),
+          _arithTree(right),
+          e.span,
+        );
+      case BinaryExpr(op: BinaryOperator.pow, :final left, :final right):
+        return _ArithPower(_arithTree(left), _elab(right), e.span);
+      case UnaryExpr(op: UnaryOperator.neg, :final operand):
+        return _ArithNegation(_arithTree(operand), e.span);
+      default:
+        return _ArithLeaf(e, _elab(e));
+    }
+  }
+
+  /// The leaves of [tree], left to right. For [_treeType], which reads
+  /// their types for the largest number type.
+  static Iterable<_ArithLeaf> _leaves(_Arith tree) sync* {
+    switch (tree) {
+      case _ArithLeaf():
+        yield tree;
+      case _ArithBinary(:final left, :final right):
+        yield* _leaves(left);
+        yield* _leaves(right);
+      case _ArithPower(:final base):
+        yield* _leaves(base);
+      case _ArithNegation(:final operand):
+        yield* _leaves(operand);
+    }
+  }
+
+  /// The type the [trees] share: the largest number type among their
+  /// leaves' types and [expected] (when it is one); else the first leaf's
+  /// type, every other leaf unified with it (by [_arithTerm]). For
+  /// [_elabArithmetic] (one tree) and [_elabComparison] (both sides).
+  IrTerm _treeType(List<_Arith> trees, IrTerm? expected) {
+    IrTerm? best;
+    var bestRank = -1;
+    void consider(IrTerm type) {
+      final rank = _numericRank(type);
+      if (rank != null && rank > bestRank) {
+        bestRank = rank;
+        best = _meta.instantiate(type);
+      }
+    }
+
+    for (final t in trees) {
+      for (final leaf in _leaves(t)) {
+        consider(leaf.typed.type);
+      }
+    }
+    if (expected != null) consider(expected);
+    return best ?? _leaves(trees.first).first.typed.type;
+  }
+
+  /// [tree] as an IR term at [type]: each leaf unified with it, or coerced
+  /// to it (`IrCoe` at the leaf for a smaller number, or a declared
+  /// coercion). Called by [_elabArithmetic] and [_elabComparison] once
+  /// [_treeType] has fixed the type.
+  IrTerm _arithTerm(_Arith tree, IrTerm type) {
+    switch (tree) {
+      // Unified, or coerced as any term is (`_coerceTo`): up the number
+      // tower, or by a declared `coercion f` (`-p` at ℤ is `-taxicab(p)`).
+      case _ArithLeaf(:final source, :final typed):
+        return _coerceTo(typed, type, source).term;
+      case _ArithBinary(:final op, :final left, :final right, :final span):
+        return IrBinary(
+          op,
+          _arithTerm(left, type),
+          _arithTerm(right, type),
+          span: span,
+        );
+      case _ArithPower(:final base, :final exponent, :final span):
+        return IrBinary(
+          IrBinaryOp.pow,
+          _arithTerm(base, type),
+          exponent.term,
+          span: span,
+        );
+      case _ArithNegation(:final operand, :final span):
+        return IrUnary(IrUnaryOp.neg, _arithTerm(operand, type), span: span);
+    }
+  }
+
+  /// An arithmetic expression [e] (see the section comment), at the
+  /// larger of its leaves' types and [expected].
+  _Typed _elabArithmetic(Expr e, IrTerm? expected) {
+    final tree = _arithTree(e);
+    final type = _treeType([tree], expected);
+    return (term: _arithTerm(tree, type), type: _meta.instantiate(type));
+  }
+
+  /// A comparison `left op right` (see the section comment): both sides
+  /// one tree.
+  _Typed _elabComparison(BinaryExpr e) {
+    final left = _arithTree(e.left), right = _arithTree(e.right);
+    final type = _treeType([left, right], null);
+    return _prop(
+      IrBinary(
+        _comparisonOps[e.op]!,
+        _arithTerm(left, type),
+        _arithTerm(right, type),
+        span: e.span,
+      ),
+    );
+  }
+
   /// Unifies the types of two operands, inserting a numeric coercion on the
   /// lower one if they are different numeric types.
   (IrTerm, IrTerm, IrTerm) _sameType(_Typed l, _Typed r, Expr rightSource) {
@@ -2500,21 +2663,32 @@ final class _ModuleElaborator {
           BinaryOperator.lt ||
           BinaryOperator.le ||
           BinaryOperator.gt ||
-          BinaryOperator.ge ||
-          BinaryOperator.divides:
+          BinaryOperator.ge:
+        return _elabComparison(e);
+
+      // Divisibility is no `binrel%` in Lean: its left side fixes the type,
+      // and a right side of another number type is an error there (no cast
+      // is inserted). So here too: casting either side whole would change
+      // its meaning (`↑(n - 1) ∣ a`, truncated subtraction).
+      case BinaryOperator.divides:
         final l = _elab(e.left);
         final r = _elab(e.right);
+        final lr = _numericRank(l.type), rr = _numericRank(r.type);
+        if (lr != null && rr != null && lr != rr) {
+          _fail(
+            TypeCodes.typeMismatch,
+            e.right.span,
+            "type mismatch: the sides of '∣' have types ${_pp(l.type)} and "
+            '${_pp(r.type)}',
+            hints: [
+              'divisibility takes one number type, as in Lean: ascribe a '
+                  'side, e.g. `(${e.left.span.text} : ${_pp(r.type)}) ∣ '
+                  '${e.right.span.text}`',
+            ],
+          );
+        }
         final (lt, rt, _) = _sameType(l, r, e.right);
-        final op = switch (e.op) {
-          BinaryOperator.eq => IrBinaryOp.eq,
-          BinaryOperator.neq => IrBinaryOp.ne,
-          BinaryOperator.lt => IrBinaryOp.lt,
-          BinaryOperator.le => IrBinaryOp.le,
-          BinaryOperator.gt => IrBinaryOp.gt,
-          BinaryOperator.ge => IrBinaryOp.ge,
-          _ => IrBinaryOp.dvd,
-        };
-        return _prop(IrBinary(op, lt, rt, span: s));
+        return _prop(IrBinary(IrBinaryOp.dvd, lt, rt, span: s));
 
       case BinaryOperator.mem || BinaryOperator.notMem:
         final mem = _elabMembership(e.left, e.right, s);
@@ -2547,31 +2721,16 @@ final class _ModuleElaborator {
           type: collectionType,
         );
 
+      // `+ - * / % ^` are `binop%` trees, which `_elabCore` sends to
+      // `_elabArithmetic` with the expected type before this method: here
+      // they would lose it.
       case BinaryOperator.add ||
           BinaryOperator.sub ||
           BinaryOperator.mul ||
           BinaryOperator.div ||
-          BinaryOperator.mod:
-        final l = _elab(e.left);
-        final r = _elab(e.right);
-        final (lt, rt, type) = _sameType(l, r, e.right);
-        final op = switch (e.op) {
-          BinaryOperator.add => IrBinaryOp.add,
-          BinaryOperator.sub => IrBinaryOp.sub,
-          BinaryOperator.mul => IrBinaryOp.mul,
-          BinaryOperator.div => IrBinaryOp.div,
-          _ => IrBinaryOp.mod,
-        };
-        return (term: IrBinary(op, lt, rt, span: s), type: type);
-
-      case BinaryOperator.pow:
-        // The exponent has its own type (ℕ by default), as `Monoid.npow`.
-        final l = _elab(e.left);
-        final r = _elab(e.right);
-        return (
-          term: IrBinary(IrBinaryOp.pow, l.term, r.term, span: s),
-          type: l.type,
-        );
+          BinaryOperator.mod ||
+          BinaryOperator.pow:
+        throw StateError('arithmetic reached _elabBinary: use _elabArithmetic');
 
       case BinaryOperator.compose:
         final f = _elab(e.left);
@@ -3019,6 +3178,48 @@ final class _ResolvedSort extends _Resolved {
   final IrSort sort;
 
   const _ResolvedSort(this.sort);
+}
+
+/// An arithmetic tree, as Lean's `binop%` elaborates it
+/// ([_ModuleElaborator._elabArithmetic]): its operators, and its leaves
+/// each elaborated on its own (then cast up to the tree's type).
+sealed class _Arith {
+  const _Arith();
+}
+
+/// A leaf: any term that is not one of the tree's operators.
+final class _ArithLeaf extends _Arith {
+  final Expr source;
+  final _Typed typed;
+
+  const _ArithLeaf(this.source, this.typed);
+}
+
+/// `left op right`, [op] `+ - * / %`.
+final class _ArithBinary extends _Arith {
+  final IrBinaryOp op;
+  final _Arith left, right;
+  final SourceSpan span;
+
+  const _ArithBinary(this.op, this.left, this.right, this.span);
+}
+
+/// `base ^ exponent`: the base in the tree, the exponent of its own type
+/// (ℕ by default), as Lean's `HPow` takes it.
+final class _ArithPower extends _Arith {
+  final _Arith base;
+  final _Typed exponent;
+  final SourceSpan span;
+
+  const _ArithPower(this.base, this.exponent, this.span);
+}
+
+/// `-operand`.
+final class _ArithNegation extends _Arith {
+  final _Arith operand;
+  final SourceSpan span;
+
+  const _ArithNegation(this.operand, this.span);
 }
 
 /// `1` → `₁`, for generated hypothesis names `h₁, h₂, …`.

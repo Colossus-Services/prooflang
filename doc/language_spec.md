@@ -314,6 +314,12 @@ Notes:
   universe variable, bound implicitly by its first use), a natural, `l + n`
   or `max(a, b)`. `Type` is `Type(0)` and `Prop` is `Sort(0)`. The generated
   Lean declares `universe u v` for the names a module uses.
+- **Numbers of different types** meet as in Lean. An arithmetic
+  expression, or the two sides of a comparison, takes the largest number
+  type among its parts (ℕ → ℤ → ℚ → ℝ → ℂ) and the expected type, and each
+  smaller part is cast on its own. `1 / (n + 1) = x` with `n ∈ ℕ`, `x ∈ ℝ`
+  is real division, `1 / (↑n + 1)`. For natural division cast afterwards,
+  write `(1 / (n + 1) : ℕ)`. Details are in `doc/type_system.md`.
 - **`coercion f`** makes a one-argument function `f: A → B` apply
   automatically wherever a `B` is expected and an `A` is given, as the
   number tower ℕ → ℤ → ℚ → ℝ → ℂ does. It chains with the tower (an `A`

@@ -148,7 +148,9 @@ void main() {
       'adding a set to a number': (
         'definition S → Set(ℕ): {1}\ntheorem t(x ∈ ℕ): x + S = x',
         'PL3001',
-        "'S' has type Set(ℕ), but the other side has type ℕ",
+        // A leaf of an arithmetic tree is coerced as any term is (since
+        // 0.24.0): the message names the type it is expected at.
+        "'S' has type Set(ℕ), but ℕ is expected",
       ),
       'a non-proposition as statement': (
         'theorem t(x ∈ ℕ): x + 1',

@@ -1,3 +1,31 @@
+## 0.24.0
+
+Numbers of different types meet as in Lean. **This changes the meaning
+(and hash) of statements that mixed number types with arithmetic.**
+
+- **Coercions at the leaves** (Lean's `binop%`/`binrel%`).
+  - An arithmetic expression (`+ - * / %`, negation, the base of `^`) is
+    one tree, and so are a comparison's two sides (`= ≠ < ≤ > ≥`).
+  - Each leaf (a name, numeral, call or ascription) is elaborated on its
+    own. The tree's type is the largest number type among the leaves and
+    the expected type, and each smaller leaf is cast there.
+  - So `u(n) = 1 / (n + 1)` with `n ∈ ℕ`, `u: ℕ → ℝ` is real division,
+    `1 / (↑n + 1)`. Until 0.23.0 the smaller operand was cast whole,
+    `↑(1 / (n + 1))`: natural division cast afterwards, 0 for every
+    `n ≥ 1`.
+  - Natural division under a cast now takes an explicit ascription,
+    `(1 / (n + 1) : ℕ)`. A call's arguments keep their own types.
+  - A leaf also takes a declared `coercion f` (`-p` at ℤ is `-f(p)`).
+  - Two forms Lean rejects are now errors, with a hint, instead of a cast
+    of a whole side: `∣` between different number types (`n - 1 ∣ a` was
+    `↑(n - 1) ∣ a`, truncated subtraction), and `|·|` on ℕ (no additive
+    group in Mathlib; it failed only later, in Lean).
+  - The native tactics' terms insert casts the same way since 0.23.0, so
+    statements and tactic blocks now agree.
+- **The limits example** states `u(n) = 1 / (n + 1)` as a textbook does
+  (it needed `1 / ((n: ℝ) + 1)`), still 6/6 with Lean and natively.
+- **Docs:** the rule in `doc/type_system.md` and `doc/language_spec.md`.
+
 ## 0.23.0
 
 ε–N limits natively. The new example `example/lean_to_prooflang/limits`
