@@ -363,7 +363,10 @@ definition f(n ∈ ℕ) → ℕ:
     match n:
         0 ↦ 0
         1 ↦ 1
-        k + 2 ↦ f(k)
+        2 ↦ 2
+        3 ↦ 3
+        4 ↦ 4
+        k + 5 ↦ f(k)
 
 theorem t(n ∈ ℕ): f(n) = f(n)
 proof t: strategy automatic

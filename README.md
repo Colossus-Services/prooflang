@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.31.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.32.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -207,6 +207,12 @@ proof.
   over ℝ. The structured proofs use ProofLang's `induction` step, with a
   `zero:` and a `succ k, ih:` case. Since 0.31.0, all 12 obligations are
   proved with Lean and also without it.
+- **Strong induction**
+  ([`example/lean_to_prooflang/recursion/`](example/lean_to_prooflang/recursion/COMPARISON.md)).
+  The Fibonacci numbers (`fib(n) < 2ⁿ`, with the hypothesis two steps
+  back) and a prime factor of every number from 2 on, without Mathlib's
+  lemma. The structured proofs use `induction n strong, ih:`. Since
+  0.32.0, all 8 obligations are proved with Lean and also without it.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.

@@ -773,7 +773,8 @@ final class NativeElaborator {
       }
     }
     if (zero == null || succ == null || arms.length != 2) {
-      throw const NativeUnsupported('a match other than `0 ↦ …, k + 1 ↦ …`');
+      // `0 ↦ …, 1 ↦ …, k + 2 ↦ …` and the like (since 0.32.0).
+      return _natCourseOfValues(d, j, arms, result);
     }
     if (_mentions(zero.body, d.ref)) {
       throw const NativeUnsupported('recursion in the base case');
@@ -813,6 +814,155 @@ final class NativeElaborator {
       ),
       BVar(j),
     ]);
+  }
+
+  /// The most base cases [_natCourseOfValues] takes (`0 ↦ …` to `c − 1 ↦
+  /// …`): the window it carries has one value per case.
+  static const _maxWindow = 4;
+
+  /// `(Nat.rec (λ _, W) (b₀, …, b_{c−1}) (λ k t, (t₂, …, t_c, step)) n).1`
+  /// for `match n: 0 ↦ b₀; …; c − 1 ↦ b_{c−1}; k + c ↦ step` (since
+  /// 0.32.0: `fib`, `0 ↦ 0, 1 ↦ 1, k + 2 ↦ fib(k) + fib(k + 1)`), where
+  /// `step`'s recursive calls are `self(…, k + i, …)` with `i < c`, every
+  /// other argument the definition's own parameter. Course-of-values
+  /// recursion by a window: `W = R × (R × … R)` holds `(f(k), …, f(k + c −
+  /// 1))`, and each call `f(k + i)` is its component `tᵢ₊₁`. So `f(k + c)`
+  /// is `step` by unfolding, as Lean's equation: the claim `fib(k + 2) =
+  /// fib(k) + fib(k + 1)` holds by `rfl`. For [_natRec], when its match is
+  /// not `0 ↦ …, k + 1 ↦ …`; the result type must be a `Type` ([_one]).
+  Expr _natCourseOfValues(
+    IrDefinition d,
+    int j,
+    List<IrMatchArm> arms,
+    Expr result,
+  ) {
+    const unsupported = NativeUnsupported(
+      'a match other than `0 ↦ …, k + 1 ↦ …` or `0 ↦ …, …, c − 1 ↦ …, '
+      'k + c ↦ …`',
+    );
+    final n = d.params.length;
+    final matched = n - 1 - j;
+    final bases = <int, IrMatchArm>{};
+    IrMatchArm? rest;
+    var c = 0;
+    for (final a in arms) {
+      final pat = a.patterns.single;
+      if (a.vars.isEmpty &&
+          pat is IrNatLit &&
+          pat.value < BigInt.from(_maxWindow)) {
+        bases[pat.value.toInt()] = a;
+      } else if (a.vars.length == 1 &&
+          pat is IrBinary &&
+          pat.op == IrBinaryOp.add &&
+          pat.left is IrBVar &&
+          (pat.left as IrBVar).index == 0 &&
+          pat.right is IrNatLit) {
+        rest = a;
+        c = (pat.right as IrNatLit).value.toInt();
+      } else {
+        throw unsupported;
+      }
+    }
+    if (rest == null ||
+        c < 2 ||
+        c > _maxWindow ||
+        bases.length != c ||
+        arms.length != c + 1 ||
+        !Iterable.generate(c).every(bases.containsKey)) {
+      throw unsupported;
+    }
+    if (bases.values.any((a) => _mentions(a.body, d.ref))) {
+      throw const NativeUnsupported('recursion in a base case');
+    }
+    // The window's type is written at several depths (under `k`, `t`):
+    // only a closed result type (`ℕ`, `ℤ`) needs no lifting.
+    if (result.hasLooseBVars) {
+      throw const NativeUnsupported(
+        'course-of-values recursion into a type depending on parameters',
+      );
+    }
+    final pair = [Level.zero, Level.zero];
+    // `W_m = R × W_{m−1}`, `W_1 = R`.
+    Expr window(int m) =>
+        m == 1 ? result : mkApp(_c('Prod', pair), [result, window(m - 1)]);
+    Expr tuple(List<Expr> xs) => xs.length == 1
+        ? xs.single
+        : mkApp(_c('Prod.mk', pair), [
+            result,
+            window(xs.length - 1),
+            xs.first,
+            tuple(xs.sublist(1)),
+          ]);
+    // Component [i] (from 0) of [t], a `W_m`.
+    Expr component(Expr t, int i, int m) {
+      if (m == 1) return t;
+      if (i == 0) {
+        return mkApp(_c('Prod.fst', pair), [result, window(m - 1), t]);
+      }
+      final second = mkApp(_c('Prod.snd', pair), [result, window(m - 1), t]);
+      return component(second, i - 1, m - 1);
+    }
+
+    final base = tuple([for (var i = 0; i < c; i++) term(bases[i]!.body)]);
+    // The step under `k` (index 0), each call `self(…, k + i, …)` a marker,
+    // then the markers replaced by the window's components, the window a
+    // placeholder `t` until it is bound.
+    final markers = [for (var i = 0; i < c; i++) FVar(-1 - i)];
+    final body = rest.body;
+    final step = _withPlaceholders(
+      [for (final m in markers) (m, result, n)],
+      () => _under(
+        [nat],
+        () => _t(body, 0, (args, depth) {
+          if (args.length != n) return null;
+          int? offset;
+          for (var i = 0; i < n; i++) {
+            final a = args[i];
+            if (i == matched) {
+              // `k` (index depth under the arm's binder), or `k + o`.
+              if (a is IrBVar && a.index == depth) {
+                offset = 0;
+              } else if (a is IrBinary &&
+                  a.op == IrBinaryOp.add &&
+                  a.left is IrBVar &&
+                  (a.left as IrBVar).index == depth &&
+                  a.right is IrNatLit) {
+                offset = (a.right as IrNatLit).value.toInt();
+              } else {
+                return null;
+              }
+            } else if (a is! IrBVar || a.index != depth + 1 + (n - 1 - i)) {
+              return null;
+            }
+          }
+          return offset != null && offset < c ? markers[offset] : null;
+        }, self: d.ref),
+      ),
+    );
+    final t = FVar(-1 - c);
+    // The markers as `t`'s components: lifted past `k` first (index 0 in
+    // [step]), so the markers' new indices `0 … c − 1` take no loose
+    // variable's; instantiating lowers `k` back.
+    final next = tuple([
+      for (var i = 1; i < c; i++) component(t, i, c),
+      instantiateRev(abstractFVars(liftLooseBVars(step, c), markers), [
+        for (var i = 0; i < c; i++) component(t, i, c),
+      ]),
+    ]);
+    // Under `k, t`: `k` moves to index 1, `t` is index 0.
+    final stepBody = abstractFVars(liftLooseBVars(next, 1), [t]);
+    final motive = liftLooseBVars(window(c), 1);
+    final recursion = mkApp(Const(KName.parse('Nat.rec'), _one), [
+      Lam(KName.parse('_'), nat, motive),
+      base,
+      Lam(
+        KName.parse('k'),
+        nat,
+        Lam(KName.parse('t'), liftLooseBVars(window(c), 1), stepBody),
+      ),
+      BVar(j),
+    ]);
+    return component(recursion, 0, c);
   }
 
   /// Whether [t] mentions the constant [ref] anywhere. [definition] and

@@ -162,6 +162,28 @@ definition ours(n ∈ ℕ) → ℕ:
       );
     });
 
+    test('course-of-values recursion, by a window (0.32.0)', () {
+      // `fib`: the window at `k` is `(theirs(k), theirs(k + 1))`, by
+      // `Nat.rec`, then the first component. (The offline Lean tests link
+      // Lean's own `brecOn` compilation: the recursion example.)
+      expect(
+        links('''
+definition theirs(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 0
+        1 ↦ 1
+        k + 2 ↦ theirs(k) + theirs(k + 1)
+
+definition ours(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 0
+        1 ↦ 1
+        k + 2 ↦ ours(k) + ours(k + 1)
+'''),
+        isTrue,
+      );
+    });
+
     test('structural recursion on a user type', () {
       expect(
         links('''
@@ -210,6 +232,31 @@ definition ours(n ∈ ℕ) → ℕ:
 '''),
         isFalse,
       );
+    });
+
+    test('a window with a different base case or step (0.32.0)', () {
+      for (final (one, step) in [
+        ('2', 'ours(k) + ours(k + 1)'),
+        ('1', 'ours(k) + 2 * ours(k + 1)'),
+      ]) {
+        expect(
+          links('''
+definition theirs(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 0
+        1 ↦ 1
+        k + 2 ↦ theirs(k) + theirs(k + 1)
+
+definition ours(n ∈ ℕ) → ℕ:
+    match n:
+        0 ↦ 0
+        1 ↦ $one
+        k + 2 ↦ $step
+'''),
+          isFalse,
+          reason: '1 ↦ $one, k + 2 ↦ $step',
+        );
+      }
     });
 
     test('a different step', () {

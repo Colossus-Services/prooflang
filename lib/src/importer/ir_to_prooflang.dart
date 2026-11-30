@@ -157,7 +157,8 @@ final class ImportPrinter {
         IrCalcProof() ||
         IrCasesProof() ||
         IrSplitProof() ||
-        IrInductionProof() => throw UnprintableIrError(
+        IrInductionProof() ||
+        IrStrongInductionProof() => throw UnprintableIrError(
           'imported theorem with a structured proof',
         ),
         null => throw UnprintableIrError('imported theorem without a proof'),

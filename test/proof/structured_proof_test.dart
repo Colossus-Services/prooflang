@@ -209,6 +209,95 @@ void main() {
     });
   });
 
+  group('strong induction (0.32.0)', () {
+    const source =
+        'theorem t(n ∈ ℕ, h: n ≥ 1): n * n ≥ 1\n'
+        '\n'
+        'proof t:\n'
+        '    induction n strong, ih:\n'
+        '        have square: n * n ≥ n\n'
+        '        strategy automatic\n';
+
+    IrStrongInductionProof strongOf(Compilation c) =>
+        moduleNamed(c, 'M').decls.whereType<IrTheorem>().single.proof!
+            as IrStrongInductionProof;
+
+    test('round-trip through the canonical printer', () {
+      final r = parseString(source);
+      expect(r.diagnostics, isEmpty);
+      final printed = const AstPrinter().printModule(r.module);
+      expect(printed, source);
+      expect(parseString(printed).module, r.module);
+    });
+
+    test('the IR: ih over every smaller number, `h` generalized', () {
+      final c = compileOne(source);
+      expectClean(c);
+      final s = strongOf(c);
+      expect(s.variable, 0);
+      expect(s.hypothesis, 'ih');
+      // `h: n ≥ 1` mentions `n`: a premise of `ih` at each `k`.
+      expect(s.generalized, [1]);
+      final ih = s.hypothesisType as IrQuant;
+      expect(ih.kind, IrQuantKind.forall);
+      final premises = ih.body as IrBinary;
+      expect(premises.op, IrBinaryOp.implies);
+      expect((premises.left as IrBinary).op, IrBinaryOp.lt);
+      expect((premises.right as IrBinary).op, IrBinaryOp.implies);
+    });
+
+    test('the generated Lean: induction … using Nat.strongRecOn', () {
+      final out = lean(source);
+      expect(
+        out,
+        contains(
+          '  induction n using Nat.strongRecOn with\n'
+          '  | ind n ih =>\n'
+          '      have square : ',
+        ),
+      );
+    });
+
+    test('`n` stays nameable in the step (Lean names it again)', () {
+      expectClean(
+        compileOne(
+          'theorem t(n ∈ ℕ): n ≥ 0\n'
+          '\n'
+          'proof t:\n'
+          '    induction n strong, ih:\n'
+          '        have h: n + 0 = n\n'
+          '        strategy automatic\n',
+        ),
+      );
+    });
+
+    test('a variable mentioning `n` is still refused', () {
+      // Only hypotheses are generalized.
+      final c = compileOne(
+        'theorem t(n ∈ ℕ, s: Set(Fin(n + 1))): n ≥ 0\n'
+        '\n'
+        'proof t:\n'
+        '    induction n strong, ih:\n'
+        '        strategy automatic\n',
+      );
+      expect(
+        c.diagnostics.map((d) => d.message),
+        contains("'induction' on 'n', which 's' mentions"),
+      );
+    });
+
+    test('excluded middle in the portfolio, for `P ∨ ¬P` only', () {
+      final out = lean(
+        'definition P(n ∈ ℕ) → Prop: n = 0\n'
+        'theorem t(n ∈ ℕ): P(n) ∨ ¬P(n)\n'
+        'proof t: strategy automatic\n'
+        'theorem u(n ∈ ℕ): n = n\n'
+        'proof u: strategy automatic\n',
+      );
+      expect('exact Classical.em _'.allMatches(out).length, 1);
+    });
+  });
+
   group('induction (0.31.0)', () {
     const source =
         'definition sum(n ∈ ℕ) → ℕ:\n'

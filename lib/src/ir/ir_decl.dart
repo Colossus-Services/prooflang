@@ -228,6 +228,31 @@ final class IrInductionProof extends IrProofSpec {
   });
 }
 
+/// `induction n strong, ih:` (a closing step, since 0.32.0): the goal
+/// proved by [body] under the context and `ih` (named [hypothesis], of
+/// [hypothesisType]: `∀ k : ℕ, k < n → G(k)` under the context), the goal
+/// itself unchanged. [variable] is `n`'s position in the context (0 the
+/// first entry); no later variable mentions it. [generalized]: the
+/// positions of the hypotheses that do, `Hᵢ(n)`, premises of `ih` at each
+/// smaller `k` (`∀ k, k < n → H₁(k) → … → G(k)`), as Lean's `induction`
+/// generalizes them.
+final class IrStrongInductionProof extends IrProofSpec {
+  final int variable;
+  final String hypothesis;
+  final IrTerm hypothesisType;
+  final IrStructuredProof body;
+  final List<int> generalized;
+
+  IrStrongInductionProof(
+    this.variable,
+    this.hypothesis,
+    this.hypothesisType,
+    this.body, {
+    List<int> generalized = const [],
+    super.span,
+  }) : generalized = List.unmodifiable(generalized);
+}
+
 /// `split` (a closing step): the goal `A ∧ B` proved by [left] (of `A`)
 /// and [right] (of `B`), or `A ↔ B` by [left] (of `A → B`) and [right] (of
 /// `B → A`, [iff]); each a structured proof under the context, its goal

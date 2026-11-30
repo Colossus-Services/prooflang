@@ -102,7 +102,7 @@ jobs:
       # Certificates for the job below, which verifies them without Lean.
       - name: Certify the benchmark and the examples
         run: |
-          for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler example/lean_to_prooflang/inequalities example/lean_to_prooflang/limits example/lean_to_prooflang/continuity example/lean_to_prooflang/derivatives example/lean_to_prooflang/integers example/lean_to_prooflang/sums; do
+          for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler example/lean_to_prooflang/inequalities example/lean_to_prooflang/limits example/lean_to_prooflang/continuity example/lean_to_prooflang/derivatives example/lean_to_prooflang/integers example/lean_to_prooflang/sums example/lean_to_prooflang/recursion; do
             dart run bin/prooflang.dart verify "$d" --certify
           done
 
@@ -119,6 +119,7 @@ jobs:
             example/lean_to_prooflang/derivatives/generated/certificate/
             example/lean_to_prooflang/integers/generated/certificate/
             example/lean_to_prooflang/sums/generated/certificate/
+            example/lean_to_prooflang/recursion/generated/certificate/
           retention-days: 7
 
   offline:
@@ -156,4 +157,5 @@ jobs:
           dart run bin/prooflang.dart verify example/lean_to_prooflang/derivatives --offline
           dart run bin/prooflang.dart verify example/lean_to_prooflang/integers --offline
           dart run bin/prooflang.dart verify example/lean_to_prooflang/sums --offline
+          dart run bin/prooflang.dart verify example/lean_to_prooflang/recursion --offline
           dart run bin/prooflang.dart verify example/benchmark --offline

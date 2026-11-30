@@ -604,6 +604,13 @@ proof gauss:
   => … | succ k ih => …`. Natively: `Nat.rec`.
 - **No hypothesis may mention `n`**, as Lean would move it into the goal
   and change both cases: state it in the goal (`P → Q`) instead.
+- **Strong induction** (since 0.32.0): `induction n strong, ih:`, then
+  one block that proves the goal with `ih: ∀ k ∈ ℕ: k < n → G(k)` in
+  context. `n` stays nameable. A hypothesis that mentions `n` is
+  generalized, as Lean's `induction` does: it stays in context, and `ih`
+  asks it of each `k` (`given: m ≥ 2` gives `ih: ∀ k: k < m → k ≥ 2 →
+  …`). Lean: `induction n using Nat.strongRecOn with | ind n ih => …`.
+  Natively: `Nat.strongRecOn`.
 - **Casts of `n` go to the leaves** in the `succ` case: `↑n` becomes `↑k
   + 1`, as the elaborator writes casts everywhere else, so that `ih`'s
   `↑k` and the goal's are the same term. Lean's goal is rewritten by

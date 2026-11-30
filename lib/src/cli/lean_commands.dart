@@ -571,6 +571,7 @@ final class ExplainCommand extends _LeanCommand {
           IrCasesProof(:final name) => 'by cases on $name, two branches',
           IrSplitProof(:final iff) => 'split into two parts (${iff ? '↔' : '∧'})',
           IrInductionProof(:final predecessor) => 'by induction: zero, then succ $predecessor',
+          IrStrongInductionProof(:final hypothesis) => 'by strong induction ($hypothesis: every smaller number)',
         }}',
       );
     }

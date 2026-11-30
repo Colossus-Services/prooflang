@@ -385,7 +385,17 @@ extension _RealArithmetic on NativeProver {
     if (!_isReal(xs[0])) return null;
     return _realRingEq(tc, xs[1], xs[2]) ??
         _realRingUnder(tc, xs[1], xs[2]) ??
-        _realRingWithInverses(tc, xs[1], xs[2]);
+        _realRingWithInverses(tc, xs[1], xs[2]) ??
+        // `(1 + x)^(k + 1)` as `(1 + x)^k * (1 + x)` (since 0.32.0): an
+        // induction's `succ` case, no definitional equality at ℝ.
+        _ringByPowSucc(
+          tc,
+          goal,
+          carrier: NativeProver._c('Real'),
+          isCarrier: _isReal,
+          lemma: '$_realHelpers.pow_succ',
+          close: (rewritten) => _realRing(tc, rewritten),
+        );
   }
 
   /// A proof of `a = b` over ℝ by ring normalisation once each quotient

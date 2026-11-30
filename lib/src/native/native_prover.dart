@@ -10,6 +10,7 @@ import '../kernel/kernel_type_checker.dart';
 import 'native_simplex.dart';
 
 part 'native_integer.dart';
+part 'native_natural.dart';
 part 'native_real.dart';
 
 /// [e] with every occurrence of [pattern] (closed: no loose variables)
@@ -472,6 +473,28 @@ final class NativeProver {
         }
       }
       if (n == 'Or' && args.length == 2) {
+        // `a < b ∨ a ≥ b` over ℕ, the order's two cases (since 0.32.0: a
+        // `cases` step's disjunction), by `Nat.lt_or_ge`.
+        final (lt, ls) = appSpine(tc.whnfCore(args[0]));
+        final (ge, gs) = appSpine(tc.whnfCore(args[1]));
+        if (lt is Const &&
+            ge is Const &&
+            '${lt.name}' == 'LT.lt' &&
+            '${ge.name}' == 'GE.ge' &&
+            ls.length == 4 &&
+            gs.length == 4 &&
+            _isNat(ls[0]) &&
+            _isNat(gs[0]) &&
+            ls[2] == gs[2] &&
+            ls[3] == gs[3]) {
+          return mkApp(_c('Nat.lt_or_ge'), [ls[2], ls[3]]);
+        }
+        // `P ∨ ¬P`, excluded middle (since 0.32.0: `cases h: Prime(m) ∨
+        // ¬Prime(m)`), by `Classical.em`.
+        if ((ge, gs) case (Const(name: final not), [final p])
+            when '$not' == 'Not' && _defEqWithin(tc, p, args[0])) {
+          return App(_c('Classical.em'), args[0]);
+        }
         final l = _close(tc, args[0], hyps, depth + 1);
         if (l != null) return mkApp(_c('Or.inl'), [args[0], args[1], l]);
         final r = _close(tc, args[1], hyps, depth + 1);
@@ -538,6 +561,20 @@ final class NativeProver {
       if (depth <= 1) {
         final substituted = _ringBySubstitution(tc, goal, hyps);
         if (substituted != null) return substituted;
+        // ℕ: a term bounded to a few values, case by case (since 0.32.0).
+        final natCases = _withinFuel(
+          tc,
+          _heuristicFuel,
+          () => _natBoundedCases(tc, goal, hyps),
+        );
+        if (natCases != null) return natCases;
+        // ℕ: `a ≠ b` hypotheses split into `<` and `>` (since 0.32.0).
+        final disequal = _withinFuel(
+          tc,
+          _heuristicFuel,
+          () => _byDisequalities(tc, goal, hyps),
+        );
+        if (disequal != null) return disequal;
         // ℤ: variables replaced by their equations (since 0.30.0).
         final replaced = _withinFuel(
           tc,
@@ -898,6 +935,17 @@ final class NativeProver {
     if (shape == null) return null;
     final (isEq, l, r) = shape;
     final (eqs, les, sources) = _comparisonFacts(tc, hyps);
+    // The goal's subtractions, `a - b + b = a` where `b ≤ a` follows
+    // (since 0.32.0): each an equation, both ways a `≤`, its own source.
+    var source = sources.fold(0, (a, b) => a > b ? a : b) + 1;
+    for (final (fl, fr, p) in _subtractionFacts(tc, goal, les, sources)) {
+      eqs.add((fl, fr, p));
+      les.add((fl, fr, mkApp(_c('Nat.le_of_eq'), [fl, fr, p])));
+      final symm = mkApp(_c('Eq.symm', _one), [_c('Nat'), fl, fr, p]);
+      les.add((fr, fl, mkApp(_c('Nat.le_of_eq'), [fr, fl, symm])));
+      sources.addAll([source, source]);
+      source++;
+    }
     if (isEq) {
       for (final (hl, hr, h) in eqs) {
         for (final c in _coefficients) {
@@ -1161,7 +1209,14 @@ final class NativeProver {
         final rewritten = instantiate1(body, p);
         final shapeP = _comparison(tc, rewritten);
         if (shapeP == null) continue;
-        final identity = _ringEq(tc, shapeP.$2, shapeP.$3);
+        // A ring identity, or (since 0.32.0) one by unfolding: `fib(0) = 0`
+        // once `n = 0` is in, `fib(k + 2) = fib(k) + fib(k + 1)` once `n =
+        // k + 2` is.
+        final identity =
+            _ringEq(tc, shapeP.$2, shapeP.$3) ??
+            (shapeP.$1 && _defEqWithin(tc, shapeP.$2, shapeP.$3)
+                ? mkApp(_c('Eq.refl', _one), [_c('Nat'), shapeP.$2])
+                : null);
         if (identity == null) continue;
         // Eq.mpr (congrArg (λ z, goal[z]) (x = P)) identity : goal
         final motive = Lam(KName.parse('z'), _c('Nat'), body);
@@ -2015,7 +2070,8 @@ final class NativeProver {
       final p = _leCombination(tc, l, r, pick);
       if (p != null) return p;
     }
-    return null;
+    // Since 0.32.0: any number of facts, the coefficients by the simplex.
+    return _leByProgramme(tc, l, r, les);
   }
 
   /// `L ≤ R` from the weighted hypotheses [pick] (see the section
@@ -2243,6 +2299,25 @@ final class NativeProver {
       if (lit == BigInt.zero) return num(BigInt.one);
       if (lit > BigInt.from(_maxExpandedExponent)) return null;
       return times(go(powerOf(_numeral(lit.toInt() - 1))));
+    }
+    // `b^(x + c)`, `c` a small numeral (since 0.32.0): `b^x * b * … * b`,
+    // `c` factors, `b^x` an atom, so `2^(k + 2) = 4 * 2^k` (Fibonacci's
+    // bound) shares the atom `2^k`. Bounded, unlike the successors below.
+    final (add, addArgs) = appSpine(exponent);
+    if (add is Const &&
+        '${add.name}' == 'HAdd.hAdd' &&
+        addArgs.length == 6 &&
+        literal(addArgs[4]) == null) {
+      final c = literal(addArgs[5]);
+      if (c != null &&
+          c > BigInt.one &&
+          c <= BigInt.from(_maxExpandedExponent)) {
+        Expr? power = atom(powerOf(addArgs[4]));
+        for (var i = 0; i < c.toInt(); i++) {
+          power = times(power);
+        }
+        return power;
+      }
     }
     // A successor exponent: one step only, `b^(x+1)` as `b^x * b` with
     // `b^x` an atom. Peeling every successor would recurse once per unit

@@ -314,6 +314,21 @@ void main() {
     expectAllNative(await nativeRecords(tmp.path), {'Casts.cancel'});
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Recursion: all of it, natively', () async {
+    // `example/lean_to_prooflang/recursion` (since 0.32.0): strong
+    // induction (`Nat.strongRecOn`, as tactics and as `induction n strong,
+    // ih:`), Fibonacci by course-of-values recursion, and a prime factor of
+    // every number from 2 on without Mathlib.
+    expectAllNative(
+      await nativeRecords('example/lean_to_prooflang/recursion'),
+      {
+        for (final m in ['Recursion', 'RecursionAutomated'])
+          for (final t in ['fib_pos', 'fib_lt', 'fib_sum', 'prime_factor'])
+            '$m.$t',
+      },
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('Sums: all of it, natively', () async {
     // `example/lean_to_prooflang/sums` (since 0.31.0): proofs by induction,
     // as Lean tactic blocks and as `induction` steps; sums defined by

@@ -111,6 +111,11 @@ const snapshotRoots = [
   // Since 0.31.0: `x ^ (e + 1) = x ^ e * x` at ℤ, for an induction's `succ`
   // case (no definitional equality: `Int.pow` is `Nat.pow` on `|x|`).
   'Int.pow_succ',
+  // Since 0.32.0: strong induction, ℕ combinations cancelling a common
+  // factor, and truncated subtraction undone.
+  'Nat.strongRecOn', 'Nat.le_of_mul_le_mul_left', 'Nat.sub_add_cancel',
+  'Nat.lt_or_ge',
+  'Prod', 'Prod.mk', 'Prod.fst', 'Prod.snd',
   // Commutative-semiring normalisation by reflection (sums of monomials).
   'Nat.Internal.SOM.Expr.eq_of_toPoly_eq', 'Nat.Internal.SOM.Expr.num',
   'Nat.Internal.SOM.Expr.var', 'Nat.Internal.SOM.Expr.add',
@@ -251,6 +256,8 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.natCast_mul', 'ProofLang.Native.Real.natCast_zero',
   'ProofLang.Native.Real.natCast_one',
   'ProofLang.Native.Real.mul_le_mul_of_nonneg_right',
+  // Since 0.32.0: `x ^ (n + 1)` rewritten by the native ring.
+  'ProofLang.Native.Real.pow_succ',
 ];
 
 /// Writes `init_snapshot.plcert` (from `Init`), or with `--mathlib`

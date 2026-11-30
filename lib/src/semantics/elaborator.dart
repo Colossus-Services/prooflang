@@ -1144,7 +1144,10 @@ final class _ModuleElaborator {
           return null;
         }
         return _calcProof(step, _reopenContext(theorem), theorem.statement);
-      case CasesStep() || SplitStep() || InductionStep():
+      case CasesStep() ||
+          SplitStep() ||
+          InductionStep() ||
+          StrongInductionStep():
         // In a context (a structured proof's closing step, or a claim's),
         // or as a theorem's whole proof.
         final List<_Local> locals;
@@ -1171,6 +1174,7 @@ final class _ModuleElaborator {
           return switch (step) {
             CasesStep() => _casesProof(step, locals, open),
             InductionStep() => _inductionProof(step, locals, open),
+            StrongInductionStep() => _strongInductionProof(step, locals, open),
             _ => _splitProof(step as SplitStep, locals, open),
           };
         } on _ElabError {
@@ -1564,7 +1568,8 @@ final class _ModuleElaborator {
     // planned there, as a goal of its own.
     if (p.conclusion is CasesStep ||
         p.conclusion is SplitStep ||
-        p.conclusion is InductionStep) {
+        p.conclusion is InductionStep ||
+        p.conclusion is StrongInductionStep) {
       goalChanged = true;
     }
     // The goal the steps leave, under the context they leave.
@@ -1631,35 +1636,34 @@ final class _ModuleElaborator {
     );
   }
 
-  /// `induction n` on [goal] (open) under [context] (since 0.31.0): `n` a
-  /// variable of ℕ in [context] that no later entry mentions (Lean would
-  /// revert such a hypothesis into the goal, changing the cases' shape);
-  /// the goal at `0` proved by the `zero:` block, at `k + 1` by the `succ
-  /// k, ih:` block with `k : ℕ` and `ih` (the goal at `k`) in context. `n`
-  /// stays in each case's context, unused. For [_proofSpec].
-  IrInductionProof? _inductionProof(
-    InductionStep s,
-    List<_Local> context,
-    IrTerm goal,
-  ) {
-    final name = s.variable.name;
+  /// The position in [context] of the induction variable [variable]: a
+  /// variable of ℕ that no later entry mentions (Lean would revert such a
+  /// hypothesis into the goal, changing the cases' shape), or with
+  /// [generalizing] no later variable: a hypothesis may then mention it
+  /// (strong induction generalizes it, see [_strongInductionProof]). An
+  /// error otherwise. For [_inductionProof] and [_strongInductionProof].
+  int _inductionVariable(
+    Identifier variable,
+    List<_Local> context, {
+    bool generalizing = false,
+  }) {
+    final name = variable.name;
     final position = context.lastIndexWhere((l) => l.fvar.name == name);
     if (position < 0) {
       _fail(
         SemanticCodes.unknownName,
-        s.variable.span,
+        variable.span,
         "'induction' on '$name', which is not in the context",
       );
     }
     final n = context[position];
-    final nat = Prelude.nat.term;
     final type = _unifier.whnf(_meta.instantiate(n.type));
     if (n.kind != ContextKind.variable ||
         type is! IrConst ||
         type.ref != Prelude.nat.ref) {
       _fail(
         TypeCodes.typeMismatch,
-        s.variable.span,
+        variable.span,
         "'induction' needs a variable of ℕ, but '$name' is "
         '${n.kind == ContextKind.variable ? 'of type ${_pp(type)}' : 'a hypothesis'}',
       );
@@ -1673,10 +1677,11 @@ final class _ModuleElaborator {
     }
 
     for (final later in context.sublist(position + 1)) {
+      if (generalizing && later.kind == ContextKind.hypothesis) continue;
       if (mentions(later.type)) {
         _fail(
           TypeCodes.typeMismatch,
-          s.variable.span,
+          variable.span,
           "'induction' on '$name', which '${later.fvar.name}' mentions",
           hints: [
             'state it in the goal instead (`… → …`), and `intro` it in each '
@@ -1685,6 +1690,104 @@ final class _ModuleElaborator {
         );
       }
     }
+    return position;
+  }
+
+  /// `induction n strong, ih:` on [goal] (open) under [context] (since
+  /// 0.32.0): `n` a variable of ℕ that no later variable mentions
+  /// ([_inductionVariable]); the block proves the goal itself with `ih :
+  /// ∀ k ∈ ℕ: k < n → H₁(k) → … → G(k)` in context, `Hᵢ` the hypotheses
+  /// that mention `n` (generalized, as Lean's `induction` does: `given: m ≥
+  /// 2` stays a hypothesis, and `ih` asks it of `k`). `n` stays nameable:
+  /// Lean's case names it again, and the hypotheses too. For [_proofSpec].
+  IrStrongInductionProof? _strongInductionProof(
+    StrongInductionStep s,
+    List<_Local> context,
+    IrTerm goal,
+  ) {
+    final position = _inductionVariable(
+      s.variable,
+      context,
+      generalizing: true,
+    );
+    final n = context[position];
+    final nat = Prelude.nat.term;
+    bool mentionsN(IrTerm t) {
+      var found = false;
+      visitTerm(_meta.instantiate(t), (x, _) {
+        if (x is IrFVar && x.id == n.fvar.id) found = true;
+      });
+      return found;
+    }
+
+    final generalized = [
+      for (var i = position + 1; i < context.length; i++)
+        if (mentionsN(context[i].type)) i,
+    ];
+    // `∀ k: k < n → H₁(k) → … → G(k)`: each of `H₁ … G` with `n`
+    // abstracted is itself at the binder (bound variable 0), under `→`s,
+    // which bind nothing.
+    var premises = _abstractOne(goal, n.fvar.id);
+    for (final i in generalized.reversed) {
+      premises = IrBinary(
+        IrBinaryOp.implies,
+        _abstractOne(context[i].type, n.fvar.id),
+        premises,
+      );
+    }
+    final hypothesisType = IrQuant(
+      IrQuantKind.forall,
+      IrBinder('k', nat),
+      null,
+      IrBinary(
+        IrBinaryOp.implies,
+        IrBinary(IrBinaryOp.lt, const IrBVar(0, 'k'), n.fvar),
+        premises,
+      ),
+    );
+    final mark = _locals.length;
+    try {
+      final ih = _push(
+        s.hypothesis.name,
+        hypothesisType,
+        ContextKind.hypothesis,
+        span: s.hypothesis.span,
+      );
+      final body = _structuredSteps(
+        s.body,
+        [...context, ih],
+        goal,
+        ownGoal: true,
+      );
+      if (body == null) return null;
+      final ids = [for (final l in context) l.fvar.id];
+      return IrStrongInductionProof(
+        position,
+        s.hypothesis.name,
+        _finish(_abstractAll(hypothesisType, ids), s.span),
+        body,
+        generalized: generalized,
+        span: s.span,
+      );
+    } finally {
+      _locals.removeRange(mark, _locals.length);
+    }
+  }
+
+  /// `induction n` on [goal] (open) under [context] (since 0.31.0): `n` a
+  /// variable of ℕ in [context] that no later entry mentions (Lean would
+  /// revert such a hypothesis into the goal, changing the cases' shape);
+  /// the goal at `0` proved by the `zero:` block, at `k + 1` by the `succ
+  /// k, ih:` block with `k : ℕ` and `ih` (the goal at `k`) in context. `n`
+  /// stays in each case's context, unused. For [_proofSpec].
+  IrInductionProof? _inductionProof(
+    InductionStep s,
+    List<_Local> context,
+    IrTerm goal,
+  ) {
+    final position = _inductionVariable(s.variable, context);
+    final n = context[position];
+    final nat = Prelude.nat.term;
     // The goal as a function of `n`, at 0, at k and at k + 1.
     final body = _abstractOne(goal, n.fvar.id);
     IrTerm at(IrTerm value) => instantiate(body, value);
