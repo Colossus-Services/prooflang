@@ -95,6 +95,11 @@ final class _Local {
   /// variable: its telescope binder is implicit, so callers never pass it.
   bool implicit = false;
 
+  /// An `induction` variable inside its cases (since 0.31.0): it stays in
+  /// the context, so entries keep their positions, but no name resolves to
+  /// it, as Lean's `induction n with` removes `n` from both cases.
+  bool consumed = false;
+
   _Local(this.fvar, this.type, this.kind, {this.span, this.bound});
 
   String get name => fvar.name;
@@ -1139,7 +1144,7 @@ final class _ModuleElaborator {
           return null;
         }
         return _calcProof(step, _reopenContext(theorem), theorem.statement);
-      case CasesStep() || SplitStep():
+      case CasesStep() || SplitStep() || InductionStep():
         // In a context (a structured proof's closing step, or a claim's),
         // or as a theorem's whole proof.
         final List<_Local> locals;
@@ -1153,8 +1158,8 @@ final class _ModuleElaborator {
             Diagnostic(
               SemanticCodes.unsupportedConstruct,
               step.span,
-              '`cases` and `split` are for theorems; prove a law with a '
-              'strategy or `by:`',
+              '`cases`, `split` and `induction` are for theorems; prove a '
+              'law with a strategy or `by:`',
             ),
           );
           return null;
@@ -1163,9 +1168,11 @@ final class _ModuleElaborator {
           for (final l in locals) l.fvar,
         ]);
         try {
-          return step is CasesStep
-              ? _casesProof(step, locals, open)
-              : _splitProof(step as SplitStep, locals, open);
+          return switch (step) {
+            CasesStep() => _casesProof(step, locals, open),
+            InductionStep() => _inductionProof(step, locals, open),
+            _ => _splitProof(step as SplitStep, locals, open),
+          };
         } on _ElabError {
           return null;
         }
@@ -1555,7 +1562,9 @@ final class _ModuleElaborator {
     // A `cases`/`split` closing step is elaborated in the context the steps
     // leave (its disjunction and branches mention the claims), so it is
     // planned there, as a goal of its own.
-    if (p.conclusion is CasesStep || p.conclusion is SplitStep) {
+    if (p.conclusion is CasesStep ||
+        p.conclusion is SplitStep ||
+        p.conclusion is InductionStep) {
       goalChanged = true;
     }
     // The goal the steps leave, under the context they leave.
@@ -1620,6 +1629,166 @@ final class _ModuleElaborator {
       disjunctionId: _hasher.hashSequent(_finishTelescope(context), closed),
       span: c.span,
     );
+  }
+
+  /// `induction n` on [goal] (open) under [context] (since 0.31.0): `n` a
+  /// variable of ℕ in [context] that no later entry mentions (Lean would
+  /// revert such a hypothesis into the goal, changing the cases' shape);
+  /// the goal at `0` proved by the `zero:` block, at `k + 1` by the `succ
+  /// k, ih:` block with `k : ℕ` and `ih` (the goal at `k`) in context. `n`
+  /// stays in each case's context, unused. For [_proofSpec].
+  IrInductionProof? _inductionProof(
+    InductionStep s,
+    List<_Local> context,
+    IrTerm goal,
+  ) {
+    final name = s.variable.name;
+    final position = context.lastIndexWhere((l) => l.fvar.name == name);
+    if (position < 0) {
+      _fail(
+        SemanticCodes.unknownName,
+        s.variable.span,
+        "'induction' on '$name', which is not in the context",
+      );
+    }
+    final n = context[position];
+    final nat = Prelude.nat.term;
+    final type = _unifier.whnf(_meta.instantiate(n.type));
+    if (n.kind != ContextKind.variable ||
+        type is! IrConst ||
+        type.ref != Prelude.nat.ref) {
+      _fail(
+        TypeCodes.typeMismatch,
+        s.variable.span,
+        "'induction' needs a variable of ℕ, but '$name' is "
+        '${n.kind == ContextKind.variable ? 'of type ${_pp(type)}' : 'a hypothesis'}',
+      );
+    }
+    bool mentions(IrTerm t) {
+      var found = false;
+      visitTerm(_meta.instantiate(t), (x, _) {
+        if (x is IrFVar && x.id == n.fvar.id) found = true;
+      });
+      return found;
+    }
+
+    for (final later in context.sublist(position + 1)) {
+      if (mentions(later.type)) {
+        _fail(
+          TypeCodes.typeMismatch,
+          s.variable.span,
+          "'induction' on '$name', which '${later.fvar.name}' mentions",
+          hints: [
+            'state it in the goal instead (`… → …`), and `intro` it in each '
+                'case',
+          ],
+        );
+      }
+    }
+    // The goal as a function of `n`, at 0, at k and at k + 1.
+    final body = _abstractOne(goal, n.fvar.id);
+    IrTerm at(IrTerm value) => instantiate(body, value);
+    final ids = [for (final l in context) l.fvar.id];
+    final zeroGoal = at(IrNatLit(BigInt.zero, nat));
+    // `n` is not nameable in either case ([_Local.consumed]), as in Lean:
+    // a step mentioning it would be accepted here and fail there. (So
+    // `succ n, ih` reusing its name shadows nothing either.)
+    n.consumed = true;
+    try {
+      return _inductionCases(s, context, position, goal, body, ids, zeroGoal);
+    } finally {
+      n.consumed = false;
+    }
+  }
+
+  /// The two cases of [_inductionProof], on the variable at [position] of
+  /// [context]: [goal] is the goal (open), [body] it as a function of the
+  /// variable (bound variable 0), [zeroGoal] it at 0, [ids] the context's
+  /// variables.
+  IrInductionProof? _inductionCases(
+    InductionStep s,
+    List<_Local> context,
+    int position,
+    IrTerm goal,
+    IrTerm body,
+    List<int> ids,
+    IrTerm zeroGoal,
+  ) {
+    final n = context[position];
+    final nat = Prelude.nat.term;
+    IrTerm at(IrTerm value) => instantiate(body, value);
+    final mark = _locals.length;
+    final IrStructuredProof? zero;
+    try {
+      zero = _structuredSteps(s.zero, [...context], zeroGoal, ownGoal: true);
+    } finally {
+      _locals.removeRange(mark, _locals.length);
+    }
+    final IrStructuredProof? succ;
+    final IrTerm hypothesisType, succGoal;
+    try {
+      final k = _push(
+        s.predecessor.name,
+        nat,
+        ContextKind.variable,
+        span: s.predecessor.span,
+      );
+      hypothesisType = at(k.fvar);
+      final ih = _push(
+        s.hypothesis.name,
+        hypothesisType,
+        ContextKind.hypothesis,
+        span: s.hypothesis.span,
+      );
+      // `↑n` becomes `↑k + 1`, not `↑(k + 1)`: casts at the leaves, as the
+      // elaborator writes them everywhere else, so `ih`'s `↑k` and the
+      // goal's are one atom of the arithmetic. Only a cast of `n` itself:
+      // a cast of a compound term (`↑(2 * n)`, from a function's argument)
+      // stays whole. Lean's goal states `↑(k + 1)`: the codegen rewrites
+      // exactly those by `Nat.cast_succ` ([IrInductionProof.castsPushed]).
+      var castsPushed = false;
+      final leafCasts = transformTerm(_meta.instantiate(goal), (t, _) {
+        if (t case IrCoe(term: IrFVar(:final id), :final targetType)
+            when id == n.fvar.id) {
+          castsPushed = true;
+          return IrBinary(
+            IrBinaryOp.add,
+            IrCoe(k.fvar, targetType),
+            IrNatLit(BigInt.one, targetType),
+          );
+        }
+        return null;
+      });
+      succGoal = instantiate(
+        _abstractOne(leafCasts, n.fvar.id),
+        IrBinary(IrBinaryOp.add, k.fvar, IrNatLit(BigInt.one, nat)),
+      );
+      succ = _structuredSteps(
+        s.succ,
+        [...context, k, ih],
+        succGoal,
+        ownGoal: true,
+      );
+      if (zero == null || succ == null) return null;
+      return IrInductionProof(
+        position,
+        s.predecessor.name,
+        s.hypothesis.name,
+        nat,
+        _finish(_abstractAll(zeroGoal, ids), s.span),
+        _finish(_abstractAll(hypothesisType, [...ids, k.fvar.id]), s.span),
+        _finish(
+          _abstractAll(succGoal, [...ids, k.fvar.id, ih.fvar.id]),
+          s.span,
+        ),
+        zero,
+        succ,
+        castsPushed: castsPushed,
+        span: s.span,
+      );
+    } finally {
+      _locals.removeRange(mark, _locals.length);
+    }
   }
 
   /// `split` on [goal] (open) under [context]: an `A ∧ B` goal as `A` and
@@ -2019,7 +2188,11 @@ final class _ModuleElaborator {
     // `_` binds nothing nameable: a wildcard is never referenced.
     if (name == '_') return null;
     for (var i = _locals.length - 1; i >= 0; i--) {
-      if (_locals[i].name == name) return _locals[i];
+      // A consumed `induction` variable hides nothing outer either: Lean
+      // has no `n` there at all, so neither does ProofLang.
+      if (_locals[i].name == name) {
+        return _locals[i].consumed ? null : _locals[i];
+      }
     }
     return null;
   }

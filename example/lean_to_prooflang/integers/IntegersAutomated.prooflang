@@ -107,3 +107,19 @@ proof congruent_mul:
     have hc: c = d + n * m
     use b * m + k * d + n * k * m
     strategy automatic
+
+-- Since 0.31.0, by induction on the exponent: the step is `congruent_mul`
+-- (found by `strategy search`) at `a^j` and `a`.
+theorem congruent_pow(n, a, b ∈ ℤ, h: Integers.Congruent(n, a, b), k ∈ ℕ): Integers.Congruent(n, a^k, b^k)
+
+proof congruent_pow:
+    induction k
+        zero:
+            use 0
+            strategy automatic
+        succ j, ih:
+            have step: Integers.Congruent(n, a^j * a, b^j * b)
+                strategy search
+            have left: a^(j + 1) = a^j * a
+            have right: b^(j + 1) = b^j * b
+            strategy automatic

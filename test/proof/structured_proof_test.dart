@@ -209,6 +209,184 @@ void main() {
     });
   });
 
+  group('induction (0.31.0)', () {
+    const source =
+        'definition sum(n ∈ ℕ) → ℕ:\n'
+        '    match n:\n'
+        '        0 ↦ 0\n'
+        '        k + 1 ↦ sum(k) + (k + 1)\n'
+        '\n'
+        'theorem gauss(n ∈ ℕ): 2 * sum(n) = n * (n + 1)\n'
+        '\n'
+        'proof gauss:\n'
+        '    induction n\n'
+        '        zero:\n'
+        '            strategy automatic\n'
+        '        succ k, ih:\n'
+        '            have step: sum(k + 1) = sum(k) + (k + 1)\n'
+        '            strategy automatic\n';
+
+    IrInductionProof inductionOf(Compilation c, String name) =>
+        moduleNamed(c, 'M').decls
+                .whereType<IrTheorem>()
+                .firstWhere((t) => t.ref.name == name)
+                .proof!
+            as IrInductionProof;
+
+    test('round-trip through the canonical printer', () {
+      final r = parseString(source);
+      expect(r.diagnostics, isEmpty);
+      final printed = const AstPrinter().printModule(r.module);
+      expect(printed, source);
+      expect(parseString(printed).module, r.module);
+    });
+
+    test('the IR: the goal at 0, at k with ih, and at k + 1', () {
+      final c = compileOne(source);
+      expectClean(c);
+      final i = inductionOf(c, 'gauss');
+      expect(i.variable, 0);
+      expect((i.predecessor, i.hypothesis), ('k', 'ih'));
+      expect(i.castsPushed, isFalse);
+      // `2 * sum(0) = 0 * (0 + 1)`, under the context `n`.
+      expect(i.zeroGoal, isA<IrBinary>());
+      expect(i.succ.steps.single, isA<IrHave>());
+    });
+
+    test('the generated Lean: induction … with, its two cases', () {
+      final out = lean(source);
+      expect(out, contains('  induction n with\n  | zero =>\n'));
+      expect(out, contains('  | succ k ih =>\n      have step : '));
+    });
+
+    test('a cast of the variable is pushed to the leaves', () {
+      // `↑n` at ℝ: the `succ` case states `↑k + 1`, and Lean's goal is
+      // rewritten by `Nat.cast_succ` first (those casts only).
+      const bernoulli =
+          'theorem t(x ∈ ℝ, hx: -1 ≤ x, n ∈ ℕ): 1 + n * x ≤ (1 + x)^n\n'
+          '\n'
+          'proof t:\n'
+          '    induction n\n'
+          '        zero:\n'
+          '            strategy automatic\n'
+          '        succ k, ih:\n'
+          '            strategy automatic\n';
+      final c = compileOne(bernoulli);
+      expectClean(c);
+      expect(inductionOf(c, 't').castsPushed, isTrue);
+      expect(
+        lean(bernoulli),
+        contains('  | succ k ih =>\n      simp only [Nat.cast_succ]\n'),
+      );
+    });
+
+    test('a predecessor named as the variable is renamed in Lean', () {
+      final out = lean(
+        'theorem t(k ∈ ℕ): k + 0 = k\n'
+        '\n'
+        'proof t:\n'
+        '    induction k\n'
+        '        zero:\n'
+        '            strategy automatic\n'
+        '        succ k, ih:\n'
+        '            strategy automatic\n',
+      );
+      expect(out, contains("  | succ k' ih =>\n"));
+    });
+
+    test('the variable must be a natural number in context', () {
+      final notNat = compileOne(
+        'theorem t(x ∈ ℝ): x = x\n'
+        '\n'
+        'proof t:\n'
+        '    induction x\n'
+        '        zero:\n'
+        '            strategy automatic\n'
+        '        succ k, ih:\n'
+        '            strategy automatic\n',
+      );
+      expect(errorCodes(notNat), contains(TypeCodes.typeMismatch.id));
+      final unknown = compileOne(
+        'theorem t(n ∈ ℕ): n = n\n'
+        '\n'
+        'proof t:\n'
+        '    induction m\n'
+        '        zero:\n'
+        '            strategy automatic\n'
+        '        succ k, ih:\n'
+        '            strategy automatic\n',
+      );
+      expect(errorCodes(unknown), contains(SemanticCodes.unknownName.id));
+    });
+
+    test('the variable is not nameable inside its cases', () {
+      // Lean's `induction n with` removes `n` from both cases: a step
+      // naming it would be accepted here and fail there.
+      for (final step in ['have h: n ≥ 0', 'use n']) {
+        for (final block in ['zero', 'succ']) {
+          final zero = block == 'zero' ? '            $step\n' : '';
+          final succ = block == 'succ' ? '            $step\n' : '';
+          final c = compileOne(
+            'theorem t(n ∈ ℕ): ∃ m ∈ ℕ: m ≥ 0\n'
+            '\n'
+            'proof t:\n'
+            '    induction n\n'
+            '        zero:\n'
+            '$zero'
+            '            strategy automatic\n'
+            '        succ k, ih:\n'
+            '$succ'
+            '            strategy automatic\n',
+          );
+          expect(
+            errorCodes(c),
+            contains(SemanticCodes.unknownName.id),
+            reason: '$step in $block',
+          );
+        }
+      }
+    });
+
+    test('no hypothesis may mention the variable', () {
+      // Lean would revert `h` into the goal, changing both cases.
+      final c = compileOne(
+        'theorem t(n ∈ ℕ, h: n > 0): n ≥ 1\n'
+        '\n'
+        'proof t:\n'
+        '    induction n\n'
+        '        zero:\n'
+        '            strategy automatic\n'
+        '        succ k, ih:\n'
+        '            strategy automatic\n',
+      );
+      expect(errorCodes(c), contains(TypeCodes.typeMismatch.id));
+    });
+
+    test('the cases must be `zero:` then `succ k, ih:`', () {
+      final r = parseString(
+        'theorem t(n ∈ ℕ): n = n\n'
+        '\n'
+        'proof t:\n'
+        '    induction n\n'
+        '        succ k, ih:\n'
+        '            strategy automatic\n'
+        '        zero:\n'
+        '            strategy automatic\n',
+      );
+      expect(r.diagnostics, isNotEmpty);
+    });
+
+    test('`induction` stays an ordinary name, and a strategy', () {
+      expectClean(compileOne('definition induction(n ∈ ℕ) → ℕ: n\n'));
+      expectClean(
+        compileOne(
+          'theorem t(n ∈ ℕ): n + 0 = n\n'
+          'proof t: strategy induction(on = n)\n',
+        ),
+      );
+    });
+  });
+
   group('suppose, cases and split (0.26.0)', () {
     const source =
         'theorem unique(a, b ∈ ℝ, h: a ≤ b, k: b ≤ a): a = b\n'

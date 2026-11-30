@@ -214,6 +214,10 @@ String renderTable(
       case SplitStep(:final left, :final right):
         step(left);
         step(right);
+      // Two cases, each a structured proof (since 0.31.0).
+      case InductionStep(:final zero, :final succ):
+        step(zero);
+        step(succ);
     }
   }
 

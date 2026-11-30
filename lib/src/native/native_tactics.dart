@@ -470,6 +470,30 @@ final class _FieldSimp extends _Tactic {
   const _FieldSimp(this.text);
 }
 
+/// `push_cast` on the goal (since 0.31.0): casts ℕ → ℝ moved to the leaves
+/// (`↑(k + 1)` to `↑k + 1`, `↑(m * n)` to `↑m * ↑n`, `↑0` to `0`), by
+/// rewriting with the ℝ helpers of `NativeReal.lean` ([rules]), in rounds
+/// until nothing changes ([maxRounds] at most), the goal left open as
+/// Lean's leaves it. It never fails, as Lean's does not: nothing to
+/// move leaves the goal as it is. Not moved: a numeral `↑2` (Mathlib's
+/// `Nat.cast_ofNat` takes an `AtLeastTwo` instance, which the native
+/// tactics cannot synthesize), which the ℝ ring reads as `2` anyway.
+final class _PushCast extends _Tactic {
+  const _PushCast();
+
+  /// The most rounds of [rules]: each moves at least one cast.
+  static const maxRounds = 16;
+
+  /// The helpers, in order.
+  static const rules = [
+    'ProofLang.Native.Real.natCast_succ',
+    'ProofLang.Native.Real.natCast_add',
+    'ProofLang.Native.Real.natCast_mul',
+    'ProofLang.Native.Real.natCast_zero',
+    'ProofLang.Native.Real.natCast_one',
+  ];
+}
+
 sealed class _Term {
   const _Term();
 }
@@ -999,6 +1023,9 @@ final class _TacticParser {
       // so it stays the prover's (a [_Finish]).
       case 'field_simp' when !RegExp(r'\bat\b').hasMatch(rest):
         return _FieldSimp(t);
+      // At the goal, with no simp lemmas of its own (since 0.31.0).
+      case 'push_cast' when rest.isEmpty:
+        return const _PushCast();
     }
     return _Finish(t);
   }
@@ -1809,6 +1836,37 @@ final class _Run {
         if (cleared != null) return cleared;
         // Not a quotient equation: the prover, as for any finishing tactic.
         return _step(_Finish(text), g);
+      case _PushCast():
+        // Rounds of the rules until nothing changes: within a round, each
+        // rule rewrites the instances of its first match only (`↑(a + 1)`,
+        // then `↑(b + 1)` the next round), and a rule may expose work for
+        // an earlier one (`↑(m * (n + 1))`). The goal stays open even when
+        // its sides become the same: Lean's `push_cast` leaves `↑k + 1 =
+        // ↑k + 1` too (checked against Lean 4.36.0 and Mathlib), for the
+        // tactic after it.
+        var goal = g;
+        Expr Function(Expr) wrap = (p) => p;
+        final rewrite = _Rewrite([
+          for (final r in _PushCast.rules) (_Name(r), false),
+        ], rfl: false);
+        for (var round = 0; round < _PushCast.maxRounds; round++) {
+          final _Split split;
+          try {
+            split = _rewriteTactic(goal, rewrite);
+          } on _Unsupported {
+            break; // Nothing (more) to move, or no ℝ helpers.
+          }
+          final (goals, build) = split;
+          final outer = wrap;
+          if (goals.isEmpty) {
+            final closed = build(const []);
+            return (const [], (_) => outer(closed));
+          }
+          goal = goals.single;
+          wrap = (p) => outer(build([p]));
+        }
+        final done = wrap;
+        return ([goal], (ps) => done(ps.single));
       case _Assumption():
         for (final h in g.context.reversed) {
           if (_defEq(_subst(tc.localOf(h).type), g.type)) {
@@ -2684,34 +2742,10 @@ final class _Run {
     return (next, congr);
   }
 
-  /// [e] with every occurrence of [pattern] (closed: no loose variables)
-  /// replaced by a new bound variable 0, for a rewrite's motive (see
-  /// [_rewriteOnce]); under binders, the index rises.
-  static Expr _abstractTerm(Expr e, Expr pattern) {
-    Expr go(Expr x, int depth) {
-      if (x == pattern) return BVar(depth);
-      return switch (x) {
-        App(:final fn, :final arg) => App(go(fn, depth), go(arg, depth)),
-        Lam(:final name, :final type, :final body, :final info) => Lam(
-          name,
-          go(type, depth),
-          go(body, depth + 1),
-          info,
-        ),
-        Pi(:final name, :final type, :final body, :final info) => Pi(
-          name,
-          go(type, depth),
-          go(body, depth + 1),
-          info,
-        ),
-        _ => x.hasLooseBVars ? x : liftLooseBVars(x, 1),
-      };
-    }
-
-    // Loose variables of [e] (none: goals are closed over locals) would
-    // need lifting; leaves are lifted above for safety.
-    return go(e, 0);
-  }
+  /// [e] with every occurrence of [pattern] abstracted, for a rewrite's
+  /// motive (see [_rewriteOnce]): [abstractOccurrences].
+  static Expr _abstractTerm(Expr e, Expr pattern) =>
+      abstractOccurrences(e, pattern);
 
   /// [e] with each recursor application whose major premise reduces to a
   /// constructor taken one step (`Nat.rec z s (k + 1)` → `s k (Nat.rec z s
@@ -3411,7 +3445,10 @@ final class _Run {
         // number (`(N : ℝ)` is `↑N`). Anything else is elaborated at the
         // type, as Lean does: its leaves get the casts (`(n + 1 : ℝ)` is
         // `↑n + 1`, `(1 / 2 : ℝ)` real division), never the whole term.
-        if (term is! _Name) {
+        // An ascription inside fixes its own type, so it is cast whole,
+        // like a name (since 0.31.0: `((k + 1 : ℕ) : ℝ)` is `↑(k + 1)`, as
+        // Lean's `induction` states the `succ` case).
+        if (term is! _Name && term is! _AscriptionTerm) {
           final e = _elaborate(term, g, target);
           if (!_unify(_inferType(_subst(e)), target)) {
             throw const _Unsupported('an ascription at another type');

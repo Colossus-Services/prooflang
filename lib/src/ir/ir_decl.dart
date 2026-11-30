@@ -188,6 +188,46 @@ final class IrCasesProof extends IrProofSpec {
   });
 }
 
+/// `induction n` (a closing step, since 0.31.0): the goal proved for `n =
+/// 0` by [zero] (of [zeroGoal], under the context) and for `n = k + 1` by
+/// [succ] (of [succGoal], under the context, `k` named [predecessor] and
+/// `ih : G(k)` named [hypothesis], its type [hypothesisType] under the
+/// context and `k`). [variable] is `n`'s position in the context (0 the
+/// first entry); no later entry mentions it. [natType] is ℕ, `n`'s type
+/// and `k`'s.
+///
+/// [succGoal] has its casts of `n` at the leaves, `↑k + 1` for `↑n`
+/// ([castsPushed] when there were any), where Lean's `induction` states
+/// `↑(k + 1)`: Lean's `simp only [Nat.cast_succ]` turns the one into the
+/// other (those casts only, as here), and the
+/// native build proves it with `Nat.cast_succ`.
+final class IrInductionProof extends IrProofSpec {
+  final bool castsPushed;
+  final int variable;
+  final String predecessor;
+  final String hypothesis;
+  final IrTerm natType;
+  final IrTerm zeroGoal;
+  final IrTerm hypothesisType;
+  final IrTerm succGoal;
+  final IrStructuredProof zero;
+  final IrStructuredProof succ;
+
+  const IrInductionProof(
+    this.variable,
+    this.predecessor,
+    this.hypothesis,
+    this.natType,
+    this.zeroGoal,
+    this.hypothesisType,
+    this.succGoal,
+    this.zero,
+    this.succ, {
+    required this.castsPushed,
+    super.span,
+  });
+}
+
 /// `split` (a closing step): the goal `A ∧ B` proved by [left] (of `A`)
 /// and [right] (of `B`), or `A ↔ B` by [left] (of `A → B`) and [right] (of
 /// `B → A`, [iff]); each a structured proof under the context, its goal

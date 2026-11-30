@@ -32,7 +32,7 @@ void main() {
       final out = StringBuffer();
       final code = await runCli(['verify', dir], out: out, err: out);
       expect(code, 0, reason: '$out');
-      expect('$out', contains('23 obligations: 23 verified, 0 failed, 0 open'));
+      expect('$out', contains('24 obligations: 24 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test(

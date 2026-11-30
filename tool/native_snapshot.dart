@@ -108,6 +108,9 @@ const snapshotRoots = [
   'Int.emod_add_ediv_mul', 'Int.emod_nonneg', 'Int.emod_lt_of_pos',
   'Int.emod_two_eq', 'Int.ediv_emod_unique', 'Int.ne_of_lt', 'Int.ne_of_gt',
   'Int.lt_or_le',
+  // Since 0.31.0: `x ^ (e + 1) = x ^ e * x` at ℤ, for an induction's `succ`
+  // case (no definitional equality: `Int.pow` is `Nat.pow` on `|x|`).
+  'Int.pow_succ',
   // Commutative-semiring normalisation by reflection (sums of monomials).
   'Nat.Internal.SOM.Expr.eq_of_toPoly_eq', 'Nat.Internal.SOM.Expr.num',
   'Nat.Internal.SOM.Expr.var', 'Nat.Internal.SOM.Expr.add',
@@ -242,6 +245,12 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.neg_congr\'',
   'ProofLang.Native.Real.pow_congr\'',
   'ProofLang.Native.Real.eq_of_rewritten',
+  // Since 0.31.0: casts ℕ → ℝ at the leaves, for `induction`'s `succ` case
+  // and `push_cast`.
+  'ProofLang.Native.Real.natCast_succ', 'ProofLang.Native.Real.natCast_add',
+  'ProofLang.Native.Real.natCast_mul', 'ProofLang.Native.Real.natCast_zero',
+  'ProofLang.Native.Real.natCast_one',
+  'ProofLang.Native.Real.mul_le_mul_of_nonneg_right',
 ];
 
 /// Writes `init_snapshot.plcert` (from `Init`), or with `--mathlib`

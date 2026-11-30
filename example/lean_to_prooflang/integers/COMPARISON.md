@@ -31,7 +31,7 @@ where `/` and `%` are Euclidean (`0 ≤ a % b`) and `∣` unfolds to
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
 | [`Integers.prooflang`](Integers.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (13/13), ProofLang's kernel without Lean (13/13), and `verify --offline` (13/13) |
-| [`IntegersAutomated.prooflang`](IntegersAutomated.prooflang) | ten of them again in ProofLang's structured steps (Bézout, `div_add_mod` and `congruent_pow` stay cited) | Lean (10/10) and ProofLang's kernel without Lean (10/10) |
+| [`IntegersAutomated.prooflang`](IntegersAutomated.prooflang) | eleven of them again in ProofLang's structured steps (Bézout and `div_add_mod` stay cited; `congruent_pow` since 0.31.0, by an `induction` step) | Lean (11/11) and ProofLang's kernel without Lean (11/11) |
 
 ## Without Lean
 
@@ -39,6 +39,7 @@ where `/` and `%` are Euclidean (`0 ≤ a % b`) and `∣` unfolds to
 |---|---|---|
 | v0.29.0 | 3 of 13 (the automated module did not compile) | 13 of 13 |
 | v0.30.0 | **23 of 23** | **23 of 23** |
+| v0.31.0 | **24 of 24** (`congruent_pow` by `induction`) | **24 of 24** |
 
 v0.29.0 proved natively only `even_add`, `odd_mul` and `bezout`. Its
 native elaborator had no `/`, `%` or `∣` at ℤ. And the automated module did
@@ -124,10 +125,34 @@ proof congruent_add:
     strategy automatic
 ```
 
+## Since 0.31.0: `congruent_pow` by induction
+
+```
+proof congruent_pow:
+    induction k
+        zero:
+            use 0
+            strategy automatic
+        succ j, ih:
+            have step: Integers.Congruent(n, a^j * a, b^j * b)
+                strategy search
+            have left: a^(j + 1) = a^j * a
+            have right: b^(j + 1) = b^j * b
+            strategy automatic
+```
+
+- **`step`** is `congruent_mul` at `a^j` and `a`, found by `strategy
+  search`, with `ih` and `h` as its premises.
+- **`left` and `right`** are no definitional equalities at ℤ: `Int.pow`
+  is `Nat.pow` on the absolute value, not a recursion on the exponent.
+  Natively, the ℤ ring rewrites `x^(e + 1)` by Init's `Int.pow_succ`.
+- **The goal** is `step` once both powers are rewritten. Natively, all
+  the equations in context are rewritten at once, then an assumption
+  closes it. In Lean, the portfolio closes it. Without the two claims,
+  neither does.
+
 ## Limits
 
-- `congruent_pow` stays a tactic proof: ProofLang has no induction step
-  yet.
 - The case split covers one term with a few consecutive values
   (`n % 3 = 0 ∨ n % 3 = 1 ∨ n % 3 = 2`). It is no decision procedure like
   `omega`: `n % 2 = 1 → n % 4 = 1 ∨ n % 4 = 3` needs Lean.

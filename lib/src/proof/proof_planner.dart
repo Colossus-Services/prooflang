@@ -220,6 +220,66 @@ final class CasesPlan extends ProofPlan {
   );
 }
 
+/// `induction n` (since 0.31.0): the goal at `n = 0`, [zeroGoal], by [zero]
+/// under [context]; at `n = k + 1`, [succGoal], by [succ] under [context],
+/// `k` ([predecessor]) and `ih : G(k)` ([hypothesis], of
+/// [hypothesisType]). [variable]: `n`'s position in [context]; [natType]
+/// the type ℕ (the predecessor's). Not [InductionPlan], `strategy
+/// induction`'s, where Lean finds the cases' proofs.
+final class InductionCasesPlan extends ProofPlan {
+  /// [succGoal]'s casts of `n` pushed to the leaves (see
+  /// [IrInductionProof.castsPushed]).
+  final bool castsPushed;
+  final int variable;
+  final String predecessor;
+  final String hypothesis;
+  final IrTerm natType;
+  final IrTerm zeroGoal;
+  final IrTerm hypothesisType;
+  final IrTerm succGoal;
+  final ProofPlan zero;
+  final ProofPlan succ;
+  final List<IrContextEntry> context;
+
+  const InductionCasesPlan(
+    this.variable,
+    this.predecessor,
+    this.hypothesis,
+    this.natType,
+    this.zeroGoal,
+    this.hypothesisType,
+    this.succGoal,
+    this.zero,
+    this.succ,
+    this.context, {
+    required this.castsPushed,
+  });
+
+  /// The context of the `succ` case: [context], then `k : ℕ` and `ih`.
+  List<IrContextEntry> get succContext => inductionSuccContext(
+    context,
+    predecessor,
+    natType,
+    hypothesis,
+    hypothesisType,
+  );
+}
+
+/// [context], then the `succ` case's `k : ℕ` ([natType]) and its induction
+/// hypothesis: the context [InductionCasesPlan.succ] is planned in, and the
+/// codegen and the native build prove it in.
+List<IrContextEntry> inductionSuccContext(
+  List<IrContextEntry> context,
+  String predecessor,
+  IrTerm natType,
+  String hypothesis,
+  IrTerm hypothesisType,
+) => [
+  ...context,
+  IrContextEntry(IrBinder(predecessor, natType), ContextKind.variable),
+  IrContextEntry(IrBinder(hypothesis, hypothesisType), ContextKind.hypothesis),
+];
+
 /// `split`: the goal's parts, [leftGoal] by [left] and [rightGoal] by
 /// [right], under [context]; `A ↔ B` ([iff]) as `A → B` and `B → A`.
 final class SplitPlan extends ProofPlan {
@@ -652,6 +712,48 @@ final class ProofPlanner {
           branch(c.disjunction.left, c.left, 'left'),
           branch(c.disjunction.right, c.right, 'right'),
           List.unmodifiable(o.context),
+        );
+      case final IrInductionProof i:
+        // Each case an obligation of its own: `zero` under the context,
+        // `succ` under it, `k` and `ih`.
+        final zero = plan(
+          IrObligation(
+            id: '${o.id}:zero',
+            origin: o.origin,
+            context: o.context,
+            goal: i.zeroGoal,
+            proof: i.zero,
+            span: i.span,
+          ),
+        );
+        final succ = plan(
+          IrObligation(
+            id: '${o.id}:succ',
+            origin: o.origin,
+            context: inductionSuccContext(
+              o.context,
+              i.predecessor,
+              i.natType,
+              i.hypothesis,
+              i.hypothesisType,
+            ),
+            goal: i.succGoal,
+            proof: i.succ,
+            span: i.span,
+          ),
+        );
+        return InductionCasesPlan(
+          i.variable,
+          i.predecessor,
+          i.hypothesis,
+          i.natType,
+          i.zeroGoal,
+          i.hypothesisType,
+          i.succGoal,
+          zero,
+          succ,
+          List.unmodifiable(o.context),
+          castsPushed: i.castsPushed,
         );
       case final IrSplitProof s:
         ProofPlan part(IrTerm goal, IrStructuredProof body, String side) =>

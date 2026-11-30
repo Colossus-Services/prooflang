@@ -1057,6 +1057,55 @@ final class Parser {
     return (left, right);
   }
 
+  /// The indented `zero:` and `succ k, ih:` blocks after `induction n`
+  /// (from [start], the step's), each a structured proof, through the
+  /// block's DEDENT. For [_parseProofStep].
+  InductionStep _parseInduction(int start, Identifier variable) {
+    const what = "'induction'";
+    _expectIndent('with the `zero:` and `succ k, ih:` cases of $what');
+    void label(String word, String hint) {
+      if (!_atWord(word)) {
+        _fail(
+          ParseCodes.expectedProofStep,
+          'expected `$hint` in $what',
+          hints: [
+            '$what is followed by a `zero:` block, then a `succ k, ih:` one',
+          ],
+        );
+      }
+      _advance();
+    }
+
+    label('zero', 'zero:');
+    _expectColon('after `zero`');
+    _expectLineEnd('after `zero:`');
+    _expectIndent('with the proof of the `zero` case');
+    final zero = _parseStructuredProof();
+    while (_accept(TokenKind.newline)) {}
+    label('succ', 'succ k, ih:');
+    final predecessor = _expectIdentifier("after 'succ'");
+    _expect(
+      TokenKind.comma,
+      'after the predecessor name',
+      hints: ['name the predecessor and the hypothesis: `succ k, ih:`'],
+    );
+    final hypothesis = _expectIdentifier('naming the induction hypothesis');
+    _expectColon('after the induction hypothesis name');
+    _expectLineEnd('after `succ k, ih:`');
+    _expectIndent('with the proof of the `succ` case');
+    final succ = _parseStructuredProof();
+    while (_accept(TokenKind.newline)) {}
+    _expectDedent('after the `succ` case of $what');
+    return InductionStep(
+      _spanFrom(start),
+      variable,
+      zero,
+      predecessor,
+      hypothesis,
+      succ,
+    );
+  }
+
   /// One step of a structured proof, at its keyword ([_atStructuredStepStart]).
   StructuredStep _parseClaim() {
     final keyword = _current.lexeme;
@@ -1213,6 +1262,16 @@ final class Parser {
       _expectLineEnd("after 'split'");
       final (left, right) = _parseBranches("'split'");
       return SplitStep(_spanFrom(start), left, right);
+    }
+    // `induction n`, then its `zero:` and `succ k, ih:` blocks (since
+    // 0.31.0).
+    if (_atWord('induction') &&
+        _peek().kind == TokenKind.identifier &&
+        _peek(2).kind == TokenKind.newline) {
+      _advance(); // 'induction'
+      final variable = _expectIdentifier("after 'induction'");
+      _expectLineEnd('after the induction variable');
+      return _parseInduction(start, variable);
     }
     if (_atWord('strategy')) {
       _advance();

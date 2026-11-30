@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.30.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.31.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -197,7 +197,15 @@ proof.
   Divisibility with negatives, parity, Euclidean division (`/` and `%`),
   congruences kept by `+`, `·` and powers, and Bézout's identity from
   Mathlib. The structured proofs give witnesses for `a ∣ b` and prove
-  claims by steps of their own. Since 0.30.0, all 23 obligations are
+  claims by steps of their own. Since 0.30.0, all its obligations are
+  proved with Lean and also without it (24 since 0.31.0, with
+  `congruent_pow` by an `induction` step).
+- **Proofs by induction**
+  ([`example/lean_to_prooflang/sums/`](example/lean_to_prooflang/sums/COMPARISON.md)).
+  Sums defined by recursion (of the naturals, of the odd numbers, of the
+  squares, of the powers of two), `n < 2ⁿ`, and Bernoulli's inequality
+  over ℝ. The structured proofs use ProofLang's `induction` step, with a
+  `zero:` and a `succ k, ih:` case. Since 0.31.0, all 12 obligations are
   proved with Lean and also without it.
 
 All of it is kernel-verified, and the comparisons are reported honestly.

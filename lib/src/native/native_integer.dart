@@ -326,6 +326,81 @@ extension _IntegerArithmetic on NativeProver {
     return proof;
   }
 
+  /// A proof of the equation [goal] over ℤ with its first power `x ^ (e +
+  /// 1)` rewritten to `x ^ e * x` by Init's `Int.pow_succ`, then by
+  /// [NativeProver._intRing] (which rewrites the next one), or null when
+  /// there is none. Not a definitional equality: `Int.pow` goes through
+  /// `Nat.pow` on the absolute value, not by recursion on the exponent.
+  /// For [NativeProver._intRing], when the direct identity fails: `a ^ (j +
+  /// 1) = a ^ j * a`, an induction's `succ` case.
+  Expr? _intRingByPowSucc(TypeChecker tc, Expr goal) {
+    if (_intEquation(tc, goal) == null) return null;
+    // The first `x ^ (e + 1)` at ℤ, outside binders, `e` no numeral: the
+    // power, `x` and `e`.
+    (Expr, Expr, Expr)? found;
+    void visit(Expr t) {
+      if (found != null || t.hasLooseBVars) return;
+      final (h, xs) = appSpine(t);
+      if (h is Const &&
+          '${h.name}' == 'HPow.hPow' &&
+          xs.length == 6 &&
+          _isInt(xs[0]) &&
+          _isNat(xs[1])) {
+        final (add, ys) = appSpine(xs[5]);
+        if (add is Const &&
+            '${add.name}' == 'HAdd.hAdd' &&
+            ys.length == 6 &&
+            NativeProver._literalOf(ys[5]) == BigInt.one &&
+            NativeProver._literalOf(ys[4]) == null) {
+          found = (t, xs[4], ys[4]);
+          return;
+        }
+      }
+      // The arguments only: the head is a constant or a local (a binder's
+      // body has loose variables, and is skipped above).
+      for (final x in xs) {
+        visit(x);
+      }
+    }
+
+    visit(goal);
+    if (found == null) return null;
+    final (power, x, e) = found!;
+    // `x ^ e.succ = x ^ e * x` (Init states `e.succ`): the kernel takes it
+    // at the goal's `x ^ (e + 1)`, the same power by unfolding `+`. Its
+    // right side as Init states it.
+    final eq = mkApp(NativeProver._c('Int.pow_succ'), [x, e]);
+    final (_, sides) = appSpine(tc.whnfCore(tc.infer(eq)));
+    if (sides.length != 3 || !NativeProver._defEqWithin(tc, sides[1], power)) {
+      return null;
+    }
+    final body = abstractOccurrences(goal, power);
+    final rewritten = instantiate1(body, sides[2]);
+    final proof = _intRing(tc, rewritten);
+    if (proof == null) return null;
+    final integer = NativeProver._c('Int');
+    final rewrite = mkApp(
+      NativeProver._c('congrArg', [
+        NativeProver._one.single,
+        NativeProver._one.single,
+      ]),
+      [
+        integer,
+        Sort(Level.zero),
+        power,
+        sides[2],
+        Lam(KName.parse('z'), integer, body),
+        eq,
+      ],
+    );
+    return mkApp(NativeProver._c('Eq.mpr', [Level.zero]), [
+      goal,
+      rewritten,
+      rewrite,
+      proof,
+    ]);
+  }
+
   /// A proof of `a ≠ b` over ℤ from `a < b` or `b < a` by
   /// [NativeProver._intLinear] (`Int.ne_of_lt`, `Int.ne_of_gt`), or null:
   /// `b ≠ 0` from `b > 0`, Lean's `omega` on a premise. A closer of

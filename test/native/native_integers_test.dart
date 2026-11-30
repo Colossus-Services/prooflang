@@ -33,6 +33,8 @@ theorem below(b ∈ ℤ, hb: b < -1): b ≠ 0
 theorem halved(a ∈ ℤ, h: 2 * a = 2): a = 2
 theorem either(n ∈ ℤ, h: n = 1): n = 1 ∨ n = 5
 theorem crowded(n, a, b, c, d, k, m, x₁, x₂, x₃, x₄, x₅, x₆, x₇, x₈, x₉ ∈ ℤ, e₁: x₁ = 1, e₂: x₂ = 2, e₃: x₃ = 3, e₄: x₄ = 4, e₅: x₅ = 5, e₆: x₆ = 6, e₇: x₇ = 7, e₈: x₈ = 8, e₉: x₉ = 9, hk: a - b = n * k, hm: c - d = n * m): a + c - (b + d) = n * (k + m)
+theorem successor(a ∈ ℤ, j ∈ ℕ): a^(j + 1) = a^j * a
+theorem successors(a, b ∈ ℤ, j ∈ ℕ): a^(j + 1) - b^(j + 1) = a * a^j - b^j * b
 theorem cancelled(a ∈ ℤ, h: 2 * a = 2): a = 1
 theorem quarters(n ∈ ℤ, h: n % 2 = 1): n % 4 = 1 ∨ n % 4 = 3
 ''';
@@ -129,6 +131,13 @@ theorem quarters(n ∈ ℤ, h: n % 2 = 1): n % 4 = 1 ∨ n % 4 = 3
       // and `3` of `n % 4`): no closer here is a decision procedure.
       expect(prover('cancelled'), isFalse);
       expect(prover('quarters'), isFalse);
+    });
+
+    test('`x ^ (e + 1)` is `x ^ e * x`, by `Int.pow_succ` (0.31.0)', () {
+      // No definitional equality at ℤ (`Int.pow` is `Nat.pow` on `|x|`):
+      // rewritten, then a ring identity.
+      expect(prover('successor'), isTrue);
+      expect(prover('successors'), isTrue);
     });
 
     test('nothing false is proved', () {

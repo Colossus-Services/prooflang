@@ -581,6 +581,34 @@ proof abs_bounds:
   or `A ↔ B` (blocks for `A → B` and `B → A`). Lean: `refine ⟨?_, ?_⟩` or
   `constructor`.
 
+Since 0.30.0, `use` also answers a goal `a ∣ b`, with the `c` of `b = a ·
+c`. A claim may be proved by structured steps of its own, indented under
+it (`use`, `obtain`, …, then a closing step).
+
+Since 0.31.0, also proof by induction on a natural number:
+
+```
+proof gauss:
+    induction n
+        zero:                                     -- the goal at n = 0
+            strategy automatic
+        succ k, ih:                               -- ih: the goal at k
+            have step: sum(k + 1) = sum(k) + (k + 1)
+            strategy automatic                    -- the goal at k + 1
+```
+
+- **`induction n`** is a closing step on a variable `n` of ℕ in context.
+  The `zero:` block proves the goal at `0`. The `succ k, ih:` block proves
+  it at `k + 1`, with `k: ℕ` and `ih`, the goal at `k`, in context. Each
+  block is a structured proof of its own. Lean: `induction n with | zero
+  => … | succ k ih => …`. Natively: `Nat.rec`.
+- **No hypothesis may mention `n`**, as Lean would move it into the goal
+  and change both cases: state it in the goal (`P → Q`) instead.
+- **Casts of `n` go to the leaves** in the `succ` case: `↑n` becomes `↑k
+  + 1`, as the elaborator writes casts everywhere else, so that `ih`'s
+  `↑k` and the goal's are the same term. Lean's goal is rewritten by
+  `simp only [Nat.cast_succ]` first, which moves exactly those casts.
+
 ### 6.2 Calculations
 
 A `calc:` step proves a relation by a chain of links, each justified on

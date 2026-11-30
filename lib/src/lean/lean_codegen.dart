@@ -248,6 +248,8 @@ final class _ModuleWriter {
       :final left,
       :final right,
     ) => _specUsesSearch(left) || _specUsesSearch(right),
+    IrInductionProof(:final zero, :final succ) =>
+      _specUsesSearch(zero) || _specUsesSearch(succ),
     _ => false,
   };
 
@@ -359,6 +361,18 @@ final class _ModuleWriter {
         yield rightGoal;
         yield* _proofTerms(left);
         yield* _proofTerms(right);
+      case IrInductionProof(
+        :final zeroGoal,
+        :final hypothesisType,
+        :final succGoal,
+        :final zero,
+        :final succ,
+      ):
+        yield zeroGoal;
+        yield hypothesisType;
+        yield succGoal;
+        yield* _proofTerms(zero);
+        yield* _proofTerms(succ);
       case IrCalcProof(:final terms, :final proofs):
         yield* terms;
         for (final l in proofs) {
@@ -889,6 +903,38 @@ final class _ModuleWriter {
           _line('$pad·');
           _emitPlan(part, scope, parts, indent + 2, leanName, inSteps: true);
         }
+      // `induction n with | zero => … | succ k ih => …` (since 0.31.0). `n`
+      // stays in the ProofLang context of each case, unused (its goals
+      // have `0` and `k + 1` in its place), so the scope keeps its name:
+      // the entries stay aligned with their Lean names.
+      case InductionCasesPlan(
+        :final variable,
+        :final predecessor,
+        :final hypothesis,
+        :final zero,
+        :final succ,
+        context: final outer,
+      ):
+        final n = scope.nameAt(scope.length - outer.length + variable);
+        final inner = scope.child(predecessor).child(hypothesis);
+        final k = inner.nameAt(inner.length - 2), ih = inner.last;
+        _line('${pad}induction $n with');
+        _line('$pad| zero =>');
+        _emitPlan(zero, scope, outer, indent + 4, leanName, inSteps: true);
+        _line('$pad| succ $k $ih =>');
+        // `↑(k + 1)` as `↑k + 1`, as ProofLang states the case: exactly
+        // those casts, at any type (`push_cast` would also move casts the
+        // case does not, `↑(2 * (k + 1))`, leaving Lean's goal unlike
+        // ProofLang's).
+        if (plan.castsPushed) _line('$pad    simp only [Nat.cast_succ]');
+        _emitPlan(
+          succ,
+          inner,
+          plan.succContext,
+          indent + 4,
+          leanName,
+          inSteps: true,
+        );
       case LemmaPlan(:final tactic, :final lemmas, :final alternatives):
         final names = _lemmaNames(lemmas);
         _line('${pad}intros');
