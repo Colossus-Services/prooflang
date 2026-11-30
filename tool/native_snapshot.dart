@@ -278,6 +278,17 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.csSup_le',
   'ProofLang.Native.Real.exists_lt_of_lt_csSup',
   'ProofLang.Native.Real.sub_lt_self',
+  // Since 0.39.0: field identities (`_realFieldEq`).
+  'ProofLang.Native.Real.field_mul_inv_sub',
+  'ProofLang.Native.Real.field_term_zero',
+  'ProofLang.Native.Real.field_term_zero_neg',
+  'ProofLang.Native.Real.field_zero', 'ProofLang.Native.Real.field_one',
+  'ProofLang.Native.Real.field_mul_ne_zero',
+  'ProofLang.Native.Real.field_one_ne_zero',
+  'ProofLang.Native.Real.field_pow_ne_zero',
+  'ProofLang.Native.Real.field_cancel',
+  'ProofLang.Native.Real.field_ne_of_pos',
+  'ProofLang.Native.Real.field_ne_of_neg',
   'BddAbove', 'Set.Nonempty', 'upperBounds',
 ];
 

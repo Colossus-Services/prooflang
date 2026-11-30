@@ -628,6 +628,375 @@ extension _RealArithmetic on NativeProver {
     return null;
   }
 
+  /// A proof of the ℝ equation [goal] `L = R` with quotients anywhere in it,
+  /// each denominator nonzero (since 0.39.0): what Lean's `field_simp`
+  /// then `ring` do. Each `p / d` is read as `p · d⁻¹` ([_realInverses]),
+  /// `w = d⁻¹` an atom; with `D` the product of the denominators (each to
+  /// the highest power its inverse has), the identity
+  ///
+  ///     D · L = D · R + Σ cⱼ · (dⱼ · wⱼ − 1)
+  ///
+  /// is a ring identity for cofactors `cⱼ` found by cancelling each `tⱼ ·
+  /// wⱼ` (`tⱼ` standing for `dⱼ`) in `D · (L − R)`: what is left must vanish
+  /// once each `tⱼ` is `dⱼ` again. Then `L = R` from `D ≠ 0` and each `dⱼ ·
+  /// wⱼ − 1 = 0` (`field_cancel`, `field_mul_inv_sub`). A denominator is
+  /// nonzero by a hypothesis `d ≠ 0`, or `0 < d` (`d < 0`) by linear
+  /// arithmetic. Null when the goal has no quotient, a denominator is not
+  /// known nonzero, or `L = R` is no field identity. A closer of
+  /// [NativeProver._close], near the top only.
+  Expr? _realFieldEq(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    if (!_realHelpersAvailable) return null;
+    final (eq, sides) = appSpine(tc.whnfCore(goal));
+    if (eq is! Const || '${eq.name}' != 'Eq' || sides.length != 3) return null;
+    if (!_isReal(sides[0])) return null;
+    final (l, r) = (sides[1], sides[2]);
+    final lInverse = _realInverses(tc, l), rInverse = _realInverses(tc, r);
+    if (lInverse == null && rInverse == null) return null;
+    final (l2, pl) = lInverse ?? (l, _reflReal(l));
+    final (r2, pr) = rInverse ?? (r, _reflReal(r));
+    final atoms = <Expr>[];
+    final pL = _realPolynomial(_realTerm(tc, l2, atoms));
+    final pR = _realPolynomial(_realTerm(tc, r2, atoms));
+    if (pL == null || pR == null) return null;
+    final difference = _realSum(pL, pR, -Rational.one);
+    // The inverse atoms `d⁻¹`, by index, and their denominators `d`.
+    final denominators = <int, Expr>{};
+    for (var i = 0; i < atoms.length; i++) {
+      final (h, xs) = appSpine(atoms[i]);
+      if (h is Const &&
+          '${h.name}' == 'Inv.inv' &&
+          xs.length == 3 &&
+          _isReal(xs[0])) {
+        denominators[i] = xs[2];
+      }
+    }
+    if (denominators.isEmpty) return null;
+    // The polynomial check first, in Dart: most equations that reach here
+    // are no field identity, and the denominators' proofs run `linarith`.
+    final cleared = _clearedDenominators(difference, denominators.keys);
+    if (cleared == null) return null;
+    final (powers, cofactors, remainder) = cleared;
+    // The remainder, each `tⱼ` its `dⱼ` again, must vanish.
+    final dPolynomials = <int, _RealPolynomial>{};
+    for (final MapEntry(key: i, value: d) in denominators.entries) {
+      final p = _realPolynomial(_realTerm(tc, d, atoms));
+      if (p == null) return null;
+      dPolynomials[i] = p;
+    }
+    final substituted = _substituteDenominators(remainder, dPolynomials);
+    if (substituted == null || substituted.isNotEmpty) return null;
+    // Only the denominators `D` keeps must be nonzero (an inverse that
+    // cancelled out of `L − R` needs nothing). The facts once, for all.
+    final known = _facts(tc, hyps);
+    final facts = [
+      for (final (proof, type) in known) ..._realFactsOf(tc, proof, type),
+    ];
+    final nonzeroCache = <Expr, Expr?>{};
+    final nonzero = <int, Expr>{};
+    for (final MapEntry(key: i, value: k) in powers.entries) {
+      if (k == 0) continue;
+      final proof = _realNonzero(
+        tc,
+        denominators[i]!,
+        hyps,
+        known,
+        facts,
+        nonzeroCache,
+      );
+      if (proof == null) return null;
+      nonzero[i] = proof;
+    }
+
+    // The proof. `D ≠ 0`, `D` built as the helpers state it.
+    final one = _sideOf(tc, _helper('field_one'), 1);
+    var dExpr = one;
+    var dProof = _helper('field_one_ne_zero');
+    for (final MapEntry(key: i, value: k) in powers.entries) {
+      for (var n = 0; n < k; n++) {
+        dProof = mkApp(_helper('field_mul_ne_zero'), [
+          denominators[i]!,
+          dExpr,
+          nonzero[i]!,
+          dProof,
+        ]);
+        dExpr = _sideOf(tc, dProof, 1);
+      }
+    }
+    // `s = Σ cⱼ · eⱼ = 0`, right-nested from `0`, each `eⱼ = dⱼ · wⱼ − 1`.
+    //
+    // The monomial [key] (a cofactor's) as an ℝ product: each index an
+    // atom, or a stand-in `tⱼ` (at [_denominatorIndex] and past) its
+    // denominator `dⱼ` again; the empty monomial `1`.
+    Expr monomial(String key) {
+      if (key.isEmpty) return one;
+      Expr? product;
+      for (final s in key.split(',')) {
+        final idx = int.parse(s);
+        final factor = idx >= _denominatorIndex
+            ? denominators[idx - _denominatorIndex]!
+            : atoms[idx];
+        product = product == null
+            ? factor
+            : _realArith('HMul.hMul', 'Real.instMul', product, factor);
+      }
+      return product!;
+    }
+
+    var sProof = _helper('field_zero');
+    var sExpr = _sideOf(tc, sProof, 1);
+    for (final MapEntry(key: i, value: cofactor) in cofactors.entries) {
+      final he = mkApp(_helper('field_mul_inv_sub'), [
+        denominators[i]!,
+        nonzero[i]!,
+      ]);
+      final e = _sideOf(tc, he, 1);
+      for (final MapEntry(:key, :value) in cofactor.entries) {
+        if (value.denominator != BigInt.one) return null;
+        final negative = value.numerator.isNegative;
+        sProof = mkApp(
+          _helper(negative ? 'field_term_zero_neg' : 'field_term_zero'),
+          [NatLit(value.numerator.abs()), monomial(key), e, sExpr, he, sProof],
+        );
+        sExpr = _sideOf(tc, sProof, 1);
+      }
+    }
+    // `D · L₂ = D · R₂ + s`, a ring identity.
+    final identity = _realRingEq(
+      tc,
+      _realArith('HMul.hMul', 'Real.instMul', dExpr, l2),
+      _realArith(
+        'HAdd.hAdd',
+        'Real.instAdd',
+        _realArith('HMul.hMul', 'Real.instMul', dExpr, r2),
+        sExpr,
+      ),
+    );
+    if (identity == null) return null;
+    final middle = mkApp(_helper('field_cancel'), [
+      dExpr,
+      l2,
+      r2,
+      sExpr,
+      dProof,
+      identity,
+      sProof,
+    ]);
+    final real = NativeProver._c('Real');
+    Expr trans(Expr a, Expr b, Expr c, Expr ab, Expr bc) => mkApp(
+      NativeProver._c('Eq.trans', NativeProver._one),
+      [real, a, b, c, ab, bc],
+    );
+    final back = mkApp(NativeProver._c('Eq.symm', NativeProver._one), [
+      real,
+      r,
+      r2,
+      pr,
+    ]);
+    return trans(l, l2, r, pl, trans(l2, r2, r, middle, back));
+  }
+
+  /// Where [_clearedDenominators] numbers its stand-ins `tⱼ` for the
+  /// denominators: `tⱼ` is atom `_denominatorIndex + j` (`j` the inverse
+  /// atom's index), past any real atom.
+  static const _denominatorIndex = 1000000;
+
+  /// [difference] (over atoms, some of them inverses `wⱼ = dⱼ⁻¹`, their
+  /// indices [inverses]) times `D = Π tⱼ^kⱼ` (`kⱼ` the highest power of
+  /// `wⱼ` in it), with every `tⱼ · wⱼ` cancelled: `(kⱼ, cofactors,
+  /// remainder)` with `D · difference = remainder + Σ cⱼ · (tⱼ · wⱼ − 1)`
+  /// as polynomials, no `wⱼ` in the remainder. Null when one is left there
+  /// or the polynomials grow past [_maxRealMonomials]. For [_realFieldEq].
+  static (Map<int, int>, Map<int, _RealPolynomial>, _RealPolynomial)?
+  _clearedDenominators(_RealPolynomial difference, Iterable<int> inverses) {
+    // A monomial key's atom indices, with repetition (`'0,0,3'`: atom 0
+    // squared times atom 3), as the cancellation counts them.
+    List<int> indices(String key) =>
+        key.isEmpty ? <int>[] : [for (final s in key.split(',')) int.parse(s)];
+    // `c · monomial` added into [p], under the monomial's canonical
+    // (sorted) key, a coefficient that cancels removed: how the cofactors
+    // and the remainder accumulate.
+    void addTo(_RealPolynomial p, List<int> monomial, Rational c) {
+      final key = (List.of(monomial)..sort()).join(',');
+      final sum = (p[key] ?? Rational.zero) + c;
+      if (sum.isZero) {
+        p.remove(key);
+      } else {
+        p[key] = sum;
+      }
+    }
+
+    final powers = <int, int>{for (final i in inverses) i: 0};
+    for (final key in difference.keys) {
+      final m = indices(key);
+      for (final i in inverses) {
+        final k = m.where((x) => x == i).length;
+        if (k > powers[i]!) powers[i] = k;
+      }
+    }
+    final cofactors = <int, _RealPolynomial>{for (final i in inverses) i: {}};
+    final remainder = <String, Rational>{};
+    for (final MapEntry(:key, :value) in difference.entries) {
+      var monomial = [
+        ...indices(key),
+        for (final i in inverses)
+          for (var k = 0; k < powers[i]!; k++) _denominatorIndex + i,
+      ];
+      for (final i in inverses) {
+        final t = _denominatorIndex + i;
+        final ts = monomial.where((x) => x == t).length;
+        final ws = monomial.where((x) => x == i).length;
+        final pairs = ts < ws ? ts : ws;
+        if (pairs == 0) continue;
+        // `m = m' · (t·w)^r = m' + m' · (1 + t·w + … + (t·w)^(r−1)) ·
+        // (t·w − 1)`.
+        final rest = List.of(monomial);
+        for (var k = 0; k < pairs; k++) {
+          rest
+            ..remove(t)
+            ..remove(i);
+        }
+        for (var k = 0; k < pairs; k++) {
+          addTo(cofactors[i]!, [
+            ...rest,
+            for (var n = 0; n < k; n++) ...[t, i],
+          ], value);
+        }
+        monomial = rest;
+      }
+      if (monomial.any(inverses.contains)) return null;
+      addTo(remainder, monomial, value);
+    }
+    if (remainder.length > _maxRealMonomials ||
+        cofactors.values.any((c) => c.length > _maxRealMonomials)) {
+      return null;
+    }
+    cofactors.removeWhere((_, c) => c.isEmpty);
+    return (powers, cofactors, remainder);
+  }
+
+  /// [p] with each stand-in `tⱼ` ([_denominatorIndex]` + j`) replaced by
+  /// the denominator's polynomial [denominators]`[j]`, or null past
+  /// [_maxRealMonomials]. For [_realFieldEq]'s check that the remainder
+  /// vanishes.
+  static _RealPolynomial? _substituteDenominators(
+    _RealPolynomial p,
+    Map<int, _RealPolynomial> denominators,
+  ) {
+    var total = <String, Rational>{};
+    for (final MapEntry(:key, :value) in p.entries) {
+      _RealPolynomial? term = _realConstant(value);
+      if (key.isNotEmpty) {
+        for (final s in key.split(',')) {
+          final idx = int.parse(s);
+          final factor = idx >= _denominatorIndex
+              ? denominators[idx - _denominatorIndex]!
+              : <String, Rational>{'$idx': Rational.one};
+          term = _realProduct(term!, factor);
+          if (term == null) return null;
+        }
+      }
+      total = _realSum(total, term!, Rational.one);
+    }
+    return total;
+  }
+
+  /// A proof that [d] ≠ 0 over ℝ, or null: a hypothesis stating it (among
+  /// [known], [hyps]' facts); a product or power of nonzero factors (`a *
+  /// b`, `a ^ n`); or `0 < d` (`d < 0`) by linear arithmetic over [facts],
+  /// with [hyps] as the `linarith`'s own (so the supremum's facts count).
+  /// Each denominator once ([cache], shared by one equation's). For
+  /// [_realFieldEq]'s denominators.
+  Expr? _realNonzero(
+    TypeChecker tc,
+    Expr d,
+    List<FVar> hyps,
+    List<(Expr, Expr)> known,
+    List<_RealFact> facts,
+    Map<Expr, Expr?> cache,
+  ) {
+    if (cache.containsKey(d)) return cache[d];
+    return cache[d] = _realNonzeroUncached(tc, d, hyps, known, facts, cache);
+  }
+
+  /// [_realNonzero], computed.
+  Expr? _realNonzeroUncached(
+    TypeChecker tc,
+    Expr d,
+    List<FVar> hyps,
+    List<(Expr, Expr)> known,
+    List<_RealFact> facts,
+    Map<Expr, Expr?> cache,
+  ) {
+    final ne = mkApp(NativeProver._c('Ne', NativeProver._one), [
+      NativeProver._c('Real'),
+      d,
+      _realZero,
+    ]);
+    for (final (proof, type) in known) {
+      if (NativeProver._defEqWithin(tc, type, ne)) return proof;
+    }
+    Expr? factor(Expr x) => _realNonzero(tc, x, hyps, known, facts, cache);
+    final (h, xs) = appSpine(d);
+    if (h is Const && xs.length == 6 && _isReal(xs[0])) {
+      switch ('${h.name}') {
+        // A product of nonzero factors (`a * b` from `a ≠ 0`, `b ≠ 0`).
+        case 'HMul.hMul':
+          final a = factor(xs[4]);
+          final b = a == null ? null : factor(xs[5]);
+          if (a != null && b != null) {
+            return mkApp(_helper('field_mul_ne_zero'), [xs[4], xs[5], a, b]);
+          }
+        // A power of a nonzero base (`a ^ 2` from `a ≠ 0`).
+        case 'HPow.hPow' when _isNat(xs[1]):
+          final a = factor(xs[4]);
+          if (a != null) {
+            return mkApp(_helper('field_pow_ne_zero'), [xs[4], xs[5], a]);
+          }
+      }
+    }
+    // Linear arithmetic, with [hyps] as `_realLinarith` sets them.
+    final outerHyps = _linarithHyps;
+    final outerCache = _supremumFactsCache;
+    _linarithHyps = hyps;
+    _supremumFactsCache = {};
+    try {
+      final positive = _realComparisonProof(
+        tc,
+        'lt',
+        _realZero,
+        d,
+        facts,
+        nonlinear: false,
+      );
+      if (positive != null) {
+        return mkApp(_helper('field_ne_of_pos'), [d, positive]);
+      }
+      final negative = _realComparisonProof(
+        tc,
+        'lt',
+        d,
+        _realZero,
+        facts,
+        nonlinear: false,
+      );
+      if (negative != null) {
+        return mkApp(_helper('field_ne_of_neg'), [d, negative]);
+      }
+      return null;
+    } finally {
+      _linarithHyps = outerHyps;
+      _supremumFactsCache = outerCache;
+    }
+  }
+
+  /// The [index]th argument (1: the left side) of the `Eq`/`Ne` [proof]
+  /// states, as its type has it. For [_realFieldEq], which reads the terms
+  /// it builds off its helpers' statements.
+  static Expr _sideOf(TypeChecker tc, Expr proof, int index) {
+    final (_, args) = appSpine(tc.whnfCore(tc.infer(proof, inferOnly: true)));
+    return args[index];
+  }
+
   /// `(F, D, P)` when [type] is `∀ y : D, F y = P` at ℝ with `F` a free
   /// variable not in `P` (`P` under the binder `y`), else null. For
   /// [_realRingByDefinitions].

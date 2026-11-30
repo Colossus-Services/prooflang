@@ -1254,6 +1254,72 @@ theorem ranked(f: ℝ → ℝ, d, a, δ, ε, x ∈ ℝ, hε: ε > 0, p: δ > 0, 
     });
   });
 
+  group('field identities over ℝ (0.39.0)', () {
+    // One module (one Mathlib snapshot load) for the group.
+    const source = '''
+theorem halves(x ∈ ℝ): x / 2 + x / 2 = x
+theorem nested(e, a ∈ ℝ, ha: a > 0): e / 3 / a * a = e / 3
+theorem sum(a, b, x ∈ ℝ, ha: a ≠ 0, hb: b ≠ 0): x / a + x / b = x * (a + b) / (a * b)
+theorem product(f, g: ℝ → ℝ, x, a ∈ ℝ, hne: x - a ≠ 0): (f(x) * g(x) - f(a) * g(a)) / (x - a) = (f(x) - f(a)) / (x - a) * g(x) + f(a) * ((g(x) - g(a)) / (x - a))
+theorem squared(x ∈ ℝ, hx: x ≠ 0): (1 / x) * (1 / x) * x * x = 1
+theorem negative(x, y ∈ ℝ, hy: y < 0): x / y * y = x
+theorem power(x, a ∈ ℝ, ha: a ≠ 0): x / a ^ 2 * a ^ 2 = x
+theorem cancelled(x, y, a, b ∈ ℝ, hb: b ≠ 0): x / y - x / y + a / b * b = a
+theorem wrong(x ∈ ℝ, hx: x ≠ 0): x / x = 2
+theorem unknown(x, y ∈ ℝ): x / y * y = x
+''';
+    late NativeModule m;
+    setUpAll(() => m = NativeModule(source, mathlib: true));
+
+    /// Whether the prover alone proves [name], the kernel accepting it.
+    bool prover(String name) {
+      final (statement, _) = m.statements[name]!;
+      final proof = m.prover.prove(statement);
+      if (proof == null) return false;
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('constant denominators need no hypothesis', () {
+      expect(prover('halves'), isTrue);
+    });
+
+    test('nested quotients, a positive denominator', () {
+      expect(prover('nested'), isTrue);
+    });
+
+    test('a product denominator, nonzero from its factors', () {
+      expect(prover('sum'), isTrue);
+    });
+
+    test('the product rule’s split, over the difference quotient', () {
+      expect(prover('product'), isTrue);
+    });
+
+    test('a squared inverse', () {
+      expect(prover('squared'), isTrue);
+    });
+
+    test('a negative denominator', () {
+      expect(prover('negative'), isTrue);
+    });
+
+    test('a power denominator, nonzero from its base', () {
+      expect(prover('power'), isTrue);
+    });
+
+    test('an inverse that cancels out needs no nonzero denominator', () {
+      // `x / y − x / y`: `y` may be 0, and the identity holds still.
+      expect(prover('cancelled'), isTrue);
+    });
+
+    test('no field identity, or a denominator not known nonzero: refused', () {
+      expect(prover('wrong'), isFalse);
+      // `x / 0 * 0 = 0`: false for `y = 0`, `x ≠ 0`.
+      expect(prover('unknown'), isFalse);
+    });
+  });
+
   group('as Lean runs them', () {
     test('a universe level only an implicit binder fixes', () {
       // `absurd.{v} {a : Prop} {b : Sort v}`: `?b := q` must fix `?v`.

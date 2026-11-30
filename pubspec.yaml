@@ -2,7 +2,7 @@ name: prooflang
 description: >-
   ProofLang: a higher-level formal mathematics language that compiles to
   Lean 4 + Mathlib for kernel-checked verification.
-version: 0.38.0
+version: 0.39.0
 publish_to: none
 
 environment:
