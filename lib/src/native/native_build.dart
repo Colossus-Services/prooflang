@@ -25,6 +25,7 @@ import '../lean/toolchain.dart';
 import '../proof/proof_planner.dart';
 import '../std/prelude.dart';
 import 'native_elaborator.dart';
+import 'native_externs.dart';
 import 'native_prover.dart';
 import 'native_plans.dart';
 
@@ -174,18 +175,31 @@ NativeBuildResult buildNative({
       if (d is IrExtern && !d.isClass) {
         final name = KName.parse(d.leanName);
         final library = kernel.env[name];
-        // The snapshot's instantiation of the constant, when it has one
-        // (since 0.36.0): `ProofLang.Native.Real.extern.sSup := @SupSet.sSup
-        // ℝ _`, its value the term Lean elaborates `sSup S` to (the type and
-        // instance implicit; `sSup` itself an export, no constant).
-        final helper = kernel
-            .env[KName.parse('ProofLang.Native.Real.extern.${d.leanName}')];
-        if (helper is DefinitionDecl) {
-          elaborator.externTerms[d.ref] = helper.value;
+        // A polymorphic constant ProofLang knows at one type (since 0.36.0,
+        // [polymorphicExterns]: `sSup` at ℝ): the snapshot's helper,
+        // `ProofLang.Native.Real.extern.sSup := @SupSet.sSup ℝ _`, when the
+        // extern is declared at that type and the helper is the expected
+        // term (Lean's elaboration of `sSup S`).
+        if (polymorphicExterns[d.leanName] case final known?) {
+          final helper = kernel.env[known.helper];
+          if (known.matchesSignature(d) &&
+              helper is DefinitionDecl &&
+              helper.value == known.term) {
+            elaborator.externTerms[d.ref] = helper.value;
+          } else {
+            elaborator.failures[d.ref] =
+                '${d.leanName} is polymorphic, and the native snapshot has no '
+                'instance of it at this type';
+          }
           continue;
         }
-        // A polymorphic constant without one is not compiled.
-        if (library != null && library.levelParams.isNotEmpty) {
+        // Any other polymorphic constant (universe parameters, or implicit
+        // or instance arguments the elaborator would leave out) is not
+        // compiled: applied to the extern's arguments alone, it would be
+        // ill-typed.
+        if (library != null &&
+            (library.levelParams.isNotEmpty ||
+                implicitLeadingBinders(library.type) > 0)) {
           elaborator.failures[d.ref] =
               '${d.leanName} is polymorphic, and the native snapshot has no '
               'instance of it';

@@ -192,6 +192,27 @@ proof t:
     );
   });
 
+  test(
+    'an extern of sSup at another type than ℝ is refused (0.36.0)',
+    () async {
+      // The snapshot's `extern.sSup` is `@SupSet.sSup ℝ _`: an extern at ℕ
+      // would apply it to a `Set ℕ`. Refused, with the reason, instead.
+      await build('''
+module M
+
+extern SupN(S: Set(ℕ)) → ℕ = sSup from Mathlib.Order.ConditionallyCompleteLattice.Basic
+
+theorem t(S: Set(ℕ)): SupN(S) = SupN(S)
+proof t:
+    strategy automatic
+''');
+      expect(
+        '${unproved()['M.t']}',
+        contains('no instance of it at this type'),
+      );
+    },
+  );
+
   test('never replaces the Lean-made certificate', () async {
     // What `build --certify` wrote stands for a Lean-made certificate.
     final lean = Directory(p.join(tmp.path, 'generated', 'certificate'))

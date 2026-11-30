@@ -29,6 +29,7 @@ import '../lean/toolchain.dart';
 import '../lean/verification.dart';
 import '../kernel/kernel_check.dart';
 import '../native/native_elaborator.dart';
+import '../native/native_externs.dart';
 import '../native/native_linking.dart';
 
 /// The outcome of `verify --offline`: one record per obligation, and notes
@@ -170,22 +171,29 @@ OfflineVerification verifyOffline({
   // (its hash, or `unhashed:…` for constructors), so equal statements
   // hash equally.
   final linker = _StatementLinker(cert, known, identity, typeOf);
-  // An extern of a polymorphic constant (since 0.36.0: `extern Sup(S:
-  // Set(ℝ)) → ℝ = sSup`): the certificate states `@SupSet.sSup ℝ inst S`.
-  // Its constant (or the class field it exports, `sSup` being
-  // `SupSet.sSup`) is the extern, with its implicit leading arguments
-  // dropped.
+  // An extern of a polymorphic constant ProofLang knows (since 0.36.0,
+  // [polymorphicExterns]: `extern Sup(S: Set(ℝ)) → ℝ = sSup`): the
+  // certificate states `@SupSet.sSup ℝ Real.instSupSet S`, which converts
+  // back to the extern with exactly those implicit arguments. Only when one
+  // extern of the project declares it at that type: with two, a certified
+  // term could be either's, and neither is linked (a weak link, not a
+  // wrong one).
+  final polymorphic = <String, List<IrExtern>>{};
   for (final m in modules) {
     for (final d in m.decls.whereType<IrExtern>()) {
-      if (d.isClass) continue;
-      final (name, implicit) = _polymorphicConstant(cert.env, d.leanName);
-      if (name == null || implicit == 0) continue;
-      // The linker's only, not [known]: the meaning check links what
-      // [known] names as project declarations, and `SupSet.sSup` is the
-      // library's (pinned).
-      linker.externConstants[name] = d.ref;
-      linker.implicitArity[name] = implicit;
+      final known = polymorphicExterns[d.leanName];
+      if (d.isClass || known == null || !known.matchesSignature(d)) continue;
+      (polymorphic[known.constant] ??= []).add(d);
     }
+  }
+  for (final MapEntry(key: constant, value: externs) in polymorphic.entries) {
+    if (externs.length != 1) continue;
+    final known = polymorphicExterns[externs.single.leanName]!;
+    // The linker's only, not [known]: the meaning check links what
+    // [known] names as project declarations, and `SupSet.sSup` is the
+    // library's (pinned).
+    linker.externConstants[constant] = externs.single.ref;
+    linker.implicitArguments[constant] = known.implicitArguments;
   }
   // A structure's projection functions convert to field accesses, as
   // ProofLang elaborates `p.x`. Not a class's: ProofLang elaborates class
@@ -886,33 +894,6 @@ List<String> _parentFieldNames(IrStructure d) => [
 
 /// Converts a certified theorem's statement back to ProofLang (through the
 /// importer, as `import-lean` does) and compares semantic hashes.
-/// The constant an extern names in [env], and how many implicit leading
-/// binders its type has (`(SupSet.sSup, 2)` for `sSup`: `{α} [SupSet α]`).
-/// The constant itself, or else the class field the name exports (`sSup`
-/// is `export SupSet (sSup)`: the one constant `X.sSup` whose leading
-/// binders are implicit). `(null, 0)` when there is none. For
-/// [verifyOffline], which links an extern of a polymorphic constant.
-(String?, int) _polymorphicConstant(KernelEnv env, String leanName) {
-  int implicitCount(Decl d) {
-    var count = 0;
-    var t = d.type;
-    while (t is k.Pi && t.info != k.BinderInfo.defaultInfo) {
-      count++;
-      t = t.body;
-    }
-    return count;
-  }
-
-  final direct = env[KName.parse(leanName)];
-  if (direct != null) return (leanName, implicitCount(direct));
-  final exported = [
-    for (final d in env.decls)
-      if ('${d.name}'.endsWith('.$leanName') && implicitCount(d) > 0) d,
-  ];
-  if (exported.length != 1) return (null, 0);
-  return ('${exported.single.name}', implicitCount(exported.single));
-}
-
 final class _StatementLinker {
   final CheckedCertificate cert;
   final Map<String, ConstRef> known;
@@ -939,9 +920,10 @@ final class _StatementLinker {
   final Map<String, (ConstRef, int)> parentProjections = {};
 
   /// The polymorphic library constants of the project's externs, by Lean
-  /// name: their implicit leading arguments, dropped when converting back
-  /// ([LeanToIr.knownImplicitArity]). Filled by [verifyOffline].
-  final Map<String, int> implicitArity = {};
+  /// name: their implicit leading arguments, required and dropped when
+  /// converting back ([LeanToIr.knownImplicitArguments]). Filled by
+  /// [verifyOffline] from [polymorphicExterns].
+  final Map<String, List<String>> implicitArguments = {};
 
   /// Those constants, by Lean name: the externs they convert back to.
   /// Beside [known] (not in it: they are the library's, pinned, not
@@ -971,7 +953,7 @@ final class _StatementLinker {
         knownProjections: projections,
         knownStructureFields: structureFields,
         knownParentProjections: parentProjections,
-        knownImplicitArity: implicitArity,
+        knownImplicitArguments: implicitArguments,
       ).convert();
     } on Object {
       return _Link.source;
@@ -1004,7 +986,7 @@ final class _StatementLinker {
         knownProjections: projections,
         knownStructureFields: structureFields,
         knownParentProjections: parentProjections,
-        knownImplicitArity: implicitArity,
+        knownImplicitArguments: implicitArguments,
       ).convert();
     } on Object {
       return null;

@@ -187,9 +187,11 @@ final class LeanToIr {
 
   /// For [knownConstants] that are polymorphic library constants of an
   /// extern (since 0.36.0: `SupSet.sSup` of `extern Sup(S: Set(ℝ)) → ℝ =
-  /// sSup`), by Lean name: how many leading arguments (the type, the
-  /// instance) Lean's term has that the extern does not.
-  final Map<String, int> knownImplicitArity;
+  /// sSup`), by Lean name: the leading arguments Lean's term has that the
+  /// extern does not, each a constant (`Real`, `Real.instSupSet`). A term
+  /// with other ones (another type, an instance built inline) is another
+  /// statement, and does not convert.
+  final Map<String, List<String>> knownImplicitArguments;
 
   LeanToIr(
     this.export, {
@@ -202,7 +204,7 @@ final class LeanToIr {
     this.knownProjections = const {},
     this.knownStructureFields = const {},
     this.knownParentProjections = const {},
-    this.knownImplicitArity = const {},
+    this.knownImplicitArguments = const {},
   });
 
   final List<IrExtern> _externs = [];
@@ -850,13 +852,24 @@ final class LeanToIr {
     final ref = known ?? std?.ref ?? definition ?? _extern(head.name);
     IrTerm fn = IrConst(ref);
     // A known extern of a polymorphic constant (`extern Sup = sSup`, since
-    // 0.36.0, is `@SupSet.sSup ℝ inst S`): its implicit leading arguments
-    // are not ProofLang's.
-    final implicit = known == null ? 0 : knownImplicitArity[head.name] ?? 0;
-    if (args.length < implicit) {
+    // 0.36.0, is `@SupSet.sSup ℝ Real.instSupSet S`): its implicit leading
+    // arguments are not ProofLang's, and must be exactly the expected ones.
+    final implicit = known == null
+        ? const <String>[]
+        : knownImplicitArguments[head.name] ?? const <String>[];
+    if (args.length < implicit.length) {
       throw _Unsupported('${head.name} without its implicit arguments');
     }
-    final explicit = args.sublist(implicit);
+    for (var i = 0; i < implicit.length; i++) {
+      final a = args[i];
+      if (a is! LeanConst || a.name != implicit[i]) {
+        throw _Unsupported(
+          '${head.name} at other implicit arguments than '
+          '${implicit.join(', ')}',
+        );
+      }
+    }
+    final explicit = args.sublist(implicit.length);
     // An instance argument is a hole, as the elaborator leaves it for Lean
     // to infer: the Lean term's concrete instance (`instPreorderNat`) is
     // not part of the statement's meaning.

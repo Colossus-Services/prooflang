@@ -21,7 +21,7 @@ extern Sup(S: Set(ℝ)) → ℝ = sSup from Mathlib.Algebra.Order.Archimedean.Re
 | File | What it is | Checked by |
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
-| [`Completeness.prooflang`](Completeness.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word, and three lemmas on a sequence's values | Lean (8/8), ProofLang's kernel without Lean (8/8), and `verify --offline` (8/8) |
+| [`Completeness.prooflang`](Completeness.prooflang) | the same statements in ProofLang (both with three lemmas on a sequence's values), with the baseline's tactic proofs word for word | Lean (8/8), ProofLang's kernel without Lean (8/8), and `verify --offline` (8/8) |
 | [`CompletenessAutomated.prooflang`](CompletenessAutomated.prooflang) | `sup_between` and `monotone_converges` again, in structured steps | Lean (2/2) and ProofLang's kernel without Lean (2/2) |
 
 ## What 0.36.0 added
