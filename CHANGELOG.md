@@ -8,19 +8,28 @@ reported at its theorem.
 
 - **Natively**, a failure is located at the innermost claim, `obtain` or
   closing step that failed: `claim two (b < a): no native proof found`.
-- **`build --native --explain`** adds, at that step:
+  The claims are proved in source order before the closing step, so the
+  first failing step is the one named, as with Lean. A claim's own closing
+  step is named by the claim: `claim outer, the closing step (…)`.
+- **`build --native --explain`** prints, for each failure (`explain X —
+  …`), at that step:
   - the goal, with its hypotheses (`goal: a: ℕ, b: ℕ, h: a ≤ b ⊢ b < a`);
   - each of the prover's strategies and how it ended;
-  - the lemmas `strategy search` applied, the rewrites tried by
-    hypotheses, and the class portfolio.
+  - the lemmas `strategy search` applied or skipped (and why), the
+    rewrites tried by hypotheses, and the class portfolio.
+  The native manifest records the located reason only, with or without
+  `--explain`.
 - **With Lean**, an error inside a claim is reported at the claim (a new
   source-map kind, `claim`, with a label), and named by it: `Lean, at
-  claim b₁: …`. An error on an alternative of the claim's `strategy
-  automatic` portfolio (Lean's `first` reports the last one's) reads
-  `` `strategy automatic` did not close it (11 alternatives; the last,
-  `field_simp`: …) ``, not the misleading "`field_simp` made no progress".
-- **`verify --explain`** lists those alternatives, in order, as the
-  diagnostic's hints; the goal Lean reports stays in the first hint.
+  claim b₁: …`. An error on an alternative of a `strategy automatic`
+  portfolio (a claim's, a closing step's, a theorem's) reads `` `strategy
+  automatic` did not close it (11 alternatives; the last, `field_simp`:
+  …) ``, not the misleading "`field_simp` made no progress". When an
+  earlier alternative escaped `first` (a heartbeat timeout), it says that
+  one stopped the portfolio.
+- **`verify --explain`** lists the alternatives Lean ran, in order up to
+  the one reported, as the diagnostic's hints; the goal Lean reports stays
+  in the first hint.
 - **Golden tests** of the native explanations
   (`test/golden/explain/*.explain.txt`, regenerated with
   `UPDATE_GOLDENS=1`), and of the Lean mapping and messages.

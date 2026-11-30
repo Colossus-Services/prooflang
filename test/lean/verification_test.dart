@@ -349,6 +349,82 @@ void main() {
     );
   });
 
+  test('an earlier alternative that stopped the portfolio, an error on the '
+      'claim itself, and a theorem’s own portfolio (0.37.0)', () {
+    final c = compileOne(
+      'theorem steps(a ∈ ℕ): a = a\n'
+      'proof steps:\n'
+      '    have two: a = a + 1\n'
+      '    strategy automatic\n'
+      'theorem plain(a ∈ ℕ): a = a + 1\n'
+      'proof plain: strategy automatic\n',
+    );
+    final env = c.environment;
+    final generated = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang');
+    final lines = generated.text.split('\n');
+    final have = lines.indexWhere((l) => l.trim().startsWith('have two'));
+    final linarith = lines.indexWhere(
+      (l) => l.trim() == '| (intros; linarith; done)',
+      have,
+    );
+    final plain = lines.indexWhere((l) => l.contains('theorem plain'));
+    final plainLast = lines.indexWhere(
+      (l) => l.trim() == '| (intros; field_simp; done)',
+      plain,
+    );
+    ModuleVerification run(int line, String text) => verifyModule(
+      generated,
+      ModuleCompileResult(
+        messages: [
+          LeanMessage(severity: 'error', line: line, column: 8, text: text),
+          for (final d in ['steps', 'plain'])
+            LeanMessage(
+              severity: 'information',
+              line: 99,
+              column: 0,
+              text: "'M.$d' depends on axioms: [propext]",
+            ),
+        ],
+        exitCode: 1,
+      ),
+      source: c.graph['M']!.parsed.file,
+      declaredAxioms: const {},
+      explain: true,
+    );
+
+    // A heartbeat timeout escapes `first`: `linarith` stopped it, and only
+    // the alternatives up to it ran.
+    final timeout = run(linarith + 1, '(deterministic) timeout');
+    final reason = timeout.records
+        .firstWhere((r) => r.declaration.endsWith('steps'))
+        .reason!;
+    expect(reason, contains('`linarith` (alternative'));
+    expect(reason, contains('stopped it: (deterministic) timeout'));
+    final hints = timeout.diagnostics.single.hints;
+    expect(hints.last, 'tried: linarith');
+    expect(hints, isNot(contains('tried: field_simp')));
+
+    // On the claim's own line (its statement): no portfolio ran.
+    final statement = run(have + 1, 'unknown identifier');
+    expect(statement.diagnostics.single.hints, isEmpty);
+    expect(
+      statement.diagnostics.single.message,
+      'Lean, at claim two: unknown identifier',
+    );
+
+    // A theorem's own portfolio, no claim: still said as what it means.
+    final own = run(plainLast + 1, '`field_simp` made no progress on the goal');
+    expect(
+      own.records.firstWhere((r) => r.declaration.endsWith('plain')).reason,
+      startsWith('Lean: `strategy automatic` did not close it ('),
+    );
+  });
+
   group('Lean output parsing', () {
     test('JSON messages', () {
       final m = LeanMessage.tryParse(

@@ -82,10 +82,14 @@ final class NativeProver {
   /// `_atomFacts` (native_real.dart).
   int _denominatorProofs = 0;
 
-  /// What was tried, when `--explain` asks (since 0.37.0): one line per
-  /// strategy of [prove] and per lemma or rewrite the plans try, with how it
-  /// ended. Null otherwise (nothing is recorded). The plan prover takes and
-  /// clears it around each step, so a failure lists that step's attempts.
+  /// Whether `--explain` asks what was tried (since 0.37.0). The plan
+  /// prover then sets [explanation] around each strategy goal.
+  bool explaining = false;
+
+  /// What [prove] tried on the goal the plan prover is at, when it is
+  /// [explaining]: one line per strategy, with how it ended. Null otherwise
+  /// (nothing is recorded: a `by:` block's or a lemma premise's prover
+  /// calls, and every call without `--explain`).
   List<String>? explanation;
 
   /// Adds [line] to [explanation], when it is recorded.

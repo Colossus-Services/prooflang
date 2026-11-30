@@ -263,6 +263,13 @@ final class BuildCommand extends _LeanCommand {
           '${n.unproved.length} need Lean '
           '(${watch.elapsedMilliseconds} ms); certificate in $dir',
         );
+        // `--explain`: what was tried at each failing step (since 0.37.0).
+        for (final MapEntry(key: name, value: lines)
+            in n.explanations.entries) {
+          (argResults!['format'] == 'json' ? err : out)
+            ..writeln('explain $name — ${n.unproved[name]}')
+            ..writeln(lines.join('\n'));
+        }
       }
       if (offline) {
         // No Lean: regenerate the Lean the certified build compiled (with

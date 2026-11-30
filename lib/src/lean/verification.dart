@@ -11,7 +11,6 @@ import '../proof/proof_planner.dart';
 import '../source/source_file.dart';
 import 'lean_codegen.dart';
 import 'lean_messages.dart';
-import 'source_map.dart';
 import 'toolchain.dart';
 
 enum VerificationStatus {
@@ -177,6 +176,73 @@ final class ModuleVerification {
 /// support modules and hand-written calls have none).
 final _searchFound = RegExp(r'^ProofLang search found(?: \(([^)]*)\))?: ');
 
+/// The `strategy automatic` portfolio a Lean error at [line] (1-based) is
+/// on, when it is on one of its alternatives (a `| (intros; t; done)`
+/// line): its alternatives in order, each with its line, and the index of
+/// the one at [line]. Null when [line] is no alternative's (an error in a
+/// `by:` block, or on a claim's own `have` line). Any portfolio: a claim's,
+/// a claim's own closing step's, a theorem's. For [verifyModule] (since
+/// 0.37.0).
+({List<(int, String)> alternatives, int at})? _portfolioAt(
+  LeanModuleOutput module,
+  int line,
+) {
+  final lines = module.text.split('\n');
+  if (line < 1 || line > lines.length) return null;
+  int indent(String l) => l.length - l.trimLeft().length;
+  bool isAlternative(String l) => l.trimLeft().startsWith('| (intros; ');
+  final here = lines[line - 1];
+  if (!isAlternative(here)) return null;
+  final level = indent(here);
+  // Up to the portfolio's `first`, two columns left of its alternatives.
+  var header = line - 2;
+  while (header >= 0 &&
+      !(lines[header].trim() == 'first' &&
+          indent(lines[header]) == level - 2)) {
+    if (lines[header].trim().isNotEmpty && indent(lines[header]) < level) {
+      return null;
+    }
+    header--;
+  }
+  if (header < 0) return null;
+  final alternatives = <(int, String)>[];
+  for (var i = header + 1; i < lines.length; i++) {
+    final l = lines[i];
+    if (l.trim().isEmpty) continue;
+    if (indent(l) < level) break;
+    if (indent(l) != level || !isAlternative(l)) continue;
+    var alt = l.trimLeft().substring(2).trim();
+    // `(intros; t; done)`: the tactic `t` itself.
+    if (alt.startsWith('(intros; ') && alt.endsWith('; done)')) {
+      alt = alt.substring('(intros; '.length, alt.length - '; done)'.length);
+    }
+    alternatives.add((i + 1, alt));
+  }
+  final at = alternatives.indexWhere((a) => a.$1 == line);
+  return at < 0 ? null : (alternatives: alternatives, at: at);
+}
+
+/// A Lean error's first line [text], said as what it means on a
+/// [portfolio]'s alternative: `strategy automatic` did not close the goal.
+/// Lean's `first` reports the last alternative's error when all fail; an
+/// earlier one's when it escaped `first` (a heartbeat timeout), which then
+/// stopped the portfolio. Without a portfolio, [text] unchanged. For
+/// [verifyModule] (since 0.37.0).
+String _portfolioMessage(
+  ({List<(int, String)> alternatives, int at})? portfolio,
+  String text,
+) {
+  if (portfolio == null) return text;
+  final (alternatives, at) = (portfolio.alternatives, portfolio.at);
+  final tactic = alternatives[at].$2;
+  if (at == alternatives.length - 1) {
+    return '`strategy automatic` did not close it '
+        '(${alternatives.length} alternatives; the last, `$tactic`: $text)';
+  }
+  return '`strategy automatic` did not close it: `$tactic` '
+      '(alternative ${at + 1} of ${alternatives.length}) stopped it: $text';
+}
+
 /// Applies the verification rules to one compiled module:
 ///
 /// An obligation is **verified** iff
@@ -188,57 +254,9 @@ final _searchFound = RegExp(r'^ProofLang search found(?: \(([^)]*)\))?: ');
 ///
 /// Lean messages become diagnostics at ProofLang positions through the
 /// source map: errors `PL5001`, warnings `PL5002`; audit failures `PL6xxx`.
-/// The alternatives of the `first` portfolio that proves [claim] (the
-/// claim's own, not those of claims nested in its proof), as Lean tried
-/// them: `rfl`, `linarith`, `simp only [hk] <;> ring`, … in order. Empty
-/// when the claim's proof is no portfolio (a `by:` block, steps). For
-/// [verifyModule]'s `--explain` hints (since 0.37.0), with the 1-based
-/// Lean line of each.
-List<(int, String)> _alternativesOf(
-  LeanModuleOutput module,
-  SourceMapEntry claim,
-) {
-  final lines = module.text.split('\n');
-  // 1-based: the claim's `have`/`obtain` line, then its proof's.
-  final start = claim.leanStartLine - 1;
-  if (start + 1 >= lines.length) return const [];
-  int indent(String l) => l.length - l.trimLeft().length;
-  final header = lines[start + 1];
-  if (header.trim() != 'first') return const [];
-  final level = indent(header) + 2;
-  final out = <(int, String)>[];
-  for (var i = start + 2; i < claim.leanEndLine && i < lines.length; i++) {
-    final l = lines[i];
-    if (l.trim().isEmpty) continue;
-    if (indent(l) < level) break;
-    if (indent(l) != level || !l.trimLeft().startsWith('| ')) continue;
-    var alt = l.trimLeft().substring(2).trim();
-    // `(intros; t; done)`: the tactic `t` itself.
-    if (alt.startsWith('(intros; ') && alt.endsWith('; done)')) {
-      alt = alt.substring('(intros; '.length, alt.length - '; done)'.length);
-    }
-    out.add((i + 1, alt));
-  }
-  return out;
-}
-
-/// A Lean error's first line [text], said as what it means when it is on
-/// one of a claim's portfolio [alternatives] (Lean's `first` reports the
-/// last alternative's error): `strategy automatic` did not close the
-/// claim, and the last alternative's own message after it. Otherwise
-/// [text] unchanged (an error in a `by:` block, a nested step). For
-/// [verifyModule] (since 0.37.0).
-String _portfolioMessage(
-  List<(int, String)> alternatives,
-  int line,
-  String text,
-) {
-  final at = alternatives.where((a) => a.$1 == line).firstOrNull;
-  if (at == null) return text;
-  return '`strategy automatic` did not close it '
-      '(${alternatives.length} alternatives; the last, `${at.$2}`: $text)';
-}
-
+/// Since 0.37.0 an error in a claim is named by it, and with [explain] an
+/// error on a `strategy automatic` portfolio lists the alternatives Lean
+/// tried (up to the one reported) as hints.
 ModuleVerification verifyModule(
   LeanModuleOutput module,
   ModuleCompileResult result, {
@@ -332,22 +350,22 @@ ModuleVerification verifyModule(
     // The claim the error is in (since 0.37.0), and with `--explain` what
     // its `strategy automatic` tried there.
     final claim = m.isError ? module.sourceMap.claimAt(m.line) : null;
-    final alternatives = claim == null
-        ? const <(int, String)>[]
-        : _alternativesOf(module, claim);
+    final portfolio = m.isError ? _portfolioAt(module, m.line) : null;
+    final message = _portfolioMessage(portfolio, lines.first);
     diagnostics.add(
       Diagnostic(
         m.isError ? LeanCodes.leanError : LeanCodes.leanWarning,
         span,
         claim?.label == null
-            ? 'Lean: ${lines.first}'
-            : 'Lean, at ${claim!.label}: '
-                  '${_portfolioMessage(alternatives, m.line, lines.first)}',
+            ? 'Lean: $message'
+            : 'Lean, at ${claim!.label}: $message',
         hints: [
           if (lines.length > 1 && lines.skip(1).join('\n').trim().isNotEmpty)
             lines.skip(1).join('\n').trim(),
-          if (explain)
-            for (final (_, a) in alternatives) 'tried: $a',
+          // The alternatives Lean ran: up to the one reported.
+          if (explain && portfolio != null)
+            for (final (_, a) in portfolio.alternatives.take(portfolio.at + 1))
+              'tried: $a',
         ],
       ),
     );
@@ -375,16 +393,18 @@ ModuleVerification verifyModule(
     if (errors.isNotEmpty) {
       final first = errors.first;
       final claim = module.sourceMap.claimAt(first.line);
-      final text = first.text.trim().split('\n').first;
+      final message = _portfolioMessage(
+        _portfolioAt(module, first.line),
+        first.text.trim().split('\n').first,
+      );
       records.add(
         record(
           a,
           VerificationStatus.failed,
           axioms: axioms ?? const [],
           reason: claim?.label == null
-              ? 'Lean: $text'
-              : 'Lean, at ${claim!.label}: '
-                    '${_portfolioMessage(_alternativesOf(module, claim), first.line, text)}',
+              ? 'Lean: $message'
+              : 'Lean, at ${claim!.label}: $message',
         ),
       );
       continue;

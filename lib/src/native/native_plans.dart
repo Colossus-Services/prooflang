@@ -17,12 +17,18 @@ import 'native_elaborator.dart';
 import 'native_prover.dart';
 import 'native_tactics.dart';
 
-/// Why a plan (or a part of it) is not proved natively: the message
-/// `build --native` reports for the obligation.
 /// How [NotNative.tried] starts its goal line (`goal: h: a ≤ b ⊢ b < a`),
-/// the first with `--explain`; the others are attempts.
+/// the first with `--explain`; the others are attempts. For
+/// [NotNative.explanation] and [NativePlanProver.prove].
 const _goalLine = 'goal: ';
 
+/// How a step's location starts when it is a structured proof's closing
+/// step (`the closing step (b < a)`): an enclosing claim prefixes its own
+/// name to it ([NotNative.at]), as it is that claim's.
+const _closingStep = 'the closing step';
+
+/// Why a plan (or a part of it) is not proved natively: the message
+/// `build --native` reports for the obligation.
 final class NotNative implements Exception {
   final String reason;
 
@@ -38,20 +44,33 @@ final class NotNative implements Exception {
 
   const NotNative(this.reason, {this.step, this.tried = const []});
 
-  /// [reason] located at [step], once: an enclosing step leaves an inner
-  /// one's location as it is (the innermost is the one to fix).
-  NotNative at(String Function() describe) =>
-      step != null ? this : NotNative(reason, step: describe(), tried: tried);
+  /// [reason] located at the step [label] names ([statement] its claim),
+  /// once: an enclosing step leaves an inner one's location as it is (the
+  /// innermost is the one to fix). Except an inner proof's closing step,
+  /// which the enclosing claim names: `claim outer, the closing step (…)`.
+  NotNative at(String label, String Function() statement) {
+    final inner = step;
+    if (inner == null) {
+      return NotNative(reason, step: '$label (${statement()})', tried: tried);
+    }
+    if (inner.startsWith(_closingStep) && label != _closingStep) {
+      return NotNative(reason, step: '$label, $inner', tried: tried);
+    }
+    return this;
+  }
+
+  /// [reason] at its [step]: what the manifest records, whatever
+  /// `--explain` says.
+  String get located => step == null ? reason : '$step: $reason';
+
+  /// The goal and the attempts, one indented line each (`  goal: …`, `
+  /// tried: …`), or empty without `--explain`.
+  List<String> get explanation => [
+    for (final t in tried) t.startsWith(_goalLine) ? '  $t' : '  tried: $t',
+  ];
 
   @override
-  String toString() {
-    final located = step == null ? reason : '$step: $reason';
-    if (tried.isEmpty) return located;
-    final lines = [
-      for (final t in tried) t.startsWith(_goalLine) ? '  $t' : '  tried: $t',
-    ];
-    return '$located\n${lines.join('\n')}';
-  }
+  String toString() => [located, ...explanation].join('\n');
 }
 
 /// Proves an obligation's [ProofPlan] natively, as a closed proof of its
@@ -173,15 +192,17 @@ final class NativePlanProver {
         // those run inside (the prover on a lemma's premises) goes to a list
         // of its own, dropped: it would bury the lines that matter.
         final outer = prover.explanation;
-        final tried = outer == null
-            ? null
-            : ['$_goalLine${const IrPrinter().sequent(context, goal)}'];
+        final tried = prover.explaining
+            ? ['$_goalLine${const IrPrinter().sequent(context, goal)}']
+            : null;
         void note(String line) => tried?.add(line);
         try {
           prover.explanation = tried;
           final proof = prover.prove(statement, induction: true);
           if (proof != null) return proof;
-          if (outer != null) prover.explanation = [];
+          // Nothing more from the prover: its calls on lemma premises and
+          // rewritten goals would bury the lines below.
+          prover.explanation = null;
           // `search`: the lemma index's offers, each cited (what Lean's
           // search finds by them, `totient_prime` for `Totient(p) = p - 1`).
           if (plan is SearchPlan) {
@@ -219,8 +240,14 @@ final class NativePlanProver {
     for (final l in lemmas) {
       final name = l.ref != null ? LeanNames.declaration(l.ref!) : l.leanName;
       if (name == null) continue;
-      if (l.ref != null && !proved.contains(name)) continue;
-      if (env[KName.parse(name)] == null) continue;
+      if (l.ref != null && !proved.contains(name)) {
+        note('search: $name skipped (not proved natively)');
+        continue;
+      }
+      if (env[KName.parse(name)] == null) {
+        note('search: $name skipped (not in the native environment)');
+        continue;
+      }
       final proof = _tactics().prove(
         statement,
         context.length,
@@ -340,6 +367,29 @@ final class NativePlanProver {
     return proof;
   }
 
+  /// [prove]'s result, or its [NotNative] located at the step [label] names,
+  /// with its [statement] (since 0.37.0): `claim h₂ (u(n) ≤
+  /// Sup(Values(u))): no native proof found`. The innermost step keeps its
+  /// location ([NotNative.at]). For [_steps].
+  static Expr _located(
+    String label,
+    String Function() statement,
+    Expr Function() prove,
+  ) {
+    try {
+      return prove();
+    } on NotNative catch (e) {
+      throw e.at(label, statement);
+    }
+  }
+
+  /// [statement] as ProofLang prints it under [context]'s names (`u(n) ≤
+  /// Sup(Values(u))`). For [_located]'s step descriptions.
+  static String _goalIn(List<IrContextEntry> context, IrTerm statement) {
+    final (_, names) = const IrPrinter().context(context);
+    return const IrPrinter().term(statement, names);
+  }
+
   /// Claims, then the conclusion with them all as hypotheses: each proved
   /// as a closed statement of its own, then put together under the
   /// context, each claim a β-redex (`(λ cᵢ, rest) (proofᵢ ctx c₁ …)`) so
@@ -351,25 +401,34 @@ final class NativePlanProver {
   /// the witness. The full context (the theorem's, then everything the
   /// steps add) is opened once, a local per entry; the conclusion's proof
   /// is applied to them all, then each step wraps it, innermost first.
-  /// [prove]'s result, or its [NotNative] located at the step [describe]
-  /// names (since 0.37.0): `claim h₂ (u(n) ≤ Sup(Values(u))): no native
-  /// proof found`. The innermost step keeps its location. For [_steps].
-  static Expr _located(String Function() describe, Expr Function() prove) {
-    try {
-      return prove();
-    } on NotNative catch (e) {
-      throw e.at(describe);
-    }
-  }
-
-  /// [statement] as ProofLang prints it under [context]'s names (`u(n) ≤
-  /// Sup(Values(u))`). For [_located]'s step descriptions.
-  static String _goalIn(List<IrContextEntry> context, IrTerm statement) {
-    final (_, names) = const IrPrinter().context(context);
-    return const IrPrinter().term(statement, names);
-  }
-
+  ///
+  /// The claims are proved in source order, then the conclusion (since
+  /// 0.37.0): a failure names the first step that fails, as Lean's would.
   Expr _steps(StepsPlan plan, List<IrContextEntry> context, IrTerm goal) {
+    final claimProofs = <int, Expr>{};
+    for (final (i, s) in plan.steps.indexed) {
+      switch (s) {
+        case HavePlan(
+          :final name,
+          :final plan,
+          :final context,
+          :final statement,
+        ):
+          claimProofs[i] = _located(
+            'claim $name',
+            () => _goalIn(context, statement),
+            () => prove(plan, context, statement),
+          );
+        case ObtainPlan(:final plan, :final context, :final statement):
+          claimProofs[i] = _located(
+            'obtain ${s.witness}',
+            () => _goalIn(context, statement),
+            () => prove(plan, context, statement),
+          );
+        default:
+          break;
+      }
+    }
     final full = plan.conclusionContext;
     // The goal the conclusion proves under the full context: the one the
     // steps left, or the theorem's, shifted past the claims.
@@ -383,7 +442,8 @@ final class NativePlanProver {
     final citesOriginal =
         plan.conclusion is ReferencePlan && !plan.conclusionUnderSteps;
     final conclusion = _located(
-      () => 'the closing step (${_goalIn(full, finalGoal)})',
+      _closingStep,
+      () => _goalIn(full, finalGoal),
       () => citesOriginal
           ? prove(plan.conclusion, context, goal)
           : prove(plan.conclusion, full, finalGoal),
@@ -410,42 +470,20 @@ final class NativePlanProver {
     // What [body] proves: the goal at that point (each step, undone from
     // the innermost, restores the goal before it).
     var proves = type;
-    for (final s in plan.steps.reversed) {
+    for (final (i, s) in plan.steps.indexed.toList().reversed) {
       final k = s.context.length;
       final before = locals.sublist(0, k);
       switch (s) {
-        case HavePlan(
-          :final name,
-          :final plan,
-          :final context,
-          :final statement,
-        ):
-          final value = mkApp(
-            _located(
-              () => 'claim $name (${_goalIn(context, statement)})',
-              () => prove(plan, context, statement),
-            ),
-            before,
-          );
+        case HavePlan():
+          final value = mkApp(claimProofs[i]!, before);
           body = App(tc.lamOver([locals[k]], body), value);
         case IntroPlan(:final entries):
           final introduced = locals.sublist(k, k + entries.length);
           body = tc.lamOver(introduced, body);
           proves = tc.piOver(introduced, proves);
-        case ObtainPlan(
-          :final plan,
-          :final context,
-          :final statement,
-          :final hypotheses,
-        ):
+        case ObtainPlan(:final context, :final statement, :final hypotheses):
           // `@Exists.elim α p b claim (λ x h, body)`.
-          final claim = mkApp(
-            _located(
-              () => 'obtain ${s.witness} (${_goalIn(context, statement)})',
-              () => prove(plan, context, statement),
-            ),
-            before,
-          );
+          final claim = mkApp(claimProofs[i]!, before);
           final exists = opened(_statement(context, statement), k);
           final (head, args) = appSpine(tc.whnf(exists));
           if (head is! Const || args.length != 2) {

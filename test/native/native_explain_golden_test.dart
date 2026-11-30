@@ -13,8 +13,9 @@ import 'package:test/test.dart';
 
 /// Golden tests of why a proof failed (since 0.37.0): each
 /// `test/golden/explain/X.prooflang` is built natively with `--explain`, and
-/// the failures it reports (the failing claim or closing step, its goal and
-/// context, what was tried) must equal `X.explain.txt`.
+/// what it reports (for each failure, the failing claim or closing step,
+/// its goal and context, and what was tried; then the failures) must equal
+/// `X.explain.txt`.
 ///
 /// Regenerate after an intended change with
 /// `UPDATE_GOLDENS=1 dart test test/native/native_explain_golden_test.dart`,
@@ -40,11 +41,12 @@ void main() {
         out: out,
         err: err,
       );
-      // The failures: each `✗` line and the indented lines under it.
+      // The explanations (`explain X — …` and the indented lines under
+      // it), then the failures (`✗` lines).
       final failures = <String>[];
       var inFailure = false;
       for (final line in '$out'.split('\n')) {
-        if (line.startsWith('✗')) {
+        if (line.startsWith('✗') || line.startsWith('explain ')) {
           inFailure = true;
           failures.add(line);
         } else if (inFailure && line.startsWith('  ')) {
