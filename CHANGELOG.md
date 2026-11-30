@@ -17,8 +17,10 @@ first, and a fresh `verify` of the example takes 24 s instead of 37 s.
   before), then the rewrite rules and the goal's definitions. The native
   search tries them in that order too.
 - **The search's steps** at each state: cheap tactics, `intro` and
-  `induction` on the goal, `apply L` for each lemma, `rw [L]` and `simp
-  only [L]`; then `simp_all [L, …]` and the expensive tactics, each on
+  `induction` on the goal, `apply L <;> assumption` and then `apply L` for
+  each lemma (the first closes the premises the hypotheses give, and
+  assigns what only they fix: the product rule's search is now that one
+  step), `rw [L]` and `simp only [L]`; then `simp_all [L, …]` and the expensive tactics, each on
   8 000 000 heartbeats instead of 40 000 000 below the first state.
 - **Tests:** the lemma order and the search's step order and budgets. The
   derivatives example's Lean test, which CI runs with no stored scripts,

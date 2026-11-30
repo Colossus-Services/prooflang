@@ -106,6 +106,12 @@ def lemmaSteps (lemmas : Array String) : Array String × Array String :=
   Id.run do
     if lemmas.isEmpty then return (#[], #[])
     let mut steps := #[]
+    -- `apply L <;> assumption` first: the premises closed by hypotheses
+    -- (which assigns what only they fix, `?d` from `hg : HasDerivative g
+    -- d₂ a`), one step; a bare `apply` leaves those goals, a state the
+    -- ranking puts behind the others.
+    for l in lemmas do
+      steps := steps.push s!"apply {l} <;> assumption"
     for l in lemmas do
       steps := steps.push s!"apply {l}"
     for l in lemmas do
