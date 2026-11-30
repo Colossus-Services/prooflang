@@ -1263,6 +1263,8 @@ theorem sum(a, b, x ∈ ℝ, ha: a ≠ 0, hb: b ≠ 0): x / a + x / b = x * (a +
 theorem product(f, g: ℝ → ℝ, x, a ∈ ℝ, hne: x - a ≠ 0): (f(x) * g(x) - f(a) * g(a)) / (x - a) = (f(x) - f(a)) / (x - a) * g(x) + f(a) * ((g(x) - g(a)) / (x - a))
 theorem squared(x ∈ ℝ, hx: x ≠ 0): (1 / x) * (1 / x) * x * x = 1
 theorem negative(x, y ∈ ℝ, hy: y < 0): x / y * y = x
+theorem power(x, a ∈ ℝ, ha: a ≠ 0): x / a ^ 2 * a ^ 2 = x
+theorem cancelled(x, y, a, b ∈ ℝ, hb: b ≠ 0): x / y - x / y + a / b * b = a
 theorem wrong(x ∈ ℝ, hx: x ≠ 0): x / x = 2
 theorem unknown(x, y ∈ ℝ): x / y * y = x
 ''';
@@ -1300,6 +1302,15 @@ theorem unknown(x, y ∈ ℝ): x / y * y = x
 
     test('a negative denominator', () {
       expect(prover('negative'), isTrue);
+    });
+
+    test('a power denominator, nonzero from its base', () {
+      expect(prover('power'), isTrue);
+    });
+
+    test('an inverse that cancels out needs no nonzero denominator', () {
+      // `x / y − x / y`: `y` may be 0, and the identity holds still.
+      expect(prover('cancelled'), isTrue);
     });
 
     test('no field identity, or a denominator not known nonzero: refused', () {

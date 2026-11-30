@@ -380,6 +380,9 @@ theorem field_mul_ne_zero {a b : ℝ} (ha : a ≠ 0) (hb : b ≠ 0) : a * b ≠ 
 
 theorem field_one_ne_zero : (1 : ℝ) ≠ 0 := _root_.one_ne_zero
 
+theorem field_pow_ne_zero (a : ℝ) (n : ℕ) (h : a ≠ 0) : a ^ n ≠ 0 :=
+  _root_.pow_ne_zero n h
+
 theorem field_cancel (D a b s : ℝ) (hD : D ≠ 0) (h : D * a = D * b + s)
     (hs : s = 0) : a = b := by
   rw [hs, add_zero] at h; exact _root_.mul_left_cancel₀ hD h

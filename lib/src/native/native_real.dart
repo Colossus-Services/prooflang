@@ -671,12 +671,8 @@ extension _RealArithmetic on NativeProver {
       }
     }
     if (denominators.isEmpty) return null;
-    final nonzero = <int, Expr>{};
-    for (final MapEntry(key: i, value: d) in denominators.entries) {
-      final proof = _realNonzero(tc, d, hyps);
-      if (proof == null) return null;
-      nonzero[i] = proof;
-    }
+    // The polynomial check first, in Dart: most equations that reach here
+    // are no field identity, and the denominators' proofs run `linarith`.
     final cleared = _clearedDenominators(difference, denominators.keys);
     if (cleared == null) return null;
     final (powers, cofactors, remainder) = cleared;
@@ -689,6 +685,27 @@ extension _RealArithmetic on NativeProver {
     }
     final substituted = _substituteDenominators(remainder, dPolynomials);
     if (substituted == null || substituted.isNotEmpty) return null;
+    // Only the denominators `D` keeps must be nonzero (an inverse that
+    // cancelled out of `L − R` needs nothing). The facts once, for all.
+    final known = _facts(tc, hyps);
+    final facts = [
+      for (final (proof, type) in known) ..._realFactsOf(tc, proof, type),
+    ];
+    final nonzeroCache = <Expr, Expr?>{};
+    final nonzero = <int, Expr>{};
+    for (final MapEntry(key: i, value: k) in powers.entries) {
+      if (k == 0) continue;
+      final proof = _realNonzero(
+        tc,
+        denominators[i]!,
+        hyps,
+        known,
+        facts,
+        nonzeroCache,
+      );
+      if (proof == null) return null;
+      nonzero[i] = proof;
+    }
 
     // The proof. `D ≠ 0`, `D` built as the helpers state it.
     final one = _sideOf(tc, _helper('field_one'), 1);
@@ -706,6 +723,10 @@ extension _RealArithmetic on NativeProver {
       }
     }
     // `s = Σ cⱼ · eⱼ = 0`, right-nested from `0`, each `eⱼ = dⱼ · wⱼ − 1`.
+    //
+    // The monomial [key] (a cofactor's) as an ℝ product: each index an
+    // atom, or a stand-in `tⱼ` (at [_denominatorIndex] and past) its
+    // denominator `dⱼ` again; the empty monomial `1`.
     Expr monomial(String key) {
       if (key.isEmpty) return one;
       Expr? product;
@@ -787,8 +808,13 @@ extension _RealArithmetic on NativeProver {
   /// or the polynomials grow past [_maxRealMonomials]. For [_realFieldEq].
   static (Map<int, int>, Map<int, _RealPolynomial>, _RealPolynomial)?
   _clearedDenominators(_RealPolynomial difference, Iterable<int> inverses) {
+    // A monomial key's atom indices, with repetition (`'0,0,3'`: atom 0
+    // squared times atom 3), as the cancellation counts them.
     List<int> indices(String key) =>
         key.isEmpty ? <int>[] : [for (final s in key.split(',')) int.parse(s)];
+    // `c · monomial` added into [p], under the monomial's canonical
+    // (sorted) key, a coefficient that cancels removed: how the cofactors
+    // and the remainder accumulate.
     void addTo(_RealPolynomial p, List<int> monomial, Rational c) {
       final key = (List.of(monomial)..sort()).join(',');
       final sum = (p[key] ?? Rational.zero) + c;
@@ -874,57 +900,93 @@ extension _RealArithmetic on NativeProver {
     return total;
   }
 
-  /// A proof that [d] ≠ 0 over ℝ: a hypothesis stating it, or `0 < d` (`d
-  /// < 0`) by linear arithmetic over [hyps]; null otherwise. For
+  /// A proof that [d] ≠ 0 over ℝ, or null: a hypothesis stating it (among
+  /// [known], [hyps]' facts); a product or power of nonzero factors (`a *
+  /// b`, `a ^ n`); or `0 < d` (`d < 0`) by linear arithmetic over [facts],
+  /// with [hyps] as the `linarith`'s own (so the supremum's facts count).
+  /// Each denominator once ([cache], shared by one equation's). For
   /// [_realFieldEq]'s denominators.
-  Expr? _realNonzero(TypeChecker tc, Expr d, List<FVar> hyps) {
+  Expr? _realNonzero(
+    TypeChecker tc,
+    Expr d,
+    List<FVar> hyps,
+    List<(Expr, Expr)> known,
+    List<_RealFact> facts,
+    Map<Expr, Expr?> cache,
+  ) {
+    if (cache.containsKey(d)) return cache[d];
+    return cache[d] = _realNonzeroUncached(tc, d, hyps, known, facts, cache);
+  }
+
+  /// [_realNonzero], computed.
+  Expr? _realNonzeroUncached(
+    TypeChecker tc,
+    Expr d,
+    List<FVar> hyps,
+    List<(Expr, Expr)> known,
+    List<_RealFact> facts,
+    Map<Expr, Expr?> cache,
+  ) {
     final ne = mkApp(NativeProver._c('Ne', NativeProver._one), [
       NativeProver._c('Real'),
       d,
       _realZero,
     ]);
-    final known = _facts(tc, hyps);
     for (final (proof, type) in known) {
       if (NativeProver._defEqWithin(tc, type, ne)) return proof;
     }
-    // A product of nonzero factors (`a * b` from `a ≠ 0`, `b ≠ 0`).
+    Expr? factor(Expr x) => _realNonzero(tc, x, hyps, known, facts, cache);
     final (h, xs) = appSpine(d);
-    if (h is Const &&
-        '${h.name}' == 'HMul.hMul' &&
-        xs.length == 6 &&
-        _isReal(xs[0])) {
-      final a = _realNonzero(tc, xs[4], hyps);
-      final b = a == null ? null : _realNonzero(tc, xs[5], hyps);
-      if (a != null && b != null) {
-        return mkApp(_helper('field_mul_ne_zero'), [xs[4], xs[5], a, b]);
+    if (h is Const && xs.length == 6 && _isReal(xs[0])) {
+      switch ('${h.name}') {
+        // A product of nonzero factors (`a * b` from `a ≠ 0`, `b ≠ 0`).
+        case 'HMul.hMul':
+          final a = factor(xs[4]);
+          final b = a == null ? null : factor(xs[5]);
+          if (a != null && b != null) {
+            return mkApp(_helper('field_mul_ne_zero'), [xs[4], xs[5], a, b]);
+          }
+        // A power of a nonzero base (`a ^ 2` from `a ≠ 0`).
+        case 'HPow.hPow' when _isNat(xs[1]):
+          final a = factor(xs[4]);
+          if (a != null) {
+            return mkApp(_helper('field_pow_ne_zero'), [xs[4], xs[5], a]);
+          }
       }
     }
-    final facts = [
-      for (final (proof, type) in known) ..._realFactsOf(tc, proof, type),
-    ];
-    final positive = _realComparisonProof(
-      tc,
-      'lt',
-      _realZero,
-      d,
-      facts,
-      nonlinear: false,
-    );
-    if (positive != null) {
-      return mkApp(_helper('field_ne_of_pos'), [d, positive]);
+    // Linear arithmetic, with [hyps] as `_realLinarith` sets them.
+    final outerHyps = _linarithHyps;
+    final outerCache = _supremumFactsCache;
+    _linarithHyps = hyps;
+    _supremumFactsCache = {};
+    try {
+      final positive = _realComparisonProof(
+        tc,
+        'lt',
+        _realZero,
+        d,
+        facts,
+        nonlinear: false,
+      );
+      if (positive != null) {
+        return mkApp(_helper('field_ne_of_pos'), [d, positive]);
+      }
+      final negative = _realComparisonProof(
+        tc,
+        'lt',
+        d,
+        _realZero,
+        facts,
+        nonlinear: false,
+      );
+      if (negative != null) {
+        return mkApp(_helper('field_ne_of_neg'), [d, negative]);
+      }
+      return null;
+    } finally {
+      _linarithHyps = outerHyps;
+      _supremumFactsCache = outerCache;
     }
-    final negative = _realComparisonProof(
-      tc,
-      'lt',
-      d,
-      _realZero,
-      facts,
-      nonlinear: false,
-    );
-    if (negative != null) {
-      return mkApp(_helper('field_ne_of_neg'), [d, negative]);
-    }
-    return null;
   }
 
   /// The [index]th argument (1: the left side) of the `Eq`/`Ne` [proof]

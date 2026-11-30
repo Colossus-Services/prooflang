@@ -14,15 +14,20 @@ now proved without Lean.
   The kernel checks it by `ring_eq`, then `L = R` follows from `D ≠ 0` and
   each `dⱼ · dⱼ⁻¹ − 1 = 0`.
 - **Denominators** are nonzero by a hypothesis `d ≠ 0`, by `0 < d` or `d
-  < 0` from linear arithmetic (constants need none), or as a product of
-  such.
+  < 0` from linear arithmetic (constants need none), or as a product or
+  power of such. Only those left after the cancellation must be: an
+  inverse that cancels out of the equation (`x / y − x / y`) needs
+  nothing. The polynomial check runs first, so an equation that is no
+  field identity costs no proof search.
 - **Refused:** an equation that is no field identity, and one with a
   denominator not known nonzero (`x / y · y = x` is false at `y = 0`).
 - **New native ℝ helpers:** `field_cancel`, `field_mul_inv_sub`,
   `field_term_zero` and its negative, `field_mul_ne_zero`,
-  `field_ne_of_pos` and `field_ne_of_neg`. The snapshot is regenerated.
-- **Tests:** identities with constant, nested, product, negative and
-  squared denominators, and the refusals.
+  `field_pow_ne_zero`, `field_ne_of_pos` and `field_ne_of_neg`. The
+  snapshot is regenerated.
+- **Tests:** identities with constant, nested, product, power and negative
+  denominators, a squared inverse, an inverse that cancels out, and the
+  refusals.
 
 ## 0.38.0
 

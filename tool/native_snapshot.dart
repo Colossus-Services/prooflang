@@ -285,6 +285,7 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.field_zero', 'ProofLang.Native.Real.field_one',
   'ProofLang.Native.Real.field_mul_ne_zero',
   'ProofLang.Native.Real.field_one_ne_zero',
+  'ProofLang.Native.Real.field_pow_ne_zero',
   'ProofLang.Native.Real.field_cancel',
   'ProofLang.Native.Real.field_ne_of_pos',
   'ProofLang.Native.Real.field_ne_of_neg',
