@@ -1,0 +1,137 @@
+module DerivativesAutomated
+
+-- The theorems of Derivatives.prooflang with ProofLang's structured steps
+-- and its automation instead of Lean tactic blocks. Compare
+-- COMPARISON.md.
+
+import Derivatives
+
+-- The facts here from Mathlib by name (no automation finds them): a
+-- positive absolute value is of a nonzero term, and the triangle
+-- inequality with the sum named, for `strategy search`.
+theorem nonzero(t ∈ ℝ, h: 0 < |t|): t ≠ 0
+
+proof nonzero:
+    by: exact abs_pos.mp h
+
+theorem triangle(x, y, z ∈ ℝ, h: z = x + y): |z| ≤ |x| + |y|
+
+proof triangle:
+    by: rw [h]; exact abs_add_le x y
+
+theorem const_deriv(f: ℝ → ℝ, c, a ∈ ℝ, h: ∀ x ∈ ℝ: f(x) = c): Derivatives.HasDerivative(f, 0, a)
+
+proof const_deriv:
+    intro ε, hε
+    use 1
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have near: 0 < |x - a|
+            have ne: x - a ≠ 0
+                strategy search
+            have diff: f(x) - f(a) = 0 * (x - a)
+            have quotient: (f(x) - f(a)) / (x - a) = 0
+            strategy automatic
+
+theorem id_deriv(f: ℝ → ℝ, a ∈ ℝ, h: ∀ x ∈ ℝ: f(x) = x): Derivatives.HasDerivative(f, 1, a)
+
+proof id_deriv:
+    intro ε, hε
+    use 1
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have near: 0 < |x - a|
+            have ne: x - a ≠ 0
+                strategy search
+            have diff: f(x) - f(a) = 1 * (x - a)
+            have quotient: (f(x) - f(a)) / (x - a) = 1
+            strategy automatic
+
+theorem linear_deriv(f: ℝ → ℝ, m, b, a ∈ ℝ, h: ∀ x ∈ ℝ: f(x) = m * x + b): Derivatives.HasDerivative(f, m, a)
+
+proof linear_deriv:
+    intro ε, hε
+    use 1
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have near: 0 < |x - a|
+            have ne: x - a ≠ 0
+                strategy search
+            have diff: f(x) - f(a) = m * (x - a)
+            have quotient: (f(x) - f(a)) / (x - a) = m
+            strategy automatic
+
+theorem square_deriv(f: ℝ → ℝ, a ∈ ℝ, h: ∀ x ∈ ℝ: f(x) = x * x): Derivatives.HasDerivative(f, 2 * a, a)
+
+proof square_deriv:
+    intro ε, hε
+    use ε
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have near: 0 < |x - a|
+            have close: |x - a| < ε
+            have ne: x - a ≠ 0
+                strategy search
+            have diff: f(x) - f(a) = (x + a) * (x - a)
+            have quotient: (f(x) - f(a)) / (x - a) = x + a
+            strategy automatic
+
+theorem add_deriv(f, g, k: ℝ → ℝ, d₁, d₂, a ∈ ℝ, hf: Derivatives.HasDerivative(f, d₁, a), hg: Derivatives.HasDerivative(g, d₂, a), hk: ∀ x ∈ ℝ: k(x) = f(x) + g(x)):
+    Derivatives.HasDerivative(k, d₁ + d₂, a)
+
+proof add_deriv:
+    intro ε, hε
+    obtain δ₁ ∈ ℝ, p₁: δ₁ > 0, c₁: ∀ x ∈ ℝ: 0 < |x - a| ∧ |x - a| < δ₁ → |(f(x) - f(a)) / (x - a) - d₁| < ε / 2
+    obtain δ₂ ∈ ℝ, p₂: δ₂ > 0, c₂: ∀ x ∈ ℝ: 0 < |x - a| ∧ |x - a| < δ₂ → |(g(x) - g(a)) / (x - a) - d₂| < ε / 2
+    use min(δ₁, δ₂)
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have near: 0 < |x - a|
+            have close: |x - a| < min(δ₁, δ₂)
+            have m₁: min(δ₁, δ₂) ≤ δ₁
+            have m₂: min(δ₁, δ₂) ≤ δ₂
+            have n₁: 0 < |x - a| ∧ |x - a| < δ₁
+            have n₂: 0 < |x - a| ∧ |x - a| < δ₂
+            have e₁: |(f(x) - f(a)) / (x - a) - d₁| < ε / 2
+            have e₂: |(g(x) - g(a)) / (x - a) - d₂| < ε / 2
+            have split: (k(x) - k(a)) / (x - a) - (d₁ + d₂) = ((f(x) - f(a)) / (x - a) - d₁) + ((g(x) - g(a)) / (x - a) - d₂)
+            have tri: |(k(x) - k(a)) / (x - a) - (d₁ + d₂)| ≤ |(f(x) - f(a)) / (x - a) - d₁| + |(g(x) - g(a)) / (x - a) - d₂|
+                strategy search
+            strategy automatic
+
+theorem scalar_deriv(f, k: ℝ → ℝ, c, d, a ∈ ℝ, hf: Derivatives.HasDerivative(f, d, a), hk: ∀ x ∈ ℝ: k(x) = c * f(x)):
+    Derivatives.HasDerivative(k, c * d, a)
+
+proof scalar_deriv:
+    intro ε, hε
+    have hc: |c| + 1 > 0
+    obtain δ ∈ ℝ, p: δ > 0, h: ∀ x ∈ ℝ: 0 < |x - a| ∧ |x - a| < δ → |(f(x) - f(a)) / (x - a) - d| < ε / (|c| + 1)
+    use δ
+    split
+        left:
+            strategy automatic
+        right:
+            intro x, hx
+            have e: |(f(x) - f(a)) / (x - a) - d| < ε / (|c| + 1)
+            have factor: (k(x) - k(a)) / (x - a) - c * d = c * ((f(x) - f(a)) / (x - a) - d)
+            have same: |(k(x) - k(a)) / (x - a) - c * d| = |c * ((f(x) - f(a)) / (x - a) - d)|
+            have prod: |c * ((f(x) - f(a)) / (x - a) - d)| = |c| * |(f(x) - f(a)) / (x - a) - d|
+            have bound: |c| * |(f(x) - f(a)) / (x - a) - d| ≤ (|c| + 1) * |(f(x) - f(a)) / (x - a) - d|
+            have strict: (|c| + 1) * |(f(x) - f(a)) / (x - a) - d| < (|c| + 1) * (ε / (|c| + 1))
+            have cancel: (|c| + 1) * (ε / (|c| + 1)) = ε
+            strategy automatic

@@ -52,16 +52,15 @@ proof linear_continuous:
             strategy automatic
         right:
             intro x, hx
-            have fx: f(x) = m * x + b
-            have fa: f(a) = m * a + b
             have diff: f(x) - f(a) = m * (x - a)
-            have same: |f(x) - f(a)| = |m * (x - a)|
-            have prod: |m * (x - a)| = |m| * |x - a|
             have near: |x - a| ≥ 0
-            have bound: |m| * |x - a| ≤ (|m| + 1) * |x - a|
-            have strict: (|m| + 1) * |x - a| < (|m| + 1) * (ε / (|m| + 1))
-            have cancel: (|m| + 1) * (ε / (|m| + 1)) = ε
-            strategy automatic
+            calc:
+                |f(x) - f(a)|
+                = |m * (x - a)|
+                = |m| * |x - a|
+                ≤ (|m| + 1) * |x - a|
+                < (|m| + 1) * (ε / (|m| + 1))
+                = ε
 
 theorem add_continuous(f, g, k: ℝ → ℝ, a ∈ ℝ, hf: Continuity.ContinuousAt(f, a), hg: Continuity.ContinuousAt(g, a), hk: ∀ x ∈ ℝ: k(x) = f(x) + g(x)):
     Continuity.ContinuousAt(k, a)

@@ -242,6 +242,30 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Derivatives: all of it, natively', () async {
+    // `example/lean_to_prooflang/derivatives` (since 0.29.0): ε–δ
+    // difference quotients, divided by `x - a` known only nonzero;
+    // `field_simp`, `ring` over quotients, `zero_div` and `div_self`, and
+    // functions rewritten by their defining equations.
+    expectAllNative(
+      await nativeRecords('example/lean_to_prooflang/derivatives'),
+      {
+        for (final m in ['Derivatives', 'DerivativesAutomated'])
+          for (final t in [
+            'const_deriv',
+            'id_deriv',
+            'linear_deriv',
+            'square_deriv',
+            'add_deriv',
+            'scalar_deriv',
+          ])
+            '$m.$t',
+        'DerivativesAutomated.nonzero',
+        'DerivativesAutomated.triangle',
+      },
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('proves exactly its pinned obligations natively', () async {
     final tmp = Directory.systemTemp.createTempSync('prooflang_examples_');
     addTearDown(() => tmp.deleteSync(recursive: true));

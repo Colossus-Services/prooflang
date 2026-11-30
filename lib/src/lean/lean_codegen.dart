@@ -709,6 +709,12 @@ final class _ModuleWriter {
           // one knows it: each `|t|` nonnegative and bounding `±t`, and a
           // goal `|t| < e` (or `≤`) split by `abs_lt` (`abs_le`) first.
           ?_absoluteValueAlternative(scope, context, absoluteValues),
+          // The functions rewritten by their defining equations, then a
+          // ring identity (since 0.29.0): `<;>`, as `simp only` may close
+          // the goal itself.
+          if (_definingEquations(scope, context) case final eqs
+              when eqs.isNotEmpty)
+            'simp only [${eqs.join(', ')}] <;> ring',
         ];
         final early = inSteps && alternatives.contains('assumption');
         for (final a in alternatives) {
@@ -1034,6 +1040,51 @@ final class _ModuleWriter {
   /// (`ConvergesTo(u, a)`, which `apply` unfolds), latest first. Empty when
   /// [scope] does not name [context] entry for entry. For the automatic
   /// portfolio ([_emitPlan]).
+  /// The names of [context]'s hypotheses that define one of its function
+  /// variables (since 0.29.0): `∀ y…: F(y…) = P` (unbounded `∀`s) or
+  /// `F(a…) = P`, `F` a variable of the context. For the portfolio's
+  /// `simp only [them] <;> ring` alternative, which `linarith` cannot stand
+  /// in for under a quotient (`(k x - k a) / (x - a)` with `k x = f x + g
+  /// x`). Empty when [scope] does not name the context.
+  static List<String> _definingEquations(
+    _Scope scope,
+    List<IrContextEntry> context,
+  ) {
+    if (scope.length != context.length) return const [];
+    // Whether [t]'s head is a context variable: a bound variable past the
+    // [depth] `∀`s, applied to at least one argument.
+    bool localFunction(IrTerm t, int depth, int position) {
+      if (t is! IrApp) return false;
+      var head = t.fn;
+      while (head is IrApp) {
+        head = head.fn;
+      }
+      if (head is! IrBVar || head.index < depth) return false;
+      final entry = position - 1 - (head.index - depth);
+      return entry >= 0 && context[entry].kind == ContextKind.variable;
+    }
+
+    bool defines(IrTerm t, int depth, int position) => switch (t) {
+      IrQuant(kind: IrQuantKind.forall, bound: null, :final body) => defines(
+        body,
+        depth + 1,
+        position,
+      ),
+      IrBinary(op: IrBinaryOp.eq, :final left) => localFunction(
+        left,
+        depth,
+        position,
+      ),
+      _ => false,
+    };
+    return [
+      for (var i = context.length - 1; i >= 0; i--)
+        if (context[i].kind == ContextKind.hypothesis &&
+            defines(context[i].binder.type, 0, i))
+          scope.nameAt(i),
+    ].take(_maxAppliedHypotheses).toList();
+  }
+
   static List<String> _applicableHypotheses(
     _Scope scope,
     List<IrContextEntry> context,

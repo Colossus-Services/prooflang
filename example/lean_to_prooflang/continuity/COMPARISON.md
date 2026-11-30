@@ -92,9 +92,10 @@ proof add_continuous:
   (`p₁: δ₁ > 0, c₁: …`), as Lean's `obtain ⟨δ₁, hδ₁, h₁⟩` does. In 0.27.0
   each part needed its own `have` claim. That was ten lines in
   `add_continuous`, `comp_continuous` and `positive_near`.
-- **`linear_continuous`** follows the calc of the tactic version, one
-  claim per line. `|f(x) − f(a)|` is first rewritten to `|m · (x − a)|`,
-  then split by `abs_mul`.
+- **`linear_continuous`** follows the calc of the tactic version, as a
+  `calc:` chain (since 0.29.0; one claim per line before). `|f(x) −
+  f(a)|` becomes `|m · (x − a)|`, then splits by `abs_mul`. Each link is
+  `strategy automatic`.
 - **The lemma.** `strategy search` finds the module's `triangle` lemma,
   the one fact the module cites from Mathlib by name (`abs_add_le`).
 
