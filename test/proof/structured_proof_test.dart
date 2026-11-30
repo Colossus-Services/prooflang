@@ -202,7 +202,11 @@ void main() {
 
     test('the generated Lean: by_contra, obtain h | h, bullets', () {
       final out = lean(source);
-      expect(out, contains('  by_contra hab\n'));
+      // `h : ¬G` exactly (Batteries' `by_contra` would strip a `¬`).
+      expect(
+        out,
+        contains('  refine Classical.byContradiction (fun hab => ?_)\n'),
+      );
       expect(
         out,
         contains('  obtain h | h : (x ≥ (0 : ℝ)) ∨ (x < (0 : ℝ)) := by\n'),
@@ -250,7 +254,25 @@ void main() {
         '        strategy search\n'
         '    strategy automatic\n',
       );
-      expect(out, contains('set_option maxHeartbeats 0 in\ntheorem t '));
+      // A larger budget, finite: a runaway alternative still fails the
+      // theorem.
+      expect(out, contains('set_option maxHeartbeats 10000000 in\ntheorem t '));
+    });
+
+    test('`suppose` on a negated goal keeps the double negation', () {
+      // `h : ¬¬(x < 0)`, as ProofLang states it, in the IR as in Lean.
+      final c = compileOne(
+        'theorem t(x ∈ ℝ, p: x > 0): ¬(x < 0)\n'
+        'proof t:\n'
+        '    suppose h\n'
+        '    by: exact h (by intro hn; linarith)\n',
+      );
+      expectClean(c);
+      final t = moduleNamed(c, 'M').decls.whereType<IrTheorem>().single;
+      final step = (t.proof! as IrStructuredProof).steps.single as IrSuppose;
+      final type = step.entry.binder.type;
+      expect(type, isA<IrUnary>());
+      expect((type as IrUnary).operand, isA<IrUnary>());
     });
   });
 

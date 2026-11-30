@@ -454,9 +454,11 @@ final class _ModuleWriter {
           // `set_option` (it bounds itself, by depth and time). Heartbeats
           // count from the declaration's start, so the steps after it, and
           // the elaboration that ends the declaration, would then time out:
-          // the declaration's limit is lifted too (since 0.26.0).
+          // the declaration gets a larger budget too (since 0.26.0). Finite,
+          // so a runaway alternative elsewhere in the proof still fails
+          // this theorem, not the whole module at the driver's timeout.
           if (o.proof is! IrStrategyProof && _specUsesSearch(o.proof)) {
-            _line('set_option maxHeartbeats 0 in');
+            _line('set_option maxHeartbeats $_searchDeclarationHeartbeats in');
           }
           _line('theorem $name$binders :');
           _line('    ${_term(statement, scope)} := by');
@@ -947,7 +949,12 @@ final class _ModuleWriter {
               _line('${pad}refine ⟨${_term(witness, inner)}, ?_⟩');
             case SupposePlan(:final entry):
               inner = inner.child(entry.binder.name);
-              _line('${pad}by_contra ${inner.last}');
+              // `h : ¬G` exactly, as ProofLang and the native proof state it:
+              // Batteries' `by_contra h` gives `h : q` on a goal `¬q`.
+              _line(
+                '${pad}refine Classical.byContradiction '
+                '(fun ${inner.last} => ?_)',
+              );
           }
         }
         // A closing calculation's terms mention the steps' scope, and a
@@ -976,6 +983,12 @@ final class _ModuleWriter {
         }
     }
   }
+
+  /// The heartbeat budget (in Lean's thousands) of a theorem whose
+  /// structured proof contains a search: fifty times Lean's default
+  /// (200000), room for the searches it runs and the steps after them. See
+  /// the theorem case of `_decl`.
+  static const _searchDeclarationHeartbeats = 10000000;
 
   /// The most hypotheses [_applicableHypotheses] offers (latest first): each
   /// is one more portfolio alternative Lean tries when the others fail.

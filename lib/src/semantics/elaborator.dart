@@ -1631,11 +1631,17 @@ final class _ModuleElaborator {
     );
   }
 
+  /// The most definitions [_goalHead] and [_goalHeadOf] unfold at a goal's
+  /// head. Far more than a statement nests (`ConvergesTo` is one); a bound
+  /// at all because a recursive definition at the head would unfold
+  /// without end.
+  static const _maxGoalUnfoldings = 16;
+
   /// [goal] (open) with project definitions at its head unfolded until it
   /// shows `∧` or `↔` (or anything [_goalHead] stops at). For [_splitProof].
   IrTerm _goalHeadOf(IrTerm goal) {
     var g = _unifier.whnf(_meta.instantiate(goal));
-    for (var unfolded = 0; unfolded < 16; unfolded++) {
+    for (var unfolded = 0; unfolded < _maxGoalUnfoldings; unfolded++) {
       if (g is IrBinary && (g.op == IrBinaryOp.and || g.op == IrBinaryOp.iff)) {
         return g;
       }
@@ -1702,7 +1708,7 @@ final class _ModuleElaborator {
   /// [_introduce] and `use`.
   IrTerm _goalHead(IrTerm goal) {
     var g = _unifier.whnf(_meta.instantiate(goal));
-    for (var unfolded = 0; unfolded < 16; unfolded++) {
+    for (var unfolded = 0; unfolded < _maxGoalUnfoldings; unfolded++) {
       if (g is IrQuant || g is IrPi) return g;
       if (g is IrBinary && g.op == IrBinaryOp.implies) return g;
       final args = <IrTerm>[];

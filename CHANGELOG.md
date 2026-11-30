@@ -6,7 +6,9 @@ steps, and its theorems have no Lean tactic lines left: 14 of 14 with Lean
 and natively (20 of 20 for the example).
 
 - **`suppose h`** proves by contradiction: `h: ¬G`, and the goal becomes
-  `False`. Lean: `by_contra h`. Natively: `Classical.byContradiction`.
+  `False`. Lean: `refine Classical.byContradiction (fun h => ?_)`, which
+  keeps `h: ¬¬q` on a goal `¬q` (Batteries' `by_contra` would give `h: q`).
+  Natively: `Classical.byContradiction`.
 - **`cases h: P ∨ Q`** is a closing step with `left:` and `right:` blocks.
   The disjunction is proved by `strategy automatic`; each block is a
   structured proof with `h` in context. Lean: `obtain h | h : P ∨ Q := by
@@ -19,8 +21,11 @@ and natively (20 of 20 for the example).
   unlimited under its own `set_option`, could leave the rest of the
   declaration over the default budget, so it timed out after the search
   had succeeded (`squeeze`'s last step). A theorem whose proof is
-  structured and contains a search now lifts its declaration's limit; the
-  search bounds itself by depth and time.
+  structured and contains a search now gets fifty times the default
+  budget (`set_option maxHeartbeats 10000000 in`). It is finite, so a
+  runaway tactic elsewhere in the proof still fails that theorem rather
+  than the whole module. The search itself bounds itself by depth and
+  time.
 - **The prover:** `le_max_left`/`le_max_right` join its lemmas (a common
   index `max(N₁, N₂)`), and `NativeReal.lean` gains `le_or_gt` at ℝ.
 
