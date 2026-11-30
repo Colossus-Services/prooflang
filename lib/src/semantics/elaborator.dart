@@ -1401,7 +1401,12 @@ final class _ModuleElaborator {
               _finish(_abstractAll(fact.term, [...ids(), x.fvar.id]), s.span),
               span: s.span,
             );
+            // The claim's own proof is in the context before the witness:
+            // out of scope while it is elaborated (a `calc` there must not
+            // see it, nor have it shadow a parameter of the same name).
+            _locals.remove(x);
             final proof = proofOf(justification, claim, s.span);
+            _locals.add(x);
             if (proof == null) {
               ok = false;
             } else {

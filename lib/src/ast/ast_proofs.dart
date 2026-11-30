@@ -84,13 +84,13 @@ final class TacticStep extends ProofStep {
 /// each later step, and the closing one, sees the context and the goal
 /// they leave.
 final class StructuredProof extends ProofStep {
-  final List<ProofClaim> steps;
+  final List<StructuredStep> steps;
 
   /// How the goal is closed once every claim is proved; `null` means
   /// `strategy automatic`.
   final ProofStep? conclusion;
 
-  StructuredProof(super.span, List<ProofClaim> steps, this.conclusion)
+  StructuredProof(super.span, List<StructuredStep> steps, this.conclusion)
     : steps = _frozen(steps);
 
   @override
@@ -101,13 +101,13 @@ final class StructuredProof extends ProofStep {
 }
 
 /// A step of a [StructuredProof] before its closing step.
-sealed class ProofClaim extends AstNode {
-  const ProofClaim(super.span);
+sealed class StructuredStep extends AstNode {
+  const StructuredStep(super.span);
 }
 
 /// `have name: statement`, optionally followed by an indented step that
 /// proves it (`null` means `strategy automatic`).
-final class HaveStep extends ProofClaim {
+final class HaveStep extends StructuredStep {
   final Identifier name;
   final Expr statement;
   final ProofStep? justification;
@@ -128,7 +128,7 @@ final class HaveStep extends ProofClaim {
 /// `intro x, h, …` (since 0.25.0): names for the goal's leading `∀`
 /// variables and `→` premises, introduced in order (Lean's `intro`). A
 /// bounded `∀ x ∈ S` introduces `x`, then its membership as the next name.
-final class IntroStep extends ProofClaim {
+final class IntroStep extends StructuredStep {
   final List<Identifier> names;
 
   IntroStep(super.span, List<Identifier> names) : names = _frozen(names);
@@ -145,7 +145,7 @@ final class IntroStep extends ProofClaim {
 /// `strategy automatic`), then its witness [witness] and the fact
 /// [hypothesis] (`P` of it) in context for what follows (Lean's `obtain ⟨x,
 /// h⟩ : ∃ x : T, P := …`).
-final class ObtainStep extends ProofClaim {
+final class ObtainStep extends StructuredStep {
   final Identifier witness;
   final Expr type;
   final Identifier hypothesis;
@@ -176,7 +176,7 @@ final class ObtainStep extends ProofClaim {
 
 /// `use e` (since 0.25.0): [witness] for the goal `∃ x: P`, which becomes
 /// `P` of it (Lean's `refine ⟨e, ?_⟩`).
-final class UseStep extends ProofClaim {
+final class UseStep extends StructuredStep {
   final Expr witness;
 
   const UseStep(super.span, this.witness);

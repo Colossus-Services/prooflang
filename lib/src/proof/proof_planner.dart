@@ -126,11 +126,11 @@ final class StepsPlan extends ProofPlan {
   /// calculation, whose terms were elaborated with the claims in scope, or
   /// a goal the steps changed: `intro`, `obtain`, `use`) rather than under
   /// the theorem's context alone.
-  final bool conclusionUnderClaims;
+  final bool conclusionUnderSteps;
 
   /// The context the steps leave (the theorem's, then everything the steps
   /// added), which [conclusion] is planned under when
-  /// [conclusionUnderClaims].
+  /// [conclusionUnderSteps].
   final List<IrContextEntry> conclusionContext;
 
   /// The goal [conclusion] proves under [conclusionContext] when the steps
@@ -140,7 +140,7 @@ final class StepsPlan extends ProofPlan {
   const StepsPlan(
     this.steps,
     this.conclusion, {
-    this.conclusionUnderClaims = false,
+    this.conclusionUnderSteps = false,
     this.conclusionContext = const [],
     this.conclusionGoal,
   });
@@ -520,7 +520,7 @@ final class ProofPlanner {
           return StepsPlan(
             planned,
             plan(closing),
-            conclusionUnderClaims: true,
+            conclusionUnderSteps: true,
             conclusionContext: closing.context,
             conclusionGoal: goal,
           );
@@ -531,7 +531,7 @@ final class ProofPlanner {
           return StepsPlan(
             planned,
             _calcPlan(conclusion, context, o.origin),
-            conclusionUnderClaims: true,
+            conclusionUnderSteps: true,
             conclusionContext: List.unmodifiable(context),
           );
         }

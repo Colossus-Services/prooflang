@@ -1541,23 +1541,61 @@ final class NativeProver {
     List<FVar> hyps,
     int depth,
   ) {
-    for (final (proof, type) in _facts(tc, hyps).reversed) {
-      var t = tc.whnfCore(type);
-      for (var unfolded = 0; t is! Pi && unfolded < 4; unfolded++) {
-        final next = _unfoldProjectHead(tc, t);
-        if (next == null) break;
-        t = next;
+    // One budget for the whole loop, and at most [_maxAppliedHypotheses]
+    // tried (the latest, as the generated Lean's portfolio): the closers
+    // after this one must keep the fuel they had before 0.25.0.
+    return _withinFuel(tc, _appliedHypothesesFuel, () {
+      var tried = 0;
+      final goalHead = _comparisonHead(tc.whnfCore(goal));
+      for (final (proof, type) in _facts(tc, hyps).reversed) {
+        if (tried >= _maxAppliedHypotheses) break;
+        var t = tc.whnfCore(type);
+        for (var unfolded = 0; t is! Pi && unfolded < 4; unfolded++) {
+          final next = _unfoldProjectHead(tc, t);
+          if (next == null) break;
+          t = next;
+        }
+        if (t is! Pi) continue;
+        // A conclusion with another head cannot match the goal: skipped
+        // before any fuel is spent on its premises.
+        Expr conclusion = t;
+        while (conclusion is Pi) {
+          conclusion = conclusion.body;
+        }
+        final head = _comparisonHead(conclusion);
+        if (head != null && goalHead != null && head != goalHead) continue;
+        tried++;
+        final factType = t;
+        final applied = _withinFuel(
+          tc,
+          _lemmaFuel,
+          () => _applyFact(tc, goal, hyps, depth, proof, factType),
+        );
+        if (applied != null) return applied;
       }
-      if (t is! Pi) continue;
-      final factType = t;
-      final applied = _withinFuel(
-        tc,
-        _lemmaFuel,
-        () => _applyFact(tc, goal, hyps, depth, proof, factType),
-      );
-      if (applied != null) return applied;
-    }
-    return null;
+      return null;
+    });
+  }
+
+  /// The most hypotheses [_applyHypotheses] tries on one goal (the latest
+  /// first), as the generated Lean tries as many.
+  static const _maxAppliedHypotheses = 8;
+
+  /// The reduction budget of all of [_applyHypotheses]' attempts on one
+  /// goal: two lemma attempts' worth, the rest left to the closers after.
+  static const _appliedHypothesesFuel = 2 * _lemmaFuel;
+
+  /// The name of [e]'s head constant, with `≥`/`>` read as `≤`/`<` (what
+  /// they unfold to), or null when the head is not a constant. For
+  /// [_applyHypotheses]' cheap test of a conclusion against the goal.
+  static String? _comparisonHead(Expr e) {
+    final (head, _) = appSpine(e);
+    if (head is! Const) return null;
+    return switch ('${head.name}') {
+      'GE.ge' => 'LE.le',
+      'GT.gt' => 'LT.lt',
+      final n => n,
+    };
   }
 
   /// [goal] by the fact [head] of type [factType] (`Π binders, conclusion`)

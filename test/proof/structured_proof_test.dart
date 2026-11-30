@@ -216,6 +216,38 @@ void main() {
       );
     });
 
+    test('outside a structured proof, hypotheses are tried last', () {
+      // The portfolio as in 0.24.0 first: an alternative before the one
+      // that closed a goal could time out (not caught by `first`).
+      final out = lean(
+        'theorem t(p, q: Prop, hpq: p → q, hp: p): q\n'
+        'proof t: strategy automatic\n',
+      );
+      printOnFailure(out);
+      expect(
+        out,
+        contains(
+          '    | (intros; aesop; done)\n'
+          '    | (intros; apply_assumption only [hpq] <;> first | '
+          'assumption | linarith | omega | positivity | norm_num; done)\n',
+        ),
+      );
+    });
+
+    test("a claim's span covers its indented justification", () {
+      final r = parseString(
+        'theorem t(n ∈ ℕ): n = n\n'
+        'proof t:\n'
+        '    have h: n = n\n'
+        '        by: rfl\n'
+        '    strategy automatic\n',
+      );
+      expect(r.diagnostics, isEmpty);
+      final proof = r.module.declarations.whereType<ProofDecl>().single;
+      final step = (proof.step as StructuredProof).steps.single;
+      expect(step.span.text, contains('by: rfl'));
+    });
+
     test('`intro` with nothing to introduce is an error', () {
       final c = compileOne(
         'theorem t(n ∈ ℕ): n = n\n'

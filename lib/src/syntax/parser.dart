@@ -962,7 +962,7 @@ final class Parser {
   ProofStep _parseProofBody() {
     if (_accept(TokenKind.newline)) {
       _expectIndent('with the proof');
-      if (_atHaveStart()) return _parseStructuredProof();
+      if (_atStructuredStepStart()) return _parseStructuredProof();
       final step = _parseProofStep();
       _expectLineEnd('after the proof step');
       _expectDedent('after the proof step');
@@ -986,7 +986,7 @@ final class Parser {
   /// start of a proof line): `have name:`, `intro name`, `obtain name ∈`
   /// (or `:`), or `use` followed by a term. A closing step starts with
   /// `strategy`, `by` or `calc`, so none of these is one.
-  bool _atHaveStart() =>
+  bool _atStructuredStepStart() =>
       (_atWord('have') &&
           _peek().kind == TokenKind.identifier &&
           _peek(2).kind == TokenKind.colon) ||
@@ -1004,7 +1004,7 @@ final class Parser {
   /// step, then the block's DEDENT.
   StructuredProof _parseStructuredProof() {
     final start = _current.span.start;
-    final steps = <ProofClaim>[];
+    final steps = <StructuredStep>[];
     ProofStep? conclusion;
     _parseBlockItems('of the proof', () {
       if (conclusion != null) {
@@ -1016,7 +1016,7 @@ final class Parser {
           ],
         );
       }
-      if (!_atHaveStart()) {
+      if (!_atStructuredStepStart()) {
         conclusion = _parseProofStep();
         _expectLineEnd('after the closing step');
         return;
@@ -1026,8 +1026,8 @@ final class Parser {
     return StructuredProof(_spanFrom(start), steps, conclusion);
   }
 
-  /// One step of a structured proof, at its keyword ([_atHaveStart]).
-  ProofClaim _parseClaim() {
+  /// One step of a structured proof, at its keyword ([_atStructuredStepStart]).
+  StructuredStep _parseClaim() {
     final keyword = _current.lexeme;
     final stepStart = _advance().span.start;
     // An indented step under a claim proves it.
@@ -1062,13 +1062,15 @@ final class Parser {
         _expectColon('after the fact name');
         final statement = _parseExpr();
         _expectLineEnd('after the obtained fact');
+        // Parsed before the span is taken, so the span covers it.
+        final proof = justification();
         return ObtainStep(
           _spanFrom(stepStart),
           witness,
           type,
           hypothesis,
           statement,
-          justification(),
+          proof,
         );
       case 'use':
         final witness = _parseExpr();
@@ -1080,7 +1082,9 @@ final class Parser {
         _expectColon('after the claim name');
         final statement = _parseExpr();
         _expectLineEnd('after the claim');
-        return HaveStep(_spanFrom(stepStart), name, statement, justification());
+        // Parsed before the span is taken, so the span covers it.
+        final proof = justification();
+        return HaveStep(_spanFrom(stepStart), name, statement, proof);
     }
   }
 

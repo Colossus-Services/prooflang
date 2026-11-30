@@ -625,13 +625,17 @@ final class _ModuleWriter {
 
   /// Writes the tactic lines of [plan] at [indent] spaces. [context] are
   /// the binders the plan's goal is under, the last ones on [scope].
+  /// [inSteps]: the plan is a step of a structured proof (or under one),
+  /// where the automatic portfolio tries hypotheses early (see the
+  /// [PortfolioPlan] case).
   void _emitPlan(
     ProofPlan plan,
     _Scope scope,
     List<IrContextEntry> context,
     int indent,
-    String leanName,
-  ) {
+    String leanName, {
+    bool inSteps = false,
+  }) {
     final pad = ' ' * indent;
     switch (plan) {
       case SorryPlan():
@@ -656,24 +660,29 @@ final class _ModuleWriter {
         // per hypothesis, as `apply_assumption` commits to the first that
         // applies; `apply_assumption only [h]` rather than `apply h`, which
         // does not unfold a defined `h : ConvergesTo(u, a)` to its `∀`.
-        // Right after `assumption`: they fail fast when the conclusion does
-        // not unify, while `simp_all`, `nlinarith` and `aesop` after them can
-        // spend a declaration's whole heartbeat budget over a long
-        // structured proof.
+        // In a structured proof ([inSteps]) they come right after
+        // `assumption`: they fail fast when the conclusion does not unify,
+        // while `simp_all`, `nlinarith` and `aesop` can spend the
+        // declaration's whole heartbeat budget over its many steps.
+        // Elsewhere they come last, after the portfolio as it was: a
+        // heartbeat timeout is not caught by `first`, so an alternative put
+        // before the one that closed a goal could fail a theorem that
+        // passed.
         final applied = [
           for (final h in _applicableHypotheses(scope, context))
             'apply_assumption only [$h] <;> '
                 'first | assumption | linarith | omega | positivity | norm_num',
         ];
+        final early = inSteps && alternatives.contains('assumption');
         for (final a in alternatives) {
           _line('$pad  | (intros; $a; done)');
-          if (a == 'assumption') {
+          if (early && a == 'assumption') {
             for (final h in applied) {
               _line('$pad  | (intros; $h; done)');
             }
           }
         }
-        if (!alternatives.contains('assumption')) {
+        if (!early) {
           for (final h in applied) {
             _line('$pad  | (intros; $h; done)');
           }
@@ -777,12 +786,19 @@ final class _ModuleWriter {
               ? _term(IrBinary(ops[0], terms[0], terms[1]), scope)
               : '_ ${_leanOp(ops[i])} ${_operand(terms[i + 1], scope)}';
           _line('$pad    $step := by');
-          _emitPlan(links[i], scope, plan.context, indent + 6, leanName);
+          _emitPlan(
+            links[i],
+            scope,
+            plan.context,
+            indent + 6,
+            leanName,
+            inSteps: inSteps,
+          );
         }
       case StepsPlan(
         :final steps,
         :final conclusion,
-        :final conclusionUnderClaims,
+        :final conclusionUnderSteps,
         :final conclusionContext,
       ):
         // One Lean tactic per step, each name joining the scope for the
@@ -800,7 +816,14 @@ final class _ModuleWriter {
               final before = inner;
               inner = inner.child(h.name);
               _line('${pad}have ${inner.last} : $statement := by');
-              _emitPlan(h.plan, before, h.context, indent + 2, leanName);
+              _emitPlan(
+                h.plan,
+                before,
+                h.context,
+                indent + 2,
+                leanName,
+                inSteps: true,
+              );
             case IntroPlan(:final entries):
               final names = <String>[];
               for (final e in entries) {
@@ -817,20 +840,41 @@ final class _ModuleWriter {
               _line(
                 '${pad}obtain ⟨$witness, ${inner.last}⟩ : $statement := by',
               );
-              _emitPlan(o.plan, before, o.context, indent + 2, leanName);
+              _emitPlan(
+                o.plan,
+                before,
+                o.context,
+                indent + 2,
+                leanName,
+                inSteps: true,
+              );
             case UsePlan(:final witness):
               _line('${pad}refine ⟨${_term(witness, inner)}, ?_⟩');
           }
         }
         // A closing calculation's terms mention the steps' scope, and a
         // goal the steps changed is under it.
-        if (conclusionUnderClaims) {
+        if (conclusionUnderSteps) {
           final closingContext = conclusion is CalcPlan
               ? conclusion.context
               : conclusionContext;
-          _emitPlan(conclusion, inner, closingContext, indent, leanName);
+          _emitPlan(
+            conclusion,
+            inner,
+            closingContext,
+            indent,
+            leanName,
+            inSteps: true,
+          );
         } else {
-          _emitPlan(conclusion, scope, context, indent, leanName);
+          _emitPlan(
+            conclusion,
+            scope,
+            context,
+            indent,
+            leanName,
+            inSteps: true,
+          );
         }
     }
   }

@@ -188,7 +188,7 @@ final class AstPrinter {
 
   /// One step of a structured proof, its justification (if any) indented
   /// under it. For [_proofStep]'s structured proofs.
-  String _claim(ProofClaim s, String lineIndent) {
+  String _claim(StructuredStep s, String lineIndent) {
     String justified(ProofStep? j) => j == null
         ? ''
         : '\n$lineIndent$_step${_proofStep(j, '$lineIndent$_step')}';
