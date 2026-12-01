@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.48.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.49.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -33,7 +33,10 @@ natural-number and integer fragment itself and certifies it with no Lean
 installed. That covers arithmetic, linear arithmetic over ℕ and ℤ, ring
 identities, divisibility (with case analysis on remainders), combinations
 and substitution of hypotheses, `Init` lemmas, logic, instance laws, and
-induction over the project's definitions and inductive types. Anything else still needs Lean to make its proof
+induction over the project's definitions and inductive types: indexed
+families (since 0.48.0: vectors, predicates defined by rules) and
+reflexive types (since 0.49.0: infinitely branching trees) included, not
+yet mutual or nested ones. Anything else still needs Lean to make its proof
 ([`doc/independent_verification.md`](doc/independent_verification.md)).
 
 - **Phases 0–3, done:**
@@ -266,6 +269,13 @@ proof.
   the even numbers), by induction on a vector or on a derivation. All 10
   obligations are proved with Lean and also without it, and `verify
   --offline` links them.
+- **Infinitely branching trees**
+  ([`example/lean_to_prooflang/branching/`](example/lean_to_prooflang/branching/COMPARISON.md)).
+  Since 0.49.0: a reflexive type (a node with one child per natural
+  number), doubling and adding trees, and their sizes, by induction whose
+  hypothesis at such a node holds of every child. All 10 obligations are
+  proved with Lean and also without it, and `verify --offline` links
+  them.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.
@@ -290,7 +300,8 @@ including the ones it should not.
   - `theorem`, written inline or as `given:`/`prove:`
   - `structure` with `laws:`, and `class`, for instance search
   - `inductive`, with constructor patterns in `match` (and `_`), indexed
-    families and `mutual inductive` groups
+    families, reflexive types (`lim(f: ℕ → Ord)`) and `mutual inductive`
+    groups
   - `instance`, `law`, `axiom`, `coercion f`
   - `extern` and `extern class`, which name a Lean constant or class
 - **Universes:** `Type(u)`, `Sort(max(u, v))`.

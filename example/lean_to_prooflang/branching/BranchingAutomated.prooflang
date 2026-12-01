@@ -1,0 +1,27 @@
+module BranchingAutomated
+
+-- The theorems of Branching.prooflang with ProofLang's induction strategy
+-- instead of Lean tactic blocks: at a limit, the induction hypothesis
+-- holds of every child. Compare COMPARISON.md.
+
+import Branching
+
+theorem add_zero(o: Branching.Ord): Branching.add(o, Branching.zero) = o
+
+proof add_zero: strategy automatic
+
+theorem finite_double(o: Branching.Ord, h: Branching.finite(o)): Branching.finite(Branching.double(o))
+
+proof finite_double: strategy induction(on = o)
+
+theorem size_double(o: Branching.Ord, h: Branching.finite(o)): Branching.size(Branching.double(o)) = 2 * Branching.size(o)
+
+proof size_double: strategy induction(on = o)
+
+theorem finite_add(o, p: Branching.Ord, ho: Branching.finite(o), hp: Branching.finite(p)): Branching.finite(Branching.add(o, p))
+
+proof finite_add: strategy induction(on = p)
+
+theorem size_add(o, p: Branching.Ord, hp: Branching.finite(p)): Branching.size(Branching.add(o, p)) = Branching.size(o) + Branching.size(p)
+
+proof size_add: strategy induction(on = p)

@@ -299,6 +299,11 @@ Notes:
   Vec(α, n + 1)`. Without one, a constructor builds the type applied to its
   parameters. In `match` on an indexed family, only the parameters are
   unified with the scrutinee's type, and Lean refines the indices.
+- **Reflexive types.** A constructor field may be a function into the
+  type: `lim(f: ℕ → Ord)` has one child per natural number. A `match`
+  recurses through it by applying the field (`lim(f) ↦ lim(fun n ↦
+  double(f(n)))`), and `induction` on such a value has, for that field,
+  a hypothesis about every child (`∀ n, P(f(n))`).
 - **Mutual inductives.** Consecutive `mutual inductive` declarations form
   one group whose types may refer to each other (`Even`/`Odd` trees). They
   are generated as one Lean `mutual … end` block. (Mutually recursive

@@ -107,6 +107,12 @@ final class CertificateExportError implements Exception {
   String toString() => message;
 }
 
+/// The `Init` theorems every Lean-made certificate carries besides the
+/// verified ones (since 0.49.0): those offline verification proves
+/// definitions equal with (`native_linking.dart`), which a certificate
+/// otherwise holds only when Lean's own proofs happen to use them.
+const linkingRoots = ['congr', 'funext'];
+
 /// Exports a certificate for the [records] Lean verified — their theorems
 /// and everything they depend on, down to `Init` — by running
 /// `ProofLangCertify.lean` in the generated project ([projectDir], with the
@@ -150,6 +156,11 @@ Future<int> exportCertificate({
       ...modules,
       '--',
       for (final v in verified) v.leanName,
+      // What offline verification's proofs that a definition is Lean's
+      // compilation of ProofLang's use (`native_linking.dart`), whether or
+      // not Lean's own proofs did: `congr`, and `funext` for a reflexive
+      // type's case (since 0.49.0).
+      ...linkingRoots,
     ],
     workingDirectory: projectDir,
     environment: {'LEAN_PATH': leanPath},

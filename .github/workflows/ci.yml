@@ -102,7 +102,7 @@ jobs:
       # Certificates for the job below, which verifies them without Lean.
       - name: Certify the benchmark and the examples
         run: |
-          for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler example/lean_to_prooflang/inequalities example/lean_to_prooflang/limits example/lean_to_prooflang/continuity example/lean_to_prooflang/derivatives example/lean_to_prooflang/integers example/lean_to_prooflang/sums example/lean_to_prooflang/recursion example/lean_to_prooflang/trees example/lean_to_prooflang/completeness example/lean_to_prooflang/sequences example/lean_to_prooflang/series example/lean_to_prooflang/families; do
+          for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler example/lean_to_prooflang/inequalities example/lean_to_prooflang/limits example/lean_to_prooflang/continuity example/lean_to_prooflang/derivatives example/lean_to_prooflang/integers example/lean_to_prooflang/sums example/lean_to_prooflang/recursion example/lean_to_prooflang/trees example/lean_to_prooflang/completeness example/lean_to_prooflang/sequences example/lean_to_prooflang/series example/lean_to_prooflang/families example/lean_to_prooflang/branching; do
             dart run bin/prooflang.dart verify "$d" --certify
           done
 
@@ -125,6 +125,7 @@ jobs:
             example/lean_to_prooflang/sequences/generated/certificate/
             example/lean_to_prooflang/series/generated/certificate/
             example/lean_to_prooflang/families/generated/certificate/
+            example/lean_to_prooflang/branching/generated/certificate/
           retention-days: 7
 
   offline:
@@ -168,4 +169,5 @@ jobs:
           dart run bin/prooflang.dart verify example/lean_to_prooflang/sequences --offline
           dart run bin/prooflang.dart verify example/lean_to_prooflang/series --offline
           dart run bin/prooflang.dart verify example/lean_to_prooflang/families --offline
+          dart run bin/prooflang.dart verify example/lean_to_prooflang/branching --offline
           dart run bin/prooflang.dart verify example/benchmark --offline

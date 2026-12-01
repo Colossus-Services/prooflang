@@ -484,6 +484,12 @@ final class NativeProver {
         );
         if (unfolded != null) {
           final (h, xs) = appSpine(unfolded);
+          // One that computes to `False` (since 0.49.0: `finite(lim(f))`):
+          // a contradiction, which [_close] uses.
+          if (h is Const && '${h.name}' == 'False' && xs.isEmpty) {
+            out.add((proof, h));
+            return;
+          }
           if (h is Const && '${h.name}' == 'And' && xs.length == 2) {
             final and = KName.parse('And');
             out.add((Proj(and, 0, proof), xs[0]));
@@ -540,9 +546,13 @@ final class NativeProver {
 
   Expr? _close(TypeChecker tc, Expr goal, List<FVar> hyps, [int depth = 0]) {
     if (depth > 4) return null;
-    // An assumption (or part of one).
+    // An assumption (or part of one), or (since 0.49.0) a fact that is
+    // `False`, which proves anything.
     for (final (proof, type) in _facts(tc, hyps).reversed) {
       if (_defEqWithin(tc, type, goal)) return proof;
+      if (tc.whnfCore(type) case Const(:final name) when '$name' == 'False') {
+        return mkApp(_c('False.elim', [Level.zero]), [goal, proof]);
+      }
     }
     final (head, args) = appSpine(tc.whnfCore(goal));
     if (head is Const) {
@@ -2549,6 +2559,30 @@ final class NativeProver {
             ? null
             : mkApp(_c('$prefix.add'), [x, num(BigInt.one)]);
       }
+      // A recursor application whose major premise computes to a
+      // constructor (since 0.49.0): what a definition unfolded one step
+      // leaves of its recursive call at a constructor (`size(succ(succ(x)))`
+      // is `Ord.rec … (succ(x)) + 1`), computed on, so `size(x)` meets the
+      // hypotheses' atom.
+      // Only a project type's recursor at a constructor as written: ℕ's at
+      // `k + 4` would unroll to `pow2(k)` and miss the hypothesis' atom
+      // `pow2(k + 4)`, which the recursor application itself meets.
+      final rec = env[h.name];
+      bool atConstructor(RecursorDecl r) {
+        if (xs.length <= r.majorIndex) return false;
+        final (mh, _) = appSpine(xs[r.majorIndex]);
+        return mh is Const && env[mh.name] is ConstructorDecl;
+      }
+
+      if (rec is RecursorDecl &&
+          '${h.name}' != 'Nat.rec' &&
+          atConstructor(rec)) {
+        final computed = _computeRecursor(tc, e);
+        // Reduced only when the recursor is gone from the head (a major
+        // that is no constructor leaves it there).
+        final (ch, _) = appSpine(computed);
+        if (ch is! Const || !identical(ch.name, h.name)) return go(computed);
+      }
       // A project definition: reify what it unfolds to (`double(n)` is
       // `n + n`, `sum_to(k + 1)` is `sum_to(k) + (k + 1)`), when that is
       // arithmetic.
@@ -3295,11 +3329,11 @@ final class NativeProver {
     if (ind is! InductiveDecl ||
         rec is! RecursorDecl ||
         ind.all.length != 1 ||
-        // Nested (auxiliary types' motives and minors) and reflexive
-        // (function-valued hypotheses) types need a recursor application
-        // this one-motive construction does not build.
+        // Nested types (auxiliary types' motives and minors) need a
+        // recursor application this one-motive construction does not
+        // build. (Reflexive ones, since 0.49.0, take function-valued
+        // hypotheses.)
         ind.numNested != 0 ||
-        ind.isReflexive ||
         args.length != ind.numParams + ind.numIndices) {
       return null;
     }
@@ -3428,13 +3462,25 @@ final class NativeProver {
       for (final field in fields) {
         // Recursive fields are the type itself as the constructor states
         // it: no δ-unfolding (`h : p ∣ m` of `Exists.intro` unfolds to an
-        // `∃` too, and is no recursive field).
-        final (fh, fargs) = appSpine(tc.whnfCore(tc.localOf(field).type));
+        // `∃` too, and is no recursive field). A reflexive one (`f : ℕ →
+        // Ord`, since 0.49.0) is a function into it: its hypothesis is
+        // `∀ a, motive (f a)`.
+        var fieldType = tc.whnfCore(tc.localOf(field).type);
+        final ys = <FVar>[];
+        while (fieldType is Pi) {
+          final y = tc.mkLocal(fieldType.name, fieldType.type);
+          ys.add(y);
+          fieldType = tc.whnfCore(instantiate1(fieldType.body, y));
+        }
+        final (fh, fargs) = appSpine(fieldType);
         if (fh is Const && identical(fh.name, head.name)) {
           ihs.add(
             tc.mkLocal(
               KName.parse('ih'),
-              motiveAt(fargs.sublist(ind.numParams), field),
+              tc.piOver(
+                ys,
+                motiveAt(fargs.sublist(ind.numParams), mkApp(field, ys)),
+              ),
             ),
           );
         }
@@ -3454,7 +3500,9 @@ final class NativeProver {
         ...earlier,
         ...proofFields,
         ...ihs,
-      ], implications: !generalizeAll);
+        // Modus ponens when the hypothesis is an implication: binders went
+        // into the motive (`finite(p) → finite(double(p))`).
+      ], implications: reverted.isNotEmpty || later.isNotEmpty);
       if (proof == null) return null;
       minors.add(tc.lamOver([...fields, ...ihs], proof));
     }

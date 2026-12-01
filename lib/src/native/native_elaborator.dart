@@ -254,11 +254,27 @@ final class NativeElaborator {
       for (final f in c.fields) {
         final t = f.binder.type;
         if (!_mentions(t, ind.ref)) continue;
-        final (head, _) = ir.appSpine(t);
-        if (head is! IrConst || head.ref != ind.ref) return false;
+        if (_reflexiveArity(t, ind.ref) == null) return false;
       }
     }
     return true;
+  }
+
+  /// For a field type [t] that is the type [ref] itself (`l: Tree(α)`), 0;
+  /// for a function into it (since 0.49.0, a reflexive field: `f: ℕ →
+  /// Ord`), its number of arguments, their types not mentioning [ref].
+  /// Null for any other field (`List(Rose)`: nested). Its hypothesis is a
+  /// value, or a function of those arguments. For [_simplyRecursive] and
+  /// [_inductiveRec].
+  static int? _reflexiveArity(IrTerm t, ConstRef ref) {
+    var arity = 0;
+    while (t is IrPi) {
+      if (_mentions(t.binder.type, ref)) return null;
+      t = t.body;
+      arity++;
+    }
+    final (head, _) = ir.appSpine(t);
+    return head is IrConst && head.ref == ref ? arity : null;
   }
 
   /// The kernel declarations of a project inductive type [d] named
@@ -707,35 +723,70 @@ final class NativeElaborator {
       for (final v in arm.vars) {
         fieldTypes.add(_under(fieldTypes, () => _type(v.type)));
       }
-      // The recursive fields, by field index, each with its marker.
+      // The recursive fields, by field index, each with its marker and (a
+      // reflexive field, since 0.49.0) its arguments' types: the
+      // hypothesis is then a function of them (`ih : ∀ n, R`).
       final recursive = <int, FVar>{};
+      final domainsOf = <int, List<Expr>>{};
       for (var q = 0; q < nf; q++) {
-        final (h, _) = ir.appSpine(c.fields[q].binder.type);
-        if (h is IrConst && h.ref == ind.ref) {
-          recursive[q] = FVar(-1 - recursive.length);
+        final arity = _reflexiveArity(c.fields[q].binder.type, ind.ref);
+        if (arity == null) continue;
+        recursive[q] = FVar(-1 - recursive.length);
+        final domains = <Expr>[];
+        var t = fieldTypes[q];
+        for (var a = 0; a < arity; a++) {
+          // Arguments over closed types only (`ℕ`): the hypothesis is typed
+          // under the definition's parameters.
+          if (t is! Pi || t.type.hasLooseBVars) {
+            throw const NativeUnsupported(
+              'a reflexive field whose arguments depend on others',
+            );
+          }
+          domains.add(t.type);
+          t = t.body;
         }
+        domainsOf[q] = domains;
       }
+      // The hypothesis' type: R, under the field's arguments.
+      Expr ihType(int q, int lift) {
+        final domains = domainsOf[q]!;
+        Expr r = liftLooseBVars(result, lift + domains.length);
+        for (var a = domains.length - 1; a >= 0; a--) {
+          r = Pi(KName.parse('a'), domains[a], r);
+        }
+        return r;
+      }
+
       final step = _withPlaceholders(
-        [for (final m in recursive.values) (m, result, n)],
+        [for (final q in recursive.keys) (recursive[q]!, ihType(q, 0), n)],
         () => _under(
           fieldTypes,
           () => _t(arm.body, 0, (args, depth) {
             if (args.length != n) return null;
             FVar? marker;
+            var markerArgs = const <IrTerm>[];
             for (var i = 0; i < n; i++) {
               final a = args[i];
-              if (a is! IrBVar) return null;
               if (i == matched) {
-                // A recursive field q: index depth + (nf - 1 - q).
-                final offset = a.index - depth;
+                // A recursive field q (index depth + (nf - 1 - q)), or a
+                // reflexive one applied to its arguments (`f(n)`).
+                final (fh, fargs) = ir.appSpine(a);
+                if (fh is! IrBVar) return null;
+                final offset = fh.index - depth;
                 if (offset < 0 || offset >= nf) return null;
-                marker = recursive[nf - 1 - offset];
+                final q = nf - 1 - offset;
+                marker = recursive[q];
                 if (marker == null) return null;
-              } else if (a.index != depth + nf + (n - 1 - i)) {
+                if (fargs.length != domainsOf[q]!.length) return null;
+                markerArgs = fargs;
+              } else if (a is! IrBVar || a.index != depth + nf + (n - 1 - i)) {
                 return null;
               }
             }
-            return marker;
+            if (marker == null || markerArgs.isEmpty) return marker;
+            return mkApp(marker, [
+              for (final x in markerArgs) _t(x, depth, null),
+            ]);
           }, self: d.ref),
         ),
       );
@@ -743,12 +794,13 @@ final class NativeElaborator {
       // check after the loop).
       if (_mentionsBVar(step, nf + j)) readsMatched = true;
       final ihs = recursive.values.toList();
+      final ihFields = recursive.keys.toList();
       if (ihs.any((m) => _mentionsFVar(step, m))) recurses = true;
-      // Fields, then one hypothesis per recursive field (of type R, under
-      // the fields and the hypotheses before it).
+      // Fields, then one hypothesis per recursive field (of type R, or a
+      // function into it, under the fields and the hypotheses before it).
       var minor = abstractFVars(liftLooseBVars(step, ihs.length), ihs);
       for (var q = ihs.length - 1; q >= 0; q--) {
-        minor = Lam(KName.parse('ih'), liftLooseBVars(result, nf + q), minor);
+        minor = Lam(KName.parse('ih'), ihType(ihFields[q], nf + q), minor);
       }
       for (var q = nf - 1; q >= 0; q--) {
         minor = Lam(KName.parse(arm.vars[q].name), fieldTypes[q], minor);
@@ -974,10 +1026,14 @@ final class NativeElaborator {
       // The recursive fields, by field index, each with its marker.
       final recursive = <int, FVar>{};
       for (var q = 0; q < nf; q++) {
-        final (h, _) = ir.appSpine(c.fields[q].binder.type);
-        if (h is IrConst && h.ref == ind.ref) {
-          recursive[q] = FVar(-1 - recursive.length);
+        final arity = _reflexiveArity(c.fields[q].binder.type, ind.ref);
+        if (arity == null) continue;
+        if (arity > 0) {
+          throw const NativeUnsupported(
+            'a match on an indexed family with a reflexive field',
+          );
         }
+        recursive[q] = FVar(-1 - recursive.length);
       }
       final step = _withPlaceholders(
         [for (final m in recursive.values) (m, result, n)],

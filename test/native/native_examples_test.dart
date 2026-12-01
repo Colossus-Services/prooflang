@@ -499,6 +499,27 @@ void main() {
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Branching: all of it, natively', () async {
+    // `example/lean_to_prooflang/branching` (since 0.49.0): a reflexive
+    // type, a `match` on it whose recursive call through a function field
+    // is that field's hypothesis applied, and induction whose hypothesis
+    // at a limit holds of every child.
+    expectAllNative(
+      await nativeRecords('example/lean_to_prooflang/branching'),
+      {
+        for (final m in ['Branching', 'BranchingAutomated'])
+          for (final t in [
+            'add_zero',
+            'finite_double',
+            'size_double',
+            'finite_add',
+            'size_add',
+          ])
+            '$m.$t',
+      },
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('Sums: all of it, natively', () async {
     // `example/lean_to_prooflang/sums` (since 0.31.0): proofs by induction,
     // as Lean tactic blocks and as `induction` steps; sums defined by

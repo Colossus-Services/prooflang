@@ -2883,7 +2883,7 @@ final class _Run {
       final c = _local(term.name, g) == null ? _constant(term.name) : null;
       final d = c == null ? null : env[c];
       if (d is DefinitionDecl) {
-        final unfolded = _reduceRecursors(_unfold(target, c!));
+        final unfolded = _refold(_reduceRecursors(_unfold(target, c!)), c);
         return unfolded == target ? null : (unfolded, null);
       }
     }
@@ -3326,6 +3326,100 @@ final class _Run {
     };
   }
 
+  /// [e] with each application of the recursor that the definition [name]
+  /// compiles to (`λ xs, T.rec … x`), at arguments that are its body's at
+  /// some arguments `as`, folded back into `name as` (since 0.49.0). What
+  /// [_reduceRecursors] leaves of a recursive call after a step
+  /// (`length(cons(x, xs))` → `Vec.rec … xs + 1`) is then `length(xs) +
+  /// 1`, as Lean's equation lemma states it, so a rewrite by an induction
+  /// hypothesis (`rw [ih]`) finds it. Definitional (the folded term
+  /// unfolds to the recursor application), so no proof. Inner
+  /// applications first. For [_rewriteBy]'s definitions.
+  Expr _refold(Expr e, KName name) {
+    final d = env[name];
+    if (d is! DefinitionDecl || d.levelParams.isNotEmpty) return e;
+    // The body under the definition's n parameters.
+    var body = d.value;
+    var n = 0;
+    while (body is Lam) {
+      body = body.body;
+      n++;
+    }
+    final (recHead, recArgs) = appSpine(body);
+    if (recHead is! Const || env[recHead.name] is! RecursorDecl) return e;
+    // Whether [pat] (under [k] binders of its own; a looser bound variable
+    // i is parameter n - 1 - (i - k)) matches [x], parameters assigned to
+    // closed terms in [assigned].
+    bool match(Expr pat, Expr x, int k, Map<int, Expr> assigned) {
+      if (pat is BVar) {
+        if (pat.index < k) return x is BVar && x.index == pat.index;
+        if (x.hasLooseBVars) return false;
+        final p = n - 1 - (pat.index - k);
+        final seen = assigned[p];
+        if (seen != null) return seen == x;
+        assigned[p] = x;
+        return true;
+      }
+      if (!pat.hasLooseBVars) return pat == x;
+      return switch ((pat, x)) {
+        (App(fn: final pf, arg: final pa), App(fn: final xf, arg: final xa)) =>
+          match(pf, xf, k, assigned) && match(pa, xa, k, assigned),
+        (
+          Lam(type: final pt, body: final pb),
+          Lam(type: final xt, body: final xb),
+        ) ||
+        (
+          Pi(type: final pt, body: final pb),
+          Pi(type: final xt, body: final xb),
+        ) => match(pt, xt, k, assigned) && match(pb, xb, k + 1, assigned),
+        _ => false,
+      };
+    }
+
+    final cache = <Expr, Expr>{};
+    Expr go(Expr x) {
+      final hit = cache[x];
+      if (hit != null) return hit;
+      final Expr inner = switch (x) {
+        App(:final fn, :final arg) => App(go(fn), go(arg)),
+        Lam(:final name, :final type, :final body, :final info) => Lam(
+          name,
+          go(type),
+          go(body),
+          info,
+        ),
+        Pi(:final name, :final type, :final body, :final info) => Pi(
+          name,
+          go(type),
+          go(body),
+          info,
+        ),
+        _ => x,
+      };
+      var r = inner;
+      final (h, xs) = appSpine(inner);
+      if (h is Const &&
+          identical(h.name, recHead.name) &&
+          xs.length == recArgs.length &&
+          !inner.hasLooseBVars) {
+        final assigned = <int, Expr>{};
+        var ok = true;
+        for (var i = 0; ok && i < xs.length; i++) {
+          ok = match(recArgs[i], xs[i], 0, assigned);
+        }
+        if (ok && assigned.length == n) {
+          r = mkApp(Const(name, const []), [
+            for (var p = 0; p < n; p++) assigned[p]!,
+          ]);
+        }
+      }
+      cache[x] = r;
+      return r;
+    }
+
+    return go(e);
+  }
+
   /// A proof of [g] by `rfl` (bounded definitional equality), or null.
   /// For `simp only`'s closing step.
   Expr? _closeByRfl(_Goal g) {
@@ -3698,16 +3792,36 @@ final class _Run {
     // The constructors' names in order, for a project type: the minors of
     // its (natively generated) recursor are not named after them.
     List<String>? constructors;
+    // A project type's parameters and indices (since 0.49.0: `Vec(α, n)`,
+    // `Le(a, b)`), the recursor's arguments around the motive and minors.
+    var params = const <Expr>[];
+    var indices = const <FVar>[];
     if (!_isNat(xType)) {
       final (head, args) = appSpine(xType);
       final ind = head is Const ? env[head.name] : null;
       if (t.using != null ||
           head is! Const ||
-          args.isNotEmpty ||
           ind is! InductiveDecl ||
+          args.length != ind.numParams + ind.numIndices ||
           !tactics.projectInductives.contains(head.name) ||
           env[head.name.str('rec')] is! RecursorDecl) {
         throw const _Unsupported('induction on this variable');
+      }
+      params = args.sublist(0, ind.numParams);
+      // As Lean's `induction`: each index a distinct variable of the
+      // context, which the motive generalizes.
+      final found = <FVar>[];
+      for (final a in args.sublist(ind.numParams)) {
+        if (a is! FVar || found.contains(a) || !g.context.contains(a)) {
+          throw const _Unsupported(
+            'induction: an index that is not a variable',
+          );
+        }
+        found.add(a);
+      }
+      indices = found;
+      if (params.any((p) => indices.any((i) => _mentionsFVar(p, i)))) {
+        throw const _Unsupported('induction: a parameter mentions an index');
       }
       eliminator = '${head.name}.rec';
       constructors = [for (final c in ind.ctors) '$c'.split('.').last];
@@ -3721,19 +3835,43 @@ final class _Run {
       }
     }
     final at = g.context.indexOf(x);
-    // The hypotheses after `n` that depend on it (or on such a one).
+    // The hypotheses after `n` that depend on it (or on such a one); with
+    // indices, also those after the first index that depend on one (as
+    // Lean's `induction` reverts them), in context order.
+    final from = indices.isEmpty
+        ? at + 1
+        : indices.map(g.context.indexOf).reduce((a, b) => a < b ? a : b) + 1;
     final deps = <FVar>[];
-    for (final h in g.context.skip(at + 1)) {
+    for (final h in g.context.skip(from)) {
+      if (h == x || indices.contains(h)) continue;
       final type = _subst(tc.localOf(h).type);
-      if ([x, ...deps].any((d) => _mentionsFVar(type, d))) deps.add(h);
+      if ([x, ...indices, ...deps].any((d) => _mentionsFVar(type, d))) {
+        if (g.context.indexOf(h) < at && _mentionsFVar(xType, h)) {
+          // The variable's own type depends on it: it cannot be reverted
+          // after the variable.
+          throw const _Unsupported('induction: a dependency of the variable');
+        }
+        deps.add(h);
+      }
     }
     final others = [
       for (final h in g.context)
         if (h != x && !deps.contains(h)) h,
     ];
-    // The motive: `λ n, Π deps(n), goal(n)`.
-    final body = abstractFVars(tc.piOver(deps, g.type), [x]);
-    final motive = Lam(KName.parse('n'), xType, body);
+    // The motive: `λ k₁ … kₘ n, Π deps(n), goal(n)`, the indices and the
+    // variable abstracted, each binder typed as what it abstracts.
+    final body = abstractFVars(tc.piOver(deps, g.type), [...indices, x]);
+    Expr motive = Lam(KName.parse('n'), abstractFVars(xType, indices), body);
+    for (var k = indices.length - 1; k >= 0; k--) {
+      motive = Lam(
+        KName.parse('k'),
+        abstractFVars(
+          _subst(tc.localOf(indices[k]).type),
+          indices.sublist(0, k),
+        ),
+        motive,
+      );
+    }
 
     // A case whose goal is [target] (`Π deps(v), goal(v)`): the reverted
     // hypotheses introduced again under their names, then [tactics].
@@ -3797,14 +3935,25 @@ final class _Run {
     final levels = [for (final _ in decl.levelParams) Level.zero];
     Expr f = Const(name!, levels);
     var type = instantiateLevels(decl.type, decl.levelParams, levels);
+    // A project type's recursor takes its parameters first.
+    for (final p in params) {
+      if (type is! Pi) throw const _Unsupported('induction: the recursor');
+      f = App(f, p);
+      type = instantiate1(type.body, p);
+    }
     var motiveGiven = false, majorGiven = false;
-    var minors = 0;
+    var minors = 0, indicesGiven = 0;
     while (type is Pi) {
       final pi = type;
       final Expr arg;
       if (!motiveGiven) {
         arg = motive;
         motiveGiven = true;
+      } else if (constructors != null &&
+          minors == constructors.length &&
+          indicesGiven < indices.length) {
+        // After the cases, the indices.
+        arg = indices[indicesGiven++];
       } else if (!majorGiven && _defEq(pi.type, xType)) {
         arg = x;
         majorGiven = true;
@@ -3823,20 +3972,52 @@ final class _Run {
         // hypotheses' Πs (`Π deps, goal`), which are the case's to
         // introduce, not these names'. Fewer names than binders is Lean's
         // `| node l r =>`: the rest inaccessible; more, an error there.
-        var own = 0;
+        // An implicit field (`cons`'s `{n}`) takes no name, as in Lean's
+        // `| cons x xs ih` (since 0.49.0): it stays inaccessible. The
+        // fields' binder infos are the constructor's (the natively
+        // generated recursor's minors leave them all default).
+        final fieldInfos = <BinderInfo>[];
+        if (constructors != null) {
+          final ind =
+              env[appSpine(xType).$1 is Const
+                  ? (appSpine(xType).$1 as Const).name
+                  : KName.parse('')];
+          final ctor = ind is InductiveDecl && minors <= ind.ctors.length
+              ? env[ind.ctors[minors - 1]]
+              : null;
+          if (ctor is ConstructorDecl) {
+            var ct = ctor.type;
+            for (var p = 0; p < ctor.numParams && ct is Pi; p++) {
+              ct = ct.body;
+            }
+            for (var q = 0; q < ctor.numFields && ct is Pi; q++) {
+              fieldInfos.add(ct.info);
+              ct = ct.body;
+            }
+          }
+        }
+        bool explicitAt(int j, Pi p) => j < fieldInfos.length
+            ? fieldInfos[j] == BinderInfo.defaultInfo
+            : p.info == BinderInfo.defaultInfo;
+        var own = 0, named = 0;
         for (var m = pi.type; m is Pi; m = m.body) {
+          if (explicitAt(own, m)) named++;
           own++;
         }
         final names = c.$1;
-        if (names.length > own) {
+        if (names.length > named) {
           throw const _Unsupported('induction: more names than binders');
         }
         var minor = pi.type;
         final locals = <FVar>[];
+        var used = 0;
         for (var j = 0; j < own; j++) {
           final p = minor is Pi ? minor : null;
           if (p == null) throw const _Unsupported('induction: case binders');
-          final name = j < names.length ? names[j] : '${p.name}✝';
+          final explicit = explicitAt(j, p);
+          final name = explicit && used < names.length
+              ? names[used++]
+              : '${p.name}✝';
           final y = tc.mkLocal(KName.parse(name), _betaAll(p.type));
           locals.add(y);
           minor = instantiate1(p.body, y);
