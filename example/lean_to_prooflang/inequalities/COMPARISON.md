@@ -14,11 +14,11 @@ does without Lean.
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
 | [`Inequalities.prooflang`](Inequalities.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean, and ProofLang's kernel without Lean: 13/13 each |
-| [`InequalitiesAutomated.prooflang`](InequalitiesAutomated.prooflang) | the same statements, `strategy automatic` throughout | Lean, and ProofLang's kernel without Lean: 13/13 each |
+| [`InequalitiesAutomated.prooflang`](InequalitiesAutomated.prooflang) | the same statements, `strategy automatic` throughout, and (since 0.43.0) five comparisons with quotients | Lean, and ProofLang's kernel without Lean: 18/18 each |
 
 `prooflang verify example/lean_to_prooflang/inequalities` verifies both
-modules with Lean (26 of 26). `prooflang build … --native` proves the same
-26 without Lean, and so does `verify --offline` from a certificate.
+modules with Lean (31 of 31). `prooflang build … --native` proves the same
+31 without Lean, and so does `verify --offline` from a certificate.
 
 ## Without Lean
 
@@ -26,6 +26,7 @@ modules with Lean (26 of 26). `prooflang build … --native` proves the same
 |---|---|
 | v0.21.0 | 2 of 26 (the two `a * b > 0`, by Mathlib's `mul_pos`) |
 | v0.22.0 | **26 of 26** |
+| v0.43.0 | **31 of 31**, the five comparisons with quotients added |
 
 What v0.22.0 added, in `lib/src/native/native_real.dart`:
 

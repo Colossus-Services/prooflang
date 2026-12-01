@@ -81,3 +81,31 @@ theorem monotone_sum(a, b, c ∈ ℝ, h1: a ≤ b, h2: 0 ≤ c): a + c ≤ b + 2
 
 proof monotone_sum:
     strategy automatic
+
+-- Comparisons with quotients (since 0.43.0): each multiplied out by its
+-- denominators of known sign, natively at once, in Lean one rewrite each.
+theorem negative_denominator(x, e, d ∈ ℝ, hd: d < 0, h: x > e * d): x / d < e
+
+proof negative_denominator:
+    strategy automatic
+
+theorem nested_denominators(x, e, a, b ∈ ℝ, ha: a < 0, hb: b > 0, h: x > e * a * b): x / a / b < e
+
+proof nested_denominators:
+    strategy automatic
+
+theorem product_denominator(x, e, a, b ∈ ℝ, ha: a > 0, hb: b < 0, h: x > e * (a * b)): x / (a * b) < e
+
+proof product_denominator:
+    strategy automatic
+
+theorem quotient_hypothesis(x, e, d ∈ ℝ, hd: d > 0, h: x / d < e): x < e * d
+
+proof quotient_hypothesis:
+    strategy automatic
+
+-- Multiplied out, `x < d` needs `rⁿ ≥ 0` from `0 ≤ r`.
+theorem quotient_with_power(x, r, d ∈ ℝ, n ∈ ℕ, hd: d > 0, hr: 0 ≤ r, h: x + r ^ n < d): x / d < 1
+
+proof quotient_with_power:
+    strategy automatic

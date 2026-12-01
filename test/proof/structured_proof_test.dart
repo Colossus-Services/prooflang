@@ -313,6 +313,28 @@ void main() {
         ),
       );
       expect(hyp, isNot(contains('rw [div_lt_iff₀ (by linarith)]; linarith')));
+      // Before `field_simp`, whose heartbeat timeout `first` does not catch.
+      expect(
+        hyp.indexOf('at h); (first |'),
+        lessThan(hyp.indexOf('(intros; field_simp; done)')),
+      );
+      // Nested quotients: one rewrite and up to two more, a sign by
+      // `nlinarith`; never `repeat`.
+      expect(
+        out,
+        contains('rw [le_div_iff_of_neg (by nlinarith)]); (try (first | '),
+      );
+      expect(out, isNot(contains('repeat (first')));
+      // `xⁿ ≥ 0` before the `linarith` that ends a quotient alternative.
+      final power = lean(
+        'theorem t(x, r, d ∈ ℝ, n ∈ ℕ, hd: d > 0, hr: 0 ≤ r, '
+        'h: x + r ^ n < d): x / d < 1\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(
+        power,
+        matches(RegExp(r'\(try \(first \| [^\n]*\(try have := pow_nonneg')),
+      );
     });
 
     test('field_simp is the last alternative, and its module imported', () {

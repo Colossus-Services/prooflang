@@ -803,17 +803,36 @@ final class _ModuleWriter {
         // not normalise. A `simp` with a discharger can run out of
         // heartbeats, which `first` does not catch, so it must not come
         // before an alternative that closes a goal.
-        _line('$pad  | (intros; field_simp; done)');
+        //
         // The supremum's and infimum's facts (since 0.38.0), `√t`'s (since
-        // 0.41.0) and `xⁿ ≥ 0` (since 0.42.0), all before one `linarith`,
-        // as the native one has them together. Late: each candidate is
-        // elaborated through the definitions, and a heartbeat timeout
-        // escapes `first`.
+        // 0.41.0) and `xⁿ ≥ 0` (since 0.42.0), as `(try have := …)` steps:
+        // what the native `linarith` knows of the atoms, for the
+        // alternatives below that end in one.
         final facts = [
           ..._supremumFacts(scope, context, goal),
           ..._sqrtFacts(scope, context, goal),
           ..._powFacts(scope, context, goal),
         ];
+        final factSteps = [for (final f in facts) '(try have := $f); '].join();
+        // So first, a hypothesis with a quotient (since 0.43.0): multiplied
+        // out by its denominator of known sign, then `linarith` (`x < e · d`
+        // from `x / d < e`, `d > 0`) with the facts. A bounded rewrite and
+        // one `linarith` per such hypothesis, at most
+        // [_maxQuotientHypotheses].
+        for (final h in _quotientHypotheses(scope, context)) {
+          final rewrites = [
+            for (final lemma in _quotientRewrites)
+              'rw [$lemma (by linarith)] at $h',
+          ].join(' | ');
+          _line(
+            '$pad  | (intros; (try simp only [gt_iff_lt, ge_iff_le] at $h); '
+            '(first | $rewrites); ${factSteps}linarith; done)',
+          );
+        }
+        _line('$pad  | (intros; field_simp; done)');
+        // The facts all before one `linarith`, as the native one has them
+        // together. Late: each candidate is elaborated through the
+        // definitions, and a heartbeat timeout escapes `first`.
         if (facts.isNotEmpty) {
           final s = [
             for (final f in facts) '(try have := $f)',
@@ -839,44 +858,25 @@ final class _ModuleWriter {
         // others: two `field_simp` and four `linarith` runs.
         if (goal != null && _mentionsDivision(goal)) {
           _line('$pad  | (intros; field_simp; linarith; done)');
-          for (final lemma in const [
-            'div_lt_iff₀',
-            'div_le_iff₀',
-            'lt_div_iff₀',
-            'le_div_iff₀',
-            // A negative denominator (since 0.43.0).
-            'div_lt_iff_of_neg',
-            'div_le_iff_of_neg',
-            'lt_div_iff_of_neg',
-            'le_div_iff_of_neg',
-          ]) {
+          for (final lemma in _quotientRewrites) {
             _line(
               '$pad  | (intros; (try simp only [gt_iff_lt, ge_iff_le]); '
               'rw [$lemma (by linarith)]; linarith; done)',
             );
           }
-        }
-        // A hypothesis with a quotient (since 0.43.0): multiplied out by its
-        // denominator of known sign, then `linarith` (`x < e · d` from `x /
-        // d < e`, `d > 0`). One alternative per such hypothesis, at most
-        // [_maxQuotientHypotheses], each trying the eight rewrites.
-        for (final h in _quotientHypotheses(scope, context)) {
-          final rewrites = [
-            for (final lemma in const [
-              'div_lt_iff₀',
-              'div_le_iff₀',
-              'lt_div_iff₀',
-              'le_div_iff₀',
-              'div_lt_iff_of_neg',
-              'div_le_iff_of_neg',
-              'lt_div_iff_of_neg',
-              'le_div_iff_of_neg',
-            ])
-              'rw [$lemma (by linarith)] at $h',
-          ].join(' | ');
+          // Each quotient in turn, a product's sign by `nlinarith` (since
+          // 0.43.0): `x / a / b < e` for `a < 0 < b`, `x / (a · b) < e` for
+          // `a · b < 0`. What the native prover clears at once, with the
+          // denominators' signs multiplied. One rewrite, then up to two
+          // more: not `repeat`, which in Lean 4.36 stopped after the first
+          // (`x / a / b < e` left at `x / a < e · b`). The facts before the
+          // `linarith`, as natively (`x / d < 1` from `x + rⁿ < d`, `0 ≤ r`).
+          final rewrite =
+              '(first | ${[for (final lemma in _quotientRewrites) 'rw [$lemma (by nlinarith)]'].join(' | ')})';
           _line(
-            '$pad  | (intros; (try simp only [gt_iff_lt, ge_iff_le] at $h); '
-            '(first | $rewrites); linarith; done)',
+            '$pad  | (intros; (try simp only [gt_iff_lt, ge_iff_le]); '
+            '$rewrite; (try $rewrite); (try $rewrite); ${factSteps}linarith; '
+            'done)',
           );
         }
         // A goal without variables by evaluation (since 0.33.0), after
@@ -1501,6 +1501,22 @@ final class _ModuleWriter {
   /// The most hypotheses [_quotientHypotheses] gives (since 0.43.0): each
   /// an alternative of eight rewrites and a `linarith`.
   static const _maxQuotientHypotheses = 4;
+
+  /// Mathlib's lemmas multiplying a comparison with a quotient out by its
+  /// denominator, a side goal its sign: positive (`div_lt_iff₀ : 0 < c →
+  /// (a / c < b ↔ a < b * c)` and the three like it, since 0.42.0) or
+  /// negative (`…_of_neg`, flipped, since 0.43.0). For the portfolio's
+  /// quotient alternatives, at the goal and at a hypothesis.
+  static const _quotientRewrites = [
+    'div_lt_iff₀',
+    'div_le_iff₀',
+    'lt_div_iff₀',
+    'le_div_iff₀',
+    'div_lt_iff_of_neg',
+    'div_le_iff_of_neg',
+    'lt_div_iff_of_neg',
+    'le_div_iff_of_neg',
+  ];
 
   /// Whether [t] has a quotient (`/`) anywhere, for the portfolio's
   /// alternatives that clear one (since 0.42.0): every other goal's

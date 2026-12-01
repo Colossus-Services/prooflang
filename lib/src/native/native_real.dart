@@ -808,7 +808,32 @@ extension _RealArithmetic on NativeProver {
   /// ([_realSign]). Null when the goal has no quotient, a sign is unknown,
   /// or `Q`'s is not proved. A closer of [NativeProver._close], near the
   /// top only.
+  ///
+  /// Runs outside [_realLinarith], so its own `linarith` calls (the signs,
+  /// `Q`'s) get [hyps] as [_linarithHyps], for the atoms' facts, and fresh
+  /// caches: as [_realNonzeroUncached], restored after.
   Expr? _realClearedComparison(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    final outerHyps = _linarithHyps;
+    final outerCache = _supremumFactsCache;
+    final outerBases = _nonnegativeBaseCache;
+    _linarithHyps = hyps;
+    _supremumFactsCache = {};
+    _nonnegativeBaseCache = {};
+    try {
+      return _realClearedComparisonWithin(tc, goal, hyps);
+    } finally {
+      _linarithHyps = outerHyps;
+      _supremumFactsCache = outerCache;
+      _nonnegativeBaseCache = outerBases;
+    }
+  }
+
+  /// [_realClearedComparison]'s work, the `linarith` state already set.
+  Expr? _realClearedComparisonWithin(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps,
+  ) {
     if (!_realHelpersAvailable) return null;
     final comparison = _realGoal(tc, goal);
     if (comparison == null || comparison.$1 == 'eq') return null;
@@ -859,7 +884,7 @@ extension _RealArithmetic on NativeProver {
     for (final MapEntry(key: i, value: k) in powers.entries) {
       if (k == 0) continue;
       final d = denominators[i]!;
-      final sign = _realSign(tc, d, hyps, facts, signCache);
+      final sign = _realSign(tc, d, facts, signCache);
       if (sign == null) return null;
       final (positive, proof) = sign;
       nonzero[i] = mkApp(
@@ -990,13 +1015,12 @@ extension _RealArithmetic on NativeProver {
   }
 
   /// The sign of [d] over ℝ, `(positive, proof)` (`0 < d` or `d < 0`), or
-  /// null: by linear arithmetic over [facts] (with [hyps] as the
-  /// `linarith`'s own), or as a product of factors of known signs. Each
-  /// once per comparison ([cache]). For [_realClearedComparison].
+  /// null: by linear arithmetic over [facts], or as a product of factors
+  /// of known signs. Each once per comparison ([cache]). For
+  /// [_realClearedComparison], which sets the `linarith` state.
   (bool, Expr)? _realSign(
     TypeChecker tc,
     Expr d,
-    List<FVar> hyps,
     List<_RealFact> facts,
     Map<Expr, (bool, Expr)?> cache,
   ) {
@@ -1007,8 +1031,8 @@ extension _RealArithmetic on NativeProver {
           '${h.name}' == 'HMul.hMul' &&
           xs.length == 6 &&
           _isReal(xs[0])) {
-        final x = _realSign(tc, xs[4], hyps, facts, cache);
-        final y = x == null ? null : _realSign(tc, xs[5], hyps, facts, cache);
+        final x = _realSign(tc, xs[4], facts, cache);
+        final y = x == null ? null : _realSign(tc, xs[5], facts, cache);
         if (x != null && y != null) {
           final helper = switch ((x.$1, y.$1)) {
             (true, true) => 'sign_mul_pos_pos',
@@ -1022,31 +1046,25 @@ extension _RealArithmetic on NativeProver {
           );
         }
       }
-      final outerHyps = _linarithHyps;
-      _linarithHyps = hyps;
-      try {
-        final positive = _realComparisonProof(
-          tc,
-          'lt',
-          _realZero,
-          d,
-          facts,
-          nonlinear: false,
-        );
-        if (positive != null) return (true, positive);
-        final negative = _realComparisonProof(
-          tc,
-          'lt',
-          d,
-          _realZero,
-          facts,
-          nonlinear: false,
-        );
-        if (negative != null) return (false, negative);
-        return null;
-      } finally {
-        _linarithHyps = outerHyps;
-      }
+      final positive = _realComparisonProof(
+        tc,
+        'lt',
+        _realZero,
+        d,
+        facts,
+        nonlinear: false,
+      );
+      if (positive != null) return (true, positive);
+      final negative = _realComparisonProof(
+        tc,
+        'lt',
+        d,
+        _realZero,
+        facts,
+        nonlinear: false,
+      );
+      if (negative != null) return (false, negative);
+      return null;
     }
 
     return cache[d] = compute();
