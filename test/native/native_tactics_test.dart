@@ -169,6 +169,72 @@ void main() {
       );
     });
 
+    /// [runs] with the Mathlib snapshot, which holds `push_neg`'s rules
+    /// (`Classical.not_imp`, the `ProofLang.Native.Real` ones).
+    bool pushes(String source, String text) =>
+        runs(source, text, mathlib: true);
+
+    test('push_neg: an arrow before ¬∀', () {
+      // `¬(p → q)` is `p ∧ ¬q`, not `∃ _ : p, ¬q`.
+      expect(
+        pushes(
+          'theorem t(p, q: Prop, h: ¬ (p → q)): p',
+          'push_neg at h\nexact h.1',
+        ),
+        isTrue,
+      );
+    });
+
+    test('push_neg: ≥ and >, at ℕ and ℝ, and ≠', () {
+      expect(
+        pushes(
+          'theorem t(f: ℕ → ℕ, h: ¬ ∀ n ∈ ℕ: f(n) > 3): ∃ n ∈ ℕ: f(n) ≤ 3',
+          'push_neg at h\nexact h',
+        ),
+        isTrue,
+      );
+      expect(
+        pushes(
+          'theorem t(x ∈ ℝ, h: ¬ (x ≥ 1)): x < 1',
+          'push_neg at h\nexact h',
+        ),
+        isTrue,
+      );
+      expect(
+        pushes(
+          'theorem t(a, b ∈ ℕ, h: ¬ (a ≠ b)): a = b',
+          'push_neg at h\nexact h',
+        ),
+        isTrue,
+      );
+    });
+
+    test('push_neg: under a binder in the left side of ∧', () {
+      expect(
+        pushes(
+          'theorem t(f: ℕ → ℕ, r: Prop, h: (¬ ∀ n ∈ ℕ: f(n) ≤ 3) ∧ r): '
+              '∃ n ∈ ℕ: 3 < f(n)',
+          'push_neg at h\nexact h.1',
+        ),
+        isTrue,
+      );
+    });
+
+    test('push_neg leaves a goal it did not make True', () {
+      // Lean's goal stays `2 + 2 = 4`, for the `norm_num` after: natively,
+      // `exact rfl` then closes it (before, `push_neg` had, and `exact`
+      // found no goal).
+      expect(pushes('theorem t: ¬ (2 + 2 ≠ 4)', 'push_neg\nexact rfl'), isTrue);
+    });
+
+    test('rw does not rewrite under a binder; simp only does', () {
+      const s =
+          'theorem t(f: ℕ → ℕ, h: ∀ n ∈ ℕ: f(n + 0) = 0): ∀ n ∈ ℕ: f(n) = 0';
+      // Lean's `rw` cannot abstract `n + 0` under `∀ n`.
+      expect(runs(s, 'rw [Nat.add_zero] at h\nexact h'), isFalse);
+      expect(runs(s, 'simp only [Nat.add_zero] at h\nexact h'), isTrue);
+    });
+
     test('set a name for a subterm, with its equation', () {
       expect(
         runs(

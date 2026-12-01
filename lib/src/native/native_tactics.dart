@@ -1088,7 +1088,13 @@ final class _TacticParser {
       // lemmas, at the goal or `at h` ([_pushNegRules]).
       case 'push_neg':
         final rules = '[${[..._pushNegRules, ..._pushNegRules].join(', ')}]';
-        final r = _rewrite(rest.isEmpty ? rules : '$rules $rest', simp: true);
+        // Not closing the goal by `rfl` after, as `push_neg` does not (only
+        // a goal it turned into `True`).
+        final r = _rewrite(
+          rest.isEmpty ? rules : '$rules $rest',
+          simp: true,
+          rfl: false,
+        );
         if (r != null) return r.asStrict();
       case 'refine':
         final term = _termOrNull(rest);
@@ -1234,21 +1240,30 @@ final class _TacticParser {
 
   /// `push_neg`'s rules (since 0.44.0), as Mathlib's `push_neg` rewrites:
   /// `¬∀` to `∃¬`, `¬∃` to `∀¬`, `¬(p ∧ q)` to `p → ¬q`, `¬(p ∨ q)` to
-  /// `¬p ∧ ¬q`, `¬(p → q)` to `p ∧ ¬q`, `¬¬p` to `p`, and `¬(a ≤ b)` to `b <
-  /// a` (`<` likewise) at ℕ and at ℝ. [_parse] lists them twice, as each
-  /// applies once in turn: a negation a rule brings in is pushed on the
-  /// second pass (`¬∀ x, ∃ y, p` to `∃ x, ∀ y, ¬p`).
+  /// `¬p ∧ ¬q`, `¬(p → q)` to `p ∧ ¬q`, `¬¬p` to `p`, `¬(a ≠ b)` to `a =
+  /// b`, and `¬(a ≤ b)` to `b < a` (`<`, `≥`, `>` likewise) at ℕ and at ℝ:
+  /// the rules match syntactically ([_Rewrite.strict]), so `≥` and `>`
+  /// have their own. `¬(p → q)` before `¬∀`, whose `∀ x : ?α, ?p x` also
+  /// takes the arrow, as Mathlib's `push_neg` checks an arrow first.
+  /// [_parse] lists them twice, as each applies once in turn: a negation a
+  /// rule brings in is pushed on the second pass (`¬∀ x, ∃ y, p` to `∃ x,
+  /// ∀ y, ¬p`).
   static const _pushNegRules = [
+    'Classical.not_imp',
     'Classical.not_forall',
     'not_exists',
     'not_and',
     'not_or',
-    'Classical.not_imp',
     'Classical.not_not',
+    'ProofLang.Native.Real.not_ne_iff',
     'Nat.not_le',
     'Nat.not_lt',
+    'ProofLang.Native.Real.nat_not_ge',
+    'ProofLang.Native.Real.nat_not_gt',
     'ProofLang.Native.Real.not_le_iff',
     'ProofLang.Native.Real.not_lt_iff',
+    'ProofLang.Native.Real.not_ge_iff',
+    'ProofLang.Native.Real.not_gt_iff',
   ];
 
   /// The first index of [token] in [s] outside brackets, or -1.
@@ -2185,17 +2200,12 @@ final class _Run {
         return _have(g, name, type, value, block);
       case _Show(:final type):
         final t = _proposition(type, g);
-        // Up to unification, then (since 0.44.0) definitional equality when
-        // neither side has a metavariable left: `show 0 * 0 < 2` for `0 ∈
+        // Up to unification, which ends in definitional equality once no
+        // metavariable is left ([_unifyCore]): `show 0 * 0 < 2` for `0 ∈
         // Below2`, through the definition and set-builder membership, as
         // Lean's `show` does. The proof of `t` is one of the goal by
         // conversion; the kernel checks it so.
-        if (!_unify(t, g.type) &&
-            (_hasMeta(_subst(t)) ||
-                _hasMeta(g.type) ||
-                !_defEq(_subst(t), g.type))) {
-          throw const _Unsupported('show: another goal');
-        }
+        if (!_unify(t, g.type)) throw const _Unsupported('show: another goal');
         return ([_Goal(g.context, _subst(t))], (ps) => ps.single);
       case _SetTactic(:final name, :final type, :final value, :final equation):
         final expected = type == null ? null : _elaborate(type, g, null);
@@ -2227,8 +2237,8 @@ final class _Run {
         final h = _local(name, g) ?? (throw _Unsupported('change: no $name'));
         final current = _subst(tc.localOf(h).type);
         final t = _proposition(type, g);
-        if (!_unify(t, current) &&
-            (_hasMeta(_subst(t)) || !_defEq(_subst(t), current))) {
+        // Up to unification, definitional equality included ([_unifyCore]).
+        if (!_unify(t, current)) {
           throw const _Unsupported('change: another type');
         }
         // Retyped in place, logged in [_retypes] for a rollback; the
@@ -2578,11 +2588,14 @@ final class _Run {
   /// assumption (`rwa`).
   _Split _rewriteTactic(_Goal g, _Rewrite t) {
     final outerStrict = _strictRewriteResolved;
+    final outerSimp = _simpRewriteResolved;
     _strictRewriteResolved = t.strict;
+    _simpRewriteResolved = t.simp;
     try {
       return _rewriteTacticWithin(g, t);
     } finally {
       _strictRewriteResolved = outerStrict;
+      _simpRewriteResolved = outerSimp;
     }
   }
 
@@ -2591,7 +2604,14 @@ final class _Run {
   /// [_rewriteTactic] for the rewrite's duration.
   bool _strictRewriteResolved = false;
 
-  /// [_rewriteTactic]'s work, [_strictRewriteResolved] set.
+  /// Whether the rewrite running is `simp only`'s (or `push_neg`'s,
+  /// [_Rewrite.simp]), which rewrites under binders by congruence
+  /// ([_rewriteUnderBinder]); `rw` does not, as Lean's cannot abstract an
+  /// instance mentioning a bound variable. Set by [_rewriteTactic].
+  bool _simpRewriteResolved = false;
+
+  /// [_rewriteTactic]'s work, [_strictRewriteResolved] and
+  /// [_simpRewriteResolved] set.
   _Split _rewriteTacticWithin(_Goal g, _Rewrite t) {
     var goal = g;
     final hypothesisProofs = <Expr Function(Expr)>[];
@@ -2652,7 +2672,8 @@ final class _Run {
     // make `p ≥ 2` and `2 ≤ p` one), `rw` only syntactically.
     final closed =
         (t.rfl ? _closeBySyntacticRfl(rewritten) : null) ??
-        (t.simp ? _closeByRfl(rewritten) : null) ??
+        // (Not `push_neg`'s: it closes only a goal it made `True`.)
+        (t.simp && !t.strict ? _closeByRfl(rewritten) : null) ??
         (t.simp ? _closeTrue(rewritten) : null) ??
         (t.assumption ? _closeByAssumption(rewritten) : null);
     if (closed != null) return (const [], (_) => finish(closed));
@@ -3018,7 +3039,9 @@ final class _Run {
       final function = _rewriteFunction(target, eq, l, r, alpha, u);
       if (function != null) return function;
       _restoreMetas(saved);
-      return _rewriteUnderBinder(target, term, reverse, g, 0);
+      return _simpRewriteResolved
+          ? _rewriteUnderBinder(target, term, reverse, g, 0)
+          : null;
     }
     // The subterm matched is what gets abstracted: the instantiated left
     // side may differ from it by β (a pattern `?p x` solved as `λ x, …`),
@@ -3079,10 +3102,14 @@ final class _Run {
     }
 
     // `body` at a fresh local for the binder, rewritten: `(x, body', p)`
-    // with `p : body = body'`, or null.
+    // with `p : body = body'`, or null. The local is inaccessible, so a
+    // rule named like the binder (`simp only [h]` under `∀ h`) still
+    // names the hypothesis. A proposition only: [_rewriteOnceAs]'s motive
+    // returns `Prop` (`λ n, a n + 0` is no candidate).
     (FVar, Expr, Expr)? open(KName name, Expr domain, Expr body) {
-      final x = tc.mkLocal(name, domain);
+      final x = tc.mkLocal(_inaccessible(name), domain);
       final opened = instantiate1(body, x);
+      if (!_isProp(opened)) return null;
       final saved = _saveMetas();
       final step = _rewriteOnce(
         opened,
@@ -3115,44 +3142,85 @@ final class _Run {
             tc.lamOver([x], p),
           ]),
         );
-      case App(:final fn, :final arg):
-        // `congrArg.{u, v}`'s `β : Sort v`: the level of the target's type
-        // (`Prop : Sort 1`).
+      case App():
+        // `h a₁ … aₙ`: each argument in turn, the last first, that is a
+        // `λ x, body` (`Exists`'s) or a proposition with a binder inside
+        // (`¬ (∃ x, …)`, either side of `∧`, `∨`, `↔`), rewritten and put
+        // back by `congrArg (λ y, h a₁ … y … aₙ)`. `congrArg.{u, v}`'s `β :
+        // Sort v`: the level of the target's type (`Prop : Sort 1`).
         final targetType = _subst(_inferType(target));
         final targetLevel = sortOf(targetType);
-        Expr congrArg(Expr f, Expr argType, Expr a1, Expr a2, Expr p) => mkApp(
-          Const(KName.parse('congrArg'), [sortOf(argType), targetLevel]),
-          [argType, targetType, a1, a2, f, p],
-        );
-        if (arg is Lam) {
-          // `f (λ x, body)`: `congrArg f (funext (λ x, p))`.
-          final opened = open(arg.name, arg.type, arg.body);
-          if (opened == null) return null;
-          final (x, next, p) = opened;
-          final bodyType = _subst(_inferType(next));
-          final after = tc.lamOver([x], next);
-          final funext = mkApp(
-            Const(KName.parse('funext'), [sortOf(arg.type), sortOf(bodyType)]),
-            [
-              arg.type,
-              Lam(arg.name, arg.type, abstractFVars(bodyType, [x])),
-              arg,
-              after,
-              tc.lamOver([x], p),
-            ],
-          );
+        final (head, args) = appSpine(target);
+        for (var i = args.length - 1; i >= 0; i--) {
+          final arg = args[i];
           final argType = _subst(_inferType(arg));
-          return (App(fn, after), congrArg(fn, argType, arg, after, funext));
+          final step = arg is Lam
+              ? _rewriteLambda(arg, open, sortOf)
+              : _isProp(arg)
+              ? _rewriteUnderBinder(arg, term, reverse, g, depth + 1)
+              : null;
+          if (step == null) continue;
+          final (next, p) = step;
+          final y = tc.mkLocal(_inaccessible(KName.parse('y')), argType);
+          final motive = tc.lamOver(
+            [y],
+            mkApp(head, [
+              for (var j = 0; j < args.length; j++) j == i ? y : args[j],
+            ]),
+          );
+          return (
+            mkApp(head, [
+              for (var j = 0; j < args.length; j++) j == i ? next : args[j],
+            ]),
+            mkApp(
+              Const(KName.parse('congrArg'), [sortOf(argType), targetLevel]),
+              [argType, targetType, arg, next, motive, p],
+            ),
+          );
         }
-        // `f a`, a proposition `a` with a binder inside (`¬ (∃ x, …)`).
-        final argType = _subst(_inferType(arg));
-        if (tc.whnf(argType) is! Sort) return null;
-        final inner = _rewriteUnderBinder(arg, term, reverse, g, depth + 1);
-        if (inner == null) return null;
-        final (next, p) = inner;
-        return (App(fn, next), congrArg(fn, argType, arg, next, p));
+        return null;
       default:
         return null;
+    }
+  }
+
+  /// `λ x, body` with its proposition [open]ed and rewritten: `(λ x,
+  /// body', funext (λ x, p))`, or null. For [_rewriteUnderBinder]'s
+  /// application case (`Exists (λ x, …)`), with its `open` and `sortOf`.
+  (Expr, Expr)? _rewriteLambda(
+    Lam arg,
+    (FVar, Expr, Expr)? Function(KName, Expr, Expr) open,
+    Level Function(Expr) sortOf,
+  ) {
+    final opened = open(arg.name, arg.type, arg.body);
+    if (opened == null) return null;
+    final (x, next, p) = opened;
+    final bodyType = _subst(_inferType(next));
+    final after = tc.lamOver([x], next);
+    return (
+      after,
+      mkApp(
+        Const(KName.parse('funext'), [sortOf(arg.type), sortOf(bodyType)]),
+        [
+          arg.type,
+          Lam(arg.name, arg.type, abstractFVars(bodyType, [x])),
+          arg,
+          after,
+          tc.lamOver([x], p),
+        ],
+      ),
+    );
+  }
+
+  /// Whether [e] is a proposition (its type `Prop`). For
+  /// [_rewriteUnderBinder]: only propositions are opened and descended
+  /// into, its proofs being of `Prop`-valued motives.
+  bool _isProp(Expr e) {
+    try {
+      final type = tc.whnf(_subst(_inferType(e)));
+      return type is Sort && Level.isEquiv(type.level, Level.zero);
+    } on KernelError {
+      return false;
     }
   }
 
@@ -4168,12 +4236,6 @@ final class _Run {
     }
   }
 
-  /// `a op b`: connectives at `Prop`; `=`/`≠` at the operands' type;
-  /// order, divisibility and arithmetic at ℕ, ℤ or ℝ, with the instances
-  /// the native elaborator writes (`@HAdd.hAdd T T T (@instHAdd T inst)`,
-  /// `@LE.le T inst`). The carrier is the type of the operand that is not
-  /// a numeral (numerals then take it), or [expected]'s for arithmetic
-  /// between numerals. No coercions, no other types: those need Lean.
   /// `x ∈ s` (`x ∉ s`, [negated]) for [s] a `Set α` (since 0.44.0): `s`
   /// elaborated first, its type `Set.{u} α` as inferred (not reduced:
   /// `Set α` unfolds to `α → Prop`), then `x` at `α`. As Lean elaborates
@@ -4199,6 +4261,13 @@ final class _Run {
     return negated ? App(_c('Not'), membership) : membership;
   }
 
+  /// `a op b`: connectives at `Prop`; `=`/`≠` at the operands' type;
+  /// `∈`/`∉` at a set ([_setMembership]); order, divisibility and
+  /// arithmetic at ℕ, ℤ or ℝ, with the instances the native elaborator
+  /// writes (`@HAdd.hAdd T T T (@instHAdd T inst)`, `@LE.le T inst`). The
+  /// carrier is the type of the operand that is not a numeral (numerals
+  /// then take it), or [expected]'s for arithmetic between numerals. No
+  /// coercions, no other types: those need Lean.
   Expr _operation(String op, _Term left, _Term right, _Goal g, Expr? expected) {
     switch (op) {
       case '∧' || '∨' || '↔':
