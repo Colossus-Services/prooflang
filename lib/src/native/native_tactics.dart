@@ -2883,7 +2883,15 @@ final class _Run {
       final c = _local(term.name, g) == null ? _constant(term.name) : null;
       final d = c == null ? null : env[c];
       if (d is DefinitionDecl) {
-        final unfolded = _refold(_reduceRecursors(_unfold(target, c!)), c);
+        // β-reduced: a recursor step leaves redexes inside functions
+        // (`lim(fun n ↦ (fun a ↦ Ord.rec … (f a)) n)`, a reflexive
+        // field's hypothesis applied), which Lean's equation lemma does not
+        // have.
+        final unfolded = _refold(
+          _betaAll(_reduceRecursors(_unfold(target, c!))),
+          c,
+          _applicationsOf(target, c),
+        );
         return unfolded == target ? null : (unfolded, null);
       }
     }
@@ -3335,7 +3343,14 @@ final class _Run {
   /// hypothesis (`rw [ih]`) finds it. Definitional (the folded term
   /// unfolds to the recursor application), so no proof. Inner
   /// applications first. For [_rewriteBy]'s definitions.
-  Expr _refold(Expr e, KName name) {
+  ///
+  /// A recursor application under a binder folds too (`lim(fun n ↦
+  /// Ord.rec … (f n))` to `lim(fun n ↦ double(f(n)))`): its arguments may
+  /// mention the binders around it. A parameter the body does not use
+  /// (`len(c, v)` that ignores `c`) is not in the recursor application:
+  /// it is the one every application in [known] (the arguments of [name]
+  /// before unfolding) agrees on, else nothing folds.
+  Expr _refold(Expr e, KName name, List<List<Expr>> known) {
     final d = env[name];
     if (d is! DefinitionDecl || d.levelParams.isNotEmpty) return e;
     // The body under the definition's n parameters.
@@ -3348,12 +3363,14 @@ final class _Run {
     final (recHead, recArgs) = appSpine(body);
     if (recHead is! Const || env[recHead.name] is! RecursorDecl) return e;
     // Whether [pat] (under [k] binders of its own; a looser bound variable
-    // i is parameter n - 1 - (i - k)) matches [x], parameters assigned to
-    // closed terms in [assigned].
+    // i is parameter n - 1 - (i - k)) matches [x], parameters assigned in
+    // [assigned]: at the recursor application's own level (k = 0) to any
+    // term (its bound variables are the binders around the application),
+    // under the pattern's binders to closed terms only.
     bool match(Expr pat, Expr x, int k, Map<int, Expr> assigned) {
       if (pat is BVar) {
         if (pat.index < k) return x is BVar && x.index == pat.index;
-        if (x.hasLooseBVars) return false;
+        if (k > 0 && x.hasLooseBVars) return false;
         final p = n - 1 - (pat.index - k);
         final seen = assigned[p];
         if (seen != null) return seen == x;
@@ -3400,12 +3417,18 @@ final class _Run {
       final (h, xs) = appSpine(inner);
       if (h is Const &&
           identical(h.name, recHead.name) &&
-          xs.length == recArgs.length &&
-          !inner.hasLooseBVars) {
+          xs.length == recArgs.length) {
         final assigned = <int, Expr>{};
         var ok = true;
         for (var i = 0; ok && i < xs.length; i++) {
           ok = match(recArgs[i], xs[i], 0, assigned);
+        }
+        // The parameters the body does not use, from [known].
+        for (var p = 0; ok && p < n; p++) {
+          if (assigned.containsKey(p)) continue;
+          final values = {for (final args in known) args[p]};
+          ok = values.length == 1;
+          if (ok) assigned[p] = values.single;
         }
         if (ok && assigned.length == n) {
           r = mkApp(Const(name, const []), [
@@ -3418,6 +3441,42 @@ final class _Run {
     }
 
     return go(e);
+  }
+
+  /// The argument lists of the closed, full applications of the definition
+  /// [name] in [e] (as many arguments as its value has λs). For
+  /// [_refold]'s parameters that the body does not use.
+  List<List<Expr>> _applicationsOf(Expr e, KName name) {
+    final d = env[name];
+    if (d is! DefinitionDecl) return const [];
+    var n = 0;
+    for (var v = d.value; v is Lam; v = v.body) {
+      n++;
+    }
+    final out = <List<Expr>>[];
+    final seen = <Expr>{};
+    void go(Expr x) {
+      if (!seen.add(x)) return;
+      final (h, xs) = appSpine(x);
+      if (h is Const &&
+          identical(h.name, name) &&
+          xs.length == n &&
+          !x.hasLooseBVars) {
+        out.add(xs);
+      }
+      switch (x) {
+        case App(:final fn, :final arg):
+          go(fn);
+          go(arg);
+        case Lam(:final type, :final body) || Pi(:final type, :final body):
+          go(type);
+          go(body);
+        default:
+      }
+    }
+
+    go(e);
+    return out;
   }
 
   /// A proof of [g] by `rfl` (bounded definitional equality), or null.
@@ -3854,9 +3913,12 @@ final class _Run {
         deps.add(h);
       }
     }
+    // The indices are generalized: out of the cases' context, as Lean
+    // clears them (a case naming `n` must not reach the outer one). What
+    // mentions them after them is among [deps].
     final others = [
       for (final h in g.context)
-        if (h != x && !deps.contains(h)) h,
+        if (h != x && !deps.contains(h) && !indices.contains(h)) h,
     ];
     // The motive: `λ k₁ … kₘ n, Π deps(n), goal(n)`, the indices and the
     // variable abstracted, each binder typed as what it abstracts.

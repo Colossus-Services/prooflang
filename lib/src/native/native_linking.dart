@@ -283,17 +283,24 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
     final recursive = <(FVar, List<Expr>, FVar?)>[];
     for (final field in fields) {
       var type = tc.whnf(tc.localOf(field).type);
-      FVar? y;
-      if (type is Pi) {
-        y = tc.mkLocal(type.name, type.type);
+      final ys = <FVar>[];
+      while (type is Pi) {
+        final y = tc.mkLocal(type.name, type.type);
+        ys.add(y);
         type = tc.whnf(instantiate1(type.body, y));
-        // Two arguments or more would need nested `funext`s.
-        if (type is Pi) return null;
       }
       final (fh, fieldArgs) = appSpine(type);
-      if (fh is Const && identical(fh.name, ind.name)) {
-        recursive.add((field, fieldArgs.sublist(rec.numParams), y));
-      }
+      // A field of another type (`op : ℕ → ℕ → ℕ`, a proof) is no
+      // recursive field, whatever its arguments.
+      if (fh is! Const || !identical(fh.name, ind.name)) continue;
+      // A recursive one of two arguments or more would need nested
+      // `funext`s.
+      if (ys.length > 1) return null;
+      recursive.add((
+        field,
+        fieldArgs.sublist(rec.numParams),
+        ys.isEmpty ? null : ys.single,
+      ));
     }
     // [r] itself, or applied to its argument.
     Expr valueOf(FVar r, FVar? y) => y == null ? r : App(r, y);

@@ -75,6 +75,11 @@ final class NativeProver {
   /// only, in polynomial mode.
   final Set<KName> recursiveDefinitions = {};
 
+  /// The project's own inductive types (compiled natively, since 0.49.0):
+  /// the only ones whose recursor arithmetic computes at a constructor
+  /// (`_reify`); a library type's stays an atom, as before.
+  final Set<KName> projectInductives = {};
+
   /// How many denominators' positivity proofs are under way (since
   /// 0.27.0): proving `0 < d` for an atom `x / d` refutes again, over facts
   /// that mention `x / d` themselves, so non-constant denominators are not
@@ -2575,7 +2580,8 @@ final class NativeProver {
       }
 
       if (rec is RecursorDecl &&
-          '${h.name}' != 'Nat.rec' &&
+          rec.all.isNotEmpty &&
+          rec.all.every(projectInductives.contains) &&
           atConstructor(rec)) {
         final computed = _computeRecursor(tc, e);
         // Reduced only when the recursor is gone from the head (a major

@@ -229,7 +229,7 @@ final class NativeElaborator {
         } else {
           throw const NativeUnsupported(
             'a match on something other than ℕ or a native inductive type '
-            '(not mutual, nested or reflexive)',
+            '(not mutual or nested)',
           );
         }
       } else {
@@ -245,9 +245,10 @@ final class NativeElaborator {
   /// Whether [_inductiveRec] (or, for an indexed family, [_indexedRec])
   /// can compile a `match` on [ind]: one motive, and every recursive field
   /// the type itself (`left: Tree(α)`, `xs: Vec(α, n)`), whose hypothesis
-  /// is a plain value. Not a mutual type (other motives), nor a nested
-  /// (`List(Rose)`: the auxiliary types' motives and minors) or reflexive
-  /// one (`f: ℕ → T`: a function-valued hypothesis). For [definition].
+  /// is a plain value, or (since 0.49.0) a function into it (`f: ℕ → T`,
+  /// a reflexive field, whose hypothesis is a function). Not a mutual type
+  /// (other motives), nor a nested one (`List(Rose)`: the auxiliary types'
+  /// motives and minors). For [definition].
   static bool _simplyRecursive(IrInductive ind) {
     if (ind.mutual) return false;
     for (final c in ind.constructors) {
@@ -264,8 +265,8 @@ final class NativeElaborator {
   /// for a function into it (since 0.49.0, a reflexive field: `f: ℕ →
   /// Ord`), its number of arguments, their types not mentioning [ref].
   /// Null for any other field (`List(Rose)`: nested). Its hypothesis is a
-  /// value, or a function of those arguments. For [_simplyRecursive] and
-  /// [_inductiveRec].
+  /// value, or a function of those arguments. For [_simplyRecursive],
+  /// [_inductiveRec], and [_indexedRec] (which refuses a reflexive field).
   static int? _reflexiveArity(IrTerm t, ConstRef ref) {
     var arity = 0;
     while (t is IrPi) {

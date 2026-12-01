@@ -295,6 +295,7 @@ NativeBuildResult buildNative({
         // A mutual group is added once, at its first type.
         if (identical(group.first, d)) {
           addNativeInductives(group, elaborator, kernel);
+          prover.projectInductives.addAll(elaborator.inductiveNames);
         }
         continue;
       }
