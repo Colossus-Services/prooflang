@@ -95,11 +95,10 @@ void main() {
     return (json['records'] as List).cast<Map<String, Object?>>();
   }
 
-  /// Checks that every one of [records] is verified by ProofLang's kernel
-  /// and linked by hash, and that they are the [expected] declarations.
-  /// Each of [expected] (and nothing else) verified natively, linked by
-  /// hash; each of [needLean] there too, but not proved natively (since
-  /// 0.41.0: an example with a proof only Lean runs).
+  /// Checks that [records] are the [expected] and [needLean] declarations:
+  /// each of [expected] verified by ProofLang's kernel and linked by hash,
+  /// each of [needLean] not proved natively (since 0.41.0: an example with
+  /// a proof only Lean runs).
   void expectNative(
     List<Map<String, Object?>> records,
     Set<String> expected, {
@@ -120,6 +119,7 @@ void main() {
     }
   }
 
+  /// [expectNative] with every record verified natively.
   void expectAllNative(
     List<Map<String, Object?>> records,
     Set<String> expected,

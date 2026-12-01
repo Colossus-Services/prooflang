@@ -804,14 +804,20 @@ final class _ModuleWriter {
         // heartbeats, which `first` does not catch, so it must not come
         // before an alternative that closes a goal.
         _line('$pad  | (intros; field_simp; done)');
-        // The supremum's facts, then `linarith` (since 0.38.0). Late: each
-        // candidate is elaborated through the definitions, and a heartbeat
-        // timeout escapes `first`.
-        if (_supremumAlternative(scope, context, goal) case final s?) {
-          _line('$pad  | (intros; $s; done)');
-        }
-        // `√t`'s facts, then `linarith` (since 0.41.0), as late.
-        if (_sqrtAlternative(scope, context, goal) case final s?) {
+        // The supremum's and infimum's facts (since 0.38.0) and `√t`'s
+        // (since 0.41.0), all before one `linarith`, as the native one has
+        // them together. Late: each candidate is elaborated through the
+        // definitions, and a heartbeat timeout escapes `first`.
+        final facts = [
+          ..._supremumFacts(scope, context, goal),
+          ..._sqrtFacts(scope, context, goal),
+        ];
+        if (facts.isNotEmpty) {
+          final s = [
+            for (final f in facts) '(try have := $f)',
+            '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
+                '| skip) <;> linarith',
+          ].join('; ');
           _line('$pad  | (intros; $s; done)');
         }
         // The variables replaced by their equations, then a ring identity
@@ -1255,24 +1261,27 @@ final class _ModuleWriter {
         '| skip) <;> linarith [${facts.join(', ')}]';
   }
 
-  /// The portfolio alternative for the supremum (since 0.38.0), or null: for
-  /// each `Sup(T)` ([goal] or a hypothesis mentions it; `Sup` an extern of
-  /// `sSup`), what the hypotheses about `T` give, each fact tried on its own
-  /// (`try have`, as a candidate may not typecheck), then `linarith`:
+  /// The supremum's facts for the portfolio (since 0.38.0; the infimum's
+  /// since 0.41.0), each a term the alternative tries on its own (`try
+  /// have`, as a candidate may not typecheck) before `linarith`: for each
+  /// `Sup(T)` ([goal] or a hypothesis mentions it; `Sup` an extern of
+  /// `sSup`), what the hypotheses about `T` give:
   /// - `le_csSup hb hx : x ≤ sSup T`, for each `hx : x ∈ T` and each other
   ///   hypothesis `hb` mentioning `T` (one that is `BddAbove T`, through
   ///   its definitions: `BoundedAbove(T)`);
   /// - `csSup_le hne hub : sSup T ≤ b`, for each two others (`hne`
-  ///   nonemptiness, `hub` a bound).
+  ///   nonemptiness, `hub` a bound);
+  /// - for `Inf(T)` (`sInf`), `csInf_le` and `le_csInf` alike.
   ///
-  /// The native `linarith` adds the same facts. Null when the scope does
-  /// not name the context or there is no `Sup`. For [_emitPlan]'s portfolio.
-  String? _supremumAlternative(
+  /// The native `linarith` adds the same facts. At most
+  /// [_maxSupremumFacts]; none when the scope does not name the context or
+  /// there is no `Sup`/`Inf`. For [_emitPlan]'s portfolio.
+  List<String> _supremumFacts(
     _Scope scope,
     List<IrContextEntry> context,
     IrTerm? goal,
   ) {
-    if (goal == null || scope.length != context.length) return null;
+    if (goal == null || scope.length != context.length) return const [];
     // `sSup` or (since 0.41.0) `sInf`, the extern [t] applies, or null.
     String? kindOf(IrTerm t) {
       if (t is! IrApp || t.fn is! IrConst) return null;
@@ -1299,9 +1308,10 @@ final class _ModuleWriter {
     for (final (_, type) in hypotheses) {
       collect(type);
     }
-    if (sets.isEmpty) return null;
+    if (sets.isEmpty) return const [];
     // [s] under [term]'s own binders too (`∃ y: y ∈ S`): shifted past them.
-    // Not counting those inside `Sup(s)` (`h: Sup(S) < 3` bounds nothing).
+    // Not counting those inside `Sup(s)` or `Inf(s)` (`h: Sup(S) < 3`
+    // bounds nothing).
     bool mentions(IrTerm term, IrTerm s) {
       var all = 0, inSup = 0;
       visitTerm(term, (t, depth) {
@@ -1339,29 +1349,22 @@ final class _ModuleWriter {
         }
       }
     }
-    if (facts.isEmpty) return null;
-    // A bound on `|t|` split first, as in [_absoluteValueAlternative]
-    // (`|u(n) − Sup(S)| < ε`). At most [_maxSupremumFacts], each elaborated
-    // through the definitions.
-    return [
-      for (final f in facts.take(_maxSupremumFacts)) '(try have := $f)',
-      '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
-          '| skip) <;> linarith',
-    ].join('; ');
+    return facts.take(_maxSupremumFacts).toList();
   }
 
-  /// The portfolio alternative for `√t` (since 0.41.0), or null: for each
-  /// `sqrt(t)` [goal] or a hypothesis mentions, `√t ≥ 0`
-  /// (`Real.sqrt_nonneg`) and `√t · √t = t` when `0 ≤ t` by `positivity` or
-  /// `linarith` (`Real.mul_self_sqrt`), each tried on its own, then
-  /// `linarith`: what the native `linarith` knows of `√t`. For
-  /// [_emitPlan]'s portfolio.
-  String? _sqrtAlternative(
+  /// `√t`'s facts for the portfolio (since 0.41.0), each tried on its own
+  /// before `linarith`: for each `sqrt(t)` [goal] or a hypothesis mentions
+  /// ([_maxSqrtRoots] at most), `√t ≥ 0` (`Real.sqrt_nonneg`) and `√t · √t
+  /// = t` when `0 ≤ t` (`Real.mul_self_sqrt`): by `norm_num` for a
+  /// numeral, else `positivity` or `linarith` over the hypotheses (what the
+  /// native `linarith` uses, the negated goal left out). For [_emitPlan]'s
+  /// portfolio.
+  List<String> _sqrtFacts(
     _Scope scope,
     List<IrContextEntry> context,
     IrTerm? goal,
   ) {
-    if (goal == null || scope.length != context.length) return null;
+    if (goal == null || scope.length != context.length) return const [];
     final roots = <IrTerm>[];
     void collect(IrTerm term, int shift) => visitTerm(term, (t, depth) {
       if (depth == 0 &&
@@ -1377,17 +1380,24 @@ final class _ModuleWriter {
       if (context[i].kind != ContextKind.hypothesis) continue;
       collect(context[i].binder.type, context.length - i);
     }
-    if (roots.isEmpty) return null;
     return [
-      for (final r in roots.take(_maxSupremumFacts)) ...[
-        '(try have := Real.sqrt_nonneg (${_term(r, scope)}))',
-        '(try have := Real.mul_self_sqrt (show (0 : ℝ) ≤ ${_term(r, scope)} '
-            'by first | positivity | linarith))',
+      for (final r in roots.take(_maxSqrtRoots)) ...[
+        'Real.sqrt_nonneg (${_term(r, scope)})',
+        'Real.mul_self_sqrt (show (0 : ℝ) ≤ ${_term(r, scope)} by '
+            '${_isNumeral(r) ? 'norm_num' : 'first | positivity | linarith'})',
       ],
-      '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
-          '| skip) <;> linarith',
-    ].join('; ');
+    ];
   }
+
+  /// Whether [t] is a numeral (`2`, `0.5`, or one cast): its sign is
+  /// `norm_num`'s to check, with no search. For [_sqrtFacts].
+  static bool _isNumeral(IrTerm t) =>
+      t is IrNatLit || t is IrDecLit || (t is IrCoe && _isNumeral(t.term));
+
+  /// The most `√t` [_sqrtFacts] gives facts of (since 0.41.0): two each,
+  /// one with a nested `positivity`/`linarith` (heartbeats the whole
+  /// declaration shares).
+  static const _maxSqrtRoots = 4;
 
   /// The most candidate facts [_supremumAlternative] tries (since 0.38.0):
   /// each `try have` costs elaboration (heartbeats the whole declaration
