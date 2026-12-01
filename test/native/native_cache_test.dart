@@ -2,6 +2,11 @@
 // This code is governed by the Apache License, Version 2.0.
 // Please refer to the LICENSE and AUTHORS files for details.
 
+// Each test runs two or three native builds (about 20 s alone): the default
+// 30 s timeout failed one under a full parallel run's load.
+@Timeout(Duration(minutes: 5))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 

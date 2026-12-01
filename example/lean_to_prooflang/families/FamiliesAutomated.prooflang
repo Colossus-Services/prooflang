@@ -1,0 +1,27 @@
+module FamiliesAutomated
+
+-- The theorems of Families.prooflang with ProofLang's induction strategy
+-- instead of Lean tactic blocks: on a vector, its length generalized; on
+-- a rule's derivation, its index. Compare COMPARISON.md.
+
+import Families
+
+theorem length_eq({n ∈ ℕ}, v: Families.Vec(α, n)): Families.length(v) = n
+
+proof length_eq: strategy induction(on = v)
+
+theorem total_le({n ∈ ℕ}, v: Families.Vec(ℕ, n), b ∈ ℕ, h: Families.allBelow(v, b)): Families.total(v) ≤ n * b
+
+proof total_le: strategy induction(on = v)
+
+theorem le_of_le(a, b ∈ ℕ, h: Families.Le(a, b)): a ≤ b
+
+proof le_of_le: strategy induction(on = h)
+
+theorem le_add(a, b, c ∈ ℕ, h: Families.Le(a, b)): a ≤ b + c
+
+proof le_add: strategy induction(on = h)
+
+theorem even_ne_one(n ∈ ℕ, h: Families.Even(n)): n ≠ 1
+
+proof even_ne_one: strategy induction(on = h)

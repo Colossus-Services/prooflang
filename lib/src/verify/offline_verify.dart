@@ -954,6 +954,7 @@ final class _StatementLinker {
         knownStructureFields: structureFields,
         knownParentProjections: parentProjections,
         knownImplicitArguments: implicitArguments,
+        keepImplicitTheoremBinders: true,
       ).convert();
     } on Object {
       return _Link.source;

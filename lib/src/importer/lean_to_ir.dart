@@ -193,6 +193,13 @@ final class LeanToIr {
   /// statement, and does not convert.
   final Map<String, List<String>> knownImplicitArguments;
 
+  /// Whether a theorem's implicit parameters (`{n : ℕ}`) stay implicit in
+  /// its context, as ProofLang declared them (since 0.48.0). Offline
+  /// verification needs it: a converted statement must hash as its
+  /// ProofLang theorem, and the hash includes binder infos. Imports leave
+  /// it off: an imported theorem takes every parameter explicitly.
+  final bool keepImplicitTheoremBinders;
+
   LeanToIr(
     this.export, {
     required this.module,
@@ -205,6 +212,7 @@ final class LeanToIr {
     this.knownStructureFields = const {},
     this.knownParentProjections = const {},
     this.knownImplicitArguments = const {},
+    this.keepImplicitTheoremBinders = false,
   });
 
   final List<IrExtern> _externs = [];
@@ -389,7 +397,22 @@ final class LeanToIr {
                 ? ContextKind.hypothesis
                 : ContextKind.variable);
       final name = scope.push(pi.name, domain);
-      context.add(IrContextEntry(IrBinder(name, domain), kind));
+      // Variables and hypotheses (`{h: n > 0}`) alike; an instance entry
+      // stays explicit, as ProofLang's IR keeps it.
+      final implicit =
+          keepImplicitTheoremBinders &&
+          kind != ContextKind.instance &&
+          !pi.info.isExplicit;
+      context.add(
+        IrContextEntry(
+          IrBinder(
+            name,
+            domain,
+            info: implicit ? BinderInfo.implicit : BinderInfo.explicit,
+          ),
+          kind,
+        ),
+      );
       args.add(kind == ContextKind.instance ? '_' : name);
       type = pi.body;
     }

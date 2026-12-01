@@ -238,8 +238,13 @@ matching. 34/41 of the automation benchmark need no Lean: every obligation
 over ℕ, ℤ and the project's types, five of them left open by Lean's
 strategies.
 
-**Next:** a Mathlib snapshot for ℝ and sets, and indexed, mutual and
-nested types.
+**0.48.0:** indexed families natively: a `match` on one compiles to its
+recursor, and induction on a value or a derivation generalizes its
+indices (the families example, 10/10 natively and strictly offline).
+
+**Next:** mutual and nested types (`match` and induction with several
+motives), and `induction … with` on indexed families in the native
+tactics.
 
 ## Phase 7: AI integration (Later)
 

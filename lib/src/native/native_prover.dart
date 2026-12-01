@@ -469,7 +469,29 @@ final class NativeProver {
     final out = <(Expr, Expr)>[];
     void add(Expr proof, Expr type) {
       out.add((proof, type));
-      final (head, args) = appSpine(tc.whnfCore(type));
+      var (head, args) = appSpine(tc.whnfCore(type));
+      // A project definition that computes to a conjunction at these
+      // arguments (since 0.48.0: `allBelow(cons(x, xs), b)` is `x ≤ b ∧
+      // allBelow(xs, b)`), as Lean's `simp_all [allBelow]` splits it. Its
+      // two parts are facts as they are, not split or reduced again: they
+      // are the definition's recursor applications, which at a literal
+      // argument (`allPos(100000)`) would reduce and split without end.
+      if (head is Const && projectDefinitions.contains(head.name)) {
+        final unfolded = _withinFuel(
+          tc,
+          _heuristicFuel,
+          () => _unfoldProjectHead(tc, mkApp(head, args)),
+        );
+        if (unfolded != null) {
+          final (h, xs) = appSpine(unfolded);
+          if (h is Const && '${h.name}' == 'And' && xs.length == 2) {
+            final and = KName.parse('And');
+            out.add((Proj(and, 0, proof), xs[0]));
+            out.add((Proj(and, 1, proof), xs[1]));
+            return;
+          }
+        }
+      }
       if (head is Const && '${head.name}' == 'And' && args.length == 2) {
         final and = KName.parse('And');
         add(Proj(and, 0, proof), args[0]);
@@ -2538,6 +2560,10 @@ final class NativeProver {
           mkApp(instantiateLevels(d.value, d.levelParams, h.levels), xs),
         );
         unfolded = _computeRecursor(tc, unfolded);
+        // A literal (since 0.48.0: `total(nil)` is `0`, an indexed
+        // family's base case).
+        final value = literal(unfolded);
+        if (value != null) return num(value);
         final (uh, _) = appSpine(unfolded);
         if (uh is Const &&
             const {
@@ -3205,53 +3231,176 @@ final class NativeProver {
     for (var i = fvars.length - 1; i >= 0; i--) {
       // Reducing the type is part of the attempt: a failure there (fuel,
       // a deep recursion) skips this variable only.
+      Expr? type;
       final proof = _attempt(() {
-        final type = tc.whnf(tc.localOf(fvars[i]).type);
-        return _isNat(type)
-            ? _inductionOn(tc, goal, fvars, i)
-            : _inductionOnInductive(tc, goal, fvars, i, type);
+        type = tc.whnf(tc.localOf(fvars[i]).type);
+        if (_isNat(type!)) return _inductionOn(tc, goal, fvars, i);
+        return _inductionOnInductive(tc, goal, fvars, i, type!);
       });
       if (proof != null) return proof;
+      // As Lean's `induction` (since 0.48.0): only what depends on the
+      // variable generalized, the rest fixed facts, so a hypothesis keeps
+      // the form its premise is given in. An attempt of its own: the first
+      // may have ended in a kernel error (fuel).
+      final fixed = type == null || _isNat(type!)
+          ? null
+          : _attempt(
+              () => _inductionOnInductive(
+                tc,
+                goal,
+                fvars,
+                i,
+                type!,
+                generalizeAll: false,
+              ),
+            );
+      if (fixed != null) return fixed;
     }
     return null;
   }
 
-  /// Induction on `fvars[i]`, of the inductive type [type] (`T params`,
-  /// not indexed, not mutual), through `T.rec`: one case per constructor,
+  /// Induction on `fvars[i]`, of the inductive type [type] (`T params
+  /// indices`, not mutual), through `T.rec`: one case per constructor,
   /// under its fields, with an induction hypothesis per recursive field.
   /// For [_induction]; null when [type] is not such a type or a case does
   /// not close. As for ℕ, the binders before the variable stay facts.
+  ///
+  /// An indexed family (`v : Vec α n`, `h : Even n`, since 0.48.0) needs
+  /// its indices to be distinct variables bound before it: the motive
+  /// generalizes them (`λ k (x : Vec α k), goal[n := k]`), each case
+  /// takes its constructor's indices (`0`, `k + 1`), and each induction
+  /// hypothesis its field's. An index that is not a variable (`Vec α 1`)
+  /// would need the equation `k = 1` carried through the cases: no
+  /// induction on such a value.
+  ///
+  /// [generalizeAll]: every binder after the variable goes into the motive
+  /// (`∀ b, allBelow(t, b) → …`), a stronger hypothesis. Otherwise
+  /// (since 0.48.0) only those that depend on the variable or its indices
+  /// do, as Lean's `induction` reverts them. The others stay fixed facts,
+  /// so the hypothesis is an implication (`allBelow(xs, b) → total(xs) ≤
+  /// k * b`), which each case then uses by modus ponens
+  /// ([_byImplications]).
   Expr? _inductionOnInductive(
     TypeChecker tc,
     Expr goal,
     List<FVar> fvars,
     int i,
-    Expr type,
-  ) {
-    final (head, params) = appSpine(type);
+    Expr type, {
+    bool generalizeAll = true,
+  }) {
+    final (head, args) = appSpine(type);
     if (head is! Const) return null;
     final ind = env[head.name];
     final rec = env[head.name.str('rec')];
     if (ind is! InductiveDecl ||
         rec is! RecursorDecl ||
-        ind.numIndices != 0 ||
         ind.all.length != 1 ||
         // Nested (auxiliary types' motives and minors) and reflexive
         // (function-valued hypotheses) types need a recursor application
         // this one-motive construction does not build.
         ind.numNested != 0 ||
         ind.isReflexive ||
-        params.length != ind.numParams) {
+        args.length != ind.numParams + ind.numIndices) {
       return null;
     }
+    final params = args.sublist(0, ind.numParams);
     final x = fvars[i];
-    final earlier = fvars.sublist(0, i);
-    final later = fvars.sublist(i + 1);
-    final motive = Lam(
-      KName.parse('x'),
-      type,
-      abstractFVars(tc.piOver(later, goal), [x]),
+    final indices = _generalizableIndices(
+      args.sublist(ind.numParams),
+      params,
+      fvars.sublist(0, i),
     );
+    if (indices == null) return null;
+    final earlier = <FVar>[];
+    // The binders between the first index and the variable that mention an
+    // index (`w : Vec α n` before `v : Vec α n`), or such a binder: the
+    // motive abstracts the indices, so where the goal (or a binder after
+    // the variable) uses one, it goes into the motive too (reverted, as
+    // Lean's `induction` does), else the motive would be ill-typed
+    // (`length(w)` at the index `k`). One nothing uses stays a fact, true
+    // of the indices as they are: reverting it would only weaken the
+    // induction hypothesis to `∀ w, …`.
+    final firstIndex = indices.isEmpty
+        ? i
+        : indices.map(fvars.indexOf).reduce((a, b) => a < b ? a : b);
+    final candidates = <FVar>[];
+    for (var j = firstIndex + 1; j < i; j++) {
+      final v = fvars[j];
+      if (indices.contains(v)) continue;
+      final t = tc.localOf(v).type;
+      if ([...indices, ...candidates].any((g) => _mentionsLocal(t, g))) {
+        candidates.add(v);
+      }
+    }
+    // Those the goal or a later binder uses, and (transitively) those
+    // their types use.
+    final users = [goal, for (final v in fvars.skip(i + 1)) tc.localOf(v).type];
+    final kept = <FVar>{};
+    for (var changed = true; changed;) {
+      changed = false;
+      for (final c in candidates) {
+        if (kept.contains(c)) continue;
+        if ([
+          ...users,
+          for (final k in kept) tc.localOf(k).type,
+        ].any((e) => _mentionsLocal(e, c))) {
+          kept.add(c);
+          changed = true;
+        }
+      }
+    }
+    final reverted = [
+      for (final c in candidates)
+        if (kept.contains(c)) c,
+    ];
+    for (var j = 0; j < i; j++) {
+      if (!kept.contains(fvars[j])) earlier.add(fvars[j]);
+    }
+    // The type's parameters stay outside the motive.
+    if (params.any((p) => reverted.any((r) => _mentionsLocal(p, r)))) {
+      return null;
+    }
+    final later = <FVar>[];
+    // The binders after the variable that depend on it, its indices, or
+    // (transitively) on such a binder are generalized; with
+    // [generalizeAll], all of them.
+    final generalized = [...indices, ...reverted, x];
+    for (final v in fvars.sublist(i + 1)) {
+      final t = tc.localOf(v).type;
+      if (generalizeAll || generalized.any((g) => _mentionsLocal(t, g))) {
+        later.add(v);
+        generalized.add(v);
+      } else {
+        earlier.add(v);
+      }
+    }
+    // The fixed attempt only when it differs from the full one, and has a
+    // dependent binder to turn into an implication's premise.
+    if (!generalizeAll &&
+        (later.isEmpty || later.length == fvars.length - i - 1)) {
+      return null;
+    }
+    final motiveBody = abstractFVars(tc.piOver([...reverted, ...later], goal), [
+      ...indices,
+      x,
+    ]);
+    // `λ k₁ … kₘ (x : T params k₁ … kₘ), body`: each binder's type is the
+    // variable's own, abstracted over the indices before it.
+    Expr motive = Lam(
+      KName.parse('x'),
+      abstractFVars(type, indices),
+      motiveBody,
+    );
+    for (var k = indices.length - 1; k >= 0; k--) {
+      motive = Lam(
+        KName.parse('k'),
+        abstractFVars(tc.localOf(indices[k]).type, indices.sublist(0, k)),
+        motive,
+      );
+    }
+    // The motive at a constructor's (or a field's) indices and value.
+    Expr motiveAt(List<Expr> at, Expr value) =>
+        instantiateRev(motiveBody, [...at, value]);
     final minors = <Expr>[];
     for (final ctorName in ind.ctors) {
       final ctor = env[ctorName];
@@ -3280,13 +3429,19 @@ final class NativeProver {
         // Recursive fields are the type itself as the constructor states
         // it: no δ-unfolding (`h : p ∣ m` of `Exists.intro` unfolds to an
         // `∃` too, and is no recursive field).
-        final (fh, _) = appSpine(tc.whnfCore(tc.localOf(field).type));
+        final (fh, fargs) = appSpine(tc.whnfCore(tc.localOf(field).type));
         if (fh is Const && identical(fh.name, head.name)) {
           ihs.add(
-            tc.mkLocal(KName.parse('ih'), instantiate1(motive.body, field)),
+            tc.mkLocal(
+              KName.parse('ih'),
+              motiveAt(fargs.sublist(ind.numParams), field),
+            ),
           );
         }
       }
+      // What remains is the constructor's result, `T params indices`.
+      final (_, resultArgs) = appSpine(tc.whnfCore(ctorType));
+      if (resultArgs.length != args.length) return null;
       final value = mkApp(Const(ctorName, head.levels), [...params, ...fields]);
       // The fields that are proofs are facts of the case too (`h : x > 0`
       // of a constructor, the sides of an `∨` being split).
@@ -3294,11 +3449,12 @@ final class NativeProver {
         for (final field in fields)
           if (_isProposition(tc, tc.localOf(field).type)) field,
       ];
-      final proof = _caseProof(tc, instantiate1(motive.body, value), [
+      final caseGoal = motiveAt(resultArgs.sublist(ind.numParams), value);
+      final proof = _caseProof(tc, caseGoal, [
         ...earlier,
         ...proofFields,
         ...ihs,
-      ]);
+      ], implications: !generalizeAll);
       if (proof == null) return null;
       minors.add(tc.lamOver([...fields, ...ihs], proof));
     }
@@ -3311,9 +3467,33 @@ final class NativeProver {
       ...params,
       motive,
       ...minors,
+      ...indices,
       x,
     ]);
-    return mkApp(application, later);
+    return mkApp(application, [...reverted, ...later]);
+  }
+
+  /// The indices [indexArgs] of an induction variable's type as the
+  /// variables [_inductionOnInductive]'s motive generalizes: each one of
+  /// [earlier], distinct, and not mentioned by the type's [params] (which
+  /// stay as they are, outside the motive). Null otherwise, and for an
+  /// index that is not a variable (`Vec α 1`, `Even (n + 2)`).
+  static List<FVar>? _generalizableIndices(
+    List<Expr> indexArgs,
+    List<Expr> params,
+    List<FVar> earlier,
+  ) {
+    final indices = <FVar>[];
+    for (final a in indexArgs) {
+      if (a is! FVar || indices.contains(a) || !earlier.contains(a)) {
+        return null;
+      }
+      indices.add(a);
+    }
+    for (final p in params) {
+      if (abstractFVars(p, indices) != p) return null;
+    }
+    return indices;
   }
 
   /// Induction on `fvars[i]`, for [_induction]. The binders before it stay
@@ -3346,8 +3526,15 @@ final class NativeProver {
   }
 
   /// A case of an induction: its own binders introduced, then [_close],
-  /// or congruence `succ x = succ y` from a hypothesis `x = y`.
-  Expr? _caseProof(TypeChecker tc, Expr goal, List<FVar> hyps) {
+  /// or congruence `succ x = succ y` from a hypothesis `x = y`; with
+  /// [implications], then also modus ponens ([_byImplications]: an
+  /// induction hypothesis `A → B` whose premise the case has).
+  Expr? _caseProof(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps, {
+    bool implications = false,
+  }) {
     final local = <FVar>[];
     var g = goal;
     while (true) {
@@ -3360,6 +3547,7 @@ final class NativeProver {
     final all = [...hyps, ...local];
     var p = _close(tc, g, all);
     p ??= _congruence(tc, g, all);
+    if (implications) p ??= _byImplications(tc, g, all);
     return p == null ? null : tc.lamOver(local, p);
   }
 

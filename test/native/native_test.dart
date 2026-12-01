@@ -584,6 +584,194 @@ theorem t(r ∈ Rose, n ∈ ℕ): double(n) = 2 * n
       );
     });
 
+    const vectors = '''
+inductive Vec(α: Type) → ℕ → Type:
+    nil → Vec(α, 0)
+    cons({n ∈ ℕ}, x ∈ α, xs: Vec(α, n)) → Vec(α, n + 1)
+
+definition length({n ∈ ℕ}, v: Vec(α, n)) → ℕ:
+    match v:
+        nil ↦ 0
+        cons(_, xs) ↦ length(xs) + 1
+
+definition total({n ∈ ℕ}, v: Vec(ℕ, n)) → ℕ:
+    match v:
+        nil ↦ 0
+        cons(x, xs) ↦ x + total(xs)
+
+definition allBelow({n ∈ ℕ}, v: Vec(ℕ, n), b ∈ ℕ) → Prop:
+    match v:
+        nil ↦ true
+        cons(x, xs) ↦ x ≤ b ∧ allBelow(xs, b)
+''';
+
+    test('a match on an indexed family compiles to its recursor (0.48.0)', () {
+      // `cons`'s implicit `n` is bound by the minor, not by the arm; the
+      // recursive call's index is the field's own. The kernel checks the
+      // definitions as they are added.
+      final m = NativeModule(vectors);
+      expect(
+        m.prover.projectDefinitions.map((n) => '$n'),
+        containsAll(['M.length', 'M.total', 'M.allBelow']),
+      );
+      // A closed vector's implicit indices are left to Lean's inference:
+      // such a statement is not elaborated natively, with that reason.
+      expect(
+        () => NativeModule('''
+$vectors
+theorem two: length(cons(5, cons(7, nil))) = 2
+'''),
+        throwsA(
+          isA<NativeUnsupported>().having(
+            (e) => e.reason,
+            'reason',
+            contains('left to inference'),
+          ),
+        ),
+      );
+    });
+
+    test('induction on a vector generalizes its index (0.48.0)', () {
+      // `length(v) = n` needs the motive over `n` too; `total_le` the
+      // hypothesis on `v` generalized with it and `b` fixed (as Lean's
+      // `induction` reverts only what depends on `v`), so the induction
+      // hypothesis is an implication the case applies.
+      expect(
+        provesEach('''
+$vectors
+theorem length_eq({n ∈ ℕ}, v: Vec(ℕ, n)): length(v) = n
+theorem total_le({n ∈ ℕ}, v: Vec(ℕ, n), b ∈ ℕ, h: allBelow(v, b)): total(v) ≤ n * b
+theorem wrong({n ∈ ℕ}, v: Vec(ℕ, n)): total(v) ≤ n
+'''),
+        {'length_eq': true, 'total_le': true, 'wrong': false},
+      );
+    });
+
+    test('a binder that mentions an index goes into the motive too', () {
+      // `w : Vec(ℕ, n)` sits between the index `n` and `v`: induction on
+      // `v` reverts it (as Lean's `induction`), else the motive, which
+      // abstracts `n`, would be ill-typed. A found proof must check.
+      expect(
+        provesEach('''
+$vectors
+theorem length_eq({n ∈ ℕ}, w: Vec(ℕ, n), v: Vec(ℕ, n)): length(v) = n
+theorem both({n ∈ ℕ}, w: Vec(ℕ, n), v: Vec(ℕ, n)): length(v) = length(w)
+'''),
+        {'length_eq': true, 'both': false},
+      );
+    });
+
+    test('a definition unfolds to a conjunction once, not again', () {
+      // `allPos(100000)` computes to `100000 > 0 ∧ allPos(99999)`: its two
+      // parts are facts as they are, not split down to 0.
+      final stopwatch = Stopwatch()..start();
+      expect(
+        provesEach('''
+definition allPos(n ∈ ℕ) → Prop:
+    match n:
+        0 ↦ true
+        k + 1 ↦ k + 1 > 0 ∧ allPos(k)
+
+theorem first(h: allPos(100000)): 100000 > 0
+theorem other(x ∈ ℕ, h: allPos(100000)): x + 0 = x
+'''),
+        {'first': true, 'other': true},
+      );
+      expect(stopwatch.elapsed, lessThan(const Duration(seconds: 60)));
+    });
+
+    test('a vector at a literal index is no induction variable', () {
+      // `Vec(ℕ, 1)`: the motive would need `k = 1` carried through the
+      // cases; the prover does not build it (the theorem needs `cases`).
+      expect(
+        provesEach('''
+$vectors
+theorem one(v: Vec(ℕ, 1)): length(v) = 1
+'''),
+        {'one': false},
+      );
+    });
+
+    test('induction on a rule’s derivation (0.48.0)', () {
+      // An indexed predicate: the derivation's index is generalized, each
+      // rule a case with its own index and an induction hypothesis per
+      // premise.
+      expect(
+        provesEach('''
+inductive Le(a ∈ ℕ) → ℕ → Prop:
+    refl → Le(a, a)
+    step(m ∈ ℕ, h: Le(a, m)) → Le(a, m + 1)
+
+inductive Even → ℕ → Prop:
+    zero → Even(0)
+    step(n ∈ ℕ, h: Even(n)) → Even(n + 2)
+
+theorem le_of_le(a, b ∈ ℕ, h: Le(a, b)): a ≤ b
+theorem even_ne_one(n ∈ ℕ, h: Even(n)): n ≠ 1
+theorem even_ne_two(n ∈ ℕ, h: Even(n)): n ≠ 2
+'''),
+        {'le_of_le': true, 'even_ne_one': true, 'even_ne_two': false},
+      );
+    });
+
+    test('an arm that reads the matched value is refused (0.48.0)', () {
+      // Without a recursive call, every minor runs at the top, where `t` is
+      // the value matched: compiled, and the values compute.
+      expect(
+        provesEach('''
+inductive Tree:
+    leaf
+    node(l: Tree, r: Tree)
+
+definition itself(t: Tree) → Tree:
+    match t:
+        leaf ↦ t
+        node(l, r) ↦ t
+
+theorem node_itself: itself(node(leaf, leaf)) = node(leaf, leaf)
+theorem not_leaf: itself(node(leaf, leaf)) = leaf
+'''),
+        {'node_itself': true, 'not_leaf': false},
+      );
+      // With one, inside the recursor's minor `t` would be the whole tree
+      // at every leaf, not that leaf: a different function than Lean's.
+      expect(
+        () => NativeModule('''
+inductive Tree:
+    leaf
+    node(l: Tree, r: Tree)
+
+definition depthOf(t: Tree) → Tree:
+    match t:
+        leaf ↦ t
+        node(l, r) ↦ depthOf(l)
+'''),
+        throwsA(
+          isA<NativeUnsupported>().having(
+            (e) => e.reason,
+            'reason',
+            contains('mentions the matched value'),
+          ),
+        ),
+      );
+      expect(
+        () => NativeModule('''
+$vectors
+definition self({n ∈ ℕ}, v: Vec(ℕ, n)) → ℕ:
+    match v:
+        nil ↦ n
+        cons(x, xs) ↦ self(xs)
+'''),
+        throwsA(
+          isA<NativeUnsupported>().having(
+            (e) => e.reason,
+            'reason',
+            contains('matched value or its indices'),
+          ),
+        ),
+      );
+    });
+
     test('an equation around a recursive call compiles', () {
       // `alt(k)` is a placeholder while `alt` compiles; typing `= false`
       // must still find its type (`Prop`).
