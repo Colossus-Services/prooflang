@@ -1,0 +1,6 @@
+module M
+
+-- The fixture of `prooflang obligations --format json`'s golden
+-- (test/cli/agent_commands_test.dart): one open theorem, never built.
+
+theorem open_one(a, b ∈ ℕ, h: a ≤ b): a < b + 1

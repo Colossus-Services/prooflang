@@ -54,7 +54,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.50.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.51.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -178,11 +178,30 @@ dart run bin/prooflang.dart check Main.prooflang --info   # also open obligation
 dart run bin/prooflang.dart inspect example/benchmark/05_positive_product.prooflang --format ast
 dart run bin/prooflang.dart inspect example/benchmark/05_positive_product.prooflang --format ir
 dart run bin/prooflang.dart inspect example/benchmark/19_monoid.prooflang --format obligations
+
+# Work on what is left (since 0.51.0): the obligations the last build did
+# not verify, with their goals and why; then a candidate proof for one,
+# checked in a copy of the project and, with --apply, written into the source
+dart run bin/prooflang.dart obligations example/automation --format json
+dart run bin/prooflang.dart submit Automation.Search.pow2_ge_square_search \
+    example/automation --strategy 'search(depth = 3, timeout = 30s)'
+dart run bin/prooflang.dart submit <obligation-id> --by 'omega' --apply
 ```
 
 `--format obligations` prints every goal as a readable sequent, for example
 `a: ℝ, b: ℝ, h₁: a > 0, h₂: b > 0 ⊢ a * b > 0`, together with its IR. An
 external tool or AI agent can work on a goal without reading Lean.
+
+`obligations` does the same for a whole project, with each goal's last
+verdict (Lean's records, else the last native build's), and lists only
+what is not verified unless given `--all`. `submit` takes a candidate (a
+`--strategy`, or `--by` tactics) for one obligation, named by its id or as
+`Module.theorem`, and builds a copy of the project with it, with Lean or
+`--native`. Only a kernel-checked verdict counts. `--apply` writes a
+verified candidate into the source. A `by:` block checked natively is
+never applied: the native prover may prove what the tactics did not, and
+Lean may reject them. The JSON of both is pinned by
+`test/golden/cli/obligations.json` and `test/cli/agent_commands_test.dart`.
 
 ## Examples: from Mathlib to ProofLang
 

@@ -258,8 +258,13 @@ in the language (Lean's `induction` takes neither kind).
 
 ## Phase 7: AI integration (Later)
 
+**Done in 0.51.0:** `prooflang obligations` (the obligations not yet
+verified, as JSON with their goals, spans, ids and last verdicts) and
+`prooflang submit` (a candidate checked in a copy of the project, with
+Lean or natively; `--apply` writes a verified one into the source).
+
 This phase adds:
-- an obligation JSON API and the `submit` command
+- an obligation JSON API and the `submit` command (done in 0.51.0)
 - an MCP server exposing `check`, `inspect`, `obligations`, `submit` and `verify`.
   It follows the structure of ApolloVM's `lib/src/mcp/`, built on `dart_mcp`
 - `search` (semantic search over the theorem index)
