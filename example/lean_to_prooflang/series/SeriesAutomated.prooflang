@@ -1,0 +1,52 @@
+module SeriesAutomated
+
+-- Theorems of Series.prooflang with ProofLang's structured steps and its
+-- automation instead of Lean tactic blocks: each induction's step states
+-- the sum's last term split off, which `strategy automatic` proves
+-- (`Finset.sum_range_succ`) and substitutes; the comparison cites
+-- `partial_le` by `strategy search`. Compare COMPARISON.md.
+
+import Series
+
+theorem telescope(a: ℕ → ℝ, n ∈ ℕ): (∑ k ∈ range(n): (a(k + 1) - a(k))) = a(n) - a(0)
+
+proof telescope:
+    induction n
+        zero:
+            strategy automatic
+        succ m, ih:
+            have step: (∑ k ∈ range(m + 1): (a(k + 1) - a(k))) = (∑ k ∈ range(m): (a(k + 1) - a(k))) + (a(m + 1) - a(m))
+            strategy automatic
+
+theorem geom_sum(r ∈ ℝ, n ∈ ℕ): (1 - r) * (∑ k ∈ range(n): r ^ k) = 1 - r ^ n
+
+proof geom_sum:
+    induction n
+        zero:
+            strategy automatic
+        succ m, ih:
+            have step: (∑ k ∈ range(m + 1): r ^ k) = (∑ k ∈ range(m): r ^ k) + r ^ m
+            have expand: (1 - r) * (∑ k ∈ range(m + 1): r ^ k) = (1 - r) * (∑ k ∈ range(m): r ^ k) + (1 - r) * r ^ m
+            have pw: r ^ (m + 1) = r * r ^ m
+            strategy automatic
+
+theorem partial_le(a, b: ℕ → ℝ, h: ∀ k ∈ ℕ: a(k) ≤ b(k), n ∈ ℕ): (∑ k ∈ range(n): a(k)) ≤ ∑ k ∈ range(n): b(k)
+
+proof partial_le:
+    induction n
+        zero:
+            strategy automatic
+        succ m, ih:
+            have sa: (∑ k ∈ range(m + 1): a(k)) = (∑ k ∈ range(m): a(k)) + a(m)
+            have sb: (∑ k ∈ range(m + 1): b(k)) = (∑ k ∈ range(m): b(k)) + b(m)
+            have hm: a(m) ≤ b(m)
+            strategy automatic
+
+theorem comparison_bounded(a, b: ℕ → ℝ, B ∈ ℝ, hab: ∀ k ∈ ℕ: a(k) ≤ b(k), hB: ∀ n ∈ ℕ: (∑ k ∈ range(n): b(k)) ≤ B, n ∈ ℕ):
+    (∑ k ∈ range(n): a(k)) ≤ B
+
+proof comparison_bounded:
+    have le: (∑ k ∈ range(n): a(k)) ≤ ∑ k ∈ range(n): b(k)
+        strategy search
+    have bound: (∑ k ∈ range(n): b(k)) ≤ B
+    strategy automatic

@@ -803,6 +803,14 @@ final class NativeProver {
         );
         if (cleared != null) return cleared;
       }
+      // ℝ: two casts of naturals compared as the naturals are (since
+      // 0.46.0, `exact_mod_cast`): `(N : ℝ) ≤ n` from `n ≥ N`.
+      final cast = _withinFuel(
+        tc,
+        _realFuel,
+        () => _realCastComparison(tc, goal, hyps, depth),
+      );
+      if (cast != null) return cast;
     }
     if (depth <= 1) {
       // A hypothesis applied (`hu (ε / 2) _`), at the goal only, before the

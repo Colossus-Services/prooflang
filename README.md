@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.45.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.46.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -220,6 +220,13 @@ proof.
   geometric series converges to `1 / (1 − r)`, through the closed form of
   its partial sums and `rⁿ → 0`. All 15 obligations are proved with Lean
   and also without it, and `verify --offline` links them.
+- **Series over ℝ**
+  ([`example/lean_to_prooflang/series/`](example/lean_to_prooflang/series/COMPARISON.md)).
+  Since 0.46.0: Mathlib's `Finset.sum` over `range(n)`, a telescoping
+  sum, the geometric sum in closed form, `∑ 1/((k+1)(k+2)) = 1 − 1/(n+1)`
+  and its limit, increasing partial sums, and the comparison test's
+  bound. All 11 obligations are proved with Lean and also without it, and
+  `verify --offline` links them.
 - **Number theory over the integers**
   ([`example/lean_to_prooflang/integers/`](example/lean_to_prooflang/integers/COMPARISON.md)).
   Divisibility with negatives, parity, Euclidean division (`/` and `%`),

@@ -150,6 +150,71 @@ extension _RealArithmetic on NativeProver {
         _isReal(xs[0]);
   }
 
+  /// Equations of the sums over `range n` at ℝ among [atoms] (since
+  /// 0.46.0), what a sum's induction needs: `∑ k ∈ range 0, f k = 0`
+  /// (`Finset.sum_range_zero`) and `∑ k ∈ range (m + 1), f k = ∑ k ∈ range
+  /// m, f k + f m` (`Finset.sum_range_succ`). For [_atomFacts] (as facts of
+  /// `linarith`) and [_realRingByEquations] (as values to substitute).
+  List<Expr> _sumFacts(List<Expr> atoms) {
+    if (!_realHelpersAvailable) return const [];
+    final out = <Expr>[];
+    for (final atom in [...atoms]) {
+      // `@Finset.sum ι ℝ inst s f`: the index type first, as Mathlib's
+      // `variable {ι … β}` orders them.
+      final (sum, xs) = appSpine(atom);
+      if (sum is! Const || '${sum.name}' != 'Finset.sum') continue;
+      if (xs.length != 5 || !_isReal(xs[1])) continue;
+      final (s, f) = (xs[3], xs[4]);
+      final (range, rs) = appSpine(s);
+      if (range is! Const || '${range.name}' != 'Finset.range') continue;
+      if (rs.length != 1) continue;
+      final n = rs.single;
+      // `0` as a numeral, or as `Nat.zero` (an induction's base case).
+      if (NativeProver._literalOf(n) == BigInt.zero ||
+          (n is Const && '${n.name}' == 'Nat.zero')) {
+        out.add(App(_helper('Finset.sum_range_zero'), f));
+        continue;
+      }
+      // `m + 1`, or `Nat.succ m`.
+      final m = _predecessor(n);
+      if (m != null) {
+        out.add(mkApp(_helper('Finset.sum_range_succ'), [f, m]));
+      }
+    }
+    return out;
+  }
+
+  /// Whether [e] mentions the constant named [name] anywhere (since
+  /// 0.46.0). For [_realRingByEquations]'s early exit, without reading the
+  /// goal's atoms.
+  static bool _mentionsConstant(Expr e, String name) => switch (e) {
+    Const(name: final n) => '$n' == name,
+    App(:final fn, :final arg) =>
+      _mentionsConstant(fn, name) || _mentionsConstant(arg, name),
+    Lam(:final type, :final body) || Pi(:final type, :final body) =>
+      _mentionsConstant(type, name) || _mentionsConstant(body, name),
+    Let(:final type, :final value, :final body) =>
+      _mentionsConstant(type, name) ||
+          _mentionsConstant(value, name) ||
+          _mentionsConstant(body, name),
+    Proj(:final of) => _mentionsConstant(of, name),
+    _ => false,
+  };
+
+  /// `m` for [n] `m + 1` (`HAdd.hAdd ℕ ℕ ℕ _ m 1`) or `Nat.succ m`, else
+  /// null. For [_sumFacts].
+  static Expr? _predecessor(Expr n) {
+    final (h, xs) = appSpine(n);
+    if (h is! Const) return null;
+    if ('${h.name}' == 'Nat.succ' && xs.length == 1) return xs.single;
+    if ('${h.name}' == 'HAdd.hAdd' &&
+        xs.length == 6 &&
+        NativeProver._literalOf(xs[5]) == BigInt.one) {
+      return xs[4];
+    }
+    return null;
+  }
+
   /// Whether [e]'s head is one [_atomFacts] gives facts for (`|t|`, `√t`,
   /// `max`, `min`, `sSup`, `sInf`, a power, a quotient, a cast): such an
   /// atom is never replaced by [_realTerm].
@@ -250,6 +315,9 @@ extension _RealArithmetic on NativeProver {
     'HDiv.hDiv',
     'Inv.inv',
     'HPow.hPow',
+    // A finite sum (since 0.46.0, whose facts bring sums in bulk): it
+    // unfolds into the multisets' fold, none of the heads above.
+    'Finset.sum',
   };
 
   /// Whether atoms [a] and [b] can be definitionally equal, cheaply and
@@ -1120,7 +1188,10 @@ extension _RealArithmetic on NativeProver {
   /// when what is left vanishes; then `L = R` by `field_cancel` at `D = 1`.
   /// Null otherwise. A closer of [NativeProver._close], near the top only.
   Expr? _realRingByEquations(TypeChecker tc, Expr goal, List<FVar> hyps) {
-    if (!_realHelpersAvailable || hyps.isEmpty) return null;
+    if (!_realHelpersAvailable) return null;
+    // Without hypotheses, only a goal's sums give equations ([_sumFacts]):
+    // none, nothing to read.
+    if (hyps.isEmpty && !_mentionsConstant(goal, 'Finset.sum')) return null;
     final (eq, sides) = appSpine(tc.whnfCore(goal));
     if (eq is! Const || '${eq.name}' != 'Eq' || sides.length != 3) return null;
     if (!_isReal(sides[0])) return null;
@@ -1138,7 +1209,16 @@ extension _RealArithmetic on NativeProver {
     // the atom, its value, and a proof of `a = v`.
     final substitutions = <(int, _RealPolynomial, Expr, Expr, Expr)>[];
     final real = NativeProver._c('Real');
-    for (final (proof, type) in _facts(tc, hyps)) {
+    // The hypotheses' equations, and (since 0.46.0) the goal's sums' over
+    // `range 0` and `range (m + 1)` ([_sumFacts]): `(1 − r) · ∑ … = 1 −
+    // r⁰`, a sum's induction step.
+    final equations = [
+      ..._facts(tc, hyps),
+      for (final proof in _sumFacts(atoms))
+        (proof, tc.infer(proof, inferOnly: true)),
+    ];
+    if (equations.isEmpty) return null;
+    for (final (proof, type) in equations) {
       final (e, s) = appSpine(tc.whnfCore(type));
       if (e is! Const || '${e.name}' != 'Eq' || s.length != 3) continue;
       if (!_isReal(s[0])) continue;
@@ -1951,6 +2031,47 @@ extension _RealArithmetic on NativeProver {
     };
   }
 
+  /// A proof of the ℝ comparison [goal] `↑a ≤ ↑b` (or `<`; `≥`, `>` read
+  /// flipped) between two casts of naturals, from `a ≤ b` over ℕ by
+  /// [NativeProver._close] (one level down): `cast_le_of_le`,
+  /// `cast_lt_of_lt` (`Nat.cast_le.mpr`). What `exact_mod_cast` does with
+  /// a hypothesis `n ≥ N`. Null when [goal] has another shape or the ℕ
+  /// comparison is not proved (since 0.46.0). For [NativeProver._close].
+  Expr? _realCastComparison(
+    TypeChecker tc,
+    Expr goal,
+    List<FVar> hyps,
+    int depth,
+  ) {
+    if (!_realHelpersAvailable) return null;
+    final comparison = _realGoal(tc, goal);
+    if (comparison == null || comparison.$1 == 'eq') return null;
+    final (rel, a, b) = comparison;
+    Expr? natural(Expr e) {
+      final (h, xs) = appSpine(e);
+      return h is Const &&
+              const {'Nat.cast', 'NatCast.natCast'}.contains('${h.name}') &&
+              xs.length == 3
+          ? xs[2]
+          : null;
+    }
+
+    final x = natural(a), y = natural(b);
+    if (x == null || y == null) return null;
+    final nat = NativeProver._c('Nat');
+    final natGoal = mkApp(
+      NativeProver._c(rel == 'le' ? 'LE.le' : 'LT.lt', [Level.zero]),
+      [nat, NativeProver._c(rel == 'le' ? 'instLENat' : 'instLTNat'), x, y],
+    );
+    final proof = _close(tc, natGoal, hyps, depth + 1);
+    if (proof == null) return null;
+    return mkApp(_helper(rel == 'le' ? 'cast_le_of_le' : 'cast_lt_of_lt'), [
+      x,
+      y,
+      proof,
+    ]);
+  }
+
   /// A proof of `a ≤ b` ([rel] `le`) or `a < b` (`lt`) from [facts], by
   /// contradiction: the negation (`b < a`, or `b ≤ a`) a new local, its
   /// fact refuted with the others. For [_realLinarith].
@@ -2445,6 +2566,12 @@ extension _RealArithmetic on NativeProver {
         case 'Min.min' when xs.length == 4 && _isReal(xs[0]):
           add(mkApp(_helper('min_le_left'), [xs[2], xs[3]]));
           add(mkApp(_helper('min_le_right'), [xs[2], xs[3]]));
+        // A sum over `range 0` is 0, over `range (m + 1)` the one over
+        // `range m` and the last term (since 0.46.0).
+        case 'Finset.sum' when xs.length == 5 && _isReal(xs[1]):
+          for (final proof in _sumFacts([atom])) {
+            add(proof);
+          }
         // `max(a, b)` is at least both (since 0.45.0: a bound by the larger
         // of two, `|u(n)| ≤ max(maxAbs(u, N), |u(N)| + 1)`).
         case 'Max.max' when xs.length == 4 && _isReal(xs[0]):

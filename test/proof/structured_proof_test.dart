@@ -337,6 +337,39 @@ void main() {
       );
     });
 
+    test('a goal with a sum gets its last term split off (0.46.0)', () {
+      final out = lean(
+        'theorem t(f: ℕ → ℝ, m ∈ ℕ): (∑ k ∈ range(m + 1): f(k)) = '
+        '(∑ k ∈ range(m): f(k)) + f(m)\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(
+        out,
+        contains(
+          '| (intros; simp only [Finset.sum_range_succ, '
+          'Finset.sum_range_zero] at *; (first | done | ring1 | linarith); '
+          'done)',
+        ),
+      );
+      // Before `field_simp`; and none for a goal without a sum.
+      expect(
+        out.indexOf('Finset.sum_range_succ, Finset'),
+        lessThan(out.indexOf('(intros; field_simp; done)')),
+      );
+      final plain = lean(
+        'theorem t(x ∈ ℝ, h: x > 0): x ≥ 0\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(plain, isNot(contains('Finset.sum_range_succ')));
+      // A sum at ℕ keeps its portfolio: the native prover splits only ℝ's.
+      final naturals = lean(
+        'theorem t(f: ℕ → ℕ, m ∈ ℕ): (∑ k ∈ range(m + 1): f(k)) = '
+        '(∑ k ∈ range(m): f(k)) + f(m)\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(naturals, isNot(contains('Finset.sum_range_succ')));
+    });
+
     test('field_simp is the last alternative, and its module imported', () {
       final out = lean(
         'theorem t(e ∈ ℝ): e = e\n'
