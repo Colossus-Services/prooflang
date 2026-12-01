@@ -299,6 +299,46 @@ NativeBuildResult buildNative({
         }
         continue;
       }
+      // A mutual definition group (since 0.53.0), compiled once, at its
+      // first member: the block recursor at each member's type.
+      if (d case IrDefinition(:final mutualGroup?)) {
+        final group = NativeElaborator.mutualComponentOf(d, [
+          for (final x in decls)
+            if (x is IrDefinition && x.mutualGroup == mutualGroup) x,
+        ]);
+        if (!identical(group.first, d)) continue;
+        try {
+          final compiled = elaborator.mutualDefinitions(group);
+          for (final (i, member) in group.indexed) {
+            final name = KName.parse(LeanNames.declaration(member.ref));
+            final (type, value) = compiled[i];
+            kernel.add(
+              DefinitionDecl(
+                name,
+                const [],
+                type,
+                value,
+                nativeHints(value, snapshot.env),
+              ),
+            );
+            elaborator.constants[member.ref] = name;
+            prover.projectDefinitions.add(name);
+            if (member.recursive) prover.recursiveDefinitions.add(name);
+          }
+        } on NativeUnsupported catch (e) {
+          for (final member in group) {
+            elaborator.constants.remove(member.ref);
+            elaborator.failures[member.ref] = e.reason;
+          }
+        } on KernelError catch (e) {
+          for (final member in group) {
+            elaborator.constants.remove(member.ref);
+            elaborator.failures[member.ref] =
+                'its compilation did not check ($e)';
+          }
+        }
+        continue;
+      }
       // A law is a proposition over its parameters, as Lean declares it:
       // the definition `λ params, statement` (instance laws mention it).
       final definition = switch (d) {

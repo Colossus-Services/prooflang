@@ -530,8 +530,7 @@ final class _MeaningChecker {
   /// importer cannot convert back.
   bool _nativeLinked(IrDefinition ours, DefinitionDecl theirs) {
     try {
-      final elaborator = _nativeElaborator();
-      final (type, value) = elaborator.definition(ours, theirs.name);
+      final (type, value) = _compileNatively(ours, theirs.name);
       final compiled = DefinitionDecl(
         theirs.name,
         const [],
@@ -557,10 +556,11 @@ final class _MeaningChecker {
   /// the proof and the kernel checks it. The compilation is ProofLang's
   /// meaning, so [theirs] has it too.
   bool _provedLinked(IrDefinition ours, DefinitionDecl theirs) {
+    if (ours.mutual) return _provedLinkedMutual(ours);
     try {
       // A name the certificate does not declare: it cannot pre-empt it.
       final name = freshName(cert.env, '_prooflang.native.${theirs.name}');
-      final (type, value) = _nativeElaborator().definition(ours, name);
+      final (type, value) = _compileNatively(ours, name);
       final native = DefinitionDecl(
         name,
         const [],
@@ -587,6 +587,81 @@ final class _MeaningChecker {
     } on KernelError {
       return false;
     }
+  }
+
+  /// [_provedLinked] for a `mutual definition` [ours] (since 0.53.0): its
+  /// component ([NativeElaborator.mutualComponentOf]) compiled natively
+  /// under fresh names, and every member's certified definition proved
+  /// equal to its compilation at once ([linkMutualDefinitionsByProof]).
+  /// The members then all carry their compilation's meaning.
+  bool _provedLinkedMutual(IrDefinition ours) {
+    // A sibling's link already linked this member (all at once): not
+    // compiled and proved again.
+    final their = cert.env[cert.name(LeanNames.declaration(ours.ref))];
+    if (their != null && _provedMeaningsCache.containsKey(their.name)) {
+      return true;
+    }
+    try {
+      final component = _mutualComponent(ours);
+      final compiled = _nativeElaborator().mutualDefinitions(component);
+      final theirs = <DefinitionDecl>[];
+      final natives = <DefinitionDecl>[];
+      for (final (i, d) in component.indexed) {
+        final their = cert.env[cert.name(LeanNames.declaration(d.ref))];
+        if (their is! DefinitionDecl) return false;
+        theirs.add(their);
+        final (type, value) = compiled[i];
+        final native = DefinitionDecl(
+          freshName(cert.env, '_prooflang.native.${their.name}'),
+          const [],
+          type,
+          value,
+          nativeHints(value, cert.env),
+        );
+        Kernel(cert.env).add(native);
+        natives.add(native);
+      }
+      if (!linkMutualDefinitionsByProof(
+        cert.env,
+        theirs,
+        natives,
+        allowedAxioms: LeanToolchain.allowedAxioms,
+      )) {
+        return false;
+      }
+      for (var i = 0; i < theirs.length; i++) {
+        _provedMeaningsCache[theirs[i].name] = natives[i];
+      }
+      return true;
+    } on NativeUnsupported {
+      return false;
+    } on KernelError {
+      return false;
+    }
+  }
+
+  /// The members of [ours]'s `mutual definition` group compiled with it
+  /// natively ([NativeElaborator.mutualComponentOf]), in source order.
+  /// For [_compileNatively] and [_provedLinkedMutual].
+  List<IrDefinition> _mutualComponent(IrDefinition ours) =>
+      NativeElaborator.mutualComponentOf(ours, [
+        for (final d in projectDecls.values)
+          if (d is IrDefinition &&
+              d.ref.module == ours.ref.module &&
+              d.mutualGroup == ours.mutualGroup)
+            d,
+      ]);
+
+  /// The kernel type and value the native compiler makes of [ours], named
+  /// [name]: on its own, or (a `mutual definition`, since 0.53.0) with the
+  /// members it calls and is called by ([mutualComponentOf]), as `build
+  /// --native` compiles it. For [_nativeLinked] and [_provedLinked].
+  (k.Expr, k.Expr) _compileNatively(IrDefinition ours, KName name) {
+    final elaborator = _nativeElaborator();
+    if (!ours.mutual) return elaborator.definition(ours, name);
+    final component = _mutualComponent(ours);
+    final compiled = elaborator.mutualDefinitions(component);
+    return compiled[component.indexWhere((d) => d.ref == ours.ref)];
   }
 
   /// A native elaborator that knows every project constant under its

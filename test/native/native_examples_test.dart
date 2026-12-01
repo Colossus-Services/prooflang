@@ -520,6 +520,37 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Forests: the automated module, natively', () async {
+    // `example/lean_to_prooflang/forests` (since 0.53.0): mutual types and
+    // definitions (each compiled to the block recursor), and mutual
+    // induction, the group's statements its motives. The tactic module's
+    // recursive proofs (a `by:` block calling its sibling) need Lean; its
+    // others do not.
+    const pairs = [
+      'size_double',
+      'sizeF_doubleF',
+      'sum_double',
+      'sumF_doubleF',
+    ];
+    expectNative(
+      await nativeRecords('example/lean_to_prooflang/forests'),
+      {
+        for (final t in [
+          ...pairs,
+          'size_pos',
+          'sizeF_nonneg',
+          'sum_le',
+          'sumF_le',
+        ])
+          'ForestsAutomated.$t',
+        for (final t in ['sizeF_nonneg', 'sum_le', 'sumF_le']) 'Forests.$t',
+      },
+      needLean: {
+        for (final t in [...pairs, 'size_pos']) 'Forests.$t',
+      },
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('Sums: all of it, natively', () async {
     // `example/lean_to_prooflang/sums` (since 0.31.0): proofs by induction,
     // as Lean tactic blocks and as `induction` steps; sums defined by

@@ -77,6 +77,164 @@ bool linkDefinitionByProof(
   }
 }
 
+/// Whether each certified definition of [theirs] (Lean's compilation of a
+/// `mutual definition` group: `brecOn` over the block) equals the native
+/// compilation at the same position of [natives] at every argument (since
+/// 0.53.0), *proved* in [env] as [linkDefinitionByProof] proves one
+/// definition: the block recursor into `λ t, theirsₖ t = nativeₖ t` per
+/// type, each constructor case the native minor premise applied by
+/// `congr` to the hypotheses (a field of type `Tⱼ` gives `theirsⱼ r =
+/// nativeⱼ r`). [natives] are what `NativeElaborator.mutualDefinitions`
+/// makes: `λ x, Tᵢ.rec motives minors x`, one per type of the block. All
+/// or nothing: false when any member's proof fails, the shapes differ, or
+/// a proof depends on an axiom outside [allowedAxioms].
+bool linkMutualDefinitionsByProof(
+  KernelEnv env,
+  List<DefinitionDecl> theirs,
+  List<DefinitionDecl> natives, {
+  required Set<String> allowedAxioms,
+}) {
+  if (theirs.length != natives.length || natives.isEmpty) return false;
+  if ([...theirs, ...natives].any((d) => d.levelParams.isNotEmpty)) {
+    return false;
+  }
+  final tc = TypeChecker(env);
+  try {
+    for (var i = 0; i < theirs.length; i++) {
+      if (!tc.isDefEq(theirs[i].type, natives[i].type)) return false;
+    }
+    // Each member: its type `Tᵢ` and closed result `Rᵢ`, from its type.
+    final typeOf = <KName, int>{};
+    final results = <Expr>[];
+    for (final (i, n) in natives.indexed) {
+      final t = tc.whnf(n.type);
+      if (t is! Pi || t.body.hasLooseBVars) return false;
+      final head = appHead(tc.whnf(t.type));
+      if (head is! Const) return false;
+      typeOf[head.name] = i;
+      results.add(t.body);
+    }
+    // The block's minors, from the first member's value.
+    final first = natives.first.value;
+    if (first is! Lam) return false;
+    final (recHead, recArgs) = appSpine(first.body);
+    final rec = recHead is Const ? env[recHead.name] : null;
+    if (rec is! RecursorDecl ||
+        rec.numParams != 0 ||
+        rec.numIndices != 0 ||
+        rec.numMotives != natives.length ||
+        recArgs.length != rec.numMotives + rec.numMinors + 1 ||
+        !rec.all.every(typeOf.containsKey)) {
+      return false;
+    }
+    final minors = recArgs.sublist(
+      rec.numMotives,
+      rec.numMotives + rec.numMinors,
+    );
+    final levels = [for (final r in results) _levelOf(tc, r)];
+    Expr apply(KName f, Expr arg) => App(Const(f, const []), arg);
+    // `theirsᵢ a = nativeᵢ a`.
+    Expr eqAt(int i, Expr a) => mkApp(Const(KNames.eq, [levels[i]]), [
+      results[i],
+      apply(theirs[i].name, a),
+      apply(natives[i].name, a),
+    ]);
+    final motives = [
+      for (final t in rec.all)
+        () {
+          final i = typeOf[t]!;
+          final x = tc.mkLocal(KName.parse('t'), Const(t, const []));
+          return tc.lamOver([x], eqAt(i, x));
+        }(),
+    ];
+    final cases = <Expr>[];
+    var minorIndex = 0;
+    for (final t in rec.all) {
+      final ind = env[t];
+      if (ind is! InductiveDecl) return false;
+      for (final ctorName in ind.ctors) {
+        final ctor = env[ctorName];
+        if (ctor is! ConstructorDecl) return false;
+        var ctorType = ctor.type;
+        final fields = <FVar>[];
+        for (var f = 0; f < ctor.numFields; f++) {
+          final w = tc.whnf(ctorType);
+          if (w is! Pi) return false;
+          final field = tc.mkLocal(w.name, w.type);
+          fields.add(field);
+          ctorType = instantiate1(w.body, field);
+        }
+        // The recursive fields, each with the member about its type.
+        final recursive = <(FVar, int)>[];
+        for (final field in fields) {
+          final type = tc.whnf(tc.localOf(field).type);
+          final head = appHead(type);
+          if (type is Pi) {
+            // A reflexive field of a block type is not handled.
+            final inner = appHead(type.body);
+            if (inner is Const && typeOf.containsKey(inner.name)) return false;
+            continue;
+          }
+          if (head is Const && typeOf.containsKey(head.name)) {
+            recursive.add((field, typeOf[head.name]!));
+          }
+        }
+        final hyps = [
+          for (final (r, j) in recursive)
+            tc.mkLocal(KName.parse('ih'), eqAt(j, r)),
+        ];
+        final f = mkApp(minors[minorIndex++], fields);
+        Expr fx = f, fy = f;
+        var proof = mkApp(Const(_eqRefl, [_sortOf(tc, f)]), [tc.infer(f), f]);
+        for (final (q, (r, j)) in recursive.indexed) {
+          final fnType = tc.whnf(tc.infer(fx));
+          if (fnType is! Pi || fnType.body.hasLooseBVars) return false;
+          final a = apply(theirs[j].name, r);
+          final b = apply(natives[j].name, r);
+          proof = mkApp(
+            Const(KName.parse('congr'), [
+              _levelOf(tc, fnType.type),
+              _levelOf(tc, fnType.body),
+            ]),
+            [fnType.type, fnType.body, fx, fy, a, b, proof, hyps[q]],
+          );
+          fx = App(fx, a);
+          fy = App(fy, b);
+        }
+        cases.add(tc.lamOver([...fields, ...hyps], proof));
+      }
+    }
+    // Into Prop: the elimination level, if the recursor has one, is 0.
+    final propLevels = rec.levelParams.isEmpty ? const <Level>[] : [Level.zero];
+    for (final (i, n) in natives.indexed) {
+      final t = tc.whnf(n.type) as Pi;
+      final x = tc.mkLocal(t.name, t.type);
+      final typeName = (appHead(tc.whnf(t.type)) as Const).name;
+      final proof = tc.lamOver(
+        [x],
+        mkApp(Const(typeName.str('rec'), propLevels), [
+          ...motives,
+          ...cases,
+          x,
+        ]),
+      );
+      final theorem = TheoremDecl(
+        freshName(env, '_prooflang.linked.${n.name}'),
+        const [],
+        tc.piOver([x], eqAt(i, x)),
+        proof,
+      );
+      Kernel(env).add(theorem);
+      if (!axiomsOf(env, theorem).every(allowedAxioms.contains)) return false;
+    }
+    return true;
+  } on KernelError {
+    return false;
+  } on StackOverflowError {
+    return false;
+  }
+}
+
 /// [base], or `base_1`, `base_2`, … : the first name [env] does not
 /// declare. For declarations the verifier adds to a certificate's
 /// environment, which a certificate must not be able to pre-empt (a

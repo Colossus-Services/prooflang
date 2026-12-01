@@ -98,7 +98,7 @@ An obligation is verified offline iff:
 6. **Otherwise the obligation fails.** When something cannot be linked,
    the record says what and why, with `link: source`: a structure with
    parents or dependent fields, a class, a definition by `match` on a
-   mutual or nested inductive type (or otherwise outside the native
+   nested inductive type (or otherwise outside the native
    fragment), or a library
    declaration outside the pins. It would hold if Lean elaborated
    the generated source. `--trust-elaboration` accepts it as such, and the
@@ -116,13 +116,15 @@ Measured:
 | 20-module benchmark | **23/23** (18/23 before 0.11.0, 19/23 in 0.11.0) | 23/23 | nothing |
 | Families example (since 0.48.0) | 10/10 | 10/10 | nothing: `length`, `total` and `allBelow` on vectors link by proof |
 | Branching example (since 0.49.0) | 10/10 | 10/10 | nothing: definitions on a reflexive type link by proof |
+| Forests example (since 0.53.0) | 16/16 | 16/16 | nothing: each mutual group links by proof, all its members at once, by the block recursor |
 
 Every example project now verifies strictly, so CI runs no
 `--trust-elaboration`. Since 0.48.0 a theorem's implicit binders (`{n ∈
 ℕ}`, `{h: n > 0}`) stay implicit when its statement converts back, so it
 links by hash. What remains unlinkable in general: structures with
 parents or dependent fields, classes and their instances as values, and
-definitions on mutual or nested inductive types.
+definitions on nested inductive types, and those on mutual ones outside
+the shape the native compiler takes (the others link since 0.53.0).
 
 ## Library pins
 
@@ -290,9 +292,14 @@ statement linking and pins like any certificate.
     - Since 0.49.0, on a **reflexive** type (`lim(f: ℕ → Ord)`): a
       recursive call through a function field (`double(f(n))`) is its
       hypothesis applied (`ih n`).
-    - A `match` on a mutual or nested type is left to Lean. So is a
-      statement with an argument left to inference (a written-out vector's
-      implicit lengths).
+    - Since 0.53.0, a `mutual definition` group: the members that call
+      each other, one `f(x: T) → R: match x:` per type of a mutual block,
+      compile to the block recursor (one motive per type), a call on a
+      field being that field's hypothesis. A mutual induction is the block
+      recursor into `Prop`, the group's statements its motives; it proves
+      the whole group at once, citing none of it.
+    - A `match` on a nested type is left to Lean. So is a statement with an
+      argument left to inference (a written-out vector's implicit lengths).
   - **Structures and classes** link by digest as Lean declares them: the
     type, `S.mk`, and one projection per field. A parent (`Ext extends
     Base`) is the subobject field `toBase`, and an inherited field access

@@ -642,6 +642,7 @@ final class ExplainCommand extends _LeanCommand {
           IrStrongInductionProof(:final hypothesis) => 'by strong induction ($hypothesis: every smaller number)',
           IrShapeCasesProof(:final cases) => 'by cases on a number, ${cases.length} shapes',
           IrStructuralInductionProof(:final inductive, :final cases) => 'by induction on ${inductive.name}, ${cases.length} cases',
+          IrMutualInductionProof(:final inductive, :final cases) => 'by mutual induction on ${inductive.name}, ${cases.length} cases',
         }}',
       );
     }

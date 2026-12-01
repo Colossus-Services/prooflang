@@ -170,12 +170,48 @@ final class _ModuleElaborator {
 
   late final IrPrinter _printer = IrPrinter(implicitArity: env.implicitArity);
 
+  /// The number of mutual definition and theorem groups the module has
+  /// opened so far (since 0.53.0): the next group's number. For [run].
+  int _mutualGroupCount = 0;
+
+  /// The group of the mutual definition or theorem [run] is at (since
+  /// 0.53.0), resolved from the source order: null outside a group. Stored
+  /// as the declaration's `mutualGroup`.
+  int? _mutualGroupResolved;
+
+  /// The members of the latest `mutual definition` group (since 0.53.0),
+  /// set by [_preRegisterMutualDefinitions] when the group begins (and
+  /// kept until the next one): a call to one of them makes a member's body
+  /// recursive ([_elabDefinition], which consults it for mutual
+  /// definitions only).
+  final Set<ConstRef> _mutualDefinitionsResolved = {};
+
+  /// The members of the current `mutual definition` group elaborated so
+  /// far (since 0.53.0), in source order: hashed together by
+  /// [_hashMutualDefinitions] at the group's end, then cleared.
+  final List<IrDefinition> _mutualDefinitionsElaborated = [];
+
   IrModule run() {
     final ast = module.parsed.module;
     final proofs = <ProofDecl>[];
     final decls = ast.declarations;
     for (var i = 0; i < decls.length; i++) {
       final d = decls[i];
+      // A run of `mutual definition`s or `mutual theorem`s in the source is
+      // one group (since 0.53.0); any other declaration, a `proof`
+      // included, ends it.
+      final mutualKind = switch (d) {
+        DefinitionDecl(mutual: true) => DefinitionDecl,
+        TheoremDecl(mutual: true) => TheoremDecl,
+        _ => null,
+      };
+      if (mutualKind == null) {
+        _mutualGroupResolved = null;
+      } else if (i == 0 ||
+          _mutualGroupResolved == null ||
+          decls[i - 1].runtimeType != mutualKind) {
+        _mutualGroupResolved = _mutualGroupCount++;
+      }
       if (d is ProofDecl) {
         proofs.add(d);
         continue;
@@ -188,6 +224,15 @@ final class _ModuleElaborator {
               decls[i - 1] is! InductiveDecl ||
               !(decls[i - 1] as InductiveDecl).mutual)) {
         _preRegisterMutual(_mutualRun(decls, i));
+      }
+      // The first of a run of `mutual definition`s (since 0.53.0): their
+      // types now, so their bodies can call each other.
+      if (d is DefinitionDecl &&
+          d.mutual &&
+          (i == 0 ||
+              decls[i - 1] is! DefinitionDecl ||
+              !(decls[i - 1] as DefinitionDecl).mutual)) {
+        _preRegisterMutualDefinitions(_mutualDefinitionRun(decls, i));
       }
       final name = d.name.name;
       final ref = ConstRef(_moduleName, name);
@@ -223,11 +268,22 @@ final class _ModuleElaborator {
           );
         }
         _register(decl);
+        if (decl is IrDefinition && decl.mutual) {
+          _mutualDefinitionsElaborated.add(decl);
+        }
         if (decl is IrStructure && decl.isClass) _registerClassFields(decl);
         if (decl is IrInductive) _registerConstructors(decl);
       } on _ElabError {
         env.poison(ref, d.name.span);
         _own[name] = ref;
+      }
+      // The last of a run of `mutual definition`s: the group hashed as one.
+      if (d is DefinitionDecl &&
+          d.mutual &&
+          (i + 1 == decls.length ||
+              decls[i + 1] is! DefinitionDecl ||
+              !(decls[i + 1] as DefinitionDecl).mutual)) {
+        _hashMutualDefinitions();
       }
     }
     _attachProofs(proofs);
@@ -402,12 +458,24 @@ final class _ModuleElaborator {
     final measure = d.terminationBy == null ? null : _elab(d.terminationBy!);
     _defaultLiterals();
     final ids = [for (final l in params) l.fvar.id];
+    final value = _finish(_abstractAll(body.term, ids), d.span);
+    // A mutual member calling another member is recursive too (since
+    // 0.53.0): Lean must see the group's recursion.
+    var callsGroup = false;
+    if (d.mutual) {
+      visitTerm(value, (t, _) {
+        if (t is IrConst && _mutualDefinitionsResolved.contains(t.ref)) {
+          callsGroup = true;
+        }
+      });
+    }
     return IrDefinition(
       ref,
       params: _finishTelescope(params),
       type: _finish(_abstractAll(type, ids), d.span),
-      value: _finish(_abstractAll(body.term, ids), d.span),
-      recursive: _usedSelf,
+      value: value,
+      recursive: _usedSelf || callsGroup,
+      mutualGroup: d.mutual ? _mutualGroupResolved : null,
       terminationBy: measure == null
           ? null
           : _finish(_abstractAll(measure.term, ids), d.span),
@@ -476,6 +544,7 @@ final class _ModuleElaborator {
         _abstractAll(statement.term, [for (final l in context) l.fvar.id]),
         d.span,
       ),
+      mutualGroup: d.mutual ? _mutualGroupResolved : null,
       span: d.name.span,
     );
   }
@@ -660,6 +729,82 @@ final class _ModuleElaborator {
       run.add(d);
     }
     return run;
+  }
+
+  /// Hashes the `mutual definition` group just elaborated
+  /// ([_mutualDefinitionsElaborated]) as one ([SemanticHasher.hashGroup]),
+  /// replacing the hashes [_register] gave its members one by one: an
+  /// earlier member's then named a later one instead of hashing it. Called
+  /// by [run] at the group's last declaration, before anything after the
+  /// group is hashed with them.
+  void _hashMutualDefinitions() {
+    final group = [..._mutualDefinitionsElaborated];
+    _mutualDefinitionsElaborated.clear();
+    if (group.isEmpty) return;
+    final hashes = _hasher.hashGroup(group);
+    for (final (i, d) in group.indexed) {
+      env.hashes[d.ref] = hashes[i];
+    }
+  }
+
+  /// The consecutive `mutual definition` declarations starting at [start]
+  /// (since 0.53.0). For [run], which pre-registers them.
+  static List<DefinitionDecl> _mutualDefinitionRun(
+    List<Declaration> decls,
+    int start,
+  ) {
+    final run = <DefinitionDecl>[];
+    for (var i = start; i < decls.length; i++) {
+      final d = decls[i];
+      if (d is! DefinitionDecl || !d.mutual) break;
+      run.add(d);
+    }
+    return run;
+  }
+
+  /// Registers the types of a `mutual definition` group before any body is
+  /// elaborated (since 0.53.0), so each body may call the others: their
+  /// declared result types (a member without one is an error), with no
+  /// value yet, so nothing unfolds them meanwhile.
+  void _preRegisterMutualDefinitions(List<DefinitionDecl> group) {
+    _mutualDefinitionsResolved.clear();
+    for (final d in group) {
+      // A name declared before keeps its declaration: [run] reports this
+      // one as a duplicate.
+      if (_ownSpans.containsKey(d.name.name)) continue;
+      final ref = ConstRef(_moduleName, d.name.name);
+      _mutualDefinitionsResolved.add(ref);
+      try {
+        _begin(d.name.name);
+        if (d.resultType == null) {
+          _fail(
+            TypeCodes.recursionNeedsType,
+            d.name.span,
+            "'${d.name.name}' is part of a mutual group, so its result type "
+            'must be declared',
+            hints: ['write `mutual definition ${d.name.name}(…) → Type: …`'],
+          );
+        }
+        final params = _pushParams(d.params, signature: [d.resultType]);
+        final type = _elabType(d.resultType!).term;
+        _defaultLiterals();
+        final ids = [for (final l in params) l.fvar.id];
+        env.add(
+          ConstInfo(
+            ref: ref,
+            kind: ConstKind.definition,
+            type: closePi(
+              _finishTelescope(params),
+              _finish(_abstractAll(type, ids), d.span),
+            ),
+            span: d.name.span,
+          ),
+        );
+        _own[d.name.name] = ref;
+      } on _ElabError {
+        // Reported; the declaration itself fails when elaborated.
+      }
+    }
   }
 
   /// Registers the types of a `mutual` group before any is elaborated, so
@@ -1099,6 +1244,15 @@ final class _ModuleElaborator {
       IrProofSpec? spec;
       if (proofDecl != null) {
         spec = _proofSpec(proofDecl.step, theorem: d);
+        // `strategy induction` on a mutual theorem is a mutual induction
+        // over its group (since 0.53.0).
+        if (d.mutual && spec is IrStrategyProof && spec.name == 'induction') {
+          try {
+            spec = _mutualInductionProof(d, spec, _mutualTheoremGroup(i));
+          } on _ElabError {
+            spec = null;
+          }
+        }
         if (spec != null) {
           _decls[i] = d.withProof(spec);
           env.add(
@@ -1133,6 +1287,195 @@ final class _ModuleElaborator {
         ),
       );
     }
+  }
+
+  /// The `mutual theorem` group of the theorem at [index] of [_decls]: the
+  /// consecutive mutual theorems around it, in source order. For
+  /// [_mutualInductionProof].
+  List<IrTheorem> _mutualTheoremGroup(int index) {
+    final group = (_decls[index] as IrTheorem).mutualGroup;
+    bool member(int i) =>
+        i >= 0 &&
+        i < _decls.length &&
+        _decls[i] is IrTheorem &&
+        (_decls[i] as IrTheorem).mutualGroup == group;
+    var start = index;
+    while (member(start - 1)) {
+      start--;
+    }
+    return [for (var i = start; member(i); i++) _decls[i] as IrTheorem];
+  }
+
+  /// The inductive type a mutual theorem [t] is about, when its context is
+  /// one variable of a project inductive type without parameters or
+  /// indices (`t: Tree`); null otherwise. For [_mutualInductionProof].
+  IrInductive? _mutualSubject(IrTheorem t) {
+    if (t.context.length != 1 ||
+        t.context.single.kind != ContextKind.variable) {
+      return null;
+    }
+    final type = _unifier.whnf(t.context.single.binder.type);
+    final decl = type is IrConst ? env[type.ref]?.decl : null;
+    if (decl is! IrInductive || decl.params.isNotEmpty || decl.indexed) {
+      return null;
+    }
+    return decl;
+  }
+
+  /// `strategy induction(on = t)` [spec] on the mutual theorem [d] of
+  /// [group] (since 0.53.0) as an [IrMutualInductionProof]: each case of
+  /// `t`'s type, with a hypothesis per field whose type a theorem of the
+  /// group is about (itself included). Each theorem of the group proved so
+  /// must be about one variable alone, of a type of one mutual block, and
+  /// no two about the same type (the block recursor has one motive per
+  /// type); Lean checks the recursion is structural.
+  IrMutualInductionProof _mutualInductionProof(
+    IrTheorem d,
+    IrStrategyProof spec,
+    List<IrTheorem> group,
+  ) {
+    final span = spec.span ?? d.span!;
+    final subject = _mutualSubject(d);
+    final variable = (spec.args['on']! as IrNameArg).value;
+    if (subject == null || d.context.single.binder.name != variable) {
+      _fail(
+        TypeCodes.typeMismatch,
+        span,
+        "induction in a mutual group needs the theorem to be about one "
+        'variable of an inductive type without parameters or indices '
+        "(`mutual theorem ${d.ref.name}(t: T): …`), and 'on' to name it",
+        hints: ['state any other assumption inside the statement'],
+      );
+    }
+    // The type each theorem of the group is about.
+    final theoremOf = <ConstRef, ConstRef>{};
+    for (final t in group) {
+      final s = _mutualSubject(t);
+      if (s == null) continue;
+      if (theoremOf.containsKey(s.ref)) {
+        _fail(
+          TypeCodes.typeMismatch,
+          span,
+          "two theorems of this mutual group, '${theoremOf[s.ref]!.name}' "
+          "and '${t.ref.name}', are about ${s.ref.name}: a mutual induction "
+          'has one statement per type',
+          hints: ['state them as one theorem with ∧'],
+        );
+      }
+      theoremOf[s.ref] = t.ref;
+    }
+    final statementOf = {for (final t in group) t.ref: t.statement};
+    // Every member's cases: its own, and its siblings' (the block
+    // recursor's minor premises, for a proof without Lean).
+    final members = <IrMutualMember>[];
+    for (final t in group) {
+      final s = _mutualSubject(t);
+      if (s == null || theoremOf[s.ref] != t.ref) continue;
+      members.add(
+        IrMutualMember(
+          t.ref,
+          s.ref,
+          t.context,
+          t.statement,
+          _mutualCases(t, s, theoremOf, statementOf),
+        ),
+      );
+    }
+    return IrMutualInductionProof(
+      subject.ref,
+      members.firstWhere((m) => m.theorem == d.ref).cases,
+      members,
+      span: spec.span,
+    );
+  }
+
+  /// The types of [subject]'s block: the run of `mutual inductive`s it was
+  /// declared in (just [subject] when it is not mutual). Its module's
+  /// declarations are registered in source order, a run's types together
+  /// before any of their constructors ([_preRegisterMutual]), so the run
+  /// is the consecutive mutual inductive types around [subject] there.
+  /// For [_mutualCases]: only a field of a type of the same block is a
+  /// structural recursion Lean accepts.
+  Set<ConstRef> _mutualBlockOf(IrInductive subject) {
+    if (!subject.mutual) return {subject.ref};
+    final runs = <List<ConstRef>>[[]];
+    for (final ref in env.exportsOf(subject.ref.module).values) {
+      final decl = env[ref]?.decl;
+      if (decl is IrInductive && decl.mutual) {
+        runs.last.add(ref);
+      } else if (runs.last.isNotEmpty) {
+        runs.add([]);
+      }
+    }
+    return {
+      ...runs.firstWhere(
+        (r) => r.contains(subject.ref),
+        orElse: () => [subject.ref],
+      ),
+    };
+  }
+
+  /// The cases of the mutual theorem [d] about [subject] (one per
+  /// constructor), each with a hypothesis per field of a type of the block
+  /// that a theorem of the group is about ([theoremOf], their statements
+  /// [statementOf]). For [_mutualInductionProof].
+  List<IrMutualCase> _mutualCases(
+    IrTheorem d,
+    IrInductive subject,
+    Map<ConstRef, ConstRef> theoremOf,
+    Map<ConstRef, IrTerm> statementOf,
+  ) {
+    final cases = <IrMutualCase>[];
+    final block = _mutualBlockOf(subject);
+    for (final ctor in subject.constructors) {
+      final nf = ctor.fields.length;
+      final hypothesisFields = <int>[];
+      final hypothesisTheorems = <ConstRef>[];
+      for (var q = 0; q < nf; q++) {
+        final type = _unifier.whnf(ctor.fields[q].binder.type);
+        if (type is! IrConst) continue;
+        final sibling = theoremOf[type.ref];
+        // Only a type of the same mutual block (or the type itself) is a
+        // structural recursion Lean accepts.
+        if (sibling == null || !block.contains(type.ref)) continue;
+        hypothesisFields.add(q);
+        hypothesisTheorems.add(sibling);
+      }
+      final nh = hypothesisFields.length;
+      final hypothesisTypes = [
+        for (var h = 0; h < nh; h++)
+          instantiate(
+            statementOf[hypothesisTheorems[h]]!,
+            IrBVar(
+              nf - 1 - hypothesisFields[h] + h,
+              ctor.fields[hypothesisFields[h]].binder.name,
+            ),
+          ),
+      ];
+      final constructorRef = ConstRef(
+        subject.ref.module,
+        '${subject.ref.name}.${ctor.name}',
+      );
+      final goal = instantiate(
+        d.statement,
+        mkApps(IrConst(constructorRef), [
+          for (var q = 0; q < nf; q++)
+            IrBVar(nf - 1 - q + nh, ctor.fields[q].binder.name),
+        ]),
+      );
+      cases.add(
+        IrMutualCase(
+          constructorRef,
+          [for (final f in ctor.fields) f.binder.name],
+          [for (final f in ctor.fields) f.binder.type],
+          hypothesisFields,
+          hypothesisTheorems,
+          hypothesisTypes,
+          goal,
+        ),
+      );
+    }
+    return cases;
   }
 
   /// Validates and converts a proof step; reports and returns null if the

@@ -278,6 +278,19 @@ final class InductionCasesPlan extends ProofPlan {
   );
 }
 
+/// A mutual induction ([IrMutualInductionProof], since 0.53.0): in Lean,
+/// `match t with`, one arm per constructor, each stating its hypotheses as
+/// calls of the sibling theorems on the fields (a structural recursion
+/// Lean checks), then [alternatives] with [unfold]'s equations, as
+/// [InductionPlan]'s cases.
+final class MutualInductionPlan extends ProofPlan {
+  final IrMutualInductionProof proof;
+  final List<ConstRef> unfold;
+  final List<String> alternatives;
+
+  const MutualInductionPlan(this.proof, this.unfold, this.alternatives);
+}
+
 /// `induction t` on a project inductive type (since 0.34.0): one plan per
 /// constructor ([cases], in order), each under its case's context
 /// ([IrStructuralCase.contextAfter]). [variable]: `t`'s position in
@@ -677,6 +690,19 @@ final class ProofPlanner {
     switch (o.proof) {
       case null:
         return const SorryPlan();
+      case final IrMutualInductionProof m:
+        // The definitions the goal and the hypotheses mention: a case
+        // unfolds the group's other definitions too (`size` and `sizeF`).
+        final unfold = <ConstRef>[];
+        for (final t in [
+          o.goal,
+          for (final c in m.cases) ...c.hypothesisTypes,
+        ]) {
+          for (final c in _constantsOf(t)) {
+            if (_definitions.contains(c) && !unfold.contains(c)) unfold.add(c);
+          }
+        }
+        return MutualInductionPlan(m, unfold, automaticPortfolio);
       case IrTacticProof(:final text, :final span):
         return TacticPlan(text, span);
       case IrStructuredProof(

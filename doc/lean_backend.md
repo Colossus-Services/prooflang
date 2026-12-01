@@ -33,6 +33,8 @@ Probe result: see §8.
 | `Type(u)`, `Sort(max(u, v))` | `Type u`, `Sort (max u v)`, with `universe u v` after `noncomputable section` |
 | `inductive V(α: Type) → ℕ → Type:` | `inductive V (α : Type) : ℕ → Type where`, constructors with their result types |
 | consecutive `mutual inductive` | one `mutual … end` block |
+| a run of `mutual definition`s, or of `mutual theorem`s (since 0.53.0) | one `mutual … end` block each |
+| `strategy induction(on = t)` on a `mutual theorem` | `match t with`, each arm `have ihᵢ := sibling field` then the portfolio with the group's definitions unfolded (a structural recursion over the block) |
 | `coercion f` (`f : A → B`) | `instance coe_f : Coe A B := ⟨M.f⟩` |
 | `extern class C(α) → Type = L` | the type check of any extern; binders of type `C(α)` become `[inst : L α]` |
 | `a ≡ b (mod n)`, `n!` | `a ≡ b [MOD n]` (`Nat.ModEq`), `n !` (`Nat.factorial`) |

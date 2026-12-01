@@ -315,6 +315,7 @@ final class Parser {
               _atExternStart() ||
               _atClassStart() ||
               _atInductiveStart() ||
+              _atMutualDeclarationStart() ||
               _atCoercionStart()) &&
           _current.firstOnLine) {
         _depth = 0;
@@ -423,6 +424,12 @@ final class Parser {
             seenAny = true;
           case _ when _atInductiveStart():
             declarations.add(_parseInductive());
+            seenAny = true;
+          case _ when _atMutualDeclarationStart():
+            final mutualStart = _advance().span.start; // 'mutual'
+            declarations.add(
+              _parseDeclaration(mutual: true, mutualStart: mutualStart),
+            );
             seenAny = true;
           case _ when _atCoercionStart():
             declarations.add(_parseCoercion());
@@ -628,9 +635,19 @@ final class Parser {
     );
   }
 
-  Declaration _parseDeclaration() {
+  /// `mutual definition …` or `mutual theorem …` (since 0.53.0): `mutual`
+  /// is a soft keyword, as before `inductive`.
+  bool _atMutualDeclarationStart() =>
+      _current.firstOnLine &&
+      _atWord('mutual') &&
+      (_peek().kind == TokenKind.kwDefinition ||
+          _peek().kind == TokenKind.kwTheorem);
+
+  /// A declaration from its keyword; [mutual] after a `mutual` that started
+  /// at [mutualStart], where the declaration's span then starts.
+  Declaration _parseDeclaration({bool mutual = false, int? mutualStart}) {
     final keyword = _advance();
-    final start = keyword.span.start;
+    final start = mutualStart ?? keyword.span.start;
     final what = keyword.lexeme;
     final name = _expectIdentifier('after $what');
     switch (keyword.kind) {
@@ -677,6 +694,7 @@ final class Parser {
             body: body,
             terminationBy: terminationBy,
             decreasingBy: decreasingBy,
+            mutual: mutual,
           );
         }
         final body = _parseBody('after the definition body');
@@ -686,6 +704,7 @@ final class Parser {
           params: params,
           resultType: resultType,
           body: body,
+          mutual: mutual,
         );
 
       case TokenKind.kwTheorem:
@@ -698,7 +717,7 @@ final class Parser {
             _peek().kind == TokenKind.indent &&
             _atWord('given', 2) &&
             _peek(3).kind == TokenKind.colon) {
-          return _parseGivenProve(start, name, params);
+          return _parseGivenProve(start, name, params, mutual: mutual);
         }
         final statement = _parseBody('after the theorem statement');
         return TheoremDecl(
@@ -706,6 +725,7 @@ final class Parser {
           name,
           params: params,
           statement: statement,
+          mutual: mutual,
         );
 
       case TokenKind.kwAxiom || TokenKind.kwLaw:
@@ -746,8 +766,9 @@ final class Parser {
   TheoremDecl _parseGivenProve(
     int start,
     Identifier name,
-    List<Binder>? params,
-  ) {
+    List<Binder>? params, {
+    bool mutual = false,
+  }) {
     _advance(); // NEWLINE
     _advance(); // INDENT
     final givenStart = _advance().span; // 'given'
@@ -789,6 +810,7 @@ final class Parser {
       params: params,
       given: items,
       statement: statement,
+      mutual: mutual,
     );
   }
 

@@ -228,6 +228,107 @@ final class IrInductionProof extends IrProofSpec {
   });
 }
 
+/// `strategy induction(on = t)` on a `mutual theorem` (since 0.53.0): a
+/// mutual induction over the block of [inductive], whose theorem's context
+/// is `t` alone. The goal is proved once per constructor of [inductive]
+/// ([cases], in the type's order), each case given, for every field that is
+/// a value of a type of the block, the sibling theorem about that type at
+/// the field (the induction hypotheses: a recursive call Lean checks is
+/// structural, or the block recursor's minor premises without Lean).
+final class IrMutualInductionProof extends IrProofSpec {
+  final ConstRef inductive;
+  final List<IrMutualCase> cases;
+
+  /// Every theorem of the group a mutual induction can use (about one
+  /// variable of a type of the block), this one included: their
+  /// statements are the block recursor's motives, their cases its minor
+  /// premises (a proof without Lean proves them all).
+  final List<IrMutualMember> members;
+
+  IrMutualInductionProof(
+    this.inductive,
+    List<IrMutualCase> cases,
+    List<IrMutualMember> members, {
+    super.span,
+  }) : cases = List.unmodifiable(cases),
+       members = List.unmodifiable(members);
+}
+
+/// A theorem of a mutual induction's group
+/// ([IrMutualInductionProof.members]): [theorem], about [inductive], its
+/// context [context] (the one variable), [statement] under it, and its
+/// [cases].
+final class IrMutualMember {
+  final ConstRef theorem;
+  final ConstRef inductive;
+  final List<IrContextEntry> context;
+  final IrTerm statement;
+  final List<IrMutualCase> cases;
+
+  IrMutualMember(
+    this.theorem,
+    this.inductive,
+    List<IrContextEntry> context,
+    this.statement,
+    List<IrMutualCase> cases,
+  ) : context = List.unmodifiable(context),
+      cases = List.unmodifiable(cases);
+}
+
+/// One case of an [IrMutualInductionProof]: the constructor [constructor],
+/// its fields under [fieldNames] at [fieldTypes] (each under the fields
+/// before it), the hypotheses (one per field of a type of the block that a
+/// sibling theorem is about: [hypothesisFields] the field's index,
+/// [hypothesisTheorems] the sibling, [hypothesisTypes] its statement at
+/// the field, under the fields and the hypotheses before it), and [goal],
+/// the theorem's statement at the constructor applied to the fields (under
+/// the fields and all the hypotheses).
+final class IrMutualCase {
+  final ConstRef constructor;
+  final List<String> fieldNames;
+  final List<IrTerm> fieldTypes;
+  final List<int> hypothesisFields;
+  final List<ConstRef> hypothesisTheorems;
+  final List<IrTerm> hypothesisTypes;
+  final IrTerm goal;
+
+  IrMutualCase(
+    this.constructor,
+    List<String> fieldNames,
+    List<IrTerm> fieldTypes,
+    List<int> hypothesisFields,
+    List<ConstRef> hypothesisTheorems,
+    List<IrTerm> hypothesisTypes,
+    this.goal,
+  ) : fieldNames = List.unmodifiable(fieldNames),
+      fieldTypes = List.unmodifiable(fieldTypes),
+      hypothesisFields = List.unmodifiable(hypothesisFields),
+      hypothesisTheorems = List.unmodifiable(hypothesisTheorems),
+      hypothesisTypes = List.unmodifiable(hypothesisTypes);
+
+  /// The context of this case's goal: the fields (variables), then the
+  /// hypotheses, named `ih₁`, `ih₂`, … ([hypothesisName]).
+  List<IrContextEntry> get context => [
+    for (var i = 0; i < fieldNames.length; i++)
+      IrContextEntry(
+        IrBinder(fieldNames[i], fieldTypes[i]),
+        ContextKind.variable,
+      ),
+    for (var i = 0; i < hypothesisTypes.length; i++)
+      IrContextEntry(
+        IrBinder(hypothesisName(i), hypothesisTypes[i]),
+        ContextKind.hypothesis,
+      ),
+  ];
+
+  /// The name of hypothesis [i] (from 0): `ih₁`, `ih₂`, …
+  static String hypothesisName(int i) {
+    const digits = '₀₁₂₃₄₅₆₇₈₉';
+    final n = '${i + 1}';
+    return 'ih${[for (final c in n.split('')) digits[int.parse(c)]].join()}';
+  }
+}
+
 /// `induction t` on a project inductive type (a closing step, since
 /// 0.34.0): the goal proved once per constructor ([cases], in the type's
 /// order). [variable] is `t`'s position in the context; no later entry
@@ -572,6 +673,16 @@ final class IrDefinition extends IrDecl {
   final IrTerm? terminationBy;
   final IrTacticProof? decreasingBy;
 
+  /// The `mutual definition` group this definition belongs to (since
+  /// 0.53.0), numbered in its module, or null when it is not mutual: a run
+  /// of consecutive `mutual definition`s in the source, emitted together,
+  /// whose members may call each other. Not part of the hash, like
+  /// [recursive]: the calls themselves are.
+  final int? mutualGroup;
+
+  /// Whether this definition is part of a [mutualGroup].
+  bool get mutual => mutualGroup != null;
+
   IrDefinition(
     super.ref, {
     required List<IrContextEntry> params,
@@ -580,6 +691,7 @@ final class IrDefinition extends IrDecl {
     this.recursive = false,
     this.terminationBy,
     this.decreasingBy,
+    this.mutualGroup,
     super.span,
   }) : params = List.unmodifiable(params);
 }
@@ -589,11 +701,23 @@ final class IrTheorem extends IrDecl {
   final IrTerm statement;
   final IrProofSpec? proof;
 
+  /// The `mutual theorem` group this theorem belongs to (since 0.53.0),
+  /// numbered in its module, or null when it is not mutual: a run of
+  /// consecutive `mutual theorem`s in the source (a `proof` or any other
+  /// declaration ends it), proved together, each proof citing the others
+  /// on the parts (a mutual induction). Not part of the hash: it says how
+  /// the proofs are checked, not what is stated.
+  final int? mutualGroup;
+
+  /// Whether this theorem is part of a [mutualGroup].
+  bool get mutual => mutualGroup != null;
+
   IrTheorem(
     super.ref, {
     required List<IrContextEntry> context,
     required this.statement,
     this.proof,
+    this.mutualGroup,
     super.span,
   }) : context = List.unmodifiable(context);
 
@@ -602,6 +726,7 @@ final class IrTheorem extends IrDecl {
     context: context,
     statement: statement,
     proof: proof,
+    mutualGroup: mutualGroup,
     span: span,
   );
 }

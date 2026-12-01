@@ -265,8 +265,14 @@ indices (the families example, 10/10 natively and strictly offline).
 strictly offline), and `induction … with` on parameterized and indexed
 types in the native tactics.
 
-**Next:** mutual and nested types, which first need mutual definitions
-in the language (Lean's `induction` takes neither kind).
+**0.53.0:** mutual definitions and theorems in the language (`mutual
+definition`, `mutual theorem`, each run one Lean `mutual … end` block),
+compiled natively to the block recursor, and mutual induction by
+`strategy induction` (the forests example: 16/16 with Lean and strictly
+offline, the automated module 8/8 natively).
+
+**Next:** nested types natively (rose trees through `List`), and the
+native tactics running a hand-written recursive proof.
 
 ## Phase 7: AI integration (Later)
 

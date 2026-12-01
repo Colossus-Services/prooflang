@@ -160,6 +160,8 @@ final class NativePlanProver {
         return _shapeCases(plan, context, goal);
       case StructuralInductionPlan():
         return _structuralInduction(plan, context, goal);
+      case MutualInductionPlan():
+        return _mutualInduction(plan, context, goal);
       case LemmaPlan(:final tactic, :final lemmas) when lemmas.isNotEmpty:
         // `strategy simplify(using = [l…])` / `rewrite(…)`: the lemmas
         // through the native tactics (`simp only [l…]`, `rw [l…]`), what
@@ -765,6 +767,137 @@ final class NativePlanProver {
       recType = instantiate1(pi.body, minor);
     }
     return tc.lamOver(locals, App(proof, t));
+  }
+
+  /// A mutual induction (since 0.53.0): `T.rec motives minors t` for the
+  /// block of the theorem's type `T`, into `Prop`. A type of the block
+  /// with a theorem of the group ([IrMutualInductionProof.members]) has
+  /// that theorem's statement as its motive, and its cases, proved by the
+  /// native portfolio under their fields and hypotheses, as its minor
+  /// premises; any other type `λ _, True`, each minor `True.intro`. So
+  /// every theorem of the group is proved here, at once: a sibling's own
+  /// proof is never cited, and there is no circularity. For [prove].
+  Expr _mutualInduction(
+    MutualInductionPlan plan,
+    List<IrContextEntry> context,
+    IrTerm goal,
+  ) {
+    final m = plan.proof;
+    final typeName = elaborator.constants[m.inductive];
+    final block = typeName == null ? null : env[typeName];
+    if (typeName == null || block is! InductiveDecl) {
+      throw const NotNative('a mutual block not compiled natively');
+    }
+    final memberOf = <KName, IrMutualMember>{
+      for (final x in m.members) ?elaborator.constants[x.inductive]: x,
+    };
+    final trueProp = Const(KName.parse('True'), const []);
+    final motives = <Expr>[
+      for (final t in block.all)
+        if (memberOf[t] case final member?)
+          switch (_statement(member.context, member.statement)) {
+            Pi(:final name, :final type, :final body) => Lam(name, type, body),
+            _ => throw const NotNative('a mutual statement not over its type'),
+          }
+        else
+          Lam(KName.parse('t'), Const(t, const []), trueProp),
+    ];
+    final tc = TypeChecker(env);
+    final recName = typeName.str('rec');
+    final rec = env[recName];
+    if (rec is! RecursorDecl) {
+      throw NotNative('mutual induction: no recursor $recName');
+    }
+    // Into `Prop`.
+    final levels = rec.levelParams.isEmpty ? const <Level>[] : [Level.zero];
+    var recType = instantiateLevels(rec.type, rec.levelParams, levels);
+    Expr proof = Const(recName, levels);
+    for (final motive in motives) {
+      final pi = tc.whnf(recType) as Pi;
+      proof = App(proof, motive);
+      recType = instantiate1(pi.body, motive);
+    }
+    final portfolio = PortfolioPlan(plan.alternatives);
+    for (final t in block.all) {
+      final member = memberOf[t];
+      final ind = env[t];
+      if (ind is! InductiveDecl) {
+        throw const NotNative('a mutual block not compiled natively');
+      }
+      if (member != null && member.cases.length != ind.ctors.length) {
+        throw const NotNative(
+          'mutual induction: cases and constructors differ',
+        );
+      }
+      for (var ci = 0; ci < ind.ctors.length; ci++) {
+        final pi = tc.whnf(recType) as Pi;
+        // The minor's binders: the fields, then a hypothesis per field of
+        // a type of the block.
+        final ctor = env[ind.ctors[ci]];
+        if (ctor is! ConstructorDecl) {
+          throw const NotNative('a mutual block not compiled natively');
+        }
+        final nf = ctor.numFields;
+        var minorType = pi.type;
+        final binders = <FVar>[];
+        final recursiveFields = <int>[];
+        while (true) {
+          final w = tc.whnf(minorType);
+          if (w is! Pi) break;
+          final x = tc.mkLocal(w.name, w.type);
+          final fieldType = tc.whnf(w.type);
+          final head = appHead(fieldType);
+          if (binders.length < nf &&
+              head is Const &&
+              block.all.contains(head.name)) {
+            recursiveFields.add(binders.length);
+          }
+          // A function into a block type (a reflexive field) has a
+          // hypothesis too, of another shape: not handled here (it would
+          // shift the ones after it).
+          if (binders.length < nf && fieldType is Pi) {
+            var codomain = fieldType.body;
+            while (codomain is Pi) {
+              codomain = codomain.body;
+            }
+            final inner = appHead(codomain);
+            if (inner is Const && block.all.contains(inner.name)) {
+              throw const NotNative(
+                'mutual induction over a reflexive field (a function into '
+                'a type of the block)',
+              );
+            }
+          }
+          binders.add(x);
+          minorType = instantiate1(w.body, x);
+        }
+        final Expr body;
+        if (member == null) {
+          body = Const(KName.parse('True.intro'), const []);
+        } else {
+          final c = member.cases[ci];
+          final caseProof = prove(portfolio, c.context, c.goal);
+          // The case's hypotheses are the recursor's for the fields a
+          // theorem of the group is about, in order.
+          final hypotheses = <Expr>[];
+          for (final q in c.hypothesisFields) {
+            final k = recursiveFields.indexOf(q);
+            if (k < 0) {
+              throw const NotNative(
+                'mutual induction: a hypothesis on a field outside the block',
+              );
+            }
+            hypotheses.add(binders[nf + k]);
+          }
+          body = mkApp(caseProof, [...binders.sublist(0, nf), ...hypotheses]);
+        }
+        final minor = tc.lamOver(binders, body);
+        proof = App(proof, minor);
+        recType = instantiate1(pi.body, minor);
+      }
+    }
+    final (locals, _) = _open(tc, _statement(context, goal), context.length);
+    return tc.lamOver(locals, App(proof, locals.single));
   }
 
   /// `cases n:` (since 0.33.0): `Nat.rec` nested `c` deep, each with its

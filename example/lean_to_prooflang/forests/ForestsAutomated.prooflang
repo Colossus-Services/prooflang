@@ -1,0 +1,40 @@
+module ForestsAutomated
+
+-- The theorems of Forests.prooflang with ProofLang's induction strategy
+-- instead of Lean tactic blocks: in a mutual group, each case's induction
+-- hypotheses are the group's theorems at the parts, a tree's for a tree,
+-- a forest's for a forest. Compare COMPARISON.md.
+
+import Forests
+
+mutual theorem size_pos(t: Forests.Tree): 0 < Forests.size(t)
+
+mutual theorem sizeF_nonneg(f: Forests.Forest): 0 ≤ Forests.sizeF(f)
+
+proof size_pos: strategy induction(on = t)
+
+proof sizeF_nonneg: strategy induction(on = f)
+
+mutual theorem size_double(t: Forests.Tree): Forests.size(Forests.double(t)) = Forests.size(t)
+
+mutual theorem sizeF_doubleF(f: Forests.Forest): Forests.sizeF(Forests.doubleF(f)) = Forests.sizeF(f)
+
+proof size_double: strategy induction(on = t)
+
+proof sizeF_doubleF: strategy induction(on = f)
+
+mutual theorem sum_double(t: Forests.Tree): Forests.sum(Forests.double(t)) = 2 * Forests.sum(t)
+
+mutual theorem sumF_doubleF(f: Forests.Forest): Forests.sumF(Forests.doubleF(f)) = 2 * Forests.sumF(f)
+
+proof sum_double: strategy induction(on = t)
+
+proof sumF_doubleF: strategy induction(on = f)
+
+mutual theorem sum_le(t: Forests.Tree): Forests.sum(t) ≤ Forests.sum(t) + Forests.size(t)
+
+mutual theorem sumF_le(f: Forests.Forest): Forests.sumF(f) ≤ Forests.sumF(f) + Forests.sizeF(f)
+
+proof sum_le: strategy induction(on = t)
+
+proof sumF_le: strategy induction(on = f)

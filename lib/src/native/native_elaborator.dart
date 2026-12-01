@@ -131,6 +131,16 @@ final class NativeElaborator {
     }
   }
 
+  /// The members of the mutual definition group [mutualDefinitions] is
+  /// compiling (since 0.53.0), empty otherwise: a call to one of them is
+  /// rewritten by [_groupCall], in [_t].
+  final Set<ConstRef> _groupMembersResolved = {};
+
+  /// While [mutualDefinitions] compiles an arm: the rewriting of a call
+  /// `g(a)` to a group member (`ref`, its arguments, the binder depth), to
+  /// that field's induction hypothesis, or null when it is no such call.
+  Expr? Function(ConstRef ref, List<IrTerm> args, int depth)? _groupCall;
+
   /// [build] with [types] pushed onto [_scope] for its duration. Used
   /// around every binder the elaborator descends under (statement
   /// contexts, parameters, quantifiers, match arms), so [_typeOf] sees the
@@ -240,6 +250,300 @@ final class NativeElaborator {
       }
       return (type, _wrap(d.params, paramTypes, body, Lam.new));
     });
+  }
+
+  /// The kernel types and values of a `mutual definition` group [group]
+  /// (since 0.53.0): one function per type of a mutual
+  /// block (`size` on trees, `sizeF` on forests), each `f(x: T) → R` a
+  /// `match x:` with one arm `ctor(fields) ↦ …` per constructor, `R` not
+  /// mentioning `x`. Each is the block recursor at its type, `T.rec
+  /// motives minors x`, the same motives (`λ t, R` per type) and minors
+  /// (every constructor's arm, a call `g(field)` to the member about the
+  /// field's type being that field's induction hypothesis) for all. The
+  /// kernel checks the result; anything else is [NativeUnsupported].
+  List<(Expr, Expr)> mutualDefinitions(List<IrDefinition> group) {
+    // The member about each type, and the block (from the kernel's
+    // declaration of the first member's type).
+    final memberOf = <ConstRef, int>{};
+    final matchOf = <IrMatch>[];
+    for (final (i, d) in group.indexed) {
+      final value = d.value;
+      final type = d.params.length == 1 ? d.params.single.binder.type : null;
+      if (type is! IrConst ||
+          inductives[type.ref] == null ||
+          value is! IrMatch ||
+          value.scrutinees.length != 1 ||
+          value.scrutinees.single is! IrBVar ||
+          (value.scrutinees.single as IrBVar).index != 0 ||
+          _mentionsBVarIr(d.type, 0)) {
+        throw const NativeUnsupported(
+          'a mutual definition other than `f(x: T) → R: match x:` on a '
+          'type of the block',
+        );
+      }
+      if (memberOf.containsKey(type.ref)) {
+        throw const NativeUnsupported(
+          'two mutual definitions on the same type',
+        );
+      }
+      memberOf[type.ref] = i;
+      matchOf.add(value);
+    }
+    final firstType = (group.first.params.single.binder.type as IrConst).ref;
+    final block = env?[constants[firstType]!];
+    if (block is! InductiveDecl) {
+      throw const NativeUnsupported('a mutual block not compiled natively');
+    }
+    final refOf = {
+      for (final e in constants.entries)
+        if (inductives.containsKey(e.key)) e.value: e.key,
+    };
+    final blockRefs = [for (final n in block.all) refOf[n]];
+    if (blockRefs.any((r) => r == null || !memberOf.containsKey(r)) ||
+        memberOf.length != blockRefs.length) {
+      throw const NativeUnsupported(
+        'a mutual group without exactly one definition per type of the block',
+      );
+    }
+    // Each member's result type, closed (it does not mention `x`), and the
+    // motives in the block's order.
+    final results = [
+      for (final d in group)
+        _under([_type(d.params.single.binder.type)], () {
+          return _dropBVar0(_type(d.type));
+        }),
+    ];
+    final levels = {for (final r in results) _sortLevel(r)};
+    if (levels.length != 1) {
+      throw const NativeUnsupported(
+        'mutual definitions whose results are in different universes',
+      );
+    }
+    final motives = [
+      for (final r in blockRefs)
+        Lam(
+          KName.parse('t'),
+          Const(constants[r!]!, const []),
+          liftLooseBVars(results[memberOf[r]!], 1),
+        ),
+    ];
+    _groupMembersResolved
+      ..clear()
+      ..addAll([for (final d in group) d.ref]);
+    final refOfMember = {for (final d in group) d.ref: d};
+    final minors = <Expr>[];
+    try {
+      for (final r in blockRefs) {
+        final k = memberOf[r]!;
+        final ind = inductives[r]!;
+        final arms = matchOf[k].arms;
+        if (arms.length != ind.constructors.length) {
+          throw const NativeUnsupported(
+            'a match other than one arm `ctor(fields) ↦ …` per constructor',
+          );
+        }
+        for (final c in ind.constructors) {
+          minors.add(
+            _mutualMinor(
+              group[k],
+              ind,
+              c,
+              arms,
+              memberOf,
+              results,
+              refOfMember,
+            ),
+          );
+        }
+      }
+    } finally {
+      _groupMembersResolved.clear();
+      _groupCall = null;
+    }
+    final level = levels.single;
+    return [
+      for (final (i, d) in group.indexed)
+        () {
+          final typeRef = (d.params.single.binder.type as IrConst).ref;
+          final indName = constants[typeRef]!;
+          final rec = env?[indName.str('rec')];
+          final recLevels = rec is RecursorDecl && rec.levelParams.isEmpty
+              ? const <Level>[]
+              : [level];
+          final paramType = Const(indName, const []);
+          final name = KName.parse(d.params.single.binder.name);
+          final type = Pi(name, paramType, liftLooseBVars(results[i], 1));
+          final value = Lam(
+            name,
+            paramType,
+            mkApp(Const(indName.str('rec'), recLevels), [
+              for (final m in motives) liftLooseBVars(m, 1),
+              for (final m in minors) liftLooseBVars(m, 1),
+              BVar(0),
+            ]),
+          );
+          return (type, value);
+        }(),
+    ];
+  }
+
+  /// The minor premise of constructor [c] of [ind] for
+  /// [mutualDefinitions]: the arm of [arms] for it, as `λ fields ihs,
+  /// body`, a call `g(field)` to the member about the field's type (by
+  /// [memberOf], [results] its result types, [members] the definitions by
+  /// reference) its hypothesis. Closed: the matched value itself must not
+  /// appear in it.
+  Expr _mutualMinor(
+    IrDefinition d,
+    IrInductive ind,
+    IrConstructor c,
+    List<IrMatchArm> arms,
+    Map<ConstRef, int> memberOf,
+    List<Expr> results,
+    Map<ConstRef, IrDefinition> members,
+  ) {
+    final ctorRef = ConstRef(ind.ref.module, '${ind.ref.name}.${c.name}');
+    final nf = c.fields.length;
+    final arm = arms.where((a) {
+      final (head, args) = ir.appSpine(a.patterns.single);
+      if (head is! IrConst || head.ref != ctorRef) return false;
+      if (args.length != nf || a.vars.length != nf) return false;
+      for (var q = 0; q < nf; q++) {
+        final x = args[q];
+        if (x is! IrBVar || x.index != nf - 1 - q) return false;
+      }
+      return true;
+    }).firstOrNull;
+    if (arm == null) {
+      throw const NativeUnsupported(
+        'a match other than one arm `ctor(fields) ↦ …` per constructor',
+      );
+    }
+    final fieldTypes = <Expr>[];
+    for (final v in arm.vars) {
+      fieldTypes.add(_under(fieldTypes, () => _type(v.type)));
+    }
+    // The fields whose type is one of the block's: one hypothesis each, at
+    // the member about that type.
+    final recursive = <int, (FVar, ConstRef)>{};
+    for (var q = 0; q < nf; q++) {
+      final t = c.fields[q].binder.type;
+      if (t is IrConst && memberOf.containsKey(t.ref)) {
+        recursive[q] = (FVar(-1 - recursive.length), t.ref);
+      } else if (_mentionsAny(t, memberOf.keys)) {
+        throw const NativeUnsupported(
+          'a field of a mutual type other than a value of one of its types',
+        );
+      }
+    }
+    final memberOfType = {
+      for (final m in members.values)
+        (m.params.single.binder.type as IrConst).ref: m.ref,
+    };
+    _groupCall = (ref, args, depth) {
+      if (args.length != 1) return null;
+      final a = args.single;
+      if (a is! IrBVar) return null;
+      final offset = a.index - depth;
+      if (offset < 0 || offset >= nf) return null;
+      final q = nf - 1 - offset;
+      final hyp = recursive[q];
+      if (hyp == null || memberOfType[hyp.$2] != ref) return null;
+      return hyp.$1;
+    };
+    final step = _withPlaceholders(
+      [
+        for (final (marker, type) in recursive.values)
+          (marker, results[memberOf[type]!], 0),
+      ],
+      () => _under([
+        _type(d.params.single.binder.type),
+      ], () => _under(fieldTypes, () => _t(arm.body, 0, null))),
+    );
+    // The matched value (index nf under the fields) must not be read.
+    if (_mentionsBVar(step, nf)) {
+      throw const NativeUnsupported(
+        'an arm that mentions the matched value itself, in a mutual group',
+      );
+    }
+    final ihs = [for (final h in recursive.values) h.$1];
+    final ihTypes = [
+      for (final h in recursive.values) results[memberOf[h.$2]!],
+    ];
+    // Fields, then the hypotheses (closed types, lifted under the fields
+    // and the hypotheses before them).
+    var minor = abstractFVars(liftLooseBVars(step, ihs.length), ihs);
+    for (var h = ihs.length - 1; h >= 0; h--) {
+      minor = Lam(KName.parse('ih'), liftLooseBVars(ihTypes[h], nf + h), minor);
+    }
+    for (var q = nf - 1; q >= 0; q--) {
+      minor = Lam(KName.parse(arm.vars[q].name), fieldTypes[q], minor);
+    }
+    // Under the matched value: drop that binder (it is not mentioned).
+    return _dropBVar0(minor);
+  }
+
+  /// [e], built under one binder it does not mention, without it: its
+  /// looser variables lowered by one. For [mutualDefinitions], whose
+  /// results and minors are compiled under a member's matched value.
+  static Expr _dropBVar0(Expr e) => instantiateRev(e, [Sort(Level.zero)]);
+
+  /// The members of the `mutual definition` group [group] that [d] is
+  /// compiled with natively ([mutualDefinitions]): those it reaches by
+  /// calls in either direction (`size` and `sizeF`, not `sum` and `sumF`
+  /// written in the same run), in source order. Lean takes the run as one
+  /// block; the block recursor needs one function per type, so each such
+  /// component is compiled on its own. For `buildNative` and offline
+  /// linking, which must compile alike.
+  static List<IrDefinition> mutualComponentOf(
+    IrDefinition d,
+    List<IrDefinition> group,
+  ) {
+    final refs = {for (final m in group) m.ref};
+    final calls = <ConstRef, Set<ConstRef>>{
+      for (final m in group) m.ref: <ConstRef>{},
+    };
+    for (final m in group) {
+      ir.visitTerm(m.value, (t, _) {
+        if (t is IrConst && refs.contains(t.ref) && t.ref != m.ref) {
+          calls[m.ref]!.add(t.ref);
+          calls[t.ref]!.add(m.ref);
+        }
+      });
+    }
+    final reached = <ConstRef>{d.ref};
+    final pending = [d.ref];
+    while (pending.isNotEmpty) {
+      for (final next in calls[pending.removeLast()]!) {
+        if (reached.add(next)) pending.add(next);
+      }
+    }
+    return [
+      for (final m in group)
+        if (reached.contains(m.ref)) m,
+    ];
+  }
+
+  /// Whether [t] mentions any of [refs]. For [_mutualMinor]'s check of
+  /// fields that are neither a block type nor free of it.
+  static bool _mentionsAny(IrTerm t, Iterable<ConstRef> refs) {
+    final set = refs.toSet();
+    var found = false;
+    ir.visitTerm(t, (x, _) {
+      if (x is IrConst && set.contains(x.ref)) found = true;
+    });
+    return found;
+  }
+
+  /// Whether the IR term [t] mentions the bound variable [index] (from its
+  /// top). For [mutualDefinitions]' check that a result type does not
+  /// depend on the matched value.
+  static bool _mentionsBVarIr(IrTerm t, int index) {
+    var found = false;
+    ir.visitTerm(t, (x, depth) {
+      if (x is IrBVar && x.index == index + depth) found = true;
+    });
+    return found;
   }
 
   /// Whether [_inductiveRec] (or, for an indexed family, [_indexedRec])
@@ -1827,6 +2131,16 @@ final class NativeElaborator {
           final r = selfCall?.call(args, depth);
           if (r == null) {
             throw const NativeUnsupported('this form of recursion');
+          }
+          return r;
+        }
+        if (_groupMembersResolved.contains(ref)) {
+          final r = _groupCall?.call(ref, args, depth);
+          if (r == null) {
+            throw const NativeUnsupported(
+              'a call in a mutual group other than on a field of the matched '
+              'value',
+            );
           }
           return r;
         }

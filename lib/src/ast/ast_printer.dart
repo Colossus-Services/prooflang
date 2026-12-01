@@ -36,19 +36,19 @@ final class AstPrinter {
 
   String printDeclaration(Declaration d) => switch (d) {
     DefinitionDecl(terminationBy: null, decreasingBy: null) => _headedBody(
-      'definition ${d.name.name}${_params(d.params)}'
+      '${d.mutual ? 'mutual ' : ''}definition ${d.name.name}${_params(d.params)}'
       '${d.resultType == null ? '' : ' → ${printExpr(d.resultType!)}'}',
       d.body,
     ),
     // With termination clauses the body is a block, the clauses after it.
     DefinitionDecl(:final terminationBy, :final decreasingBy) =>
-      'definition ${d.name.name}${_params(d.params)}'
+      '${d.mutual ? 'mutual ' : ''}definition ${d.name.name}${_params(d.params)}'
           '${d.resultType == null ? '' : ' → ${printExpr(d.resultType!)}'}:\n'
           '$_step${printExpr(d.body, indent: _step)}\n'
           '${terminationBy == null ? '' : '${_step}termination_by ${printExpr(terminationBy, indent: _step)}\n'}'
           '${decreasingBy == null ? '' : '${_step}decreasing ${_proofStep(decreasingBy, _step)}\n'}',
     TheoremDecl(given: null) => _headedBody(
-      'theorem ${d.name.name}${_params(d.params)}',
+      '${d.mutual ? 'mutual ' : ''}theorem ${d.name.name}${_params(d.params)}',
       d.statement,
     ),
     TheoremDecl(:final given?) => _givenProve(d, given),
@@ -95,7 +95,9 @@ final class AstPrinter {
 
   String _givenProve(TheoremDecl d, List<GivenItem> given) {
     final out = StringBuffer()
-      ..writeln('theorem ${d.name.name}${_params(d.params)}:')
+      ..writeln(
+        '${d.mutual ? 'mutual ' : ''}theorem ${d.name.name}${_params(d.params)}:',
+      )
       ..writeln('${_step}given:');
     const itemIndent = '$_step$_step';
     for (final item in given) {
