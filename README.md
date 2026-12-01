@@ -2,9 +2,9 @@
 
 **Express mathematics. Verify everything.**
 
-ProofLang is a higher-level formal mathematics language. Its compiler is
-written in Dart and compiles to **Lean 4 + Mathlib**. Lean's kernel is the only
-trusted verifier: nothing is called *verified* until Lean has accepted it.
+ProofLang is a language for formal mathematics that reads close to
+mathematics on paper. Its compiler, written in Dart, compiles it to
+**Lean 4 and Mathlib**.
 
 ```
 theorem positive_product:
@@ -19,25 +19,43 @@ proof positive_product:
     strategy automatic
 ```
 
+## What "verified" means
+
+A theorem is **verified** only when a kernel accepted its proof, with no
+`sorry` and no axiom beyond Lean's standard three (`propext`,
+`Classical.choice`, `Quot.sound`) and those the project declares. Either
+of two kernels can do the checking:
+- **Lean's**, when `prooflang verify` builds the generated project with
+  Lake;
+- **ProofLang's own** (since 0.6.0), which re-checks a proof certificate
+  down to Lean's `Init` with no Lean installed (`verify --offline`). The
+  statement it checked must also link back to the ProofLang theorem by
+  semantic hash, so a certificate cannot pass off a proof of a different
+  statement.
+
+Nothing else is trusted. The automation (strategies, search, the native
+prover and tactics) only proposes proofs, for a kernel to check.
+
+**Since 0.7.0, many proofs need no Lean to be found either.** `build
+--native` proves a growing fragment itself, and certifies it for
+ProofLang's kernel. It covers:
+- arithmetic, and linear arithmetic over ℕ, ℤ and ℝ;
+- ring identities and divisibility;
+- logic and instance laws;
+- a subset of Lean's tactics in `by:` blocks;
+- induction over the project's definitions and inductive types, including
+  indexed families (since 0.48.0) and reflexive types (since 0.49.0), but
+  not yet mutual or nested ones.
+
+Every example project listed below, and the 41-obligation automation
+benchmark, is proved this way in full. Anything outside the fragment
+still needs Lean to find its proof
+([`doc/independent_verification.md`](doc/independent_verification.md)).
+
 ## Status
 
 Version 0.49.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
-
-**Since 0.6.0, verification does not need Lean.** `verify --offline`
-re-checks a proof certificate, down to Lean's `Init`, with ProofLang's own
-kernel.
-
-**Since 0.7.0, some building does not either.** `build --native` proves the
-natural-number and integer fragment itself and certifies it with no Lean
-installed. That covers arithmetic, linear arithmetic over ℕ and ℤ, ring
-identities, divisibility (with case analysis on remainders), combinations
-and substitution of hypotheses, `Init` lemmas, logic, instance laws, and
-induction over the project's definitions and inductive types: indexed
-families (since 0.48.0: vectors, predicates defined by rules) and
-reflexive types (since 0.49.0: infinitely branching trees) included, not
-yet mutual or nested ones. Anything else still needs Lean to make its proof
-([`doc/independent_verification.md`](doc/independent_verification.md)).
 
 - **Phases 0–3, done:**
   - Phase 0, the specification.
