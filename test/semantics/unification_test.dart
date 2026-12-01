@@ -1,0 +1,83 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'package:prooflang/prooflang.dart';
+import 'package:test/test.dart';
+
+import 'support.dart';
+
+/// What the front end's unifier solves since 0.52.0, which imported Mathlib
+/// statements need: a dependent implicit argument (a Miller pattern), and a
+/// universe-polymorphic constant used at another level.
+void main() {
+  const swap =
+      'extern FunctionSwap({α: Sort(u₁)}, {β: Sort(u₂)}, '
+      '{φ: α → β → Sort(u₃)}, f: (x: α) → (y: β) → φ(x, y), y: β, a: α) '
+      '→ φ(a, y) = Function.swap from Mathlib.Logic.Function.Defs\n';
+
+  test('a dependent implicit argument solved by pattern unification', () {
+    // `φ(x, y) =?= Prop` from `r: α → α → Prop`: φ is `λ x y, Prop`.
+    final c = compileOne(
+      '${swap}theorem t(α: Type, r: α → α → Prop, a, b ∈ α, '
+      'h: FunctionSwap(r, a, b)): r(b, a)\n',
+    );
+    expectClean(c);
+  });
+
+  test('the solution is typed as Lean\'s, so the hash matches', () {
+    // The solved `φ` is in the elaborated term: its λ binders take the
+    // types of the variables it abstracts (`α`, not a hole).
+    final c = compileOne(
+      '${swap}definition s(α: Type, r: α → α → Prop) → α → α → Prop: '
+      'FunctionSwap(r)\n',
+    );
+    expectClean(c);
+    final d = moduleNamed(c, 'M').decls.whereType<IrDefinition>().single.value;
+    var holes = 0;
+    visitTerm(d, (t, _) {
+      if (t is IrLam && t.binder.type is IrHole) holes++;
+    });
+    expect(holes, 0);
+  });
+
+  test('a universe-polymorphic constant at another level', () {
+    // `Setoid(α: Sort(u))` at `α: Type(v)`: Lean instantiates `u`.
+    final c = compileOne(
+      'extern Setoid(α: Sort(u)) → Sort(max(1, u)) = Setoid from Init.Core\n'
+      'definition s(α: Type(v)) → Type(v): Setoid(α)\n',
+    );
+    expect(errorCodes(c).where((e) => e == TypeCodes.typeMismatch.id), isEmpty);
+  });
+
+  test('a flexible level is never Prop when it is at least 1', () {
+    // `Setoid(α)` is in `Sort(max(1, u))`: no `Prop`, as Lean says.
+    final c = compileOne(
+      'extern Setoid(α: Sort(u)) → Sort(max(1, u)) = Setoid from Init.Core\n'
+      'definition s(α: Type) → Prop: Setoid(α)\n',
+    );
+    expect(errorCodes(c), isNotEmpty);
+  });
+
+  test('a used constant\'s universe variable never reaches the IR', () {
+    // `Id(Setoid)` solves `β` to Setoid's own type, whose universe
+    // ProofLang cannot name here: an error, not a stray `?u` in the hash.
+    final c = compileOne(
+      'extern Setoid(α: Sort(u)) → Sort(max(1, u)) = Setoid from Init.Core\n'
+      'extern Id({β: Sort(v)}, x: β) → β = id from Init.Prelude\n'
+      'theorem t: Id(Setoid) = Id(Setoid)\n',
+    );
+    final m = moduleNamed(c, 'M');
+    for (final d in m.decls) {
+      expect('${IrJson.decl(d, null)}', isNot(contains('?')));
+    }
+  });
+
+  test('a mismatch that is not about levels is still one', () {
+    final c = compileOne(
+      'extern Setoid(α: Sort(u)) → Sort(max(1, u)) = Setoid from Init.Core\n'
+      'definition s(n ∈ ℕ) → Prop: Setoid(n)\n',
+    );
+    expect(errorCodes(c), contains(TypeCodes.typeMismatch.id));
+  });
+}

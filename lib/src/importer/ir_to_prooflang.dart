@@ -279,7 +279,13 @@ final class ImportPrinter {
         final b = _binder(binder.name, binder.type, inner);
         return LambdaExpr(_s, [b], _expr(body, inner));
       case IrPi(:final binder, :final body):
-        if (!hasLooseBVar(body, 0)) {
+        // `P → T` with `P` a proposition reads back as an implication, and
+        // the IR's implications are `IrBinary` (the importer makes an `IrPi`
+        // of one only when `T` is no proposition: `P → Prop`, an inductive
+        // predicate's motive, `c → α`): a function type keeps its binder
+        // named, `(x: P) → T` (since 0.52.0), unless its domain is plainly a
+        // type, whose arrow reads back as a function type.
+        if (!hasLooseBVar(body, 0) && _plainlyAType(binder.type, scope)) {
           return BinaryExpr(
             _s,
             BinaryOperator.implies,
@@ -298,6 +304,23 @@ final class ImportPrinter {
       default:
         throw UnprintableIrError('no ProofLang spelling for ${t.runtimeType}');
     }
+  }
+
+  /// Whether [t] is plainly a type, not a proposition, without typing it:
+  /// a sort, a function type, a variable whose type is a sort other than
+  /// `Prop` (`α`), or a std type (applied: `Set(α)`). For [_expr]'s
+  /// printing of a non-dependent `IrPi`: only such a domain gets a bare
+  /// arrow; any other keeps its binder named, which reads back the same.
+  static bool _plainlyAType(IrTerm t, _Scope scope) {
+    if (t is IrSort || t is IrPi) return true;
+    if (t is IrBVar) {
+      final type = scope.typeOf(t.index);
+      return type is IrSort && !type.isProp;
+    }
+    final (head, _) = appSpine(t);
+    return head is IrConst &&
+        head.ref.isStd &&
+        Prelude.byRef(head.ref)?.kind == StdKind.type;
   }
 
   /// A level as the elaborator reads it back: `u`, `n`, `l + n`,

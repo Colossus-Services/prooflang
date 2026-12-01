@@ -65,6 +65,54 @@ final class MetaContext {
   }
 }
 
+/// The prefix of a used constant's universe variable at a use
+/// ([flexibleLevels]): no ProofLang universe name starts with it.
+const flexibleLevelPrefix = '?';
+
+/// [type] (a constant's, at a use) with its level parameters renamed
+/// flexible (`u` to `?u`), so that [Unifier] tells them from the using
+/// declaration's own even when Mathlib names both `u_1`. The elaborator
+/// never stores such a name: a declaration whose IR still mentions one is
+/// an error ([hasFlexibleLevel]).
+IrTerm flexibleLevels(IrTerm type) {
+  IrLevel flex(IrLevel l) => switch (l) {
+    LevelParam(:final name) when !name.startsWith(flexibleLevelPrefix) =>
+      LevelParam('$flexibleLevelPrefix$name'),
+    LevelSucc(:final of) => LevelSucc(flex(of)),
+    LevelMax(:final a, :final b) => LevelMax(flex(a), flex(b)),
+    _ => l,
+  };
+  return transformTerm(type, (t, _) {
+    if (t is IrSort) return IrSort(flex(t.level), span: t.span);
+    return null;
+  });
+}
+
+/// Whether [term] mentions a level renamed by [flexibleLevels]. For the
+/// elaborator's check of what it stores.
+bool hasFlexibleLevel(IrTerm term) {
+  bool flexible(IrLevel l) => switch (l) {
+    LevelParam(:final name) => name.startsWith(flexibleLevelPrefix),
+    LevelSucc(:final of) => flexible(of),
+    LevelMax(:final a, :final b) => flexible(a) || flexible(b),
+    _ => false,
+  };
+  var found = false;
+  visitTerm(term, (t, _) {
+    if (t is IrSort && flexible(t.level)) found = true;
+  });
+  return found;
+}
+
+/// Whether [l] is at least 1 whatever its parameters are (`u + 1`,
+/// `max(1, u)`): never `Prop`'s level. For [Unifier._levelsMayUnify].
+bool _atLeastOne(IrLevel l) => switch (l) {
+  LevelNat(:final value) => value >= 1,
+  LevelSucc() => true,
+  LevelMax(:final a, :final b) => _atLeastOne(a) || _atLeastOne(b),
+  _ => false,
+};
+
 /// First-order unification with metavariable assignment, plus weak-head
 /// normalization (β-reduction only: definitions are never unfolded, which
 /// is what keeps the Dart checker an *under*-approximation of Lean's).
@@ -72,6 +120,54 @@ final class Unifier {
   final MetaContext meta;
 
   Unifier(this.meta);
+
+  /// The universe variables the declaration being elaborated writes itself
+  /// (its `Type(u)`, `Sort(v)`), which the elaborator records as it reads
+  /// them. Any other level parameter (since 0.52.0) is a used constant's
+  /// own (`Setoid`'s `u` at `Setoid(α)`, renamed `?u` at its use by
+  /// [flexibleLevels]), which Lean instantiates at each use and this
+  /// checker does not track: *flexible*, it takes another level
+  /// ([_levelsMayUnify]). The checker may then accept a level mismatch
+  /// Lean rejects (one `u` used at two levels), never reject what Lean
+  /// accepts.
+  final Set<String> ownLevels = {};
+
+  /// Whether [l] mentions a flexible level parameter ([ownLevels]). For
+  /// [_levelsMayUnify].
+  bool _flexible(IrLevel l) => switch (l) {
+    LevelParam(:final name) =>
+      name.startsWith(flexibleLevelPrefix) || !ownLevels.contains(name),
+    LevelSucc(:final of) => _flexible(of),
+    LevelMax(:final a, :final b) => _flexible(a) || _flexible(b),
+    _ => false,
+  };
+
+  /// Whether the sort levels [a] and [b] may be equal, one of them
+  /// flexible ([ownLevels]): unless one is `Prop` (0) and the other is at
+  /// least 1 (`max(1, u)` is never `Prop`). For [unify]'s sorts.
+  bool _levelsMayUnify(IrLevel a, IrLevel b) {
+    if (!_flexible(a) && !_flexible(b)) return false;
+    if (a.concrete == 0 && _atLeastOne(b)) return false;
+    if (b.concrete == 0 && _atLeastOne(a)) return false;
+    return true;
+  }
+
+  /// The types of the binders [unify] is under (outermost first), each
+  /// under the ones before it: a Miller pattern's variables take their
+  /// types from it ([_assignPattern]).
+  final List<IrTerm> _binderTypes = [];
+
+  /// [body] with the binder type of [a] or [b] (the two binders [unify]
+  /// matched: the one that is no hole, instantiated) pushed onto
+  /// [_binderTypes] for its duration. For [unify]'s Π, Σ and λ cases.
+  T _under<T>(IrTerm a, IrTerm b, T Function() body) {
+    _binderTypes.add(meta.instantiate(a is IrHole ? b : a));
+    try {
+      return body();
+    } finally {
+      _binderTypes.removeLast();
+    }
+  }
 
   /// Weak-head normal form: resolves assigned metavariables at the head and
   /// β-reduces `(λ x ↦ b) a`.
@@ -105,17 +201,29 @@ final class Unifier {
     if (x is IrHole || y is IrHole) return true;
     if (x is IrMVar) return _assign(x, y);
     if (y is IrMVar) return _assign(y, x);
+    // A metavariable applied to distinct bound variables (a Miller pattern,
+    // since 0.52.0: `?φ x y` against `Prop`, `Function.swap`'s dependent
+    // codomain): it is the other side abstracted over them.
+    if (_pattern(x) case (final m, final vars)) {
+      if (_assignPattern(m, vars, y) case final ok?) return ok;
+    }
+    if (_pattern(y) case (final m, final vars)) {
+      if (_assignPattern(m, vars, x) case final ok?) return ok;
+    }
     switch ((x, y)) {
       case (IrSort(level: final l1), IrSort(level: final l2)):
-        return l1 == l2;
+        return l1 == l2 || _levelsMayUnify(l1, l2);
       case (final IrApp a, final IrApp b):
         return unify(a.fn, b.fn) && unify(a.arg, b.arg);
       case (final IrPi a, final IrPi b):
-        return unify(a.binder.type, b.binder.type) && unify(a.body, b.body);
+        return unify(a.binder.type, b.binder.type) &&
+            _under(a.binder.type, b.binder.type, () => unify(a.body, b.body));
       case (final IrSigma a, final IrSigma b):
-        return unify(a.binder.type, b.binder.type) && unify(a.body, b.body);
+        return unify(a.binder.type, b.binder.type) &&
+            _under(a.binder.type, b.binder.type, () => unify(a.body, b.body));
       case (final IrLam a, final IrLam b):
-        return unify(a.binder.type, b.binder.type) && unify(a.body, b.body);
+        return unify(a.binder.type, b.binder.type) &&
+            _under(a.binder.type, b.binder.type, () => unify(a.body, b.body));
       case (final IrBinary a, final IrBinary b) when a.op == b.op:
         return unify(a.left, b.left) && unify(a.right, b.right);
       case (final IrUnary a, final IrUnary b) when a.op == b.op:
@@ -123,6 +231,89 @@ final class Unifier {
       default:
         return meta.instantiate(x) == meta.instantiate(y);
     }
+  }
+
+  /// [t] as a Miller pattern: an unassigned metavariable applied to distinct
+  /// bound variables (`?m x y`), with their indices; null otherwise (no
+  /// arguments included: a bare metavariable is [_assign]'s). For [unify].
+  (IrMVar, List<int>)? _pattern(IrTerm t) {
+    final args = <int>[];
+    var h = t;
+    while (h is IrApp) {
+      final a = whnf(h.arg);
+      if (a is! IrBVar || args.contains(a.index)) return null;
+      args.insert(0, a.index);
+      h = whnf(h.fn);
+    }
+    if (args.isEmpty || h is! IrMVar || meta.isAssigned(h.id)) return null;
+    return (h, args);
+  }
+
+  /// Assigns [mvar] := `λ x₁ … xₙ, value` where the bound variables [vars]
+  /// (by index, outermost argument first) become the λ's: true when done;
+  /// null when [value] mentions a bound variable outside [vars] (no such λ:
+  /// left to structural unification). Each λ binder is typed as its
+  /// variable's binder ([_binderTypes]), as Lean's solution is (the solved
+  /// implicit argument is part of the elaborated term, and its hash); a
+  /// type that depends on other bound variables is a hole. For [unify].
+  bool? _assignPattern(IrMVar mvar, List<int> vars, IrTerm value) {
+    final v = meta.instantiate(value);
+    var occurs = false;
+    var outside = false;
+    final n = vars.length;
+    final body = transformTerm(v, (t, depth) {
+      if (t is IrMVar && t.id == mvar.id) occurs = true;
+      if (t is IrBVar && t.index >= depth) {
+        final j = vars.indexOf(t.index - depth);
+        if (j < 0) {
+          outside = true;
+          return t;
+        }
+        // Argument j is the λ's j-th binder: index n - 1 - j inside them.
+        return IrBVar(depth + n - 1 - j, t.name, span: t.span);
+      }
+      return null;
+    });
+    if (outside) return null;
+    if (occurs) return false;
+    // η-reduced: `g x₁ … xₙ` (the pattern's variables, in order, last) is
+    // `g`, what first-order unification found before 0.52.0, so solutions
+    // (and the hashes that include them) stay as they were.
+    final (head, args) = appSpine(body);
+    if (args.length >= n) {
+      var eta = true;
+      for (var j = 0; j < n && eta; j++) {
+        final a = args[args.length - n + j];
+        eta = a is IrBVar && a.index == n - 1 - j;
+      }
+      if (eta) {
+        var g = head;
+        for (final a in args.sublist(0, args.length - n)) {
+          g = IrApp(g, a);
+        }
+        if (!hasLooseBVars(g)) {
+          meta.assign(mvar.id, g);
+          return true;
+        }
+      }
+    }
+    IrTerm lam = body;
+    for (var j = n - 1; j >= 0; j--) {
+      final k = vars[j];
+      final at = _binderTypes.length - 1 - k;
+      final type = at >= 0 ? _binderTypes[at] : null;
+      lam = IrLam(
+        IrBinder(
+          'x',
+          type == null || hasLooseBVars(type)
+              ? const IrHole()
+              : meta.instantiate(type),
+        ),
+        lam,
+      );
+    }
+    meta.assign(mvar.id, lam);
+    return true;
   }
 
   bool _assign(IrMVar mvar, IrTerm value) {

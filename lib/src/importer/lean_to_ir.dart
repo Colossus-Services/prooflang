@@ -390,6 +390,18 @@ final class LeanToIr {
     // The theorem's own parameters: the leading binders with source names.
     while (type is LeanPi && _binderName(type.name) == type.name) {
       final pi = type;
+      // A premise with implicit binders of its own (`head : ∀ {a c}, r a c
+      // → …`) has no ProofLang spelling (a `∀` binder is explicit), and the
+      // citation `@L … head` would then meet Lean's implicit lambdas: not
+      // imported (since 0.52.0, when inductive predicates' eliminators,
+      // which take such premises, first printed).
+      for (var t = pi.type; t is LeanPi; t = t.body) {
+        if (!t.info.isExplicit && t.info != LeanBinderInfo.instImplicit) {
+          throw _Unsupported(
+            '${d.name} has a premise with implicit binders (${pi.name})',
+          );
+        }
+      }
       final domain = _term(pi.type, scope);
       final kind = pi.info == LeanBinderInfo.instImplicit
           ? ContextKind.instance
@@ -579,6 +591,17 @@ final class LeanToIr {
     if (!lean.split('.').every(isProofLangIdentifier)) {
       throw _Unsupported('$lean has no ProofLang spelling');
     }
+    // An eliminator (`casesOn`, `recOn`, `below`, …: an implicit `motive`)
+    // stated as an extern does not elaborate in the generated Lean, whose
+    // elaborator infers no motive there (since 0.52.0 its type prints; it
+    // did not before): what uses one is not imported.
+    for (var t = c.type; t is LeanPi; t = t.body) {
+      if (t.name == 'motive' && !t.info.isExplicit) {
+        throw _Unsupported(
+          '$lean is an eliminator (its motive is not inferred)',
+        );
+      }
+    }
     final scope = _Scope();
     final params = <IrContextEntry>[];
     var type = c.type;
@@ -631,6 +654,11 @@ final class LeanToIr {
   // Terms
   // ===================================================================
 
+  /// The closed Lean term [e] (the exporter's JSON) as IR, for tests of the
+  /// conversion of a single term.
+  @visibleForTesting
+  IrTerm termOf(Object? e) => _term(LeanExpr.fromJson(e), _Scope());
+
   IrTerm _term(LeanExpr e, _Scope s) {
     switch (e) {
       case LeanBVar(:final index):
@@ -655,8 +683,13 @@ final class LeanToIr {
         final inner = s.child(name, t);
         final b = _term(body, inner);
         // A non-dependent proposition is an implication (no binder in IR:
-        // shift the body's indices down past the removed binder).
-        if (!hasLooseBVar(b, 0) && _isProp(t, s)) {
+        // shift the body's indices down past the removed binder), when its
+        // body is a proposition too: `EqvGen r x y → Prop` (a motive's
+        // type, since 0.52.0) is a function type into `Prop`, which as an
+        // implication would print, and re-elaborate, as a proposition.
+        if (!hasLooseBVar(b, 0) &&
+            _isProp(t, s) &&
+            _isProp(shiftLooseBVars(b, -1), s)) {
           return IrBinary(IrBinaryOp.implies, t, shiftLooseBVars(b, -1));
         }
         if (_isPropValued(b, inner)) {
@@ -727,8 +760,49 @@ final class LeanToIr {
       return build();
     }
 
-    IrTerm bin(IrBinaryOp op, int arity) =>
-        need(arity, () => IrBinary(op, arg(arity - 2), arg(arity - 1)));
+    IrTerm bin(IrBinaryOp op, int arity) {
+      // Partially applied (since 0.52.0: `@Eq α` in `Subrelation r (@Eq
+      // α)`, `And p`): η-expanded, `fun x y ↦ x = y`, the missing sides λ
+      // binders of the carrier's type (`α`, the first argument), or `Prop`
+      // for a connective. Its type and instance arguments must be there.
+      final missing = arity - args.length;
+      // The sides' types: `Prop` for a connective; a relation's carrier
+      // (its first argument); an arithmetic operator's own operand types
+      // (`HPow.hPow α β γ`: `α` and `β`, which differ: `x ^ (n: ℕ)`); a set
+      // operation's carrier. Not a composition's or a product's, whose sides
+      // are no carrier's.
+      final logic = op.opClass == IrOpClass.logic;
+      final heterogeneous = op.opClass == IrOpClass.arithmetic;
+      final expandable =
+          logic ||
+          op.opClass == IrOpClass.relation ||
+          op.opClass == IrOpClass.set ||
+          (heterogeneous && arity == 6);
+      if ((missing == 1 || missing == 2) &&
+          expandable &&
+          (logic || args.length >= arity - 2)) {
+        final left = logic ? IrSort.prop : arg(0);
+        final right = logic ? IrSort.prop : (heterogeneous ? arg(1) : arg(0));
+        if (missing == 2) {
+          return IrLam(
+            IrBinder('x', left),
+            IrLam(
+              IrBinder('y', shiftLooseBVars(right, 1)),
+              IrBinary(op, const IrBVar(1, 'x'), const IrBVar(0, 'y')),
+            ),
+          );
+        }
+        return IrLam(
+          IrBinder('y', right),
+          IrBinary(
+            op,
+            shiftLooseBVars(arg(arity - 2), 1),
+            const IrBVar(0, 'y'),
+          ),
+        );
+      }
+      return need(arity, () => IrBinary(op, arg(arity - 2), arg(arity - 1)));
+    }
 
     // Mathlib elaborates `A ⊆ B`, `A ∪ B`, `A ∩ B` on sets as the lattice
     // operations `A ≤ B`, `max A B`, `min A B` — at exactly the set

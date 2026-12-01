@@ -123,9 +123,21 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   with their dependents.
 - Citations use `_root_.`, and disambiguated names keep their primes last.
 
+**Done in 0.52.0:**
+- **Partially applied relations and connectives** (`@Eq α`, `And p`),
+  η-expanded.
+- **Motives' types** (`(x: α) → q(x) → Prop`) print with their binders, so
+  they read back as function types, not implications.
+- **The front end** solves a dependent implicit argument by pattern
+  unification (`Function.swap`'s `φ`), and takes a universe-polymorphic
+  constant at another level.
+- **Eliminators** (`casesOn`, `recOn`) and premises with implicit binders,
+  which the generated Lean cannot state, are refused with their reason.
+- **The round-trip suite** gains `Mathlib.Logic.Relation` (163 theorems), and
+  `Mathlib.Logic.Function.Basic` imports 128 (100 before).
+
 **Remaining:**
-- non-concrete `imax` levels; structure projections; partially applied
-  connectives (`Not` as a function)
+- non-concrete `imax` levels; structure projections
 - Lean names with no ProofLang spelling (`Bool.not`)
 - fidelity levels 1 and 4
 
