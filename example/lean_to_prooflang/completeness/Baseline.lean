@@ -7,6 +7,7 @@ Upper bounds, boundedness and convergence are spelled out, as a first
 course states them; the supremum is Mathlib's `sSup`.
 -/
 import Mathlib.Algebra.Order.Archimedean.Real.Basic
+import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Tactic.Linarith
 
 namespace CompletenessBaseline
@@ -76,5 +77,60 @@ theorem monotone_converges (u : ℕ → ℝ) (M : ℝ)
   have h₂ := sup_bounds (Values u) (u n) (values_bounded u M hb) (value_mem u n)
   rw [abs_lt]
   constructor <;> linarith
+
+/-- `b` bounds `S` from below. -/
+def LowerBound (S : Set ℝ) (b : ℝ) : Prop := ∀ x ∈ S, b ≤ x
+
+/-- `S` has a lower bound. -/
+def BoundedBelow (S : Set ℝ) : Prop := ∃ b : ℝ, LowerBound S b
+
+-- The infimum is below every element of a set bounded below.
+theorem inf_bounds (S : Set ℝ) (x : ℝ) (hS : BoundedBelow S) (hx : x ∈ S) :
+    sInf S ≤ x := by
+  obtain ⟨b, hb⟩ := hS
+  exact csInf_le ⟨b, hb⟩ hx
+
+-- It is the greatest lower bound.
+theorem inf_greatest (S : Set ℝ) (b : ℝ) (hne : ∃ x : ℝ, x ∈ S) (hb : LowerBound S b) :
+    b ≤ sInf S := by
+  obtain ⟨x, hx⟩ := hne
+  exact le_csInf ⟨x, hx⟩ hb
+
+-- The supremum of a sequence bounds its terms.
+theorem value_le_supseq (u : ℕ → ℝ) (n : ℕ) (hb : BoundedAbove (Values u)) :
+    u n ≤ iSup u := by
+  exact le_ciSup hb n
+
+-- It is the supremum of its values.
+theorem supseq_values (u : ℕ → ℝ) : iSup u = sSup (Values u) := by
+  rfl
+
+/-- The reals whose square is below 2. -/
+def Below2 : Set ℝ := {x : ℝ | x * x < 2}
+
+-- `√2` is the supremum of the reals whose square is below 2.
+theorem sqrt_two_sup : sSup Below2 = Real.sqrt 2 := by
+  have h2 : Real.sqrt 2 * Real.sqrt 2 = 2 := Real.mul_self_sqrt (by norm_num)
+  have hpos : 0 < Real.sqrt 2 := Real.sqrt_pos.mpr (by norm_num)
+  have h0mem : (0 : ℝ) ∈ Below2 := by
+    show (0 : ℝ) * 0 < 2
+    norm_num
+  have hne : Set.Nonempty Below2 := ⟨0, h0mem⟩
+  have hub : ∀ x ∈ Below2, x ≤ Real.sqrt 2 := by
+    intro x hx
+    have hx2 : x * x < 2 := hx
+    by_contra h
+    have hlt : Real.sqrt 2 < x := lt_of_not_ge h
+    nlinarith
+  have hbdd : BddAbove Below2 := ⟨Real.sqrt 2, hub⟩
+  apply le_antisymm (csSup_le hne hub)
+  by_contra h
+  have hlt : sSup Below2 < Real.sqrt 2 := lt_of_not_ge h
+  have h0 : (0 : ℝ) ≤ sSup Below2 := le_csSup hbdd h0mem
+  have ht : (sSup Below2 + Real.sqrt 2) / 2 ∈ Below2 := by
+    show (sSup Below2 + Real.sqrt 2) / 2 * ((sSup Below2 + Real.sqrt 2) / 2) < 2
+    nlinarith
+  have := le_csSup hbdd ht
+  linarith
 
 end CompletenessBaseline

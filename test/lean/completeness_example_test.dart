@@ -31,7 +31,7 @@ void main() {
       final out = StringBuffer();
       final code = await runCli(['verify', dir], out: out, err: out);
       expect(code, 0, reason: '$out');
-      expect('$out', contains('10 obligations: 10 verified, 0 failed, 0 open'));
+      expect('$out', contains('16 obligations: 16 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test(
@@ -45,6 +45,11 @@ void main() {
         'CompletenessBaseline.values_nonempty',
         'CompletenessBaseline.values_bounded',
         'CompletenessBaseline.monotone_converges',
+        'CompletenessBaseline.inf_bounds',
+        'CompletenessBaseline.inf_greatest',
+        'CompletenessBaseline.value_le_supseq',
+        'CompletenessBaseline.supseq_values',
+        'CompletenessBaseline.sqrt_two_sup',
       ]),
       timeout: const Timeout(Duration(minutes: 5)),
     );

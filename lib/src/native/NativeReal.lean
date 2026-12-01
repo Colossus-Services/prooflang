@@ -397,4 +397,30 @@ theorem field_ne_of_neg {d : ℝ} (h : d < 0) : d ≠ 0 := _root_.ne_of_lt h
 -- `SupSet.sSup`, exported).
 noncomputable def extern.sSup : Set ℝ → ℝ := @SupSet.sSup ℝ _
 
+-- Since 0.41.0: the infimum and the supremum of a sequence, as `sSup`
+-- above (`extern … = sInf`, `extern … = iSup`), with their facts at ℝ; and
+-- `√a`'s, for `linarith` (`_atomFacts`).
+noncomputable def extern.sInf : Set ℝ → ℝ := @InfSet.sInf ℝ _
+
+noncomputable def extern.iSup : (ℕ → ℝ) → ℝ := @_root_.iSup ℝ ℕ _
+
+theorem csInf_le {s : Set ℝ} {a : ℝ} (h₁ : BddBelow s) (h₂ : a ∈ s) :
+    sInf s ≤ a := _root_.csInf_le h₁ h₂
+
+theorem le_csInf {s : Set ℝ} {a : ℝ} (h₁ : s.Nonempty) (h₂ : ∀ b ∈ s, a ≤ b) :
+    a ≤ sInf s := _root_.le_csInf h₁ h₂
+
+theorem le_ciSup {f : ℕ → ℝ} (h : BddAbove (Set.range f)) (c : ℕ) :
+    f c ≤ iSup f := _root_.le_ciSup h c
+
+theorem ciSup_le {f : ℕ → ℝ} {a : ℝ} (h : ∀ n, f n ≤ a) : iSup f ≤ a :=
+  _root_.ciSup_le h
+
+theorem sqrt_nonneg' (a : ℝ) : 0 ≤ Real.sqrt a := Real.sqrt_nonneg a
+
+theorem lt_of_not_ge {a b : ℝ} (h : ¬a ≥ b) : a < b := _root_.lt_of_not_ge h
+
+theorem mul_self_sqrt' {a : ℝ} (h : 0 ≤ a) : Real.sqrt a * Real.sqrt a = a :=
+  Real.mul_self_sqrt h
+
 end ProofLang.Native.Real

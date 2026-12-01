@@ -97,17 +97,33 @@ void main() {
 
   /// Checks that every one of [records] is verified by ProofLang's kernel
   /// and linked by hash, and that they are the [expected] declarations.
-  void expectAllNative(
+  /// Each of [expected] (and nothing else) verified natively, linked by
+  /// hash; each of [needLean] there too, but not proved natively (since
+  /// 0.41.0: an example with a proof only Lean runs).
+  void expectNative(
     List<Map<String, Object?>> records,
-    Set<String> expected,
-  ) {
-    expect({for (final r in records) r['declaration']}, expected);
+    Set<String> expected, {
+    Set<String> needLean = const {},
+  }) {
+    expect(
+      {for (final r in records) r['declaration']},
+      {...expected, ...needLean},
+    );
     for (final r in records) {
+      if (needLean.contains(r['declaration'])) {
+        expect(r['status'], isNot('verified'), reason: '${r['declaration']}');
+        continue;
+      }
       expect(r['status'], 'verified', reason: '${r['declaration']}');
       expect(r['checker'], 'prooflangKernel');
       expect(r['link'], 'hash');
     }
   }
+
+  void expectAllNative(
+    List<Map<String, Object?>> records,
+    Set<String> expected,
+  ) => expectNative(records, expected);
 
   test('Euclid: all of it, natively', () async {
     // `example/lean_to_prooflang/euclid`: Euclid's theorem and its lemmas,
@@ -342,11 +358,14 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
-  test('Completeness: all of it, natively', () async {
+  test('Completeness: natively, all but √2', () async {
     // `example/lean_to_prooflang/completeness` (since 0.36.0): Mathlib's
     // `sSup` by `extern Sup = sSup`, compiled to the snapshot's `@sSup ℝ
     // inst`, its lemmas at ℝ, and a monotone bounded sequence's limit.
-    expectAllNative(
+    // Since 0.41.0 also `sInf` and `iSup` by their externs. `√2` as a
+    // supremum is Lean's: its tactic proof's `show` goes through a set's
+    // definition, which the native tactics do not unfold.
+    expectNative(
       await nativeRecords('example/lean_to_prooflang/completeness'),
       {
         for (final t in [
@@ -358,11 +377,17 @@ void main() {
           'values_nonempty',
           'values_bounded',
           'monotone_converges',
+          'inf_bounds',
+          'inf_greatest',
+          'value_le_supseq',
+          'supseq_values',
         ])
           'Completeness.$t',
         'CompletenessAutomated.sup_between',
+        'CompletenessAutomated.inf_between',
         'CompletenessAutomated.monotone_converges',
       },
+      needLean: {'Completeness.sqrt_two_sup'},
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 

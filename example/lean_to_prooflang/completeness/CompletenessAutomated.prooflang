@@ -25,6 +25,24 @@ proof sup_between:
         right:
             strategy automatic
 
+-- The infimum lies between any bound below and any element (since 0.41.0:
+-- `strategy automatic` knows `Inf(S) ≤ x` and `b ≤ Inf(S)` too).
+theorem inf_between(S: Set(ℝ), x, b ∈ ℝ, hb: Completeness.LowerBound(S, b), hx: x ∈ S):
+    b ≤ Completeness.Inf(S) ∧ Completeness.Inf(S) ≤ x
+
+proof inf_between:
+    have bounded: ∃ c ∈ ℝ: Completeness.LowerBound(S, c)
+        use b
+        strategy automatic
+    have nonempty: ∃ y ∈ ℝ: y ∈ S
+        use x
+        strategy automatic
+    split
+        left:
+            strategy automatic
+        right:
+            strategy automatic
+
 -- A monotone bounded sequence converges, to the supremum of its values.
 theorem monotone_converges(u: ℕ → ℝ, M ∈ ℝ, hmono: ∀ m, n ∈ ℕ: m ≤ n → u(m) ≤ u(n), hb: ∀ n ∈ ℕ: u(n) ≤ M):
     Completeness.ConvergesTo(u, Completeness.Sup(Completeness.Values(u)))

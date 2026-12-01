@@ -810,6 +810,10 @@ final class _ModuleWriter {
         if (_supremumAlternative(scope, context, goal) case final s?) {
           _line('$pad  | (intros; $s; done)');
         }
+        // `√t`'s facts, then `linarith` (since 0.41.0), as late.
+        if (_sqrtAlternative(scope, context, goal) case final s?) {
+          _line('$pad  | (intros; $s; done)');
+        }
         // The variables replaced by their equations, then a ring identity
         // (since 0.30.0). Last, never early: `subst_vars` terminates, but
         // `ring` on what it leaves may be slow, and a heartbeat timeout
@@ -1269,21 +1273,26 @@ final class _ModuleWriter {
     IrTerm? goal,
   ) {
     if (goal == null || scope.length != context.length) return null;
-    bool isSup(IrTerm t) =>
-        t is IrApp &&
-        t.fn is IrConst &&
-        gen.externOf((t.fn as IrConst).ref)?.leanName == 'sSup';
+    // `sSup` or (since 0.41.0) `sInf`, the extern [t] applies, or null.
+    String? kindOf(IrTerm t) {
+      if (t is! IrApp || t.fn is! IrConst) return null;
+      final name = gen.externOf((t.fn as IrConst).ref)?.leanName;
+      return name == 'sSup' || name == 'sInf' ? name : null;
+    }
+
+    bool isSup(IrTerm t) => kindOf(t) != null;
     // The hypotheses (index, statement under the whole context).
     final hypotheses = [
       for (var i = 0; i < context.length; i++)
         if (context[i].kind == ContextKind.hypothesis)
           (i, shiftLooseBVars(context[i].binder.type, context.length - i)),
     ];
-    final sets = <IrTerm>[];
+    final sets = <(IrTerm, String)>[];
     void collect(IrTerm term) => visitTerm(term, (t, depth) {
-      if (depth == 0 && isSup(t)) {
-        final s = (t as IrApp).arg;
-        if (!sets.contains(s)) sets.add(s);
+      final kind = depth == 0 ? kindOf(t) : null;
+      if (kind != null) {
+        final entry = ((t as IrApp).arg, kind);
+        if (!sets.contains(entry)) sets.add(entry);
       }
     });
     collect(goal);
@@ -1305,7 +1314,10 @@ final class _ModuleWriter {
 
     String nameOf(int i) => scope.nameAt(scope.length - context.length + i);
     final facts = <String>[];
-    for (final s in sets) {
+    for (final (s, kind) in sets) {
+      final (element, bound) = kind == 'sInf'
+          ? ('csInf_le', 'le_csInf')
+          : ('le_csSup', 'csSup_le');
       final memberships = [
         for (final (i, type) in hypotheses)
           if (type case IrBinary(op: IrBinaryOp.mem, :final right)
@@ -1318,12 +1330,12 @@ final class _ModuleWriter {
       ];
       for (final hb in others) {
         for (final hx in memberships) {
-          facts.add('le_csSup ${nameOf(hb)} ${nameOf(hx)}');
+          facts.add('$element ${nameOf(hb)} ${nameOf(hx)}');
         }
       }
       for (final hne in others) {
         for (final hub in others) {
-          if (hne != hub) facts.add('csSup_le ${nameOf(hne)} ${nameOf(hub)}');
+          if (hne != hub) facts.add('$bound ${nameOf(hne)} ${nameOf(hub)}');
         }
       }
     }
@@ -1333,6 +1345,45 @@ final class _ModuleWriter {
     // through the definitions.
     return [
       for (final f in facts.take(_maxSupremumFacts)) '(try have := $f)',
+      '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
+          '| skip) <;> linarith',
+    ].join('; ');
+  }
+
+  /// The portfolio alternative for `√t` (since 0.41.0), or null: for each
+  /// `sqrt(t)` [goal] or a hypothesis mentions, `√t ≥ 0`
+  /// (`Real.sqrt_nonneg`) and `√t · √t = t` when `0 ≤ t` by `positivity` or
+  /// `linarith` (`Real.mul_self_sqrt`), each tried on its own, then
+  /// `linarith`: what the native `linarith` knows of `√t`. For
+  /// [_emitPlan]'s portfolio.
+  String? _sqrtAlternative(
+    _Scope scope,
+    List<IrContextEntry> context,
+    IrTerm? goal,
+  ) {
+    if (goal == null || scope.length != context.length) return null;
+    final roots = <IrTerm>[];
+    void collect(IrTerm term, int shift) => visitTerm(term, (t, depth) {
+      if (depth == 0 &&
+          t is IrApp &&
+          t.fn is IrConst &&
+          (t.fn as IrConst).ref == const ConstRef.std('sqrt')) {
+        final operand = shiftLooseBVars(t.arg, shift);
+        if (!roots.contains(operand)) roots.add(operand);
+      }
+    });
+    collect(goal, 0);
+    for (var i = 0; i < context.length; i++) {
+      if (context[i].kind != ContextKind.hypothesis) continue;
+      collect(context[i].binder.type, context.length - i);
+    }
+    if (roots.isEmpty) return null;
+    return [
+      for (final r in roots.take(_maxSupremumFacts)) ...[
+        '(try have := Real.sqrt_nonneg (${_term(r, scope)}))',
+        '(try have := Real.mul_self_sqrt (show (0 : ℝ) ≤ ${_term(r, scope)} '
+            'by first | positivity | linarith))',
+      ],
       '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
           '| skip) <;> linarith',
     ].join('; ');

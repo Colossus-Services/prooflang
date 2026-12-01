@@ -278,6 +278,17 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.csSup_le',
   'ProofLang.Native.Real.exists_lt_of_lt_csSup',
   'ProofLang.Native.Real.sub_lt_self',
+  // Since 0.41.0: the infimum, a sequence's supremum, and `√a`.
+  'ProofLang.Native.Real.extern.sInf', 'ProofLang.Native.Real.extern.iSup',
+  'ProofLang.Native.Real.csInf_le', 'ProofLang.Native.Real.le_csInf',
+  'ProofLang.Native.Real.le_ciSup', 'ProofLang.Native.Real.ciSup_le',
+  'ProofLang.Native.Real.sqrt_nonneg\'',
+  'ProofLang.Native.Real.mul_self_sqrt\'',
+  'BddBelow', 'lowerBounds', 'Set.range',
+  // The `√` lemmas the completeness example's `√2` proof cites, by
+  // Mathlib's names (ℝ's own, no instance arguments).
+  'Real.sqrt_pos', 'Real.mul_self_sqrt',
+  'ProofLang.Native.Real.lt_of_not_ge',
   // Since 0.39.0: field identities (`_realFieldEq`).
   'ProofLang.Native.Real.field_mul_inv_sub',
   'ProofLang.Native.Real.field_term_zero',

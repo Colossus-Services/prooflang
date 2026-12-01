@@ -6,7 +6,12 @@ The supremum of a set of reals, and what it gives a first analysis course:
 - it is below every bound of a nonempty set;
 - below it by any `ε > 0` there is an element;
 - it lies between any element and any bound;
-- a monotone bounded sequence converges, to the supremum of its values.
+- a monotone bounded sequence converges, to the supremum of its values;
+- the infimum is below every element and the greatest lower bound (since
+  0.41.0);
+- the supremum of a sequence, `⨆ n, u(n)`, bounds its terms and is the
+  supremum of its values (0.41.0);
+- `√2` is the supremum of the reals whose square is below 2 (0.41.0).
 
 Upper bounds, boundedness and convergence are ProofLang definitions, as a
 first course states them. The supremum is Mathlib's `sSup`, named by an
@@ -21,8 +26,8 @@ extern Sup(S: Set(ℝ)) → ℝ = sSup from Mathlib.Algebra.Order.Archimedean.Re
 | File | What it is | Checked by |
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
-| [`Completeness.prooflang`](Completeness.prooflang) | the same statements in ProofLang (both with three lemmas on a sequence's values), with the baseline's tactic proofs word for word | Lean (8/8), ProofLang's kernel without Lean (8/8), and `verify --offline` (8/8) |
-| [`CompletenessAutomated.prooflang`](CompletenessAutomated.prooflang) | `sup_between` and `monotone_converges` again, in structured steps | Lean (2/2) and ProofLang's kernel without Lean (2/2) |
+| [`Completeness.prooflang`](Completeness.prooflang) | the same statements in ProofLang (both with three lemmas on a sequence's values), with the baseline's tactic proofs word for word | Lean (13/13), ProofLang's kernel without Lean (12/13: not `√2`), and `verify --offline` |
+| [`CompletenessAutomated.prooflang`](CompletenessAutomated.prooflang) | `sup_between`, `inf_between` and `monotone_converges` again, in structured steps | Lean (3/3) and ProofLang's kernel without Lean (3/3) |
 
 ## What 0.36.0 added
 
@@ -93,8 +98,11 @@ lemma.
 
 ## Limits
 
-- `sSup` only, at ℝ: `sInf`, and the supremum over other orders, would
+- `sSup`, `sInf` and `iSup` (of a sequence) at ℝ only: other orders would
   each need their instance in the native snapshot.
+- `√2` as a supremum is proved by Lean only. Its tactic proof states
+  `0 ∈ Below2` and shows it as `0 · 0 < 2`: the native tactics' `show`
+  does not unfold a project definition into a set-builder membership.
 - An element just below the supremum (`sup_approx`) is still cited:
   `strategy automatic` knows the two bounds above, not the existence of
   such an element (an `∃`, which `linarith` does not produce).

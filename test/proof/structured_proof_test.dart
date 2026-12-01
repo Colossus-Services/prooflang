@@ -223,6 +223,27 @@ void main() {
       expect(plain, isNot(contains('le_csSup')));
     });
 
+    test('the infimum’s facts and √t’s (0.41.0)', () {
+      final out = lean(
+        'extern Inf(S: Set(ℝ)) → ℝ = sInf from '
+        'Mathlib.Algebra.Order.Archimedean.Real.Basic\n'
+        'definition LowerBound(S: Set(ℝ), b ∈ ℝ) → Prop: ∀ x ∈ S: b ≤ x\n'
+        'theorem t(S: Set(ℝ), x, b ∈ ℝ, hne: ∃ y ∈ ℝ: y ∈ S, '
+        'hb: LowerBound(S, b), hx: x ∈ S): Inf(S) - 1 < x + sqrt(2)\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(out, contains('(try have := csInf_le hb hx)'));
+      expect(out, contains('(try have := le_csInf hne hb)'));
+      expect(out, contains('(try have := Real.sqrt_nonneg ((2 : ℝ)))'));
+      expect(
+        out,
+        contains(
+          '(try have := Real.mul_self_sqrt (show (0 : ℝ) ≤ (2 : ℝ) by first '
+          '| positivity | linarith))',
+        ),
+      );
+    });
+
     test('field_simp is the last alternative, and its module imported', () {
       final out = lean(
         'theorem t(e ∈ ℝ): e = e\n'
