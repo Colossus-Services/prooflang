@@ -280,6 +280,14 @@ proof greatest:
 theorem root(x ∈ ℝ): sqrt(2) * sqrt(2) + sqrt(x) ≥ 2
 proof root:
     strategy automatic
+
+theorem mixed(S: Set(ℝ), x ∈ ℝ, hS: BoundedBelow(S), hx: x ∈ S): Inf(S) ≤ x + sqrt(2)
+proof mixed:
+    strategy automatic
+
+theorem negated(a ∈ ℝ, h: sqrt(a) * sqrt(a) < a): a < 0
+proof negated:
+    strategy automatic
 ''', json: true);
     final records = (jsonDecode(out) as Map)['records'] as List;
     final status = {
@@ -290,6 +298,11 @@ proof root:
     expect(status['M.greatest'], 'verified', reason: '${unproved()}');
     // `√2 · √2 = 2` (2 ≥ 0 by itself) and `√x ≥ 0`.
     expect(status['M.root'], 'verified', reason: '${unproved()}');
+    // The infimum's fact and `√2`'s, together.
+    expect(status['M.mixed'], 'verified', reason: '${unproved()}');
+    // `0 ≤ a` only from the negated goal: not taken (Lean's `linarith`,
+    // before the goal is negated, could not take it either).
+    expect(status['M.negated'], isNot('verified'));
   });
 
   test('an extern of iSup at another type is refused (0.41.0)', () async {

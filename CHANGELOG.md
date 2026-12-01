@@ -46,9 +46,13 @@ definition, which the native tactics do not unfold).
   and a lower bound, and `b ≤ Inf(S)` from a lower bound `b` of a
   nonempty `S` (`csInf_le`, `le_csInf`), natively and in Lean, as the
   supremum's since 0.38.0.
-- **And `√t`:** `√t ≥ 0`, and `√t · √t = t` when `0 ≤ t` (a constant by
-  itself; else by linear arithmetic natively, `positivity` or `linarith`
-  in Lean).
+- **And `√t`:** `√t ≥ 0`, and `√t · √t = t` when `0 ≤ t`: a numeral by
+  itself (`norm_num` in Lean), else from the hypotheses (the negated goal
+  left out, as Lean's `linarith` sees them; `positivity` or `linarith` in
+  Lean). In Lean these and the supremum's and infimum's facts come in one
+  portfolio alternative, before one `linarith`, as the native one has
+  them together. Hypotheses that mention a set only through `Sup(S)` or
+  `Inf(S)` give neither's facts.
 - **The example:** `inf_bounds`, `inf_greatest`, `value_le_supseq` (`u(n)
   ≤ ⨆ u` for bounded `u`), `supseq_values` (`⨆ u = Sup(Values(u))` by
   definition), `sqrt_two_sup`, and an automated `inf_between`.

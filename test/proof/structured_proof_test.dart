@@ -228,20 +228,30 @@ void main() {
         'extern Inf(S: Set(ℝ)) → ℝ = sInf from '
         'Mathlib.Algebra.Order.Archimedean.Real.Basic\n'
         'definition LowerBound(S: Set(ℝ), b ∈ ℝ) → Prop: ∀ x ∈ S: b ≤ x\n'
+        'definition BoundedBelow(S: Set(ℝ)) → Prop: '
+        '∃ b ∈ ℝ: LowerBound(S, b)\n'
         'theorem t(S: Set(ℝ), x, b ∈ ℝ, hne: ∃ y ∈ ℝ: y ∈ S, '
-        'hb: LowerBound(S, b), hx: x ∈ S): Inf(S) - 1 < x + sqrt(2)\n'
+        'hb: LowerBound(S, b), hS: BoundedBelow(S), hx: x ∈ S): '
+        'Inf(S) - 1 < x + sqrt(2)\n'
         'proof t: strategy automatic\n',
       );
-      expect(out, contains('(try have := csInf_le hb hx)'));
+      expect(out, contains('(try have := csInf_le hS hx)'));
       expect(out, contains('(try have := le_csInf hne hb)'));
-      expect(out, contains('(try have := Real.sqrt_nonneg ((2 : ℝ)))'));
+      // The `√` facts in the same alternative, before the one `linarith`
+      // (`Inf(S) ≤ x` and `0 ≤ √2` together, as the native `linarith` has
+      // them); a numeral's sign by `norm_num`.
       expect(
         out,
         contains(
-          '(try have := Real.mul_self_sqrt (show (0 : ℝ) ≤ (2 : ℝ) by first '
-          '| positivity | linarith))',
+          '(try have := Real.sqrt_nonneg ((2 : ℝ))); (try have := '
+          'Real.mul_self_sqrt (show (0 : ℝ) ≤ (2 : ℝ) by norm_num)); '
+          '(first | refine abs_lt.mpr',
         ),
       );
+      final alternative = out
+          .split('\n')
+          .firstWhere((l) => l.contains('Real.sqrt_nonneg'));
+      expect(alternative, contains('csInf_le hS hx'));
     });
 
     test('a goal with a quotient: cleared or multiplied out, then linarith '

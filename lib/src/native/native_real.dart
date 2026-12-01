@@ -1816,7 +1816,6 @@ extension _RealArithmetic on NativeProver {
   List<Expr> _supremumFactsOf(TypeChecker tc, Expr s, {required bool infimum}) {
     final memberships = <(FVar, Expr)>[];
     final others = <(FVar, Expr)>[];
-    final sup = infimum ? 'InfSet.sInf' : 'SupSet.sSup';
     final (element, bound) = infimum
         ? ('csInf_le', 'le_csInf')
         : ('le_csSup', 'csSup_le');
@@ -1835,10 +1834,10 @@ extension _RealArithmetic on NativeProver {
         memberships.add((h, args[4]));
         continue;
       }
-      // About `S` itself, not only through `Sup(S)` (`h: Sup(S) < 3`
-      // bounds nothing).
+      // About `S` itself, not only through `Sup(S)` or `Inf(S)` (`h:
+      // Sup(S) < 3` bounds nothing, for either).
       final all = _countTerm(type, s);
-      final insideSup = _countTerm(type, s, under: sup);
+      final insideSup = _countTerm(type, s, under: _boundOperators);
       if (all > insideSup) others.add((h, type));
     }
     // A candidate, if the kernel accepts it (the hypothesis is of the
@@ -1904,14 +1903,20 @@ extension _RealArithmetic on NativeProver {
     ];
   }
 
+  /// The supremum and the infimum: a hypothesis that mentions a set only
+  /// through either (`Sup(S) < 3`) is no bound on the set itself. For
+  /// [_supremumFactsOf], both kinds (since 0.41.0).
+  static const _boundOperators = {'SupSet.sSup', 'InfSet.sInf'};
+
   /// How many times [term] occurs in [e] (structurally); with [under], only
-  /// those inside an application of that constant (`sSup T`). For
+  /// those inside an application of one of those constants (`sSup T`). For
   /// [_supremumFactsOf], which looks at the hypotheses about the set itself.
-  static int _countTerm(Expr e, Expr term, {String? under}) {
+  static int _countTerm(Expr e, Expr term, {Set<String>? under}) {
     int go(Expr x, bool inside) {
       if (x == term) return under == null || inside ? 1 : 0;
       final (h, _) = appSpine(x);
-      final now = inside || (h is Const && '${h.name}' == under);
+      final now =
+          inside || (h is Const && (under?.contains('${h.name}') ?? false));
       return switch (x) {
         App(:final fn, :final arg) => go(fn, now) + go(arg, now),
         Lam(:final type, :final body) ||
@@ -2018,15 +2023,23 @@ extension _RealArithmetic on NativeProver {
             add(f);
           }
         // `√a` (since 0.41.0): nonnegative, and `√a · √a = a` when `0 ≤ a`
-        // by linear arithmetic (a constant by itself, else from the
-        // problem's facts).
+        // by linear arithmetic: a constant by itself (a negative one
+        // never), else from the hypotheses alone, not the negated goal, as
+        // the generated Lean's `linarith` sees them.
         case 'Real.sqrt' when xs.length == 1:
           final a = xs.single;
           add(App(_helper('sqrt_nonneg\''), a));
           final aPolynomial = _realPolynomial(_realTerm(tc, a, [...atoms]));
           final constant =
               aPolynomial != null && aPolynomial.keys.every((m) => m.isEmpty);
+          if (constant && (aPolynomial['']?.isNegative ?? false)) continue;
           if (!constant && _denominatorProofs > 0) continue;
+          final hypotheses = constant
+              ? const <_RealFact>[]
+              : [
+                  for (final (proof, type) in _facts(tc, _linarithHyps))
+                    ..._realFactsOf(tc, proof, type),
+                ];
           _denominatorProofs++;
           final Expr? nonnegative;
           try {
@@ -2035,7 +2048,7 @@ extension _RealArithmetic on NativeProver {
               'le',
               _realZero,
               a,
-              constant ? const [] : problem,
+              hypotheses,
               nonlinear: false,
             );
           } finally {
