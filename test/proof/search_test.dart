@@ -79,6 +79,7 @@ void main() {
         .firstMatch(out.text)!
         .group(1)!;
     final lemmas = call.split(', ');
+    expect(lemmas, containsAll(['M.bound', 'M.d']));
     expect(lemmas.indexOf('M.bound'), lessThan(lemmas.indexOf('M.d')));
   });
 
@@ -97,6 +98,22 @@ void main() {
       contains('let expensive := lemmaExpensive ++ expensiveSteps.toArray'),
     );
     expect(source, contains('def expensiveHeartbeats : Nat := 8000'));
+    // Cheap before expensive, each with its budget: the expensive ones on
+    // the full budget at the root, the smaller one deeper.
+    expect(
+      source,
+      contains(
+        'let deep := if node.script.isEmpty then stepHeartbeats '
+        'else expensiveHeartbeats\n',
+      ),
+    );
+    expect(
+      source,
+      contains(
+        'let steps := cheap.map (·, stepHeartbeats) ++ '
+        'expensive.map (·, deep)\n',
+      ),
+    );
     expect(
       source,
       contains('"simp", "simp_all", "ring_nf", "nlinarith", "aesop"'),

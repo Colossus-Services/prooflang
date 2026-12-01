@@ -34,7 +34,9 @@ definition, which the native tactics do not unfold).
 cheap tactics first, then `apply` with each offered lemma (best first),
 then the rewrites, and the expensive tactics (`simp`, `simp_all`,
 `ring_nf`, `nlinarith`, `aesop`) last, each on a fifth of the former
-budget. Before, the expensive ones came first, and in a context of a dozen
+budget below the first state (the full one there, so a one-step `aesop`
+proof is found as before). Before, the expensive ones came first, and in a
+context of a dozen
 hypotheses they spent the search's 30 s on its first state. The
 derivatives example's product rule now runs its `strategy search` where
 the proof needs it, after `intro ε` and five claims; 0.35.0 had to move it
@@ -45,11 +47,15 @@ first, and a fresh `verify` of the example takes 24 s instead of 37 s.
   before), then the rewrite rules and the goal's definitions. The native
   search tries them in that order too.
 - **The search's steps** at each state: cheap tactics, `intro` and
-  `induction` on the goal, `apply L` for each lemma, `rw [L]` and `simp
-  only [L]`; then `simp_all [L, …]` and the expensive tactics, each on
-  8 000 000 heartbeats instead of 40 000 000.
-- **Tests:** the lemma order, the search's step order, and the
-  derivatives example verified from scratch (CI has no stored scripts).
+  `induction` on the goal, `apply L <;> assumption` and then `apply L` for
+  each lemma (the first closes the premises the hypotheses give, and
+  assigns what only they fix: the product rule's search is now that one
+  step), `rw [L]` and `simp only [L]`; then `simp_all [L, …]` and the expensive tactics, each on
+  8 000 000 heartbeats instead of 40 000 000 below the first state.
+- **Tests:** the lemma order and the search's step order and budgets. The
+  derivatives example's Lean test, which CI runs with no stored scripts,
+  now covers the product rule's search in its large context.
+- **Docs:** `doc/proof_engine.md` describes the new order and budgets.
 
 ## 0.39.0
 
