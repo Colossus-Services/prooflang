@@ -135,14 +135,18 @@ the oracle with no re-elaboration.
   `simp_all`, `ring_nf`, `nlinarith`, `aesop`. Before 0.40.0 the expensive
   tactics came first, and in a large context they could spend the
   wall-clock limit on the first state.
-- **The library** (since 0.50.0): where only `intro`s came before (the
-  goal as stated), last, Lean's `exact?`, which looks the goal up among
-  every lemma the module imports (Mathlib's included) and closes the
-  premises from the hypotheses. What it finds is stored as `exact
-  <term>`, the proof term printed (β-reduced), when that elaborates back,
-  else as `exact?`. Its budget is 200 000 000 heartbeats: its first call
-  in a file indexes the imports. So `φ(p) = p - 1` from `Prime(p)` is
-  `exact Nat.totient_prime hp`, which no index of the project offered.
+- **The library** (since 0.50.0): once per search, on the goal as stated
+  (only `intro`s before it, no `∀` left), Lean's `exact?`, which looks the
+  goal up among every lemma the module imports (Mathlib's included) and
+  closes the premises from the hypotheses. It is deferred until the
+  search is about to expand a state two steps past that one (or has
+  nothing left), and needs 3 s left; its budget is 200 000 000
+  heartbeats, its first call in a file indexing the imports. What it
+  finds is stored as `exact <term>`, the proof term printed on one line
+  (β-reduced, its proofs shown), when that elaborates back, else as
+  `exact?`; a find that depends on `sorry` is none. So `φ(p) = p - 1`
+  from `Prime(p)` is `exact Nat.totient_prime hp`, which no index of the
+  project offered.
 - **Offers,** in this order (since 0.40.0): the shape index's (ranked as
   above), then the lemma index's, then the goal's definitions.
 - **Ranking.** By remaining goals, then their printed size.
@@ -162,9 +166,11 @@ the oracle with no re-elaboration.
   (`native_library.dart`): the relation and the heads of its two sides,
   `≥`/`>` as the `≤`/`<` they unfold to, an `↔` by each direction. One
   whose conclusion is variables only (`Nat.Coprime.symm`) is offered when
-  the hypotheses have the heads of all its explicit premises. Each is
-  `apply`d, then its premises closed by `assumption` only, so the native
-  side finds no more than `exact?` would.
+  the hypotheses have the heads of all its explicit premises; those come
+  first among the 8 tried. Each is `apply`d, then its premises closed by
+  `assumption` only, so the native side finds no more than `exact?`
+  would (no `NativeReal.lean` fact, no internal name). Each search indexes
+  the theorems proved since the last.
 - **Packaging.** The tactic ships as the support module
   `ProofLangGenerated.ProofLangSearch`, which is written and compiled only
   when a module uses `search`.

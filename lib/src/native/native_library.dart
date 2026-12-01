@@ -26,16 +26,46 @@ import '../kernel/kernel_name.dart';
 /// `NativeReal.lean`, which Lean does not have) is not offered, so the
 /// native side finds no lemma Lean could not.
 final class NativeLemmaLibrary {
-  /// Relation → its entries.
+  /// The environment indexed, which grows while a build proves theorems.
+  final KernelEnv env;
+
+  /// Relation → its entries: the index [candidates] looks a goal's key up
+  /// in, so a search does not scan the whole environment. Filled by
+  /// [_refresh] with each declaration once.
   final Map<String, List<LibraryLemma>> _byRelationCache = {};
 
-  /// The theorems of [env] at the time of the call.
-  NativeLemmaLibrary(KernelEnv env) {
-    for (final d in env.decls) {
+  /// How many of [env]'s declarations (in insertion order) [_refresh] has
+  /// indexed: those added since (theorems proved later in the build) are
+  /// indexed at the next [candidates], so what a search is offered does
+  /// not depend on when the first search ran (or on the native cache).
+  int _indexedCountResolved = 0;
+
+  NativeLemmaLibrary(this.env);
+
+  /// Indexes [env]'s declarations added since the last call.
+  void _refresh() {
+    if (env.length == _indexedCountResolved) return;
+    for (final d in env.decls.skip(_indexedCountResolved)) {
+      _index(d);
+    }
+    _indexedCountResolved = env.length;
+  }
+
+  /// Whether [name] is internal, which `exact?` never offers: a component
+  /// starting with `_` (`_simp_1`, `_proof_1`, `_auxLemma`) or a matcher's
+  /// (`match_1`).
+  static bool _isInternal(KName name) => '$name'
+      .split('.')
+      .any((c) => c.startsWith('_') || c.startsWith('match_'));
+
+  /// Adds the theorem [d] (any other declaration is skipped) to
+  /// [_byRelationCache], under its conclusion's key and, for an `↔` with
+  /// no explicit binder (`Iff.mp L` must type as it is), under each side.
+  void _index(Decl d) {
+    {
       // Universe-polymorphic ones too: `apply` instantiates their levels.
-      if (d is! TheoremDecl) continue;
-      final name = '${d.name}';
-      if (name.startsWith('ProofLang.') || name.startsWith('_')) continue;
+      if (d is! TheoremDecl) return;
+      if ('${d.name}'.startsWith('ProofLang.') || _isInternal(d.name)) return;
       final premises = _premiseHeads(d.type);
       // [extra]: a direction's other side, its premise too.
       void add(Expr conclusion, String form, [Expr? extra]) {
@@ -54,21 +84,36 @@ final class NativeLemmaLibrary {
       final conclusion = _conclusion(d.type);
       add(conclusion, 'apply');
       final (head, args) = appSpine(conclusion);
-      if (head is Const && '${head.name}' == 'Iff' && args.length == 2) {
+      if (head is Const &&
+          '${head.name}' == 'Iff' &&
+          args.length == 2 &&
+          !_hasExplicitBinder(d.type)) {
         add(args[1], 'mp', args[0]);
         add(args[0], 'mpr', args[1]);
       }
     }
   }
 
+  /// Whether [type] has an explicit binder (`(pp : p.Prime) → (… ↔ …)`):
+  /// then `Iff.mp L` does not type, `L` being a function. For [_index].
+  static bool _hasExplicitBinder(Expr type) {
+    for (var t = type; t is Pi; t = t.body) {
+      if (t.info == BinderInfo.defaultInfo) return true;
+    }
+    return false;
+  }
+
   /// The most entries [candidates] offers: each is an `apply` attempt.
   static const maxCandidates = 8;
 
-  /// The entries whose conclusion has [goal]'s key, best first: both
-  /// sides' heads equal before one, then none (offered by its premises,
-  /// [hypothesisHeads] the heads of the goal's hypotheses), then by name
-  /// (deterministic).
+  /// The entries whose conclusion has [goal]'s key, best first, before
+  /// [maxCandidates] cuts them: those whose explicit premises' heads are
+  /// all among [hypothesisHeads] (the heads of the goal's hypotheses: the
+  /// premises `assumption` can close), then by how many sides' heads they
+  /// fix, then by name (deterministic). One with neither side fixed is
+  /// offered only when the hypotheses give its premises.
   List<LibraryLemma> candidates(Expr goal, Set<String> hypothesisHeads) {
+    _refresh();
     final key = keyOf(goal);
     if (key == null) return const [];
     final (relation, left, right) = key;
@@ -77,10 +122,9 @@ final class NativeLemmaLibrary {
       if (l.left != null && l.left != left) continue;
       if (l.right != null && l.right != right) continue;
       final specific = (l.left != null ? 1 : 0) + (l.right != null ? 1 : 0);
-      if (specific == 0 && !l.premises.every(hypothesisHeads.contains)) {
-        continue;
-      }
-      ranked.add((l, specific));
+      final given = l.premises.every(hypothesisHeads.contains);
+      if (specific == 0 && !given) continue;
+      ranked.add((l, (given ? 4 : 0) + specific));
     }
     ranked.sort((a, b) {
       final c = b.$2.compareTo(a.$2);
@@ -89,7 +133,7 @@ final class NativeLemmaLibrary {
     return [for (final (l, _) in ranked.take(maxCandidates)) l];
   }
 
-  /// [type] under its Πs.
+  /// [type] under its Πs: the conclusion [_index] keys a theorem by.
   static Expr _conclusion(Expr type) {
     var t = type;
     while (t is Pi) {
@@ -100,7 +144,9 @@ final class NativeLemmaLibrary {
 
   /// The head constants of [type]'s explicit premises whose type has one
   /// (`Nat.Coprime` of `(H : Nat.Coprime n m)`), not depended on by what
-  /// follows (a premise, not a variable: `(n : ℕ)` is depended on).
+  /// follows (a premise, not a variable: `(n : ℕ)` is depended on). For
+  /// [_index]: an entry's premises, which [candidates] compares with the
+  /// goal's hypotheses (what `assumption` can close).
   static List<String> _premiseHeads(Expr type) {
     final heads = <String>[];
     var t = type;

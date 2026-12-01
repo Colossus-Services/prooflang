@@ -112,14 +112,19 @@ def lemmaSteps (lemmas : Array String) : Array String × Array String :=
 /-- Mathlib's library search, the step that offers every imported lemma
 (since 0.50.0): `exact?` looks the goal up in Lean's index of the
 imported declarations' conclusions, then closes the premises from the
-hypotheses. Tried where only `intro`s came before (the goal as stated),
-after the expensive steps; deeper, the lemma steps above cover what
-ProofLang's own index offers. -/
+hypotheses. Tried once per search, on the goal as stated (only `intro`s
+before it, no `∀` left), deferred until the search goes past that state
+(see [search]); deeper, the lemma steps above cover what ProofLang's own
+index offers. -/
 def libraryStep : String := "exact?"
 
 /-- The heartbeat budget (in thousands) of [libraryStep]: building the
 index of the imports takes most of it, once per file. -/
 def libraryHeartbeats : Nat := 200000
+
+/-- The time the search must have left to start [libraryStep] (in ms): a
+heartbeat budget does not stop it at the deadline. -/
+def libraryMinMs : Nat := 3000
 
 /-- Parses and runs one tactic, with its own heartbeat budget [heartbeats]
 (in thousands: so one slow step cannot exhaust the declaration's), on the
@@ -134,29 +139,77 @@ def runStep (text : String) (heartbeats : Nat := stepHeartbeats) :
       (fun c => { c with initHeartbeats := start, maxHeartbeats := heartbeats * 1000 })
       (evalTactic stx)
 
+/-- Whether [proof] depends on `sorryAx`, directly or through the
+constants it uses (a project theorem with no proof, or one that failed:
+Lean adds those with `sorry`). For [libraryScript]: such a "proof" is no
+find, it would fail the obligation's axiom audit on every replay. -/
+def usesSorry (proof : Expr) : TacticM Bool := do
+  if proof.hasSorry then return true
+  for c in proof.getUsedConstants do
+    if (← collectAxioms c).contains ``sorryAx then return true
+  return false
+
 /-- The step that replays what [libraryStep] found for [goal], now
-assigned: `exact <term>`, the proof term printed, when it re-elaborates
-from [before] (the state the library search ran in) to no goal left;
-else [libraryStep] itself, which searches again on replay. The state is
-left after the step. -/
+assigned, or none when the find is no proof (it uses `sorry`; the state is
+then [before] again):
+- `exact <term>`, the proof term printed on one line, its proofs shown
+  (not `⋯`), when that re-elaborates from [before] (the state the library
+  search ran in) and closes the goal as the search did;
+- else [libraryStep] itself, which searches again on replay.
+The state is left after the step. Runtime failures of the replay (its
+heartbeats) count as "does not re-elaborate", as in the search loop. -/
 def libraryScript (goal : MVarId) (before : Tactic.SavedState) :
-    TacticM String := do
+    TacticM (Option String) := do
   let after ← saveState
-  try
-    -- β-reduced: the elaborated term can keep redexes (`(fun {n m} =>
-    -- Nat.coprime_comm.mp) h`) that do not elaborate back.
-    let proof ← Core.betaReduce (← instantiateMVars (.mvar goal))
-    let text ← goal.withContext do
-      return s!"exact {← PrettyPrinter.ppExpr proof}"
+  -- β-reduced: the elaborated term can keep redexes (`(fun {n m} =>
+  -- Nat.coprime_comm.mp) h`) that do not elaborate back.
+  let proof ← Core.betaReduce (← instantiateMVars (.mvar goal))
+  if ← usesSorry proof then
     before.restore (restoreInfo := true)
-    let goalsBefore := (← getGoals).length
-    runStep text
-    -- The printed term must close the goal as the search did, no more.
-    if (← getGoals).length + 1 != goalsBefore then throwError "no replay"
-    return text
-  catch _ =>
+    return none
+  let printed ← tryCatchRuntimeEx
+    (goal.withContext do
+      let f ← withOptions (fun o => pp.proofs.set o true) (PrettyPrinter.ppExpr proof)
+      return some (f.pretty (width := 100000)))
+    (fun _ => pure none)
+  let replayed ← match printed with
+    | some term =>
+      if term.contains '\n' then pure none else
+      tryCatchRuntimeEx
+        (do
+          let text := s!"exact {term}"
+          before.restore (restoreInfo := true)
+          let goalsBefore := (← getGoals).length
+          runStep text
+          -- The printed term must close the goal as the search did, no more.
+          if (← getGoals).length + 1 != goalsBefore then throwError "no replay"
+          pure (some text))
+        (fun _ => pure none)
+    | none => pure none
+  match replayed with
+  | some text => return some text
+  | none =>
     after.restore (restoreInfo := true)
-    return libraryStep
+    return some libraryStep
+
+/-- [libraryStep] on [node]'s state (its goal as stated), within the
+search's [deadline] (only with [libraryMinMs] left): the script that
+closes the goal, or none. The state is [node]'s again when none. For
+[search], which runs it once, deferred. -/
+def tryLibrary (node : Node) (deadline : Nat) : TacticM (Option (Array String)) := do
+  if (← IO.monoMsNow) + libraryMinMs > deadline then return none
+  node.state.restore (restoreInfo := true)
+  let some g := (← getGoals).head? | return none
+  let ok ← tryCatchRuntimeEx (do runStep libraryStep libraryHeartbeats; pure true)
+    (fun _ => pure false)
+  if !ok then
+    node.state.restore (restoreInfo := true)
+    return none
+  let some step ← libraryScript g node.state | return none
+  if !(← getGoals).isEmpty then
+    node.state.restore (restoreInfo := true)
+    return none
+  return some (node.script.push step)
 
 /-- Best-first search from the current state; see the file header. Every
 restore also restores the info trees (`restoreInfo := true`): otherwise the
@@ -175,6 +228,16 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
   let mut seen : Std.HashSet String := {}
   seen := seen.insert (← goalsKey)
   let mut tried : Nat := 0
+  -- The library search, once per search and deferred (since 0.50.0): the
+  -- first node whose goal is as stated (only `intro`s before it, no `∀`
+  -- left) is kept, and [libraryStep] runs on it when the search is about
+  -- to expand a node two steps past it (the nodes one step past it that
+  -- score better are expanded first), or has nothing left. A goal the
+  -- steps close one level down (`∃ n, n > 3` by `constructor;
+  -- constructor`) never pays for it: `exact?` over every lemma concluding
+  -- an `∃` can take a 5 s limit.
+  let mut libraryNode : Option Node := none
+  let mut libraryTried := false
   while !frontier.isEmpty do
     if (← IO.monoMsNow) > deadline then break
     -- Pop the node closest to done.
@@ -188,6 +251,16 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
     let some node := frontier[bi]? | break
     frontier := frontier.eraseIdxIfInBounds bi
     if node.script.size ≥ maxScript then continue
+    -- Two steps past the as-stated node: its library search first.
+    let past := (node.script.filter (!·.startsWith "intro ")).size
+    if let some ln := libraryNode then
+      if !libraryTried && past ≥ 2 then
+        libraryTried := true
+        tried := tried + 1
+        if let some script ← tryLibrary ln deadline then
+          let tag := if key.isEmpty then "" else s!" ({key})"
+          logInfo m!"ProofLang search found{tag}: {String.intercalate "; " script.toList}"
+          return
     node.state.restore (restoreInfo := true)
     let goalsBefore := (← getGoals).length
     -- Cheap, then the goal's own and the lemmas', then the expensive ones
@@ -197,23 +270,20 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
     let cheap := cheapSteps.toArray ++ (← goalSteps) ++ lemmaCheap
     let expensive := lemmaExpensive ++ expensiveSteps.toArray
     let deep := if node.script.isEmpty then stepHeartbeats else expensiveHeartbeats
-    -- The library search where only `intro`s came before, after the
-    -- expensive steps (its first call indexes the imports, which a short
-    -- time limit cannot afford before them), on a budget of its own.
-    let asStated := node.script.all (·.startsWith "intro ")
-    let library := if asStated then #[(libraryStep, libraryHeartbeats)] else #[]
-    let steps := cheap.map (·, stepHeartbeats) ++ expensive.map (·, deep) ++ library
+    -- The as-stated node, for the deferred library search.
+    if libraryNode.isNone && node.script.all (·.startsWith "intro ") then
+      let isForall ← match (← getGoals).head? with
+        | some g => g.withContext do
+            return (← whnfR (← instantiateMVars (← g.getType))).isForall
+        | none => pure true
+      if !isForall then libraryNode := some node
+    let steps := cheap.map (·, stepHeartbeats) ++ expensive.map (·, deep)
     for (step, budget) in steps do
       if (← IO.monoMsNow) > deadline then break
       node.state.restore (restoreInfo := true)
       tried := tried + 1
-      let main := (← getGoals).head?
       let ok ← tryCatchRuntimeEx (do runStep step budget; pure true) (fun _ => pure false)
       if !ok then continue
-      -- What the library search found, as a step that replays it.
-      let step ← match main with
-        | some g => if step == libraryStep then libraryScript g node.state else pure step
-        | none => pure step
       let script := node.script.push step
       if (← getGoals).isEmpty then
         let tag := if key.isEmpty then "" else s!" ({key})"
@@ -226,6 +296,14 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
       if seen.contains stateKey then continue
       seen := seen.insert stateKey
       frontier := frontier.push { state := ← saveState, script, score := ← score, cost }
+  -- Nothing left to expand: the library search, if it has not run.
+  if let some ln := libraryNode then
+    if !libraryTried then
+      tried := tried + 1
+      if let some script ← tryLibrary ln deadline then
+        let tag := if key.isEmpty then "" else s!" ({key})"
+        logInfo m!"ProofLang search found{tag}: {String.intercalate "; " script.toList}"
+        return
   root.restore (restoreInfo := true)
   throwError "ProofLang search: no proof within depth {depth} and {timeoutMs} ms \
     ({tried} steps tried)"

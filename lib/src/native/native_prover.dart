@@ -82,14 +82,12 @@ final class NativeProver {
   final Set<KName> projectInductives = {};
 
   /// The library index of `strategy search` (since 0.50.0): the theorems
-  /// of [env] by the shape of their conclusion, built at the first search
-  /// (the snapshot's and the project's proved so far) and kept for the
-  /// build's other obligations.
-  NativeLemmaLibrary? _libraryResolved;
+  /// of [env] by the shape of their conclusion, kept for the build's other
+  /// obligations (each search indexes what was proved since the last).
+  NativeLemmaLibrary? _library;
 
-  /// [_libraryResolved], built on first use.
-  NativeLemmaLibrary get library =>
-      _libraryResolved ??= NativeLemmaLibrary(env);
+  /// [_library], made on first use.
+  NativeLemmaLibrary get library => _library ??= NativeLemmaLibrary(env);
 
   /// How many denominators' positivity proofs are under way (since
   /// 0.27.0): proving `0 < d` for an atom `x / d` refutes again, over facts

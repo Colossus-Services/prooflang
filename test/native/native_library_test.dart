@@ -2,7 +2,9 @@
 // This code is governed by the Apache License, Version 2.0.
 // Please refer to the LICENSE and AUTHORS files for details.
 
+import 'package:prooflang/src/kernel/kernel_env.dart';
 import 'package:prooflang/src/kernel/kernel_expr.dart';
+import 'package:prooflang/src/kernel/kernel_name.dart';
 import 'package:prooflang/src/native/native_library.dart';
 import 'package:test/test.dart';
 
@@ -77,5 +79,44 @@ theorem bare(a, b ∈ ℕ): Coprime(b, a)
     for (final name in ['totient', 'two_le', 'symm']) {
       expect(offered(name).where((t) => t.contains('ProofLang.')), isEmpty);
     }
+  });
+
+  test('internal names are never offered, as by exact?', () {
+    for (final name in ['totient', 'two_le', 'symm']) {
+      for (final text in offered(name)) {
+        final lemma = text.split(' ').last.replaceFirst('@', '');
+        expect(
+          lemma.split('.').any((c) => c.startsWith('_') && c != '_root_'),
+          isFalse,
+          reason: text,
+        );
+      }
+    }
+  });
+
+  test('a theorem proved after the first search is offered next', () {
+    // `M.my_totient`, added once the index exists (a project theorem
+    // proved later in the build): the next search indexes it.
+    final (statement, _) = m.statements['totient']!;
+    final (goal, heads) = goalOf('totient');
+    m.prover.library.candidates(goal, heads);
+    final p = statement as Pi;
+    final hp = p.body as Pi;
+    final proof = Lam(
+      p.name,
+      p.type,
+      Lam(
+        hp.name,
+        hp.type,
+        mkApp(Const(KName.parse('Nat.totient_prime'), const []), [
+          BVar(1),
+          BVar(0),
+        ]),
+      ),
+    );
+    m.kernel.add(
+      TheoremDecl(KName.parse('M.my_totient'), const [], statement, proof),
+    );
+    expect(offered('totient'), contains('apply @_root_.M.my_totient'));
   });
 }
