@@ -711,6 +711,17 @@ final class NativeProver {
     if (realComparison) {
       final realLinear = realLinarith(nonlinear: depth <= 1);
       if (realLinear != null) return realLinear;
+      // ℝ: a comparison with quotients, multiplied out by their
+      // denominators' product of known sign (since 0.43.0): `x / d < e`
+      // from `x > e · d` for `d < 0`, `x / a / b < e` from `x < e · a · b`.
+      if (depth <= 1) {
+        final cleared = _withinFuel(
+          tc,
+          _realFuel,
+          () => _realClearedComparison(tc, goal, hyps),
+        );
+        if (cleared != null) return cleared;
+      }
     }
     if (depth <= 1) {
       // A hypothesis applied (`hu (ε / 2) _`), at the goal only, before the

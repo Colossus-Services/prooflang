@@ -795,6 +795,263 @@ extension _RealArithmetic on NativeProver {
     return trans(l, l2, r, pl, trans(l2, r2, r, middle, back));
   }
 
+  /// A proof of the ℝ comparison [goal] `a < b` (`a ≤ b`; `>`, `≥` read
+  /// flipped) with quotients anywhere in it, each denominator of known
+  /// sign (since 0.43.0): what Lean's `rw [div_lt_iff₀ …]` (`…_of_neg`)
+  /// then `linarith` do. As for [_realFieldEq], each `p / d` is `p · d⁻¹`;
+  /// with `D` the denominators' product (each to the highest power its
+  /// inverse has), `D · a − D · b = Q + Σ cⱼ · (dⱼ · wⱼ − 1)` for a
+  /// quotient-free `Q`. Then `a < b` from `Q < 0` when `D > 0`, from `Q >
+  /// 0` when `D < 0` (`cleared_lt_pos`, `cleared_lt_neg`), the sign of `Q`
+  /// by `linarith` over [hyps], products included. A denominator's sign is
+  /// a hypothesis's, linear arithmetic's, or a product's of such
+  /// ([_realSign]). Null when the goal has no quotient, a sign is unknown,
+  /// or `Q`'s is not proved. A closer of [NativeProver._close], near the
+  /// top only.
+  Expr? _realClearedComparison(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    if (!_realHelpersAvailable) return null;
+    final comparison = _realGoal(tc, goal);
+    if (comparison == null || comparison.$1 == 'eq') return null;
+    final (rel, a, b) = comparison;
+    final aInverse = _realInverses(tc, a), bInverse = _realInverses(tc, b);
+    if (aInverse == null && bInverse == null) return null;
+    final (a2, pa) = aInverse ?? (a, _reflReal(a));
+    final (b2, pb) = bInverse ?? (b, _reflReal(b));
+    final atoms = <Expr>[];
+    final pA = _realPolynomial(_realTerm(tc, a2, atoms));
+    final pB = _realPolynomial(_realTerm(tc, b2, atoms));
+    if (pA == null || pB == null) return null;
+    final difference = _realSum(pA, pB, -Rational.one);
+    final denominators = <int, Expr>{};
+    for (var i = 0; i < atoms.length; i++) {
+      final (h, xs) = appSpine(atoms[i]);
+      if (h is Const &&
+          '${h.name}' == 'Inv.inv' &&
+          xs.length == 3 &&
+          _isReal(xs[0])) {
+        denominators[i] = xs[2];
+      }
+    }
+    if (denominators.isEmpty) return null;
+    final cleared = _clearedDenominators(difference, denominators.keys);
+    if (cleared == null) return null;
+    final (powers, cofactors, remainder) = cleared;
+    final dPolynomials = <int, _RealPolynomial>{};
+    for (final MapEntry(key: i, value: d) in denominators.entries) {
+      final p = _realPolynomial(_realTerm(tc, d, atoms));
+      if (p == null) return null;
+      dPolynomials[i] = p;
+    }
+    final q = _substituteDenominators(remainder, dPolynomials);
+    if (q == null) return null;
+    // Each kept denominator's sign; `D` built from them, as the helpers
+    // state it, with its sign.
+    final known = _facts(tc, hyps);
+    final facts = [
+      for (final (proof, type) in known) ..._realFactsOf(tc, proof, type),
+    ];
+    final signCache = <Expr, (bool, Expr)?>{};
+    final one = _sideOf(tc, _helper('field_one'), 1);
+    var dExpr = one;
+    var dPositive = true;
+    var dSign = _helper('sign_one');
+    final nonzero = <int, Expr>{};
+    for (final MapEntry(key: i, value: k) in powers.entries) {
+      if (k == 0) continue;
+      final d = denominators[i]!;
+      final sign = _realSign(tc, d, hyps, facts, signCache);
+      if (sign == null) return null;
+      final (positive, proof) = sign;
+      nonzero[i] = mkApp(
+        _helper(positive ? 'field_ne_of_pos' : 'field_ne_of_neg'),
+        [d, proof],
+      );
+      for (var n = 0; n < k; n++) {
+        final helper = switch ((positive, dPositive)) {
+          (true, true) => 'sign_mul_pos_pos',
+          (true, false) => 'sign_mul_pos_neg',
+          (false, true) => 'sign_mul_neg_pos',
+          (false, false) => 'sign_mul_neg_neg',
+        };
+        dSign = mkApp(_helper(helper), [d, dExpr, proof, dSign]);
+        dExpr = _realArith('HMul.hMul', 'Real.instMul', d, dExpr);
+        dPositive = positive == dPositive;
+      }
+    }
+    // `T = Σ cⱼ · eⱼ = 0`, each `eⱼ = dⱼ · wⱼ − 1`, as in [_realFieldEq].
+    var tProof = _helper('field_zero');
+    var tExpr = _sideOf(tc, tProof, 1);
+    for (final MapEntry(key: i, value: cofactor) in cofactors.entries) {
+      final he = mkApp(_helper('field_mul_inv_sub'), [
+        denominators[i]!,
+        nonzero[i]!,
+      ]);
+      final e = _sideOf(tc, he, 1);
+      for (final MapEntry(:key, :value) in cofactor.entries) {
+        if (value.denominator != BigInt.one) return null;
+        tProof = mkApp(
+          _helper(
+            value.numerator.isNegative
+                ? 'field_term_zero_neg'
+                : 'field_term_zero',
+          ),
+          [
+            NatLit(value.numerator.abs()),
+            _clearedMonomial(key, atoms, denominators, one),
+            e,
+            tExpr,
+            he,
+            tProof,
+          ],
+        );
+        tExpr = _sideOf(tc, tProof, 1);
+      }
+    }
+    // `Q`, quotient-free, as an expression.
+    var qExpr = _realZero;
+    for (final MapEntry(:key, :value) in q.entries) {
+      if (value.denominator != BigInt.one) return null;
+      final n = value.numerator.abs();
+      final m = _monomialExpr(key, atoms, one);
+      final term = n == BigInt.one
+          ? m
+          : _realArith(
+              'HMul.hMul',
+              'Real.instMul',
+              _sideOf(tc, App(_helper('real_nat'), NatLit(n)), 1),
+              m,
+            );
+      qExpr = _realArith(
+        value.numerator.isNegative ? 'HSub.hSub' : 'HAdd.hAdd',
+        value.numerator.isNegative ? 'Real.instSub' : 'Real.instAdd',
+        qExpr,
+        term,
+      );
+    }
+    // `D · a₂ − D · b₂ = Q + T`, a ring identity; `= Q` with `T = 0`.
+    final da = _realArith('HMul.hMul', 'Real.instMul', dExpr, a2);
+    final db = _realArith('HMul.hMul', 'Real.instMul', dExpr, b2);
+    final identity = _realRingEq(
+      tc,
+      _realArith('HSub.hSub', 'Real.instSub', da, db),
+      _realArith('HAdd.hAdd', 'Real.instAdd', qExpr, tExpr),
+    );
+    if (identity == null) return null;
+    final equation = mkApp(_helper('cleared_eq'), [
+      da,
+      db,
+      qExpr,
+      tExpr,
+      identity,
+      tProof,
+    ]);
+    // `Q`'s sign by linear arithmetic over the hypotheses.
+    final qSign = dPositive
+        ? _realComparisonProof(tc, rel, qExpr, _realZero, facts)
+        : _realComparisonProof(tc, rel, _realZero, qExpr, facts);
+    if (qSign == null) return null;
+    final cleared2 = mkApp(
+      _helper('cleared_${rel}_${dPositive ? 'pos' : 'neg'}'),
+      [dExpr, a2, b2, qExpr, dSign, equation, qSign],
+    );
+    return mkApp(_helper('cleared_transport_$rel'), [
+      a,
+      a2,
+      b,
+      b2,
+      pa,
+      pb,
+      cleared2,
+    ]);
+  }
+
+  /// The monomial [key] as an ℝ product, each index an atom or (at
+  /// [_denominatorIndex] and past) a stand-in `tⱼ` its denominator `dⱼ`
+  /// again; the empty monomial [one]. For [_realClearedComparison]'s
+  /// cofactors (as `monomial` in [_realFieldEq]).
+  static Expr _clearedMonomial(
+    String key,
+    List<Expr> atoms,
+    Map<int, Expr> denominators,
+    Expr one,
+  ) {
+    if (key.isEmpty) return one;
+    Expr? product;
+    for (final s in key.split(',')) {
+      final idx = int.parse(s);
+      final factor = idx >= _denominatorIndex
+          ? denominators[idx - _denominatorIndex]!
+          : atoms[idx];
+      product = product == null
+          ? factor
+          : _realArith('HMul.hMul', 'Real.instMul', product, factor);
+    }
+    return product!;
+  }
+
+  /// The sign of [d] over ℝ, `(positive, proof)` (`0 < d` or `d < 0`), or
+  /// null: by linear arithmetic over [facts] (with [hyps] as the
+  /// `linarith`'s own), or as a product of factors of known signs. Each
+  /// once per comparison ([cache]). For [_realClearedComparison].
+  (bool, Expr)? _realSign(
+    TypeChecker tc,
+    Expr d,
+    List<FVar> hyps,
+    List<_RealFact> facts,
+    Map<Expr, (bool, Expr)?> cache,
+  ) {
+    if (cache.containsKey(d)) return cache[d];
+    (bool, Expr)? compute() {
+      final (h, xs) = appSpine(d);
+      if (h is Const &&
+          '${h.name}' == 'HMul.hMul' &&
+          xs.length == 6 &&
+          _isReal(xs[0])) {
+        final x = _realSign(tc, xs[4], hyps, facts, cache);
+        final y = x == null ? null : _realSign(tc, xs[5], hyps, facts, cache);
+        if (x != null && y != null) {
+          final helper = switch ((x.$1, y.$1)) {
+            (true, true) => 'sign_mul_pos_pos',
+            (true, false) => 'sign_mul_pos_neg',
+            (false, true) => 'sign_mul_neg_pos',
+            (false, false) => 'sign_mul_neg_neg',
+          };
+          return (
+            x.$1 == y.$1,
+            mkApp(_helper(helper), [xs[4], xs[5], x.$2, y.$2]),
+          );
+        }
+      }
+      final outerHyps = _linarithHyps;
+      _linarithHyps = hyps;
+      try {
+        final positive = _realComparisonProof(
+          tc,
+          'lt',
+          _realZero,
+          d,
+          facts,
+          nonlinear: false,
+        );
+        if (positive != null) return (true, positive);
+        final negative = _realComparisonProof(
+          tc,
+          'lt',
+          d,
+          _realZero,
+          facts,
+          nonlinear: false,
+        );
+        if (negative != null) return (false, negative);
+        return null;
+      } finally {
+        _linarithHyps = outerHyps;
+      }
+    }
+
+    return cache[d] = compute();
+  }
+
   /// A proof of the ℝ equation [goal] `L = R` from equations among [hyps]
   /// that give an atom's value (`geomSum(r, 0) = 0`, `f(x) = 2`; a
   /// variable too, `x = y + 1`), each substituted (since 0.42.0): what

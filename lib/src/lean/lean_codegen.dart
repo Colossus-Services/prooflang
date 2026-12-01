@@ -844,12 +844,40 @@ final class _ModuleWriter {
             'div_le_iff₀',
             'lt_div_iff₀',
             'le_div_iff₀',
+            // A negative denominator (since 0.43.0).
+            'div_lt_iff_of_neg',
+            'div_le_iff_of_neg',
+            'lt_div_iff_of_neg',
+            'le_div_iff_of_neg',
           ]) {
             _line(
               '$pad  | (intros; (try simp only [gt_iff_lt, ge_iff_le]); '
               'rw [$lemma (by linarith)]; linarith; done)',
             );
           }
+        }
+        // A hypothesis with a quotient (since 0.43.0): multiplied out by its
+        // denominator of known sign, then `linarith` (`x < e · d` from `x /
+        // d < e`, `d > 0`). One alternative per such hypothesis, at most
+        // [_maxQuotientHypotheses], each trying the eight rewrites.
+        for (final h in _quotientHypotheses(scope, context)) {
+          final rewrites = [
+            for (final lemma in const [
+              'div_lt_iff₀',
+              'div_le_iff₀',
+              'lt_div_iff₀',
+              'le_div_iff₀',
+              'div_lt_iff_of_neg',
+              'div_le_iff_of_neg',
+              'lt_div_iff_of_neg',
+              'le_div_iff_of_neg',
+            ])
+              'rw [$lemma (by linarith)] at $h',
+          ].join(' | ');
+          _line(
+            '$pad  | (intros; (try simp only [gt_iff_lt, ge_iff_le] at $h); '
+            '(first | $rewrites); linarith; done)',
+          );
         }
         // A goal without variables by evaluation (since 0.33.0), after
         // every other alternative, `field_simp` and `subst_vars` included:
@@ -1447,6 +1475,32 @@ final class _ModuleWriter {
             'positivity | linarith) (${_term(exponent, scope)})',
     ];
   }
+
+  /// The Lean names of [context]'s hypotheses that are comparisons with a
+  /// quotient (since 0.43.0), the latest first, at most
+  /// [_maxQuotientHypotheses]: for the portfolio's alternatives that
+  /// multiply one out. Empty when [scope] does not name the context.
+  List<String> _quotientHypotheses(_Scope scope, List<IrContextEntry> context) {
+    if (scope.length != context.length) return const [];
+    const comparisons = {
+      IrBinaryOp.lt,
+      IrBinaryOp.le,
+      IrBinaryOp.gt,
+      IrBinaryOp.ge,
+    };
+    bool quotientComparison(IrTerm t) =>
+        t is IrBinary && comparisons.contains(t.op) && _mentionsDivision(t);
+    return [
+      for (var i = context.length - 1; i >= 0; i--)
+        if (context[i].kind == ContextKind.hypothesis &&
+            quotientComparison(context[i].binder.type))
+          scope.nameAt(scope.length - context.length + i),
+    ].take(_maxQuotientHypotheses).toList();
+  }
+
+  /// The most hypotheses [_quotientHypotheses] gives (since 0.43.0): each
+  /// an alternative of eight rewrites and a `linarith`.
+  static const _maxQuotientHypotheses = 4;
 
   /// Whether [t] has a quotient (`/`) anywhere, for the portfolio's
   /// alternatives that clear one (since 0.42.0): every other goal's

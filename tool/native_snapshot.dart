@@ -307,6 +307,18 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.field_cancel',
   'ProofLang.Native.Real.field_ne_of_pos',
   'ProofLang.Native.Real.field_ne_of_neg',
+  // Since 0.43.0: inequalities with quotients (`_realClearedComparison`).
+  'ProofLang.Native.Real.cleared_eq', 'ProofLang.Native.Real.cleared_lt_pos',
+  'ProofLang.Native.Real.cleared_le_pos',
+  'ProofLang.Native.Real.cleared_lt_neg',
+  'ProofLang.Native.Real.cleared_le_neg',
+  'ProofLang.Native.Real.sign_mul_pos_pos',
+  'ProofLang.Native.Real.sign_mul_pos_neg',
+  'ProofLang.Native.Real.sign_mul_neg_pos',
+  'ProofLang.Native.Real.sign_mul_neg_neg', 'ProofLang.Native.Real.sign_one',
+  'ProofLang.Native.Real.real_nat',
+  'ProofLang.Native.Real.cleared_transport_lt',
+  'ProofLang.Native.Real.cleared_transport_le',
   'BddAbove', 'Set.Nonempty', 'upperBounds',
 ];
 

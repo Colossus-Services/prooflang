@@ -391,6 +391,65 @@ theorem field_ne_of_pos {d : ℝ} (h : 0 < d) : d ≠ 0 := _root_.ne_of_gt h
 
 theorem field_ne_of_neg {d : ℝ} (h : d < 0) : d ≠ 0 := _root_.ne_of_lt h
 
+-- Since 0.43.0, inequalities with quotients (`_realClearedComparison`):
+-- `a < b` from `D · a − D · b = Q` (`D` the denominators' product, of known
+-- sign) and the sign of `Q`, quotient-free.
+theorem cleared_eq (L R Q T : ℝ) (h : L - R = Q + T) (ht : T = 0) :
+    L - R = Q := by
+  rw [ht, add_zero] at h; exact h
+
+theorem cleared_lt_pos {D a b Q : ℝ} (hD : 0 < D) (h : D * a - D * b = Q)
+    (hq : Q < 0) : a < b := by
+  by_contra hc
+  have : 0 ≤ D * (a - b) := mul_nonneg hD.le (by linarith)
+  rw [mul_sub] at this
+  linarith
+
+theorem cleared_le_pos {D a b Q : ℝ} (hD : 0 < D) (h : D * a - D * b = Q)
+    (hq : Q ≤ 0) : a ≤ b := by
+  by_contra hc
+  have : 0 < D * (a - b) := mul_pos hD (by linarith)
+  rw [mul_sub] at this
+  linarith
+
+theorem cleared_lt_neg {D a b Q : ℝ} (hD : D < 0) (h : D * a - D * b = Q)
+    (hq : 0 < Q) : a < b := by
+  by_contra hc
+  have : D * (a - b) ≤ 0 := mul_nonpos_of_nonpos_of_nonneg hD.le (by linarith)
+  rw [mul_sub] at this
+  linarith
+
+theorem cleared_le_neg {D a b Q : ℝ} (hD : D < 0) (h : D * a - D * b = Q)
+    (hq : 0 ≤ Q) : a ≤ b := by
+  by_contra hc
+  have : D * (a - b) < 0 := mul_neg_of_neg_of_pos hD (by linarith)
+  rw [mul_sub] at this
+  linarith
+
+theorem sign_mul_pos_pos {a b : ℝ} (ha : 0 < a) (hb : 0 < b) : 0 < a * b :=
+  _root_.mul_pos ha hb
+
+theorem sign_mul_pos_neg {a b : ℝ} (ha : 0 < a) (hb : b < 0) : a * b < 0 :=
+  _root_.mul_neg_of_pos_of_neg ha hb
+
+theorem sign_mul_neg_pos {a b : ℝ} (ha : a < 0) (hb : 0 < b) : a * b < 0 :=
+  _root_.mul_neg_of_neg_of_pos ha hb
+
+theorem sign_mul_neg_neg {a b : ℝ} (ha : a < 0) (hb : b < 0) : 0 < a * b :=
+  _root_.mul_pos_of_neg_of_neg ha hb
+
+theorem sign_one : (0 : ℝ) < 1 := _root_.one_pos
+
+theorem real_nat (n : ℕ) : (n : ℝ) = (n : ℝ) := rfl
+
+theorem cleared_transport_lt {a a₂ b b₂ : ℝ} (ha : a = a₂) (hb : b = b₂)
+    (h : a₂ < b₂) : a < b := by
+  rw [ha, hb]; exact h
+
+theorem cleared_transport_le {a a₂ b b₂ : ℝ} (ha : a = a₂) (hb : b = b₂)
+    (h : a₂ ≤ b₂) : a ≤ b := by
+  rw [ha, hb]; exact h
+
 -- `sSup` at ℝ, as Lean elaborates `sSup S` for `S : Set ℝ`: what an
 -- `extern … = sSup` compiles to natively (its type and instance are
 -- implicit, which the native elaborator does not search for; and `sSup` is

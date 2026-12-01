@@ -1377,6 +1377,52 @@ theorem big(r ∈ ℝ, h: r ≥ 0): r ^ 20 ≥ 0
     });
   });
 
+  group('comparisons with quotients (0.43.0)', () {
+    // One module (one Mathlib snapshot load) for the group.
+    const source = '''
+theorem negative(x, e, d ∈ ℝ, hd: d < 0, h: x > e * d): x / d < e
+theorem negativeLe(x, e, d ∈ ℝ, hd: d < 0, h: e * d ≤ x): x / d ≤ e
+theorem nested(x, e, a, b ∈ ℝ, ha: a > 0, hb: b > 0, h: x < e * a * b): x / a / b < e
+theorem product(x, e, a, b ∈ ℝ, ha: a > 0, hb: b > 0, h: x < e * (a * b)): x / (a * b) < e
+theorem mixedSigns(x, e, a, b ∈ ℝ, ha: a > 0, hb: b < 0, h: x > e * (a * b)): x / (a * b) < e
+theorem both(x, y, e, a, b ∈ ℝ, ha: a > 0, hb: b > 0, h: x * b + y * a < e * (a * b)): x / a + y / b < e
+theorem unknown(x, e, d ∈ ℝ, h: x < e * d): x / d < e
+theorem wrongWay(x, e, d ∈ ℝ, hd: d < 0, h: x < e * d): x / d < e
+''';
+    late NativeModule m;
+    setUpAll(() => m = NativeModule(source, mathlib: true));
+
+    /// Whether the prover alone proves [name], the kernel accepting it.
+    bool prover(String name) {
+      final (statement, _) = m.statements[name]!;
+      final proof = m.prover.prove(statement);
+      if (proof == null) return false;
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('a negative denominator flips the comparison', () {
+      expect(prover('negative'), isTrue);
+      expect(prover('negativeLe'), isTrue);
+    });
+
+    test('nested and product denominators, of either sign', () {
+      expect(prover('nested'), isTrue);
+      expect(prover('product'), isTrue);
+      expect(prover('mixedSigns'), isTrue);
+    });
+
+    test('two quotients, cleared together', () {
+      expect(prover('both'), isTrue);
+    });
+
+    test('an unknown sign, or the wrong way: refused', () {
+      expect(prover('unknown'), isFalse);
+      // `x / d > e` for `d < 0` and `x < e · d`: false as stated.
+      expect(prover('wrongWay'), isFalse);
+    });
+  });
+
   group('as Lean runs them', () {
     test('a universe level only an implicit binder fixes', () {
       // `absurd.{v} {a : Prop} {b : Sort v}`: `?b := q` must fix `?v`.

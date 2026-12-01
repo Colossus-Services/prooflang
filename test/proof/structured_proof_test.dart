@@ -293,6 +293,28 @@ void main() {
       expect(plain, isNot(contains('field_simp; linarith')));
     });
 
+    test('a negative denominator, and a hypothesis with a quotient '
+        '(0.43.0)', () {
+      final out = lean(
+        'theorem t(x, e, d ∈ ℝ, hd: d < 0, h: x > e * d): x / d < e\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(out, contains('rw [div_lt_iff_of_neg (by linarith)]; linarith'));
+      final hyp = lean(
+        'theorem t(x, e, d ∈ ℝ, hd: d > 0, h: x / d < e): x < e * d\n'
+        'proof t: strategy automatic\n',
+      );
+      // The hypothesis multiplied out, the goal having no quotient.
+      expect(
+        hyp,
+        contains(
+          '(try simp only [gt_iff_lt, ge_iff_le] at h); (first | '
+          'rw [div_lt_iff₀ (by linarith)] at h | ',
+        ),
+      );
+      expect(hyp, isNot(contains('rw [div_lt_iff₀ (by linarith)]; linarith')));
+    });
+
     test('field_simp is the last alternative, and its module imported', () {
       final out = lean(
         'theorem t(e ∈ ℝ): e = e\n'
