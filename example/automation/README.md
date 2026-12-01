@@ -17,7 +17,7 @@ Moving a row is deliberate: update the test's pins and this table together.
 | `automatic` | `Automatic.prooflang` | 10 | 12 | 83% | 12 |
 | `induction(on = x)` | `Induction.prooflang` | 8 | 9 | 89% | 9 |
 | `simplify` / `rewrite` | `Simplify.prooflang` | 8 | 9 | 89% | 9 |
-| `search(depth, timeout)` | `Search.prooflang` | 7 | 8 | 88% | 8 |
+| `search(depth, timeout)` | `Search.prooflang` | 10 | 11 | 91% | 11 |
 
 `Support.prooflang` holds the definitions and helper lemmas, proved by
 explicit tactics. It is not a strategy benchmark.
@@ -47,12 +47,16 @@ and its statement linked back by hash (`doc/independent_verification.md`).
     `Nat.dvd_trans`, …), their premises closed or found among the
     hypotheses;
   - induction on ℕ and on the project's inductive types (`Tree`), with
-    congruence on constructors.
+    congruence on constructors;
+  - for `strategy search` (since 0.50.0), the Mathlib snapshot's theorems
+    found by the shape of their conclusion, as Lean's `exact?` finds them
+    in the imports: `Nat.totient_prime`, `Nat.Prime.two_le`, and
+    `Nat.coprime_comm` (an `↔`, by its direction).
 
   All of these also work over the project's own definitions and types,
   recursive ones included. That is how the `gauss`, `sum_odd`, `pow2` and
   `Tree` induction steps close.
-- **Nothing needs Lean:** all 41 obligations are proved natively, the
+- **Nothing needs Lean:** all 44 obligations are proved natively, the
   `Support` lemmas' `by:` blocks included (since 0.17.0 a subset of
   Lean's tactics runs natively: `lib/src/native/native_tactics.dart`).
 

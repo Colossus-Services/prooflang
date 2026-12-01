@@ -161,8 +161,15 @@ false goal.
   baseline's 50) and `EulerAutomated.prooflang` (no shorter: the Finset
   steps stay cited), measured in their COMPARISON.md files.
 
-**Next:** a Mathlib-backed lemma index (offering Mathlib lemmas to `search`
-by shape), which the Euler example shows is the remaining lever.
+**Done in 0.50.0:** Mathlib's lemmas in `search`: Lean's `exact?` over
+the module's imports, its proof stored as an `exact` term, and natively
+the Mathlib snapshot's theorems by the shape of their conclusion. The
+automation benchmark's search module gained three obligations only
+Mathlib's lemmas close (10/11 with Lean, 11/11 natively).
+
+**Next:** Mathlib lemmas for the steps that need `apply` with a function
+argument (the Euler example's `Nat.Coprime.prod_left`), which `exact?`
+does not unify.
 
 ## Phase 6: standard library, started
 

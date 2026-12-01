@@ -7,6 +7,7 @@ import '../kernel/kernel_expr.dart';
 import '../kernel/kernel_level.dart';
 import '../kernel/kernel_name.dart';
 import '../kernel/kernel_type_checker.dart';
+import 'native_library.dart';
 import 'native_simplex.dart';
 
 part 'native_integer.dart';
@@ -79,6 +80,16 @@ final class NativeProver {
   /// the only ones whose recursor arithmetic computes at a constructor
   /// (`_reify`); a library type's stays an atom, as before.
   final Set<KName> projectInductives = {};
+
+  /// The library index of `strategy search` (since 0.50.0): the theorems
+  /// of [env] by the shape of their conclusion, built at the first search
+  /// (the snapshot's and the project's proved so far) and kept for the
+  /// build's other obligations.
+  NativeLemmaLibrary? _libraryResolved;
+
+  /// [_libraryResolved], built on first use.
+  NativeLemmaLibrary get library =>
+      _libraryResolved ??= NativeLemmaLibrary(env);
 
   /// How many denominators' positivity proofs are under way (since
   /// 0.27.0): proving `0 < d` for an atom `x / d` refutes again, over facts

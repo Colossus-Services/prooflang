@@ -388,9 +388,10 @@ statement linking and pins like any certificate.
   a "no" stays cheap; the kernel's check of the final proof is not
   budgeted that way.
 
-On the automation benchmark, **all 41 obligations are proved, certified
+On the automation benchmark, **all 44 obligations are proved, certified
 and verified with no Lean installed** (16 in 0.7.0, 25 in 0.8.0, 29 in
-0.9.0, 30 in 0.11.0, 32 in 0.13.0, 34 in 0.14.0, 38 in 0.16.0; see
+0.9.0, 30 in 0.11.0, 32 in 0.13.0, 34 in 0.14.0, 38 in 0.16.0, 41 until
+0.49.0; the three added in 0.50.0 are closed by Mathlib lemmas; see
 `example/automation/README.md`, pinned by
 `test/native/native_benchmark_test.dart`), its hand-written `by:` blocks
 included. Five of them are obligations Lean's strategies leave open:

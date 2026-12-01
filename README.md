@@ -47,14 +47,14 @@ ProofLang's kernel. It covers:
   indexed families (since 0.48.0) and reflexive types (since 0.49.0), but
   not yet mutual or nested ones.
 
-Every example project listed below, and the 41-obligation automation
+Every example project listed below, and the 44-obligation automation
 benchmark, is proved this way in full. Anything outside the fragment
 still needs Lean to find its proof
 ([`doc/independent_verification.md`](doc/independent_verification.md)).
 
 ## Status
 
-Version 0.49.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.50.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -67,7 +67,8 @@ Version 0.49.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   Lean → ProofLang → Lean round-trip suite.
 - **Phase 5, proof automation:** structured `have` proofs, `calc` chains,
   and the `induction`, `simplify`, `rewrite` and `search` strategies. The
-  search finds lemmas by the shape of their conclusion and replays the
+  search finds the project's lemmas by the shape of their conclusion, and
+  (since 0.50.0) Mathlib's through Lean's `exact?`, and replays the
   scripts it found. A benchmark pins what each strategy closes.
 - **Phase 6, the standard library, started:** finite sets, NumberTheory,
   Analysis, functions, topology and matrices.
@@ -139,13 +140,13 @@ dart run bin/prooflang.dart verify example/lean_to_prooflang/euler --offline
 # (recursive definitions by proof, structures and laws since 0.12.0):
 dart run bin/prooflang.dart verify example/benchmark --offline
 
-# Build WITHOUT Lean: ProofLang proves the natural-number fragment itself
+# Build WITHOUT Lean: ProofLang proves its fragment itself
 dart run bin/prooflang.dart build example/automation --native
-#   Native: 41 proved without Lean, 0 need Lean (…)
+#   Native: 44 proved without Lean, 0 need Lean (…)
 # Again: since 0.47.0 the earlier build's proofs are reused, each checked by
 # the kernel again (generated/native-cache/; --no-cache to prove afresh)
 dart run bin/prooflang.dart build example/automation --native
-#   Native: 41 proved without Lean, 0 need Lean, 41 from the cache (…)
+#   Native: 44 proved without Lean, 0 need Lean, 44 from the cache (…)
 
 # Why a proof failed: the failing claim, its goal and context, and what was
 # tried there (natively: the prover's strategies, lemmas, rewrites; with
