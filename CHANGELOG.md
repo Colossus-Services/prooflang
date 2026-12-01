@@ -11,8 +11,10 @@ reading Lean.
   - its span;
   - its context and goal, printed and as IR;
   - its proof as given;
-  - its last verdict, with the reason: Lean's records first, else those of
-    the last build without Lean, else `unbuilt`.
+  - its last verdict, with the reason: the newer of Lean's record and the
+    last native build's for this goal, else `unbuilt`; `edited` (with the
+    previous verdict) when the source changed since, the id hashing the
+    goal alone.
 
   `--format json` is one document, pinned by
   `test/golden/cli/obligations.json`.
@@ -25,7 +27,13 @@ reading Lean.
   - `--apply` writes a verified candidate into the source file.
   - A `by:` block checked natively is never applied: there, a block the
     tactics do not run goes to the prover, which may prove the statement
-    though Lean rejects the block.
+    though Lean rejects the block (the JSON says `"tacticsChecked":
+    false`).
+  - An id several theorems' goals share is refused, their names listed.
+  - The copy holds the project's modules, its `prooflang.toml` and its
+    `generated/` caches; with Lean, the project's Mathlib is passed on
+    (`--lean-packages` too). A candidate that stops the build (one that
+    does not parse) is refused with its diagnostics.
 - **Native records:** `build --native` and `verify --offline` now save
   their records too, in `.prooflang/verification-native.json`, beside
   Lean's, which they never replace.

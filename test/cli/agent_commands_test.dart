@@ -176,6 +176,98 @@ theorem hard(n ∈ ℕ): n * n > n
     expect(module().readAsStringSync(), source);
   });
 
+  test(
+    'a source edited since the build: its verdicts are not trusted',
+    () async {
+      // The id hashes the goal alone: with the proof gone, the old record
+      // would still match.
+      module().writeAsStringSync(source);
+      await run(['build', tmp.path, '--native']);
+      module().writeAsStringSync(
+        source.replaceFirst('proof easy: strategy automatic\n', ''),
+      );
+      // Later than the records, whatever the file system's time resolution.
+      module().setLastModifiedSync(
+        DateTime.now().add(const Duration(minutes: 1)),
+      );
+      final o = await listed();
+      expect(o['M.easy']!['lastBuild'], {
+        'status': 'edited',
+        'previous': 'verified',
+      });
+    },
+  );
+
+  test('an id two theorems share is refused, their names listed', () async {
+    module().writeAsStringSync(
+      '$source\ntheorem easy_again(n ∈ ℕ): n + 0 = n\n',
+    );
+    final id = (await listed(all: true))['M.easy']!['id'] as String;
+    final (code, _, err) = await run([
+      'submit',
+      id,
+      tmp.path,
+      '--native',
+      '--strategy',
+      'automatic',
+      '--apply',
+    ]);
+    expect(code, isNot(0));
+    expect(err, contains('M.easy, M.easy_again'));
+  });
+
+  test('a candidate that does not parse says why', () async {
+    module().writeAsStringSync(source);
+    final (code, json, _) = await run([
+      'submit',
+      'M.open_one',
+      tmp.path,
+      '--native',
+      '--strategy',
+      'serch(depth = 2)',
+      '--format',
+      'json',
+    ]);
+    expect(code, isNot(0));
+    final reason = (jsonDecode(json) as Map)['reason'] as String;
+    expect(reason, contains('serch'));
+  });
+
+  test(
+    'natively, a by: block is reported with its tactics unchecked',
+    () async {
+      module().writeAsStringSync(source);
+      final (_, json, _) = await run([
+        'submit',
+        'M.open_one',
+        tmp.path,
+        '--native',
+        '--by',
+        'omega',
+        '--format',
+        'json',
+      ]);
+      expect(jsonDecode(json), containsPair('tacticsChecked', false));
+    },
+  );
+
+  test('only the project\'s modules are copied, not stray files', () async {
+    // A broken file in a subdirectory is no module of M's project.
+    module().writeAsStringSync(source);
+    Directory(p.join(tmp.path, 'scratch')).createSync();
+    File(p.join(tmp.path, 'scratch', 'Broken.prooflang'))
+        .writeAsStringSync('module Broken\n\ntheorem :\n');
+    final (code, out, _) = await run([
+      'submit',
+      'M.open_one',
+      module().path,
+      '--native',
+      '--strategy',
+      'automatic',
+    ]);
+    expect(code, 0, reason: out);
+  });
+
   test('the JSON format is pinned by a golden', () async {
     // Regenerate with UPDATE_GOLDENS=1, deliberately: agents read it.
     const fixture = 'test/fixtures/obligations';
