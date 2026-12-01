@@ -347,7 +347,7 @@ void main() {
         out,
         contains(
           '| (intros; simp only [Finset.sum_range_succ, '
-          'Finset.sum_range_zero] at *; (first | done | ring | linarith); '
+          'Finset.sum_range_zero] at *; (first | done | ring1 | linarith); '
           'done)',
         ),
       );
@@ -361,6 +361,13 @@ void main() {
         'proof t: strategy automatic\n',
       );
       expect(plain, isNot(contains('Finset.sum_range_succ')));
+      // A sum at ℕ keeps its portfolio: the native prover splits only ℝ's.
+      final naturals = lean(
+        'theorem t(f: ℕ → ℕ, m ∈ ℕ): (∑ k ∈ range(m + 1): f(k)) = '
+        '(∑ k ∈ range(m): f(k)) + f(m)\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(naturals, isNot(contains('Finset.sum_range_succ')));
     });
 
     test('field_simp is the last alternative, and its module imported', () {

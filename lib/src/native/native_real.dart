@@ -184,6 +184,23 @@ extension _RealArithmetic on NativeProver {
     return out;
   }
 
+  /// Whether [e] mentions the constant named [name] anywhere (since
+  /// 0.46.0). For [_realRingByEquations]'s early exit, without reading the
+  /// goal's atoms.
+  static bool _mentionsConstant(Expr e, String name) => switch (e) {
+    Const(name: final n) => '$n' == name,
+    App(:final fn, :final arg) =>
+      _mentionsConstant(fn, name) || _mentionsConstant(arg, name),
+    Lam(:final type, :final body) || Pi(:final type, :final body) =>
+      _mentionsConstant(type, name) || _mentionsConstant(body, name),
+    Let(:final type, :final value, :final body) =>
+      _mentionsConstant(type, name) ||
+          _mentionsConstant(value, name) ||
+          _mentionsConstant(body, name),
+    Proj(:final of) => _mentionsConstant(of, name),
+    _ => false,
+  };
+
   /// `m` for [n] `m + 1` (`HAdd.hAdd ℕ ℕ ℕ _ m 1`) or `Nat.succ m`, else
   /// null. For [_sumFacts].
   static Expr? _predecessor(Expr n) {
@@ -298,6 +315,9 @@ extension _RealArithmetic on NativeProver {
     'HDiv.hDiv',
     'Inv.inv',
     'HPow.hPow',
+    // A finite sum (since 0.46.0, whose facts bring sums in bulk): it
+    // unfolds into the multisets' fold, none of the heads above.
+    'Finset.sum',
   };
 
   /// Whether atoms [a] and [b] can be definitionally equal, cheaply and
@@ -1169,6 +1189,9 @@ extension _RealArithmetic on NativeProver {
   /// Null otherwise. A closer of [NativeProver._close], near the top only.
   Expr? _realRingByEquations(TypeChecker tc, Expr goal, List<FVar> hyps) {
     if (!_realHelpersAvailable) return null;
+    // Without hypotheses, only a goal's sums give equations ([_sumFacts]):
+    // none, nothing to read.
+    if (hyps.isEmpty && !_mentionsConstant(goal, 'Finset.sum')) return null;
     final (eq, sides) = appSpine(tc.whnfCore(goal));
     if (eq is! Const || '${eq.name}' != 'Eq' || sides.length != 3) return null;
     if (!_isReal(sides[0])) return null;

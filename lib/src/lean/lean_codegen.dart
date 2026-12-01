@@ -835,10 +835,12 @@ final class _ModuleWriter {
         // m, f k + f m`. Before `field_simp`, as cheap.
         if (goal != null && _mentionsBigSum(goal)) {
           // (`done` first: the `simp only` may close the goal itself, as
-          // `a + b = a + b` once split.)
+          // `a + b = a + b` once split. `ring1`, not `ring`: Mathlib's
+          // `ring` falls back to `ring_nf`, which succeeds without closing
+          // the goal, and `first` would then never reach `linarith`.)
           _line(
             '$pad  | (intros; simp only [Finset.sum_range_succ, '
-            'Finset.sum_range_zero] at *; (first | done | ring | linarith); '
+            'Finset.sum_range_zero] at *; (first | done | ring1 | linarith); '
             'done)',
           );
         }
@@ -1531,13 +1533,31 @@ final class _ModuleWriter {
     'le_div_iff_of_neg',
   ];
 
-  /// Whether [t] has a finite sum (`∑`) anywhere, for the portfolio's
-  /// alternative that expands one over `range` (since 0.46.0): every other
-  /// goal's portfolio stays as it was.
+  /// Whether [t] has a finite sum of reals over `range(n)` anywhere (`∑ k
+  /// ∈ range(n): f(k)` at ℝ), for the portfolio's alternative that splits
+  /// one (since 0.46.0), what the native prover does there: a sum over
+  /// another set, or at ℕ or ℤ, keeps the portfolio as it was.
   static bool _mentionsBigSum(IrTerm t) {
     var found = false;
     visitTerm(t, (s, _) {
-      if (s is IrConst && s.ref == Prelude.bigSum.ref) found = true;
+      if (found || s is! IrApp) return;
+      // The application's spine: `∑ α β S f`.
+      final args = <IrTerm>[];
+      IrTerm head = s;
+      while (head is IrApp) {
+        args.insert(0, head.arg);
+        head = head.fn;
+      }
+      if (head is! IrConst || head.ref != Prelude.bigSum.ref) return;
+      final real = args.any((a) => a is IrConst && a.ref == Prelude.real.ref);
+      final overRange = args.any((a) {
+        var h = a;
+        while (h is IrApp) {
+          h = h.fn;
+        }
+        return h is IrConst && h.ref == Prelude.range.ref;
+      });
+      if (real && overRange) found = true;
     });
     return found;
   }

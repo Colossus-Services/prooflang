@@ -68,9 +68,10 @@ proof partial_le:
           rw [Finset.sum_range_succ, Finset.sum_range_succ]
           linarith [h m]
 
--- The comparison test's bound: nonnegative terms below terms whose
--- partial sums are bounded have bounded partial sums (which increase, by
--- `partial_mono`: so they converge, by the reals' completeness).
+-- The comparison test's bound: terms below terms whose partial sums are
+-- bounded have bounded partial sums, of any sign. For nonnegative terms
+-- they also increase (`partial_mono`), so they converge, by the reals'
+-- completeness.
 theorem comparison_bounded(a, b: ℕ → ℝ, B ∈ ℝ, hab: ∀ k ∈ ℕ: a(k) ≤ b(k), hB: ∀ n ∈ ℕ: (∑ k ∈ range(n): b(k)) ≤ B, n ∈ ℕ):
     (∑ k ∈ range(n): a(k)) ≤ B
 

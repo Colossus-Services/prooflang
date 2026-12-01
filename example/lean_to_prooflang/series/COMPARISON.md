@@ -8,8 +8,8 @@ first analysis course meets them:
 - `∑ k < n, 1 / ((k + 1)(k + 2)) = 1 − 1 / (n + 1)`, and its limit 1;
 - the partial sums of nonnegative terms increase;
 - term by term, partial sums compare, and so the comparison test's bound:
-  nonnegative terms below terms whose partial sums are bounded have
-  bounded partial sums.
+  terms below terms whose partial sums are bounded have bounded partial
+  sums (of any sign: with nonnegative terms, they also increase).
 
 The sums are Mathlib's `Finset.sum` over `range(n)` (`∑ k ∈ range(n):
 f(k)`); convergence is a ProofLang definition. The comparison test is
