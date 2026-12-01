@@ -9,7 +9,11 @@ Faster repeated native builds.
   again. An entry is keyed by the ProofLang version, the snapshot's digest,
   the declaration, its module's generated Lean (which holds every proof
   plan) and its statement's term. Nothing in it is trusted: a tampered
-  proof fails the kernel, and a cached failure only says "needs Lean".
+  proof fails the kernel, a damaged entry reads as missing, and a cached
+  failure only says "needs Lean". A failure is reused only when every
+  module's text and the native prover's own sources are as they were (a
+  lemma proved since in another module, or a prover changed within a
+  version, tries it again); a proof needs neither, the kernel checking it.
   `--explain` proves the failures again for their reasons; `--no-cache`
   neither reads nor writes it. The summary line counts what came from it
   (`…, 41 from the cache`).
@@ -17,7 +21,7 @@ Faster repeated native builds.
   one term (`writeTerm`, `readTerm`), with no declaration: the cache's
   format.
 - **`--explain` names the slowest obligations** of a native build, with
-  their times.
+  their times: those the prover worked on, not the cache's answers.
 - **What it saves, and what it does not.** On the sequences example a
   second build takes 6.1 s instead of 8.2 s, on the automation example 5.8
   s instead of 6.6 s: the proving. The rest is the snapshot's kernel check

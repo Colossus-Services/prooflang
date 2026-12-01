@@ -44,8 +44,9 @@ final class NativeBuildResult {
   /// manifest.
   final Map<String, List<String>> explanations;
 
-  /// How long each obligation took, in milliseconds (since 0.47.0): the
-  /// CLI's `--explain` names the slowest.
+  /// How long each obligation the prover worked on took, in milliseconds
+  /// (since 0.47.0; not those the cache answered): the CLI's `--explain`
+  /// names the slowest.
   final Map<String, int> timings;
 
   /// How many obligations the proof cache answered, and how many it did
@@ -117,6 +118,30 @@ List<String> _loadSnapshot(String file) {
   }
 }
 
+/// The digest of the native prover's sources (`lib/src/native/*.dart`),
+/// so a cached failure is tried again once the prover changes, within a
+/// version too (since 0.47.0); a fresh value, never matching, when they
+/// cannot be read. For [buildNative]'s [NativeProofCache] context.
+String _nativeSourcesDigest() {
+  try {
+    final uri = Isolate.resolvePackageUriSync(
+      Uri.parse('package:prooflang/src/native/native_prover.dart'),
+    );
+    if (uri == null) throw const FileSystemException('unresolved');
+    final files =
+        Directory(p.dirname(File.fromUri(uri).path))
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.dart'))
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    final bytes = <int>[for (final f in files) ...f.readAsBytesSync()];
+    return sha256.convert(bytes).toString();
+  } on FileSystemException {
+    return 'unreadable ${DateTime.now().microsecondsSinceEpoch}';
+  }
+}
+
 /// Whether any of the generated modules [outputs] uses ℝ or sets: then
 /// [buildNative] needs the Mathlib snapshot ([loadMathlibSnapshot]). The
 /// code generator imports their library modules (`Prelude.real`'s,
@@ -182,7 +207,22 @@ NativeBuildResult buildNative({
   // re-checked by the kernel: [NativeProofCache].
   final cache = cacheDirectory == null
       ? null
-      : NativeProofCache.open(cacheDirectory, prooflangVersion, snapshotDigest);
+      : NativeProofCache.open(
+          cacheDirectory,
+          prooflangVersion,
+          snapshotDigest,
+          // A cached failure stands only for the same modules and prover.
+          context: sha256
+              .convert(
+                utf8.encode(
+                  [
+                    for (final o in outputs) moduleTextHash(o.text),
+                    _nativeSourcesDigest(),
+                  ].join('\n'),
+                ),
+              )
+              .toString(),
+        );
   // How long each obligation took (since 0.47.0), for `--explain`.
   final timings = <String, int>{};
   final kernel = Kernel(snapshot.env);
@@ -293,6 +333,7 @@ NativeBuildResult buildNative({
     final moduleHash = moduleTextHash(o.text);
     for (final a in o.audits) {
       final watch = Stopwatch()..start();
+      final hitsBefore = cache?.hits ?? 0;
       final reason = _proveOne(
         a,
         elaborator,
@@ -304,7 +345,11 @@ NativeBuildResult buildNative({
         moduleHash: moduleHash,
         explain: explain,
       );
-      timings[a.leanName] = watch.elapsedMilliseconds;
+      // The prover's time only: an answer from the cache took none of it,
+      // and would rank the costly proofs as the cheapest.
+      if ((cache?.hits ?? 0) == hitsBefore) {
+        timings[a.leanName] = watch.elapsedMilliseconds;
+      }
       if (reason == null) {
         proved.add(a.leanName);
         ids[a.leanName] = a.obligation.id;

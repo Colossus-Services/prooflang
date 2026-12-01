@@ -40,25 +40,42 @@ final class NativeProofCache {
   final String salt;
 
   /// Key → `{"proof": [lines]}` (a `PLTERM 1` term) or `{"unproved":
-  /// reason}`. Loaded from [path]; the build's results replace it on
-  /// [save], so entries of obligations no longer built are dropped.
+  /// reason, "context": digest}`. Loaded from [path]; the build's results
+  /// replace it on [save], so entries of obligations no longer built are
+  /// dropped.
   final Map<String, Object?> _entriesLoadedCache;
 
-  /// The entries this build used or made, written by [save].
-  final Map<String, Object?> _entriesKept = {};
+  /// The entries this build used or made, written by [save] as the next
+  /// build's cache.
+  final Map<String, Object?> _entriesKeptCache = {};
+
+  /// What a cached failure must have been decided under to be reused:
+  /// every module's text and the native prover's own sources
+  /// ([NativeProofCache.open]'s `context`). A proof needs none of it (the
+  /// kernel checks it again), but a failure is never checked: a lemma in
+  /// another module proved since, or a prover improved within a version,
+  /// must try it again.
+  final String _contextResolved;
 
   /// How many obligations the cache answered, and how many it did not.
   int hits = 0, misses = 0;
 
-  NativeProofCache._(this.path, this.salt, this._entriesLoadedCache);
+  NativeProofCache._(
+    this.path,
+    this.salt,
+    this._entriesLoadedCache,
+    this._contextResolved,
+  );
 
   /// The cache in [directory] (read when there, else empty), for builds of
-  /// [version] against the snapshot of [snapshotDigest].
+  /// [version] against the snapshot of [snapshotDigest]. [context] is the
+  /// digest a cached failure must match to be reused (`_contextResolved`).
   factory NativeProofCache.open(
     String directory,
     String version,
-    String snapshotDigest,
-  ) {
+    String snapshotDigest, {
+    String context = '',
+  }) {
     final path = p.join(directory, fileName);
     final salt = sha256.convert(utf8.encode('$version\n$snapshotDigest'));
     var entries = <String, Object?>{};
@@ -75,7 +92,7 @@ final class NativeProofCache {
     } on FormatException {
       // A damaged cache is an empty one.
     }
-    return NativeProofCache._(path, '$salt', entries);
+    return NativeProofCache._(path, '$salt', entries, context);
   }
 
   /// The key of [leanName]'s obligation, its statement [statement] in the
@@ -89,30 +106,37 @@ final class NativeProofCache {
   /// malformed one).
   Expr? proof(String key) {
     final entry = _entriesLoadedCache[key];
-    if (entry is! Map || entry['proof'] is! List) return null;
+    if (entry is! Map) return null;
+    final lines = entry['proof'];
+    // Only strings: a damaged entry is a missing one, never a crash.
+    if (lines is! List || !lines.every((l) => l is String)) return null;
     try {
-      return readTerm((entry['proof'] as List).cast<String>());
+      return readTerm(lines.cast<String>());
     } on CertificateError {
       return null;
     }
   }
 
-  /// The cached reason the obligation under [key] was not proved, or null.
+  /// The cached reason the obligation under [key] was not proved, or null:
+  /// also when it was decided in another context (`_contextResolved`).
   String? unproved(String key) {
     final entry = _entriesLoadedCache[key];
-    return entry is Map && entry['unproved'] is String
+    return entry is Map &&
+            entry['unproved'] is String &&
+            entry['context'] == _contextResolved
         ? entry['unproved'] as String
         : null;
   }
 
   /// Records [proof] under [key], for the next build.
   void putProof(String key, Expr proof) {
-    _entriesKept[key] = {'proof': writeTerm(proof)};
+    _entriesKeptCache[key] = {'proof': writeTerm(proof)};
   }
 
-  /// Records that the obligation under [key] was not proved, and why.
+  /// Records that the obligation under [key] was not proved, and why, in
+  /// this build's context.
   void putUnproved(String key, String reason) {
-    _entriesKept[key] = {'unproved': reason};
+    _entriesKeptCache[key] = {'unproved': reason, 'context': _contextResolved};
   }
 
   /// Writes this build's entries to [path] (best effort: a cache that
@@ -125,7 +149,7 @@ final class NativeProofCache {
           jsonEncode({
             'version': formatVersion,
             'salt': salt,
-            'entries': _entriesKept,
+            'entries': _entriesKeptCache,
           }),
         );
     } on FileSystemException {

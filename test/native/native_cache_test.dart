@@ -34,13 +34,14 @@ proof open_one:
     strategy automatic
 ''';
 
-  /// Builds the one-module project of [text] natively; its stdout.
+  /// Builds the project with [text] in [file] natively; its output.
   Future<String> build(
     String text, {
     bool explain = false,
     bool cache = true,
+    String file = 'M.prooflang',
   }) async {
-    File(p.join(tmp.path, 'M.prooflang')).writeAsStringSync(text);
+    File(p.join(tmp.path, file)).writeAsStringSync(text);
     final out = StringBuffer(), err = StringBuffer();
     await runCli(
       [
@@ -96,6 +97,63 @@ proof open_one:
       contains('Native: 1 proved without Lean, 1 need Lean, 1 from the cache'),
     );
     expect(out, contains('✓ verified  M.plus'));
+  });
+
+  test('a damaged entry is a missing one, not a crash', () async {
+    await build(source);
+    final json = jsonDecode(cacheFile().readAsStringSync()) as Map;
+    final entries = (json['entries'] as Map).cast<String, Object?>();
+    for (final k in entries.keys) {
+      entries[k] = {
+        'proof': ['PLTERM 1', 3],
+      };
+    }
+    cacheFile().writeAsStringSync(jsonEncode(json));
+    final out = await build(source);
+    expect(out, contains('Native: 1 proved without Lean, 1 need Lean ('));
+  });
+
+  test('a failure is tried again once another module changes', () async {
+    // `B.later` needs Lean; editing `A` (which it imports) may change that,
+    // so its verdict is not reused, while `B.now`'s proof is (the kernel
+    // checks it again).
+    File(p.join(tmp.path, 'A.prooflang')).writeAsStringSync('''
+module A
+
+theorem first(a ∈ ℕ): a ≤ a + 1
+proof first:
+    strategy automatic
+''');
+    const b = '''
+module B
+
+import A
+
+theorem now(a ∈ ℕ): a + 0 = a
+proof now:
+    strategy automatic
+
+theorem later(a ∈ ℕ): a * a = a
+proof later:
+    strategy automatic
+''';
+    await build(b, file: 'B.prooflang');
+    final again = await build(b, file: 'B.prooflang');
+    expect(again, contains('3 from the cache'));
+    File(p.join(tmp.path, 'A.prooflang')).writeAsStringSync('''
+module A
+
+theorem first(a ∈ ℕ): a ≤ a + 1
+proof first:
+    strategy automatic
+
+theorem second(a ∈ ℕ): a ≤ a + 2
+proof second:
+    strategy automatic
+''');
+    final edited = await build(b, file: 'B.prooflang');
+    // `A`'s both proved afresh, `B.later` tried again: `B.now` alone.
+    expect(edited, contains('1 from the cache'));
   });
 
   test('an edited module misses: its entries are proved again', () async {
