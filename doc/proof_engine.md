@@ -138,10 +138,11 @@ the oracle with no re-elaboration.
 - **The library** (since 0.50.0): once per search, on the goal as stated
   (only `intro`s before it, no `∀` left), Lean's `exact?`, which looks the
   goal up among every lemma the module imports (Mathlib's included) and
-  closes the premises from the hypotheses. It is deferred until the
-  search is about to expand a state two steps past that one (or has
-  nothing left), and needs 3 s left; its budget is 200 000 000
-  heartbeats, its first call in a file indexing the imports. What it
+  closes the premises from the hypotheses. It runs after the search has
+  failed, on its own budget of 200 000 000 heartbeats rather than the
+  time limit (its first call in a file indexes the imports, which within
+  the limit took the time the other steps needed), so a failing search
+  takes longer than its limit. What it
   finds is stored as `exact <term>`, the proof term printed on one line
   (β-reduced, its proofs shown), when that elaborates back, else as
   `exact?`; a find that depends on `sorry` is none. So `φ(p) = p - 1`

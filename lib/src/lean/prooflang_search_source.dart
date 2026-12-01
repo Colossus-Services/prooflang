@@ -122,18 +122,14 @@ def lemmaSteps (lemmas : Array String) : Array String × Array String :=
 (since 0.50.0): `exact?` looks the goal up in Lean's index of the
 imported declarations' conclusions, then closes the premises from the
 hypotheses. Tried once per search, on the goal as stated (only `intro`s
-before it, no `∀` left), deferred until the search goes past that state
-(see [search]); deeper, the lemma steps above cover what ProofLang's own
-index offers. -/
+before it, no `∀` left), after the search has failed (see [search]);
+deeper, the lemma steps above cover what ProofLang's own index offers. -/
 def libraryStep : String := "exact?"
 
-/-- The heartbeat budget (in thousands) of [libraryStep]: building the
-index of the imports takes most of it, once per file. -/
+/-- The heartbeat budget (in thousands) of [libraryStep], its only limit
+(it runs after the search's time limit): building the index of the imports
+takes most of it, once per file. -/
 def libraryHeartbeats : Nat := 200000
-
-/-- The time the search must have left to start [libraryStep] (in ms): a
-heartbeat budget does not stop it at the deadline. -/
-def libraryMinMs : Nat := 3000
 
 /-- Parses and runs one tactic, with its own heartbeat budget [heartbeats]
 (in thousands: so one slow step cannot exhaust the declaration's), on the
@@ -201,12 +197,10 @@ def libraryScript (goal : MVarId) (before : Tactic.SavedState) :
     after.restore (restoreInfo := true)
     return some libraryStep
 
-/-- [libraryStep] on [node]'s state (its goal as stated), within the
-search's [deadline] (only with [libraryMinMs] left): the script that
-closes the goal, or none. The state is [node]'s again when none. For
-[search], which runs it once, deferred. -/
-def tryLibrary (node : Node) (deadline : Nat) : TacticM (Option (Array String)) := do
-  if (← IO.monoMsNow) + libraryMinMs > deadline then return none
+/-- [libraryStep] on [node]'s state (its goal as stated), on
+[libraryHeartbeats]: the script that closes the goal, or none. The state
+is [node]'s again when none. For [search], once it has failed. -/
+def tryLibrary (node : Node) : TacticM (Option (Array String)) := do
   node.state.restore (restoreInfo := true)
   let some g := (← getGoals).head? | return none
   let ok ← tryCatchRuntimeEx (do runStep libraryStep libraryHeartbeats; pure true)
@@ -237,16 +231,13 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
   let mut seen : Std.HashSet String := {}
   seen := seen.insert (← goalsKey)
   let mut tried : Nat := 0
-  -- The library search, once per search and deferred (since 0.50.0): the
-  -- first node whose goal is as stated (only `intro`s before it, no `∀`
-  -- left) is kept, and [libraryStep] runs on it when the search is about
-  -- to expand a node two steps past it (the nodes one step past it that
-  -- score better are expanded first), or has nothing left. A goal the
-  -- steps close one level down (`∃ n, n > 3` by `constructor;
-  -- constructor`) never pays for it: `exact?` over every lemma concluding
-  -- an `∃` can take a 5 s limit.
+  -- The library search (since 0.50.0): the first node whose goal is as
+  -- stated (only `intro`s before it, no `∀` left) is kept, and
+  -- [libraryStep] runs on it once, after the search has failed, on its own
+  -- heartbeat budget, not the time limit: within it, `exact?` (whose first
+  -- call in a file indexes the imports) took the time a search needed for
+  -- what its steps find (`gauss_search`, `exists_gt_three`).
   let mut libraryNode : Option Node := none
-  let mut libraryTried := false
   while !frontier.isEmpty do
     if (← IO.monoMsNow) > deadline then break
     -- Pop the node closest to done.
@@ -260,16 +251,6 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
     let some node := frontier[bi]? | break
     frontier := frontier.eraseIdxIfInBounds bi
     if node.script.size ≥ maxScript then continue
-    -- Two steps past the as-stated node: its library search first.
-    let past := (node.script.filter (!·.startsWith "intro ")).size
-    if let some ln := libraryNode then
-      if !libraryTried && past ≥ 2 then
-        libraryTried := true
-        tried := tried + 1
-        if let some script ← tryLibrary ln deadline then
-          let tag := if key.isEmpty then "" else s!" ({key})"
-          logInfo m!"ProofLang search found{tag}: {String.intercalate "; " script.toList}"
-          return
     node.state.restore (restoreInfo := true)
     let goalsBefore := (← getGoals).length
     -- Cheap, then the goal's own and the lemmas', then the expensive ones
@@ -305,14 +286,13 @@ def search (depth timeoutMs : Nat) (lemmas : Array String) (key : String := "") 
       if seen.contains stateKey then continue
       seen := seen.insert stateKey
       frontier := frontier.push { state := ← saveState, script, score := ← score, cost }
-  -- Nothing left to expand: the library search, if it has not run.
+  -- The search failed: the library search, on its own budget.
   if let some ln := libraryNode then
-    if !libraryTried then
-      tried := tried + 1
-      if let some script ← tryLibrary ln deadline then
-        let tag := if key.isEmpty then "" else s!" ({key})"
-        logInfo m!"ProofLang search found{tag}: {String.intercalate "; " script.toList}"
-        return
+    tried := tried + 1
+    if let some script ← tryLibrary ln then
+      let tag := if key.isEmpty then "" else s!" ({key})"
+      logInfo m!"ProofLang search found{tag}: {String.intercalate "; " script.toList}"
+      return
   root.restore (restoreInfo := true)
   throwError "ProofLang search: no proof within depth {depth} and {timeoutMs} ms \
     ({tried} steps tried)"

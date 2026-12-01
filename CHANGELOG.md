@@ -10,10 +10,11 @@ closes 10 of its 11 (7 of 8 before), and the native build all 11.
   (only `intro`s before it, no `∀` left), the search runs Lean's `exact?`.
   It looks the goal up among every lemma the module imports and closes the
   premises from the hypotheses.
-  - It is deferred until the search is about to expand a state two steps
-    past that one, or has nothing left, and needs 3 s left: `exact?` on a
-    goal the steps close one level down (`∃ n, n > 3`) could take a 5 s
-    limit, and its first call in a file indexes the imports.
+  - It runs after the search has failed, on its own heartbeat budget
+    rather than the time limit: within the limit, `exact?` (whose first
+    call in a file indexes the imports) took the time a search needed for
+    what its other steps find (`gauss_search`, `exists_gt_three` on CI).
+    A search that fails therefore takes longer than its limit.
   - What it found is stored for replay as `exact <term>`: the proof term
     printed on one line, β-reduced, its proofs shown (`exact
     Nat.totient_prime hp`, `exact Nat.coprime_comm.mp h`), when that
