@@ -43,6 +43,14 @@ final class CertificateError implements Exception {
 CheckedCertificate checkCertificate(Iterable<String> lines) =>
     _CertificateReader().read(lines);
 
+/// Reads a `PLTERM 1` record set (since 0.47.0, written by `writeTerm`):
+/// one term as a certificate's `N`, `U` and `E` records, then `T <id>`.
+/// No declaration is read or checked: the term's constants are names, for
+/// a kernel that has them to check the term against (the native proof
+/// cache's entries, each re-checked by the kernel as a theorem's proof).
+/// [CertificateError] when malformed.
+Expr readTerm(Iterable<String> lines) => _CertificateReader().readTerm(lines);
+
 final class _CertificateReader {
   final kernel = Kernel();
   final _names = <int, KName>{0: KName.anonymous};
@@ -110,6 +118,40 @@ final class _CertificateReader {
       _roots,
       (d) => byString[d] ?? KName.parse(d),
     );
+  }
+
+  /// [readTerm]'s work: `N`, `U` and `E` records only, the term the last
+  /// line's `T <id>` names.
+  Expr readTerm(Iterable<String> lines) {
+    var first = true;
+    Expr? term;
+    for (final raw in lines) {
+      _line++;
+      final line = raw.trimRight();
+      if (first) {
+        if (line != 'PLTERM 1') _fail('not a version-1 ProofLang term');
+        first = false;
+        continue;
+      }
+      if (line.isEmpty) continue;
+      if (term != null) _fail('records after the term');
+      try {
+        final tag = line.split(' ').first;
+        switch (tag) {
+          case 'N' || 'U' || 'E':
+            _record(line);
+          case 'T':
+            term = _expr(line.split(' ')[1]);
+          default:
+            _fail('not a term record "$tag"');
+        }
+      } on CertificateError {
+        rethrow;
+      } on Object catch (e) {
+        _fail('malformed record ($e)');
+      }
+    }
+    return term ?? _fail('no term');
   }
 
   KName _name(String id) => _names[_u(id)] ?? _fail('unknown name #$id');
