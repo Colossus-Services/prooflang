@@ -1,3 +1,37 @@
+## 0.41.0
+
+More of the reals' completeness: the infimum, the supremum of a sequence,
+and `√2` as the least upper bound of the reals whose square is below 2.
+The completeness example has 16 obligations: all are proved with Lean, and
+all but `√2` also natively (its tactic proof's `show` goes through a set's
+definition, which the native tactics do not unfold).
+
+- **Polymorphic externs at ℝ:** `sInf` (`@InfSet.sInf ℝ
+  Real.instInfSet`) and `iSup` for a sequence (`@iSup ℝ ℕ
+  Real.instSupSet`), as `sSup` since 0.36.0. Each compiles natively to its
+  snapshot instance, links offline at exactly those implicit arguments, and
+  is refused at another type.
+- **`strategy automatic` knows the infimum:** `Inf(S) ≤ x` from `x ∈ S`
+  and a lower bound, and `b ≤ Inf(S)` from a lower bound `b` of a
+  nonempty `S` (`csInf_le`, `le_csInf`), natively and in Lean, as the
+  supremum's since 0.38.0.
+- **And `√t`:** `√t ≥ 0`, and `√t · √t = t` when `0 ≤ t`: a numeral by
+  itself (`norm_num` in Lean), else from the hypotheses (the negated goal
+  left out, as Lean's `linarith` sees them; `positivity` or `linarith` in
+  Lean). In Lean these and the supremum's and infimum's facts come in one
+  portfolio alternative, before one `linarith`, as the native one has
+  them together. Hypotheses that mention a set only through `Sup(S)` or
+  `Inf(S)` give neither's facts.
+- **The example:** `inf_bounds`, `inf_greatest`, `value_le_supseq` (`u(n)
+  ≤ ⨆ u` for bounded `u`), `supseq_values` (`⨆ u = Sup(Values(u))` by
+  definition), `sqrt_two_sup`, and an automated `inf_between`.
+- **New native helpers:** `csInf_le`, `le_csInf`, `le_ciSup`, `ciSup_le`,
+  `sqrt_nonneg'`, `mul_self_sqrt'`, `lt_of_not_ge`, and the `extern.sInf`,
+  `extern.iSup` instances; `Real.sqrt_pos` and `Real.mul_self_sqrt` in
+  the snapshot. Regenerated.
+- **Tests:** the infimum and `√` facts natively and in the generated
+  Lean, an `iSup` extern refused at another type, and the example.
+
 ## 0.40.0
 
 `strategy search` is faster in a large context. At each state it tries

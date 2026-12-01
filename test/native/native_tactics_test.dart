@@ -822,10 +822,11 @@ theorem square_plus_one(x ∈ ℝ): x^2 + 1 > 0
       expect(proves('product', 'nlinarith'), isTrue);
     });
 
-    test('a hint the prover could not invent is used', () {
-      // `sqrt x` is an atom: no square of it helps, only the hint does.
-      expect(proves('sqrt_bound', 'linarith'), isFalse);
+    test('a hint is used; since 0.41.0 `√x ≥ 0` needs none', () {
+      // Before 0.41.0 `sqrt x` was a bare atom, and only the hint helped.
+      // Now `linarith` knows `√t ≥ 0` of each `√t` it sees.
       expect(proves('sqrt_bound', 'linarith [Real.sqrt_nonneg x]'), isTrue);
+      expect(proves('sqrt_bound', 'linarith'), isTrue);
     });
 
     test('a hint that fails part-way does not sink the next', () {

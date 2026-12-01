@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.40.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.41.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -208,8 +208,10 @@ proof.
   ([`example/lean_to_prooflang/completeness/`](example/lean_to_prooflang/completeness/COMPARISON.md)).
   Mathlib's supremum by an extern: it bounds a set, is its least bound,
   has elements just below it, and a monotone bounded sequence converges to
-  the supremum of its values. Since 0.36.0, all 10 obligations are proved
-  with Lean and also without it, and `verify --offline` links them.
+  the supremum of its values; since 0.41.0 also the infimum, the supremum
+  of a sequence, and `√2` as a supremum. All 16 obligations are proved
+  with Lean, all but `√2` also without it, and `verify --offline` links
+  them.
 - **Number theory over the integers**
   ([`example/lean_to_prooflang/integers/`](example/lean_to_prooflang/integers/COMPARISON.md)).
   Divisibility with negatives, parity, Euclidean division (`/` and `%`),

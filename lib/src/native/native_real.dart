@@ -1605,9 +1605,18 @@ extension _RealArithmetic on NativeProver {
   ///   `S`, `hne` nonemptiness and `hub` a bound, `b` a real argument of
   ///   `hub`'s statement (`UpperBound(S, b)`).
   ///
-  /// For [_atomFacts]: what `strategy automatic` knows of the supremum.
-  List<Expr> _supremumFacts(TypeChecker tc, Expr s) =>
-      _supremumFactsCache[s] ??= _supremumFactsOf(tc, s);
+  /// With [infimum] (since 0.41.0), the same of `sInf S`, reversed:
+  /// `csInf_le hb hx : sInf S ≤ x` (`hb` a lower bound's `BddBelow S`) and
+  /// `le_csInf hne hlb : b ≤ sInf S` (`hlb` a lower bound `b`).
+  ///
+  /// For [_atomFacts]: what `strategy automatic` knows of the supremum and
+  /// the infimum.
+  List<Expr> _supremumFacts(TypeChecker tc, Expr s, {bool infimum = false}) =>
+      _supremumFactsCache[(s, infimum)] ??= _supremumFactsOf(
+        tc,
+        s,
+        infimum: infimum,
+      );
 
   /// The most candidates [_supremumFactsOf] checks for one set: each is a
   /// kernel check through `BddAbove`/`upperBounds` (since 0.38.0).
@@ -1619,10 +1628,12 @@ extension _RealArithmetic on NativeProver {
   static const _supremumCandidateFuel = 200000;
 
   /// [_supremumFacts], computed.
-  List<Expr> _supremumFactsOf(TypeChecker tc, Expr s) {
+  List<Expr> _supremumFactsOf(TypeChecker tc, Expr s, {required bool infimum}) {
     final memberships = <(FVar, Expr)>[];
     final others = <(FVar, Expr)>[];
-    const sup = 'SupSet.sSup';
+    final (element, bound) = infimum
+        ? ('csInf_le', 'le_csInf')
+        : ('le_csSup', 'csSup_le');
     for (final h in _linarithHyps) {
       final Expr type;
       try {
@@ -1638,10 +1649,10 @@ extension _RealArithmetic on NativeProver {
         memberships.add((h, args[4]));
         continue;
       }
-      // About `S` itself, not only through `Sup(S)` (`h: Sup(S) < 3`
-      // bounds nothing).
+      // About `S` itself, not only through `Sup(S)` or `Inf(S)` (`h:
+      // Sup(S) < 3` bounds nothing, for either).
       final all = _countTerm(type, s);
-      final insideSup = _countTerm(type, s, under: sup);
+      final insideSup = _countTerm(type, s, under: _boundOperators);
       if (all > insideSup) others.add((h, type));
     }
     // A candidate, if the kernel accepts it (the hypothesis is of the
@@ -1665,15 +1676,15 @@ extension _RealArithmetic on NativeProver {
     final out = <Expr>[];
     for (final (hb, _) in others) {
       for (final (hx, x) in memberships) {
-        final p = checked(mkApp(_helper('le_csSup'), [s, x, hb, hx]));
+        final p = checked(mkApp(_helper(element), [s, x, hb, hx]));
         if (p != null) out.add(p);
       }
     }
     for (final (hne, _) in others) {
       for (final (hub, type) in others) {
         if (hub == hne) continue;
-        for (final b in _boundCandidates(type, s)) {
-          final p = checked(mkApp(_helper('csSup_le'), [s, b, hne, hub]));
+        for (final b in _boundCandidates(type, s, lower: infimum)) {
+          final p = checked(mkApp(_helper(bound), [s, b, hne, hub]));
           if (p != null) out.add(p);
         }
       }
@@ -1682,21 +1693,22 @@ extension _RealArithmetic on NativeProver {
   }
 
   /// The `b`s a bound [type] may be about: the real arguments of a
-  /// definition's application (`UpperBound(S, b)`), or the right side of
-  /// the comparison an inline bound concludes (`∀ x, x ∈ S → x ≤ b`). For
-  /// [_supremumFactsOf]'s `csSup_le`.
-  static List<Expr> _boundCandidates(Expr type, Expr s) {
+  /// definition's application (`UpperBound(S, b)`), or the side of the
+  /// comparison an inline bound concludes (`∀ x, x ∈ S → x ≤ b`; with
+  /// [lower], `b ≤ x`). For [_supremumFactsOf]'s `csSup_le` (`le_csInf`).
+  static List<Expr> _boundCandidates(Expr type, Expr s, {bool lower = false}) {
     var t = type;
     while (t is Pi) {
       t = t.body;
     }
     if (!identical(t, type)) {
       final (le, args) = appSpine(t);
+      final side = lower ? 2 : 3;
       if (le is Const &&
           '${le.name}' == 'LE.le' &&
           args.length == 4 &&
-          !args[3].hasLooseBVars) {
-        return [args[3]];
+          !args[side].hasLooseBVars) {
+        return [args[side]];
       }
       return const [];
     }
@@ -1706,14 +1718,20 @@ extension _RealArithmetic on NativeProver {
     ];
   }
 
+  /// The supremum and the infimum: a hypothesis that mentions a set only
+  /// through either (`Sup(S) < 3`) is no bound on the set itself. For
+  /// [_supremumFactsOf], both kinds (since 0.41.0).
+  static const _boundOperators = {'SupSet.sSup', 'InfSet.sInf'};
+
   /// How many times [term] occurs in [e] (structurally); with [under], only
-  /// those inside an application of that constant (`sSup T`). For
+  /// those inside an application of one of those constants (`sSup T`). For
   /// [_supremumFactsOf], which looks at the hypotheses about the set itself.
-  static int _countTerm(Expr e, Expr term, {String? under}) {
+  static int _countTerm(Expr e, Expr term, {Set<String>? under}) {
     int go(Expr x, bool inside) {
       if (x == term) return under == null || inside ? 1 : 0;
       final (h, _) = appSpine(x);
-      final now = inside || (h is Const && '${h.name}' == under);
+      final now =
+          inside || (h is Const && (under?.contains('${h.name}') ?? false));
       return switch (x) {
         App(:final fn, :final arg) => go(fn, now) + go(arg, now),
         Lam(:final type, :final body) ||
@@ -1781,11 +1799,12 @@ extension _RealArithmetic on NativeProver {
       // product rule's context `ε / 3` came 26th, after the quotients and
       // `|·|`s of an equation before it, and the bound `|p + q + r| < ε`
       // from three `< ε / 3` then failed for want of `3 · (ε / 3) = ε`.
-      // Nor `sSup S` (since 0.38.0): its facts are what Lean's portfolio
-      // gives too, wherever the atom comes.
+      // Nor `sSup S` (since 0.38.0) and `sInf S` (since 0.41.0): their facts
+      // are what Lean's portfolio gives too, wherever the atom comes.
       if (i >= _maxFactAtoms &&
           !_isConstantQuotient(tc, atom, atoms) &&
-          '${h.name}' != 'SupSet.sSup') {
+          '${h.name}' != 'SupSet.sSup' &&
+          '${h.name}' != 'InfSet.sInf') {
         continue;
       }
       switch ('${h.name}') {
@@ -1812,6 +1831,46 @@ extension _RealArithmetic on NativeProver {
             if (helper != null) {
               add(mkApp(_helper(helper), [operands[4], operands[5]]));
             }
+          }
+        // `sInf S` (since 0.41.0): `csInf_le`, `le_csInf`.
+        case 'InfSet.sInf' when xs.length == 3 && _isReal(xs[0]):
+          for (final f in _supremumFacts(tc, xs[2], infimum: true)) {
+            add(f);
+          }
+        // `√a` (since 0.41.0): nonnegative, and `√a · √a = a` when `0 ≤ a`
+        // by linear arithmetic: a constant by itself (a negative one
+        // never), else from the hypotheses alone, not the negated goal, as
+        // the generated Lean's `linarith` sees them.
+        case 'Real.sqrt' when xs.length == 1:
+          final a = xs.single;
+          add(App(_helper('sqrt_nonneg\''), a));
+          final aPolynomial = _realPolynomial(_realTerm(tc, a, [...atoms]));
+          final constant =
+              aPolynomial != null && aPolynomial.keys.every((m) => m.isEmpty);
+          if (constant && (aPolynomial['']?.isNegative ?? false)) continue;
+          if (!constant && _denominatorProofs > 0) continue;
+          final hypotheses = constant
+              ? const <_RealFact>[]
+              : [
+                  for (final (proof, type) in _facts(tc, _linarithHyps))
+                    ..._realFactsOf(tc, proof, type),
+                ];
+          _denominatorProofs++;
+          final Expr? nonnegative;
+          try {
+            nonnegative = _realComparisonProof(
+              tc,
+              'le',
+              _realZero,
+              a,
+              hypotheses,
+              nonlinear: false,
+            );
+          } finally {
+            _denominatorProofs--;
+          }
+          if (nonnegative != null) {
+            add(mkApp(_helper('mul_self_sqrt\''), [a, nonnegative]));
           }
         // `sSup S` (since 0.38.0): what the hypotheses about `S` give, as
         // `le_csSup` and `csSup_le` state it ([_supremumFacts]).

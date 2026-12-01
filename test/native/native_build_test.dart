@@ -257,6 +257,67 @@ proof inline:
     expect(status['M.unbounded'], isNot('verified'));
   });
 
+  test('strategy automatic knows the infimum and √a (0.41.0)', () async {
+    final (out, _) = await build('''
+module M
+
+extern Inf(S: Set(ℝ)) → ℝ = sInf from Mathlib.Algebra.Order.Archimedean.Real.Basic
+
+definition LowerBound(S: Set(ℝ), b ∈ ℝ) → Prop:
+    ∀ x ∈ S: b ≤ x
+
+definition BoundedBelow(S: Set(ℝ)) → Prop:
+    ∃ b ∈ ℝ: LowerBound(S, b)
+
+theorem above(S: Set(ℝ), x ∈ ℝ, hS: BoundedBelow(S), hx: x ∈ S, h3: Inf(S) > 3): x > 3
+proof above:
+    strategy automatic
+
+theorem greatest(S: Set(ℝ), b ∈ ℝ, hne: ∃ y ∈ ℝ: y ∈ S, hb: LowerBound(S, b)): b - 1 < Inf(S)
+proof greatest:
+    strategy automatic
+
+theorem root(x ∈ ℝ): sqrt(2) * sqrt(2) + sqrt(x) ≥ 2
+proof root:
+    strategy automatic
+
+theorem mixed(S: Set(ℝ), x ∈ ℝ, hS: BoundedBelow(S), hx: x ∈ S): Inf(S) ≤ x + sqrt(2)
+proof mixed:
+    strategy automatic
+
+theorem negated(a ∈ ℝ, h: sqrt(a) * sqrt(a) < a): a < 0
+proof negated:
+    strategy automatic
+''', json: true);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    final status = {
+      for (final r in records.cast<Map<String, Object?>>())
+        r['declaration']: r['status'],
+    };
+    expect(status['M.above'], 'verified', reason: '${unproved()}');
+    expect(status['M.greatest'], 'verified', reason: '${unproved()}');
+    // `√2 · √2 = 2` (2 ≥ 0 by itself) and `√x ≥ 0`.
+    expect(status['M.root'], 'verified', reason: '${unproved()}');
+    // The infimum's fact and `√2`'s, together.
+    expect(status['M.mixed'], 'verified', reason: '${unproved()}');
+    // `0 ≤ a` only from the negated goal: not taken (Lean's `linarith`,
+    // before the goal is negated, could not take it either).
+    expect(status['M.negated'], isNot('verified'));
+  });
+
+  test('an extern of iSup at another type is refused (0.41.0)', () async {
+    await build('''
+module M
+
+extern SupN(u: ℕ → ℕ) → ℕ = iSup from Mathlib.Order.ConditionallyCompleteLattice.Basic
+
+theorem t(u: ℕ → ℕ): SupN(u) = SupN(u)
+proof t:
+    strategy automatic
+''');
+    expect('${unproved()['M.t']}', contains('no instance of it at this type'));
+  });
+
   test('never replaces the Lean-made certificate', () async {
     // What `build --certify` wrote stands for a Lean-made certificate.
     final lean = Directory(p.join(tmp.path, 'generated', 'certificate'))

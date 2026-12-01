@@ -76,6 +76,16 @@ bool _setOfRealsToReal(IrExtern e) =>
     e.params.single.binder.type == IrApp(Prelude.set.term, Prelude.real.term) &&
     e.type == Prelude.real.term;
 
+/// `(ℕ → ℝ) → ℝ`, as an extern declares it: one parameter, a real
+/// sequence (`⨆ n, u n` of `extern SupSeq(u: ℕ → ℝ) → ℝ = iSup`).
+bool _sequenceToReal(IrExtern e) {
+  if (e.params.length != 1 || e.type != Prelude.real.term) return false;
+  final t = e.params.single.binder.type;
+  return t is IrPi &&
+      t.binder.type == Prelude.nat.term &&
+      t.body == Prelude.real.term;
+}
+
 /// The polymorphic constants externs may name, by the name they write.
 final Map<String, PolymorphicExtern> polymorphicExterns = {
   'sSup': PolymorphicExtern(
@@ -84,5 +94,22 @@ final Map<String, PolymorphicExtern> polymorphicExterns = {
     implicitArguments: const ['Real', 'Real.instSupSet'],
     levels: const [LZero()],
     matchesSignature: _setOfRealsToReal,
+  ),
+  // Since 0.41.0: the infimum, and the supremum of a sequence's values
+  // (`iSup u` is `sSup (Set.range u)` by definition).
+  'sInf': PolymorphicExtern(
+    leanName: 'sInf',
+    constant: 'InfSet.sInf',
+    implicitArguments: const ['Real', 'Real.instInfSet'],
+    levels: const [LZero()],
+    matchesSignature: _setOfRealsToReal,
+  ),
+  'iSup': PolymorphicExtern(
+    leanName: 'iSup',
+    constant: 'iSup',
+    implicitArguments: const ['Real', 'Nat', 'Real.instSupSet'],
+    // `iSup.{u, v}` at `ℝ : Type` and `ℕ : Sort 1`.
+    levels: [const LZero(), LSucc(const LZero())],
+    matchesSignature: _sequenceToReal,
   ),
 };

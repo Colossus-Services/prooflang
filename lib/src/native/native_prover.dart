@@ -91,7 +91,7 @@ final class NativeProver {
   /// `linarith` under way: its rounds and `|·|` splits read the same atoms
   /// again, and each fact costs kernel checks. Replaced with
   /// [_linarithHyps].
-  Map<Expr, List<Expr>> _supremumFactsCache = {};
+  Map<(Expr, bool), List<Expr>> _supremumFactsCache = {};
 
   /// Whether `--explain` asks what was tried (since 0.37.0). The plan
   /// prover then sets [explanation] around each strategy goal.
