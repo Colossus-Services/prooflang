@@ -397,9 +397,11 @@ final class LeanToIr {
                 ? ContextKind.hypothesis
                 : ContextKind.variable);
       final name = scope.push(pi.name, domain);
+      // Variables and hypotheses (`{h: n > 0}`) alike; an instance entry
+      // stays explicit, as ProofLang's IR keeps it.
       final implicit =
           keepImplicitTheoremBinders &&
-          kind == ContextKind.variable &&
+          kind != ContextKind.instance &&
           !pi.info.isExplicit;
       context.add(
         IrContextEntry(

@@ -11,29 +11,35 @@ proved with Lean and natively (v0.47.0 proved none of them natively), and
   must be distinct parameters that nothing else depends on, and the
   result type must not depend on them. A constructor's implicit fields
   (`cons`'s `n`) are bound by the recursor's case though the arm does not
-  name them, and a recursive call's inferred index is the field's own. An
-  arm that reads the matched value or its indices is refused (inside the
-  recursor it would read the top-level value: a different function than
-  Lean's).
+  name them, and a recursive call's inferred index is the field's own. In
+  a recursive match, an arm that reads the matched value or its indices is
+  refused (inside the recursor it would read the top-level value: a
+  different function than Lean's).
 - **Native induction on indexed families:** on `v: Vec(α, n)` or a
   derivation `h: Le(a, b)`, its indices variables, the motive generalizes
   them, each case takes its constructor's indices and each induction
-  hypothesis its field's. A second attempt generalizes only the binders
-  that depend on the variable, as Lean's `induction` does, and then uses
-  the induction hypothesis by modus ponens.
+  hypothesis its field's. A binder before the variable that mentions an
+  index and that the goal uses (`w: Vec(α, n)` in `length(w)`) goes into
+  the motive too, as Lean's `induction` reverts it. When a binder after
+  the variable depends on it, a second attempt generalizes only such
+  binders, as Lean's `induction` does, and then uses the induction
+  hypothesis by modus ponens.
 - **Facts and arithmetic:** a hypothesis whose project definition
-  computes to a conjunction gives its parts (`allBelow(cons(x, xs), b)`),
-  and a definition that computes to a literal is that number
-  (`total(nil)`).
+  computes to a conjunction gives its two parts (`allBelow(cons(x, xs),
+  b)`), once: they are not split again (at a literal argument the
+  definition would unfold without end). A definition that computes to a
+  literal is that number (`total(nil)`).
 - **Offline linking:**
-  - a theorem's implicit binders (`{n ∈ ℕ}`) stay implicit in the native
-    statement and in its conversion back, so it links by hash (it did not
-    before, native or Lean-made);
+  - a theorem's implicit binders (`{n ∈ ℕ}`, `{h: n > 0}`) stay implicit
+    in the native statement and in its conversion back, so it links by
+    hash (it did not before, native or Lean-made);
   - Lean's compilation of a definition on an indexed family (`brecOn`) is
     proved equal to the native one with the indices generalized.
-- **Fixed:** a `match` on a project inductive type whose arm read the
-  matched value itself compiled natively to a different function than
-  Lean's; it is refused now, as it was for ℕ.
+- **Fixed:** a recursive `match` on a project inductive type whose arm
+  read the matched value itself compiled natively to a different function
+  than Lean's; it is refused now, as it was for ℕ. Without a recursive
+  call it still compiles (every case then runs at the top, where the two
+  agree).
 - **Limits:** a written-out vector (`cons(5, nil)`) leaves its implicit
   lengths to Lean's inference, so the statement goes to Lean (the reason
   says so); the native tactics do not run `induction … with` on an

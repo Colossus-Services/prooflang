@@ -150,9 +150,12 @@ final class NativeElaborator {
       Const(KName.parse(n), ls);
   static final nat = _c('Nat');
 
-  /// `∀ context, goal` as a closed kernel term. Each binder keeps its
-  /// source binder info (`{n ∈ ℕ}` implicit, since 0.48.0), as Lean states
-  /// the theorem: the statement links back by a hash that includes it.
+  /// `∀ context, goal` as a closed kernel term. Each binder keeps its IR
+  /// binder info (since 0.48.0): `{n ∈ ℕ}` implicit, as Lean states it,
+  /// but an instance entry explicit, as the IR keeps it (Lean's is
+  /// `[inst : …]`). The statement links back by a hash that includes the
+  /// infos, through `LeanToIr`, which reads instance binders as explicit
+  /// entries too.
   Expr statement(List<IrContextEntry> context, IrTerm goal) {
     final types = _telescope(context);
     final body = _under(types, () => term(goal));
@@ -679,6 +682,9 @@ final class NativeElaborator {
     }
     final indName = constants[ind.ref]!;
     final minors = <Expr>[];
+    // Whether an arm reads the matched value itself, and whether one makes
+    // a recursive call: see the check after the loop.
+    var readsMatched = false, recurses = false;
     for (final c in ind.constructors) {
       final ctorRef = ConstRef(ind.ref.module, '${ind.ref.name}.${c.name}');
       final nf = c.fields.length;
@@ -733,16 +739,11 @@ final class NativeElaborator {
           }, self: d.ref),
         ),
       );
-      // Under the fields, the matched parameter is index nf + j: inside the
-      // recursor's minor it would read the value at the top, not this
-      // constructor's (`leaf ↦ size(t)` deep in a tree), a different
-      // function than Lean's (since 0.48.0, as [_natRec] checks).
-      if (_mentionsBVar(step, nf + j)) {
-        throw const NativeUnsupported(
-          'an arm that mentions the matched value itself',
-        );
-      }
+      // Under the fields, the matched parameter is index nf + j (see the
+      // check after the loop).
+      if (_mentionsBVar(step, nf + j)) readsMatched = true;
       final ihs = recursive.values.toList();
+      if (ihs.any((m) => _mentionsFVar(step, m))) recurses = true;
       // Fields, then one hypothesis per recursive field (of type R, under
       // the fields and the hypotheses before it).
       var minor = abstractFVars(liftLooseBVars(step, ihs.length), ihs);
@@ -753,6 +754,16 @@ final class NativeElaborator {
         minor = Lam(KName.parse(arm.vars[q].name), fieldTypes[q], minor);
       }
       minors.add(minor);
+    }
+    // A recursive call runs the minors at subterms, where the matched
+    // parameter would still read the value at the top, not the subterm
+    // (`leaf ↦ size(t)` deep in a tree): a different function than Lean's
+    // (since 0.48.0, as [_natRec] checks). Without one, every minor runs
+    // at the top only, where the two agree.
+    if (readsMatched && recurses) {
+      throw const NativeUnsupported(
+        'an arm that mentions the matched value itself, in a recursive match',
+      );
     }
     final motive = Lam(KName.parse('t'), tyApp, liftLooseBVars(result, 1));
     // A proposition with several constructors eliminates into `Prop` only:
@@ -894,6 +905,9 @@ final class NativeElaborator {
       'a match other than one arm `ctor(fields) ↦ …` per constructor',
     );
     if (arms.length != ind.constructors.length) throw oneArmEach;
+    // Whether an arm reads the matched value or an index, and whether one
+    // makes a recursive call: see the check after the loop.
+    var readsGeneralized = false, recurses = false;
     final minors = <Expr>[];
     for (final c in ind.constructors) {
       final ctorRef = ConstRef(ind.ref.module, '${ind.ref.name}.${c.name}');
@@ -991,17 +1005,13 @@ final class NativeElaborator {
           }, self: d.ref),
         ),
       );
-      // Inside the minor, the generalized parameters would read their
-      // values at the top, not at this constructor's: a different function
-      // than Lean's.
-      for (final p in generalized) {
-        if (_mentionsBVar(step, nf + n - 1 - p)) {
-          throw const NativeUnsupported(
-            'an arm that mentions the matched value or its indices',
-          );
-        }
+      // Under the fields, parameter p is index nf + n - 1 - p (see the
+      // check after the loop).
+      if (generalized.any((p) => _mentionsBVar(step, nf + n - 1 - p))) {
+        readsGeneralized = true;
       }
       final ihs = recursive.values.toList();
+      if (ihs.any((m) => _mentionsFVar(step, m))) recurses = true;
       var minor = abstractFVars(liftLooseBVars(step, ihs.length), ihs);
       for (var q = ihs.length - 1; q >= 0; q--) {
         minor = Lam(KName.parse('ih'), liftLooseBVars(result, nf + q), minor);
@@ -1010,6 +1020,16 @@ final class NativeElaborator {
         minor = Lam(KName.parse(c.fields[q].binder.name), fieldTypes[q], minor);
       }
       minors.add(minor);
+    }
+    // A recursive call runs the minors at subterms, where the generalized
+    // parameters would still read their values at the top, not the
+    // subterm's: a different function than Lean's. Without one, every
+    // minor runs at the top only, where they agree.
+    if (readsGeneralized && recurses) {
+      throw const NativeUnsupported(
+        'an arm that mentions the matched value or its indices, in a '
+        'recursive match',
+      );
     }
     final levels = rec.levelParams.isEmpty
         ? const <Level>[]

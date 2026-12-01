@@ -647,6 +647,39 @@ theorem wrong({n ∈ ℕ}, v: Vec(ℕ, n)): total(v) ≤ n
       );
     });
 
+    test('a binder that mentions an index goes into the motive too', () {
+      // `w : Vec(ℕ, n)` sits between the index `n` and `v`: induction on
+      // `v` reverts it (as Lean's `induction`), else the motive, which
+      // abstracts `n`, would be ill-typed. A found proof must check.
+      expect(
+        provesEach('''
+$vectors
+theorem length_eq({n ∈ ℕ}, w: Vec(ℕ, n), v: Vec(ℕ, n)): length(v) = n
+theorem both({n ∈ ℕ}, w: Vec(ℕ, n), v: Vec(ℕ, n)): length(v) = length(w)
+'''),
+        {'length_eq': true, 'both': false},
+      );
+    });
+
+    test('a definition unfolds to a conjunction once, not again', () {
+      // `allPos(100000)` computes to `100000 > 0 ∧ allPos(99999)`: its two
+      // parts are facts as they are, not split down to 0.
+      final stopwatch = Stopwatch()..start();
+      expect(
+        provesEach('''
+definition allPos(n ∈ ℕ) → Prop:
+    match n:
+        0 ↦ true
+        k + 1 ↦ k + 1 > 0 ∧ allPos(k)
+
+theorem first(h: allPos(100000)): 100000 > 0
+theorem other(x ∈ ℕ, h: allPos(100000)): x + 0 = x
+'''),
+        {'first': true, 'other': true},
+      );
+      expect(stopwatch.elapsed, lessThan(const Duration(seconds: 60)));
+    });
+
     test('a vector at a literal index is no induction variable', () {
       // `Vec(ℕ, 1)`: the motive would need `k = 1` carried through the
       // cases; the prover does not build it (the theorem needs `cases`).
@@ -682,8 +715,26 @@ theorem even_ne_two(n ∈ ℕ, h: Even(n)): n ≠ 2
     });
 
     test('an arm that reads the matched value is refused (0.48.0)', () {
-      // Inside the recursor's minor, `t` would be the whole tree at every
-      // leaf, not that leaf: a different function than Lean's.
+      // Without a recursive call, every minor runs at the top, where `t` is
+      // the value matched: compiled, and the values compute.
+      expect(
+        provesEach('''
+inductive Tree:
+    leaf
+    node(l: Tree, r: Tree)
+
+definition itself(t: Tree) → Tree:
+    match t:
+        leaf ↦ t
+        node(l, r) ↦ t
+
+theorem node_itself: itself(node(leaf, leaf)) = node(leaf, leaf)
+theorem not_leaf: itself(node(leaf, leaf)) = leaf
+'''),
+        {'node_itself': true, 'not_leaf': false},
+      );
+      // With one, inside the recursor's minor `t` would be the whole tree
+      // at every leaf, not that leaf: a different function than Lean's.
       expect(
         () => NativeModule('''
 inductive Tree:

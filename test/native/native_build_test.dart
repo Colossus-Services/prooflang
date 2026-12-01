@@ -415,6 +415,9 @@ proof length_eq: strategy induction(on = v)
 
 theorem implicit_refl({n ∈ ℕ}): n = n
 proof implicit_refl: strategy automatic
+
+theorem implicit_hypothesis(n ∈ ℕ, {h: n > 0}): n ≥ 1
+proof implicit_hypothesis: strategy automatic
 ''', json: true);
     final records = (jsonDecode(out) as Map)['records'] as List;
     final status = {
@@ -423,6 +426,7 @@ proof implicit_refl: strategy automatic
     };
     expect(status['M.length_eq'], 'verified', reason: '${unproved()} $out');
     expect(status['M.implicit_refl'], 'verified', reason: out);
+    expect(status['M.implicit_hypothesis'], 'verified', reason: out);
   });
 
   test('a match on a nested type is refused with its reason', () async {

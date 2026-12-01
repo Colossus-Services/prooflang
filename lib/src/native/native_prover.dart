@@ -472,7 +472,10 @@ final class NativeProver {
       var (head, args) = appSpine(tc.whnfCore(type));
       // A project definition that computes to a conjunction at these
       // arguments (since 0.48.0: `allBelow(cons(x, xs), b)` is `x ≤ b ∧
-      // allBelow(xs, b)`), as Lean's `simp_all [allBelow]` splits it.
+      // allBelow(xs, b)`), as Lean's `simp_all [allBelow]` splits it. Its
+      // two parts are facts as they are, not split or reduced again: they
+      // are the definition's recursor applications, which at a literal
+      // argument (`allPos(100000)`) would reduce and split without end.
       if (head is Const && projectDefinitions.contains(head.name)) {
         final unfolded = _withinFuel(
           tc,
@@ -482,7 +485,10 @@ final class NativeProver {
         if (unfolded != null) {
           final (h, xs) = appSpine(unfolded);
           if (h is Const && '${h.name}' == 'And' && xs.length == 2) {
-            (head, args) = (h, xs);
+            final and = KName.parse('And');
+            out.add((Proj(and, 0, proof), xs[0]));
+            out.add((Proj(and, 1, proof), xs[1]));
+            return;
           }
         }
       }
@@ -3305,12 +3311,60 @@ final class NativeProver {
       fvars.sublist(0, i),
     );
     if (indices == null) return null;
-    final earlier = fvars.sublist(0, i);
+    final earlier = <FVar>[];
+    // The binders between the first index and the variable that mention an
+    // index (`w : Vec α n` before `v : Vec α n`), or such a binder: the
+    // motive abstracts the indices, so where the goal (or a binder after
+    // the variable) uses one, it goes into the motive too (reverted, as
+    // Lean's `induction` does), else the motive would be ill-typed
+    // (`length(w)` at the index `k`). One nothing uses stays a fact, true
+    // of the indices as they are: reverting it would only weaken the
+    // induction hypothesis to `∀ w, …`.
+    final firstIndex = indices.isEmpty
+        ? i
+        : indices.map(fvars.indexOf).reduce((a, b) => a < b ? a : b);
+    final candidates = <FVar>[];
+    for (var j = firstIndex + 1; j < i; j++) {
+      final v = fvars[j];
+      if (indices.contains(v)) continue;
+      final t = tc.localOf(v).type;
+      if ([...indices, ...candidates].any((g) => _mentionsLocal(t, g))) {
+        candidates.add(v);
+      }
+    }
+    // Those the goal or a later binder uses, and (transitively) those
+    // their types use.
+    final users = [goal, for (final v in fvars.skip(i + 1)) tc.localOf(v).type];
+    final kept = <FVar>{};
+    for (var changed = true; changed;) {
+      changed = false;
+      for (final c in candidates) {
+        if (kept.contains(c)) continue;
+        if ([
+          ...users,
+          for (final k in kept) tc.localOf(k).type,
+        ].any((e) => _mentionsLocal(e, c))) {
+          kept.add(c);
+          changed = true;
+        }
+      }
+    }
+    final reverted = [
+      for (final c in candidates)
+        if (kept.contains(c)) c,
+    ];
+    for (var j = 0; j < i; j++) {
+      if (!kept.contains(fvars[j])) earlier.add(fvars[j]);
+    }
+    // The type's parameters stay outside the motive.
+    if (params.any((p) => reverted.any((r) => _mentionsLocal(p, r)))) {
+      return null;
+    }
     final later = <FVar>[];
     // The binders after the variable that depend on it, its indices, or
     // (transitively) on such a binder are generalized; with
     // [generalizeAll], all of them.
-    final generalized = [...indices, x];
+    final generalized = [...indices, ...reverted, x];
     for (final v in fvars.sublist(i + 1)) {
       final t = tc.localOf(v).type;
       if (generalizeAll || generalized.any((g) => _mentionsLocal(t, g))) {
@@ -3320,8 +3374,16 @@ final class NativeProver {
         earlier.add(v);
       }
     }
-    if (!generalizeAll && later.length == fvars.length - i - 1) return null;
-    final motiveBody = abstractFVars(tc.piOver(later, goal), [...indices, x]);
+    // The fixed attempt only when it differs from the full one, and has a
+    // dependent binder to turn into an implication's premise.
+    if (!generalizeAll &&
+        (later.isEmpty || later.length == fvars.length - i - 1)) {
+      return null;
+    }
+    final motiveBody = abstractFVars(tc.piOver([...reverted, ...later], goal), [
+      ...indices,
+      x,
+    ]);
     // `λ k₁ … kₘ (x : T params k₁ … kₘ), body`: each binder's type is the
     // variable's own, abstracted over the indices before it.
     Expr motive = Lam(
@@ -3408,7 +3470,7 @@ final class NativeProver {
       ...indices,
       x,
     ]);
-    return mkApp(application, later);
+    return mkApp(application, [...reverted, ...later]);
   }
 
   /// The indices [indexArgs] of an induction variable's type as the
