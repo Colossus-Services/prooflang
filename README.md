@@ -2,9 +2,9 @@
 
 **Express mathematics. Verify everything.**
 
-ProofLang is a higher-level formal mathematics language. Its compiler is
-written in Dart and compiles to **Lean 4 + Mathlib**. Lean's kernel is the only
-trusted verifier: nothing is called *verified* until Lean has accepted it.
+ProofLang is a language for formal mathematics that reads close to
+mathematics on paper. Its compiler, written in Dart, compiles it to
+**Lean 4 and Mathlib**.
 
 ```
 theorem positive_product:
@@ -19,22 +19,43 @@ proof positive_product:
     strategy automatic
 ```
 
+## What "verified" means
+
+A theorem is **verified** only when a kernel accepted its proof, with no
+`sorry` and no axiom beyond Lean's standard three (`propext`,
+`Classical.choice`, `Quot.sound`) and those the project declares. Either
+of two kernels can do the checking:
+- **Lean's**, when `prooflang verify` builds the generated project with
+  Lake;
+- **ProofLang's own** (since 0.6.0), which re-checks a proof certificate
+  down to Lean's `Init` with no Lean installed (`verify --offline`). The
+  statement it checked must also link back to the ProofLang theorem by
+  semantic hash, so a certificate cannot pass off a proof of a different
+  statement.
+
+Nothing else is trusted. The automation (strategies, search, the native
+prover and tactics) only proposes proofs, for a kernel to check.
+
+**Since 0.7.0, many proofs need no Lean to be found either.** `build
+--native` proves a growing fragment itself, and certifies it for
+ProofLang's kernel. It covers:
+- arithmetic, and linear arithmetic over ℕ, ℤ and ℝ;
+- ring identities and divisibility;
+- logic and instance laws;
+- a subset of Lean's tactics in `by:` blocks;
+- induction over the project's definitions and inductive types, including
+  indexed families (since 0.48.0) and reflexive types (since 0.49.0), but
+  not yet mutual or nested ones.
+
+Every example project listed below, and the 41-obligation automation
+benchmark, is proved this way in full. Anything outside the fragment
+still needs Lean to find its proof
+([`doc/independent_verification.md`](doc/independent_verification.md)).
+
 ## Status
 
-Version 0.48.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.49.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
-
-**Since 0.6.0, verification does not need Lean.** `verify --offline`
-re-checks a proof certificate, down to Lean's `Init`, with ProofLang's own
-kernel.
-
-**Since 0.7.0, some building does not either.** `build --native` proves the
-natural-number and integer fragment itself and certifies it with no Lean
-installed. That covers arithmetic, linear arithmetic over ℕ and ℤ, ring
-identities, divisibility (with case analysis on remainders), combinations
-and substitution of hypotheses, `Init` lemmas, logic, instance laws, and
-induction over the project's definitions and inductive types. Anything else still needs Lean to make its proof
-([`doc/independent_verification.md`](doc/independent_verification.md)).
 
 - **Phases 0–3, done:**
   - Phase 0, the specification.
@@ -266,6 +287,13 @@ proof.
   the even numbers), by induction on a vector or on a derivation. All 10
   obligations are proved with Lean and also without it, and `verify
   --offline` links them.
+- **Infinitely branching trees**
+  ([`example/lean_to_prooflang/branching/`](example/lean_to_prooflang/branching/COMPARISON.md)).
+  Since 0.49.0: a reflexive type (a node with one child per natural
+  number), doubling and adding trees, and their sizes, by induction whose
+  hypothesis at such a node holds of every child. All 10 obligations are
+  proved with Lean and also without it, and `verify --offline` links
+  them.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.
@@ -290,7 +318,8 @@ including the ones it should not.
   - `theorem`, written inline or as `given:`/`prove:`
   - `structure` with `laws:`, and `class`, for instance search
   - `inductive`, with constructor patterns in `match` (and `_`), indexed
-    families and `mutual inductive` groups
+    families, reflexive types (`lim(f: ℕ → Ord)`) and `mutual inductive`
+    groups
   - `instance`, `law`, `axiom`, `coercion f`
   - `extern` and `extern class`, which name a Lean constant or class
 - **Universes:** `Type(u)`, `Sort(max(u, v))`.

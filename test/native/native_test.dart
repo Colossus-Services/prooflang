@@ -680,6 +680,49 @@ theorem other(x ∈ ℕ, h: allPos(100000)): x + 0 = x
       expect(stopwatch.elapsed, lessThan(const Duration(seconds: 60)));
     });
 
+    test('a reflexive type: match and induction (0.49.0)', () {
+      // `lim(f)`'s recursive call `double(f(n))` is its hypothesis applied
+      // (`ih n`); induction's hypothesis there is `∀ n, P(f(n))`, and a
+      // hypothesis computing to `False` (`finite(lim(f))`) closes the case.
+      expect(
+        provesEach('''
+inductive Ord:
+    zero
+    succ(o: Ord)
+    lim(f: ℕ → Ord)
+
+definition double(o: Ord) → Ord:
+    match o:
+        zero ↦ zero
+        succ(p) ↦ succ(succ(double(p)))
+        lim(f) ↦ lim(fun n ↦ double(f(n)))
+
+definition finite(o: Ord) → Prop:
+    match o:
+        zero ↦ true
+        succ(p) ↦ finite(p)
+        lim(f) ↦ false
+
+definition size(o: Ord) → ℕ:
+    match o:
+        zero ↦ 0
+        succ(p) ↦ size(p) + 1
+        lim(f) ↦ size(f(0)) + 1
+
+theorem finite_double(o: Ord, h: finite(o)): finite(double(o))
+theorem size_double(o: Ord, h: finite(o)): size(double(o)) = 2 * size(o)
+theorem two: size(double(succ(zero))) = 2
+theorem wrong(o: Ord): size(double(o)) = 2 * size(o)
+'''),
+        {
+          'finite_double': true,
+          'size_double': true,
+          'two': true,
+          'wrong': false,
+        },
+      );
+    });
+
     test('a vector at a literal index is no induction variable', () {
       // `Vec(ℕ, 1)`: the motive would need `k = 1` carried through the
       // cases; the prover does not build it (the theorem needs `cases`).

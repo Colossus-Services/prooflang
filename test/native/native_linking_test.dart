@@ -204,6 +204,52 @@ definition ours(t: Tree) → ℕ:
         isTrue,
       );
     });
+
+    test('a reflexive type, its function field by funext (0.49.0)', () {
+      expect(
+        links('''
+inductive Ord:
+    zero
+    succ(o: Ord)
+    lim(f: ℕ → Ord)
+
+definition theirs(o: Ord) → Ord:
+    match o:
+        zero ↦ zero
+        succ(p) ↦ succ(succ(theirs(p)))
+        lim(f) ↦ lim(fun n ↦ theirs(f(n)))
+
+definition ours(o: Ord) → Ord:
+    match o:
+        zero ↦ zero
+        succ(p) ↦ succ(succ(ours(p)))
+        lim(f) ↦ lim(fun n ↦ ours(f(n)))
+'''),
+        isTrue,
+      );
+    });
+
+    test('a field that is a function of two arguments, not recursive', () {
+      // `op` is no recursive field: no hypothesis, nothing for `funext`.
+      expect(
+        links('''
+inductive Op:
+    stop
+    mk(op: ℕ → ℕ → ℕ, rest: Op)
+
+definition theirs(o: Op) → ℕ:
+    match o:
+        stop ↦ 0
+        mk(op, rest) ↦ op(1, 2) + theirs(rest)
+
+definition ours(o: Op) → ℕ:
+    match o:
+        stop ↦ 0
+        mk(op, rest) ↦ op(1, 2) + ours(rest)
+'''),
+        isTrue,
+      );
+    });
   });
 
   group('different anywhere: never linked', () {
@@ -281,6 +327,30 @@ definition ours(n ∈ ℕ) → ℕ:
         links('''
 definition theirs(n ∈ ℕ) → Prop: n = n
 definition ours(n ∈ ℕ) → ℕ: n
+'''),
+        isFalse,
+      );
+    });
+
+    test('a reflexive type with a different limit step', () {
+      expect(
+        links('''
+inductive Ord:
+    zero
+    succ(o: Ord)
+    lim(f: ℕ → Ord)
+
+definition theirs(o: Ord) → Ord:
+    match o:
+        zero ↦ zero
+        succ(p) ↦ succ(theirs(p))
+        lim(f) ↦ lim(fun n ↦ theirs(f(n + 1)))
+
+definition ours(o: Ord) → Ord:
+    match o:
+        zero ↦ zero
+        succ(p) ↦ succ(ours(p))
+        lim(f) ↦ lim(fun n ↦ ours(f(n)))
 '''),
         isFalse,
       );

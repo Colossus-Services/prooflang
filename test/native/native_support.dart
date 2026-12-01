@@ -64,6 +64,7 @@ final class NativeModule {
         if (!identical(group.first, d)) continue;
         final failure = addNativeInductives(group, elaborator, kernel);
         if (failure != null) fail('${d.ref.name}: $failure');
+        prover.projectInductives.addAll(elaborator.inductiveNames);
       } else if (d is IrDefinition) {
         final (type, value) = elaborator.definition(d, name);
         kernel.add(

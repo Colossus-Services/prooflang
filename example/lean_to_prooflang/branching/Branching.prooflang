@@ -1,0 +1,103 @@
+module Branching
+
+-- Infinitely branching trees: a node may have one child per natural
+-- number (a *reflexive* type: a constructor takes a function into the
+-- type). Definitions recurse into every child at once; theorems go by
+-- induction, whose hypothesis at such a node holds of every child. The
+-- proofs are Lean tactic blocks, those of Baseline.lean word for word.
+-- Compare COMPARISON.md and BranchingAutomated.prooflang.
+
+-- Zero, a successor, or a limit of countably many trees.
+inductive Ord:
+    zero
+    succ(o: Ord)
+    lim(f: ℕ → Ord)
+
+-- Every successor doubled, every child of a limit too.
+definition double(o: Ord) → Ord:
+    match o:
+        zero ↦ zero
+        succ(p) ↦ succ(succ(double(p)))
+        lim(f) ↦ lim(fun n ↦ double(f(n)))
+
+-- `o` then `p` on top of it: `p`'s zero replaced by `o`.
+definition add(o: Ord, p: Ord) → Ord:
+    match p:
+        zero ↦ o
+        succ(q) ↦ succ(add(o, q))
+        lim(f) ↦ lim(fun n ↦ add(o, f(n)))
+
+-- No limit anywhere: a chain of successors.
+definition finite(o: Ord) → Prop:
+    match o:
+        zero ↦ true
+        succ(p) ↦ finite(p)
+        lim(f) ↦ false
+
+-- The number of successors on the way down, through the first child of
+-- each limit.
+definition size(o: Ord) → ℕ:
+    match o:
+        zero ↦ 0
+        succ(p) ↦ size(p) + 1
+        lim(f) ↦ size(f(0)) + 1
+
+theorem add_zero(o: Ord): add(o, zero) = o
+
+proof add_zero:
+    by:
+        rfl
+
+theorem finite_double(o: Ord, h: finite(o)): finite(double(o))
+
+proof finite_double:
+    by:
+        induction o with
+        | zero => simp only [double, finite]
+        | succ p ih =>
+          simp only [finite] at h
+          simp only [double, finite]
+          exact ih h
+        | lim f ih =>
+          simp only [finite] at h
+
+theorem size_double(o: Ord, h: finite(o)): size(double(o)) = 2 * size(o)
+
+proof size_double:
+    by:
+        induction o with
+        | zero => rfl
+        | succ p ih =>
+          simp only [finite] at h
+          simp only [double, size]
+          rw [ih h]
+          omega
+        | lim f ih =>
+          simp only [finite] at h
+
+theorem finite_add(o, p: Ord, ho: finite(o), hp: finite(p)): finite(add(o, p))
+
+proof finite_add:
+    by:
+        induction p with
+        | zero => simp only [add]; exact ho
+        | succ q ih =>
+          simp only [finite] at hp
+          simp only [add, finite]
+          exact ih hp
+        | lim f ih =>
+          simp only [finite] at hp
+
+theorem size_add(o, p: Ord, hp: finite(p)): size(add(o, p)) = size(o) + size(p)
+
+proof size_add:
+    by:
+        induction p with
+        | zero => rfl
+        | succ q ih =>
+          simp only [finite] at hp
+          simp only [add, size]
+          rw [ih hp]
+          omega
+        | lim f ih =>
+          simp only [finite] at hp

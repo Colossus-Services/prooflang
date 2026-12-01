@@ -1,8 +1,10 @@
 name: prooflang
+# pub.dev scores a description of 60 to 180 characters (this one: 159).
 description: >-
-  ProofLang: a higher-level formal mathematics language that compiles to
-  Lean 4 + Mathlib for kernel-checked verification.
-version: 0.48.0
+  ProofLang: a formal mathematics language compiled to Lean 4 and Mathlib,
+  with its own kernel that checks proof certificates and proves much of it
+  without Lean.
+version: 0.49.0
 publish_to: none
 
 environment:

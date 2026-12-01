@@ -44,6 +44,246 @@ void main() {
     return true;
   }
 
+  group('induction on parameterized and indexed types (0.49.0)', () {
+    const families = '''
+inductive Vec(α: Type) → ℕ → Type:
+    nil → Vec(α, 0)
+    cons({n ∈ ℕ}, x ∈ α, xs: Vec(α, n)) → Vec(α, n + 1)
+
+definition length({n ∈ ℕ}, v: Vec(α, n)) → ℕ:
+    match v:
+        nil ↦ 0
+        cons(_, xs) ↦ length(xs) + 1
+
+definition total({n ∈ ℕ}, v: Vec(ℕ, n)) → ℕ:
+    match v:
+        nil ↦ 0
+        cons(x, xs) ↦ x + total(xs)
+
+definition allBelow({n ∈ ℕ}, v: Vec(ℕ, n), b ∈ ℕ) → Prop:
+    match v:
+        nil ↦ true
+        cons(x, xs) ↦ x ≤ b ∧ allBelow(xs, b)
+
+inductive Le(a ∈ ℕ) → ℕ → Prop:
+    refl → Le(a, a)
+    step(m ∈ ℕ, h: Le(a, m)) → Le(a, m + 1)
+
+inductive Tree(α: Type):
+    leaf
+    node(l: Tree(α), x ∈ α, r: Tree(α))
+
+definition size(t: Tree(α)) → ℕ:
+    match t:
+        leaf ↦ 0
+        node(l, x, r) ↦ size(l) + size(r) + 1
+''';
+
+    /// [runs] with the project's inductive types given to the tactics, as
+    /// the native build gives them. With [fallback], the goals the cases
+    /// leave (`omega`'s) go to the prover; the induction is the tactics'.
+    bool runsOnProject(String theorem, String text, {bool fallback = false}) {
+      final m = NativeModule('$families$theorem');
+      final (statement, contextCount) = m.statements['t']!;
+      final tactics = NativeTactics(
+        m.env,
+        m.prover,
+        fallback: fallback,
+        projectInductives: m.elaborator.inductiveNames,
+      );
+      final proof = tactics.prove(statement, contextCount, text, 'M.t');
+      if (proof == null) {
+        printOnFailure('not run: ${tactics.lastFailure}');
+        return false;
+      }
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('a vector: its index generalized, `cons`’s implicit `n` unnamed', () {
+      expect(
+        runsOnProject(
+          'theorem t({n ∈ ℕ}, v: Vec(ℕ, n)): length(v) = n',
+          'induction v with\n'
+              '| nil => rfl\n'
+              '| cons x xs ih =>\n'
+              '  simp only [length]\n'
+              '  rw [ih]',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a hypothesis on the vector reverted with it', () {
+      expect(
+        runsOnProject(
+          'theorem t({n ∈ ℕ}, v: Vec(ℕ, n), b ∈ ℕ, h: allBelow(v, b)): '
+              'total(v) ≤ n * b',
+          'induction v with\n'
+              '| nil => simp only [total, Nat.zero_mul, Nat.le_refl]\n'
+              '| cons x xs ih =>\n'
+              '  simp only [allBelow] at h\n'
+              '  have hs := ih h.2\n'
+              '  simp only [total, Nat.succ_mul]\n'
+              '  omega',
+          fallback: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('a rule’s derivation, its parameter kept', () {
+      expect(
+        runsOnProject(
+          'theorem t(a, b ∈ ℕ, h: Le(a, b)): a ≤ b',
+          'induction h with\n'
+              '| refl => exact Nat.le_refl _\n'
+              '| step m _ ih => exact Nat.le_succ_of_le ih',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a parameterized tree', () {
+      expect(
+        runsOnProject(
+          'theorem t(t: Tree(ℕ)): size(t) + 0 = size(t)',
+          'induction t with\n'
+              '| leaf => rfl\n'
+              '| node l x r ihl ihr => rfl',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a reflexive type: the hypothesis at a limit holds of each child', () {
+      final m = NativeModule('''
+inductive Ord:
+    zero
+    succ(o: Ord)
+    lim(f: ℕ → Ord)
+
+definition double(o: Ord) → Ord:
+    match o:
+        zero ↦ zero
+        succ(p) ↦ succ(succ(double(p)))
+        lim(f) ↦ lim(fun n ↦ double(f(n)))
+
+definition finite(o: Ord) → Prop:
+    match o:
+        zero ↦ true
+        succ(p) ↦ finite(p)
+        lim(f) ↦ false
+
+theorem t(o: Ord, h: finite(o)): finite(double(o))
+''');
+      final (statement, contextCount) = m.statements['t']!;
+      final tactics = NativeTactics(
+        m.env,
+        m.prover,
+        fallback: true,
+        projectInductives: m.elaborator.inductiveNames,
+      );
+      final proof = tactics.prove(
+        statement,
+        contextCount,
+        'induction o with\n'
+            '| zero => simp only [double, finite]\n'
+            '| succ p ih =>\n'
+            '  simp only [finite] at h\n'
+            '  simp only [double, finite]\n'
+            '  exact ih h\n'
+            '| lim f ih =>\n'
+            '  simp only [finite] at h',
+        'M.t',
+      );
+      expect(proof, isNotNull, reason: '${tactics.lastFailure}');
+      expect(m.accepts(statement, proof!), isTrue, reason: 'kernel');
+    });
+
+    test('rw unfolds a reflexive call β-reduced, under its binder', () {
+      // `double(lim(f))` unfolds to `lim(fun n ↦ …)` with no β-redex left
+      // inside (`(fun a ↦ …) n`): both sides unfold to the same term, which
+      // `rw`'s syntactic `rfl` closes.
+      final m = NativeModule('''
+inductive Ord:
+    zero
+    succ(o: Ord)
+    lim(f: ℕ → Ord)
+
+definition double(o: Ord) → Ord:
+    match o:
+        zero ↦ zero
+        succ(p) ↦ succ(succ(double(p)))
+        lim(f) ↦ lim(fun n ↦ double(f(n)))
+
+theorem t(f: ℕ → Ord): double(lim(f)) = lim(fun n ↦ double(f(n)))
+''');
+      final (statement, contextCount) = m.statements['t']!;
+      final tactics = NativeTactics(
+        m.env,
+        m.prover,
+        fallback: false,
+        projectInductives: m.elaborator.inductiveNames,
+      );
+      final proof = tactics.prove(
+        statement,
+        contextCount,
+        'rw [double]',
+        'M.t',
+      );
+      expect(proof, isNotNull, reason: '${tactics.lastFailure}');
+      expect(m.accepts(statement, proof!), isTrue, reason: 'kernel');
+    });
+
+    test('the generalized index is out of the cases’ scope, as in Lean', () {
+      // In `cons`, the outer `n` is gone (Lean: unknown identifier): a
+      // case naming it does not run.
+      expect(
+        runsOnProject(
+          'theorem t({n ∈ ℕ}, v: Vec(ℕ, n)): length(v) = n',
+          'induction v with\n'
+              '| nil => rfl\n'
+              '| cons x xs ih =>\n'
+              '  have hn : n = n := rfl\n'
+              '  simp only [length]\n'
+              '  rw [ih]',
+        ),
+        isFalse,
+      );
+    });
+
+    test('simp only folds back a parameter the body does not use', () {
+      expect(
+        runsOnProject(
+          'definition len(c ∈ ℕ, {n ∈ ℕ}, v: Vec(ℕ, n)) → ℕ:\n'
+              '    match v:\n'
+              '        nil ↦ 0\n'
+              '        cons(_, xs) ↦ len(c, xs) + 1\n'
+              'theorem t(c ∈ ℕ, {n ∈ ℕ}, v: Vec(ℕ, n)): len(c, v) = n',
+          'induction v with\n'
+              '| nil => rfl\n'
+              '| cons x xs ih =>\n'
+              '  simp only [len]\n'
+              '  rw [ih]',
+        ),
+        isTrue,
+      );
+    });
+
+    test('an index that is not a variable is refused, as by Lean', () {
+      expect(
+        runsOnProject(
+          'theorem t(v: Vec(ℕ, 1)): length(v) = 1',
+          'induction v with\n'
+              '| nil => rfl\n'
+              '| cons x xs ih => simp only [length]',
+        ),
+        isFalse,
+      );
+    });
+  });
+
   group('show through definitions (0.44.0)', () {
     const below = 'definition Below2 → Set(ℝ):\n    {x ∈ ℝ | x * x < 2}\n';
 

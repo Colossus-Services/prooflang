@@ -61,9 +61,13 @@ What v0.48.0 added:
   is proved equal to the native one, index by index, so `verify
   --offline` is strict here too.
 
-One thing stays Lean's: the native tactics do not run `induction … with`
-on an indexed family. The tactic module's five proofs are found by the
-prover from their statements instead.
+In v0.48.0 the native tactics did not run `induction … with` on an
+indexed family, and the tactic module's five proofs were found by the
+prover from their statements instead. Since v0.49.0 they run as written:
+the indices generalized, the hypotheses on the vector reverted with it,
+and `cons`'s implicit `n` left unnamed, as in Lean's `| cons x xs ih`.
+The finishing tactics (`omega`, `decide`) go to the prover, as they
+always do.
 
 ## The two versions side by side
 

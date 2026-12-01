@@ -80,7 +80,11 @@ An obligation is verified offline iff:
          native case body applied by `congr` to the induction hypotheses,
          Lean's step being definitionally the native one. The kernel checks
          it, and the meaning closure then follows the native value instead
-         of Lean's auxiliaries;
+         of Lean's auxiliaries. Since 0.48.0 the motive also generalizes an
+         indexed family's indices; since 0.49.0 a reflexive field's case
+         (`lim(f)`) applies `funext` to its hypothesis `∀ n, theirs (f n)
+         = native (f n)`. Lean-made certificates carry `congr` and
+         `funext` for these proofs (since 0.49.0);
        - since 0.12.0, a **structure** is exactly its native compilation
          (equal digests): the type, the constructor `S.mk`, and the
          projections `S.f := λ params self, self.i`. Its constructor and
@@ -93,8 +97,9 @@ An obligation is verified offline iff:
        obligation's statement, by hash (since 0.12.0).
 6. **Otherwise the obligation fails.** When something cannot be linked,
    the record says what and why, with `link: source`: a structure with
-   parents or dependent fields, a class, an indexed, mutual or nested
-   inductive type, a definition outside the native fragment, or a library
+   parents or dependent fields, a class, a definition by `match` on a
+   mutual or nested inductive type (or otherwise outside the native
+   fragment), or a library
    declaration outside the pins. It would hold if Lean elaborated
    the generated source. `--trust-elaboration` accepts it as such, and the
    record keeps `link: source`. A statement that converts to a
@@ -109,11 +114,15 @@ Measured:
 | Limits example (since 0.23.0) | 6/6 | 6/6 | nothing |
 | Euclid example | **12/12** (10/12 before 0.11.0) | 12/12 | nothing: the recursive `factorial` links by proof |
 | 20-module benchmark | **23/23** (18/23 before 0.11.0, 19/23 in 0.11.0) | 23/23 | nothing |
+| Families example (since 0.48.0) | 10/10 | 10/10 | nothing: `length`, `total` and `allBelow` on vectors link by proof |
+| Branching example (since 0.49.0) | 10/10 | 10/10 | nothing: definitions on a reflexive type link by proof |
 
 Every example project now verifies strictly, so CI runs no
-`--trust-elaboration`. What remains unlinkable in general: structures with
+`--trust-elaboration`. Since 0.48.0 a theorem's implicit binders (`{n ∈
+ℕ}`, `{h: n > 0}`) stay implicit when its statement converts back, so it
+links by hash. What remains unlinkable in general: structures with
 parents or dependent fields, classes and their instances as values, and
-indexed, mutual or nested inductive types.
+definitions on mutual or nested inductive types.
 
 ## Library pins
 
@@ -147,6 +156,10 @@ the format. In short:
   constructors, then its recursors.
 - **Quotients together.** The four quotient constants are always written
   together, as Lean's kernel adds them.
+- **Roots.** The verified theorems, and (since 0.49.0) `congr` and
+  `funext`, which the proofs linking Lean's compilations of definitions
+  to the native ones use (`certificate_export.dart`'s `linkingRoots`):
+  before, a certificate had them only when Lean's own proofs did.
 
 Measured sizes, with Lean 4.36 and Mathlib v4.36:
 
@@ -266,7 +279,20 @@ statement linking and pins like any certificate.
   - Structural recursion on a value of a parameterised, non-mutual type
     (`match t:`, one arm per constructor) compiles to its recursor. A
     recursive call on a recursive field becomes that field's induction
-    hypothesis. A `match` on an indexed or mutual type is left to Lean.
+    hypothesis. In a recursive match, an arm that reads the matched value
+    itself is refused (inside the recursor it would read the top-level
+    value).
+    - Since 0.48.0, on an **indexed family** too (`length(v: Vec(α, n))`):
+      the motive generalizes the indices, which must be distinct
+      parameters that nothing else depends on, so the result type must
+      not depend on them. A constructor's implicit fields are bound by the
+      case though the arm does not name them.
+    - Since 0.49.0, on a **reflexive** type (`lim(f: ℕ → Ord)`): a
+      recursive call through a function field (`double(f(n))`) is its
+      hypothesis applied (`ih n`).
+    - A `match` on a mutual or nested type is left to Lean. So is a
+      statement with an argument left to inference (a written-out vector's
+      implicit lengths).
   - **Structures and classes** link by digest as Lean declares them: the
     type, `S.mk`, and one projection per field. A parent (`Ext extends
     Base`) is the subobject field `toBase`, and an inherited field access
@@ -336,6 +362,21 @@ statement linking and pins like any certificate.
     recursive field, and steps can also close by **congruence**: a
     constructor on both sides, each field equal by any closer
     (`node(mirror(mirror(l)), v, …) = node(l, v, …)` from the hypotheses).
+    - Since 0.48.0, on a value of an **indexed family** or a derivation of
+      an indexed predicate (`v: Vec(α, n)`, `h: Le(a, b)`), its indices
+      variables: the motive generalizes them, with the binders before the
+      variable that mention an index and that the goal uses. A second
+      attempt keeps the binders that do not depend on the variable fixed,
+      as Lean's `induction` does, so the hypothesis is an implication,
+      used by modus ponens.
+    - Since 0.49.0, on a **reflexive** type: a function field's
+      hypothesis is `∀ n, P(f(n))`.
+  - Facts also come from definitions: a hypothesis whose definition
+    computes to a conjunction gives its two parts (since 0.48.0), one that
+    computes to `False` closes any goal (since 0.49.0). Arithmetic
+    unfolds a definition to a literal (`total(nil)` is 0), and computes a
+    project recursor at a constructor (`size(succ(succ(x)))` is `size(x)
+    + 2`).
 
   Instance laws are proved natively too (since 0.13.0): a law's
   obligation is its statement at the instance's fields. The law, a
@@ -393,7 +434,14 @@ implicit arguments solved by unification, `⟨…⟩`, dot notation, nested
   …` rewrites `f` itself by `funext`. `simp only` unfolds the definitions
   among its rules;
 - `induction` that generalizes the hypotheses mentioning its variable, as
-  Lean's does, and `induction … using r` (`Nat.strongRecOn`);
+  Lean's does, and `induction … using r` (`Nat.strongRecOn`). On a project
+  type since 0.34.0, and since 0.49.0 one with parameters or indices
+  (`Tree(α)`, `Vec(α, n)`, `Le(a, b)`): the indices distinct variables,
+  generalized, and an implicit field unnamed in its case (`| cons x xs
+  ih`), as in Lean;
+- `simp only [f]` on a recursive definition folds what its unfolding
+  leaves of a recursive call back into `f` (since 0.49.0: `length(xs) +
+  1`, as Lean's equation lemma states it), so `rw [ih]` finds it;
 - Lean propositions in terms: `∀`/`∃`/`fun` binders (their types found by
   unification), `¬`, `∧ ∨ → ↔`, relations, `∣`, arithmetic, `@f`,
   `(t).f`;

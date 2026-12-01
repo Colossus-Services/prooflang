@@ -12,6 +12,12 @@ import '../kernel/kernel_type_checker.dart';
 /// `Eq.refl`, the case of a proof with no hypothesis.
 final _eqRefl = KName.parse('Eq.refl');
 
+/// `funext`, for a reflexive field's case (since 0.49.0): its hypothesis
+/// `∀ y, theirs (f y) = native (f y)` as an equation of the functions. A
+/// certificate's own (an axiom, forged) fails [linkDefinitionByProof]'s
+/// axiom check, as its `congr` would.
+final _funext = KName.parse('funext');
+
 /// Whether the certified definition [theirs] (Lean's compilation of a
 /// ProofLang definition: `brecOn`, matchers, …) equals [native] (ProofLang's
 /// own compilation of it, `native_elaborator.dart`) at every argument,
@@ -271,32 +277,75 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
       fields.add(field);
       ctorType = instantiate1(w.body, field);
     }
-    // The recursive fields, each with its own indices (`xs : Vec α n`).
-    final recursive = <(FVar, List<Expr>)>[
-      for (final field in fields)
-        if (appSpine(tc.whnf(tc.localOf(field).type))
-            case (Const(:final name), final fieldArgs)
-            when identical(name, ind.name))
-          (field, fieldArgs.sublist(rec.numParams)),
-    ];
-    // The induction hypotheses: theirs xs[idx := r's, m := r] = native ….
+    // The recursive fields, each with its own indices (`xs : Vec α n`),
+    // and (a reflexive field, since 0.49.0: `f : ℕ → Ord`) the argument
+    // it is applied to: one, `y`, else none.
+    final recursive = <(FVar, List<Expr>, FVar?)>[];
+    for (final field in fields) {
+      var type = tc.whnf(tc.localOf(field).type);
+      final ys = <FVar>[];
+      while (type is Pi) {
+        final y = tc.mkLocal(type.name, type.type);
+        ys.add(y);
+        type = tc.whnf(instantiate1(type.body, y));
+      }
+      final (fh, fieldArgs) = appSpine(type);
+      // A field of another type (`op : ℕ → ℕ → ℕ`, a proof) is no
+      // recursive field, whatever its arguments.
+      if (fh is! Const || !identical(fh.name, ind.name)) continue;
+      // A recursive one of two arguments or more would need nested
+      // `funext`s.
+      if (ys.length > 1) return null;
+      recursive.add((
+        field,
+        fieldArgs.sublist(rec.numParams),
+        ys.isEmpty ? null : ys.single,
+      ));
+    }
+    // [r] itself, or applied to its argument.
+    Expr valueOf(FVar r, FVar? y) => y == null ? r : App(r, y);
+    // The induction hypotheses: theirs xs[idx := r's, m := r] = native …,
+    // under `∀ y` for a reflexive field.
     final hyps = [
-      for (final (r, idx) in recursive)
-        tc.mkLocal(KName.parse('ih'), eqAt(at(idx, r))),
+      for (final (r, idx, y) in recursive)
+        tc.mkLocal(
+          KName.parse('ih'),
+          tc.piOver([?y], eqAt(at(idx, valueOf(r, y)))),
+        ),
     ];
-    // f = the native case body, a function of the recursive results;
-    // congr applies it to both sides of each hypothesis in turn.
+    // f = the native case body, a function of the recursive results (a
+    // reflexive field's: a function of its argument); congr applies it to
+    // both sides of each hypothesis in turn, a reflexive one's by `funext`.
     final f = mkApp(minors[i], fields);
     Expr fx = f, fy = f;
     var proof = mkApp(Const(_eqRefl, [_sortOf(tc, f)]), [tc.infer(f), f]);
-    for (final (q, (r, idx)) in recursive.indexed) {
+    for (final (q, (r, idx, y)) in recursive.indexed) {
       final fnType = tc.whnf(tc.infer(fx));
       if (fnType is! Pi || fnType.body.hasLooseBVars) return null;
-      final a = apply(theirs.name, at(idx, r));
-      final b = apply(native.name, at(idx, r));
+      final Expr a, b, equal;
+      if (y == null) {
+        a = apply(theirs.name, at(idx, r));
+        b = apply(native.name, at(idx, r));
+        equal = hyps[q];
+      } else {
+        a = tc.lamOver([y], apply(theirs.name, at(idx, App(r, y))));
+        b = tc.lamOver([y], apply(native.name, at(idx, App(r, y))));
+        final domain = tc.localOf(y).type;
+        // funext {α} {β := λ _, R} {a} {b} ih : a = b.
+        equal = mkApp(Const(_funext, [_levelOf(tc, domain), level]), [
+          domain,
+          Lam(KName.parse('_'), domain, result),
+          a,
+          b,
+          hyps[q],
+        ]);
+      }
       proof = mkApp(
-        Const(KName.parse('congr'), [level, _levelOf(tc, fnType.body)]),
-        [result, fnType.body, fx, fy, a, b, proof, hyps[q]],
+        Const(KName.parse('congr'), [
+          _levelOf(tc, fnType.type),
+          _levelOf(tc, fnType.body),
+        ]),
+        [fnType.type, fnType.body, fx, fy, a, b, proof, equal],
       );
       fx = App(fx, a);
       fy = App(fy, b);

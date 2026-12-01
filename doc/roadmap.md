@@ -242,9 +242,12 @@ strategies.
 recursor, and induction on a value or a derivation generalizes its
 indices (the families example, 10/10 natively and strictly offline).
 
-**Next:** mutual and nested types (`match` and induction with several
-motives), and `induction … with` on indexed families in the native
-tactics.
+**0.49.0:** reflexive types natively (the branching example, 10/10 and
+strictly offline), and `induction … with` on parameterized and indexed
+types in the native tactics.
+
+**Next:** mutual and nested types, which first need mutual definitions
+in the language (Lean's `induction` takes neither kind).
 
 ## Phase 7: AI integration (Later)
 

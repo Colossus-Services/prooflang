@@ -446,7 +446,7 @@ theorem t(r ∈ Rose): zero(r) = 0
 proof t: strategy automatic
 ''');
     final reasons = unproved().values.join('\n');
-    expect(reasons, contains('not mutual, nested or reflexive'));
+    expect(reasons, contains('not mutual or nested'));
     expect(reasons, isNot(contains('did not check')));
   });
 
