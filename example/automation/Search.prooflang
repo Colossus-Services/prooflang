@@ -25,6 +25,19 @@ proof dvd_mul_succ: strategy search(depth = 2, timeout = 10s)
 theorem pow2_pos_search(n ∈ ℕ): pow2(n) > 0
 proof pow2_pos_search: strategy search(depth = 3, timeout = 30s)
 
+-- Mathlib's lemmas, which no index of the project offers (since 0.50.0):
+-- Lean's `exact?` finds `Nat.totient_prime hp`, `Nat.Prime.two_le hp` and
+-- `Nat.coprime_comm.mp h`; natively, the snapshot's theorems by the shape
+-- of their conclusion (or, for `Coprime(b, a)`, of their premise).
+theorem totient_prime_search(p ∈ ℕ, hp: Prime(p)): φ(p) = p - 1
+proof totient_prime_search: strategy search(depth = 2, timeout = 30s)
+
+theorem prime_two_le_search(p ∈ ℕ, hp: Prime(p)): p ≥ 2
+proof prime_two_le_search: strategy search(depth = 2, timeout = 30s)
+
+theorem coprime_symm_search(a, b ∈ ℕ, h: Coprime(a, b)): Coprime(b, a)
+proof coprime_symm_search: strategy search(depth = 2, timeout = 30s)
+
 -- Out of reach within these limits.
 
 theorem pow2_ge_square_search(n ∈ ℕ): pow2(n + 4) ≥ (n + 4) ^ 2

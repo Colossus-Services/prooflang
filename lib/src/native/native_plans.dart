@@ -206,7 +206,9 @@ final class NativePlanProver {
           // `search`: the lemma index's offers, each cited (what Lean's
           // search finds by them, `totient_prime` for `Totient(p) = p - 1`).
           if (plan is SearchPlan) {
-            final found = _searchLemmas(statement, context, plan.lemmas, note);
+            final found =
+                _searchLemmas(statement, context, plan.lemmas, note) ??
+                _librarySearch(statement, context, note);
             if (found != null) return found;
           }
           final byRewrite = _rewritePortfolio(statement, context, note);
@@ -261,6 +263,57 @@ final class NativePlanProver {
       if (proof != null) return proof;
     }
     if (lemmas.isEmpty) note('search: no lemma offered');
+    return null;
+  }
+
+  /// The most premises [_librarySearch] closes after `apply` (each by
+  /// `assumption`).
+  static const _maxLibraryPremises = 3;
+
+  /// A proof of [statement] by a library theorem (since 0.50.0), as Lean's
+  /// `exact?` finds one in `strategy search`: the theorems of the
+  /// prover's [NativeProver.library] whose conclusion has the goal's shape,
+  /// each `apply`d, then its premises closed from the hypotheses
+  /// (`assumption`, up to [_maxLibraryPremises]), no prover behind them,
+  /// so the native side finds no more than `exact?` would. Null when none
+  /// closes it. For `strategy search`, after the lemma index's offers.
+  Expr? _librarySearch(
+    Expr statement,
+    List<IrContextEntry> context,
+    void Function(String line) note,
+  ) {
+    // The goal's conclusion (the statement under its context's binders),
+    // and the heads of the hypotheses' types among those binders.
+    var goal = statement;
+    final hypothesisHeads = <String>{};
+    for (var i = 0; i < context.length && goal is Pi; i++) {
+      if (context[i].kind == ContextKind.hypothesis) {
+        final (h, _) = appSpine(goal.type);
+        if (h is Const) hypothesisHeads.add('${h.name}');
+      }
+      goal = goal.body;
+    }
+    final candidates = prover.library.candidates(goal, hypothesisHeads);
+    for (final lemma in candidates) {
+      for (var premises = 0; premises <= _maxLibraryPremises; premises++) {
+        final text = [
+          lemma.text,
+          for (var p = 0; p < premises; p++) 'assumption',
+        ].join('\n');
+        final proof = _tactics(fallback: false)
+            .prove(statement, context.length, text, leanName);
+        if (proof != null) {
+          note('search: the library\'s ${lemma.text}: closed');
+          return proof;
+        }
+      }
+    }
+    note(
+      candidates.isEmpty
+          ? 'search: no library theorem of the goal\'s shape'
+          : 'search: the library\'s '
+                '${candidates.map((l) => l.text).join(', ')}: not closed',
+    );
     return null;
   }
 

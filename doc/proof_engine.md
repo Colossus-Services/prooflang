@@ -135,6 +135,19 @@ the oracle with no re-elaboration.
   `simp_all`, `ring_nf`, `nlinarith`, `aesop`. Before 0.40.0 the expensive
   tactics came first, and in a large context they could spend the
   wall-clock limit on the first state.
+- **The library** (since 0.50.0): once per search, on the goal as stated
+  (only `intro`s before it, no `∀` left), Lean's `exact?`, which looks the
+  goal up among every lemma the module imports (Mathlib's included) and
+  closes the premises from the hypotheses. It runs after the search has
+  failed, on its own budget of 200 000 000 heartbeats rather than the
+  time limit (its first call in a file indexes the imports, which within
+  the limit took the time the other steps needed), so a failing search
+  takes longer than its limit. What it
+  finds is stored as `exact <term>`, the proof term printed on one line
+  (β-reduced, its proofs shown), when that elaborates back, else as
+  `exact?`; a find that depends on `sorry` is none. So `φ(p) = p - 1`
+  from `Prime(p)` is `exact Nat.totient_prime hp`, which no index of the
+  project offered.
 - **Offers,** in this order (since 0.40.0): the shape index's (ranked as
   above), then the lemma index's, then the goal's definitions.
 - **Ranking.** By remaining goals, then their printed size.
@@ -149,6 +162,16 @@ the oracle with no re-elaboration.
 - **Outcome.** The first closed state wins: Lean logs the script, ProofLang
   reports it as `PL4003` with a `by:` hint, and the verification record
   stores it under `search`. Nothing found is a Lean error, never a `sorry`.
+- **Natively** (`build --native`, since 0.50.0), the library step is the
+  Mathlib snapshot's theorems, indexed by the shape of their conclusion
+  (`native_library.dart`): the relation and the heads of its two sides,
+  `≥`/`>` as the `≤`/`<` they unfold to, an `↔` by each direction. One
+  whose conclusion is variables only (`Nat.Coprime.symm`) is offered when
+  the hypotheses have the heads of all its explicit premises; those come
+  first among the 8 tried. Each is `apply`d, then its premises closed by
+  `assumption` only, so the native side finds no more than `exact?`
+  would (no `NativeReal.lean` fact, no internal name). Each search indexes
+  the theorems proved since the last.
 - **Packaging.** The tactic ships as the support module
   `ProofLangGenerated.ProofLangSearch`, which is written and compiled only
   when a module uses `search`.

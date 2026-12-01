@@ -61,6 +61,10 @@ void main() {
       'pow2_ge_square_search',
       'exists_gt_three',
       'dvd_mul_succ',
+      // Since 0.50.0: Mathlib's lemmas, from the snapshot by shape.
+      'totient_prime_search',
+      'prime_two_le_search',
+      'coprime_symm_search',
     },
   };
 
@@ -127,6 +131,6 @@ int _closedOf(String module) => switch (module) {
   'Automatic' => 10,
   'Induction' => 8,
   'Simplify' => 8,
-  'Search' => 7,
+  'Search' => 10,
   _ => 0,
 };
