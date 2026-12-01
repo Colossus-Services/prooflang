@@ -47,6 +47,12 @@ String leanOutputDir(String root) => p.join(root, 'generated', 'lean');
 String recordsPath(String root) =>
     p.join(root, '.prooflang', 'verification.json');
 
+/// Where the records of the last build or verification *without* Lean
+/// (`build --native`, `verify --offline`) live (since 0.51.0), apart from
+/// Lean's ([recordsPath]), which they must not replace.
+String nativeRecordsPath(String root) =>
+    p.join(root, '.prooflang', 'verification-native.json');
+
 /// Commands that run the pipeline into Lean.
 abstract base class _LeanCommand extends SourceCommand {
   _LeanCommand(super.out, super.err) {
@@ -331,6 +337,9 @@ final class BuildCommand extends _LeanCommand {
         }
         records.addAll(v.records);
         modules += generated.outputs.length;
+        // Beside Lean's records, which it must not replace (since 0.51.0:
+        // `prooflang obligations` reads both).
+        _saveRecords(c.graph.root, v.records, native: true);
         continue;
       }
       final LeanBuildResult result;
@@ -418,10 +427,18 @@ final class BuildCommand extends _LeanCommand {
         records.every((r) => r.status == VerificationStatus.verified);
   }
 
-  void _saveRecords(String root, List<VerificationRecord> records) {
+  /// Writes [records] to the project's records file: Lean's
+  /// ([recordsPath]), or with [native] those of a build or verification
+  /// without Lean ([nativeRecordsPath]).
+  void _saveRecords(
+    String root,
+    List<VerificationRecord> records, {
+    bool native = false,
+  }) {
     final sorted = [...records]
       ..sort((a, b) => a.declaration.compareTo(b.declaration));
-    final file = File(recordsPath(root))..parent.createSync(recursive: true);
+    final file = File(native ? nativeRecordsPath(root) : recordsPath(root))
+      ..parent.createSync(recursive: true);
     file.writeAsStringSync(
       '${const JsonEncoder.withIndent('  ').convert({
         'version': 1,

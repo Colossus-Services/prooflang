@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "obligations": [
+    {
+      "declaration": "M.open_one",
+      "module": "M",
+      "file": "test/fixtures/obligations/M.prooflang",
+      "id": "pl1:991c8c7fae8724d9786574fa02643ab695694d2614444cf13ee37def79826b37",
+      "origin": {
+        "kind": "theorem",
+        "name": "open_one"
+      },
+      "span": {
+        "file": "test/fixtures/obligations/M.prooflang",
+        "start": {
+          "offset": 155,
+          "line": 6,
+          "column": 9
+        },
+        "end": {
+          "offset": 163,
+          "line": 6,
+          "column": 17
+        }
+      },
+      "context": [
+        {
+          "name": "a",
+          "kind": "variable",
+          "type": "ℕ"
+        },
+        {
+          "name": "b",
+          "kind": "variable",
+          "type": "ℕ"
+        },
+        {
+          "name": "h",
+          "kind": "hypothesis",
+          "type": "a ≤ b"
+        }
+      ],
+      "goal": {
+        "pretty": "a < b + 1",
+        "ir": {
+          "k": "binary",
+          "op": "lt",
+          "left": {
+            "k": "bvar",
+            "index": 2,
+            "name": "a"
+          },
+          "right": {
+            "k": "binary",
+            "op": "add",
+            "left": {
+              "k": "bvar",
+              "index": 1,
+              "name": "b"
+            },
+            "right": {
+              "k": "nat",
+              "value": "1",
+              "type": {
+                "k": "const",
+                "ref": {
+                  "module": "std",
+                  "name": "ℕ"
+                }
+              }
+            }
+          }
+        }
+      },
+      "status": "open",
+      "proof": null,
+      "lastBuild": {
+        "status": "unbuilt"
+      }
+    }
+  ]
+}

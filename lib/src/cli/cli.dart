@@ -18,6 +18,7 @@ import '../source/source_file.dart';
 import '../syntax/lexer.dart';
 import '../syntax/parser.dart';
 import '../version.dart';
+import 'agent_commands.dart';
 import 'certificate_command.dart';
 import 'import_command.dart';
 import 'inspect_formats.dart';
@@ -58,7 +59,9 @@ Future<int> runCli(
         ..addCommand(ExplainCommand(o, e))
         ..addCommand(ImportLeanCommand(o, e))
         ..addCommand(CheckCertificateCommand(o, e))
-        ..addCommand(SetupMathlibCommand(o, e));
+        ..addCommand(SetupMathlibCommand(o, e))
+        ..addCommand(ObligationsCommand(o, e))
+        ..addCommand(SubmitCommand(o, e));
   try {
     final top = runner.parse(arguments);
     if (top['version'] == true) {
