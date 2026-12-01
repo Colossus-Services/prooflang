@@ -1030,9 +1030,11 @@ final class ProofPlanner {
                 _ => SearchPlan.defaultTimeout,
               },
               {
-                ..._indexedLemmasFor(o.goal, self),
-                // Lemmas that conclude the goal's shape, for `apply`.
+                // Lemmas that conclude the goal's shape, for `apply`, first
+                // (since 0.40.0): ranked by how many of their premises the
+                // hypotheses give, and the search tries them in this order.
                 ..._shapeLemmasFor(o.goal, o.context, self),
+                ..._indexedLemmasFor(o.goal, self),
                 for (final c in _constantsOf(o.goal))
                   if (_definitions.contains(c)) IrLemmaRef.proofLang(c),
               }.toList(),

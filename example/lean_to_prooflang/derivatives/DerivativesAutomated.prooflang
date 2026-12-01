@@ -158,16 +158,17 @@ theorem mul_deriv(f, g, k: ℝ → ℝ, d₁, d₂, a ∈ ℝ, hf: Derivatives.H
     Derivatives.HasDerivative(k, d₁ * g(a) + f(a) * d₂, a)
 
 proof mul_deriv:
-    -- First, with only the parameters in context: `search` tries each
-    -- lemma with every hypothesis at hand, and later there are a dozen.
-    have cont: ∀ η ∈ ℝ: η > 0 → ∃ δ ∈ ℝ: δ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ → |g(x) - g(a)| < η
-        strategy search
     intro ε, hε
     have p₁: |g(a)| + 1 > 0
     have p₂: |f(a)| + 1 > 0
     have p₃: |d₁| + 1 > 0
     obtain δ₁ ∈ ℝ, q₁: δ₁ > 0, c₁: ∀ x ∈ ℝ: 0 < |x - a| ∧ |x - a| < δ₁ → |(f(x) - f(a)) / (x - a) - d₁| < ε / 3 / (|g(a)| + 1)
     obtain δ₂ ∈ ℝ, q₂: δ₂ > 0, c₂: ∀ x ∈ ℝ: 0 < |x - a| ∧ |x - a| < δ₂ → |(g(x) - g(a)) / (x - a) - d₂| < ε / 3 / (|f(a)| + 1)
+    -- Where the proof needs it, a dozen hypotheses in context (since
+    -- 0.40.0: `search` tries `apply` with the lemmas before its expensive
+    -- steps; it had to come first, before `intro ε`).
+    have cont: ∀ η ∈ ℝ: η > 0 → ∃ δ ∈ ℝ: δ > 0 ∧ ∀ x ∈ ℝ: |x - a| < δ → |g(x) - g(a)| < η
+        strategy search
     have η: min(1, ε / 3 / (|d₁| + 1)) > 0
     obtain δ₃ ∈ ℝ, q₃: δ₃ > 0, c₃: ∀ x ∈ ℝ: |x - a| < δ₃ → |g(x) - g(a)| < min(1, ε / 3 / (|d₁| + 1))
     use min(δ₁, min(δ₂, δ₃))
