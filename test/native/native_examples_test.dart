@@ -481,6 +481,24 @@ void main() {
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Families: all of it, natively', () async {
+    // `example/lean_to_prooflang/families` (since 0.48.0): indexed
+    // families, a `match` on a vector compiled to its recursor, and
+    // induction on a vector or a rule's derivation with its indices
+    // generalized, as tactics and as `strategy induction`.
+    expectAllNative(await nativeRecords('example/lean_to_prooflang/families'), {
+      for (final m in ['Families', 'FamiliesAutomated'])
+        for (final t in [
+          'length_eq',
+          'total_le',
+          'le_of_le',
+          'le_add',
+          'even_ne_one',
+        ])
+          '$m.$t',
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('Sums: all of it, natively', () async {
     // `example/lean_to_prooflang/sums` (since 0.31.0): proofs by induction,
     // as Lean tactic blocks and as `induction` steps; sums defined by

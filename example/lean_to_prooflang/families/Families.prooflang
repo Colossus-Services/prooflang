@@ -1,0 +1,84 @@
+module Families
+
+-- Indexed families: vectors that carry their length in their type, and
+-- predicates defined by rules (an order, the even numbers). Definitions
+-- match on a vector; theorems go by induction on a vector or on a rule's
+-- derivation. The proofs are Lean tactic blocks, those of Baseline.lean
+-- word for word. Compare COMPARISON.md and FamiliesAutomated.prooflang.
+
+-- A vector of n elements of α.
+inductive Vec(α: Type) → ℕ → Type:
+    nil → Vec(α, 0)
+    cons({n ∈ ℕ}, x ∈ α, xs: Vec(α, n)) → Vec(α, n + 1)
+
+-- The number of elements, counted.
+definition length({n ∈ ℕ}, v: Vec(α, n)) → ℕ:
+    match v:
+        nil ↦ 0
+        cons(_, xs) ↦ length(xs) + 1
+
+-- The sum of the elements.
+definition total({n ∈ ℕ}, v: Vec(ℕ, n)) → ℕ:
+    match v:
+        nil ↦ 0
+        cons(x, xs) ↦ x + total(xs)
+
+-- Every element is at most b.
+definition allBelow({n ∈ ℕ}, v: Vec(ℕ, n), b ∈ ℕ) → Prop:
+    match v:
+        nil ↦ true
+        cons(x, xs) ↦ x ≤ b ∧ allBelow(xs, b)
+
+-- The order on ℕ by its rules: a ≤ a, and a ≤ m gives a ≤ m + 1.
+inductive Le(a ∈ ℕ) → ℕ → Prop:
+    refl → Le(a, a)
+    step(m ∈ ℕ, h: Le(a, m)) → Le(a, m + 1)
+
+-- The even numbers by their rules: 0, and n + 2 from n.
+inductive Even → ℕ → Prop:
+    zero → Even(0)
+    step(n ∈ ℕ, h: Even(n)) → Even(n + 2)
+
+theorem length_eq({n ∈ ℕ}, v: Vec(α, n)): length(v) = n
+
+proof length_eq:
+    by:
+        induction v with
+        | nil => rfl
+        | cons x xs ih => simp only [length, ih]
+
+theorem total_le({n ∈ ℕ}, v: Vec(ℕ, n), b ∈ ℕ, h: allBelow(v, b)): total(v) ≤ n * b
+
+proof total_le:
+    by:
+        induction v with
+        | nil => simp only [total, Nat.zero_mul, Nat.le_refl]
+        | cons x xs ih =>
+          simp only [allBelow] at h
+          have hs := ih h.2
+          simp only [total, Nat.succ_mul]
+          omega
+
+theorem le_of_le(a, b ∈ ℕ, h: Le(a, b)): a ≤ b
+
+proof le_of_le:
+    by:
+        induction h with
+        | refl => exact Nat.le_refl _
+        | step m _ ih => omega
+
+theorem le_add(a, b, c ∈ ℕ, h: Le(a, b)): a ≤ b + c
+
+proof le_add:
+    by:
+        induction h with
+        | refl => omega
+        | step m _ ih => omega
+
+theorem even_ne_one(n ∈ ℕ, h: Even(n)): n ≠ 1
+
+proof even_ne_one:
+    by:
+        induction h with
+        | zero => decide
+        | step m _ ih => omega

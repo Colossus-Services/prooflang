@@ -26,7 +26,9 @@ final _eqRefl = KName.parse('Eq.refl');
 ///   native case body, a function of the recursive results, applied by
 ///   `congr` to the induction hypotheses. Each step holds definitionally:
 ///   Lean's step, with its recursive calls replaced by those results, is
-///   the native step.
+///   the native step. On an indexed family (since 0.48.0: `x : Vec α n`,
+///   `n` a parameter too), the motive generalizes the indices as well,
+///   and each case and hypothesis takes its constructor's or field's.
 ///
 /// The theorem is added to [env] under a fresh name ([freshName]). False
 /// when the types differ, a universe parameter is involved, the kernel
@@ -193,10 +195,9 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
     return (statement, tc.lamOver(xs, refl));
   }
   // Structural recursion on one parameter, as native compilation writes
-  // it: params, one motive, the minors, no indices, the major.
-  if (rec.numMotives != 1 ||
-      rec.numIndices != 0 ||
-      args.length != rec.majorIndex + 1) {
+  // it: params, one motive, the minors, the indices (an indexed family's,
+  // since 0.48.0: parameters of the definition), the major.
+  if (rec.numMotives != 1 || args.length != rec.majorIndex + 1) {
     return null;
   }
   final major = args[rec.majorIndex];
@@ -209,11 +210,43 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
     rec.numParams + 1,
     rec.numParams + 1 + rec.numMinors,
   );
-  List<Expr> at(Expr t) => [...xs.sublist(0, m), t, ...xs.sublist(m + 1)];
+  // The indices: distinct parameters, each one's position among [xs].
+  final indexArgs = args.sublist(
+    rec.majorIndex - rec.numIndices,
+    rec.majorIndex,
+  );
+  final indexPositions = <int>[];
+  for (final a in indexArgs) {
+    final i = xs.indexWhere((x) => identical(x, a));
+    if (i < 0 || i == m || indexPositions.contains(i)) return null;
+    indexPositions.add(i);
+  }
+  final indices = [for (final i in indexPositions) xs[i]];
+  // [xs] with the indices at [idx] and the major at [t].
+  List<Expr> at(List<Expr> idx, Expr t) => [
+    for (var i = 0; i < xs.length; i++)
+      i == m
+          ? t
+          : indexPositions.contains(i)
+          ? idx[indexPositions.indexOf(i)]
+          : xs[i],
+  ];
 
-  // The motive: λ t, theirs xs[m := t] = native xs[m := t].
-  final t = tc.mkLocal(KName.parse('t'), tc.localOf(xs[m]).type);
-  final motive = tc.lamOver([t], eqAt(at(t)));
+  // The motive: λ k₁ … kₘ t, theirs xs[idx := k, m := t] = native …, the
+  // binders typed as the variables they abstract.
+  final motiveBody = abstractFVars(eqAt(xs), [...indices, xs[m]]);
+  Expr motive = Lam(
+    KName.parse('t'),
+    abstractFVars(tc.localOf(xs[m]).type, indices),
+    motiveBody,
+  );
+  for (var k = indices.length - 1; k >= 0; k--) {
+    motive = Lam(
+      KName.parse('k'),
+      abstractFVars(tc.localOf(indices[k]).type, indices.sublist(0, k)),
+      motive,
+    );
+  }
 
   final cases = <Expr>[];
   for (final (i, ctorName) in ind.ctors.indexed) {
@@ -238,25 +271,29 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
       fields.add(field);
       ctorType = instantiate1(w.body, field);
     }
-    final recursive = [
+    // The recursive fields, each with its own indices (`xs : Vec α n`).
+    final recursive = <(FVar, List<Expr>)>[
       for (final field in fields)
-        if (appSpine(tc.whnf(tc.localOf(field).type)).$1 case Const(:final name)
+        if (appSpine(tc.whnf(tc.localOf(field).type))
+            case (Const(:final name), final fieldArgs)
             when identical(name, ind.name))
-          field,
+          (field, fieldArgs.sublist(rec.numParams)),
     ];
-    // The induction hypotheses: theirs xs[m := r] = native xs[m := r].
+    // The induction hypotheses: theirs xs[idx := r's, m := r] = native ….
     final hyps = [
-      for (final r in recursive) tc.mkLocal(KName.parse('ih'), eqAt(at(r))),
+      for (final (r, idx) in recursive)
+        tc.mkLocal(KName.parse('ih'), eqAt(at(idx, r))),
     ];
     // f = the native case body, a function of the recursive results;
     // congr applies it to both sides of each hypothesis in turn.
     final f = mkApp(minors[i], fields);
     Expr fx = f, fy = f;
     var proof = mkApp(Const(_eqRefl, [_sortOf(tc, f)]), [tc.infer(f), f]);
-    for (final (q, r) in recursive.indexed) {
+    for (final (q, (r, idx)) in recursive.indexed) {
       final fnType = tc.whnf(tc.infer(fx));
       if (fnType is! Pi || fnType.body.hasLooseBVars) return null;
-      final a = apply(theirs.name, at(r)), b = apply(native.name, at(r));
+      final a = apply(theirs.name, at(idx, r));
+      final b = apply(native.name, at(idx, r));
       proof = mkApp(
         Const(KName.parse('congr'), [level, _levelOf(tc, fnType.body)]),
         [result, fnType.body, fx, fy, a, b, proof, hyps[q]],
@@ -275,6 +312,7 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
     ...tyArgs,
     motive,
     ...cases,
+    ...indices,
     xs[m],
   ]);
   return (statement, tc.lamOver(xs, proof));

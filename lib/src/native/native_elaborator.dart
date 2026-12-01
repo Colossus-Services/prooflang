@@ -5,6 +5,7 @@
 import '../ir/ir_decl.dart';
 import '../ir/ir_ops.dart' as ir;
 import '../ir/ir_term.dart' hide BinderInfo;
+import '../ir/ir_term.dart' as irt show BinderInfo;
 import '../kernel/kernel_env.dart';
 import '../kernel/kernel_expr.dart';
 import '../kernel/kernel_type_checker.dart';
@@ -35,7 +36,8 @@ final class NativeUnsupported implements Exception {
 /// - the project's definitions ([definition]): plain ones, and structural
 ///   recursion on a natural number (`match n: 0 ↦ … k + 1 ↦ …`, compiled
 ///   to `Nat.rec`) or on a value of a project inductive type (`match t:`
-///   one arm per constructor, compiled to its recursor);
+///   one arm per constructor, compiled to its recursor), an indexed family
+///   included since 0.48.0 ([_indexedRec]);
 /// - equality at any of these types, its carrier inferred by the kernel.
 ///
 /// Instances are `Init`'s (`instAddNat`, `instLENat`, …), held by the
@@ -148,11 +150,13 @@ final class NativeElaborator {
       Const(KName.parse(n), ls);
   static final nat = _c('Nat');
 
-  /// `∀ context, goal` as a closed kernel term.
+  /// `∀ context, goal` as a closed kernel term. Each binder keeps its
+  /// source binder info (`{n ∈ ℕ}` implicit, since 0.48.0), as Lean states
+  /// the theorem: the statement links back by a hash that includes it.
   Expr statement(List<IrContextEntry> context, IrTerm goal) {
     final types = _telescope(context);
     final body = _under(types, () => term(goal));
-    return _wrap(context, types, body, Pi.new);
+    return _wrapEntries(context, types, body);
   }
 
   /// The kernel types of [entries], each elaborated under the ones before
@@ -215,11 +219,14 @@ final class NativeElaborator {
         } else if (head is IrConst &&
             inductives[head.ref] != null &&
             _simplyRecursive(inductives[head.ref]!)) {
-          body = _inductiveRec(d, self, j, arms, result, inductives[head.ref]!);
+          final ind = inductives[head.ref]!;
+          body = ind.indexed
+              ? _indexedRec(d, j, arms, result, ind)
+              : _inductiveRec(d, self, j, arms, result, ind);
         } else {
           throw const NativeUnsupported(
             'a match on something other than ℕ or a native inductive type '
-            '(not indexed, mutual, nested or reflexive)',
+            '(not mutual, nested or reflexive)',
           );
         }
       } else {
@@ -232,14 +239,14 @@ final class NativeElaborator {
     });
   }
 
-  /// Whether [_inductiveRec] can compile a `match` on [ind]: one motive,
-  /// no indices, and every recursive field the type itself (`left:
-  /// Tree(α)`), whose hypothesis is a plain value. Not an indexed or
-  /// mutual type (other indices and motives), nor a nested (`List(Rose)`:
-  /// the auxiliary types' motives and minors) or reflexive one (`f: ℕ →
-  /// T`: a function-valued hypothesis). For [definition].
+  /// Whether [_inductiveRec] (or, for an indexed family, [_indexedRec])
+  /// can compile a `match` on [ind]: one motive, and every recursive field
+  /// the type itself (`left: Tree(α)`, `xs: Vec(α, n)`), whose hypothesis
+  /// is a plain value. Not a mutual type (other motives), nor a nested
+  /// (`List(Rose)`: the auxiliary types' motives and minors) or reflexive
+  /// one (`f: ℕ → T`: a function-valued hypothesis). For [definition].
   static bool _simplyRecursive(IrInductive ind) {
-    if (ind.indexed || ind.mutual) return false;
+    if (ind.mutual) return false;
     for (final c in ind.constructors) {
       for (final f in c.fields) {
         final t = f.binder.type;
@@ -726,6 +733,15 @@ final class NativeElaborator {
           }, self: d.ref),
         ),
       );
+      // Under the fields, the matched parameter is index nf + j: inside the
+      // recursor's minor it would read the value at the top, not this
+      // constructor's (`leaf ↦ size(t)` deep in a tree), a different
+      // function than Lean's (since 0.48.0, as [_natRec] checks).
+      if (_mentionsBVar(step, nf + j)) {
+        throw const NativeUnsupported(
+          'an arm that mentions the matched value itself',
+        );
+      }
       final ihs = recursive.values.toList();
       // Fields, then one hypothesis per recursive field (of type R, under
       // the fields and the hypotheses before it).
@@ -750,6 +766,259 @@ final class NativeElaborator {
       ...tyArgs,
       motive,
       ...minors,
+      BVar(j),
+    ]);
+  }
+
+  /// The first id of [_indexedRec]'s stand-ins for the definition's
+  /// parameters (downwards), apart from the recursive calls' markers
+  /// (`-1`, `-2`, …).
+  static const _standInBase = -100000;
+
+  /// `T.rec params (λ k₁ … kₘ (t : T params k₁ … kₘ), R) minor₁ … minorₖ
+  /// indices t` (since 0.48.0), for a `match t:` on a value of the indexed
+  /// family [ind] (`v: Vec(α, n)`), one arm per constructor. As
+  /// [_inductiveRec], a recursive call on a recursive field becomes its
+  /// induction hypothesis. What makes it an indexed family:
+  /// - the matched value's indices must be distinct parameters of the
+  ///   definition (`{n ∈ ℕ}`), and nothing else may depend on them or on
+  ///   the matched value: the motive generalizes them, so the result type
+  ///   `R` must be the same at every index (`ℕ`, not `Vec(α, n)`);
+  /// - a constructor's implicit fields (`cons({n ∈ ℕ}, x, xs)`'s `n`) are
+  ///   bound by the minor but not by the arm, whose pattern leaves them
+  ///   out (a hole): the arm's body is re-indexed to all the fields;
+  /// - a recursive call's index arguments are left to inference (holes):
+  ///   they can only be the field's own indices, which the hypothesis
+  ///   already has.
+  ///
+  /// The fields' kernel types come from the constructor's kernel type at
+  /// the matched type's parameters. Those parameters are open terms (over
+  /// the definition's parameters), and the kernel's instantiation takes
+  /// closed ones: the definition's parameters are replaced by stand-in
+  /// variables around it, then abstracted back. For [definition].
+  Expr _indexedRec(
+    IrDefinition d,
+    int j,
+    List<IrMatchArm> arms,
+    Expr result,
+    IrInductive ind,
+  ) {
+    final kernel = env;
+    final indName = constants[ind.ref]!;
+    final indDecl = kernel?[indName];
+    final rec = kernel?[indName.str('rec')];
+    if (kernel == null || indDecl is! InductiveDecl || rec is! RecursorDecl) {
+      throw const NativeUnsupported('an indexed family not in the kernel');
+    }
+    final n = d.params.length;
+    final matched = n - 1 - j;
+    final np = ind.params.length;
+    final ni = indDecl.numIndices;
+    final tyApp = liftLooseBVars(
+      _under(
+        _scope.sublist(_scope.length - n, _scope.length - n + matched),
+        () => _type(d.params[matched].binder.type),
+      ),
+      n - matched,
+    );
+    final (_, tyArgs) = appSpine(tyApp);
+    if (tyArgs.length != np + ni) {
+      throw const NativeUnsupported('a partially applied inductive type');
+    }
+    const notGeneral = NativeUnsupported(
+      'a match on an indexed family whose indices are not distinct '
+      'parameters that nothing else depends on',
+    );
+    // The definition's parameters (by position) that are the indices.
+    final indexParams = <int>[];
+    for (final a in tyArgs.sublist(np)) {
+      final pos = a is BVar ? n - 1 - a.index : -1;
+      if (pos < 0 || pos >= matched || indexParams.contains(pos)) {
+        throw notGeneral;
+      }
+      indexParams.add(pos);
+    }
+    // Under all the parameters, parameter p is index n - 1 - p.
+    final generalized = [...indexParams, matched];
+    for (final p in generalized) {
+      if (_mentionsBVar(result, n - 1 - p)) throw notGeneral;
+      for (final a in tyArgs.take(np)) {
+        if (_mentionsBVar(a, n - 1 - p)) throw notGeneral;
+      }
+    }
+    // Another parameter's type (under the parameters before it) must not
+    // mention them: a recursive call could not pass it unchanged.
+    for (var p = 0; p < n; p++) {
+      if (generalized.contains(p)) continue;
+      final type = _scope[_scope.length - n + p];
+      for (final g in generalized) {
+        if (g < p && _mentionsBVar(type, p - 1 - g)) throw notGeneral;
+      }
+    }
+    final standIns = [for (var i = 0; i < n; i++) FVar(_standInBase - i)];
+    final closedParams = [
+      for (final a in tyArgs.take(np)) instantiateRev(a, standIns),
+    ];
+    // [type]'s Πs instantiated with the closed parameters, then the
+    // stand-ins abstracted back: a telescope under the definition's
+    // parameters.
+    Expr afterParams(Expr type) {
+      for (final p in closedParams) {
+        if (type is! Pi) throw const NativeUnsupported('an ill-formed type');
+        type = instantiateRev(type.body, [p]);
+      }
+      return abstractFVars(type, standIns);
+    }
+
+    // The motive: λ over the indices (their types from the type former),
+    // then `t : T params k₁ … kₘ`, then `R` (lifted past them).
+    final indexTypes = <Expr>[];
+    var former = afterParams(indDecl.type);
+    for (var k = 0; k < ni; k++) {
+      if (former is! Pi) throw const NativeUnsupported('an ill-formed type');
+      indexTypes.add(former.type);
+      former = former.body;
+    }
+    Expr motive = Lam(
+      KName.parse('t'),
+      mkApp(Const(indName, const []), [
+        for (final a in tyArgs.take(np)) liftLooseBVars(a, ni),
+        for (var k = 0; k < ni; k++) BVar(ni - 1 - k),
+      ]),
+      liftLooseBVars(result, ni + 1),
+    );
+    for (var k = ni - 1; k >= 0; k--) {
+      motive = Lam(KName.parse('k'), indexTypes[k], motive);
+    }
+    const oneArmEach = NativeUnsupported(
+      'a match other than one arm `ctor(fields) ↦ …` per constructor',
+    );
+    if (arms.length != ind.constructors.length) throw oneArmEach;
+    final minors = <Expr>[];
+    for (final c in ind.constructors) {
+      final ctorRef = ConstRef(ind.ref.module, '${ind.ref.name}.${c.name}');
+      final ctorDecl = kernel[constants[ctorRef]!];
+      if (ctorDecl is! ConstructorDecl) throw oneArmEach;
+      final nf = ctorDecl.numFields;
+      final fieldTypes = <Expr>[];
+      var telescope = afterParams(ctorDecl.type);
+      for (var q = 0; q < nf; q++) {
+        if (telescope is! Pi) {
+          throw const NativeUnsupported('an ill-formed type');
+        }
+        fieldTypes.add(telescope.type);
+        telescope = telescope.body;
+      }
+      // The arm, and the fields its variables bind (in order): an
+      // implicit field may be left out (a hole in the pattern).
+      List<int>? bound(IrMatchArm a) {
+        final (head, args) = ir.appSpine(a.patterns.single);
+        if (head is! IrConst || head.ref != ctorRef) return null;
+        if (args.length != np + nf || c.fields.length != nf) return null;
+        final fields = <int>[];
+        for (var q = 0; q < nf; q++) {
+          final x = args[np + q];
+          if (x is IrHole &&
+              c.fields[q].binder.info == irt.BinderInfo.implicit) {
+            continue;
+          }
+          if (x is! IrBVar) return null;
+          fields.add(q);
+        }
+        final k = fields.length;
+        if (a.vars.length != k) return null;
+        for (var e = 0; e < k; e++) {
+          final x = args[np + fields[e]] as IrBVar;
+          if (x.index != k - 1 - e) return null;
+        }
+        return fields;
+      }
+
+      IrMatchArm? arm;
+      List<int>? fields;
+      for (final a in arms) {
+        fields = bound(a);
+        if (fields != null) {
+          arm = a;
+          break;
+        }
+      }
+      if (arm == null || fields == null) throw oneArmEach;
+      final k = fields.length;
+      // The arm's body under all the fields: its variable e is field
+      // fields[e]; everything outside it rises by the unbound fields.
+      final boundFields = fields;
+      final body = ir.transformTerm(arm.body, (x, depth) {
+        if (x is! IrBVar || x.index < depth) return null;
+        final i = x.index - depth;
+        if (i < k) {
+          final q = boundFields[k - 1 - i];
+          return IrBVar(depth + nf - 1 - q, x.name, span: x.span);
+        }
+        return IrBVar(x.index + nf - k, x.name, span: x.span);
+      });
+      // The recursive fields, by field index, each with its marker.
+      final recursive = <int, FVar>{};
+      for (var q = 0; q < nf; q++) {
+        final (h, _) = ir.appSpine(c.fields[q].binder.type);
+        if (h is IrConst && h.ref == ind.ref) {
+          recursive[q] = FVar(-1 - recursive.length);
+        }
+      }
+      final step = _withPlaceholders(
+        [for (final m in recursive.values) (m, result, n)],
+        () => _under(
+          fieldTypes,
+          () => _t(body, 0, (args, depth) {
+            if (args.length != n) return null;
+            FVar? marker;
+            for (var i = 0; i < n; i++) {
+              final a = args[i];
+              if (i == matched) {
+                if (a is! IrBVar) return null;
+                final offset = a.index - depth;
+                if (offset < 0 || offset >= nf) return null;
+                marker = recursive[nf - 1 - offset];
+                if (marker == null) return null;
+              } else if (indexParams.contains(i)) {
+                // Inferred, so the field's own index.
+                if (a is! IrHole) return null;
+              } else if (a is! IrBVar || a.index != depth + nf + (n - 1 - i)) {
+                return null;
+              }
+            }
+            return marker;
+          }, self: d.ref),
+        ),
+      );
+      // Inside the minor, the generalized parameters would read their
+      // values at the top, not at this constructor's: a different function
+      // than Lean's.
+      for (final p in generalized) {
+        if (_mentionsBVar(step, nf + n - 1 - p)) {
+          throw const NativeUnsupported(
+            'an arm that mentions the matched value or its indices',
+          );
+        }
+      }
+      final ihs = recursive.values.toList();
+      var minor = abstractFVars(liftLooseBVars(step, ihs.length), ihs);
+      for (var q = ihs.length - 1; q >= 0; q--) {
+        minor = Lam(KName.parse('ih'), liftLooseBVars(result, nf + q), minor);
+      }
+      for (var q = nf - 1; q >= 0; q--) {
+        minor = Lam(KName.parse(c.fields[q].binder.name), fieldTypes[q], minor);
+      }
+      minors.add(minor);
+    }
+    final levels = rec.levelParams.isEmpty
+        ? const <Level>[]
+        : [_sortLevel(result)];
+    return mkApp(Const(indName.str('rec'), levels), [
+      ...tyArgs.take(np),
+      motive,
+      ...minors,
+      ...tyArgs.skip(np),
       BVar(j),
     ]);
   }
@@ -1623,6 +1892,12 @@ final class NativeElaborator {
           throw NativeUnsupported('the universe-polymorphic ${ref.name}');
         }
         return mkApp(Const(name, const []), [for (final a in args) go(a)]);
+      // An argument ProofLang leaves to Lean's inference (an implicit
+      // index, `cons(5, nil)`'s `n`): no native elaboration infers it.
+      case IrHole():
+        throw const NativeUnsupported(
+          'an argument left to inference (an implicit argument or `_`)',
+        );
       default:
         throw NativeUnsupported('${t.runtimeType} terms');
     }

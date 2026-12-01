@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.47.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.48.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -259,6 +259,13 @@ proof.
   Binary trees (leaves and size, mirroring) and lists of naturals (length,
   appending), with `induction t` and a block per constructor. Since
   0.34.0, all 12 obligations are proved with Lean and also without it.
+- **Indexed families**
+  ([`example/lean_to_prooflang/families/`](example/lean_to_prooflang/families/COMPARISON.md)).
+  Since 0.48.0: vectors that carry their length in their type (counted
+  length, a bound on the sum), and predicates defined by rules (an order,
+  the even numbers), by induction on a vector or on a derivation. All 10
+  obligations are proved with Lean and also without it, and `verify
+  --offline` links them.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.

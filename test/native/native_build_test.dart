@@ -395,6 +395,36 @@ proof u: strategy automatic
     expect(reasons, isNot(contains('rejected by the kernel')));
   });
 
+  test('a statement with an implicit binder links by hash (0.48.0)', () async {
+    // `{n ∈ ℕ}` stays implicit in the native statement and in its
+    // conversion back: the semantic hash includes binder infos.
+    final (out, _) = await build('''
+module M
+
+inductive Vec(α: Type) → ℕ → Type:
+    nil → Vec(α, 0)
+    cons({n ∈ ℕ}, x ∈ α, xs: Vec(α, n)) → Vec(α, n + 1)
+
+definition length({n ∈ ℕ}, v: Vec(α, n)) → ℕ:
+    match v:
+        nil ↦ 0
+        cons(_, xs) ↦ length(xs) + 1
+
+theorem length_eq({n ∈ ℕ}, v: Vec(ℕ, n)): length(v) = n
+proof length_eq: strategy induction(on = v)
+
+theorem implicit_refl({n ∈ ℕ}): n = n
+proof implicit_refl: strategy automatic
+''', json: true);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    final status = {
+      for (final r in records.cast<Map<String, Object?>>())
+        r['declaration']: r['status'],
+    };
+    expect(status['M.length_eq'], 'verified', reason: '${unproved()} $out');
+    expect(status['M.implicit_refl'], 'verified', reason: out);
+  });
+
   test('a match on a nested type is refused with its reason', () async {
     // `Rose` compiles (nested through `List`), but a `match` on it would
     // need the auxiliary types' motives: refused, not an ill-typed term.
@@ -412,7 +442,7 @@ theorem t(r ∈ Rose): zero(r) = 0
 proof t: strategy automatic
 ''');
     final reasons = unproved().values.join('\n');
-    expect(reasons, contains('not indexed, mutual, nested or reflexive'));
+    expect(reasons, contains('not mutual, nested or reflexive'));
     expect(reasons, isNot(contains('did not check')));
   });
 

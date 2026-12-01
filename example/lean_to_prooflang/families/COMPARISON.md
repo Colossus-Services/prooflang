@@ -1,0 +1,97 @@
+# Indexed families: Lean 4 and ProofLang
+
+Five theorems about types that carry a value in their type (*indexed
+families*), each by induction:
+
+- **vectors** (`Vec(α, n)`: `nil` of length 0, `cons(x, xs)` of length
+  `n + 1`):
+  - counting a vector's elements gives the length in its type;
+  - if every element is at most `b`, the sum is at most `n · b`;
+- **predicates defined by rules**:
+  - the order `Le(a, b)` (`a ≤ a`, and `a ≤ m` gives `a ≤ m + 1`) is
+    ℕ's `≤`, and gives `a ≤ b + c`;
+  - an even number (`0`, and `n + 2` from `n`) is not 1.
+
+The functions on vectors (`length`, `total`, `allBelow`) are ProofLang
+definitions by `match`, as in Lean. The trees example has types without
+indices; here the induction on a vector generalizes its length, and the
+induction on a rule's derivation its index.
+
+## The versions
+
+| File | What it is | Checked by |
+|---|---|---|
+| [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
+| [`Families.prooflang`](Families.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (5/5), ProofLang's kernel without Lean (5/5), and `verify --offline` (5/5) |
+| [`FamiliesAutomated.prooflang`](FamiliesAutomated.prooflang) | all five again, each by `strategy induction` | Lean (5/5), ProofLang's kernel without Lean (5/5), and `verify --offline` (5/5) |
+
+## Without Lean
+
+| Version | Proved natively | Proved by Lean |
+|---|---|---|
+| v0.47.0 | 0 of 10 | 10 of 10 |
+| v0.48.0 | **10 of 10** | **10 of 10** |
+
+v0.47.0 compiled indexed families natively, and checked theorems that
+only compared their values, but nothing over them:
+- a `match` on a vector was left to Lean, so `length`, `total` and
+  `allBelow` did not compile, nor did any statement using them;
+- the prover's induction refused an indexed type, so `Le` and `Even`
+  derivations were not induction variables.
+
+What v0.48.0 added:
+- **Definitions:** a `match` on an indexed family compiles to its
+  recursor. The motive generalizes the indices, so the result type must
+  be the same at every index (`ℕ`, `Prop`; not `Vec(α, n + m)`). A
+  constructor's implicit fields (`cons`'s `n`) are bound though the arm
+  does not name them.
+- **Induction:** on a value of an indexed family whose indices are
+  variables (`v: Vec(α, n)`, `h: Le(a, b)`), the motive generalizes them.
+  Each case takes its constructor's indices (`0`, `m + 1`) and each
+  induction hypothesis its field's. A second attempt keeps the binders
+  that do not depend on the variable fixed, as Lean's `induction` does:
+  `total_le`'s `b` stays, so its induction hypothesis is the implication
+  `allBelow(xs, b) → total(xs) ≤ k · b`, applied by modus ponens.
+- **Facts:** a hypothesis whose definition computes to a conjunction
+  (`allBelow(cons(x, xs), b)` is `x ≤ b ∧ allBelow(xs, b)`) gives its
+  parts, and a definition that computes to a literal (`total(nil)` is 0)
+  is that number in arithmetic.
+- **Linking:** a statement with implicit binders (`{n ∈ ℕ}`) links by
+  hash, native or Lean-made. Lean's compilation of `length` (`brecOn`)
+  is proved equal to the native one, index by index, so `verify
+  --offline` is strict here too.
+
+One thing stays Lean's: the native tactics do not run `induction … with`
+on an indexed family. The tactic module's five proofs are found by the
+prover from their statements instead.
+
+## The two versions side by side
+
+```lean
+theorem total_le {n : ℕ} (v : Vec ℕ n) (b : ℕ) (h : allBelow v b) :
+    total v ≤ n * b := by
+  induction v with
+  | nil => simp only [total, Nat.zero_mul, Nat.le_refl]
+  | cons x xs ih =>
+    simp only [allBelow] at h
+    have hs := ih h.2
+    simp only [total, Nat.succ_mul]
+    omega
+```
+
+```
+theorem total_le({n ∈ ℕ}, v: Families.Vec(ℕ, n), b ∈ ℕ, h: Families.allBelow(v, b)): Families.total(v) ≤ n * b
+
+proof total_le: strategy induction(on = v)
+```
+
+## Limits
+
+- A vector written out (`cons(5, cons(7, nil))`) leaves its implicit
+  lengths to Lean's inference. A statement with one is not elaborated
+  natively, and goes to Lean.
+- A `match` whose result type depends on the index (`append(v, w):
+  Vec(α, n + m)`), or a vector at a literal index (`v: Vec(ℕ, 1)`, which
+  needs `cases`), goes to Lean.
+- Mutual and nested types (`IsEven`/`IsOdd`, rose trees) have no native
+  `match` or induction yet.
