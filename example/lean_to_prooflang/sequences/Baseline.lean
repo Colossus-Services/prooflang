@@ -46,6 +46,35 @@ theorem cauchy_eventually_bounded (u : ℕ → ℝ) (h : Cauchy u) :
   rw [sub_add_cancel] at t
   linarith
 
+/-- The largest `|u k|` for `k < n` (0 for none). -/
+def maxAbs (u : ℕ → ℝ) : ℕ → ℝ
+  | 0 => 0
+  | k + 1 => max (maxAbs u k) |u k|
+
+-- Each of the first `n` terms is at most their largest.
+theorem le_maxAbs (u : ℕ → ℝ) (k n : ℕ) (h : k < n) : |u k| ≤ maxAbs u n := by
+  induction n with
+  | zero => exact absurd h (Nat.not_lt_zero k)
+  | succ m ih =>
+    simp only [maxAbs]
+    rcases Nat.lt_succ_iff_lt_or_eq.mp h with hlt | heq
+    · exact le_trans (ih hlt) (le_max_left _ _)
+    · rw [heq]
+      exact le_max_right _ _
+
+-- A Cauchy sequence is bounded.
+theorem cauchy_bounded (u : ℕ → ℝ) (h : Cauchy u) : ∃ M : ℝ, ∀ n : ℕ, |u n| ≤ M := by
+  obtain ⟨N, hN⟩ := cauchy_eventually_bounded u h
+  refine ⟨max (maxAbs u N) (|u N| + 1), fun n => ?_⟩
+  by_cases hn : n < N
+  · exact le_trans (le_maxAbs u n N hn) (le_max_left _ _)
+  · exact le_trans (hN n (by omega)) (le_max_right _ _)
+
+-- So is a convergent sequence.
+theorem convergent_bounded (u : ℕ → ℝ) (L : ℝ) (h : ConvergesTo u L) :
+    ∃ M : ℝ, ∀ n : ℕ, |u n| ≤ M := by
+  exact cauchy_bounded u (convergent_cauchy u L h)
+
 -- The partial sums, in closed form: `(1 - r) · (1 + … + r^(n-1)) = 1 - r^n`.
 theorem geom_closed (r : ℝ) (n : ℕ) : (1 - r) * geomSum r n = 1 - r ^ n := by
   induction n with

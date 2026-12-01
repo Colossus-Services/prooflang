@@ -331,9 +331,9 @@ theorem no_witness(n ∈ ℕ, factor: ∃ p ∈ ℕ: p ∣ n + 1): ∃ p ≥ n: 
         {
           'chained': true,
           'split': true,
-          // Through a split's branch only: the contradiction alone is the
-          // branch's closer, not a top-level one.
-          'contradiction': false,
+          // Since 0.45.0 a top-level closer too, as `omega` closes any goal
+          // from contradictory hypotheses (before, only a split's branch).
+          'contradiction': true,
           'witness': true,
           // Four links (listed last to first): one per round, to the end.
           'long_chain': true,

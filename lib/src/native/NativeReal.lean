@@ -459,6 +459,17 @@ theorem nat_not_gt {a b : ℕ} : ¬a > b ↔ a ≤ b := Nat.not_lt
 
 theorem not_ne_iff {α : Sort*} {a b : α} : ¬a ≠ b ↔ a = b := Classical.not_not
 
+-- Since 0.45.0, Mathlib's lemmas at ℝ whose names the ℕ ones above
+-- already take (`le_max_left` is at ℕ here): a namespace of their own,
+-- which the native tactics also search (`_constants`).
+namespace atReal
+
+theorem le_max_left (a b : ℝ) : a ≤ max a b := _root_.le_max_left a b
+
+theorem le_max_right (a b : ℝ) : b ≤ max a b := _root_.le_max_right a b
+
+end atReal
+
 theorem cleared_transport_lt {a a₂ b b₂ : ℝ} (ha : a = a₂) (hb : b = b₂)
     (h : a₂ < b₂) : a < b := by
   rw [ha, hb]; exact h

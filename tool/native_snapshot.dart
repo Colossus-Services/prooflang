@@ -327,6 +327,10 @@ const mathlibSnapshotRoots = [
   'Nat.not_le', 'Nat.not_lt', 'Classical.not_not',
   // Rewriting under a binder by congruence (`_rewriteUnderBinder`).
   'forall_congr',
+  // Since 0.45.0: an index below `n + 1` is below `n` or is `n`.
+  'Nat.lt_succ_iff_lt_or_eq',
+  'ProofLang.Native.Real.atReal.le_max_left',
+  'ProofLang.Native.Real.atReal.le_max_right',
   'BddAbove', 'Set.Nonempty', 'upperBounds',
 ];
 

@@ -4883,6 +4883,8 @@ final class _Run {
       name,
       ?_exported[name],
       'ProofLang.Native.Real.$name',
+      // Since 0.45.0: ℝ facts whose names the ℕ ones take (`le_max_left`).
+      'ProofLang.Native.Real.atReal.$name',
     ])
       if (env[KName.parse(candidate)] != null) KName.parse(candidate),
   ];
@@ -5175,14 +5177,43 @@ final class _Run {
       }
       if (ok) return true;
     }
-    if (depth >= 8) return false;
     // Different heads: unfold one (the one that unfolds), and retry.
-    final ua = _unfoldHead(a), ub = _unfoldHead(b);
-    if (ua != null && (ub == null || _height(ha) >= _height(hb))) {
-      return _unifyCore(ua, b, depth + 1);
+    if (depth < 8) {
+      final ua = _unfoldHead(a), ub = _unfoldHead(b);
+      final saved = _saveMetas();
+      if (ua != null && (ub == null || _height(ha) >= _height(hb))) {
+        if (_unifyCore(ua, b, depth + 1)) return true;
+      } else if (ub != null) {
+        if (_unifyCore(a, ub, depth + 1)) return true;
+      }
+      _restoreMetas(saved);
     }
-    if (ub != null) return _unifyCore(a, ub, depth + 1);
-    return false;
+    // Last, the first-order approximation (since 0.45.0), as Lean's
+    // unifier tries: `?f a₁ … aₖ =?= g b₁ … bₙ` (not a pattern: an
+    // argument a metavariable, `|?u ?k| ≤ …` against `|u b| ≤ …`) as `?f
+    // := g b₁ … bₙ₋ₖ` and `aᵢ =?= bₙ₋ₖ₊ᵢ`. After unfolding, so it takes
+    // only what would otherwise fail. Before, `?u ?k` held only where
+    // unfolding reached a side that fixed `?u` first, so it hung on the
+    // order the statement declared its variables in.
+    return _firstOrder(ha, xa, hb, xb, depth) ||
+        _firstOrder(hb, xb, ha, xa, depth);
+  }
+
+  /// [_unifyCore]'s first-order approximation: the unassigned
+  /// metavariable [h] applied to [xs] against [g] applied to [ys] (at
+  /// least as many): `h := g ys[0 … n−k)` and the last `k` of [ys]
+  /// unified with [xs] in turn. False, with every assignment undone, when
+  /// any part does not unify.
+  bool _firstOrder(Expr h, List<Expr> xs, Expr g, List<Expr> ys, int depth) {
+    if (xs.isEmpty || !_isMeta(h) || ys.length < xs.length) return false;
+    final saved = _saveMetas();
+    final split = ys.length - xs.length;
+    var ok = _assign(h as FVar, mkApp(g, ys.sublist(0, split)));
+    for (var i = 0; ok && i < xs.length; i++) {
+      ok = _unifyCore(xs[i], ys[split + i], depth);
+    }
+    if (!ok) _restoreMetas(saved);
+    return ok;
   }
 
   /// The definitional height of the constant [h] (0 for anything else):

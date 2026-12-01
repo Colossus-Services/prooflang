@@ -367,7 +367,7 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
-  test('Completeness: natively, all but √2', () async {
+  test('Completeness: all of it, natively', () async {
     // `example/lean_to_prooflang/completeness` (since 0.36.0): Mathlib's
     // `sSup` by `extern Sup = sSup`, compiled to the snapshot's `@sSup ℝ
     // inst`, its lemmas at ℝ, and a monotone bounded sequence's limit.
@@ -405,13 +405,19 @@ void main() {
     // `example/lean_to_prooflang/sequences` (since 0.42.0): Cauchy
     // sequences and the geometric series, its closed form by induction
     // (an atom's value substituted), `rⁿ ≥ 0`, its quotients' identities,
-    // and a sequence given as `λ n ↦ …` taken at an index.
+    // and a sequence given as `λ n ↦ …` taken at an index. Since 0.45.0
+    // also a Cauchy (and a convergent) sequence bounded, by the largest of
+    // its first terms: `max` facts, `¬ n < N` read as `n ≥ N`, `k < 0`
+    // absurd, `k < m ∨ k = m`, and a variable substituted.
     expectAllNative(
       await nativeRecords('example/lean_to_prooflang/sequences'),
       {
         for (final t in [
           'convergent_cauchy',
           'cauchy_eventually_bounded',
+          'le_maxAbs',
+          'cauchy_bounded',
+          'convergent_bounded',
           'geom_closed',
           'pow_tendsto_zero',
           'geom_converges',
@@ -420,6 +426,9 @@ void main() {
         for (final t in [
           'convergent_cauchy',
           'cauchy_eventually_bounded',
+          'le_maxAbs',
+          'cauchy_bounded',
+          'convergent_bounded',
           'geom_closed',
           'geom_converges',
         ])
