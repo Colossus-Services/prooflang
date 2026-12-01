@@ -442,6 +442,23 @@ theorem sign_one : (0 : ℝ) < 1 := _root_.one_pos
 
 theorem real_nat (n : ℕ) : (n : ℝ) = (n : ℝ) := rfl
 
+-- Since 0.44.0, `push_neg`'s comparisons at ℝ (the generic `not_le` needs
+-- an instance search the native tactics do not have).
+theorem not_le_iff {a b : ℝ} : ¬a ≤ b ↔ b < a := _root_.not_le
+
+theorem not_lt_iff {a b : ℝ} : ¬a < b ↔ b ≤ a := _root_.not_lt
+
+-- `≥` and `>` stated as such: `push_neg`'s rules match syntactically.
+theorem not_ge_iff {a b : ℝ} : ¬a ≥ b ↔ a < b := _root_.not_le
+
+theorem not_gt_iff {a b : ℝ} : ¬a > b ↔ a ≤ b := _root_.not_lt
+
+theorem nat_not_ge {a b : ℕ} : ¬a ≥ b ↔ a < b := Nat.not_le
+
+theorem nat_not_gt {a b : ℕ} : ¬a > b ↔ a ≤ b := Nat.not_lt
+
+theorem not_ne_iff {α : Sort*} {a b : α} : ¬a ≠ b ↔ a = b := Classical.not_not
+
 theorem cleared_transport_lt {a a₂ b b₂ : ℝ} (ha : a = a₂) (hb : b = b₂)
     (h : a₂ < b₂) : a < b := by
   rw [ha, hb]; exact h

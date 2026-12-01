@@ -319,6 +319,14 @@ const mathlibSnapshotRoots = [
   'ProofLang.Native.Real.real_nat',
   'ProofLang.Native.Real.cleared_transport_lt',
   'ProofLang.Native.Real.cleared_transport_le',
+  // Since 0.44.0: `push_neg`'s rules (`_pushNegRules`).
+  'ProofLang.Native.Real.not_le_iff', 'ProofLang.Native.Real.not_lt_iff',
+  'ProofLang.Native.Real.not_ge_iff', 'ProofLang.Native.Real.not_gt_iff',
+  'ProofLang.Native.Real.nat_not_ge', 'ProofLang.Native.Real.nat_not_gt',
+  'ProofLang.Native.Real.not_ne_iff',
+  'Nat.not_le', 'Nat.not_lt', 'Classical.not_not',
+  // Rewriting under a binder by congruence (`_rewriteUnderBinder`).
+  'forall_congr',
   'BddAbove', 'Set.Nonempty', 'upperBounds',
 ];
 

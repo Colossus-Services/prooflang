@@ -26,7 +26,7 @@ extern Sup(S: Set(ℝ)) → ℝ = sSup from Mathlib.Algebra.Order.Archimedean.Re
 | File | What it is | Checked by |
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
-| [`Completeness.prooflang`](Completeness.prooflang) | the same statements in ProofLang (both with three lemmas on a sequence's values), with the baseline's tactic proofs word for word | Lean (13/13), ProofLang's kernel without Lean (12/13: not `√2`), and `verify --offline` |
+| [`Completeness.prooflang`](Completeness.prooflang) | the same statements in ProofLang (both with three lemmas on a sequence's values), with the baseline's tactic proofs word for word | Lean (13/13), ProofLang's kernel without Lean (13/13 since 0.44.0; 12/13 before, not `√2`), and `verify --offline` |
 | [`CompletenessAutomated.prooflang`](CompletenessAutomated.prooflang) | `sup_between`, `inf_between` and `monotone_converges` again, in structured steps | Lean (3/3) and ProofLang's kernel without Lean (3/3) |
 
 ## What 0.36.0 added
@@ -45,6 +45,18 @@ extern Sup(S: Set(ℝ)) → ℝ = sSup from Mathlib.Algebra.Order.Archimedean.Re
   library constants), with no `--trust-elaboration`.
 - **The completeness lemmas at ℝ** for the native tactics: `le_csSup`,
   `csSup_le`, `exists_lt_of_lt_csSup`, and `sub_lt_self`.
+
+## `√2` natively (0.44.0)
+
+Its tactic proof is Lean's, word for word, and since 0.44.0 the native
+tactics run all of it:
+
+- `have h0mem : (0 : ℝ) ∈ Below2 := by show (0 : ℝ) * 0 < 2; norm_num`:
+  `∈` parses, and `show` accepts a goal that is the same up to definitional
+  equality, through `Below2`'s definition and set-builder membership.
+- `have hub : ∀ x ∈ Below2, x ≤ Real.sqrt 2`: a bounded binder, `∀ x, x ∈
+  Below2 → …`, as Lean expands it.
+- `sSup Below2` names `SupSet.sSup`, which Mathlib exports to the root.
 
 ## The automated module
 
@@ -100,9 +112,6 @@ lemma.
 
 - `sSup`, `sInf` and `iSup` (of a sequence) at ℝ only: other orders would
   each need their instance in the native snapshot.
-- `√2` as a supremum is proved by Lean only. Its tactic proof states
-  `0 ∈ Below2` and shows it as `0 · 0 < 2`: the native tactics' `show`
-  does not unfold a project definition into a set-builder membership.
 - An element just below the supremum (`sup_approx`) is still cited:
   `strategy automatic` knows the two bounds above, not the existence of
   such an element (an `∃`, which `linarith` does not produce).

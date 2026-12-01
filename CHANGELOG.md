@@ -1,3 +1,46 @@
+## 0.44.0
+
+More of Lean's tactic language runs natively, enough for the last
+Lean-only proof among the examples: `√2` as a supremum. The completeness
+example is now proved without Lean in full (16 of 16).
+
+- **`x ∈ s` and `x ∉ s`** in tactic terms, for `s` a `Set α`, elaborated
+  as Lean does (`@Membership.mem α (Set α) (Set.instMembership α) s x`).
+  With them, `show 0 * 0 < 2` restates `0 ∈ Below2`: `show` unifies up to
+  definitional equality, through the definition and set-builder
+  membership, and the kernel checks the proof by conversion.
+- **`change T` and `change T at h`:** `change T` is `show T`; `at h`
+  retypes the hypothesis in place when the types are definitionally equal.
+- **Bounded binders:** `∀ x ∈ s, p` is `∀ x, x ∈ s → p`, and `∃ x ∈ s, p`
+  is `∃ x, x ∈ s ∧ p`, as Lean expands them.
+- **`sSup` and `sInf`** in tactic terms name `SupSet.sSup` and
+  `InfSet.sInf`, which Mathlib exports to the root.
+- **`push_neg`** at the goal or `at h`: `simp only` with Mathlib's
+  `push_neg` rules (`¬(p → q)` to `p ∧ ¬q`, checked before `¬∀` as Mathlib
+  does; `¬∀` to `∃¬`, `¬∃` to `∀¬`, `¬(p ∧ q)` to `p → ¬q`, `¬(p ∨ q)`,
+  `¬¬p`, `¬ a ≠ b`, and `¬ a ≤ b`, `<`, `≥`, `>` at ℕ and ℝ), two passes
+  for the negations a rule brings in. Its rules match syntactically, as
+  `simp` matches at reducible transparency: on ℕ, `¬ 3 < n` unfolds to `¬
+  3 + 1 ≤ n`, which `Nat.not_le` would otherwise take. It closes only a
+  goal it made `True`, not one that became `a = a`, as Lean's does.
+- **`simp only` rewrites under a binder by congruence:** a rule whose
+  instance mentions the bound variable (`∃ n, ¬ f n ≤ 3`) rewrites the
+  binder's body at a fresh, inaccessible local and closes it again,
+  through `forall_congr`, or `funext` and `congrArg` (`Exists`), and any
+  propositional argument of an application (`¬`, either side of `∧`, `∨`,
+  `↔`). Only propositions are opened. `rw` does not, as Lean's cannot
+  abstract such an instance. Before, only closed instances under a binder
+  and rules about a function (`prime_iff`) were rewritten there.
+- **`set x := e with h`** (and `set x : T := e`): a new variable for `e`,
+  the goal's occurrences replaced, and `h : x = e`. Lean makes `x` a
+  `let`, definitionally `e`; here it is bound, with its equation, and the
+  hypotheses keep `e`. So a proof that needs `x` to unfold fails natively
+  and is left to Lean, never the other way.
+- New snapshot roots: `Nat.not_le`, `Nat.not_lt`, `Classical.not_not`,
+  `forall_congr`, and the helpers `not_le_iff`, `not_lt_iff`,
+  `not_ge_iff`, `not_gt_iff` (ℝ), `nat_not_ge`, `nat_not_gt` and
+  `not_ne_iff`.
+
 ## 0.43.0
 
 Comparisons with quotients, natively and in Lean. 0.39.0 cleared

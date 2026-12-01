@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.43.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.44.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -211,8 +211,8 @@ proof.
   has elements just below it, and a monotone bounded sequence converges to
   the supremum of its values; since 0.41.0 also the infimum, the supremum
   of a sequence, and `√2` as a supremum. All 16 obligations are proved
-  with Lean, all but `√2` also without it, and `verify --offline` links
-  them.
+  with Lean, and since 0.44.0 all of them also without it (`√2` before
+  needed Lean); `verify --offline` links them.
 - **Real sequences, Cauchy and geometric**
   ([`example/lean_to_prooflang/sequences/`](example/lean_to_prooflang/sequences/COMPARISON.md)).
   A convergent sequence is Cauchy, a Cauchy sequence is bounded from some
