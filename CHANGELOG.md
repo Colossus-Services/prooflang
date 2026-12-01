@@ -1,3 +1,30 @@
+## 0.43.0
+
+Comparisons with quotients, natively and in Lean. 0.39.0 cleared
+denominators from equations only; inequalities now get the same treatment
+when each denominator's sign is known.
+
+- **Natively, a comparison with quotients** `a < b` (`≤`; `>`, `≥` read
+  flipped) is multiplied out by its denominators' product `D`: `D · a − D ·
+  b` is a quotient-free `Q` up to multiples of `dⱼ · dⱼ⁻¹ − 1`, and `a <
+  b` follows from `Q < 0` when `D > 0` or from `Q > 0` when `D < 0`, by
+  linear arithmetic over the hypotheses. A denominator's sign comes from
+  linear arithmetic, or from its factors' (`x / (a · b)` for `a > 0`, `b <
+  0`). Nested quotients (`x / a / b`) and several of them (`x / a + y /
+  b`) are cleared together. An unknown sign is refused. Its `linarith`
+  calls get the goal's hypotheses and fresh caches, so the atoms' facts
+  (`rⁿ ≥ 0`, `√t`, the supremum's) apply. New snapshot helpers
+  `cleared_*`, `sign_mul_*` and `cleared_transport_*`.
+- **In Lean, the same comparisons:** `div_lt_iff_of_neg` and its three
+  siblings join the quotient goal's rewrites, and one more alternative
+  clears up to three quotients in turn, each sign by `nlinarith` (`a · b <
+  0` for `a > 0 > b`), the atoms' facts before its `linarith`.
+- **In Lean, a hypothesis with a quotient** (`x / d < e`, `d > 0`, goal `x
+  < e · d`) is multiplied out at the hypothesis then `linarith`, one
+  alternative per such hypothesis (at most 4), before `field_simp`.
+- **The inequalities example** gets five comparisons with quotients, proved
+  with Lean and natively alike (31 obligations).
+
 ## 0.42.0
 
 A new example, `example/lean_to_prooflang/sequences`, covers Cauchy

@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.42.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.43.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -178,8 +178,9 @@ proof.
   ([`example/lean_to_prooflang/inequalities/`](example/lean_to_prooflang/inequalities/COMPARISON.md)).
   Nothing is imported here. Ring identities and linear and nonlinear
   inequalities, proved with Lean's `ring`, `linarith` and `nlinarith`,
-  and again with `strategy automatic`. Since 0.22.0, all 26 obligations
-  are also proved without Lean.
+  and again with `strategy automatic`. Since 0.22.0, all of them are also
+  proved without Lean; since 0.43.0 with comparisons with quotients too
+  (31 obligations).
 - **Limits of real sequences**
   ([`example/lean_to_prooflang/limits/`](example/lean_to_prooflang/limits/COMPARISON.md)).
   ε–N convergence as a first course states it: sums, uniqueness,

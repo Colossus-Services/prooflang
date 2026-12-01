@@ -195,6 +195,15 @@ void main() {
             'monotone_sum',
           ])
             '$m.$t',
+        // Since 0.43.0: comparisons with quotients.
+        for (final t in [
+          'negative_denominator',
+          'nested_denominators',
+          'product_denominator',
+          'quotient_hypothesis',
+          'quotient_with_power',
+        ])
+          'InequalitiesAutomated.$t',
       },
     );
   }, timeout: const Timeout(Duration(minutes: 5)));

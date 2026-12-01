@@ -293,6 +293,50 @@ void main() {
       expect(plain, isNot(contains('field_simp; linarith')));
     });
 
+    test('a negative denominator, and a hypothesis with a quotient '
+        '(0.43.0)', () {
+      final out = lean(
+        'theorem t(x, e, d ∈ ℝ, hd: d < 0, h: x > e * d): x / d < e\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(out, contains('rw [div_lt_iff_of_neg (by linarith)]; linarith'));
+      final hyp = lean(
+        'theorem t(x, e, d ∈ ℝ, hd: d > 0, h: x / d < e): x < e * d\n'
+        'proof t: strategy automatic\n',
+      );
+      // The hypothesis multiplied out, the goal having no quotient.
+      expect(
+        hyp,
+        contains(
+          '(try simp only [gt_iff_lt, ge_iff_le] at h); (first | '
+          'rw [div_lt_iff₀ (by linarith)] at h | ',
+        ),
+      );
+      expect(hyp, isNot(contains('rw [div_lt_iff₀ (by linarith)]; linarith')));
+      // Before `field_simp`, whose heartbeat timeout `first` does not catch.
+      expect(
+        hyp.indexOf('at h); (first |'),
+        lessThan(hyp.indexOf('(intros; field_simp; done)')),
+      );
+      // Nested quotients: one rewrite and up to two more, a sign by
+      // `nlinarith`; never `repeat`.
+      expect(
+        out,
+        contains('rw [le_div_iff_of_neg (by nlinarith)]); (try (first | '),
+      );
+      expect(out, isNot(contains('repeat (first')));
+      // `xⁿ ≥ 0` before the `linarith` that ends a quotient alternative.
+      final power = lean(
+        'theorem t(x, r, d ∈ ℝ, n ∈ ℕ, hd: d > 0, hr: 0 ≤ r, '
+        'h: x + r ^ n < d): x / d < 1\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(
+        power,
+        matches(RegExp(r'\(try \(first \| [^\n]*\(try have := pow_nonneg')),
+      );
+    });
+
     test('field_simp is the last alternative, and its module imported', () {
       final out = lean(
         'theorem t(e ∈ ℝ): e = e\n'
