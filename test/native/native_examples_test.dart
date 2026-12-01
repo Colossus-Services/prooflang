@@ -371,10 +371,11 @@ void main() {
     // `example/lean_to_prooflang/completeness` (since 0.36.0): Mathlib's
     // `sSup` by `extern Sup = sSup`, compiled to the snapshot's `@sSup ℝ
     // inst`, its lemmas at ℝ, and a monotone bounded sequence's limit.
-    // Since 0.41.0 also `sInf` and `iSup` by their externs. `√2` as a
-    // supremum is Lean's: its tactic proof's `show` goes through a set's
-    // definition, which the native tactics do not unfold.
-    expectNative(
+    // Since 0.41.0 also `sInf` and `iSup` by their externs. Since 0.44.0
+    // `√2` as a supremum too: its tactic proof's `show` goes through a
+    // set's definition (by definitional equality), `∀ x ∈ Below2` is a
+    // bounded binder, and `sSup` is `SupSet.sSup`.
+    expectAllNative(
       await nativeRecords('example/lean_to_prooflang/completeness'),
       {
         for (final t in [
@@ -390,13 +391,13 @@ void main() {
           'inf_greatest',
           'value_le_supseq',
           'supseq_values',
+          'sqrt_two_sup',
         ])
           'Completeness.$t',
         'CompletenessAutomated.sup_between',
         'CompletenessAutomated.inf_between',
         'CompletenessAutomated.monotone_converges',
       },
-      needLean: {'Completeness.sqrt_two_sup'},
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
