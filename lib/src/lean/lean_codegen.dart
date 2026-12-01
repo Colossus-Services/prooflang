@@ -197,7 +197,18 @@ final class _ModuleWriter {
           _mutualKind(d) != null &&
           (i == decls.length - 1 || !sameGroup(d, decls[i + 1]));
       _line();
-      if (opensMutual) _line('mutual');
+      if (opensMutual) {
+        // A `mutual` block takes declarations only, not `set_option … in`:
+        // a member's larger budget ([_needsSearchBudget]) wraps the block.
+        final group = [
+          for (final x in decls.skip(i))
+            if (sameGroup(d, x)) x,
+        ];
+        if (group.any((x) => _needsSearchBudget(x, obligations))) {
+          _line('set_option maxHeartbeats $_searchDeclarationHeartbeats in');
+        }
+        _line('mutual');
+      }
       _current = d.ref;
       _decl(d, obligations);
       if (closesMutual) _line('end');
@@ -226,6 +237,19 @@ final class _ModuleWriter {
         for (final m in module.imports) LeanNames.leanModuleOf(m),
       ],
     );
+  }
+
+  /// Whether [d] is a theorem whose proof runs a search inside a
+  /// structured proof, so that its declaration gets the larger heartbeat
+  /// budget (see the [IrTheorem] case of [_decl]). For [_decl], and for
+  /// [write], which gives a mutual group's the whole block.
+  static bool _needsSearchBudget(
+    IrDecl d,
+    Map<String, IrObligation> obligations,
+  ) {
+    if (d is! IrTheorem) return false;
+    final proof = obligations['thm:${d.ref.qualified}']?.proof;
+    return proof is! IrStrategyProof && _specUsesSearch(proof);
   }
 
   /// The kind of `mutual` group [d] belongs to, or null when it is not
@@ -536,7 +560,8 @@ final class _ModuleWriter {
           // the declaration gets a larger budget too (since 0.26.0). Finite,
           // so a runaway alternative elsewhere in the proof still fails
           // this theorem, not the whole module at the driver's timeout.
-          if (o.proof is! IrStrategyProof && _specUsesSearch(o.proof)) {
+          // A mutual theorem's is before its block's `mutual` ([write]).
+          if (!d.mutual && _needsSearchBudget(d, obligations)) {
             _line('set_option maxHeartbeats $_searchDeclarationHeartbeats in');
           }
           _line('theorem $name$binders :');

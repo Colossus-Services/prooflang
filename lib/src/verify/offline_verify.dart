@@ -595,6 +595,12 @@ final class _MeaningChecker {
   /// equal to its compilation at once ([linkMutualDefinitionsByProof]).
   /// The members then all carry their compilation's meaning.
   bool _provedLinkedMutual(IrDefinition ours) {
+    // A sibling's link already linked this member (all at once): not
+    // compiled and proved again.
+    final their = cert.env[cert.name(LeanNames.declaration(ours.ref))];
+    if (their != null && _provedMeaningsCache.containsKey(their.name)) {
+      return true;
+    }
     try {
       final component = _mutualComponent(ours);
       final compiled = _nativeElaborator().mutualDefinitions(component);

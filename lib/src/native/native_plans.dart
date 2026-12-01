@@ -845,11 +845,28 @@ final class NativePlanProver {
           final w = tc.whnf(minorType);
           if (w is! Pi) break;
           final x = tc.mkLocal(w.name, w.type);
-          final head = appHead(tc.whnf(w.type));
+          final fieldType = tc.whnf(w.type);
+          final head = appHead(fieldType);
           if (binders.length < nf &&
               head is Const &&
               block.all.contains(head.name)) {
             recursiveFields.add(binders.length);
+          }
+          // A function into a block type (a reflexive field) has a
+          // hypothesis too, of another shape: not handled here (it would
+          // shift the ones after it).
+          if (binders.length < nf && fieldType is Pi) {
+            var codomain = fieldType.body;
+            while (codomain is Pi) {
+              codomain = codomain.body;
+            }
+            final inner = appHead(codomain);
+            if (inner is Const && block.all.contains(inner.name)) {
+              throw const NotNative(
+                'mutual induction over a reflexive field (a function into '
+                'a type of the block)',
+              );
+            }
           }
           binders.add(x);
           minorType = instantiate1(w.body, x);

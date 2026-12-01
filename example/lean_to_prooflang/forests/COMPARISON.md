@@ -50,9 +50,10 @@ What v0.53.0 added:
   block) is proved equal to the native one, member by member, by the
   block recursor. So `verify --offline` is strict here.
 
-The tactic module's hand-written proofs that call their sibling (`have ih
-:= sizeF_doubleF f` inside a `match`) need Lean: the native tactics run
-no recursion. `strategy induction` is the native way to the same
+Five of the tactic module's proofs need Lean. Four call their sibling
+(`have ih := sizeF_doubleF f` inside a `match`), and the native tactics
+run no recursion. The fifth, `size_pos`, calls nothing but is a tactic
+`match t with`, which the native tactics do not run either. `strategy induction` is the native way to the same
 theorems, as the automated module shows. Its proofs do not cite the
 tactic module's identical theorems: a mutual induction always proves its
 group.

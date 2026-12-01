@@ -170,6 +170,27 @@ final class _ModuleElaborator {
 
   late final IrPrinter _printer = IrPrinter(implicitArity: env.implicitArity);
 
+  /// The number of mutual definition and theorem groups the module has
+  /// opened so far (since 0.53.0): the next group's number. For [run].
+  int _mutualGroupCount = 0;
+
+  /// The group of the mutual definition or theorem [run] is at (since
+  /// 0.53.0), resolved from the source order: null outside a group. Stored
+  /// as the declaration's `mutualGroup`.
+  int? _mutualGroupResolved;
+
+  /// The members of the latest `mutual definition` group (since 0.53.0),
+  /// set by [_preRegisterMutualDefinitions] when the group begins (and
+  /// kept until the next one): a call to one of them makes a member's body
+  /// recursive ([_elabDefinition], which consults it for mutual
+  /// definitions only).
+  final Set<ConstRef> _mutualDefinitionsResolved = {};
+
+  /// The members of the current `mutual definition` group elaborated so
+  /// far (since 0.53.0), in source order: hashed together by
+  /// [_hashMutualDefinitions] at the group's end, then cleared.
+  final List<IrDefinition> _mutualDefinitionsElaborated = [];
+
   IrModule run() {
     final ast = module.parsed.module;
     final proofs = <ProofDecl>[];
@@ -247,11 +268,22 @@ final class _ModuleElaborator {
           );
         }
         _register(decl);
+        if (decl is IrDefinition && decl.mutual) {
+          _mutualDefinitionsElaborated.add(decl);
+        }
         if (decl is IrStructure && decl.isClass) _registerClassFields(decl);
         if (decl is IrInductive) _registerConstructors(decl);
       } on _ElabError {
         env.poison(ref, d.name.span);
         _own[name] = ref;
+      }
+      // The last of a run of `mutual definition`s: the group hashed as one.
+      if (d is DefinitionDecl &&
+          d.mutual &&
+          (i + 1 == decls.length ||
+              decls[i + 1] is! DefinitionDecl ||
+              !(decls[i + 1] as DefinitionDecl).mutual)) {
+        _hashMutualDefinitions();
       }
     }
     _attachProofs(proofs);
@@ -699,6 +731,22 @@ final class _ModuleElaborator {
     return run;
   }
 
+  /// Hashes the `mutual definition` group just elaborated
+  /// ([_mutualDefinitionsElaborated]) as one ([SemanticHasher.hashGroup]),
+  /// replacing the hashes [_register] gave its members one by one: an
+  /// earlier member's then named a later one instead of hashing it. Called
+  /// by [run] at the group's last declaration, before anything after the
+  /// group is hashed with them.
+  void _hashMutualDefinitions() {
+    final group = [..._mutualDefinitionsElaborated];
+    _mutualDefinitionsElaborated.clear();
+    if (group.isEmpty) return;
+    final hashes = _hasher.hashGroup(group);
+    for (final (i, d) in group.indexed) {
+      env.hashes[d.ref] = hashes[i];
+    }
+  }
+
   /// The consecutive `mutual definition` declarations starting at [start]
   /// (since 0.53.0). For [run], which pre-registers them.
   static List<DefinitionDecl> _mutualDefinitionRun(
@@ -714,21 +762,6 @@ final class _ModuleElaborator {
     return run;
   }
 
-  /// The number of mutual definition and theorem groups the module has
-  /// opened so far (since 0.53.0): the next group's number. For [run].
-  int _mutualGroupCount = 0;
-
-  /// The group of the mutual definition or theorem [run] is at (since
-  /// 0.53.0), resolved from the source order: null outside a group. Stored
-  /// as the declaration's `mutualGroup`.
-  int? _mutualGroupResolved;
-
-  /// The members of the `mutual definition` group being elaborated (since
-  /// 0.53.0), registered by [_preRegisterMutualDefinitions] and cleared
-  /// when a declaration outside the group begins: a call to one of them
-  /// makes a body recursive ([_elabDefinition]).
-  final Set<ConstRef> _mutualDefinitionsResolved = {};
-
   /// Registers the types of a `mutual definition` group before any body is
   /// elaborated (since 0.53.0), so each body may call the others: their
   /// declared result types (a member without one is an error), with no
@@ -736,6 +769,9 @@ final class _ModuleElaborator {
   void _preRegisterMutualDefinitions(List<DefinitionDecl> group) {
     _mutualDefinitionsResolved.clear();
     for (final d in group) {
+      // A name declared before keeps its declaration: [run] reports this
+      // one as a duplicate.
+      if (_ownSpans.containsKey(d.name.name)) continue;
       final ref = ConstRef(_moduleName, d.name.name);
       _mutualDefinitionsResolved.add(ref);
       try {
@@ -1353,6 +1389,32 @@ final class _ModuleElaborator {
     );
   }
 
+  /// The types of [subject]'s block: the run of `mutual inductive`s it was
+  /// declared in (just [subject] when it is not mutual). Its module's
+  /// declarations are registered in source order, a run's types together
+  /// before any of their constructors ([_preRegisterMutual]), so the run
+  /// is the consecutive mutual inductive types around [subject] there.
+  /// For [_mutualCases]: only a field of a type of the same block is a
+  /// structural recursion Lean accepts.
+  Set<ConstRef> _mutualBlockOf(IrInductive subject) {
+    if (!subject.mutual) return {subject.ref};
+    final runs = <List<ConstRef>>[[]];
+    for (final ref in env.exportsOf(subject.ref.module).values) {
+      final decl = env[ref]?.decl;
+      if (decl is IrInductive && decl.mutual) {
+        runs.last.add(ref);
+      } else if (runs.last.isNotEmpty) {
+        runs.add([]);
+      }
+    }
+    return {
+      ...runs.firstWhere(
+        (r) => r.contains(subject.ref),
+        orElse: () => [subject.ref],
+      ),
+    };
+  }
+
   /// The cases of the mutual theorem [d] about [subject] (one per
   /// constructor), each with a hypothesis per field of a type of the block
   /// that a theorem of the group is about ([theoremOf], their statements
@@ -1364,6 +1426,7 @@ final class _ModuleElaborator {
     Map<ConstRef, IrTerm> statementOf,
   ) {
     final cases = <IrMutualCase>[];
+    final block = _mutualBlockOf(subject);
     for (final ctor in subject.constructors) {
       final nf = ctor.fields.length;
       final hypothesisFields = <int>[];
@@ -1374,14 +1437,7 @@ final class _ModuleElaborator {
         final sibling = theoremOf[type.ref];
         // Only a type of the same mutual block (or the type itself) is a
         // structural recursion Lean accepts.
-        final fieldDecl = env[type.ref]?.decl;
-        final sameBlock =
-            type.ref == subject.ref ||
-            (fieldDecl is IrInductive &&
-                fieldDecl.mutual &&
-                subject.mutual &&
-                type.ref.module == subject.ref.module);
-        if (sibling == null || !sameBlock) continue;
+        if (sibling == null || !block.contains(type.ref)) continue;
         hypothesisFields.add(q);
         hypothesisTheorems.add(sibling);
       }

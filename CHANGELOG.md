@@ -34,7 +34,12 @@ by ProofLang's kernel without Lean (the automated module's 8 among them).
     block recursor. So the forests example verifies strictly offline.
 - **Not yet:** a hand-written recursive tactic proof (a `by:` block that
   calls its sibling) runs only in Lean; the native tactics run no
-  recursion. Nested types still have no native `match` or induction.
+  recursion, nor a tactic `match`. Nested types still have no native
+  `match` or induction.
+- **Hashes.** A mutual definition group is hashed as one: each member's
+  hash depends on every member (a reference to one of them hashed as its
+  position), so editing one member changes all of theirs, and renaming
+  one changes none.
 
 ## 0.52.0
 

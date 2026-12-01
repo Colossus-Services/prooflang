@@ -130,6 +130,73 @@ void main() {
     expect(errorCodes(c), contains(TypeCodes.typeMismatch.id));
   });
 
+  test('a member\'s hash depends on every member, not on their names', () {
+    final edited = forest.replaceFirst('nil ↦ 0', 'nil ↦ 1');
+    // `size` is unchanged, but it calls `sizeF`, which is not.
+    expect(hashOf(edited, 'size'), isNot(hashOf(forest, 'size')));
+    final renamed = forest.replaceAll('sizeF', 'sizeOfForest');
+    expect(hashOf(renamed, 'size'), hashOf(forest, 'size'));
+  });
+
+  test('a duplicate mutual name keeps the earlier declaration', () {
+    final c = compileOne(
+      'definition size(n ∈ ℕ) → ℕ: n\n'
+      '$forest',
+    );
+    expect(errorCodes(c), contains(SemanticCodes.duplicateDeclaration.id));
+    final size = declNamed(c, 'M', 'size') as IrDefinition;
+    expect(size.mutual, isFalse);
+  });
+
+  test('a mutual declaration\'s span starts at `mutual`', () {
+    final parsed = parseString('module M\n\n$forest');
+    final size = parsed.module.declarations.whereType<DefinitionDecl>().first;
+    expect(size.span.text, startsWith('mutual definition size'));
+  });
+
+  test('only a type of the same block gives a hypothesis', () {
+    // `A(c: C)`: C is in another block, so `a`'s case cites no `c`.
+    final c = compileOne(
+      'mutual inductive C:\n'
+      '    c0\n'
+      '    c1(d: D)\n'
+      'mutual inductive D:\n'
+      '    d0(c: C)\n'
+      'inductive Sep:\n'
+      '    sep\n'
+      'mutual inductive A:\n'
+      '    a0(c: C, b: B)\n'
+      'mutual inductive B:\n'
+      '    b0\n'
+      '    b1(a: A)\n'
+      'mutual theorem ta(x: A): x = x\n'
+      'mutual theorem tb(y: B): y = y\n'
+      'mutual theorem tc(z: C): z = z\n'
+      'proof ta: strategy induction(on = x)\n',
+    );
+    final ta = declNamed(c, 'M', 'ta') as IrTheorem;
+    final node = (ta.proof! as IrMutualInductionProof).cases.single;
+    expect(node.hypothesisTheorems.map((t) => t.name), ['tb']);
+  });
+
+  test('a search budget wraps a mutual block, not its member', () {
+    final text = lean(
+      compileOne(
+        '${forest}mutual theorem a(t: Tree): 0 < size(t)\n'
+        'mutual theorem b(f: Forest): 0 ≤ sizeF(f)\n'
+        'proof a:\n'
+        '    have h: 0 ≤ size(t)\n'
+        '        strategy search\n'
+        '    strategy automatic\n'
+        'proof b: strategy induction(on = f)\n',
+      ),
+    );
+    final option = text.indexOf('set_option maxHeartbeats');
+    expect(option, greaterThanOrEqualTo(0));
+    expect(text.substring(option).split('\n')[1], 'mutual');
+    expect(text, isNot(contains('in\ntheorem a')));
+  });
+
   test('two theorems of a group about one type are refused', () {
     final c = compileOne(
       '${forest}mutual theorem a(t: Tree): 0 < size(t)\n'

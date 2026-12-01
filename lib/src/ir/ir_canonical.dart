@@ -179,6 +179,27 @@ final class SemanticHasher {
     }
   });
 
+  /// The hashes of the members of a mutual group [group] (since 0.53.0),
+  /// in its order. A member's hash depends on every member, its own
+  /// meaning being the group's: the members are hashed with a reference to
+  /// one of them written as its position (`mutual:1`), not its name (so
+  /// renaming one changes nothing), and each member's hash is the digest
+  /// of all of theirs with its own position. [hashDecl] alone would give
+  /// an earlier member's call to a later one the later one's *name* (its
+  /// hash does not exist yet), so editing the later one would not change
+  /// the earlier one's hash.
+  List<String> hashGroup(List<IrDecl> group) {
+    final position = {for (final (i, d) in group.indexed) d.ref: i};
+    final inner = SemanticHasher(
+      (r) => position.containsKey(r) ? 'mutual:${position[r]}' : identity(r),
+    );
+    final members = [for (final d in group) inner.hashDecl(d)].join('\n');
+    return [
+      for (var i = 0; i < group.length; i++)
+        '$prefix${sha256.convert(utf8.encode('group\n$members\n$i'))}',
+    ];
+  }
+
   String _digest(void Function(_Writer w) write) {
     final w = _Writer(identity);
     write(w);

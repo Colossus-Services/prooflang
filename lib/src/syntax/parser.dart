@@ -426,8 +426,10 @@ final class Parser {
             declarations.add(_parseInductive());
             seenAny = true;
           case _ when _atMutualDeclarationStart():
-            _advance(); // 'mutual'
-            declarations.add(_parseDeclaration(mutual: true));
+            final mutualStart = _advance().span.start; // 'mutual'
+            declarations.add(
+              _parseDeclaration(mutual: true, mutualStart: mutualStart),
+            );
             seenAny = true;
           case _ when _atCoercionStart():
             declarations.add(_parseCoercion());
@@ -641,9 +643,11 @@ final class Parser {
       (_peek().kind == TokenKind.kwDefinition ||
           _peek().kind == TokenKind.kwTheorem);
 
-  Declaration _parseDeclaration({bool mutual = false}) {
+  /// A declaration from its keyword; [mutual] after a `mutual` that started
+  /// at [mutualStart], where the declaration's span then starts.
+  Declaration _parseDeclaration({bool mutual = false, int? mutualStart}) {
     final keyword = _advance();
-    final start = keyword.span.start;
+    final start = mutualStart ?? keyword.span.start;
     final what = keyword.lexeme;
     final name = _expectIdentifier('after $what');
     switch (keyword.kind) {
