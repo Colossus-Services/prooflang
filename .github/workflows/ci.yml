@@ -102,7 +102,7 @@ jobs:
       # Certificates for the job below, which verifies them without Lean.
       - name: Certify the benchmark and the examples
         run: |
-          for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler example/lean_to_prooflang/inequalities example/lean_to_prooflang/limits example/lean_to_prooflang/continuity example/lean_to_prooflang/derivatives example/lean_to_prooflang/integers example/lean_to_prooflang/sums example/lean_to_prooflang/recursion example/lean_to_prooflang/trees example/lean_to_prooflang/completeness example/lean_to_prooflang/sequences; do
+          for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler example/lean_to_prooflang/inequalities example/lean_to_prooflang/limits example/lean_to_prooflang/continuity example/lean_to_prooflang/derivatives example/lean_to_prooflang/integers example/lean_to_prooflang/sums example/lean_to_prooflang/recursion example/lean_to_prooflang/trees example/lean_to_prooflang/completeness example/lean_to_prooflang/sequences example/lean_to_prooflang/series; do
             dart run bin/prooflang.dart verify "$d" --certify
           done
 
@@ -123,6 +123,7 @@ jobs:
             example/lean_to_prooflang/trees/generated/certificate/
             example/lean_to_prooflang/completeness/generated/certificate/
             example/lean_to_prooflang/sequences/generated/certificate/
+            example/lean_to_prooflang/series/generated/certificate/
           retention-days: 7
 
   offline:
@@ -164,4 +165,5 @@ jobs:
           dart run bin/prooflang.dart verify example/lean_to_prooflang/trees --offline
           dart run bin/prooflang.dart verify example/lean_to_prooflang/completeness --offline
           dart run bin/prooflang.dart verify example/lean_to_prooflang/sequences --offline
+          dart run bin/prooflang.dart verify example/lean_to_prooflang/series --offline
           dart run bin/prooflang.dart verify example/benchmark --offline

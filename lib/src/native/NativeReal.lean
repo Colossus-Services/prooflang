@@ -470,6 +470,34 @@ theorem le_max_right (a b : ℝ) : b ≤ max a b := _root_.le_max_right a b
 
 end atReal
 
+-- Since 0.46.0, casts compared as the naturals are (`exact_mod_cast`).
+theorem cast_le_of_le {a b : ℕ} (h : a ≤ b) : (a : ℝ) ≤ b := Nat.cast_le.mpr h
+
+theorem cast_lt_of_lt {a b : ℕ} (h : a < b) : (a : ℝ) < b := Nat.cast_lt.mpr h
+
+-- Since 0.46.0, finite sums at ℝ under Mathlib's names: `rw
+-- [Finset.sum_range_succ]` finds them as `ProofLang.Native.Real.Finset.…`
+-- (the native tactics have no instance search for the generic ones).
+namespace Finset
+
+theorem sum_range_succ (f : ℕ → ℝ) (n : ℕ) :
+    ∑ x ∈ _root_.Finset.range (n + 1), f x =
+      ∑ x ∈ _root_.Finset.range n, f x + f n :=
+  _root_.Finset.sum_range_succ f n
+
+theorem sum_range_zero (f : ℕ → ℝ) : ∑ x ∈ _root_.Finset.range 0, f x = 0 :=
+  _root_.Finset.sum_range_zero f
+
+theorem sum_le_sum {s : _root_.Finset ℕ} {f g : ℕ → ℝ}
+    (h : ∀ i ∈ s, f i ≤ g i) : ∑ i ∈ s, f i ≤ ∑ i ∈ s, g i :=
+  _root_.Finset.sum_le_sum h
+
+theorem sum_nonneg {s : _root_.Finset ℕ} {f : ℕ → ℝ}
+    (h : ∀ i ∈ s, 0 ≤ f i) : 0 ≤ ∑ i ∈ s, f i :=
+  _root_.Finset.sum_nonneg h
+
+end Finset
+
 theorem cleared_transport_lt {a a₂ b b₂ : ℝ} (ha : a = a₂) (hb : b = b₂)
     (h : a₂ < b₂) : a < b := by
   rw [ha, hb]; exact h

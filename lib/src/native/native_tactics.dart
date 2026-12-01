@@ -3673,7 +3673,10 @@ final class _Run {
   /// The goal of the open premise [m] in [g]'s context, carrying [m] (so a
   /// sibling goal's tactics may solve it). For [_apply] and [_constructor].
   _Goal _premiseGoal(_Goal g, FVar m) =>
-      _Goal(g.context, _subst(tc.localOf(m).type), meta: m);
+      // β-reduced (since 0.46.0), as Lean's `apply` instantiates them: a
+      // pattern solved as `?a := λ x, a x` would leave `(λ x, a x) k` in
+      // the premise, which the prover's closers do not see through.
+      _Goal(g.context, _betaAll(_subst(tc.localOf(m).type)), meta: m);
 
   /// `induction n with | zero => … | succ k ih => …` on a natural number
   /// `n` (by `Nat.rec`), or `induction n using r with | c names => …` (by

@@ -1589,6 +1589,66 @@ theorem big(r ∈ ℝ, h: r ≥ 0): r ^ 20 ≥ 0
     });
   });
 
+  group('sums over range, and casts (0.46.0)', () {
+    // One module (one Mathlib snapshot load) for the group.
+    const source = '''
+theorem empty(r ∈ ℝ): (1 - r) * (∑ k ∈ range(0): r ^ k) = 1 - r ^ 0
+theorem succ(f: ℕ → ℝ, m ∈ ℕ): (∑ k ∈ range(m + 1): f(k)) = (∑ k ∈ range(m): f(k)) + f(m)
+theorem bound(f: ℕ → ℝ, m ∈ ℕ, h: (∑ k ∈ range(m): f(k)) ≤ 1, hf: f(m) ≤ 2): (∑ k ∈ range(m + 1): f(k)) ≤ 3
+theorem notSucc(f: ℕ → ℝ, m ∈ ℕ): (∑ k ∈ range(m + 2): f(k)) = (∑ k ∈ range(m): f(k)) + f(m)
+theorem casts(N, n ∈ ℕ, hn: n ≥ N): (N : ℝ) ≤ n
+theorem castsStrict(N, n ∈ ℕ, hn: N < n): (N : ℝ) < n
+theorem castsWrong(N, n ∈ ℕ, hn: n ≥ N): (n : ℝ) ≤ N
+''';
+    late NativeModule m;
+    setUpAll(() => m = NativeModule(source, mathlib: true));
+
+    /// Whether the prover alone proves [name], the kernel accepting it.
+    bool prover(String name) {
+      final (statement, _) = m.statements[name]!;
+      final proof = m.prover.prove(statement);
+      if (proof == null) return false;
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('an empty sum substituted, inside a product', () {
+      expect(prover('empty'), isTrue);
+    });
+
+    test('the last term split off: an equation, and a fact of linarith', () {
+      expect(prover('succ'), isTrue);
+      expect(prover('bound'), isTrue);
+      // Two terms more: not one step of `sum_range_succ`.
+      expect(prover('notSucc'), isFalse);
+    });
+
+    test('casts of naturals compared as the naturals are', () {
+      expect(prover('casts'), isTrue);
+      expect(prover('castsStrict'), isTrue);
+      expect(prover('castsWrong'), isFalse);
+    });
+  });
+
+  group('apply premises β-reduced (0.46.0)', () {
+    test('a premise ∀ k, ?a(k) ≤ ?b(k) closed by the prover', () {
+      // `apply hl` solves `?a := λ k, a(k)`; the premise left to the
+      // prover (`simp_all` falls back to it) must read `a(k) ≤ b(k)`.
+      expect(
+        runs(
+          'theorem t(a, b: ℕ → ℝ, hab: ∀ k ∈ ℕ: a(k) ≤ b(k), '
+              'hl: ∀ u, v: ℕ → ℝ: (∀ k ∈ ℕ: u(k) ≤ v(k)) → '
+              '∀ n ∈ ℕ: (∑ k ∈ range(n): u(k)) ≤ ∑ k ∈ range(n): v(k), n ∈ ℕ): '
+              '(∑ k ∈ range(n): a(k)) ≤ ∑ k ∈ range(n): b(k)',
+          'apply hl\nsimp_all',
+          mathlib: true,
+          fallback: true,
+        ),
+        isTrue,
+      );
+    });
+  });
+
   group('bounds by the largest term (0.45.0)', () {
     // One module (one Mathlib snapshot load) for the group.
     const source = '''

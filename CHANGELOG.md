@@ -1,3 +1,29 @@
+## 0.46.0
+
+A new example, `example/lean_to_prooflang/series`, covers series over ℝ:
+Mathlib's `Finset.sum` over `range(n)`, a telescoping sum, the geometric
+sum in closed form, `∑ 1/((k+1)(k+2)) = 1 − 1/(n+1)` and its limit 1,
+increasing partial sums, and the comparison test's bound. All 11
+obligations are proved with Lean and natively, and `verify --offline`
+links them. What it took:
+
+- **Finite sums at ℝ in the snapshot:** `Finset.sum_range_succ`,
+  `sum_range_zero`, `sum_le_sum` and `sum_nonneg` at ℝ, as
+  `ProofLang.Native.Real.Finset.…`: `rw [Finset.sum_range_succ]` finds them
+  under Mathlib's name (the generic ones need an instance search).
+- **A sum's equations for the native closers:** a sum over `range 0` is
+  0, one over `range (m + 1)` (or `Nat.succ m`) the one over `range m` and
+  `f(m)`: facts of `linarith`, and values the ring closer substitutes (a
+  `simp` base case `(1 − r) · ∑ k < 0, rᵏ = 1 − r⁰`, a step's split).
+- **Casts compared as the naturals**, natively: `(N : ℝ) ≤ n` from `n ≥
+  N` (`Nat.cast_le`), as `exact_mod_cast` has it.
+- **`apply`'s premises β-reduced**, natively: `?a := λ k, a(k)` left `(λ
+  k, a(k)) k ≤ …` in a premise, which the prover's closers did not match
+  to a hypothesis, so `strategy search` found no proof by such a lemma.
+- **In Lean, a goal with a sum** gets `simp only [Finset.sum_range_succ,
+  Finset.sum_range_zero] at *` then `ring` or `linarith`, before
+  `field_simp`, in `strategy automatic`'s portfolio.
+
 ## 0.45.0
 
 Bounded sequences. The sequences example now proves that a Cauchy

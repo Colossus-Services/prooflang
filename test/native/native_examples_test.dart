@@ -437,6 +437,32 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Series: all of it, natively', () async {
+    // `example/lean_to_prooflang/series` (since 0.46.0): finite sums over
+    // `range(n)` at ℝ, `Finset.sum_range_succ` and `sum_range_zero` as the
+    // snapshot's ℝ instances and as facts (and values) for the closers,
+    // casts compared as the naturals, and `apply`'s premises β-reduced.
+    expectAllNative(await nativeRecords('example/lean_to_prooflang/series'), {
+      for (final t in [
+        'telescope',
+        'geom_sum',
+        'partial_fractions',
+        'partial_mono',
+        'partial_le',
+        'comparison_bounded',
+        'fractions_converge',
+      ])
+        'Series.$t',
+      for (final t in [
+        'telescope',
+        'geom_sum',
+        'partial_le',
+        'comparison_bounded',
+      ])
+        'SeriesAutomated.$t',
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('Trees: all of it, natively', () async {
     // `example/lean_to_prooflang/trees` (since 0.34.0): structural
     // induction on user-defined types (binary trees, lists of naturals), as

@@ -331,6 +331,13 @@ const mathlibSnapshotRoots = [
   'Nat.lt_succ_iff_lt_or_eq',
   'ProofLang.Native.Real.atReal.le_max_left',
   'ProofLang.Native.Real.atReal.le_max_right',
+  // Since 0.46.0: casts compared as the naturals; finite sums at ℝ.
+  'ProofLang.Native.Real.cast_le_of_le',
+  'ProofLang.Native.Real.cast_lt_of_lt',
+  'ProofLang.Native.Real.Finset.sum_range_succ',
+  'ProofLang.Native.Real.Finset.sum_range_zero',
+  'ProofLang.Native.Real.Finset.sum_le_sum',
+  'ProofLang.Native.Real.Finset.sum_nonneg',
   'BddAbove', 'Set.Nonempty', 'upperBounds',
 ];
 

@@ -829,6 +829,19 @@ final class _ModuleWriter {
             '(first | $rewrites); ${factSteps}linarith; done)',
           );
         }
+        // A sum over `range` (since 0.46.0): its last term split off and
+        // an empty one 0, then a ring identity or linear arithmetic, as the
+        // native prover substitutes `∑ k ∈ range (m + 1), f k = ∑ k ∈ range
+        // m, f k + f m`. Before `field_simp`, as cheap.
+        if (goal != null && _mentionsBigSum(goal)) {
+          // (`done` first: the `simp only` may close the goal itself, as
+          // `a + b = a + b` once split.)
+          _line(
+            '$pad  | (intros; simp only [Finset.sum_range_succ, '
+            'Finset.sum_range_zero] at *; (first | done | ring | linarith); '
+            'done)',
+          );
+        }
         _line('$pad  | (intros; field_simp; done)');
         // The facts all before one `linarith`, as the native one has them
         // together. Late: each candidate is elaborated through the
@@ -1517,6 +1530,17 @@ final class _ModuleWriter {
     'lt_div_iff_of_neg',
     'le_div_iff_of_neg',
   ];
+
+  /// Whether [t] has a finite sum (`∑`) anywhere, for the portfolio's
+  /// alternative that expands one over `range` (since 0.46.0): every other
+  /// goal's portfolio stays as it was.
+  static bool _mentionsBigSum(IrTerm t) {
+    var found = false;
+    visitTerm(t, (s, _) {
+      if (s is IrConst && s.ref == Prelude.bigSum.ref) found = true;
+    });
+    return found;
+  }
 
   /// Whether [t] has a quotient (`/`) anywhere, for the portfolio's
   /// alternatives that clear one (since 0.42.0): every other goal's
