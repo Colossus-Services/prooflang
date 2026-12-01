@@ -244,6 +244,25 @@ void main() {
       );
     });
 
+    test('a goal with a quotient: cleared or multiplied out, then linarith '
+        '(0.42.0)', () {
+      final out = lean(
+        'theorem t(x, e, d ∈ ℝ, hd: d > 0, h: x < e * d): x / d < e\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(out, contains('| (intros; field_simp; linarith; done)'));
+      expect(
+        out,
+        contains('| (intros; rw [div_lt_iff₀ (by linarith)]; linarith; done)'),
+      );
+      // No quotient in the goal: none of these.
+      final plain = lean(
+        'theorem t(x, e ∈ ℝ, h: x < e): x ≤ e\nproof t: strategy automatic\n',
+      );
+      expect(plain, isNot(contains('div_lt_iff₀')));
+      expect(plain, isNot(contains('field_simp; linarith')));
+    });
+
     test('field_simp is the last alternative, and its module imported', () {
       final out = lean(
         'theorem t(e ∈ ℝ): e = e\n'

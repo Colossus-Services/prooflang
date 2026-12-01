@@ -804,6 +804,25 @@ final class _ModuleWriter {
         // heartbeats, which `first` does not catch, so it must not come
         // before an alternative that closes a goal.
         _line('$pad  | (intros; field_simp; done)');
+        // A goal with a quotient (since 0.42.0): cleared, then linear
+        // arithmetic with the hypotheses (`g = (1 - rⁿ) / (1 - r)` from
+        // `(1 - r) · g = 1 - rⁿ`); or an inequality multiplied out by its
+        // positive denominator (`rⁿ / (1 - r) < ε` from `rⁿ < ε · (1 - r)`).
+        // What the native prover does by its field identities and the
+        // atoms' `d · (x / d) = x`.
+        if (goal != null && _mentionsDivision(goal)) {
+          _line('$pad  | (intros; field_simp; linarith; done)');
+          for (final lemma in const [
+            'div_lt_iff₀',
+            'div_le_iff₀',
+            'lt_div_iff₀',
+            'le_div_iff₀',
+          ]) {
+            _line(
+              '$pad  | (intros; rw [$lemma (by linarith)]; linarith; done)',
+            );
+          }
+        }
         // The supremum's facts, then `linarith` (since 0.38.0). Late: each
         // candidate is elaborated through the definitions, and a heartbeat
         // timeout escapes `first`.
@@ -1387,6 +1406,17 @@ final class _ModuleWriter {
       '(first | refine abs_lt.mpr ⟨?_, ?_⟩ | refine abs_le.mpr ⟨?_, ?_⟩ '
           '| skip) <;> linarith',
     ].join('; ');
+  }
+
+  /// Whether [t] has a quotient (`/`) anywhere, for the portfolio's
+  /// alternatives that clear one (since 0.42.0): every other goal's
+  /// portfolio stays as it was.
+  static bool _mentionsDivision(IrTerm t) {
+    var found = false;
+    visitTerm(t, (s, _) {
+      if (s is IrBinary && s.op == IrBinaryOp.div) found = true;
+    });
+    return found;
   }
 
   /// The most candidate facts [_supremumAlternative] tries (since 0.38.0):

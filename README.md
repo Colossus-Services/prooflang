@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.41.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.42.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -212,6 +212,13 @@ proof.
   of a sequence, and `√2` as a supremum. All 16 obligations are proved
   with Lean, all but `√2` also without it, and `verify --offline` links
   them.
+- **Real sequences, Cauchy and geometric**
+  ([`example/lean_to_prooflang/sequences/`](example/lean_to_prooflang/sequences/COMPARISON.md)).
+  A convergent sequence is Cauchy, a Cauchy sequence is bounded from some
+  index on, and the geometric series converges to `1 / (1 − r)`, through
+  the closed form of its partial sums and `rⁿ → 0`. Since 0.42.0, all 9
+  obligations are proved with Lean and also without it, and `verify
+  --offline` links them.
 - **Number theory over the integers**
   ([`example/lean_to_prooflang/integers/`](example/lean_to_prooflang/integers/COMPARISON.md)).
   Divisibility with negatives, parity, Euclidean division (`/` and `%`),

@@ -418,6 +418,32 @@ theorem ciSup_le {f : ℕ → ℝ} {a : ℝ} (h : ∀ n, f n ≤ a) : iSup f ≤
 
 theorem sqrt_nonneg' (a : ℝ) : 0 ≤ Real.sqrt a := Real.sqrt_nonneg a
 
+-- Since 0.42.0, for the sequences example's tactic proofs: powers of a
+-- real below 1, absolute values of quotients and negations, and the ring
+-- rewrites its induction uses.
+theorem exists_pow_lt_of_lt_one {x y : ℝ} (hx : 0 < x) (hy : y < 1) :
+    ∃ n : ℕ, y ^ n < x := _root_.exists_pow_lt_of_lt_one hx hy
+
+theorem pow_le_pow_of_le_one {a : ℝ} (h₀ : 0 ≤ a) (h₁ : a ≤ 1) {m n : ℕ}
+    (h : m ≤ n) : a ^ n ≤ a ^ m := _root_.pow_le_pow_of_le_one h₀ h₁ h
+
+theorem pow_nonneg {a : ℝ} (h : 0 ≤ a) (n : ℕ) : 0 ≤ a ^ n :=
+  _root_.pow_nonneg h n
+
+theorem abs_of_nonneg {a : ℝ} (h : 0 ≤ a) : |a| = a := _root_.abs_of_nonneg h
+
+theorem abs_div (a b : ℝ) : |a / b| = |a| / |b| := _root_.abs_div a b
+
+theorem abs_neg (a : ℝ) : |-a| = |a| := _root_.abs_neg a
+
+theorem pow_zero (a : ℝ) : a ^ 0 = 1 := _root_.pow_zero a
+
+theorem mul_add (a b c : ℝ) : a * (b + c) = a * b + a * c := _root_.mul_add a b c
+
+-- An equation's difference, for `_realRingByEquations`: `a - b = 0`.
+theorem sub_eq_zero_of_eq' (a b : ℝ) (h : a = b) : a - b = 0 := by
+  rw [h]; ring
+
 theorem lt_of_not_ge {a b : ℝ} (h : ¬a ≥ b) : a < b := _root_.lt_of_not_ge h
 
 theorem mul_self_sqrt' {a : ℝ} (h : 0 ≤ a) : Real.sqrt a * Real.sqrt a = a :=

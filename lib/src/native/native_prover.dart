@@ -670,6 +670,15 @@ final class NativeProver {
         () => _realFieldEq(tc, goal, hyps),
       );
       if (field != null) return field;
+      // ℝ: an atom's value substituted from an equation hypothesis, then a
+      // ring identity (since 0.42.0): `(1 − r) · g(0) = 1 − r⁰` from `g(0)
+      // = 0`.
+      final substituted = _withinFuel(
+        tc,
+        _realFuel,
+        () => _realRingByEquations(tc, goal, hyps),
+      );
+      if (substituted != null) return substituted;
     }
     final dvd = _divisibility(tc, goal, hyps, depth);
     if (dvd != null) return dvd;

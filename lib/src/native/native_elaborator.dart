@@ -1541,6 +1541,12 @@ final class NativeElaborator {
       // `op(op(a, b), c)`, `op` a parameter): applied as it is.
       case IrApp(:final fn, :final arg) when ir.appSpine(t).$1 is IrBVar:
         return App(go(fn), go(arg));
+      // A λ applied (since 0.42.0): `(λ n ↦ geomSum(r, n))(n)`, a sequence
+      // given as a function and then taken at an index, as the steps leave
+      // it after `intro n` on `ConvergesTo(λ n ↦ …, L)`. The β-redex as it
+      // is: the kernel reduces it.
+      case IrApp(:final fn, :final arg) when ir.appSpine(t).$1 is IrLam:
+        return App(go(fn), go(arg));
       // `{}`: the empty set, `@EmptyCollection.emptyCollection (Set α)
       // (Set.instEmptyCollection α)`, as Lean elaborates `∅`.
       case IrSetLit(:final elementType, elements: [])

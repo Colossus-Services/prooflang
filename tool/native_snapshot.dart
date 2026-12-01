@@ -289,6 +289,13 @@ const mathlibSnapshotRoots = [
   // Mathlib's names (ℝ's own, no instance arguments).
   'Real.sqrt_pos', 'Real.mul_self_sqrt',
   'ProofLang.Native.Real.lt_of_not_ge',
+  // Since 0.42.0: the sequences example's tactic proofs.
+  'ProofLang.Native.Real.exists_pow_lt_of_lt_one',
+  'ProofLang.Native.Real.pow_le_pow_of_le_one',
+  'ProofLang.Native.Real.pow_nonneg', 'ProofLang.Native.Real.abs_of_nonneg',
+  'ProofLang.Native.Real.abs_div', 'ProofLang.Native.Real.abs_neg',
+  'ProofLang.Native.Real.pow_zero', 'ProofLang.Native.Real.mul_add',
+  'ProofLang.Native.Real.sub_eq_zero_of_eq\'',
   // Since 0.39.0: field identities (`_realFieldEq`).
   'ProofLang.Native.Real.field_mul_inv_sub',
   'ProofLang.Native.Real.field_term_zero',

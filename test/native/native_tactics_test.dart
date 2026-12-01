@@ -1321,6 +1321,50 @@ theorem unknown(x, y ∈ ℝ): x / y * y = x
     });
   });
 
+  group('atoms substituted, and xⁿ ≥ 0 (0.42.0)', () {
+    // One module (one Mathlib snapshot load) for the group.
+    const source = '''
+theorem atomValue(f: ℝ → ℝ, r ∈ ℝ, h: f(0) = 0): (1 - r) * f(0) = 0
+theorem squared(f: ℝ → ℝ, x ∈ ℝ, h: f(x) = x + 1): f(x) * f(x) = x * x + 2 * x + 1
+theorem flipped(f: ℝ → ℝ, x ∈ ℝ, h: 3 = f(x)): 2 * f(x) = 6
+theorem wrongValue(f: ℝ → ℝ, x ∈ ℝ, h: f(x) = 1): f(x) * f(x) = 2
+theorem power(r ∈ ℝ, n ∈ ℕ, h: r ≥ 0): r ^ n ≥ 0
+theorem quotient(r ∈ ℝ, n ∈ ℕ, h0: r ≥ 0, h1: r < 1): r ^ n / (1 - r) ≥ 0
+theorem unsigned(r ∈ ℝ, n ∈ ℕ): r ^ n ≥ 0
+''';
+    late NativeModule m;
+    setUpAll(() => m = NativeModule(source, mathlib: true));
+
+    /// Whether the prover alone proves [name], the kernel accepting it.
+    bool prover(String name) {
+      final (statement, _) = m.statements[name]!;
+      final proof = m.prover.prove(statement);
+      if (proof == null) return false;
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('an atom’s value substituted, then a ring identity', () {
+      // A product with the atom: no linear combination of `h` reaches it.
+      expect(prover('atomValue'), isTrue);
+      // A power of it: the cofactor `f(x) + x + 1` divides out.
+      expect(prover('squared'), isTrue);
+      // The value on the left side of the equation.
+      expect(prover('flipped'), isTrue);
+    });
+
+    test('a substitution that leaves a remainder is refused', () {
+      expect(prover('wrongValue'), isFalse);
+    });
+
+    test('xⁿ ≥ 0 from x ≥ 0, a symbolic exponent', () {
+      expect(prover('power'), isTrue);
+      expect(prover('quotient'), isTrue);
+      // False for `r = −1`, `n = 1`: nothing without `r ≥ 0`.
+      expect(prover('unsigned'), isFalse);
+    });
+  });
+
   group('as Lean runs them', () {
     test('a universe level only an implicit binder fixes', () {
       // `absurd.{v} {a : Prop} {b : Sort v}`: `?b := q` must fix `?v`.
