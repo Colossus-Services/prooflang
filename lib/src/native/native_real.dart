@@ -796,9 +796,9 @@ extension _RealArithmetic on NativeProver {
   }
 
   /// A proof of the ℝ equation [goal] `L = R` from equations among [hyps]
-  /// that give an atom's value (`geomSum(r, 0) = 0`, `f(x) = 2`), each
-  /// substituted (since 0.42.0): what Lean's `simp_all`, `rw [h]` or
-  /// `subst` then `ring` do, for a term that is no variable. With `a = v`
+  /// that give an atom's value (`geomSum(r, 0) = 0`, `f(x) = 2`; a
+  /// variable too, `x = y + 1`), each substituted (since 0.42.0): what
+  /// Lean's `simp_all`, `rw [h]` or `subst` then `ring` do. With `a = v`
   /// each such equation, `L − R = Σ cⱼ · (aⱼ − vⱼ)` is a ring identity for
   /// cofactors found by dividing out each `aⱼ − vⱼ` ([_substituteAtom]),
   /// when what is left vanishes; then `L = R` by `field_cancel` at `D = 1`.
@@ -854,13 +854,24 @@ extension _RealArithmetic on NativeProver {
       }
     }
     if (substitutions.isEmpty) return null;
-    final cofactors = <_RealPolynomial>[];
-    for (final (atom, value, _, _, _) in substitutions) {
-      final step = _substituteAtom(difference, atom, value);
-      if (step == null) return null;
-      final (rest, cofactor) = step;
-      cofactors.add(cofactor);
-      difference = rest;
+    // Each equation substituted, in rounds until nothing changes (a value
+    // may bring back an atom an earlier equation gives: `f(x) = g(x)`
+    // after `g(x) = c`), at most [_maxSubstitutionRounds]; each one's
+    // cofactors summed over the rounds.
+    final cofactors = [for (final _ in substitutions) <String, Rational>{}];
+    for (var round = 0; round < _maxSubstitutionRounds; round++) {
+      var changed = false;
+      for (var j = 0; j < substitutions.length; j++) {
+        final (atom, value, _, _, _) = substitutions[j];
+        final step = _substituteAtom(difference, atom, value);
+        if (step == null) return null;
+        final (rest, cofactor) = step;
+        if (cofactor.isEmpty) continue;
+        changed = true;
+        cofactors[j] = _realSum(cofactors[j], cofactor, Rational.one);
+        difference = rest;
+      }
+      if (!changed || difference.isEmpty) break;
     }
     if (difference.isNotEmpty) return null;
 
@@ -911,6 +922,11 @@ extension _RealArithmetic on NativeProver {
       sProof,
     ]);
   }
+
+  /// The most rounds [_realRingByEquations] substitutes its equations in:
+  /// enough for a chain of a few (`f(x) = g(x)`, `g(x) = c`), and bounded
+  /// when values feed one another.
+  static const _maxSubstitutionRounds = 4;
 
   /// [p] with atom [atom] replaced by [replacement], and the cofactor `c`
   /// with `p = p[atom := replacement] + c · (atom − replacement)` as
@@ -1142,8 +1158,10 @@ extension _RealArithmetic on NativeProver {
     // Linear arithmetic, with [hyps] as `_realLinarith` sets them.
     final outerHyps = _linarithHyps;
     final outerCache = _supremumFactsCache;
+    final outerBases = _nonnegativeBaseCache;
     _linarithHyps = hyps;
     _supremumFactsCache = {};
+    _nonnegativeBaseCache = {};
     try {
       final positive = _realComparisonProof(
         tc,
@@ -1171,6 +1189,7 @@ extension _RealArithmetic on NativeProver {
     } finally {
       _linarithHyps = outerHyps;
       _supremumFactsCache = outerCache;
+      _nonnegativeBaseCache = outerBases;
     }
   }
 
@@ -1491,13 +1510,16 @@ extension _RealArithmetic on NativeProver {
     if (!_realHelpersAvailable) return null;
     final outerHyps = _linarithHyps;
     final outerCache = _supremumFactsCache;
+    final outerBases = _nonnegativeBaseCache;
     _linarithHyps = hyps;
     _supremumFactsCache = {};
+    _nonnegativeBaseCache = {};
     try {
       return _realLinarithWith(tc, goal, hyps, nonlinear: nonlinear);
     } finally {
       _linarithHyps = outerHyps;
       _supremumFactsCache = outerCache;
+      _nonnegativeBaseCache = outerBases;
     }
   }
 
@@ -2057,35 +2079,40 @@ extension _RealArithmetic on NativeProver {
           if (nonnegative != null) {
             add(mkApp(_helper('mul_self_sqrt\''), [a, nonnegative]));
           }
-        // `x ^ n` with `n` no numeral (since 0.42.0; a numeral power is the
-        // ring's): nonnegative when `0 ≤ x` by linear arithmetic over the
-        // hypotheses (`pow_nonneg`), as the geometric series' `rⁿ ≥ 0`.
+        // `x ^ n` that stays an atom (since 0.42.0: `n` no numeral, or one
+        // past [_maxRealExponent]; a smaller one is the ring's): nonnegative
+        // when `0 ≤ x` by linear arithmetic over the hypotheses
+        // (`pow_nonneg`), as the geometric series' `rⁿ ≥ 0`. Each base once
+        // per `linarith` ([_nonnegativeBaseCache]).
         case 'HPow.hPow'
             when xs.length == 6 &&
                 _isReal(xs[0]) &&
                 _isNat(xs[1]) &&
-                NativeProver._literalOf(xs[5]) == null:
+                ((NativeProver._literalOf(xs[5]) ??
+                        BigInt.from(_maxRealExponent + 1)) >
+                    BigInt.from(_maxRealExponent)):
           final base = xs[4];
           if (_denominatorProofs > 0) continue;
-          final hypotheses = [
-            for (final (proof, type) in _facts(tc, _linarithHyps))
-              ..._realFactsOf(tc, proof, type),
-          ];
-          _denominatorProofs++;
-          final Expr? nonnegative;
-          try {
-            nonnegative = _realComparisonProof(
-              tc,
-              'le',
-              _realZero,
-              base,
-              hypotheses,
-              nonlinear: false,
-            );
-          } finally {
-            _denominatorProofs--;
+          if (!_nonnegativeBaseCache.containsKey(base)) {
+            final hypotheses = [
+              for (final (proof, type) in _facts(tc, _linarithHyps))
+                ..._realFactsOf(tc, proof, type),
+            ];
+            _denominatorProofs++;
+            try {
+              _nonnegativeBaseCache[base] = _realComparisonProof(
+                tc,
+                'le',
+                _realZero,
+                base,
+                hypotheses,
+                nonlinear: false,
+              );
+            } finally {
+              _denominatorProofs--;
+            }
           }
-          if (nonnegative != null) {
+          if (_nonnegativeBaseCache[base] case final nonnegative?) {
             add(mkApp(_helper('pow_nonneg'), [base, nonnegative, xs[5]]));
           }
         // `sSup S` (since 0.38.0): what the hypotheses about `S` give, as

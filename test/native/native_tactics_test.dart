@@ -1331,6 +1331,8 @@ theorem wrongValue(f: ℝ → ℝ, x ∈ ℝ, h: f(x) = 1): f(x) * f(x) = 2
 theorem power(r ∈ ℝ, n ∈ ℕ, h: r ≥ 0): r ^ n ≥ 0
 theorem quotient(r ∈ ℝ, n ∈ ℕ, h0: r ≥ 0, h1: r < 1): r ^ n / (1 - r) ≥ 0
 theorem unsigned(r ∈ ℝ, n ∈ ℕ): r ^ n ≥ 0
+theorem chain(f, g: ℝ → ℝ, x, c ∈ ℝ, h2: g(x) = c, h1: f(x) = g(x)): f(x) * f(x) = c * c
+theorem big(r ∈ ℝ, h: r ≥ 0): r ^ 20 ≥ 0
 ''';
     late NativeModule m;
     setUpAll(() => m = NativeModule(source, mathlib: true));
@@ -1351,6 +1353,16 @@ theorem unsigned(r ∈ ℝ, n ∈ ℕ): r ^ n ≥ 0
       expect(prover('squared'), isTrue);
       // The value on the left side of the equation.
       expect(prover('flipped'), isTrue);
+    });
+
+    test('substitutions in rounds: a value that brings back an atom', () {
+      // `g(x) = c` comes first and finds no `g(x)`; `f(x) = g(x)` brings
+      // one in, which the next round substitutes.
+      expect(prover('chain'), isTrue);
+    });
+
+    test('a numeral exponent past the ring’s expansion', () {
+      expect(prover('big'), isTrue);
     });
 
     test('a substitution that leaves a remainder is refused', () {

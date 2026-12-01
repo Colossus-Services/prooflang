@@ -263,7 +263,27 @@ void main() {
       expect(out, contains('| (intros; field_simp; linarith; done)'));
       expect(
         out,
-        contains('| (intros; rw [div_lt_iff₀ (by linarith)]; linarith; done)'),
+        contains(
+          '| (intros; (try simp only [gt_iff_lt, ge_iff_le]); '
+          'rw [div_lt_iff₀ (by linarith)]; linarith; done)',
+        ),
+      );
+      // After `field_simp` alone (and the facts' alternative): late.
+      expect(
+        out.indexOf('field_simp; linarith'),
+        greaterThan(out.indexOf('(intros; field_simp; done)')),
+      );
+      // `xⁿ ≥ 0` for a symbolic power, in the facts' alternative.
+      final power = lean(
+        'theorem t(x, r ∈ ℝ, n ∈ ℕ, h0: 0 ≤ r): x ≤ x + r ^ n\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(
+        power,
+        contains(
+          '(try have := pow_nonneg (show (0 : ℝ) ≤ r by first | positivity '
+          '| linarith) (n))',
+        ),
       );
       // No quotient in the goal: none of these.
       final plain = lean(
