@@ -47,7 +47,15 @@ void main() {
     'Mathlib.Data.Nat.Factorial.Basic': (theorems: 71, definitions: 2),
     // Universe-polymorphic throughout (`Sort u_1`, `Type u`); the rest of
     // the module is dropped by the bulk import's self-check and reported.
-    'Mathlib.Logic.Function.Basic': (theorems: 100, definitions: 4),
+    // 100 until 0.51.0: since 0.52.0 a dependent implicit argument solved by
+    // pattern unification (`Function.swap`'s `φ`), and universe-polymorphic
+    // constants used at other levels.
+    'Mathlib.Logic.Function.Basic': (theorems: 122, definitions: 5),
+    // Since 0.52.0 (0.51.0 imported 139 of its theorems):
+    // inductive predicates' motives (`(x: α) → … → Prop`), partially
+    // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
+    // (`casesOn`, `recOn`) or takes a premise with implicit binders.
+    'Mathlib.Logic.Relation': (theorems: 163, definitions: 6),
   };
 
   group('round trip', skip: skip, () {

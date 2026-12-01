@@ -3073,7 +3073,7 @@ final class _ModuleElaborator {
 
   _Resolved _const(ConstRef ref, SourceSpan span) {
     if (env.poisoned.contains(ref)) throw const _ElabError();
-    return _ResolvedConst(ref, env[ref]!.type);
+    return _ResolvedConst(ref, flexibleLevels(env[ref]!.type));
   }
 
   /// Resolves a dotted chain `A.B.name` as a qualified constant, if its

@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:prooflang/prooflang.dart';
+import 'package:prooflang/src/cli/import_command.dart';
 import 'package:prooflang/src/importer/ir_to_prooflang.dart';
 import 'package:prooflang/src/importer/lean_export.dart';
 import 'package:prooflang/src/importer/lean_to_ir.dart';
@@ -795,5 +796,154 @@ void main() {
 
   test('a newer exporter format is refused', () {
     expect(() => LeanExport.fromJson({'version': 99}), throwsFormatException);
+  });
+
+  group('since 0.52.0', () {
+    // Hand-written exports, in the exporter's format.
+    Map<String, Object?> c(String n, [List<Object> ls = const []]) => {
+      'k': 'const',
+      'n': n,
+      'ls': ls,
+    };
+    Map<String, Object?> app(Object f, List<Object> args) {
+      var e = f;
+      for (final a in args) {
+        e = {'k': 'app', 'f': e, 'a': a};
+      }
+      return e as Map<String, Object?>;
+    }
+
+    Map<String, Object?> bvar(int i) => {'k': 'bvar', 'i': i};
+    Map<String, Object?> pi(
+      String n,
+      Object t,
+      Object b, [
+      String bi = 'default',
+    ]) => {'k': 'pi', 'n': n, 'bi': bi, 't': t, 'b': b};
+    const prop = {
+      'k': 'sort',
+      'l': {'k': 'zero'},
+    };
+    const type = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    const one = {
+      'k': 'succ',
+      'l': {'k': 'zero'},
+    };
+    LeanExport export(
+      Object theoremType, [
+      List<Object> constants = const [],
+    ]) => LeanExport.fromJson({
+      'version': 1,
+      'module': 'X.Thms',
+      'declarations': [
+        {
+          'name': 'X.t',
+          'kind': 'theorem',
+          'levelParams': <String>[],
+          'type': theoremType,
+        },
+      ],
+      'constants': constants,
+    });
+
+    test('a partially applied relation is η-expanded, and checks', () {
+      // ∀ (α : Type) (P : (α → α → Prop) → Prop), P (@Eq α) → P (@Eq α)
+      final eqAlpha = app(c('Eq', [one]), [bvar(1)]);
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'P',
+              pi('r', pi('a', bvar(0), pi('b', bvar(1), prop)), prop),
+              pi(
+                'h',
+                app(bvar(0), [eqAlpha]),
+                app(bvar(1), [
+                  app(c('Eq', [one]), [bvar(2)]),
+                ]),
+              ),
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      expect(r.theorems, hasLength(1));
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('P((λ x: α ↦ λ y: α ↦ x = y))'));
+    });
+
+    test('a motive (a function type into Prop) prints with its binder', () {
+      // ∀ (α : Type) (q : α → Prop) (motive : (x : α) → q x → Prop), True
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'q',
+              pi('a', bvar(0), prop),
+              pi(
+                'motive',
+                pi('x', bvar(1), pi('hx', app(bvar(1), [bvar(0)]), prop)),
+                c('True'),
+              ),
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      // Not `q(x) → Prop`, which reads back as an implication.
+      expect(outcome.source, contains('(hx: q(x)) → Prop'));
+    });
+
+    test('an eliminator, or a premise with implicit binders, is refused', () {
+      // X.casesOn {motive : Prop} (t : True) : motive — an eliminator.
+      final elim = LeanToIr(
+        export(pi('h', c('X.casesOn'), c('True')), [
+          {
+            'name': 'X.casesOn',
+            'kind': 'definition',
+            'module': 'X.Defs',
+            'levelParams': <String>[],
+            'type': pi('motive', prop, bvar(0), 'implicit'),
+          },
+        ]),
+        module: 'X',
+      ).convert();
+      expect(elim.theorems, isEmpty);
+      expect(
+        elim.problems.map((p) => p.message).join(),
+        contains('is an eliminator'),
+      );
+      // ∀ (h : ∀ {p : Prop}, p → p), True
+      final implicit = LeanToIr(
+        export(
+          pi(
+            'h',
+            pi('p', prop, pi('hp', bvar(0), bvar(1)), 'implicit'),
+            c('True'),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(implicit.theorems, isEmpty);
+      expect(
+        implicit.problems.map((p) => p.message).join(),
+        contains('a premise with implicit binders'),
+      );
+    });
   });
 }

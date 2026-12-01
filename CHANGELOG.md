@@ -1,3 +1,36 @@
+## 0.52.0
+
+The Lean importer reaches more of Mathlib. The round-trip suite gains
+`Mathlib.Logic.Relation`: 163 theorems imported, self-checked, and each
+kernel-verified through the generated Lean (0.51.0 imported 139 of them).
+`Mathlib.Logic.Function.Basic` now imports 122 theorems (100 before). In
+all, the suite covers 377 theorems across four modules.
+
+- **The front end's unifier:**
+  - **Pattern unification.** A metavariable applied to distinct bound
+    variables (`?φ(x, y)` against `Prop`, `Function.swap`'s dependent
+    codomain) is the other side abstracted over them, its λ binders typed
+    as those variables (the solved implicit argument is part of the
+    elaborated term, and its hash).
+  - **Universe-polymorphic constants at another level.** A used constant's
+    own universe variables are flexible (`Setoid(α: Sort(u))` at `α:
+    Type(v)`). Lean checks the instantiation, and the IR's hash does not
+    include it, so the Dart checker only stops rejecting what Lean
+    accepts.
+- **The importer:**
+  - **Partially applied relations and connectives** (`@Eq α` in
+    `Subrelation r (@Eq α)`, `And p`) are η-expanded to `λ x y ↦ x = y`.
+  - **A Π into `Prop` whose domain is a proposition** (an inductive
+    predicate's motive, `(x: α) → q(x) → Prop`) stays a function type, not
+    an implication, and prints with its binder named: `q(x) → Prop` would
+    read back as an implication, and `Prop` is no proposition.
+  - **Refused, with the reason:**
+    - an eliminator (an implicit `motive`: `casesOn`, `recOn`, `below`),
+      whose motive the generated Lean does not infer;
+    - a theorem with a premise that has implicit binders of its own
+      (`head : ∀ {a c}, …`), which ProofLang cannot state and whose
+      citation meets Lean's implicit lambdas.
+
 ## 0.51.0
 
 Obligations as data, and candidate proofs checked one at a time: what an
