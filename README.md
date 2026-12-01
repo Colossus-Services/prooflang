@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.44.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.45.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -215,11 +215,11 @@ proof.
   needed Lean); `verify --offline` links them.
 - **Real sequences, Cauchy and geometric**
   ([`example/lean_to_prooflang/sequences/`](example/lean_to_prooflang/sequences/COMPARISON.md)).
-  A convergent sequence is Cauchy, a Cauchy sequence is bounded from some
-  index on, and the geometric series converges to `1 / (1 − r)`, through
-  the closed form of its partial sums and `rⁿ → 0`. Since 0.42.0, all 9
-  obligations are proved with Lean and also without it, and `verify
-  --offline` links them.
+  A convergent sequence is Cauchy, a Cauchy (or convergent) sequence is
+  bounded (since 0.45.0, by the largest of its first terms), and the
+  geometric series converges to `1 / (1 − r)`, through the closed form of
+  its partial sums and `rⁿ → 0`. All 15 obligations are proved with Lean
+  and also without it, and `verify --offline` links them.
 - **Number theory over the integers**
   ([`example/lean_to_prooflang/integers/`](example/lean_to_prooflang/integers/COMPARISON.md)).
   Divisibility with negatives, parity, Euclidean division (`/` and `%`),

@@ -1589,6 +1589,83 @@ theorem big(r ∈ ℝ, h: r ≥ 0): r ^ 20 ≥ 0
     });
   });
 
+  group('bounds by the largest term (0.45.0)', () {
+    // One module (one Mathlib snapshot load) for the group.
+    const source = '''
+definition top(u: ℕ → ℝ, n ∈ ℕ) → ℝ:
+    match n:
+        0 ↦ 0
+        k + 1 ↦ max(top(u, k), |u(k)|)
+theorem negated(n, N ∈ ℕ, hn: ¬ (n < N)): n ≥ N
+theorem negatedLe(n, N ∈ ℕ, hn: ¬ (n ≤ N)): N < n
+theorem absurdOne(u: ℕ → ℝ, k ∈ ℕ, h: k < 0): |u(k)| ≤ top(u, 0)
+theorem split(k, m ∈ ℕ, h: k < m + 1): k < m ∨ k = m
+theorem splitWrong(k, m ∈ ℕ, h: k < m + 2): k < m ∨ k = m
+theorem unfoldedMax(u: ℕ → ℝ, k, m ∈ ℕ, step: top(u, m + 1) = max(top(u, m), |u(m)|), below: |u(k)| ≤ top(u, m)): |u(k)| ≤ top(u, m + 1)
+theorem substituted(u: ℕ → ℝ, k, m ∈ ℕ, c: k = m, step: top(u, m + 1) = max(top(u, m), |u(m)|)): |u(k)| ≤ top(u, m + 1)
+''';
+    late NativeModule m;
+    setUpAll(() => m = NativeModule(source, mathlib: true));
+
+    /// Whether the prover alone proves [name], the kernel accepting it.
+    bool prover(String name) {
+      final (statement, _) = m.statements[name]!;
+      final proof = m.prover.prove(statement);
+      if (proof == null) return false;
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('a negated comparison over ℕ, as omega reads it', () {
+      expect(prover('negated'), isTrue);
+      expect(prover('negatedLe'), isTrue);
+    });
+
+    test('any goal from one contradictory ℕ fact', () {
+      expect(prover('absurdOne'), isTrue);
+    });
+
+    test('k < m ∨ k = m from k < m + 1, and not from k < m + 2', () {
+      expect(prover('split'), isTrue);
+      expect(prover('splitWrong'), isFalse);
+    });
+
+    test('max kept as the atom a definition unfolds to', () {
+      expect(prover('unfoldedMax'), isTrue);
+    });
+
+    test('a variable substituted by its equation', () {
+      expect(prover('substituted'), isTrue);
+    });
+  });
+
+  group('apply, whatever order the variables come in (0.45.0)', () {
+    const lemma =
+        'definition top(u: ℕ → ℝ, n ∈ ℕ) → ℝ:\n'
+        '    match n:\n'
+        '        0 ↦ 0\n'
+        '        k + 1 ↦ max(top(u, k), |u(k)|)\n';
+    // The lemma as a hypothesis (the test's environment has only `t`).
+    const below = 'hl: ∀ v: ℕ → ℝ: ∀ k, n ∈ ℕ: k < n → |v(k)| ≤ top(v, n)';
+
+    test('`?u ?k` against `u b`, first-order', () {
+      // The larger index declared first: before, `apply` failed here and
+      // succeeded with `b` first.
+      for (final params in ['a, b ∈ ℕ', 'b, a ∈ ℕ']) {
+        expect(
+          runs(
+            '${lemma}theorem t(u: ℕ → ℝ, $params, $below, c: b < a): '
+                '|u(b)| ≤ top(u, a)',
+            'apply hl\nexact c',
+            mathlib: true,
+          ),
+          isTrue,
+          reason: params,
+        );
+      }
+    });
+  });
+
   group('comparisons with quotients (0.43.0)', () {
     // One module (one Mathlib snapshot load) for the group.
     const source = '''

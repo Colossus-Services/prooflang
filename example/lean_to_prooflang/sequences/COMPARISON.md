@@ -1,10 +1,14 @@
 # Real sequences, Cauchy and geometric: Lean 4 and ProofLang
 
-Five theorems about real sequences, as a first analysis course states
+Eight theorems about real sequences, as a first analysis course states
 them:
 
 - a convergent sequence is Cauchy;
 - a Cauchy sequence is bounded from some index on;
+- each of the first `n` terms is at most their largest, `maxAbs(u, n)`
+  (since 0.45.0);
+- a Cauchy sequence is bounded, by the larger of `maxAbs(u, N)` and the
+  bound from `N` on, and so is a convergent one (0.45.0);
 - the geometric partial sums in closed form, `(1 − r) · (1 + r + … +
   rⁿ⁻¹) = 1 − rⁿ`, by induction;
 - `rⁿ → 0` for `0 ≤ r < 1`;
@@ -18,8 +22,8 @@ recursion on `n`) are ProofLang definitions.
 | File | What it is | Checked by |
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
-| [`Sequences.prooflang`](Sequences.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (5/5), ProofLang's kernel without Lean (5/5), and `verify --offline` (5/5) |
-| [`SequencesAutomated.prooflang`](SequencesAutomated.prooflang) | four of them again, in structured steps | Lean (4/4) and ProofLang's kernel without Lean (4/4) |
+| [`Sequences.prooflang`](Sequences.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (8/8), ProofLang's kernel without Lean (8/8), and `verify --offline` (8/8) |
+| [`SequencesAutomated.prooflang`](SequencesAutomated.prooflang) | seven of them again, in structured steps | Lean (7/7) and ProofLang's kernel without Lean (7/7) |
 
 ## What the example tested, and what 0.42.0 added
 
@@ -47,6 +51,26 @@ series. What it found missing, and 0.42.0 added:
 
 The diagnostics of 0.37.0 named each failing claim with its goal, which is
 how these were found.
+
+## Bounded sequences, and what 0.45.0 added
+
+`maxAbs(u, n)` is the largest of `|u(0)|, …, |u(n − 1)|`, by recursion
+with `max`, as `geomSum` is by recursion with `+`. Its lemma is an
+induction, and the bound a case split on `n < N`. Natively, that took:
+
+- `Nat.lt_succ_iff_lt_or_eq` in the snapshot, and `le_max_left` and
+  `le_max_right` at ℝ (`ProofLang.Native.Real.atReal`: the plain names are
+  ℕ's there);
+- `max(a, b)` known to `linarith` to be at least both, and kept as the
+  atom when `maxAbs(u, m + 1)` is definitionally equal to it;
+- `¬ n < N` read as `n ≥ N` (and `¬ a ≤ b` as `b < a`), as `omega` reads
+  it;
+- any goal closed from contradictory ℕ hypotheses, one enough (`k < 0`);
+- `k < m ∨ k = m` from `k < m + 1`, the case split's disjunction;
+- a variable replaced by its equation in the goal (`k = m`), as `subst`;
+- first-order unification of `?u ?k` against `u b`, so `apply
+  le_maxAbs` (and `strategy search`) no longer depends on the order the
+  statement declares its variables in.
 
 ## The automated module
 

@@ -31,7 +31,7 @@ void main() {
       final out = StringBuffer();
       final code = await runCli(['verify', dir], out: out, err: out);
       expect(code, 0, reason: '$out');
-      expect('$out', contains('9 obligations: 9 verified, 0 failed, 0 open'));
+      expect('$out', contains('15 obligations: 15 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test(
@@ -39,6 +39,9 @@ void main() {
       () => expectBaselineCompilesWithStandardAxioms(workspace!, dir, [
         'SequencesBaseline.convergent_cauchy',
         'SequencesBaseline.cauchy_eventually_bounded',
+        'SequencesBaseline.le_maxAbs',
+        'SequencesBaseline.cauchy_bounded',
+        'SequencesBaseline.convergent_bounded',
         'SequencesBaseline.geom_closed',
         'SequencesBaseline.pow_tendsto_zero',
         'SequencesBaseline.geom_converges',

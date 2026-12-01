@@ -1,3 +1,34 @@
+## 0.45.0
+
+Bounded sequences. The sequences example now proves that a Cauchy
+sequence is bounded, by the largest of its first terms, and so is a
+convergent one: 15 obligations, all with Lean and natively. The largest
+term is a recursive definition with `max`, as the other examples define
+their sums (the plan's `Finset.sup'` was not needed). What the native
+prover lacked for it:
+
+- **`max(a, b)` at ℝ for `linarith`:** at least both (`le_max_left`,
+  `le_max_right`). When `maxAbs(u, m + 1)` and `max(maxAbs(u, m), |u(m)|)`
+  are one atom (definitionally equal), the `max` form is kept, as its
+  facts are read off its head.
+- **Negated comparisons over ℕ as facts:** `¬ a < b` is `b ≤ a`, `¬ a ≤
+  b` is `b < a` (and `≥`, `>`), as `omega` reads them: the `by_cases h : n
+  < N` branch gives `n ≥ N`.
+- **Any goal from contradictory ℕ hypotheses**, near the top of the
+  closers, as `omega` closes one; one fact is enough (`k < 0`).
+- **`a < b ∨ a = b` over ℕ** from `a ≤ b` (`Nat.lt_or_eq_of_le`): a case
+  split's disjunction `k < m ∨ k = m` from `k < m + 1`.
+- **A variable replaced by its equation** in the goal (`k = m`), then
+  closed, as `subst` then a closer: at the top, the latest two equations.
+- **First-order unification:** `?u ?k` against `u b` assigns `?u := u`
+  and `?k := b`, as Lean's unifier approximates. Before, `apply` (and
+  `strategy search`) found `|u(k)| ≤ maxAbs(u, n)` only when unfolding
+  happened to fix `?u` first, which hung on the order the statement
+  declared its variables in.
+- **ℝ lemmas named like ℕ ones** in the snapshot's
+  `ProofLang.Native.Real.atReal` (`le_max_left`, `le_max_right`), which the
+  native tactics search too; `Nat.lt_succ_iff_lt_or_eq` in the snapshot.
+
 ## 0.44.0
 
 More of Lean's tactic language runs natively, enough for the last

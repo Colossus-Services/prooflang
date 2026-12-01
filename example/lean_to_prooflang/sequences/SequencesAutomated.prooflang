@@ -31,6 +31,52 @@ proof cauchy_eventually_bounded:
     have e: |u(n) - u(N)| < 1
     strategy automatic
 
+-- Each of the first `n` terms is at most their largest (since 0.45.0). By
+-- induction on `n`, so `k` and `k < n` are in the goal (a structured
+-- `induction` does not generalize a hypothesis).
+theorem le_maxAbs(u: ℕ → ℝ, n ∈ ℕ): ∀ k ∈ ℕ: k < n → |u(k)| ≤ Sequences.maxAbs(u, n)
+
+proof le_maxAbs:
+    induction n
+        zero:
+            intro k, h
+            strategy automatic
+        succ m, ih:
+            intro k, h
+            have step: Sequences.maxAbs(u, m + 1) = max(Sequences.maxAbs(u, m), |u(m)|)
+            cases c: k < m ∨ k = m
+                left:
+                    have below: |u(k)| ≤ Sequences.maxAbs(u, m)
+                    strategy automatic
+                right:
+                    strategy automatic
+
+-- A Cauchy sequence is bounded: by the larger of its first `N` terms and
+-- of the bound from `N` on.
+theorem cauchy_bounded(u: ℕ → ℝ, h: Sequences.Cauchy(u)): ∃ M ∈ ℝ: ∀ n ∈ ℕ: |u(n)| ≤ M
+
+proof cauchy_bounded:
+    obtain N ∈ ℕ, hN: ∀ n ∈ ℕ: n ≥ N → |u(n)| ≤ |u(N)| + 1
+        strategy search
+    use max(Sequences.maxAbs(u, N), |u(N)| + 1)
+    intro n
+    cases c: n < N ∨ n ≥ N
+        left:
+            have below: |u(n)| ≤ Sequences.maxAbs(u, N)
+                strategy search
+            strategy automatic
+        right:
+            have after: |u(n)| ≤ |u(N)| + 1
+            strategy automatic
+
+-- So is a convergent sequence.
+theorem convergent_bounded(u: ℕ → ℝ, L ∈ ℝ, h: Sequences.ConvergesTo(u, L)): ∃ M ∈ ℝ: ∀ n ∈ ℕ: |u(n)| ≤ M
+
+proof convergent_bounded:
+    have cauchy: Sequences.Cauchy(u)
+        strategy search
+    strategy search
+
 -- The partial sums, in closed form.
 theorem geom_closed(r ∈ ℝ, n ∈ ℕ): (1 - r) * Sequences.geomSum(r, n) = 1 - r ^ n
 

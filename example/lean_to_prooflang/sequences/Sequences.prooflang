@@ -1,7 +1,9 @@
 module Sequences
 
 -- Real sequences, as a first course states them: a convergent sequence is
--- Cauchy, a Cauchy sequence is bounded from some index on, and the
+-- Cauchy, a Cauchy sequence is bounded (since 0.45.0, by the largest of
+-- its first terms; before, from some index on), and so is a convergent
+-- one, and the
 -- geometric series converges to `1 / (1 − r)` for `0 ≤ r < 1`, through the
 -- closed form of its partial sums and `r ^ n → 0`. The proofs are Lean
 -- tactic blocks, those of Baseline.lean word for word. Compare
@@ -16,6 +18,12 @@ definition ConvergesTo(u: ℕ → ℝ, L ∈ ℝ) → Prop:
 -- The terms get arbitrarily close to each other.
 definition Cauchy(u: ℕ → ℝ) → Prop:
     ∀ ε ∈ ℝ: ε > 0 → ∃ N ∈ ℕ: ∀ m, n ∈ ℕ: m ≥ N → n ≥ N → |u(m) - u(n)| < ε
+
+-- The largest `|u(k)|` for `k < n` (0 for none).
+definition maxAbs(u: ℕ → ℝ, n ∈ ℕ) → ℝ:
+    match n:
+        0 ↦ 0
+        k + 1 ↦ max(maxAbs(u, k), |u(k)|)
 
 -- `1 + r + … + r ^ (n - 1)`.
 definition geomSum(r ∈ ℝ, n ∈ ℕ) → ℝ:
@@ -49,6 +57,39 @@ proof cauchy_eventually_bounded:
         have t := abs_add_le (u n - u N) (u N)
         rw [sub_add_cancel] at t
         linarith
+
+-- Each of the first `n` terms is at most their largest (since 0.45.0).
+theorem le_maxAbs(u: ℕ → ℝ, k, n ∈ ℕ, h: k < n): |u(k)| ≤ maxAbs(u, n)
+
+proof le_maxAbs:
+    by:
+        induction n with
+        | zero => exact absurd h (Nat.not_lt_zero k)
+        | succ m ih =>
+          simp only [maxAbs]
+          rcases Nat.lt_succ_iff_lt_or_eq.mp h with hlt | heq
+          · exact le_trans (ih hlt) (le_max_left _ _)
+          · rw [heq]
+            exact le_max_right _ _
+
+-- A Cauchy sequence is bounded: by the larger of its first `N` terms and
+-- of the bound from `N` on.
+theorem cauchy_bounded(u: ℕ → ℝ, h: Cauchy(u)): ∃ M ∈ ℝ: ∀ n ∈ ℕ: |u(n)| ≤ M
+
+proof cauchy_bounded:
+    by:
+        obtain ⟨N, hN⟩ := cauchy_eventually_bounded u h
+        refine ⟨max (maxAbs u N) (|u N| + 1), fun n => ?_⟩
+        by_cases hn : n < N
+        · exact le_trans (le_maxAbs u n N hn) (le_max_left _ _)
+        · exact le_trans (hN n (by omega)) (le_max_right _ _)
+
+-- So is a convergent sequence.
+theorem convergent_bounded(u: ℕ → ℝ, L ∈ ℝ, h: ConvergesTo(u, L)): ∃ M ∈ ℝ: ∀ n ∈ ℕ: |u(n)| ≤ M
+
+proof convergent_bounded:
+    by:
+        exact cauchy_bounded u (convergent_cauchy u L h)
 
 -- The partial sums, in closed form.
 theorem geom_closed(r ∈ ℝ, n ∈ ℕ): (1 - r) * geomSum(r, n) = 1 - r ^ n
