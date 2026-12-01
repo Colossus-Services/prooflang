@@ -1603,6 +1603,8 @@ theorem split(k, m ∈ ℕ, h: k < m + 1): k < m ∨ k = m
 theorem splitWrong(k, m ∈ ℕ, h: k < m + 2): k < m ∨ k = m
 theorem unfoldedMax(u: ℕ → ℝ, k, m ∈ ℕ, step: top(u, m + 1) = max(top(u, m), |u(m)|), below: |u(k)| ≤ top(u, m)): |u(k)| ≤ top(u, m + 1)
 theorem substituted(u: ℕ → ℝ, k, m ∈ ℕ, c: k = m, step: top(u, m + 1) = max(top(u, m), |u(m)|)): |u(k)| ≤ top(u, m + 1)
+theorem substitutedFirst(u: ℕ → ℝ, k, m, p, q, r, s ∈ ℕ, c: k = m, step: top(u, m + 1) = max(top(u, m), |u(m)|), d: p = q, e: r = s): |u(k)| ≤ top(u, m + 1)
+theorem absKept(x ∈ ℝ, h: max(x, -x) ≤ 1): 0 ≤ |x| + 1
 ''';
     late NativeModule m;
     setUpAll(() => m = NativeModule(source, mathlib: true));
@@ -1636,6 +1638,13 @@ theorem substituted(u: ℕ → ℝ, k, m ∈ ℕ, c: k = m, step: top(u, m + 1) 
 
     test('a variable substituted by its equation', () {
       expect(prover('substituted'), isTrue);
+      // Equations of variables the goal does not mention spend nothing of
+      // the budget of two.
+      expect(prover('substitutedFirst'), isTrue);
+    });
+
+    test('an |x| atom keeps its facts when max(x, -x) comes too', () {
+      expect(prover('absKept'), isTrue);
     });
   });
 

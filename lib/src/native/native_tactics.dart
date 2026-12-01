@@ -5177,24 +5177,26 @@ final class _Run {
       }
       if (ok) return true;
     }
-    // First-order approximation (since 0.45.0), as Lean's unifier tries:
-    // `?f a₁ … aₖ =?= g b₁ … bₙ` (not a pattern: an argument a
-    // metavariable, `|?u ?k| ≤ …` against `|u b| ≤ …`) as `?f := g b₁ …
-    // bₙ₋ₖ` and `aᵢ =?= bₙ₋ₖ₊ᵢ`. Before, it held only where unfolding
-    // reached a side that fixed `?f` first, so it hung on the order the
-    // statement declared its variables in.
-    if (_firstOrder(ha, xa, hb, xb, depth) ||
-        _firstOrder(hb, xb, ha, xa, depth)) {
-      return true;
-    }
-    if (depth >= 8) return false;
     // Different heads: unfold one (the one that unfolds), and retry.
-    final ua = _unfoldHead(a), ub = _unfoldHead(b);
-    if (ua != null && (ub == null || _height(ha) >= _height(hb))) {
-      return _unifyCore(ua, b, depth + 1);
+    if (depth < 8) {
+      final ua = _unfoldHead(a), ub = _unfoldHead(b);
+      final saved = _saveMetas();
+      if (ua != null && (ub == null || _height(ha) >= _height(hb))) {
+        if (_unifyCore(ua, b, depth + 1)) return true;
+      } else if (ub != null) {
+        if (_unifyCore(a, ub, depth + 1)) return true;
+      }
+      _restoreMetas(saved);
     }
-    if (ub != null) return _unifyCore(a, ub, depth + 1);
-    return false;
+    // Last, the first-order approximation (since 0.45.0), as Lean's
+    // unifier tries: `?f a₁ … aₖ =?= g b₁ … bₙ` (not a pattern: an
+    // argument a metavariable, `|?u ?k| ≤ …` against `|u b| ≤ …`) as `?f
+    // := g b₁ … bₙ₋ₖ` and `aᵢ =?= bₙ₋ₖ₊ᵢ`. After unfolding, so it takes
+    // only what would otherwise fail. Before, `?u ?k` held only where
+    // unfolding reached a side that fixed `?u` first, so it hung on the
+    // order the statement declared its variables in.
+    return _firstOrder(ha, xa, hb, xb, depth) ||
+        _firstOrder(hb, xb, ha, xa, depth);
   }
 
   /// [_unifyCore]'s first-order approximation: the unassigned

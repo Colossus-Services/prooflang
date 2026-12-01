@@ -150,6 +150,26 @@ extension _RealArithmetic on NativeProver {
         _isReal(xs[0]);
   }
 
+  /// Whether [e]'s head is one [_atomFacts] gives facts for (`|t|`, `√t`,
+  /// `max`, `min`, `sSup`, `sInf`, a power, a quotient, a cast): such an
+  /// atom is never replaced by [_realTerm].
+  bool _hasAtomFacts(Expr e) {
+    final (h, _) = appSpine(e);
+    return h is Const &&
+        const {
+          'abs',
+          'Real.sqrt',
+          'Max.max',
+          'Min.min',
+          'SupSet.sSup',
+          'InfSet.sInf',
+          'HPow.hPow',
+          'HDiv.hDiv',
+          'Nat.cast',
+          'NatCast.natCast',
+        }.contains('${h.name}');
+  }
+
   /// [e] as a [_RealTerm] over [atoms] (shared, growing; an atom matches
   /// an earlier one by bounded definitional equality). For [_realRingEq]
   /// and [_certify], which share one atom list per problem so both sides
@@ -171,7 +191,9 @@ extension _RealArithmetic on NativeProver {
         // the atom's head, and `maxAbs(u, m + 1)`, met first, unfolds to
         // `max(maxAbs(u, m), |u(m)|)` but has none. The index stands for
         // either, definitionally equal.
-        if (i >= 0 && _factBearing(e) && !_factBearing(atoms[i])) {
+        // (Never an atom with facts of its own: `|t|` read first keeps its
+        // `0 ≤ |t|`, though `max(t, -t)` is the same.)
+        if (i >= 0 && _factBearing(e) && !_hasAtomFacts(atoms[i])) {
           atoms[i] = e;
         }
       }
@@ -2291,8 +2313,12 @@ extension _RealArithmetic on NativeProver {
       }
     }
 
+    // Each atom as visited: a fact read later may replace an atom already
+    // passed by its `max` form ([_realTerm]), revisited after the loop.
+    final visited = <int, Expr>{};
     for (var i = 0; i < atoms.length; i++) {
       final atom = atoms[i];
+      visited[i] = atom;
       final (h, xs) = appSpine(atom);
       if (h is! Const) continue;
       // Past [_maxFactAtoms], only a quotient by a constant (`ε / 3`): one
@@ -2454,6 +2480,18 @@ extension _RealArithmetic on NativeProver {
           if (positive == null) continue;
           add(mkApp(_helper('mul_div_cancel_of_pos'), [x, d, positive]));
       }
+    }
+    // The atoms replaced by a `max` or `min` after the loop passed them:
+    // their facts now (a replacement only ever brings one of these).
+    for (final MapEntry(key: i, value: before) in visited.entries) {
+      final atom = atoms[i];
+      if (identical(atom, before) || !_factBearing(atom)) continue;
+      final (h, xs) = appSpine(atom);
+      final (left, right) = '${(h as Const).name}' == 'Max.max'
+          ? ('atReal.le_max_left', 'atReal.le_max_right')
+          : ('min_le_left', 'min_le_right');
+      add(mkApp(_helper(left), [xs[2], xs[3]]));
+      add(mkApp(_helper(right), [xs[2], xs[3]]));
     }
     return facts;
   }

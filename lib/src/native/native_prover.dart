@@ -318,8 +318,8 @@ final class NativeProver {
     // (At the top, [prove] tried [_close] on the hypotheses alone; in a
     // case split's branch, the branch's new facts may close it.)
     if (derived.isNotEmpty || depth > 0) {
-      final closed =
-          _close(tc, goal, context) ?? _contradiction(tc, goal, context);
+      // (Contradictory comparisons among them: [_close]'s, at its top.)
+      final closed = _close(tc, goal, context);
       if (closed != null) return wrap(closed);
     }
     if (depth >= 2) return null;
@@ -667,8 +667,9 @@ final class NativeProver {
       if (combined != null) return combined;
       // Any goal from contradictory comparisons over ℕ (since 0.45.0), as
       // Lean's `omega` closes one: `|u(k)| ≤ maxAbs(u, 0)` from `k < 0`.
-      // Near the top only, as the closers below.
-      if (depth <= 1) {
+      // At the top only: the answer does not depend on the goal, so an `∃`
+      // witness's or a branch's `_close` would only repeat it.
+      if (depth == 0) {
         final absurd = _withinFuel(
           tc,
           _heuristicFuel,
@@ -678,9 +679,14 @@ final class NativeProver {
       }
       // A variable replaced by its equation in the goal (since 0.45.0), as
       // Lean's `subst`: `|u(m)| ≤ …` from `c : k = m` for `|u(k)| ≤ …`.
-      // At the top only: each equation is another closing attempt.
+      // At the top only, within its own fuel as the closers around it:
+      // each equation is another closing attempt.
       if (depth == 0) {
-        final substituted = _closeBySubstitution(tc, goal, hyps);
+        final substituted = _withinFuel(
+          tc,
+          _heuristicFuel,
+          () => _closeBySubstitution(tc, goal, hyps),
+        );
         if (substituted != null) return substituted;
       }
       // Near the top only (a goal, or a divisibility witness's equation):
@@ -1074,8 +1080,8 @@ final class NativeProver {
   /// 2`): `1 ≤ 0` from a linear combination of them ([_leFrom]), so
   /// `False` (`Nat.not_succ_le_zero`), so anything. Null when they are
   /// consistent (as far as [_leFrom] sees). One fact can be enough (`k <
-  /// 0`, that is `k + 1 ≤ 0`, since 0.45.0). For [_byImplications]'s
-  /// branches, and [_close] near the top.
+  /// 0`, that is `k + 1 ≤ 0`, since 0.45.0). For [_close] at its top
+  /// (which [_byImplications]'s branches call).
   Expr? _contradiction(TypeChecker tc, Expr goal, List<FVar> hyps) {
     final (_, les, sources) = _comparisonFacts(tc, hyps);
     if (les.isEmpty) return null;
@@ -1104,11 +1110,18 @@ final class NativeProver {
         continue;
       }
       final alpha = args[0];
-      final sort = tc.whnf(tc.infer(alpha));
-      if (sort is! Sort || Level.isEquiv(sort.level, Level.zero)) continue;
       final (a, b) = (args[1], args[2]);
       if (a is! FVar && b is! FVar) continue;
-      tried++;
+      final Expr sort;
+      try {
+        sort = tc.whnf(tc.infer(alpha));
+      } on KernelError {
+        continue;
+      }
+      if (sort is! Sort || Level.isEquiv(sort.level, Level.zero)) continue;
+      // Counted only when it changes the goal: an equation of a variable
+      // the goal does not mention spends nothing.
+      var changes = false;
       // `variable := value`, with `h : variable = value` (or its symm).
       for (final (variable, value, eq) in [
         if (a is FVar) (a, b, proof),
@@ -1125,10 +1138,19 @@ final class NativeProver {
           ),
       ]) {
         // The occurs check: `value` must not mention `variable`.
-        if (abstractOccurrences(value, variable) != value) continue;
+        if (_mentionsLocal(value, variable)) continue;
         final motiveBody = abstractOccurrences(goal, variable);
         final next = instantiate1(motiveBody, value);
         if (next == goal) continue;
+        changes = true;
+        // The substituted goal must be well typed: Lean's `subst` reverts
+        // what depends on the variable, this does not (a proof `hi : i <
+        // n` inside the goal stays at `n`).
+        try {
+          tc.infer(next);
+        } on KernelError {
+          continue;
+        }
         final closed = _close(tc, next, hyps, 1);
         if (closed == null) continue;
         final motive = Lam(KName.parse('x'), alpha, motiveBody);
@@ -1143,9 +1165,27 @@ final class NativeProver {
           closed,
         ]);
       }
+      if (changes) tried++;
     }
     return null;
   }
+
+  /// Whether [e] mentions the local [v] anywhere, projections and `let`s
+  /// included (where [abstractOccurrences] does not look). For
+  /// [_closeBySubstitution]'s occurs check.
+  static bool _mentionsLocal(Expr e, FVar v) => switch (e) {
+    FVar() => e == v,
+    App(:final fn, :final arg) =>
+      _mentionsLocal(fn, v) || _mentionsLocal(arg, v),
+    Lam(:final type, :final body) || Pi(:final type, :final body) =>
+      _mentionsLocal(type, v) || _mentionsLocal(body, v),
+    Let(:final type, :final value, :final body) =>
+      _mentionsLocal(type, v) ||
+          _mentionsLocal(value, v) ||
+          _mentionsLocal(body, v),
+    Proj(:final of) => _mentionsLocal(of, v),
+    _ => false,
+  };
 
   /// The coefficients tried for each hypothesis.
   static const _coefficients = [1, 2, 3];

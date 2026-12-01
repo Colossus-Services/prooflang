@@ -1,11 +1,10 @@
 module Sequences
 
 -- Real sequences, as a first course states them: a convergent sequence is
--- Cauchy, a Cauchy sequence is bounded (since 0.45.0, by the largest of
--- its first terms; before, from some index on), and so is a convergent
--- one, and the
--- geometric series converges to `1 / (1 − r)` for `0 ≤ r < 1`, through the
--- closed form of its partial sums and `r ^ n → 0`. The proofs are Lean
+-- Cauchy; a Cauchy sequence is bounded from some index on, and (since
+-- 0.45.0) bounded, by the largest of its first terms, and so is a
+-- convergent one; and the geometric series converges to `1 / (1 − r)` for
+-- `0 ≤ r < 1`, through the closed form of its partial sums and `r ^ n → 0`. The proofs are Lean
 -- tactic blocks, those of Baseline.lean word for word. Compare
 -- COMPARISON.md and SequencesAutomated.prooflang.
 
