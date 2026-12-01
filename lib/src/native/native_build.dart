@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../ir/ir_decl.dart';
@@ -24,6 +25,8 @@ import '../lean/lean_names.dart';
 import '../lean/toolchain.dart';
 import '../proof/proof_planner.dart';
 import '../std/prelude.dart';
+import '../version.dart';
+import 'native_cache.dart';
 import 'native_elaborator.dart';
 import 'native_externs.dart';
 import 'native_prover.dart';
@@ -41,7 +44,22 @@ final class NativeBuildResult {
   /// manifest.
   final Map<String, List<String>> explanations;
 
-  NativeBuildResult(this.proved, this.unproved, {this.explanations = const {}});
+  /// How long each obligation took, in milliseconds (since 0.47.0): the
+  /// CLI's `--explain` names the slowest.
+  final Map<String, int> timings;
+
+  /// How many obligations the proof cache answered, and how many it did
+  /// not (since 0.47.0; both 0 without a cache).
+  final int cacheHits, cacheMisses;
+
+  NativeBuildResult(
+    this.proved,
+    this.unproved, {
+    this.explanations = const {},
+    this.timings = const {},
+    this.cacheHits = 0,
+    this.cacheMisses = 0,
+  });
 }
 
 /// The `Init` snapshot is missing or does not check: `build --native`
@@ -116,13 +134,14 @@ bool usesMathlib(List<LeanModuleOutput> outputs) {
   );
 }
 
-/// The snapshot ([mathlib]: the Mathlib one), checked by the kernel;
+/// The snapshot ([mathlib]: the Mathlib one), checked by the kernel, and
+/// the digest of its text (since 0.47.0, for [NativeProofCache]'s keys);
 /// [NativeSnapshotError] if it does not check.
-CheckedCertificate _checkedSnapshot({bool mathlib = false}) {
+(CheckedCertificate, String) _checkedSnapshot({bool mathlib = false}) {
   try {
-    return checkCertificate(
-      mathlib ? loadMathlibSnapshot() : loadInitSnapshot(),
-    );
+    final lines = mathlib ? loadMathlibSnapshot() : loadInitSnapshot();
+    final digest = sha256.convert(utf8.encode(lines.join('\n'))).toString();
+    return (checkCertificate(lines), digest);
   } on CertificateError catch (e) {
     throw NativeSnapshotError('the native snapshot does not check: $e');
   } on KernelError catch (e) {
@@ -145,6 +164,7 @@ NativeBuildResult buildNative({
   required String certificateDir,
   Map<String, String> scriptsUsed = const {},
   bool explain = false,
+  String? cacheDirectory,
 }) {
   // Library constants a project names itself (`extern … = Nat.Prime`) are
   // Mathlib's: the Mathlib snapshot too.
@@ -155,9 +175,16 @@ NativeBuildResult buildNative({
       (o) => o.context.any((e) => e.kind == ContextKind.instance),
     ),
   );
-  final snapshot = _checkedSnapshot(
+  final (snapshot, snapshotDigest) = _checkedSnapshot(
     mathlib: externs || instances || usesMathlib(outputs),
   );
+  // The earlier build's proofs and verdicts (since 0.47.0), each proof
+  // re-checked by the kernel: [NativeProofCache].
+  final cache = cacheDirectory == null
+      ? null
+      : NativeProofCache.open(cacheDirectory, prooflangVersion, snapshotDigest);
+  // How long each obligation took (since 0.47.0), for `--explain`.
+  final timings = <String, int>{};
   final kernel = Kernel(snapshot.env);
   // `--explain` (since 0.37.0): the prover records what it tries, and a
   // failure's reason lists it.
@@ -263,7 +290,9 @@ NativeBuildResult buildNative({
         elaborator.failures[d.ref] = 'its compilation did not check ($e)';
       }
     }
+    final moduleHash = moduleTextHash(o.text);
     for (final a in o.audits) {
+      final watch = Stopwatch()..start();
       final reason = _proveOne(
         a,
         elaborator,
@@ -271,7 +300,11 @@ NativeBuildResult buildNative({
         kernel,
         proved,
         explanations,
+        cache: cache,
+        moduleHash: moduleHash,
+        explain: explain,
       );
+      timings[a.leanName] = watch.elapsedMilliseconds;
       if (reason == null) {
         proved.add(a.leanName);
         ids[a.leanName] = a.obligation.id;
@@ -281,6 +314,7 @@ NativeBuildResult buildNative({
     }
   }
 
+  cache?.save();
   final dir = Directory(certificateDir)..createSync(recursive: true);
   final roots = [for (final n in proved) KName.parse(n)];
   File(p.join(dir.path, certificateFile)).writeAsStringSync(
@@ -305,7 +339,14 @@ NativeBuildResult buildNative({
       'scripts': scriptsUsed,
     }),
   );
-  return NativeBuildResult(proved, unproved, explanations: explanations);
+  return NativeBuildResult(
+    proved,
+    unproved,
+    explanations: explanations,
+    timings: timings,
+    cacheHits: cache?.hits ?? 0,
+    cacheMisses: cache?.misses ?? 0,
+  );
 }
 
 /// The declarations of [env] a certificate of [roots] must carry: their
@@ -445,14 +486,24 @@ void _withdraw(IrInductive d, NativeElaborator elaborator, String reason) {
 
 /// Proves one obligation natively and adds its theorem to [kernel]; null
 /// on success, else why it needs Lean.
+///
+/// With a [cache] (since 0.47.0): its proof, when the kernel accepts it
+/// for the statement as elaborated now, instead of the prover; or its
+/// verdict that the obligation needs Lean (not with [explain], which
+/// wants what the prover tries). Either way the result is recorded in it
+/// for the next build. [moduleHash] is the obligation's module's text
+/// hash, part of the key.
 String? _proveOne(
   AuditTarget a,
   NativeElaborator elaborator,
   NativeProver prover,
   Kernel kernel,
   List<String> proved,
-  Map<String, List<String>> explanations,
-) {
+  Map<String, List<String>> explanations, {
+  NativeProofCache? cache,
+  String moduleHash = '',
+  bool explain = false,
+}) {
   // Theorems and instance laws alike: a law's obligation is its statement
   // at the instance's fields.
   if (a.plan is SorryPlan) return 'no proof given';
@@ -473,6 +524,38 @@ String? _proveOne(
     return 'outside the native fragment (its statement does not elaborate '
         'at ℕ)';
   }
+  final key = cache?.key(a.leanName, moduleHash, statement);
+  if (cache != null && key != null) {
+    final cached = cache.proof(key);
+    if (cached != null) {
+      try {
+        kernel.add(
+          TheoremDecl(KName.parse(a.leanName), const [], statement, cached),
+        );
+        cache.hits++;
+        cache.putProof(key, cached);
+        return null;
+      } on KernelError {
+        // Stale: proved again below.
+      } on StackOverflowError {
+        // Same.
+      }
+    } else if (!explain) {
+      final reason = cache.unproved(key);
+      if (reason != null) {
+        cache.hits++;
+        cache.putUnproved(key, reason);
+        return reason;
+      }
+    }
+    cache.misses++;
+  }
+  // The verdict below, recorded in the cache.
+  String? failed(String reason) {
+    if (key != null) cache?.putUnproved(key, reason);
+    return reason;
+  }
+
   // The plan (strategy, `by:` block, citation, claims, calculation), each
   // part proved natively ([NativePlanProver]).
   final Expr proof;
@@ -488,9 +571,9 @@ String? _proveOne(
     // At the step it failed at (since 0.37.0); what was tried there, with
     // `--explain`, apart: the manifest's reason does not depend on it.
     if (e.explanation.isNotEmpty) explanations[a.leanName] = e.explanation;
-    return e.located;
+    return failed(e.located);
   } on KernelError catch (e) {
-    return 'its native proof did not assemble ($e)';
+    return failed('its native proof did not assemble ($e)');
   }
   try {
     kernel.add(
@@ -498,10 +581,11 @@ String? _proveOne(
     );
   } on KernelError catch (e) {
     // The prover is untrusted: its proof failed the kernel.
-    return 'the native proof was rejected by the kernel ($e)';
+    return failed('the native proof was rejected by the kernel ($e)');
   } on StackOverflowError {
     // The kernel evaluates by recursion; too deep is not checked.
-    return 'the native proof was too deep for the kernel to check';
+    return failed('the native proof was too deep for the kernel to check');
   }
+  if (key != null) cache?.putProof(key, proof);
   return null;
 }

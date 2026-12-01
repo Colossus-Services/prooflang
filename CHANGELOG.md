@@ -1,3 +1,32 @@
+## 0.47.0
+
+Faster repeated native builds.
+
+- **A native proof cache.** `build --native` keeps its proofs, and its
+  verdicts on what needs Lean, in `generated/native-cache/`, and the next
+  build reuses them: each cached proof is checked by the kernel again,
+  against the statement as elaborated now, and one it rejects is proved
+  again. An entry is keyed by the ProofLang version, the snapshot's digest,
+  the declaration, its module's generated Lean (which holds every proof
+  plan) and its statement's term. Nothing in it is trusted: a tampered
+  proof fails the kernel, and a cached failure only says "needs Lean".
+  `--explain` proves the failures again for their reasons; `--no-cache`
+  neither reads nor writes it. The summary line counts what came from it
+  (`…, 41 from the cache`).
+- **`PLTERM 1` terms:** a certificate's name, level and term records for
+  one term (`writeTerm`, `readTerm`), with no declaration: the cache's
+  format.
+- **`--explain` names the slowest obligations** of a native build, with
+  their times.
+- **What it saves, and what it does not.** On the sequences example a
+  second build takes 6.1 s instead of 8.2 s, on the automation example 5.8
+  s instead of 6.6 s: the proving. The rest is the snapshot's kernel check
+  (about 4 s for the Mathlib snapshot), which every build repeats, since
+  nothing is assumed. For that reason the plan's parallel proving of
+  modules was left out: each module needs the earlier ones' kernel
+  environment, so each isolate would check the snapshot again, more than
+  the proving it would share out.
+
 ## 0.46.0
 
 A new example, `example/lean_to_prooflang/series`, covers series over ℝ:

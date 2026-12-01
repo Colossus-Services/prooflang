@@ -186,7 +186,16 @@ final class BuildCommand extends _LeanCommand {
             'Say why a proof failed in more detail: natively, what was '
             'tried at the failing claim (the prover\'s strategies, the '
             'lemmas `search` applied, the rewrites); with Lean, the '
-            'alternatives `strategy automatic` tried there.',
+            'alternatives `strategy automatic` tried there. Natively, also '
+            'the slowest obligations.',
+      )
+      ..addFlag(
+        'cache',
+        defaultsTo: true,
+        help:
+            'With --native: reuse the previous native build\'s proofs '
+            '(generated/native-cache/), each checked by the kernel again, '
+            'and its verdicts on what needs Lean.',
       );
     if (strict) {
       argParser
@@ -252,23 +261,40 @@ final class BuildCommand extends _LeanCommand {
             certificateDir: dir,
             scriptsUsed: generated.scriptsUsed,
             explain: argResults!['explain'] as bool,
+            // Beside the certificate, never in it (since 0.47.0).
+            cacheDirectory: argResults!['cache'] as bool
+                ? p.join(p.dirname(dir), 'native-cache')
+                : null,
           );
         } on NativeSnapshotError catch (e) {
           err.writeln('prooflang: $e');
           return false;
         }
+        final sink = argResults!['format'] == 'json' ? err : out;
         // Stdout stays one JSON document in JSON mode.
-        (argResults!['format'] == 'json' ? err : out).writeln(
+        final cached = n.cacheHits > 0 ? ', ${n.cacheHits} from the cache' : '';
+        sink.writeln(
           'Native: ${n.proved.length} proved without Lean, '
-          '${n.unproved.length} need Lean '
+          '${n.unproved.length} need Lean$cached '
           '(${watch.elapsedMilliseconds} ms); certificate in $dir',
         );
         // `--explain`: what was tried at each failing step (since 0.37.0).
         for (final MapEntry(key: name, value: lines)
             in n.explanations.entries) {
-          (argResults!['format'] == 'json' ? err : out)
+          sink
             ..writeln('explain $name — ${n.unproved[name]}')
             ..writeln(lines.join('\n'));
+        }
+        // And the slowest obligations (since 0.47.0): where the time went.
+        if (argResults!['explain'] as bool) {
+          final slowest = n.timings.entries.toList()
+            ..sort((a, b) => b.value.compareTo(a.value));
+          for (final MapEntry(key: name, value: ms) in slowest.take(5)) {
+            final verdict = n.unproved.containsKey(name)
+                ? 'needs Lean'
+                : 'proved';
+            sink.writeln('time $name — $ms ms ($verdict)');
+          }
         }
       }
       if (offline) {

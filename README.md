@@ -21,7 +21,7 @@ proof positive_product:
 
 ## Status
 
-Version 0.46.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.47.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 **Since 0.6.0, verification does not need Lean.** `verify --offline`
@@ -120,7 +120,11 @@ dart run bin/prooflang.dart verify example/benchmark --offline
 
 # Build WITHOUT Lean: ProofLang proves the natural-number fragment itself
 dart run bin/prooflang.dart build example/automation --native
-#   Native: 34 proved without Lean, 7 need Lean (…)
+#   Native: 41 proved without Lean, 0 need Lean (…)
+# Again: since 0.47.0 the earlier build's proofs are reused, each checked by
+# the kernel again (generated/native-cache/; --no-cache to prove afresh)
+dart run bin/prooflang.dart build example/automation --native
+#   Native: 41 proved without Lean, 0 need Lean, 41 from the cache (…)
 
 # Why a proof failed: the failing claim, its goal and context, and what was
 # tried there (natively: the prover's strategies, lemmas, rewrites; with

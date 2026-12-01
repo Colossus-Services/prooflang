@@ -28,6 +28,17 @@ List<String> writeCertificate(List<Decl> decls, List<KName> roots) {
   return w.lines;
 }
 
+/// Writes the closed term [e] as a `PLTERM 1` record set (since 0.47.0):
+/// its names, levels and subterms as a certificate's records, then the
+/// record `T id`. Read back by `readTerm`; for the native proof cache.
+List<String> writeTerm(Expr e) {
+  final w = _Writer();
+  w.lines[0] = 'PLTERM 1';
+  final id = w.expr(e);
+  w.lines.add('T $id');
+  return w.lines;
+}
+
 /// Writes `PLCERT 1` records for [writeCertificate], hash-consing each name,
 /// level and term into one record, referenced by id afterwards.
 final class _Writer {
