@@ -93,6 +93,12 @@ final class NativeProver {
   /// [_linarithHyps].
   Map<(Expr, bool), List<Expr>> _supremumFactsCache = {};
 
+  /// For each base of a power atom (`r` of `rⁿ`), the proof of `0 ≤ r`
+  /// from [_linarithHyps], or null (since 0.42.0): `_atomFacts` asks again
+  /// in every round of the `linarith` under way. Replaced with
+  /// [_linarithHyps].
+  Map<Expr, Expr?> _nonnegativeBaseCache = {};
+
   /// Whether `--explain` asks what was tried (since 0.37.0). The plan
   /// prover then sets [explanation] around each strategy goal.
   bool explaining = false;
@@ -670,6 +676,15 @@ final class NativeProver {
         () => _realFieldEq(tc, goal, hyps),
       );
       if (field != null) return field;
+      // ℝ: an atom's value substituted from an equation hypothesis, then a
+      // ring identity (since 0.42.0): `(1 − r) · g(0) = 1 − r⁰` from `g(0)
+      // = 0`.
+      final substituted = _withinFuel(
+        tc,
+        _realFuel,
+        () => _realRingByEquations(tc, goal, hyps),
+      );
+      if (substituted != null) return substituted;
     }
     final dvd = _divisibility(tc, goal, hyps, depth);
     if (dvd != null) return dvd;

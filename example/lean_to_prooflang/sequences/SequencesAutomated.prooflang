@@ -1,0 +1,68 @@
+module SequencesAutomated
+
+-- Theorems of Sequences.prooflang with ProofLang's structured steps and
+-- its automation instead of Lean tactic blocks: bounds on `|·|` split by
+-- `strategy automatic`, an induction by `induction n`, the closed form and
+-- `r ^ n → 0` cited by `strategy search`, and the quotients' identities by
+-- the field reasoning of 0.39.0. Compare COMPARISON.md.
+
+import Sequences
+
+-- A convergent sequence is Cauchy.
+theorem convergent_cauchy(u: ℕ → ℝ, L ∈ ℝ, h: Sequences.ConvergesTo(u, L)): Sequences.Cauchy(u)
+
+proof convergent_cauchy:
+    intro ε, hε
+    obtain N ∈ ℕ, hN: ∀ n ∈ ℕ: n ≥ N → |u(n) - L| < ε / 2
+    use N
+    intro m, n, hm, hn
+    have e₁: |u(m) - L| < ε / 2
+    have e₂: |u(n) - L| < ε / 2
+    strategy automatic
+
+-- A Cauchy sequence is bounded from some index on.
+theorem cauchy_eventually_bounded(u: ℕ → ℝ, h: Sequences.Cauchy(u)):
+    ∃ N ∈ ℕ: ∀ n ∈ ℕ: n ≥ N → |u(n)| ≤ |u(N)| + 1
+
+proof cauchy_eventually_bounded:
+    obtain N ∈ ℕ, hN: ∀ m, n ∈ ℕ: m ≥ N → n ≥ N → |u(m) - u(n)| < 1
+    use N
+    intro n, hn
+    have e: |u(n) - u(N)| < 1
+    strategy automatic
+
+-- The partial sums, in closed form.
+theorem geom_closed(r ∈ ℝ, n ∈ ℕ): (1 - r) * Sequences.geomSum(r, n) = 1 - r ^ n
+
+proof geom_closed:
+    induction n
+        zero:
+            have empty: Sequences.geomSum(r, 0) = 0
+            strategy automatic
+        succ k, ih:
+            have step: Sequences.geomSum(r, k + 1) = Sequences.geomSum(r, k) + r ^ k
+            have expand: (1 - r) * Sequences.geomSum(r, k + 1) = (1 - r) * (Sequences.geomSum(r, k) + r ^ k)
+            have pw: r ^ (k + 1) = r * r ^ k
+            strategy automatic
+
+-- The geometric series converges to `1 / (1 - r)` for `0 ≤ r < 1`.
+theorem geom_converges(r ∈ ℝ, h0: 0 ≤ r, h1: r < 1): Sequences.ConvergesTo(λ n ∈ ℕ ↦ Sequences.geomSum(r, n), 1 / (1 - r))
+
+proof geom_converges:
+    have tends: Sequences.ConvergesTo(λ n ∈ ℕ ↦ r ^ n, 0)
+        strategy search
+    intro ε, hε
+    have hd: 1 - r > 0
+    have hpos: ε * (1 - r) > 0
+    obtain N ∈ ℕ, hN: ∀ n ∈ ℕ: n ≥ N → |r ^ n - 0| < ε * (1 - r)
+    use N
+    intro n, hn
+    have e: |r ^ n - 0| < ε * (1 - r)
+    have c: (1 - r) * Sequences.geomSum(r, n) = 1 - r ^ n
+        strategy search
+    have closed: Sequences.geomSum(r, n) = (1 - r ^ n) / (1 - r)
+    have q: (1 - r ^ n) / (1 - r) - 1 / (1 - r) = -(r ^ n / (1 - r))
+    have ep: r ^ n < ε * (1 - r)
+    have small: r ^ n / (1 - r) < ε
+    have nonneg: r ^ n / (1 - r) ≥ 0
+    strategy automatic

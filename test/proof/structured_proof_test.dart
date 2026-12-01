@@ -254,6 +254,45 @@ void main() {
       expect(alternative, contains('csInf_le hS hx'));
     });
 
+    test('a goal with a quotient: cleared or multiplied out, then linarith '
+        '(0.42.0)', () {
+      final out = lean(
+        'theorem t(x, e, d ∈ ℝ, hd: d > 0, h: x < e * d): x / d < e\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(out, contains('| (intros; field_simp; linarith; done)'));
+      expect(
+        out,
+        contains(
+          '| (intros; (try simp only [gt_iff_lt, ge_iff_le]); '
+          'rw [div_lt_iff₀ (by linarith)]; linarith; done)',
+        ),
+      );
+      // After `field_simp` alone (and the facts' alternative): late.
+      expect(
+        out.indexOf('field_simp; linarith'),
+        greaterThan(out.indexOf('(intros; field_simp; done)')),
+      );
+      // `xⁿ ≥ 0` for a symbolic power, in the facts' alternative.
+      final power = lean(
+        'theorem t(x, r ∈ ℝ, n ∈ ℕ, h0: 0 ≤ r): x ≤ x + r ^ n\n'
+        'proof t: strategy automatic\n',
+      );
+      expect(
+        power,
+        contains(
+          '(try have := pow_nonneg (show (0 : ℝ) ≤ r by first | positivity '
+          '| linarith) (n))',
+        ),
+      );
+      // No quotient in the goal: none of these.
+      final plain = lean(
+        'theorem t(x, e ∈ ℝ, h: x < e): x ≤ e\nproof t: strategy automatic\n',
+      );
+      expect(plain, isNot(contains('div_lt_iff₀')));
+      expect(plain, isNot(contains('field_simp; linarith')));
+    });
+
     test('field_simp is the last alternative, and its module imported', () {
       final out = lean(
         'theorem t(e ∈ ℝ): e = e\n'

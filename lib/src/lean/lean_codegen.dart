@@ -804,13 +804,15 @@ final class _ModuleWriter {
         // heartbeats, which `first` does not catch, so it must not come
         // before an alternative that closes a goal.
         _line('$pad  | (intros; field_simp; done)');
-        // The supremum's and infimum's facts (since 0.38.0) and `√t`'s
-        // (since 0.41.0), all before one `linarith`, as the native one has
-        // them together. Late: each candidate is elaborated through the
-        // definitions, and a heartbeat timeout escapes `first`.
+        // The supremum's and infimum's facts (since 0.38.0), `√t`'s (since
+        // 0.41.0) and `xⁿ ≥ 0` (since 0.42.0), all before one `linarith`,
+        // as the native one has them together. Late: each candidate is
+        // elaborated through the definitions, and a heartbeat timeout
+        // escapes `first`.
         final facts = [
           ..._supremumFacts(scope, context, goal),
           ..._sqrtFacts(scope, context, goal),
+          ..._powFacts(scope, context, goal),
         ];
         if (facts.isNotEmpty) {
           final s = [
@@ -827,6 +829,27 @@ final class _ModuleWriter {
         // alternative failed already.
         if (_hasSubstitutableVariable(context)) {
           _line('$pad  | (intros; subst_vars; ring; done)');
+        }
+        // A goal with a quotient (since 0.42.0): cleared, then linear
+        // arithmetic with the hypotheses (`g = (1 - rⁿ) / (1 - r)` from
+        // `(1 - r) · g = 1 - rⁿ`); or an inequality multiplied out by its
+        // positive denominator (`rⁿ / (1 - r) < ε` from `rⁿ < ε · (1 - r)`),
+        // `>` and `≥` turned first. What the native prover does by its
+        // field identities and the atoms' `d · (x / d) = x`. After the
+        // others: two `field_simp` and four `linarith` runs.
+        if (goal != null && _mentionsDivision(goal)) {
+          _line('$pad  | (intros; field_simp; linarith; done)');
+          for (final lemma in const [
+            'div_lt_iff₀',
+            'div_le_iff₀',
+            'lt_div_iff₀',
+            'le_div_iff₀',
+          ]) {
+            _line(
+              '$pad  | (intros; (try simp only [gt_iff_lt, ge_iff_le]); '
+              'rw [$lemma (by linarith)]; linarith; done)',
+            );
+          }
         }
         // A goal without variables by evaluation (since 0.33.0), after
         // every other alternative, `field_simp` and `subst_vars` included:
@@ -1387,6 +1410,53 @@ final class _ModuleWriter {
             '${_isNumeral(r) ? 'norm_num' : 'first | positivity | linarith'})',
       ],
     ];
+  }
+
+  /// The facts `xⁿ ≥ 0` for the portfolio (since 0.42.0), each tried on its
+  /// own before `linarith`: for each `x ^ n` [goal] or a hypothesis
+  /// mentions whose exponent is no numeral up to 12 (a smaller one the
+  /// ring's), `pow_nonneg` with `0 ≤ x` by `positivity` or `linarith` over
+  /// the hypotheses: what the native `linarith` knows of such an atom. At
+  /// most [_maxSqrtRoots]. For [_emitPlan]'s portfolio.
+  List<String> _powFacts(
+    _Scope scope,
+    List<IrContextEntry> context,
+    IrTerm? goal,
+  ) {
+    if (goal == null || scope.length != context.length) return const [];
+    final powers = <(IrTerm, IrTerm)>[];
+    void collect(IrTerm term, int shift) => visitTerm(term, (t, depth) {
+      if (depth != 0 || t is! IrBinary || t.op != IrBinaryOp.pow) return;
+      if (t.right case IrNatLit(:final value) when value <= BigInt.from(12)) {
+        return;
+      }
+      final entry = (
+        shiftLooseBVars(t.left, shift),
+        shiftLooseBVars(t.right, shift),
+      );
+      if (!powers.contains(entry)) powers.add(entry);
+    });
+    collect(goal, 0);
+    for (var i = 0; i < context.length; i++) {
+      if (context[i].kind != ContextKind.hypothesis) continue;
+      collect(context[i].binder.type, context.length - i);
+    }
+    return [
+      for (final (base, exponent) in powers.take(_maxSqrtRoots))
+        'pow_nonneg (show (0 : ℝ) ≤ ${_term(base, scope)} by first | '
+            'positivity | linarith) (${_term(exponent, scope)})',
+    ];
+  }
+
+  /// Whether [t] has a quotient (`/`) anywhere, for the portfolio's
+  /// alternatives that clear one (since 0.42.0): every other goal's
+  /// portfolio stays as it was.
+  static bool _mentionsDivision(IrTerm t) {
+    var found = false;
+    visitTerm(t, (s, _) {
+      if (s is IrBinary && s.op == IrBinaryOp.div) found = true;
+    });
+    return found;
   }
 
   /// Whether [t] is a numeral (`2`, `0.5`, or one cast): its sign is

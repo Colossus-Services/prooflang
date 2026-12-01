@@ -391,6 +391,33 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Sequences: all of it, natively', () async {
+    // `example/lean_to_prooflang/sequences` (since 0.42.0): Cauchy
+    // sequences and the geometric series, its closed form by induction
+    // (an atom's value substituted), `rⁿ ≥ 0`, its quotients' identities,
+    // and a sequence given as `λ n ↦ …` taken at an index.
+    expectAllNative(
+      await nativeRecords('example/lean_to_prooflang/sequences'),
+      {
+        for (final t in [
+          'convergent_cauchy',
+          'cauchy_eventually_bounded',
+          'geom_closed',
+          'pow_tendsto_zero',
+          'geom_converges',
+        ])
+          'Sequences.$t',
+        for (final t in [
+          'convergent_cauchy',
+          'cauchy_eventually_bounded',
+          'geom_closed',
+          'geom_converges',
+        ])
+          'SequencesAutomated.$t',
+      },
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('Trees: all of it, natively', () async {
     // `example/lean_to_prooflang/trees` (since 0.34.0): structural
     // induction on user-defined types (binary trees, lists of naturals), as

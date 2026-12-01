@@ -795,6 +795,207 @@ extension _RealArithmetic on NativeProver {
     return trans(l, l2, r, pl, trans(l2, r2, r, middle, back));
   }
 
+  /// A proof of the ℝ equation [goal] `L = R` from equations among [hyps]
+  /// that give an atom's value (`geomSum(r, 0) = 0`, `f(x) = 2`; a
+  /// variable too, `x = y + 1`), each substituted (since 0.42.0): what
+  /// Lean's `simp_all`, `rw [h]` or `subst` then `ring` do. With `a = v`
+  /// each such equation, `L − R = Σ cⱼ · (aⱼ − vⱼ)` is a ring identity for
+  /// cofactors found by dividing out each `aⱼ − vⱼ` ([_substituteAtom]),
+  /// when what is left vanishes; then `L = R` by `field_cancel` at `D = 1`.
+  /// Null otherwise. A closer of [NativeProver._close], near the top only.
+  Expr? _realRingByEquations(TypeChecker tc, Expr goal, List<FVar> hyps) {
+    if (!_realHelpersAvailable || hyps.isEmpty) return null;
+    final (eq, sides) = appSpine(tc.whnfCore(goal));
+    if (eq is! Const || '${eq.name}' != 'Eq' || sides.length != 3) return null;
+    if (!_isReal(sides[0])) return null;
+    final (l, r) = (sides[1], sides[2]);
+    final atoms = <Expr>[];
+    final pL = _realPolynomial(_realTerm(tc, l, atoms));
+    final pR = _realPolynomial(_realTerm(tc, r, atoms));
+    if (pL == null || pR == null) return null;
+    var difference = _realSum(pL, pR, -Rational.one);
+    // A plain ring identity is [_realRing]'s.
+    if (difference.isEmpty) return null;
+    List<int> indices(String key) =>
+        key.isEmpty ? <int>[] : [for (final s in key.split(',')) int.parse(s)];
+    // The equations `a = v` (or `v = a`), `a` an atom `v` does not mention:
+    // the atom, its value, and a proof of `a = v`.
+    final substitutions = <(int, _RealPolynomial, Expr, Expr, Expr)>[];
+    final real = NativeProver._c('Real');
+    for (final (proof, type) in _facts(tc, hyps)) {
+      final (e, s) = appSpine(tc.whnfCore(type));
+      if (e is! Const || '${e.name}' != 'Eq' || s.length != 3) continue;
+      if (!_isReal(s[0])) continue;
+      for (final (atomSide, valueSide, flipped) in [
+        (s[1], s[2], false),
+        (s[2], s[1], true),
+      ]) {
+        final pa = _realPolynomial(_realTerm(tc, atomSide, atoms));
+        if (pa == null || pa.length != 1) continue;
+        final key = pa.keys.single;
+        if (key.isEmpty || key.contains(',') || pa[key] != Rational.one) {
+          continue;
+        }
+        final atom = int.parse(key);
+        final pv = _realPolynomial(_realTerm(tc, valueSide, atoms));
+        if (pv == null || pv.keys.any((k) => indices(k).contains(atom))) {
+          continue;
+        }
+        final equal = flipped
+            ? mkApp(NativeProver._c('Eq.symm', NativeProver._one), [
+                real,
+                s[1],
+                s[2],
+                proof,
+              ])
+            : proof;
+        substitutions.add((atom, pv, equal, atomSide, valueSide));
+        break;
+      }
+    }
+    if (substitutions.isEmpty) return null;
+    // Each equation substituted, in rounds until nothing changes (a value
+    // may bring back an atom an earlier equation gives: `f(x) = g(x)`
+    // after `g(x) = c`), at most [_maxSubstitutionRounds]; each one's
+    // cofactors summed over the rounds.
+    final cofactors = [for (final _ in substitutions) <String, Rational>{}];
+    for (var round = 0; round < _maxSubstitutionRounds; round++) {
+      var changed = false;
+      for (var j = 0; j < substitutions.length; j++) {
+        final (atom, value, _, _, _) = substitutions[j];
+        final step = _substituteAtom(difference, atom, value);
+        if (step == null) return null;
+        final (rest, cofactor) = step;
+        if (cofactor.isEmpty) continue;
+        changed = true;
+        cofactors[j] = _realSum(cofactors[j], cofactor, Rational.one);
+        difference = rest;
+      }
+      if (!changed || difference.isEmpty) break;
+    }
+    if (difference.isNotEmpty) return null;
+
+    // `s = Σ cⱼ · (aⱼ − vⱼ) = 0`, right-nested from `0`.
+    final one = _sideOf(tc, _helper('field_one'), 1);
+    var sProof = _helper('field_zero');
+    var sExpr = _sideOf(tc, sProof, 1);
+    for (var j = 0; j < substitutions.length; j++) {
+      final (_, _, equal, a, v) = substitutions[j];
+      final he = mkApp(_helper('sub_eq_zero_of_eq\''), [a, v, equal]);
+      final e = _sideOf(tc, he, 1);
+      for (final MapEntry(:key, :value) in cofactors[j].entries) {
+        if (value.denominator != BigInt.one) return null;
+        final negative = value.numerator.isNegative;
+        sProof = mkApp(
+          _helper(negative ? 'field_term_zero_neg' : 'field_term_zero'),
+          [
+            NatLit(value.numerator.abs()),
+            _monomialExpr(key, atoms, one),
+            e,
+            sExpr,
+            he,
+            sProof,
+          ],
+        );
+        sExpr = _sideOf(tc, sProof, 1);
+      }
+    }
+    // `1 · L = 1 · R + s`, a ring identity; then `L = R`.
+    final identity = _realRingEq(
+      tc,
+      _realArith('HMul.hMul', 'Real.instMul', one, l),
+      _realArith(
+        'HAdd.hAdd',
+        'Real.instAdd',
+        _realArith('HMul.hMul', 'Real.instMul', one, r),
+        sExpr,
+      ),
+    );
+    if (identity == null) return null;
+    return mkApp(_helper('field_cancel'), [
+      one,
+      l,
+      r,
+      sExpr,
+      _helper('field_one_ne_zero'),
+      identity,
+      sProof,
+    ]);
+  }
+
+  /// The most rounds [_realRingByEquations] substitutes its equations in:
+  /// enough for a chain of a few (`f(x) = g(x)`, `g(x) = c`), and bounded
+  /// when values feed one another.
+  static const _maxSubstitutionRounds = 4;
+
+  /// [p] with atom [atom] replaced by [replacement], and the cofactor `c`
+  /// with `p = p[atom := replacement] + c · (atom − replacement)` as
+  /// polynomials: each monomial `m · aᵏ` gives `m · (aᵏ − vᵏ) = m · (a −
+  /// v) · Σ aᵏ⁻¹⁻ⁱ vⁱ`. Null past [_maxRealMonomials]. For
+  /// [_realRingByEquations].
+  static (_RealPolynomial, _RealPolynomial)? _substituteAtom(
+    _RealPolynomial p,
+    int atom,
+    _RealPolynomial replacement,
+  ) {
+    var rest = <String, Rational>{};
+    var cofactor = <String, Rational>{};
+    for (final MapEntry(:key, value: coefficient) in p.entries) {
+      final indices = key.isEmpty
+          ? <int>[]
+          : [for (final s in key.split(',')) int.parse(s)];
+      final k = indices.where((x) => x == atom).length;
+      final others = [
+        for (final x in indices)
+          if (x != atom) x,
+      ]..sort();
+      final m = <String, Rational>{others.join(','): coefficient};
+      if (k == 0) {
+        rest = _realSum(rest, m, Rational.one);
+        continue;
+      }
+      // `m · vᵏ` into the rest; `m · Σ aᵏ⁻¹⁻ⁱ vⁱ` into the cofactor.
+      _RealPolynomial? power = _realConstant(Rational.one);
+      final powers = <_RealPolynomial>[power];
+      for (var i = 0; i < k; i++) {
+        power = _realProduct(power!, replacement);
+        if (power == null) return null;
+        powers.add(power);
+      }
+      final mv = _realProduct(m, powers[k]);
+      if (mv == null) return null;
+      rest = _realSum(rest, mv, Rational.one);
+      for (var i = 0; i < k; i++) {
+        final aPower = <String, Rational>{
+          List.filled(k - 1 - i, atom).join(','): Rational.one,
+        };
+        final term = _realProduct(m, aPower);
+        final full = term == null ? null : _realProduct(term, powers[i]);
+        if (full == null) return null;
+        cofactor = _realSum(cofactor, full, Rational.one);
+      }
+    }
+    if (rest.length > _maxRealMonomials ||
+        cofactor.length > _maxRealMonomials) {
+      return null;
+    }
+    return (rest, cofactor);
+  }
+
+  /// The monomial [key] as an ℝ product of [atoms] (the empty monomial
+  /// [one]). For [_realRingByEquations]' cofactors.
+  static Expr _monomialExpr(String key, List<Expr> atoms, Expr one) {
+    if (key.isEmpty) return one;
+    Expr? product;
+    for (final s in key.split(',')) {
+      final factor = atoms[int.parse(s)];
+      product = product == null
+          ? factor
+          : _realArith('HMul.hMul', 'Real.instMul', product, factor);
+    }
+    return product!;
+  }
+
   /// Where [_clearedDenominators] numbers its stand-ins `tⱼ` for the
   /// denominators: `tⱼ` is atom `_denominatorIndex + j` (`j` the inverse
   /// atom's index), past any real atom.
@@ -957,8 +1158,10 @@ extension _RealArithmetic on NativeProver {
     // Linear arithmetic, with [hyps] as `_realLinarith` sets them.
     final outerHyps = _linarithHyps;
     final outerCache = _supremumFactsCache;
+    final outerBases = _nonnegativeBaseCache;
     _linarithHyps = hyps;
     _supremumFactsCache = {};
+    _nonnegativeBaseCache = {};
     try {
       final positive = _realComparisonProof(
         tc,
@@ -986,6 +1189,7 @@ extension _RealArithmetic on NativeProver {
     } finally {
       _linarithHyps = outerHyps;
       _supremumFactsCache = outerCache;
+      _nonnegativeBaseCache = outerBases;
     }
   }
 
@@ -1306,13 +1510,16 @@ extension _RealArithmetic on NativeProver {
     if (!_realHelpersAvailable) return null;
     final outerHyps = _linarithHyps;
     final outerCache = _supremumFactsCache;
+    final outerBases = _nonnegativeBaseCache;
     _linarithHyps = hyps;
     _supremumFactsCache = {};
+    _nonnegativeBaseCache = {};
     try {
       return _realLinarithWith(tc, goal, hyps, nonlinear: nonlinear);
     } finally {
       _linarithHyps = outerHyps;
       _supremumFactsCache = outerCache;
+      _nonnegativeBaseCache = outerBases;
     }
   }
 
@@ -1871,6 +2078,42 @@ extension _RealArithmetic on NativeProver {
           }
           if (nonnegative != null) {
             add(mkApp(_helper('mul_self_sqrt\''), [a, nonnegative]));
+          }
+        // `x ^ n` that stays an atom (since 0.42.0: `n` no numeral, or one
+        // past [_maxRealExponent]; a smaller one is the ring's): nonnegative
+        // when `0 ≤ x` by linear arithmetic over the hypotheses
+        // (`pow_nonneg`), as the geometric series' `rⁿ ≥ 0`. Each base once
+        // per `linarith` ([_nonnegativeBaseCache]).
+        case 'HPow.hPow'
+            when xs.length == 6 &&
+                _isReal(xs[0]) &&
+                _isNat(xs[1]) &&
+                ((NativeProver._literalOf(xs[5]) ??
+                        BigInt.from(_maxRealExponent + 1)) >
+                    BigInt.from(_maxRealExponent)):
+          final base = xs[4];
+          if (_denominatorProofs > 0) continue;
+          if (!_nonnegativeBaseCache.containsKey(base)) {
+            final hypotheses = [
+              for (final (proof, type) in _facts(tc, _linarithHyps))
+                ..._realFactsOf(tc, proof, type),
+            ];
+            _denominatorProofs++;
+            try {
+              _nonnegativeBaseCache[base] = _realComparisonProof(
+                tc,
+                'le',
+                _realZero,
+                base,
+                hypotheses,
+                nonlinear: false,
+              );
+            } finally {
+              _denominatorProofs--;
+            }
+          }
+          if (_nonnegativeBaseCache[base] case final nonnegative?) {
+            add(mkApp(_helper('pow_nonneg'), [base, nonnegative, xs[5]]));
           }
         // `sSup S` (since 0.38.0): what the hypotheses about `S` give, as
         // `le_csSup` and `csSup_le` state it ([_supremumFacts]).
