@@ -2,11 +2,14 @@
 // This code is governed by the Apache License, Version 2.0.
 // Please refer to the LICENSE and AUTHORS files for details.
 
+import 'dart:convert';
+
 import '../ast/ast.dart';
 import '../diagnostics/diagnostic.dart';
 import '../diagnostics/diagnostic_codes.dart';
 import '../ir/ir_canonical.dart';
 import '../ir/ir_decl.dart';
+import '../ir/ir_json.dart';
 import '../ir/ir_ops.dart';
 import '../ir/ir_printer.dart';
 import '../ir/ir_term.dart';
@@ -206,6 +209,19 @@ final class _ModuleElaborator {
         _begin(d.name.name);
         _declSpan = d.span;
         final decl = _elabDecl(d, ref);
+        // A used constant's universe variable, flexible at its use, must
+        // not reach what is stored (the hash, the generated Lean): it can
+        // only come through a term built from that constant's type (`have
+        // h := Setoid`), whose level ProofLang cannot name here.
+        if (_storesFlexibleLevel(decl)) {
+          _fail(
+            TypeCodes.typeMismatch,
+            d.name.span,
+            'a universe level here comes from a used constant\'s own '
+            'universe variable, which ProofLang cannot determine',
+            hints: ['state the type with its universe, e.g. `Type(u)`'],
+          );
+        }
         _register(decl);
         if (decl is IrStructure && decl.isClass) _registerClassFields(decl);
         if (decl is IrInductive) _registerConstructors(decl);
@@ -238,6 +254,13 @@ final class _ModuleElaborator {
     _deferredReported = false;
     _currentName = name;
   }
+
+  /// Whether [decl]'s IR (everything about it that is stored: its JSON)
+  /// mentions a level renamed by `flexibleLevels`, whose `?` names start
+  /// with `flexibleLevelPrefix`. For the check before [_register].
+  static bool _storesFlexibleLevel(IrDecl decl) =>
+      jsonEncode(IrJson.decl(decl, null))
+          .contains('"param":"$flexibleLevelPrefix');
 
   void _register(IrDecl decl) {
     final (kind, type) = switch (decl) {
@@ -2601,6 +2624,9 @@ final class _ModuleElaborator {
   IrLevel _level(Expr e) {
     switch (e) {
       case NameExpr(:final name):
+        // The declaration's own universe variable: rigid in unification
+        // (`Unifier.ownLevels`), unlike a used constant's.
+        _unifier.ownLevels.add(name);
         return LevelParam(name);
       case NatLiteral(:final value):
         return LevelNat(value.toInt());
@@ -3073,6 +3099,8 @@ final class _ModuleElaborator {
 
   _Resolved _const(ConstRef ref, SourceSpan span) {
     if (env.poisoned.contains(ref)) throw const _ElabError();
+    // Its universe variables flexible at this use (since 0.52.0): Lean
+    // instantiates them, and the declaration may name its own alike.
     return _ResolvedConst(ref, flexibleLevels(env[ref]!.type));
   }
 

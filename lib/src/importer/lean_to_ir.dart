@@ -654,6 +654,11 @@ final class LeanToIr {
   // Terms
   // ===================================================================
 
+  /// The closed Lean term [e] (the exporter's JSON) as IR, for tests of the
+  /// conversion of a single term.
+  @visibleForTesting
+  IrTerm termOf(Object? e) => _term(LeanExpr.fromJson(e), _Scope());
+
   IrTerm _term(LeanExpr e, _Scope s) {
     switch (e) {
       case LeanBVar(:final index):
@@ -761,28 +766,40 @@ final class LeanToIr {
       // binders of the carrier's type (`α`, the first argument), or `Prop`
       // for a connective. Its type and instance arguments must be there.
       final missing = arity - args.length;
-      if (missing == 1 || missing == 2) {
-        final logic = op.opClass == IrOpClass.logic;
-        if (logic || args.length >= arity - 2) {
-          final carrier = logic ? IrSort.prop : arg(0);
-          if (missing == 2) {
-            return IrLam(
-              IrBinder('x', carrier),
-              IrLam(
-                IrBinder('y', shiftLooseBVars(carrier, 1)),
-                IrBinary(op, const IrBVar(1, 'x'), const IrBVar(0, 'y')),
-              ),
-            );
-          }
+      // The sides' types: `Prop` for a connective; a relation's carrier
+      // (its first argument); an arithmetic operator's own operand types
+      // (`HPow.hPow α β γ`: `α` and `β`, which differ: `x ^ (n: ℕ)`); a set
+      // operation's carrier. Not a composition's or a product's, whose sides
+      // are no carrier's.
+      final logic = op.opClass == IrOpClass.logic;
+      final heterogeneous = op.opClass == IrOpClass.arithmetic;
+      final expandable =
+          logic ||
+          op.opClass == IrOpClass.relation ||
+          op.opClass == IrOpClass.set ||
+          (heterogeneous && arity == 6);
+      if ((missing == 1 || missing == 2) &&
+          expandable &&
+          (logic || args.length >= arity - 2)) {
+        final left = logic ? IrSort.prop : arg(0);
+        final right = logic ? IrSort.prop : (heterogeneous ? arg(1) : arg(0));
+        if (missing == 2) {
           return IrLam(
-            IrBinder('y', carrier),
-            IrBinary(
-              op,
-              shiftLooseBVars(arg(arity - 2), 1),
-              const IrBVar(0, 'y'),
+            IrBinder('x', left),
+            IrLam(
+              IrBinder('y', shiftLooseBVars(right, 1)),
+              IrBinary(op, const IrBVar(1, 'x'), const IrBVar(0, 'y')),
             ),
           );
         }
+        return IrLam(
+          IrBinder('y', right),
+          IrBinary(
+            op,
+            shiftLooseBVars(arg(arity - 2), 1),
+            const IrBVar(0, 'y'),
+          ),
+        );
       }
       return need(arity, () => IrBinary(op, arg(arity - 2), arg(arity - 1)));
     }

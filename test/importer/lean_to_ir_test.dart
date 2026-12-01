@@ -882,6 +882,36 @@ void main() {
       expect(outcome.source, contains('P((λ x: α ↦ λ y: α ↦ x = y))'));
     });
 
+    test('a partial heterogeneous operator takes its own operand type', () {
+      // `@HPow.hPow ℝ ℕ ℝ inst x` is `λ y: ℕ, x ^ y` (ℕ, the second type
+      // argument), not `λ y: ℝ, …` (rpow).
+      Map<String, Object?> constant(String name, Object type) => {
+        'name': name,
+        'kind': 'definition',
+        'module': 'X.Defs',
+        'levelParams': <String>[],
+        'type': type,
+      };
+      final ir = LeanToIr(
+        export(c('True'), [
+          constant('X.x', c('Real')),
+          constant('X.inst', prop),
+        ]),
+        module: 'X',
+      );
+      final t = ir.termOf(
+        app(c('HPow.hPow', [one, one, one]), [
+          c('Real'),
+          c('Nat'),
+          c('Real'),
+          c('X.inst'),
+          c('X.x'),
+        ]),
+      );
+      expect(t, isA<IrLam>());
+      expect(((t as IrLam).binder.type as IrConst).ref.name, anyOf('ℕ', 'Nat'));
+    });
+
     test('a motive (a function type into Prop) prints with its binder', () {
       // ∀ (α : Type) (q : α → Prop) (motive : (x : α) → q x → Prop), True
       final r = LeanToIr(

@@ -50,7 +50,7 @@ void main() {
     // 100 until 0.51.0: since 0.52.0 a dependent implicit argument solved by
     // pattern unification (`Function.swap`'s `φ`), and universe-polymorphic
     // constants used at other levels.
-    'Mathlib.Logic.Function.Basic': (theorems: 122, definitions: 5),
+    'Mathlib.Logic.Function.Basic': (theorems: 128, definitions: 5),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator

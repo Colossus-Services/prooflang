@@ -134,7 +134,7 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - **Eliminators** (`casesOn`, `recOn`) and premises with implicit binders,
   which the generated Lean cannot state, are refused with their reason.
 - **The round-trip suite** gains `Mathlib.Logic.Relation` (163 theorems), and
-  `Mathlib.Logic.Function.Basic` imports 122 (100 before).
+  `Mathlib.Logic.Function.Basic` imports 128 (100 before).
 
 **Remaining:**
 - non-concrete `imax` levels; structure projections

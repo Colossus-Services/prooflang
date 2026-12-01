@@ -50,6 +50,29 @@ void main() {
     expect(errorCodes(c).where((e) => e == TypeCodes.typeMismatch.id), isEmpty);
   });
 
+  test('a flexible level is never Prop when it is at least 1', () {
+    // `Setoid(α)` is in `Sort(max(1, u))`: no `Prop`, as Lean says.
+    final c = compileOne(
+      'extern Setoid(α: Sort(u)) → Sort(max(1, u)) = Setoid from Init.Core\n'
+      'definition s(α: Type) → Prop: Setoid(α)\n',
+    );
+    expect(errorCodes(c), isNotEmpty);
+  });
+
+  test('a used constant\'s universe variable never reaches the IR', () {
+    // `Id(Setoid)` solves `β` to Setoid's own type, whose universe
+    // ProofLang cannot name here: an error, not a stray `?u` in the hash.
+    final c = compileOne(
+      'extern Setoid(α: Sort(u)) → Sort(max(1, u)) = Setoid from Init.Core\n'
+      'extern Id({β: Sort(v)}, x: β) → β = id from Init.Prelude\n'
+      'theorem t: Id(Setoid) = Id(Setoid)\n',
+    );
+    final m = moduleNamed(c, 'M');
+    for (final d in m.decls) {
+      expect('${IrJson.decl(d, null)}', isNot(contains('?')));
+    }
+  });
+
   test('a mismatch that is not about levels is still one', () {
     final c = compileOne(
       'extern Setoid(α: Sort(u)) → Sort(max(1, u)) = Setoid from Init.Core\n'
