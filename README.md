@@ -44,17 +44,19 @@ ProofLang's kernel. It covers:
 - logic and instance laws;
 - a subset of Lean's tactics in `by:` blocks;
 - induction over the project's definitions and inductive types, including
-  indexed families (since 0.48.0) and reflexive types (since 0.49.0), but
-  not yet mutual or nested ones.
+  indexed families (since 0.48.0), reflexive types (since 0.49.0) and
+  mutual ones, with mutual definitions and mutual induction (since
+  0.53.0), but not yet nested ones.
 
 Every example project listed below, and the 44-obligation automation
-benchmark, is proved this way in full. Anything outside the fragment
+benchmark, is proved this way in full, except five hand-written recursive
+tactic proofs of the forests example. Anything outside the fragment
 still needs Lean to find its proof
 ([`doc/independent_verification.md`](doc/independent_verification.md)).
 
 ## Status
 
-Version 0.52.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.53.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -315,6 +317,13 @@ proof.
   hypothesis at such a node holds of every child. All 10 obligations are
   proved with Lean and also without it, and `verify --offline` links
   them.
+- **Trees and forests**
+  ([`example/lean_to_prooflang/forests/`](example/lean_to_prooflang/forests/COMPARISON.md)).
+  Since 0.53.0: two types defined together, functions defined together on
+  them (sizes, sums, doubling), and theorems proved together by mutual
+  induction. All 16 obligations are proved with Lean and verify strictly
+  offline. Without Lean, the automated module proves all 8; the tactic
+  module's hand-written recursive proofs (5 of its 8) need Lean.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.
@@ -341,6 +350,8 @@ including the ones it should not.
   - `inductive`, with constructor patterns in `match` (and `_`), indexed
     families, reflexive types (`lim(f: ℕ → Ord)`) and `mutual inductive`
     groups
+  - `mutual definition` and `mutual theorem` groups, whose members call
+    and prove each other (a mutual induction by `strategy induction`)
   - `instance`, `law`, `axiom`, `coercion f`
   - `extern` and `extern class`, which name a Lean constant or class
 - **Universes:** `Type(u)`, `Sort(max(u, v))`.

@@ -96,7 +96,8 @@ identifiers elsewhere): `given prove strategy laws extends extern from class
 inductive mutual coercion have calc let mod termination_by decreasing prod
 sum`.
 - `extern`, `class`, `inductive`, `mutual inductive` and `coercion` start a
-  declaration only at the start of a top-level line, followed by a name.
+  declaration only at the start of a top-level line, followed by a name;
+  so do `mutual definition` and `mutual theorem` (since 0.53.0).
   `extern class` is an extern of a Lean typeclass (§4). They were added
   within edition 1, which §10 allows for soft keywords only.
 - `have` starts a claim only at the start of a proof line, followed by a
@@ -202,12 +203,12 @@ inductive  ::= 'mutual'? 'inductive' IDENT params? ('→' expr)? ':'
 constructor ::= IDENT params? ('→' expr)? NEWLINE       -- result type: indexed families
 coercion   ::= 'coercion' expr NEWLINE                  -- soft keyword
 
-definition ::= 'definition' IDENT params? ('→' expr)? ':' (body | recursiveBody)
+definition ::= 'mutual'? 'definition' IDENT params? ('→' expr)? ':' (body | recursiveBody)
 recursiveBody ::= NEWLINE INDENT expr NEWLINE
                   ('termination_by' expr NEWLINE)?
                   ('decreasing' 'by' ':' RAW_TACTIC NEWLINE)?
                 DEDENT
-theorem    ::= 'theorem'    IDENT params? ':' (body | givenProve)
+theorem    ::= 'mutual'? 'theorem' IDENT params? ':' (body | givenProve)
 axiom      ::= 'axiom'      IDENT params? ':' body
 law        ::= 'law'        IDENT params? ':' body
 proof      ::= 'proof'      IDENT ':' proofBody
@@ -306,9 +307,19 @@ Notes:
   a hypothesis about every child (`∀ n, P(f(n))`).
 - **Mutual inductives.** Consecutive `mutual inductive` declarations form
   one group whose types may refer to each other (`Even`/`Odd` trees). They
-  are generated as one Lean `mutual … end` block. (Mutually recursive
-  *definitions* are not supported yet: a definition can only call what is
-  declared before it, or itself.)
+  are generated as one Lean `mutual … end` block.
+- **Mutual definitions and theorems** (since 0.53.0). A run of
+  consecutive `mutual definition`s in the source is one group whose
+  members may call each other (a tree's size calls its forest's, and
+  back). Each member declares its result type. A run of `mutual theorem`s
+  is one group too, proved together: any other declaration, a `proof`
+  included, ends a run. Each group is one Lean `mutual … end` block,
+  whose recursion Lean checks is structural. `strategy induction(on = t)`
+  on a theorem of a group is a *mutual induction*: each constructor case
+  has, for every field whose type another theorem of the group is about,
+  that theorem at the field. Such a theorem is about one variable
+  (`mutual theorem t(x: T): …`, `T` without parameters or indices), and no
+  two theorems of a group are about the same type.
 - **Termination.** A definition whose recursion is not structural states
   what decreases, on the trailing lines of its block body:
   `termination_by m - i`. When Lean's default proof of the decrease fails,

@@ -187,11 +187,15 @@ final class _ModuleWriter {
     final decls = module.decls;
     for (var i = 0; i < decls.length; i++) {
       final d = decls[i];
-      bool isMutual(IrDecl x) => x is IrInductive && x.mutual;
-      // A run of mutual inductives is one Lean `mutual … end` block.
-      final opensMutual = isMutual(d) && (i == 0 || !isMutual(decls[i - 1]));
+      // A run of mutual declarations of one kind is one Lean `mutual … end`
+      // block: inductive types, and (since 0.53.0) definitions or theorems.
+      bool sameGroup(IrDecl x, IrDecl y) =>
+          _mutualKind(x) != null && _mutualKind(x) == _mutualKind(y);
+      final opensMutual =
+          _mutualKind(d) != null && (i == 0 || !sameGroup(decls[i - 1], d));
       final closesMutual =
-          isMutual(d) && (i == decls.length - 1 || !isMutual(decls[i + 1]));
+          _mutualKind(d) != null &&
+          (i == decls.length - 1 || !sameGroup(d, decls[i + 1]));
       _line();
       if (opensMutual) _line('mutual');
       _current = d.ref;
@@ -223,6 +227,18 @@ final class _ModuleWriter {
       ],
     );
   }
+
+  /// The kind of `mutual` group [d] belongs to, or null when it is not
+  /// mutual: consecutive declarations of one kind are one `mutual … end`
+  /// block ([generate]); a mutual inductive group followed by a mutual
+  /// definition group is two.
+  static Object? _mutualKind(IrDecl d) => switch (d) {
+    IrInductive(mutual: true) => IrInductive,
+    // A group number of its own per run in the source (since 0.53.0).
+    IrDefinition(:final mutualGroup?) => ('definition', mutualGroup),
+    IrTheorem(:final mutualGroup?) => ('theorem', mutualGroup),
+    _ => null,
+  };
 
   /// Whether any obligation of the module (or any claim of a structured
   /// proof) uses `strategy search`, which needs the search support module.
@@ -1049,6 +1065,49 @@ final class _ModuleWriter {
       // `induction t with | leaf => … | node l r ihl ihr => …` (since
       // 0.34.0): each case's fields, then its hypotheses, under the scope's
       // names. `t` stays in the ProofLang context of each case, unused.
+      // A mutual induction (since 0.53.0): `match t with`, each arm stating
+      // its hypotheses as calls of the sibling theorems on the fields, which
+      // Lean's structural recursion over the `mutual … end` block checks.
+      // The theorem's context is `t` alone.
+      case MutualInductionPlan(
+        :final proof,
+        :final unfold,
+        :final alternatives,
+      ):
+        final t = scope.nameAt(scope.length - context.length);
+        final defs = unfold.map(LeanNames.declaration).join(', ');
+        _line('${pad}match $t with');
+        for (final c in proof.cases) {
+          var inner = scope;
+          final names = <String>[];
+          for (final n in c.fieldNames) {
+            inner = inner.child(n);
+            names.add(inner.last);
+          }
+          final constructor = LeanNames.component(
+            c.constructor.name.split('.').last,
+          );
+          _line('$pad| .${[constructor, ...names].join(' ')} =>');
+          for (var h = 0; h < c.hypothesisFields.length; h++) {
+            final ih = IrMutualCase.hypothesisName(h);
+            inner = inner.child(ih);
+            _line(
+              '$pad    have ${inner.last} := '
+              '${LeanNames.declaration(c.hypothesisTheorems[h])} '
+              '${names[c.hypothesisFields[h]]}',
+            );
+          }
+          _line('$pad    first');
+          if (defs.isNotEmpty) {
+            for (final closer in const ['', 'ring', 'omega', 'nlinarith']) {
+              final then = closer.isEmpty ? '' : '; $closer';
+              _line('$pad      | (simp_all [$defs]$then; done)');
+            }
+          }
+          for (final a in alternatives) {
+            _line('$pad      | ($a; done)');
+          }
+        }
       case StructuralInductionPlan(
         :final variable,
         :final shapes,

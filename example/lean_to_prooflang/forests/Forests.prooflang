@@ -1,0 +1,118 @@
+module Forests
+
+-- Trees whose children form a forest, and forests of trees: two types
+-- defined together (a *mutual* block), with functions defined together on
+-- them (`mutual definition`) and theorems proved together (`mutual
+-- theorem`), each proof calling the other on the parts. The proofs are
+-- Lean tactic blocks, those of Baseline.lean word for word. Compare
+-- COMPARISON.md and ForestsAutomated.prooflang.
+
+-- A node with a label and its children.
+mutual inductive Tree:
+    node(label: ℕ, children: Forest)
+
+-- No trees, or a tree and more.
+mutual inductive Forest:
+    nil
+    cons(first: Tree, rest: Forest)
+
+-- The number of nodes.
+mutual definition size(t: Tree) → ℕ:
+    match t:
+        node(_, f) ↦ sizeF(f) + 1
+
+mutual definition sizeF(f: Forest) → ℕ:
+    match f:
+        nil ↦ 0
+        cons(t, g) ↦ size(t) + sizeF(g)
+
+-- The sum of the labels.
+mutual definition sum(t: Tree) → ℕ:
+    match t:
+        node(x, f) ↦ x + sumF(f)
+
+mutual definition sumF(f: Forest) → ℕ:
+    match f:
+        nil ↦ 0
+        cons(t, g) ↦ sum(t) + sumF(g)
+
+-- Every label doubled.
+mutual definition double(t: Tree) → Tree:
+    match t:
+        node(x, f) ↦ node(2 * x, doubleF(f))
+
+mutual definition doubleF(f: Forest) → Forest:
+    match f:
+        nil ↦ nil
+        cons(t, g) ↦ cons(double(t), doubleF(g))
+
+-- A tree has at least one node (no recursion: plain theorems).
+theorem size_pos(t: Tree): 0 < size(t)
+
+theorem sizeF_nonneg(f: Forest): 0 ≤ sizeF(f)
+
+proof size_pos:
+    by:
+        match t with
+        | .node x f => simp [size]
+
+proof sizeF_nonneg:
+    by:
+        omega
+
+-- Doubling keeps the shape.
+mutual theorem size_double(t: Tree): size(double(t)) = size(t)
+
+mutual theorem sizeF_doubleF(f: Forest): sizeF(doubleF(f)) = sizeF(f)
+
+proof size_double:
+    by:
+        match t with
+        | .node x f =>
+          have ih := sizeF_doubleF f
+          simp only [double, size, ih]
+
+proof sizeF_doubleF:
+    by:
+        match f with
+        | .nil => simp only [doubleF]
+        | .cons t g =>
+          have ih₁ := size_double t
+          have ih₂ := sizeF_doubleF g
+          simp only [doubleF, sizeF, ih₁, ih₂]
+
+-- Doubling doubles the sum.
+mutual theorem sum_double(t: Tree): sum(double(t)) = 2 * sum(t)
+
+mutual theorem sumF_doubleF(f: Forest): sumF(doubleF(f)) = 2 * sumF(f)
+
+proof sum_double:
+    by:
+        match t with
+        | .node x f =>
+          have ih := sumF_doubleF f
+          simp only [double, sum, ih]
+          ring
+
+proof sumF_doubleF:
+    by:
+        match f with
+        | .nil => simp only [doubleF, sumF]
+        | .cons t g =>
+          have ih₁ := sum_double t
+          have ih₂ := sumF_doubleF g
+          simp only [doubleF, sumF, ih₁, ih₂]
+          ring
+
+-- Adding the size never makes the sum smaller.
+theorem sum_le(t: Tree): sum(t) ≤ sum(t) + size(t)
+
+theorem sumF_le(f: Forest): sumF(f) ≤ sumF(f) + sizeF(f)
+
+proof sum_le:
+    by:
+        omega
+
+proof sumF_le:
+    by:
+        omega

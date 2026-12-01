@@ -29,6 +29,10 @@ final class DefinitionDecl extends Declaration {
   /// `decreasing_by`), when Lean's default does not.
   final TacticStep? decreasingBy;
 
+  /// Declared `mutual definition` (since 0.53.0): consecutive mutual
+  /// definitions form one group, whose members may call each other.
+  final bool mutual;
+
   DefinitionDecl(
     super.span,
     super.name, {
@@ -37,6 +41,7 @@ final class DefinitionDecl extends Declaration {
     required this.body,
     this.terminationBy,
     this.decreasingBy,
+    this.mutual = false,
   }) : params = params == null ? null : _frozen(params);
 
   @override
@@ -48,6 +53,7 @@ final class DefinitionDecl extends Declaration {
     // Only present when given, so other definitions' dumps are unchanged.
     'terminationBy': ?terminationBy,
     'decreasingBy': ?decreasingBy,
+    if (mutual) 'mutual': true,
   };
 
   @override
@@ -63,12 +69,18 @@ final class TheoremDecl extends Declaration {
   final List<GivenItem>? given;
   final Expr statement;
 
+  /// Declared `mutual theorem` (since 0.53.0): consecutive mutual theorems
+  /// form one group, proved together (each may use the others, on smaller
+  /// values, as a mutual induction does).
+  final bool mutual;
+
   TheoremDecl(
     super.span,
     super.name, {
     List<Binder>? params,
     List<GivenItem>? given,
     required this.statement,
+    this.mutual = false,
   }) : params = params == null ? null : _frozen(params),
        given = given == null ? null : _frozen(given);
 
@@ -78,6 +90,7 @@ final class TheoremDecl extends Declaration {
     'params': params,
     'given': given,
     'statement': statement,
+    if (mutual) 'mutual': true,
   };
 
   @override

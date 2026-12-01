@@ -193,6 +193,7 @@ String _render(Compilation c) {
         IrStrongInductionProof() => 'strong induction',
         IrShapeCasesProof() => 'cases on a number',
         IrStructuralInductionProof() => 'structural induction',
+        IrMutualInductionProof() => 'mutual induction',
       };
       out.writeln(
         '  obligation $origin [$proof]: ${printer.sequent(o.context, o.goal)}',

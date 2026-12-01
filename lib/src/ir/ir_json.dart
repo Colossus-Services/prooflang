@@ -255,6 +255,25 @@ abstract final class IrJson {
             },
         ],
       },
+    // Since 0.53.0, as compatible an addition.
+    IrMutualInductionProof(:final inductive, :final cases) => {
+      'kind': 'mutualInduction',
+      'inductive': ref(inductive),
+      'cases': [
+        for (final c in cases)
+          {
+            'constructor': ref(c.constructor),
+            'fields': c.fieldNames,
+            'hypotheses': [
+              for (var i = 0; i < c.hypothesisFields.length; i++)
+                {
+                  'field': c.hypothesisFields[i],
+                  'theorem': ref(c.hypothesisTheorems[i]),
+                },
+            ],
+          },
+      ],
+    },
     // Since 0.33.0, as compatible an addition.
     IrShapeCasesProof(:final variable, :final predecessor, :final cases) => {
       'kind': 'shapeCases',
@@ -300,6 +319,7 @@ abstract final class IrJson {
         :final type,
         :final value,
         :final recursive,
+        :final mutual,
       ) =>
         {
           'kind': 'definition',
@@ -307,6 +327,7 @@ abstract final class IrJson {
           'type': term(type),
           'value': term(value),
           if (recursive) 'recursive': true,
+          if (mutual) 'mutual': true,
         },
       IrExtern(
         :final params,
@@ -322,12 +343,19 @@ abstract final class IrJson {
           'leanModule': ?leanModule,
           if (d case IrExtern(isClass: true)) 'class': true,
         },
-      IrTheorem(:final context, :final statement, proof: final p) => {
-        'kind': 'theorem',
-        'context': telescope(context),
-        'statement': term(statement),
-        'proof': proof(p),
-      },
+      IrTheorem(
+        :final context,
+        :final statement,
+        proof: final p,
+        :final mutual,
+      ) =>
+        {
+          'kind': 'theorem',
+          'context': telescope(context),
+          'statement': term(statement),
+          'proof': proof(p),
+          if (mutual) 'mutual': true,
+        },
       IrAxiom(:final context, :final statement) => {
         'kind': 'axiom',
         'context': telescope(context),

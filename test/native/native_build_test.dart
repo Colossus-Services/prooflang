@@ -470,6 +470,31 @@ proof t: strategy automatic
     expect(reasons, contains('different parameters'));
   });
 
+  test('a mutual group without a function per type says why', () async {
+    // Since 0.53.0: the block recursor takes one motive per type; a group
+    // defining only the forest's function is left to Lean.
+    await build('''
+module M
+
+mutual inductive Tree:
+    node(children: Forest)
+
+mutual inductive Forest:
+    nil
+    cons(first: Tree, rest: Forest)
+
+mutual definition count(f: Forest) → ℕ:
+    match f:
+        nil ↦ 0
+        cons(t, g) ↦ count(g) + 1
+
+theorem t: count(nil) = 0
+proof t: strategy automatic
+''');
+    final reasons = unproved().values.join('\n');
+    expect(reasons, contains('one definition per type of the block'));
+  });
+
   test('a constructor of a type not compiled says why', () async {
     // A field over ℂ is outside the fragment (no snapshot has `Complex`):
     // the statement meets the constructor `empty` first, and still gets
