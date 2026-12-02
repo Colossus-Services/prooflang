@@ -21,7 +21,7 @@ recursion over the block.
 | File | What it is | Checked by |
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
-| [`Forests.prooflang`](Forests.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (8/8), `verify --offline` (8/8), ProofLang's kernel without Lean (3/8) |
+| [`Forests.prooflang`](Forests.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (8/8), `verify --offline` (8/8), ProofLang's kernel without Lean (**8/8** since v0.55.0; 3/8 in v0.53.0) |
 | [`ForestsAutomated.prooflang`](ForestsAutomated.prooflang) | all eight again, each pair a `mutual theorem` group by `strategy induction` | Lean (8/8), `verify --offline` (8/8), ProofLang's kernel without Lean (**8/8**) |
 
 ## Without Lean
@@ -30,6 +30,7 @@ recursion over the block.
 |---|---|---|
 | v0.52.0 | — (no mutual definitions) | — |
 | v0.53.0 | **11 of 16** | **16 of 16** |
+| v0.55.0 | **16 of 16** | **16 of 16** |
 
 What v0.53.0 added:
 - **Language:** `mutual definition` and `mutual theorem`. A run of them in
@@ -50,10 +51,18 @@ What v0.53.0 added:
   block) is proved equal to the native one, member by member, by the
   block recursor. So `verify --offline` is strict here.
 
-Five of the tactic module's proofs need Lean. Four call their sibling
-(`have ih := sizeF_doubleF f` inside a `match`), and the native tactics
-run no recursion. The fifth, `size_pos`, calls nothing but is a tactic
-`match t with`, which the native tactics do not run either. `strategy induction` is the native way to the same
+In v0.53.0 five of the tactic module's proofs needed Lean: four call
+their sibling (`have ih := sizeF_doubleF f` inside a `match`), and
+`size_pos` is a tactic `match t with`, which the native tactics did not
+run. What v0.55.0 added:
+- **`match x with | .c names => …`** on a project type runs as `cases`
+  (with its alternatives), a mutual type's other types given `λ _, True`.
+- **A mutual group of `by:` blocks** is proved by the block recursor, the
+  group's statements its motives, each constructor case by the arm of its
+  theorem's `match` for it. In the arm, a call of a theorem of the group
+  on a field (`sizeF_doubleF f`) is that field's hypothesis; any other
+  mention of one leaves the group to Lean, since it would cite what is
+  being proved. `strategy induction` is the native way to the same
 theorems, as the automated module shows. Its proofs do not cite the
 tactic module's identical theorems: a mutual induction always proves its
 group.

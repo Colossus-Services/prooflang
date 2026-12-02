@@ -49,14 +49,13 @@ ProofLang's kernel. It covers:
   0.53.0), but not yet nested ones.
 
 Every example project listed below, and the 44-obligation automation
-benchmark, is proved this way in full, except five hand-written tactic
-proofs of the forests example. Anything outside the fragment
+benchmark, is proved this way in full. Anything outside the fragment
 still needs Lean to find its proof
 ([`doc/independent_verification.md`](doc/independent_verification.md)).
 
 ## Status
 
-Version 0.54.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.55.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -322,10 +321,9 @@ proof.
   ([`example/lean_to_prooflang/forests/`](example/lean_to_prooflang/forests/COMPARISON.md)).
   Since 0.53.0: two types defined together, functions defined together on
   them (sizes, sums, doubling), and theorems proved together by mutual
-  induction. All 16 obligations are proved with Lean and verify strictly
-  offline. Without Lean, the automated module proves all 8; 5 of the
-  tactic module's 8 need Lean (four hand-written proofs that call each
-  other, and a tactic `match` the native tactics do not run).
+  induction. All 16 obligations are proved with Lean and also without it
+  (since 0.55.0, the hand-written proofs that call each other too), and
+  `verify --offline` links them.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.

@@ -525,35 +525,27 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
-  test('Forests: the automated module, natively', () async {
+  test('Forests: all of it, natively', () async {
     // `example/lean_to_prooflang/forests` (since 0.53.0): mutual types and
     // definitions (each compiled to the block recursor), and mutual
-    // induction, the group's statements its motives. The tactic module's
-    // recursive proofs (a `by:` block calling its sibling) need Lean; its
-    // others do not.
-    const pairs = [
-      'size_double',
-      'sizeF_doubleF',
-      'sum_double',
-      'sumF_doubleF',
-    ];
-    expectNative(
-      await nativeRecords('example/lean_to_prooflang/forests'),
-      {
+    // induction, the group's statements its motives. Since 0.55.0 the
+    // tactic module too: a `match` on a project type is `cases`, and in a
+    // mutual group a block's call of its sibling on a field is that
+    // field's hypothesis.
+    expectAllNative(await nativeRecords('example/lean_to_prooflang/forests'), {
+      for (final m in ['Forests', 'ForestsAutomated'])
         for (final t in [
-          ...pairs,
+          'size_double',
+          'sizeF_doubleF',
+          'sum_double',
+          'sumF_doubleF',
           'size_pos',
           'sizeF_nonneg',
           'sum_le',
           'sumF_le',
         ])
-          'ForestsAutomated.$t',
-        for (final t in ['sizeF_nonneg', 'sum_le', 'sumF_le']) 'Forests.$t',
-      },
-      needLean: {
-        for (final t in [...pairs, 'size_pos']) 'Forests.$t',
-      },
-    );
+          '$m.$t',
+    });
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('Sums: all of it, natively', () async {

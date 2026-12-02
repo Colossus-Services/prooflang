@@ -277,9 +277,12 @@ its own (the index equation through the cases, linked offline by proof),
 and `cases` at a numeral index in the native tactics (the families
 example: 15/15 with Lean, natively and strictly offline).
 
-**Next:** the native tactics running a hand-written recursive proof
-(`match` in a mutual group), and nested types natively (rose trees
-through `List`).
+**0.55.0:** the native tactics run `match x with | .c names => …` on a
+project type, and a mutual group of `by:` blocks by the block recursor,
+a call of the group's theorem on a field being that field's hypothesis
+(the forests example: 16/16 natively).
+
+**Next:** nested types natively (rose trees through `List`).
 
 ## Phase 7: AI integration (Later)
 

@@ -350,6 +350,16 @@ inductive Vec(α: Type) → ℕ → Type:
       );
     });
 
+    test('`match` with constructor patterns is that `cases` (0.55.0)', () {
+      expect(
+        runsCases(
+          'theorem t(c: Color): c = c',
+          'match c with\n| .red => rfl\n| .green => rfl',
+        ),
+        isTrue,
+      );
+    });
+
     test('every alternative given: one case each', () {
       expect(
         runsCases(

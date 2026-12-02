@@ -100,13 +100,20 @@ final class NativePlanProver {
   /// namespaces.
   final String leanName;
 
+  /// The proofs (or why not) of mutual groups' cases (since 0.55.0), by
+  /// how they are proved, theorem and constructor: every theorem of a
+  /// group is the block recursor over all the group's cases, so a module's
+  /// provers share this, and each case is proved once ([_mutualBlock]).
+  final Map<String, Object> mutualCasesCache;
+
   NativePlanProver({
     required this.elaborator,
     required this.prover,
     required this.env,
     required this.proved,
     required this.leanName,
-  });
+    Map<String, Object>? mutualCasesCache,
+  }) : mutualCasesCache = mutualCasesCache ?? {};
 
   /// The tactics runner for this obligation, every one built here: with
   /// [fallback] (as [NativeTactics.fallback]) and the project's inductive
@@ -125,14 +132,27 @@ final class NativePlanProver {
     switch (plan) {
       case SorryPlan():
         throw const NotNative('no proof given');
-      case TacticPlan(:final text):
+      // A mutual theorem's block, with its group (since 0.55.0).
+      case TacticPlan(:final text, :final mutual):
+        // A mutual theorem's block, by its group (since 0.55.0); a block
+        // that is no `match x with` (or a group that is not native) is run
+        // as any other, as before.
+        String? mutualReason;
+        if (mutual != null) {
+          try {
+            return _mutualTactics(mutual, context, goal);
+          } on NotNative catch (e) {
+            mutualReason = e.reason;
+          }
+        }
         final statement = _statement(context, goal);
         final tactics = _tactics();
         final proof = tactics.prove(statement, context.length, text, leanName);
         if (proof == null) {
           throw NotNative(
             'a `by:` block not run natively '
-            '(${tactics.lastFailure ?? 'not closed'})',
+            '(${tactics.lastFailure ?? 'not closed'})'
+            '${mutualReason == null ? '' : '; as a mutual group: $mutualReason'}',
           );
         }
         return proof;
@@ -782,14 +802,186 @@ final class NativePlanProver {
     List<IrContextEntry> context,
     IrTerm goal,
   ) {
-    final m = plan.proof;
-    final typeName = elaborator.constants[m.inductive];
+    final portfolio = PortfolioPlan(plan.alternatives);
+    return _mutualBlock(
+      plan.proof.inductive,
+      plan.proof.members,
+      (member, c) => prove(portfolio, c.context, c.goal),
+      context,
+      goal,
+      how: 'induction',
+    );
+  }
+
+  /// A `mutual theorem`'s `by:` block without Lean (since 0.55.0): the
+  /// group by the block recursor ([_mutualBlock]), each constructor case
+  /// by the arm for it of its theorem's block, `match x with | .c names =>
+  /// tactics` ([_mutualArm]). A theorem of the group without such a block
+  /// leaves the whole group to Lean.
+  Expr _mutualTactics(
+    IrMutualTactics mutual,
+    List<IrContextEntry> context,
+    IrTerm goal,
+  ) {
+    final self = mutual.members.where((m) => m.theorem == mutual.theorem);
+    if (self.isEmpty) throw const NotNative('a mutual block not native');
+    return _mutualBlock(
+      self.single.inductive,
+      mutual.members,
+      (member, c) => _mutualArm(mutual, member, c),
+      context,
+      goal,
+      how: 'tactics',
+    );
+  }
+
+  /// The proof of the case [c] of [member] (a theorem of [mutual]'s group)
+  /// by its block's arm for [c]'s constructor: the arm's tactics run on
+  /// `Π fields hypotheses, goal`, the fields named as the arm names them,
+  /// each call `t f` of a theorem `t` of the group on a field `f` that has
+  /// a hypothesis being that hypothesis. Any other mention of a theorem of
+  /// the group is [NotNative]: it would cite what is being proved. For
+  /// [_mutualTactics].
+  /// An identifier of the tactic language, as the tactic parser reads one
+  /// (primes and subscript digits included). For [_mutualArm].
+  static const _name = "[\\w'₀-₉]+";
+
+  /// [line] without its `--` comment. For [_mutualArm], which reads a block
+  /// as the tactic parser does.
+  static String _withoutComment(String line) {
+    final at = line.indexOf('--');
+    return at < 0 ? line : line.substring(0, at).trimRight();
+  }
+
+  Expr _mutualArm(
+    IrMutualTactics mutual,
+    IrMutualMember member,
+    IrMutualCase c,
+  ) {
+    final text = mutual.texts[member.theorem];
+    if (text == null) {
+      throw NotNative('${member.theorem.qualified} has no `by:` block');
+    }
+    // The lines without their `--` comments, blank ones dropped (as the
+    // tactic parser reads them).
+    int indentOf(String l) => l.length - l.trimLeft().length;
+    final lines = [
+      for (final l in text.split('\n'))
+        if (_withoutComment(l).trim().isNotEmpty) _withoutComment(l),
+    ];
+    final variable = member.context.single.binder.name;
+    final header = RegExp("^match\\s+${RegExp.escape(variable)}\\s+with\$");
+    if (lines.isEmpty || !header.hasMatch(lines.first.trim())) {
+      throw const NotNative('a mutual block other than `match x with`');
+    }
+    // The top-level arms: the `|` lines at the first one's indentation
+    // (not a nested `match`'s).
+    final armIndent = lines.length > 1 && lines[1].trim().startsWith('|')
+        ? indentOf(lines[1])
+        : -1;
+    final constructor = c.constructor.name.split('.').last;
+    // The arm: `| .c names => …`, its body continuing deeper.
+    final armHead = RegExp(
+      "^\\|\\s*\\.${RegExp.escape(constructor)}((?:\\s+$_name)*)\\s*=>(.*)\$",
+    );
+    List<String>? names;
+    final body = <String>[];
+    for (var i = 1; i < lines.length; i++) {
+      if (indentOf(lines[i]) != armIndent) continue;
+      final m = armHead.firstMatch(lines[i].trim());
+      if (m == null) continue;
+      final vars = m[1]!.trim();
+      names = vars.isEmpty ? [] : vars.split(RegExp(r'\s+'));
+      // An inline first tactic stands where the following lines would, as
+      // the tactic parser places it.
+      if (m[2]!.trim().isNotEmpty) {
+        body.add('${' ' * (armIndent + 2)}${m[2]!.trim()}');
+      }
+      for (var j = i + 1; j < lines.length; j++) {
+        if (indentOf(lines[j]) <= armIndent) break;
+        body.add(lines[j]);
+      }
+      break;
+    }
+    if (names == null || names.length != c.fieldNames.length) {
+      throw NotNative('no arm `| .$constructor` naming every field');
+    }
+    // The hypotheses' names, which the calls they replace become.
+    String hypothesisName(int h) => 'mutual_ih_${h + 1}';
+    // The arm's body dedented as a whole, each call `t f` replaced.
+    final cut = body.isEmpty
+        ? 0
+        : body.map(indentOf).reduce((a, b) => a < b ? a : b);
+    var armText = [for (final l in body) l.substring(cut)].join('\n');
+    for (var h = 0; h < c.hypothesisFields.length; h++) {
+      final theorem = c.hypothesisTheorems[h].name;
+      final field = names[c.hypothesisFields[h]];
+      armText = armText.replaceAll(
+        RegExp(
+          "(?<![\\w'₀-₉.])${RegExp.escape(theorem)}\\s+"
+          "${RegExp.escape(field)}(?![\\w'₀-₉])",
+        ),
+        hypothesisName(h),
+      );
+    }
+    for (final t in mutual.members) {
+      final name = RegExp.escape(t.theorem.name);
+      if (RegExp("(?<![\\w'₀-₉.])$name(?![\\w'₀-₉])").hasMatch(armText)) {
+        throw NotNative(
+          'a mutual block citing ${t.theorem.name} other than on a field',
+        );
+      }
+    }
+    // The case's context, named as the arm names its fields.
+    final caseContext = [
+      for (var i = 0; i < names.length; i++)
+        IrContextEntry(
+          IrBinder(names[i], c.fieldTypes[i]),
+          ContextKind.variable,
+        ),
+      for (var h = 0; h < c.hypothesisTypes.length; h++)
+        IrContextEntry(
+          IrBinder(hypothesisName(h), c.hypothesisTypes[h]),
+          ContextKind.hypothesis,
+        ),
+    ];
+    final statement = _statement(caseContext, c.goal);
+    final tactics = _tactics();
+    final proof = tactics.prove(
+      statement,
+      caseContext.length,
+      armText,
+      leanName,
+    );
+    if (proof == null) {
+      throw NotNative(
+        'the `.$constructor` arm of ${member.theorem.name} not run natively '
+        '(${tactics.lastFailure ?? 'not closed'})',
+      );
+    }
+    return proof;
+  }
+
+  /// The block recursor for a mutual group's theorem about [inductive]
+  /// (since 0.53.0, [_mutualInduction]; and [_mutualTactics]): motives the
+  /// [members]' statements (`λ _, True` for a type no theorem is about),
+  /// minors their cases, each proved by [proveCase] (closed: `Π fields
+  /// hypotheses, goal`).
+  Expr _mutualBlock(
+    ConstRef inductive,
+    List<IrMutualMember> members,
+    Expr Function(IrMutualMember member, IrMutualCase c) proveCase,
+    List<IrContextEntry> context,
+    IrTerm goal, {
+    required String how,
+  }) {
+    final typeName = elaborator.constants[inductive];
     final block = typeName == null ? null : env[typeName];
     if (typeName == null || block is! InductiveDecl) {
       throw const NotNative('a mutual block not compiled natively');
     }
     final memberOf = <KName, IrMutualMember>{
-      for (final x in m.members) ?elaborator.constants[x.inductive]: x,
+      for (final x in members) ?elaborator.constants[x.inductive]: x,
     };
     final trueProp = Const(KName.parse('True'), const []);
     final motives = <Expr>[
@@ -817,7 +1009,6 @@ final class NativePlanProver {
       proof = App(proof, motive);
       recType = instantiate1(pi.body, motive);
     }
-    final portfolio = PortfolioPlan(plan.alternatives);
     for (final t in block.all) {
       final member = memberOf[t];
       final ind = env[t];
@@ -876,7 +1067,23 @@ final class NativePlanProver {
           body = Const(KName.parse('True.intro'), const []);
         } else {
           final c = member.cases[ci];
-          final caseProof = prove(portfolio, c.context, c.goal);
+          // Once per group and case: every theorem of the group needs it.
+          final key =
+              '$how|${member.theorem.qualified}|${c.constructor.qualified}';
+          final cached = mutualCasesCache[key];
+          if (cached is NotNative) throw cached;
+          final Expr caseProof;
+          if (cached is Expr) {
+            caseProof = cached;
+          } else {
+            try {
+              caseProof = proveCase(member, c);
+            } on NotNative catch (e) {
+              mutualCasesCache[key] = e;
+              rethrow;
+            }
+            mutualCasesCache[key] = caseProof;
+          }
           // The case's hypotheses are the recursor's for the fields a
           // theorem of the group is about, in order.
           final hypotheses = <Expr>[];
