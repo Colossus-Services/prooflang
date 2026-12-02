@@ -70,8 +70,57 @@ void main() {
     File(p.join(tmp.path, 'R.prooflang')).writeAsStringSync(
       'module R\n\ntheorem pos(a, b ∈ ℝ, h: a > 0, k: b > 0): a * b > 0\n',
     );
-    // The pattern's `0` defaults to ℕ; the theorem's is real.
+    // The pattern's `0` is at no type; the theorem's is real.
     expect((await found('_ * _ > 0', tmp.path)).keys, {'R.pos'});
+  });
+
+  test('a type a numeral fixes is at any type too', () async {
+    // `{0, 1}`'s element type is the numerals': real here, none in the
+    // pattern.
+    File(p.join(tmp.path, 'S.prooflang')).writeAsStringSync(
+      'module S\n\ntheorem inset(x ∈ ℝ, h: x ∈ {0, 1}): x * x = x\n',
+    );
+    expect((await found('_ ∈ {0, 1}', tmp.path)).keys, {'S.inset'});
+  });
+
+  test('a match in a variable\'s type says so', () async {
+    File(p.join(tmp.path, 'V.prooflang'))
+        .writeAsStringSync('module V\n\ntheorem t(s ∈ Set(ℕ × ℕ)): s = s\n');
+    final m = await found('_ × _', tmp.path);
+    expect(m['V.t']!['matched'], {'in': 'variable', 'name': 's'});
+  });
+
+  test('every `_` of a pattern is a hole, under a binder `_` too', () async {
+    File(p.join(tmp.path, 'E.prooflang')).writeAsStringSync(
+      'module E\n\n'
+      'definition f(n ∈ ℕ) → ℕ: n + 1\n\n'
+      'theorem t: ∃ x ∈ ℕ: f(x) > 0\n',
+    );
+    // The second `_` is no reference to the bound `_`: it matches `f(x)`.
+    expect((await found('∃ _ ∈ ℕ: _ > 0', tmp.path)).keys, {'E.t'});
+  });
+
+  test('projects whose scope lacks the pattern\'s names are skipped', () async {
+    final a = Directory(p.join(tmp.path, 'a'))..createSync();
+    final b = Directory(p.join(tmp.path, 'b'))..createSync();
+    File(p.join(a.path, 'prooflang.toml')).writeAsStringSync('');
+    File(p.join(b.path, 'prooflang.toml')).writeAsStringSync('');
+    File(p.join(a.path, 'A.prooflang')).writeAsStringSync(
+      'module A\n\ndefinition double(n ∈ ℕ) → ℕ: n + n\n\n'
+      'theorem d(n ∈ ℕ): double(n) = n + n\n',
+    );
+    File(p.join(b.path, 'B.prooflang'))
+        .writeAsStringSync('module B\n\ntheorem e(n ∈ ℕ): n = n\n');
+    final (code, out, err) = await run([
+      'find',
+      'double(_) = _',
+      a.path,
+      b.path,
+      '--format',
+      'json',
+    ]);
+    expect(code, 0, reason: err);
+    expect(out, contains('"declaration": "A.d"'));
   });
 
   test('the text format lists each match and how to cite it', () async {
@@ -80,7 +129,7 @@ void main() {
     expect(out, contains('unbuilt  M.dvd_mul ($fixture/M.prooflang:6)'));
     expect(out, contains('  a: ℕ, b: ℕ ⊢ a ∣ a * b'));
     expect(out, contains('  matched in hypothesis h'));
-    expect(out, contains('  cite: strategy simplify(using = [dvd_mul])'));
+    expect(out, contains('  cite: strategy simplify(using = [M.dvd_mul])'));
     expect(out, endsWith('2 theorems match _ ∣ _ * _.\n'));
   });
 
@@ -104,6 +153,31 @@ void main() {
     ]);
     expect(code, 0, reason: '$out$err');
     expect(out, contains('✓ verified  N.again'));
+  });
+
+  test('the citation is qualified: two modules may share a name', () async {
+    for (final name in ['A', 'B']) {
+      File(p.join(tmp.path, '$name.prooflang')).writeAsStringSync(
+        'module $name\n\ntheorem dvd_mul(a, b ∈ ℕ): a ∣ a * b\n\n'
+        'proof dvd_mul: strategy automatic\n',
+      );
+    }
+    File(p.join(tmp.path, 'C.prooflang')).writeAsStringSync(
+      'module C\n\nimport A\nimport B\n\n'
+      'theorem again(x, y ∈ ℕ): x ∣ x * y\n',
+    );
+    final m = await found('_ ∣ _ * _', tmp.path);
+    final cite = (m['A.dvd_mul']!['cite'] as Map)['strategy'] as String;
+    expect(cite, 'simplify(using = [A.dvd_mul])');
+    final (code, out, err) = await run([
+      'submit',
+      'C.again',
+      '--strategy',
+      cite,
+      '--native',
+      tmp.path,
+    ]);
+    expect(code, 0, reason: '$out$err');
   });
 
   test('a pattern that does not elaborate says why', () async {

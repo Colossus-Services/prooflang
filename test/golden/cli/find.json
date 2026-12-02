@@ -16,7 +16,7 @@
         "status": "unbuilt"
       },
       "cite": {
-        "strategy": "simplify(using = [dvd_mul])"
+        "strategy": "simplify(using = [M.dvd_mul])"
       }
     },
     {
@@ -34,7 +34,7 @@
         "status": "unbuilt"
       },
       "cite": {
-        "strategy": "simplify(using = [from_dvd])"
+        "strategy": "simplify(using = [M.from_dvd])"
       }
     }
   ]

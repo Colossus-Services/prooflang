@@ -43,12 +43,17 @@ bool _partsMatch(List<Object?> pattern, List<Object?> term) {
 bool _partMatches(Object? pattern, Object? term) => switch ((pattern, term)) {
   (IrTerm p, IrTerm t) => irMatches(p, t),
   (IrBinder p, IrBinder t) => irMatches(p.type, t.type),
+  (IrMatchArm p, IrMatchArm t) => _partsMatch(_armParts(p), _armParts(t)),
   (List<Object?> p, List<Object?> t) => _partsMatch(p, t),
   _ => pattern == term,
 };
 
-/// The terms among [props] (a binder's type, a list's terms), for
-/// [irOccurs].
+/// A `match` arm's parts, as a term's props: its variables (by type), its
+/// patterns and its body. For [_partMatches] and [_children].
+List<Object?> _armParts(IrMatchArm arm) => [arm.vars, arm.patterns, arm.body];
+
+/// The terms among [props] (a binder's type, a `match` arm's, a list's
+/// terms), for [irOccurs].
 Iterable<IrTerm> _children(List<Object?> props) sync* {
   for (final p in props) {
     switch (p) {
@@ -56,6 +61,8 @@ Iterable<IrTerm> _children(List<Object?> props) sync* {
         yield p;
       case IrBinder(:final type):
         yield type;
+      case IrMatchArm():
+        yield* _children(_armParts(p));
       case List<Object?>():
         yield* _children(p);
     }

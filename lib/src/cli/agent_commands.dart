@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../ast/ast.dart';
+import '../diagnostics/diagnostic.dart';
 import '../diagnostics/diagnostic_renderer.dart';
 import '../importer/ir_to_prooflang.dart';
 import '../importer/lean_exporter_runner.dart';
@@ -293,6 +294,11 @@ final class FindCommand extends SourceCommand {
 
     final found = <Map<String, Object?>>[];
     String? patternText;
+    // Why the pattern did not elaborate in the first project it failed in:
+    // reported when it elaborates in none. A project whose scope lacks a
+    // name the pattern uses (`double`, declared by another) is skipped.
+    List<Diagnostic>? firstFailure;
+    var searched = 0;
     for (final c in compilations) {
       final env = c.environment;
       final elaborated = elaboratePattern(env, [
@@ -300,12 +306,10 @@ final class FindCommand extends SourceCommand {
       ], pattern);
       final statement = elaborated.statement;
       if (statement == null) {
-        err.write(
-          const TextDiagnosticRenderer().renderAll(elaborated.diagnostics),
-        );
-        err.writeln('prooflang: the pattern does not elaborate');
-        return false;
+        firstFailure ??= elaborated.diagnostics;
+        continue;
       }
+      searched++;
       final printer = IrPrinter(implicitArity: env.implicitArity);
       patternText ??= printer.term(statement);
       final records = lean == null
@@ -335,13 +339,19 @@ final class FindCommand extends SourceCommand {
             if (edited != null)
               'lastBuild': _lastVerdict(records, declaration, o.id, edited),
             // How a proof cites it: a strategy's lemma list for a project
-            // theorem, a `by:` block's tactic for a Lean one.
-            'cite': leanName != null
-                ? {'by': 'exact $leanName'}
-                : {'strategy': 'simplify(using = [${theorem.name}])'},
+            // theorem (qualified: a bare name two imported modules declare
+            // is ambiguous), a `by:` block's tactic for a Lean one.
+            'cite': lean != null
+                ? {'by': 'exact ${leanName ?? theorem.name}'}
+                : {'strategy': 'simplify(using = [${theorem.qualified}])'},
           });
         }
       }
+    }
+    if (searched == 0 && firstFailure != null) {
+      err.write(const TextDiagnosticRenderer().renderAll(firstFailure));
+      err.writeln('prooflang: the pattern does not elaborate');
+      return false;
     }
 
     if (argResults!['format'] == 'json') {
@@ -356,7 +366,8 @@ final class FindCommand extends SourceCommand {
       return true;
     }
     for (final f in found) {
-      final status = f['lean'] != null
+      // A Lean module's theorems have no build of ours.
+      final status = lean != null
           ? 'lean'
           : (f['lastBuild'] as Map<String, Object?>)['status'];
       final at = f['file'] == null
@@ -367,8 +378,8 @@ final class FindCommand extends SourceCommand {
       out.writeln('  id: ${f['id']}');
       out.writeln('  ${f['statement']}');
       final where = f['matched'] as Map<String, Object?>;
-      if (where['in'] == 'hypothesis') {
-        out.writeln('  matched in hypothesis ${where['name']}');
+      if (where['in'] != 'goal') {
+        out.writeln('  matched in ${where['in']} ${where['name']}');
       }
       final cite = f['cite'] as Map<String, Object?>;
       out.writeln(
@@ -385,13 +396,14 @@ final class FindCommand extends SourceCommand {
   }
 
   /// Where [pattern] occurs in [o]'s sequent: `{in: goal}`, else the first
-  /// hypothesis (or variable type) that contains it, `{in: hypothesis,
-  /// name: h}`; null when nowhere. For [run].
+  /// context entry whose type contains it, by its kind (`{in: hypothesis,
+  /// name: h}`, `{in: variable, name: s}` for a variable's type, `{in:
+  /// instance, …}`); null when nowhere. For [run].
   static Map<String, Object?>? _whereMatches(IrTerm pattern, IrObligation o) {
     if (irOccurs(pattern, o.goal)) return {'in': 'goal'};
     for (final e in o.context) {
       if (irOccurs(pattern, e.binder.type)) {
-        return {'in': 'hypothesis', 'name': e.binder.name};
+        return {'in': e.kind.name, 'name': e.binder.name};
       }
     }
     return null;
