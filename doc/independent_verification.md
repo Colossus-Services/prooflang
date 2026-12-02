@@ -309,6 +309,10 @@ statement linking and pins like any certificate.
       recursor, a nested occurrence's (`sizes(ks: Seq(Rose))`) by its own
       recursor (`Rose.rec_1`). Mutual induction, mutual `by:` blocks and
       `cases` take the same motives.
+    - A statement with an argument left to inference was left to Lean
+      until 0.54.0; since then a written-out vector's implicit lengths and
+      element type are inferred before Lean. A hole that remains (an
+      argument nothing determines) still leaves the statement to Lean.
   - **Structures and classes** link by digest as Lean declares them: the
     type, `S.mk`, and one projection per field. A parent (`Ext extends
     Base`) is the subobject field `toBase`, and an inherited field access

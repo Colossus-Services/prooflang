@@ -549,7 +549,7 @@ String? addNativeInductives(
       final rec =
           kernel.generatedRecursor(name, [KName.parse('u')]) ??
           kernel.generatedRecursor(name, const []);
-      if (rec == null) break;
+      if (rec == null) throw KernelError('no recursor $name was generated');
       kernel.add(rec);
     }
     return null;

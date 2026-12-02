@@ -1372,7 +1372,8 @@ final class _ModuleElaborator {
         TypeCodes.typeMismatch,
         span,
         "induction in a mutual group needs the theorem to be about one "
-        'variable of an inductive type without parameters or indices '
+        'variable of an inductive type without indices, at closed '
+        'parameters '
         "(`mutual theorem ${d.ref.name}(t: T): …`), and 'on' to name it",
         hints: ['state any other assumption inside the statement'],
       );
@@ -1512,7 +1513,12 @@ final class _ModuleElaborator {
         }
       }
     }
-    final block = root == null ? <ConstRef>{} : _mutualBlockOf(root);
+    // The subject's own block always (`Seq(ℕ)`'s `tail: Seq(ℕ)`), and the
+    // nested occurrence's root block when there is one.
+    final block = {
+      ..._mutualBlockOf(subject),
+      if (root != null) ..._mutualBlockOf(root),
+    };
     // Whether [t] is a type of the block or a nested occurrence of one
     // (`Seq(Rose)`): a field of it is a structural recursion Lean accepts.
     bool inBlock(IrTerm t) {

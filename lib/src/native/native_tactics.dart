@@ -3982,7 +3982,7 @@ final class _Run {
         // A mutual block's (since 0.55.0) or a nested type's (since
         // 0.56.0): one motive per type or nested occurrence, the others'
         // `λ _, True`, on types without parameters or indices.
-        (rec.numMotives > 1 && (ind.numIndices > 0 || ind.numParams > 0)) ||
+        (rec.numMotives > 1 && ind.numIndices > 0) ||
         ind.numIndices > 1 ||
         args.length != ind.numParams + ind.numIndices ||
         !tactics.projectInductives.contains(head.name)) {
@@ -4054,6 +4054,13 @@ final class _Run {
       motiveDomains.add(xType);
     } else {
       var raw = instantiateLevels(rec.type, rec.levelParams, levels);
+      // Past the parameters (a parametric mutual block, `A(α)`/`B(α)`), at
+      // the variable's.
+      for (final p in params) {
+        final pi = tc.whnf(raw);
+        if (pi is! Pi) throw const _Unsupported('cases: the recursor');
+        raw = instantiate1(pi.body, p);
+      }
       for (var k = 0; k < rec.numMotives; k++) {
         final pi = tc.whnf(raw);
         if (pi is! Pi || pi.type is! Pi) {

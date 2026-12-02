@@ -804,7 +804,6 @@ final class NativePlanProver {
   ) {
     final portfolio = PortfolioPlan(plan.alternatives);
     return _mutualBlock(
-      plan.proof.inductive,
       plan.proof.members,
       (member, c) => prove(portfolio, c.context, c.goal),
       context,
@@ -826,7 +825,6 @@ final class NativePlanProver {
     final self = mutual.members.where((m) => m.theorem == mutual.theorem);
     if (self.isEmpty) throw const NotNative('a mutual block not native');
     return _mutualBlock(
-      self.single.inductive,
       mutual.members,
       (member, c) => _mutualArm(mutual, member, c),
       context,
@@ -962,13 +960,14 @@ final class NativePlanProver {
     return proof;
   }
 
-  /// The block recursor for a mutual group's theorem about [inductive]
-  /// (since 0.53.0, [_mutualInduction]; and [_mutualTactics]): motives the
-  /// [members]' statements (`λ _, True` for a type no theorem is about),
-  /// minors their cases, each proved by [proveCase] (closed: `Π fields
-  /// hypotheses, goal`).
+  /// The recursor for a mutual group's theorem stated by [context] and
+  /// [goal] (since 0.53.0, [_mutualInduction]; and [_mutualTactics]), at
+  /// its type's motive (a type of the block, or since 0.56.0 a nested
+  /// occurrence, by `T₀.rec_k`): motives the [members]' statements (`λ _,
+  /// True` for a domain no theorem is about), minors their cases, each
+  /// proved by [proveCase] (closed: `Π fields hypotheses, goal`), once per
+  /// [how] and case ([mutualCasesCache]).
   Expr _mutualBlock(
-    ConstRef inductive,
     List<IrMutualMember> members,
     Expr Function(IrMutualMember member, IrMutualCase c) proveCase,
     List<IrContextEntry> context,

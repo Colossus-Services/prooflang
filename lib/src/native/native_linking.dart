@@ -82,10 +82,12 @@ bool linkDefinitionByProof(
 /// compilation at the same position of [natives] at every argument (since
 /// 0.53.0), *proved* in [env] as [linkDefinitionByProof] proves one
 /// definition: the block recursor into `λ t, theirsₖ t = nativeₖ t` per
-/// type, each constructor case the native minor premise applied by
-/// `congr` to the hypotheses (a field of type `Tⱼ` gives `theirsⱼ r =
-/// nativeⱼ r`). [natives] are what `NativeElaborator.mutualDefinitions`
-/// makes: `λ x, Tᵢ.rec motives minors x`, one per type of the block. All
+/// motive (a type of the block, or since 0.56.0 a nested occurrence,
+/// `Seq Rose`), each constructor case the native minor premise applied by
+/// `congr` to the hypotheses (a field of a motive's domain `Dⱼ` gives
+/// `theirsⱼ r = nativeⱼ r`). [natives] are what
+/// `NativeElaborator.mutualDefinitions` makes: `λ x, rec motives minors
+/// x`, one per motive, each at its own recursor (`Tᵢ.rec`, `T₀.rec_k`). All
 /// or nothing: false when any member's proof fails, the shapes differ, or
 /// a proof depends on an axiom outside [allowedAxioms].
 bool linkMutualDefinitionsByProof(
@@ -134,11 +136,11 @@ bool linkMutualDefinitionsByProof(
       raw = raw.body;
     }
     // The member at each motive.
-    final typeOf = <int, int>{};
+    final memberAtMotive = <int, int>{};
     for (var k = 0; k < motiveDomains.length; k++) {
       final i = domains.indexWhere((d) => d == motiveDomains[k]);
       if (i < 0) return false;
-      typeOf[k] = i;
+      memberAtMotive[k] = i;
     }
     final minors = recArgs.sublist(
       rec.numMotives,
@@ -156,7 +158,7 @@ bool linkMutualDefinitionsByProof(
       for (var k = 0; k < motiveDomains.length; k++)
         () {
           final x = tc.mkLocal(KName.parse('t'), motiveDomains[k]);
-          return tc.lamOver([x], eqAt(typeOf[k]!, x));
+          return tc.lamOver([x], eqAt(memberAtMotive[k]!, x));
         }(),
     ];
     final cases = <Expr>[];
@@ -197,7 +199,7 @@ bool linkMutualDefinitionsByProof(
             continue;
           }
           final k = motiveDomains.indexOf(type);
-          if (k >= 0) recursive.add((field, typeOf[k]!));
+          if (k >= 0) recursive.add((field, memberAtMotive[k]!));
         }
         final hyps = [
           for (final (r, j) in recursive)

@@ -267,11 +267,13 @@ final class NativeElaborator {
   }
 
   /// The kernel types and values of a `mutual definition` group [group]
-  /// (since 0.53.0): one function per type of a mutual
-  /// block (`size` on trees, `sizeF` on forests), each `f(x: T) → R` a
-  /// `match x:` with one arm `ctor(fields) ↦ …` per constructor, `R` not
-  /// mentioning `x`. Each is the block recursor at its type, `T.rec
-  /// motives minors x`, the same motives (`λ t, R` per type) and minors
+  /// (since 0.53.0): one function per motive of the block's recursor (a
+  /// type of the block, `size` on trees and `sizeF` on forests; since
+  /// 0.56.0 also a nested occurrence, `sizes` on `Seq(Rose)`), each `f(x:
+  /// D) → R` a `match x:` with one arm `ctor(fields) ↦ …` per
+  /// constructor, `R` not mentioning `x`. Each is the recursor at its
+  /// motive (`T.rec`, or `T₀.rec_k` for a nested occurrence), `rec motives
+  /// minors x`, the same motives (`λ t, R` per domain) and minors
   /// (every constructor's arm, a call `g(field)` to the member about the
   /// field's type being that field's induction hypothesis) for all. The
   /// kernel checks the result; anything else is [NativeUnsupported].
