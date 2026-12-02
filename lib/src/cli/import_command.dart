@@ -32,7 +32,17 @@ final class ImportOutcome {
   /// Diagnostics from re-elaborating the printed source.
   final List<Diagnostic> diagnostics;
 
-  ImportOutcome(this.source, this.imported, this.mismatches, this.diagnostics);
+  /// The printed source, re-elaborated (since 0.58.0: `find --lean`
+  /// searches its theorems).
+  final Compilation compilation;
+
+  ImportOutcome(
+    this.source,
+    this.imported,
+    this.mismatches,
+    this.diagnostics,
+    this.compilation,
+  );
 
   bool get ok =>
       mismatches.isEmpty &&
@@ -68,7 +78,33 @@ ImportOutcome importAndCheck(
     final again = elaborated?.hashes[ConstRef(imported.module, d.ref.name)];
     if (again != imported.hashes[d.ref]) mismatches.add(d.ref.name);
   }
-  return ImportOutcome(source, imported, mismatches, c.diagnostics);
+  return ImportOutcome(source, imported, mismatches, c.diagnostics, c);
+}
+
+/// [check] of [imported], then, for a bulk import, again without the
+/// declarations whose printed form did not mean what was imported (and
+/// their dependents, reported among the problems), until a round drops
+/// nothing more: what `import-lean --all` writes, and `find --lean`
+/// searches. One round when not [bulk]. May throw [UnprintableIrError].
+ImportOutcome checkDroppingMismatches(
+  ImportedModule imported,
+  ImportOutcome Function(ImportedModule) check, {
+  required bool bulk,
+}) {
+  var current = imported;
+  var outcome = check(current);
+  // A round that removes nothing stops the loop (the mismatch is then
+  // reported as before).
+  while (bulk && outcome.mismatches.isNotEmpty) {
+    final reduced = current.without(
+      outcome.mismatches.toSet(),
+      'its ProofLang form did not re-elaborate to the same meaning',
+    );
+    if (reduced.problems.length == current.problems.length) break;
+    current = reduced;
+    outcome = check(current);
+  }
+  return outcome;
 }
 
 /// `prooflang import-lean <Lean.Module> --decl <name>... [-o file]`.
@@ -174,20 +210,11 @@ final class ImportLeanCommand extends Command<bool> {
 
     ImportOutcome outcome;
     try {
-      outcome = check(imported);
       // A bulk import keeps what checks: the declarations whose printed form
       // does not mean what was imported (and their dependents) are dropped
-      // and reported, and the rest is checked again. A round that removes
-      // nothing stops the loop (the mismatch is then reported as before).
-      while (all && outcome.mismatches.isNotEmpty) {
-        final reduced = imported.without(
-          outcome.mismatches.toSet(),
-          'its ProofLang form did not re-elaborate to the same meaning',
-        );
-        if (reduced.problems.length == imported.problems.length) break;
-        imported = reduced;
-        outcome = check(imported);
-      }
+      // and reported, and the rest is checked again.
+      outcome = checkDroppingMismatches(imported, check, bulk: all);
+      imported = outcome.imported;
     } on UnprintableIrError catch (e) {
       // The converter reports what it cannot express; this is the backstop
       // for anything it let through.

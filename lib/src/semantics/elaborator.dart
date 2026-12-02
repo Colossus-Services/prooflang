@@ -15,6 +15,7 @@ import '../ir/ir_printer.dart';
 import '../ir/ir_term.dart';
 import '../source/source_file.dart';
 import '../std/prelude.dart';
+import '../syntax/parser.dart';
 import '../types/unifier.dart';
 import 'environment.dart';
 import 'project.dart';
@@ -65,6 +66,53 @@ ElaborationResult elaborate(ModuleGraph graph) {
     environment: env,
     skipped: skipped,
   );
+}
+
+/// The module a search pattern is elaborated in ([elaboratePattern]): not
+/// a ProofLang module name (it has a `#`), so no project module is it.
+const patternModuleName = 'find#pattern';
+
+/// Elaborates [pattern] (since 0.58.0), a ProofLang proposition in which
+/// each `_` is a hole (`_ ∣ _ * _`), for `prooflang find`: in the scope of
+/// the modules [imports], already elaborated into [env] (which gains the
+/// pattern's declaration, in [patternModuleName]). The result is the
+/// pattern's statement, each hole (and anything only a hole determines,
+/// such as an operator's carrier) an [IrHole]; null, with [diagnostics]
+/// saying why, when it does not elaborate.
+({IrTerm? statement, List<Diagnostic> diagnostics}) elaboratePattern(
+  Environment env,
+  List<String> imports,
+  String pattern,
+) {
+  // One theorem, its statement the pattern on one line: a pattern spanning
+  // lines would break the theorem's layout.
+  final text = 'theorem pattern: ${pattern.replaceAll('\n', ' ')}\n';
+  final parsed = parseString(text, uri: '<pattern>');
+  if (parsed.hasErrors) {
+    return (statement: null, diagnostics: parsed.diagnostics);
+  }
+  final sink = DiagnosticSink();
+  final module = _ModuleElaborator(
+    env,
+    sink,
+    LoadedModule(
+      name: patternModuleName,
+      path: '<pattern>',
+      parsed: parsed,
+      imports: imports,
+    ),
+    patternHoles: true,
+  ).run();
+  // A hole left for Lean is reported as deferred: here that is the point.
+  final diagnostics = [
+    for (final d in sink.toList())
+      if (d.code != TypeCodes.deferredToLean) d,
+  ];
+  final theorem = module.decls.whereType<IrTheorem>().firstOrNull;
+  if (theorem == null || diagnostics.any((d) => d.isError)) {
+    return (statement: null, diagnostics: diagnostics);
+  }
+  return (statement: theorem.statement, diagnostics: diagnostics);
 }
 
 /// Unwinds the current declaration after its diagnostic was reported.
@@ -162,7 +210,18 @@ final class _ModuleElaborator {
 
   static int _nextFVarId = 0;
 
-  _ModuleElaborator(this.env, this.sink, this.module);
+  /// Whether a `_` not bound in scope is a hole (since 0.58.0): a
+  /// metavariable of unknown type, left as an [IrHole] if nothing solves
+  /// it. Only for a search pattern ([elaboratePattern]); elsewhere `_` is
+  /// a name like any other.
+  final bool patternHoles;
+
+  _ModuleElaborator(
+    this.env,
+    this.sink,
+    this.module, {
+    this.patternHoles = false,
+  });
 
   String get _moduleName => module.name;
 
@@ -3696,6 +3755,10 @@ final class _ModuleElaborator {
   _Typed _elabCore(Expr e, IrTerm? expected) {
     final s = e.span;
     switch (e) {
+      case NameExpr(:final name)
+          when patternHoles && name == '_' && _lookupLocal(name) == null:
+        final type = _meta.fresh();
+        return (term: _meta.fresh(), type: type);
       case NameExpr(:final name):
         return _instantiateImplicits(_resolvedTerm(_resolveName(name, s), s));
       case NatLiteral(:final value):

@@ -61,6 +61,7 @@ Future<int> runCli(
         ..addCommand(CheckCertificateCommand(o, e))
         ..addCommand(SetupMathlibCommand(o, e))
         ..addCommand(ObligationsCommand(o, e))
+        ..addCommand(FindCommand(o, e))
         ..addCommand(SubmitCommand(o, e));
   try {
     final top = runner.parse(arguments);

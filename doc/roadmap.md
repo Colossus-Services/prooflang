@@ -307,9 +307,15 @@ verified, as JSON with their goals, spans, ids and last verdicts) and
 `prooflang submit` (a candidate checked in a copy of the project, with
 Lean or natively; `--apply` writes a verified one into the source).
 
+**Done in 0.58.0:** `prooflang find` (the theorems whose statement
+contains a pattern with `_` holes, in the project or, with `--lean`, a
+Mathlib module; each with its id, verdict and how to cite it).
+
 This phase adds:
 - an obligation JSON API and the `submit` command (done in 0.51.0)
 - an MCP server exposing `check`, `inspect`, `obligations`, `submit` and `verify`.
   It follows the structure of ApolloVM's `lib/src/mcp/`, built on `dart_mcp`
-- `search` (semantic search over the theorem index)
+- `search` (semantic search over the theorem index): done in 0.58.0 as
+  `prooflang find`, a pattern with holes matched against the elaborated
+  statements of the project or of a Lean module (`--lean`)
 - incremental verification for agents
