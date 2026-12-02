@@ -211,6 +211,27 @@ final class _Induction extends _Tactic {
   const _Induction(this.variable, this.cases, {this.using});
 }
 
+/// `cases x with | c names => tactics …`, or `cases x` alone (since
+/// 0.54.0): the goal once per constructor of `x`'s project inductive type
+/// that its index allows, no hypotheses. On an indexed family at an index
+/// of its own (`v : Vec ℕ 1`), the index equation is solved: a
+/// constructor whose index cannot be it is no case, and one whose index
+/// is a field plus a numeral (`m + 1`) has that field fixed (`m := 0`).
+final class _Cases extends _Tactic {
+  final String variable;
+
+  /// Constructor name → its fields' names and tactics; null for `cases x`
+  /// alone, whose cases are left to the tactics after it.
+  final Map<String, (List<String>, List<_Tactic>)>? cases;
+
+  /// The line of a `cases x` alone: on a variable that is no project
+  /// inductive type's (`h : False`), it goes to the prover as a
+  /// [_Finish], as it did before 0.54.0.
+  final String? text;
+
+  const _Cases(this.variable, this.cases, {this.text});
+}
+
 /// `have name : type := value` (`this` when unnamed; the type inferred
 /// from the value when omitted); [block] for `:= by` with the tactics on
 /// the following lines.
@@ -799,6 +820,41 @@ final class _TacticParser {
         }
         if (cases.isEmpty) throw const _Unsupported('induction without cases');
         out.add(_Induction(variable, cases, using: using));
+        continue;
+      }
+      // `cases x with | c names => …` and `cases x` (since 0.54.0), on a
+      // variable of a project inductive type.
+      final casesLine = RegExp(r"^cases\s+([\w'₀-₉]+)(\s+with)?$")
+          .firstMatch(line);
+      if (casesLine != null) {
+        final variable = casesLine[1]!;
+        if (casesLine[2] == null) {
+          out.add(_Cases(variable, null, text: line));
+          continue;
+        }
+        final cases = <String, (List<String>, List<_Tactic>)>{};
+        while (i < lines.length && lines[i].trim().startsWith('|')) {
+          final caseIndent = _indent(lines[i]);
+          final head = lines[i].trim().substring(1);
+          i++;
+          final arrow = head.indexOf('=>');
+          if (arrow < 0) throw const _Unsupported('a case without =>');
+          final binders = head.substring(0, arrow).trim().split(RegExp(r'\s+'));
+          final body = <String>[
+            if (head.substring(arrow + 2).trim().isNotEmpty)
+              ' ' * (caseIndent + 2) + head.substring(arrow + 2).trim(),
+          ];
+          while (i < lines.length && _indent(lines[i]) > caseIndent) {
+            body.add(lines[i]);
+            i++;
+          }
+          if (cases.containsKey(binders.first)) {
+            throw _Unsupported('cases: case ${binders.first} twice');
+          }
+          cases[binders.first] = (binders.sublist(1), _block(body));
+        }
+        if (cases.isEmpty) throw const _Unsupported('cases without cases');
+        out.add(_Cases(variable, cases));
         continue;
       }
       // `match n with`, its `| 0 => …`, …, `| k + c => …` cases (since
@@ -2189,6 +2245,10 @@ final class _Run {
         throw const _Unsupported('no hypothesis matches');
       case _Induction():
         return _induction(t, g);
+      case _Cases(:final text) when text != null && !_onProjectType(t, g):
+        return _step(_Finish(text), g);
+      case _Cases():
+        return _cases(t, g);
       case _MatchNat():
         return _matchNat(t, g);
       case _RCases(:final patterns, :final term):
@@ -3830,6 +3890,340 @@ final class _Run {
       // pattern solved as `?a := λ x, a x` would leave `(λ x, a x) k` in
       // the premise, which the prover's closers do not see through.
       _Goal(g.context, _betaAll(_subst(tc.localOf(m).type)), meta: m);
+
+  /// Whether [t]'s variable is of a project inductive type, the only kind
+  /// [_cases] takes. For [_step]: a bare `cases h` on another (`h : False`)
+  /// goes to the prover instead.
+  bool _onProjectType(_Cases t, _Goal g) {
+    final x = _local(t.variable, g);
+    if (x == null) return false;
+    final head = appHead(tc.whnf(_subst(tc.localOf(x).type)));
+    return head is Const && tactics.projectInductives.contains(head.name);
+  }
+
+  /// [e] as `base + offset` at ℕ (whnf by whnf: a numeral, `Nat.succ`, a
+  /// local): `base` null for a closed numeral; null when it has no such
+  /// form. For [_cases]' index equations.
+  (FVar?, int)? _natForm(Expr e) {
+    var offset = 0;
+    var x = tc.whnf(e);
+    for (var guard = 0; guard < 10000; guard++) {
+      switch (x) {
+        case NatLit(:final value):
+          return (null, offset + value.toInt());
+        case Const(:final name) when '$name' == 'Nat.zero':
+          return (null, offset);
+        case FVar():
+          return (x, offset);
+        case App(:final fn, :final arg)
+            when fn is Const && '${fn.name}' == 'Nat.succ':
+          offset++;
+          x = tc.whnf(arg);
+        default:
+          return null;
+      }
+    }
+    return null;
+  }
+
+  /// `cases x …` (since 0.54.0, [_Cases]): `T.rec` into `Prop` with the
+  /// motive `λ k w, Π (h : k = I), goal[x := h ▸ w]` at `I x (Eq.refl I)`
+  /// on an indexed family at the index `I` (`λ w, goal[x := w]` on a type
+  /// without indices). Per constructor, under its fields, hypotheses
+  /// (unused: `cases` gives none) and equation `h : J = I`:
+  /// - `J` and `I` distinct numerals, one of them 0, or a field `m + c`
+  ///   against a numeral below `c` that is 0: impossible, `Nat.noConfusion`;
+  /// - the same numeral (or no index): the case's goal at `x := c(fields)`,
+  ///   the cast the identity by K;
+  /// - a field `m + c` against a numeral `k ≥ c`: `m = k − c` by
+  ///   `Nat.add_right_cancel`, then `Eq.rec` back from the case at `m := k −
+  ///   c`, whose fields after `m` are typed with it.
+  /// Anything else is [_Unsupported]. With alternatives, each possible case
+  /// runs its own tactics; without, the cases are the next tactics' goals.
+  _Split _cases(_Cases t, _Goal g) {
+    final x = _local(t.variable, g);
+    if (x == null) throw const _Unsupported('cases on this variable');
+    final xType = tc.whnf(_subst(tc.localOf(x).type));
+    final (head, args) = appSpine(xType);
+    final ind = head is Const ? env[head.name] : null;
+    final rec = head is Const ? env[head.name.str('rec')] : null;
+    if (head is! Const ||
+        ind is! InductiveDecl ||
+        rec is! RecursorDecl ||
+        rec.numMotives != 1 ||
+        ind.numIndices > 1 ||
+        args.length != ind.numParams + ind.numIndices ||
+        !tactics.projectInductives.contains(head.name)) {
+      throw const _Unsupported('cases on this variable');
+    }
+    for (final h in g.context) {
+      if (h != x && _mentionsFVar(_subst(tc.localOf(h).type), x)) {
+        throw const _Unsupported('cases: a hypothesis mentions the variable');
+      }
+    }
+    final np = ind.numParams;
+    final params = args.sublist(0, np);
+    final indexed = ind.numIndices == 1;
+    final index = indexed ? args[np] : null;
+    final context = [
+      for (final h in g.context)
+        if (h != x) h,
+    ];
+    final nat = _c('Nat');
+    final one = [Level.zero.succ()];
+    Expr eqNat(Expr a, Expr b) => mkApp(_c('Eq', one), [nat, a, b]);
+    Expr family(Expr k) => mkApp(head, [...params, k]);
+    final familySort = indexed ? tc.whnf(_inferType(family(index!))) : null;
+    if (indexed && familySort is! Sort) {
+      throw const _Unsupported('cases: the family');
+    }
+    final eqRec = _c('Eq.rec', [
+      (familySort as Sort?)?.level ?? Level.zero,
+      one.single,
+    ]);
+    // `h ▸ w : T params I`.
+    Expr cast(Expr k, Expr h, Expr w) {
+      final kk = tc.mkLocal(KName.parse('k'), nat);
+      final hh = tc.mkLocal(KName.parse('h'), eqNat(k, kk));
+      return mkApp(eqRec, [
+        nat,
+        k,
+        tc.lamOver([kk, hh], family(kk)),
+        w,
+        index!,
+        h,
+      ]);
+    }
+
+    final goal = g.type;
+    final Expr motive;
+    if (indexed) {
+      final k = tc.mkLocal(KName.parse('k'), nat);
+      final w = tc.mkLocal(KName.parse('w'), family(k));
+      final h = tc.mkLocal(KName.parse('h'), eqNat(k, index!));
+      motive = tc.lamOver([
+        k,
+        w,
+      ], tc.piOver([h], instantiate1(abstractFVars(goal, [x]), cast(k, h, w))));
+    } else {
+      final w = tc.mkLocal(KName.parse('w'), xType);
+      motive = tc.lamOver([w], instantiate1(abstractFVars(goal, [x]), w));
+    }
+    final levels = rec.levelParams.length == ind.levelParams.length + 1
+        ? [Level.zero, ...head.levels]
+        : head.levels;
+    var recType = instantiateLevels(rec.type, rec.levelParams, levels);
+    for (final p in [...params, motive]) {
+      final pi = tc.whnf(recType);
+      if (pi is! Pi) throw const _Unsupported('cases: the recursor');
+      recType = instantiate1(pi.body, p);
+    }
+    final indexForm = indexed ? _natForm(index!) : null;
+    if (indexed && (indexForm == null || indexForm.$1 != null)) {
+      // A variable index is `induction`'s, which generalizes it.
+      throw const _Unsupported('cases: an index that is not a numeral');
+    }
+    // Per constructor: the subgoal (null when impossible) and how its
+    // proof becomes the minor premise.
+    final subgoals = <_Goal>[];
+    final minorOf = <Expr Function(Expr? proof)>[];
+    // Whether each constructor's case is possible: it takes a subgoal's
+    // proof.
+    final takesProof = <bool>[];
+    final names = <String>[];
+    for (final ctorName in ind.ctors) {
+      final pi = tc.whnf(recType);
+      if (pi is! Pi) throw const _Unsupported('cases: the recursor');
+      final ctor = env[ctorName];
+      if (ctor is! ConstructorDecl) throw const _Unsupported('cases');
+      final short = '$ctorName'.split('.').last;
+      final alternative = t.cases?[short];
+      // The minor's binders: fields, hypotheses, then the equation.
+      final binders = <FVar>[];
+      var minorType = pi.type;
+      // The alternative's names go to the explicit fields, in order (an
+      // implicit one, `cons`'s `{n}`, keeps its own), as Lean's do.
+      final given = alternative?.$1 ?? const <String>[];
+      // Each field's binder info, from the constructor's own type (past
+      // the parameters).
+      final infos = <BinderInfo>[];
+      for (Expr ct = ctor.type; ct is Pi; ct = ct.body) {
+        infos.add(ct.info);
+      }
+      var nextName = 0;
+      while (true) {
+        final w = tc.whnf(minorType);
+        if (w is! Pi) break;
+        final i = binders.length;
+        final explicit =
+            np + i < infos.length && infos[np + i] == BinderInfo.defaultInfo;
+        final name = i < ctor.numFields && explicit && nextName < given.length
+            ? KName.parse(given[nextName++])
+            : w.name;
+        final b = tc.mkLocal(name, w.type);
+        binders.add(b);
+        minorType = instantiate1(w.body, b);
+      }
+      // More names than explicit fields: Lean rejects the alternative.
+      if (nextName < given.length) {
+        throw _Unsupported('cases: too many names for $short');
+      }
+      final fields = binders.sublist(0, ctor.numFields);
+      final rest = binders.sublist(ctor.numFields);
+      final eq = indexed ? rest.last : null;
+      // The case's goal: at `x := c(fields)`.
+      Expr caseGoal(List<Expr> fs) => instantiate1(
+        abstractFVars(goal, [x]),
+        mkApp(Const(ctorName, head.levels), [...params, ...fs]),
+      );
+      if (!indexed) {
+        if (alternative == null && t.cases != null) {
+          throw _Unsupported('cases: no alternative for $short');
+        }
+        subgoals.add(_Goal([...context, ...fields], caseGoal(fields)));
+        names.add(short);
+        takesProof.add(true);
+        minorOf.add((p) => tc.lamOver(binders, p!));
+        recType = instantiate1(pi.body, Sort(Level.zero));
+        continue;
+      }
+      final (eqHead, eqArgs) = appSpine(tc.whnf(tc.localOf(eq!).type));
+      if (eqHead is! Const || eqArgs.length != 3) {
+        throw const _Unsupported('cases: the index equation');
+      }
+      final ctorIndex = eqArgs[1];
+      final jForm = _natForm(ctorIndex);
+      final k = indexForm!.$2;
+      if (jForm == null) throw const _Unsupported('cases: an index form');
+      final (m, c) = jForm;
+      final impossible = m == null
+          ? c != k && (c == 0 || k == 0)
+          : k < c && k == 0;
+      if (impossible) {
+        takesProof.add(false);
+        minorOf.add(
+          (_) => tc.lamOver(
+            binders,
+            mkApp(_c('Nat.noConfusion', [Level.zero]), [
+              minorType,
+              ctorIndex,
+              index!,
+              eq,
+            ]),
+          ),
+        );
+        recType = instantiate1(pi.body, Sort(Level.zero));
+        continue;
+      }
+      if (alternative == null && t.cases != null) {
+        throw _Unsupported('cases: no alternative for $short');
+      }
+      names.add(short);
+      takesProof.add(true);
+      if (m == null) {
+        if (c != k) throw const _Unsupported('cases: an index equation');
+        subgoals.add(_Goal([...context, ...fields], caseGoal(fields)));
+        minorOf.add((p) => tc.lamOver(binders, p!));
+        recType = instantiate1(pi.body, Sort(Level.zero));
+        continue;
+      }
+      // `m + c = k`, `m` a field: `m := k − c`.
+      final at = fields.indexOf(m);
+      if (at < 0 || k < c) throw const _Unsupported('cases: an index');
+      final value = NatLit(BigInt.from(k - c));
+      final after = binders.sublist(at + 1);
+      // `Π after, goal[x := h ▸ c(fields)]`, over `m`.
+      final general = tc.piOver(after, minorType);
+      final atValue = instantiate1(abstractFVars(general, [m]), value);
+      // Its binders at `m := k − c`, fresh: the subgoal's fields after `m`
+      // (and the unused hypotheses and equation).
+      final fresh = <FVar>[];
+      var opened = atValue;
+      for (var i = 0; i < after.length; i++) {
+        final w = tc.whnf(opened);
+        if (w is! Pi) throw const _Unsupported('cases: a case');
+        final y = tc.mkLocal(tc.localOf(after[i]).name, w.type);
+        fresh.add(y);
+        opened = instantiate1(w.body, y);
+      }
+      final freshFields = fresh.sublist(0, ctor.numFields - at - 1);
+      final fs = [...fields.sublist(0, at), value, ...freshFields];
+      subgoals.add(
+        _Goal([
+          ...context,
+          ...fields.sublist(0, at),
+          ...freshFields,
+        ], caseGoal(fs)),
+      );
+      final b2 = tc.mkLocal(KName.parse('b'), nat);
+      final e2 = tc.mkLocal(KName.parse('e'), eqNat(value, b2));
+      final eqMotive = tc.lamOver([
+        b2,
+        e2,
+      ], instantiate1(abstractFVars(general, [m]), b2));
+      // `m = k − c` from `h : m + c = k`.
+      final mEq = c == 0
+          ? eq
+          : mkApp(_c('Nat.add_right_cancel'), [
+              m,
+              _natNumeral(BigInt.from(c)),
+              value,
+              eq,
+            ]);
+      final symm = mkApp(_c('Eq.symm', one), [nat, m, value, mEq]);
+      minorOf.add((p) {
+        final base = tc.lamOver(fresh, p!);
+        return tc.lamOver(
+          binders,
+          mkApp(_c('Eq.rec', [Level.zero, one.single]), [
+            nat,
+            value,
+            eqMotive,
+            base,
+            m,
+            symm,
+            ...after,
+          ]),
+        );
+      });
+      recType = instantiate1(pi.body, Sort(Level.zero));
+    }
+    Expr build(List<Expr> proofs) {
+      // The minors in order, each possible one taking the next proof (an
+      // impossible one takes none).
+      var next = 0;
+      final built = [
+        for (var i = 0; i < minorOf.length; i++)
+          minorOf[i](takesProof[i] ? proofs[next++] : null),
+      ];
+      return mkApp(Const(rec.name, levels), [
+        ...params,
+        motive,
+        ...built,
+        if (indexed) index!,
+        x,
+        if (indexed) mkApp(_c('Eq.refl', one), [nat, index!]),
+      ]);
+    }
+
+    if (t.cases == null) return (subgoals, build);
+    // An alternative for no possible case (an impossible constructor, a
+    // misspelled one): Lean rejects it, so a native proof must not pass.
+    for (final name in t.cases!.keys) {
+      if (!names.contains(name)) {
+        throw _Unsupported('cases: the alternative $name matches no case');
+      }
+    }
+    // With alternatives: each case's own tactics, now.
+    final proofs = <Expr>[];
+    for (var i = 0; i < subgoals.length; i++) {
+      final alternative = t.cases![names[i]]!;
+      final p = _runAll([subgoals[i]], alternative.$2);
+      if (p == null) throw _Unsupported('cases: the case ${names[i]}');
+      proofs.add(p.single);
+    }
+    return (const [], (_) => build(proofs));
+  }
 
   /// `induction n with | zero => … | succ k ih => …` on a natural number
   /// `n` (by `Nat.rec`), or `induction n using r with | c names => …` (by

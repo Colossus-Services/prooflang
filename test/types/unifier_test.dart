@@ -53,6 +53,28 @@ void main() {
     expect(meta.instantiate(m), f);
   });
 
+  test('closed numeral arithmetic at ℕ is its value (since 0.54.0)', () {
+    const nat = IrConst(ConstRef.std('ℕ'));
+    IrTerm lit(int n) => IrNatLit(BigInt.from(n), nat);
+    final u = Unifier(MetaContext());
+    expect(u.unify(IrBinary(IrBinaryOp.add, lit(0), lit(1)), lit(1)), isTrue);
+    expect(u.unify(IrBinary(IrBinaryOp.mul, lit(2), lit(3)), lit(6)), isTrue);
+    expect(u.unify(IrBinary(IrBinaryOp.add, lit(1), lit(1)), lit(3)), isFalse);
+  });
+
+  test('a numeral against `t + c` is `t` against the difference', () {
+    const nat = IrConst(ConstRef.std('ℕ'));
+    IrTerm lit(int n) => IrNatLit(BigInt.from(n), nat);
+    final meta = MetaContext();
+    final u = Unifier(meta);
+    final m = meta.fresh();
+    expect(u.unify(lit(1), IrBinary(IrBinaryOp.add, m, lit(1))), isTrue);
+    expect(meta.instantiate(m), lit(0));
+    // `0` is never `t + 1`.
+    final m2 = meta.fresh();
+    expect(u.unify(lit(0), IrBinary(IrBinaryOp.add, m2, lit(1))), isFalse);
+  });
+
   test('a used constant\'s level is flexible, the declaration\'s not', () {
     final u = Unifier(MetaContext())..ownLevels.add('v');
     const used = IrSort(LevelParam('u'));

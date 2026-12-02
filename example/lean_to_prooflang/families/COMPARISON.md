@@ -1,12 +1,17 @@
 # Indexed families: Lean 4 and ProofLang
 
-Five theorems about types that carry a value in their type (*indexed
-families*), each by induction:
+Eight theorems about types that carry a value in their type (*indexed
+families*):
 
 - **vectors** (`Vec(α, n)`: `nil` of length 0, `cons(x, xs)` of length
   `n + 1`):
   - counting a vector's elements gives the length in its type;
   - if every element is at most `b`, the sum is at most `n · b`;
+  - a written-out vector, `cons(5, cons(7, nil))`, has length 2 (since
+    0.54.0);
+  - the first element of `cons(x, xs)`, by `head` on a vector of length
+    `n + 1` (since 0.54.0);
+  - a vector of length 1 is one element (since 0.54.0, by `cases`);
 - **predicates defined by rules**:
   - the order `Le(a, b)` (`a ≤ a`, and `a ≤ m` gives `a ≤ m + 1`) is
     ℕ's `≤`, and gives `a ≤ b + c`;
@@ -22,8 +27,8 @@ induction on a rule's derivation its index.
 | File | What it is | Checked by |
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
-| [`Families.prooflang`](Families.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (5/5), ProofLang's kernel without Lean (5/5), and `verify --offline` (5/5) |
-| [`FamiliesAutomated.prooflang`](FamiliesAutomated.prooflang) | all five again, each by `strategy induction` | Lean (5/5), ProofLang's kernel without Lean (5/5), and `verify --offline` (5/5) |
+| [`Families.prooflang`](Families.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (8/8), ProofLang's kernel without Lean (8/8), and `verify --offline` (8/8) |
+| [`FamiliesAutomated.prooflang`](FamiliesAutomated.prooflang) | seven again, by `strategy induction` or `strategy automatic` | Lean (7/7), ProofLang's kernel without Lean (7/7), and `verify --offline` (7/7) |
 
 ## Without Lean
 
@@ -31,6 +36,22 @@ induction on a rule's derivation its index.
 |---|---|---|
 | v0.47.0 | 0 of 10 | 10 of 10 |
 | v0.48.0 | **10 of 10** | **10 of 10** |
+| v0.54.0 | **15 of 15** | **15 of 15** |
+
+What v0.54.0 added:
+- **Inference:** a numeral's type unified with an implicit type argument
+  defaults to ℕ through it (`cons(5, nil)`'s `α`), and closed arithmetic
+  is its value (`0 + 1` is `1`), so a written-out vector's lengths and
+  element type are known before Lean.
+- **Definitions:** a `match` at an index of its own (`head` on `Vec(ℕ, n
+  + 1)`) compiles to the recursor with the index equation carried through
+  the cases; `nil`, whose index cannot be `n + 1`, is closed by
+  `Nat.noConfusion`. Offline, Lean's compilation (a matcher over
+  `casesOn`) is proved equal to it: the impossible case by
+  `Nat.noConfusion`, the other by injecting `m + 1 = n + 1` and `Eq.rec`.
+- **Tactics:** `cases v with | c names => …` and `cases v` on a project
+  type, at a numeral index too: a constructor whose index cannot be it is
+  no case, and `cons`'s `m + 1 = 1` fixes `m := 0`.
 
 v0.47.0 compiled indexed families natively, and checked theorems that
 only compared their values, but nothing over them:
@@ -91,11 +112,9 @@ proof total_le: strategy induction(on = v)
 
 ## Limits
 
-- A vector written out (`cons(5, cons(7, nil))`) leaves its implicit
-  lengths to Lean's inference. A statement with one is not elaborated
-  natively, and goes to Lean.
 - A `match` whose result type depends on the index (`append(v, w):
-  Vec(α, n + m)`), or a vector at a literal index (`v: Vec(ℕ, 1)`, which
-  needs `cases`), goes to Lean.
-- Mutual and nested types (`IsEven`/`IsOdd`, rose trees) have no native
-  `match` or induction yet.
+  Vec(α, n + m)`) goes to Lean. So does a `match` at an index of its own
+  that recurses, or on a family with several indices.
+- Native `cases` takes a numeral index, or a field plus a numeral against
+  one; a variable index is `induction`'s.
+- Nested types (rose trees) have no native `match` or induction yet.

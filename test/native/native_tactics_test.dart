@@ -284,6 +284,83 @@ theorem t(f: ℕ → Ord): double(lim(f)) = lim(fun n ↦ double(f(n)))
     });
   });
 
+  group('cases (0.54.0)', () {
+    const types = '''
+inductive Color:
+    red
+    green
+
+inductive Vec(α: Type) → ℕ → Type:
+    nil → Vec(α, 0)
+    cons({n ∈ ℕ}, x ∈ α, xs: Vec(α, n)) → Vec(α, n + 1)
+''';
+
+    bool runsCases(String theorem, String text) {
+      final m = NativeModule('$types$theorem');
+      final (statement, contextCount) = m.statements['t']!;
+      final tactics = NativeTactics(
+        m.env,
+        m.prover,
+        fallback: false,
+        projectInductives: m.elaborator.inductiveNames,
+      );
+      final proof = tactics.prove(statement, contextCount, text, 'M.t');
+      if (proof == null) {
+        printOnFailure('not run: ${tactics.lastFailure}');
+        return false;
+      }
+      expect(m.accepts(statement, proof), isTrue, reason: 'kernel');
+      return true;
+    }
+
+    test('at a numeral index: the impossible case is no case', () {
+      expect(
+        runsCases(
+          'theorem t(v: Vec(ℕ, 1)): ∃ x ∈ ℕ: v = cons(x, nil)',
+          'cases v with\n'
+              '| cons x xs =>\n'
+              '  cases xs\n'
+              '  exact ⟨x, rfl⟩',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a missing alternative is refused, not a crash', () {
+      expect(
+        runsCases('theorem t(c: Color): c = c', 'cases c with\n| red => rfl'),
+        isFalse,
+      );
+    });
+
+    test('an alternative for an impossible case is refused', () {
+      expect(
+        runsCases(
+          'theorem t(v: Vec(ℕ, 1)): v = v',
+          'cases v with\n| cons x xs => rfl\n| nil => rfl',
+        ),
+        isFalse,
+      );
+    });
+
+    test('`cases h` on a non-project type still goes to the prover', () {
+      expect(
+        runs('theorem t(h: false): 1 = 2', 'cases h', fallback: true),
+        isTrue,
+      );
+    });
+
+    test('every alternative given: one case each', () {
+      expect(
+        runsCases(
+          'theorem t(c: Color): c = c',
+          'cases c with\n| red => rfl\n| green => rfl',
+        ),
+        isTrue,
+      );
+    });
+  });
+
   group('show through definitions (0.44.0)', () {
     const below = 'definition Below2 → Set(ℝ):\n    {x ∈ ℝ | x * x < 2}\n';
 

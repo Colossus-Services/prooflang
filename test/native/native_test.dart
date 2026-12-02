@@ -614,21 +614,14 @@ definition allBelow({n ∈ ℕ}, v: Vec(ℕ, n), b ∈ ℕ) → Prop:
         m.prover.projectDefinitions.map((n) => '$n'),
         containsAll(['M.length', 'M.total', 'M.allBelow']),
       );
-      // A closed vector's implicit indices are left to Lean's inference:
-      // such a statement is not elaborated natively, with that reason.
-      expect(
-        () => NativeModule('''
+      // A closed vector's implicit indices and element type are inferred
+      // before Lean (since 0.54.0; until then left to Lean's inference):
+      // such a statement is elaborated natively.
+      final two = NativeModule('''
 $vectors
 theorem two: length(cons(5, cons(7, nil))) = 2
-'''),
-        throwsA(
-          isA<NativeUnsupported>().having(
-            (e) => e.reason,
-            'reason',
-            contains('left to inference'),
-          ),
-        ),
-      );
+''');
+      expect(two.statements, contains('two'));
     });
 
     test('induction on a vector generalizes its index (0.48.0)', () {

@@ -470,6 +470,59 @@ proof t: strategy automatic
     expect(reasons, contains('different parameters'));
   });
 
+  test('a match at an index of its own, and cases at a numeral', () async {
+    // Since 0.54.0: `head` on `Vec(ℕ, n + 1)` (nil impossible), a
+    // written-out vector's inferred lengths, `cases` at the index 1 and 0.
+    final (out, _) = await build('''
+module M
+
+inductive Vec(α: Type) → ℕ → Type:
+    nil → Vec(α, 0)
+    cons({n ∈ ℕ}, x ∈ α, xs: Vec(α, n)) → Vec(α, n + 1)
+
+definition head({n ∈ ℕ}, v: Vec(ℕ, n + 1)) → ℕ:
+    match v:
+        cons(x, xs) ↦ x
+
+theorem a: head(cons(3, nil)) = 3
+proof a: strategy automatic
+
+theorem b(v: Vec(ℕ, 1)): ∃ x ∈ ℕ: v = cons(x, nil)
+proof b:
+    by:
+        cases v with
+        | cons x xs =>
+          cases xs
+          exact ⟨x, rfl⟩
+
+theorem c(v: Vec(ℕ, 0)): v = nil
+proof c:
+    by:
+        cases v
+        rfl
+''');
+    expect(out, contains('3 proved without Lean'));
+  });
+
+  test('a match at an index of its own with a reflexive field is left to '
+      'Lean', () async {
+    await build('''
+module M
+
+inductive W → ℕ → Type:
+    leaf → W(0)
+    lim({n ∈ ℕ}, f: ℕ → W(n)) → W(n + 1)
+
+definition g({n ∈ ℕ}, w: W(n + 1)) → ℕ:
+    match w:
+        lim(f) ↦ 0
+
+theorem t({n ∈ ℕ}, w: W(n + 1)): g(w) = 0
+proof t: strategy automatic
+''');
+    expect(unproved().values.join('\n'), isNot(contains('did not check')));
+  });
+
   test('a mutual group without a function per type says why', () async {
     // Since 0.53.0: the block recursor takes one motive per type; a group
     // defining only the forest's function is left to Lean.

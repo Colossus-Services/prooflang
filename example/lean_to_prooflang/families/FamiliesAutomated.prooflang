@@ -25,3 +25,11 @@ proof le_add: strategy induction(on = h)
 theorem even_ne_one(n ∈ ℕ, h: Families.Even(n)): n ≠ 1
 
 proof even_ne_one: strategy induction(on = h)
+
+theorem length_two: Families.length(Families.cons(5, Families.cons(7, Families.nil))) = 2
+
+proof length_two: strategy automatic
+
+theorem head_cons({n ∈ ℕ}, x ∈ ℕ, xs: Families.Vec(ℕ, n)): Families.head(Families.cons(x, xs)) = x
+
+proof head_cons: strategy automatic

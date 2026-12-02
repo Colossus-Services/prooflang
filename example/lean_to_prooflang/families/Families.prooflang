@@ -29,6 +29,12 @@ definition allBelow({n ∈ ℕ}, v: Vec(ℕ, n), b ∈ ℕ) → Prop:
         nil ↦ true
         cons(x, xs) ↦ x ≤ b ∧ allBelow(xs, b)
 
+-- The first element of a vector that has one (since 0.54.0: a match at
+-- the index n + 1, where nil cannot be).
+definition head({n ∈ ℕ}, v: Vec(ℕ, n + 1)) → ℕ:
+    match v:
+        cons(x, xs) ↦ x
+
 -- The order on ℕ by its rules: a ≤ a, and a ≤ m gives a ≤ m + 1.
 inductive Le(a ∈ ℕ) → ℕ → Prop:
     refl → Le(a, a)
@@ -82,3 +88,27 @@ proof even_ne_one:
         induction h with
         | zero => decide
         | step m _ ih => omega
+
+-- A written-out vector: its lengths are inferred (since 0.54.0).
+theorem length_two: length(cons(5, cons(7, nil))) = 2
+
+proof length_two:
+    by:
+        rfl
+
+theorem head_cons({n ∈ ℕ}, x ∈ ℕ, xs: Vec(ℕ, n)): head(cons(x, xs)) = x
+
+proof head_cons:
+    by:
+        rfl
+
+-- A vector of length 1 is one element: `cases` at the index 1, where the
+-- only case is `cons` with a vector of length 0, which is `nil`.
+theorem one_cons(v: Vec(ℕ, 1)): ∃ x ∈ ℕ: v = cons(x, nil)
+
+proof one_cons:
+    by:
+        cases v with
+        | cons x xs =>
+          cases xs
+          exact ⟨x, rfl⟩
