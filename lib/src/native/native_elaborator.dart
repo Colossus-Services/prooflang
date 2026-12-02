@@ -233,9 +233,23 @@ final class NativeElaborator {
             inductives[head.ref] != null &&
             _simplyRecursive(inductives[head.ref]!)) {
           final ind = inductives[head.ref]!;
-          body = ind.indexed
-              ? _indexedRec(d, j, arms, result, ind)
-              : _inductiveRec(d, self, j, arms, result, ind);
+          if (!ind.indexed) {
+            body = _inductiveRec(d, self, j, arms, result, ind);
+          } else {
+            // At an index of its own (since 0.54.0: `Vec(ℕ, n + 1)`), the
+            // index equation carried through the cases.
+            Expr compiled;
+            try {
+              compiled = _indexedRec(d, j, arms, result, ind);
+            } on NativeUnsupported catch (general) {
+              try {
+                compiled = _indexEquationRec(d, j, arms, result, ind);
+              } on NativeUnsupported {
+                throw general;
+              }
+            }
+            body = compiled;
+          }
         } else {
           throw const NativeUnsupported(
             'a match on something other than ℕ or a native inductive type '
@@ -1401,6 +1415,243 @@ final class NativeElaborator {
       ...minors,
       ...tyArgs.skip(np),
       BVar(j),
+    ]);
+  }
+
+  /// `T.rec params (λ k (t : T params k), k = I → R) minor₁ … minorₖ I t
+  /// (Eq.refl I)` (since 0.54.0), for a `match t:` on a value of the
+  /// indexed family [ind] at an index `I` that is not a parameter of its
+  /// own (`v: Vec(ℕ, n + 1)`): the index equation carried through the
+  /// cases. One ℕ index, no recursive call. A constructor with an arm has
+  /// it as its minor, under its fields, their hypotheses (unused) and the
+  /// equation; one without (`nil`, whose index `0` is never `n + 1`) is
+  /// impossible: `Nat.noConfusion` at its equation, which the kernel
+  /// reduces to `R` only when the two indices are distinct constructor
+  /// forms (else the compilation does not check, and is left to Lean). For
+  /// [definition], when [_indexedRec] does not apply.
+  Expr _indexEquationRec(
+    IrDefinition d,
+    int j,
+    List<IrMatchArm> arms,
+    Expr result,
+    IrInductive ind,
+  ) {
+    final kernel = env;
+    final indName = constants[ind.ref]!;
+    final indDecl = kernel?[indName];
+    final rec = kernel?[indName.str('rec')];
+    final noConfusion = kernel?[KName.parse('Nat.noConfusion')];
+    if (kernel == null ||
+        indDecl is! InductiveDecl ||
+        rec is! RecursorDecl ||
+        noConfusion == null) {
+      throw const NativeUnsupported('an indexed family not in the kernel');
+    }
+    final n = d.params.length;
+    final matched = n - 1 - j;
+    final np = ind.params.length;
+    if (indDecl.numIndices != 1) {
+      throw const NativeUnsupported(
+        'a match on an indexed family at an index of its own, with several '
+        'indices',
+      );
+    }
+    final tyApp = liftLooseBVars(
+      _under(
+        _scope.sublist(_scope.length - n, _scope.length - n + matched),
+        () => _type(d.params[matched].binder.type),
+      ),
+      n - matched,
+    );
+    final (_, tyArgs) = appSpine(tyApp);
+    if (tyArgs.length != np + 1) {
+      throw const NativeUnsupported('a partially applied inductive type');
+    }
+    final index = tyArgs[np];
+    // The parameters' types must not mention the matched value, nor the
+    // result: the motive keeps them as they are.
+    if (_mentionsBVar(result, j)) {
+      throw const NativeUnsupported(
+        'a match whose result type depends on the matched value',
+      );
+    }
+    final standIns = [for (var i = 0; i < n; i++) FVar(_standInBase - i)];
+    final closedParams = [
+      for (final a in tyArgs.take(np)) instantiateRev(a, standIns),
+    ];
+    Expr afterParams(Expr type) {
+      for (final p in closedParams) {
+        if (type is! Pi) throw const NativeUnsupported('an ill-formed type');
+        type = instantiateRev(type.body, [p]);
+      }
+      return abstractFVars(type, standIns);
+    }
+
+    var former = afterParams(indDecl.type);
+    if (former is! Pi || former.type != nat) {
+      throw const NativeUnsupported(
+        'a match on an indexed family at an index of its own, not in ℕ',
+      );
+    }
+    Expr eqNat(Expr a, Expr b) =>
+        mkApp(Const(KName.parse('Eq'), _one), [nat, a, b]);
+    // λ k (t : T params k), k = I → R.
+    final motive = Lam(
+      KName.parse('k'),
+      nat,
+      Lam(
+        KName.parse('t'),
+        mkApp(Const(indName, const []), [
+          for (final a in tyArgs.take(np)) liftLooseBVars(a, 1),
+          BVar(0),
+        ]),
+        Pi(
+          KName.parse('h'),
+          eqNat(BVar(1), liftLooseBVars(index, 2)),
+          liftLooseBVars(result, 3),
+        ),
+      ),
+    );
+    final level = _sortLevel(result);
+    final minors = <Expr>[];
+    var used = 0;
+    for (final c in ind.constructors) {
+      final ctorRef = ConstRef(ind.ref.module, '${ind.ref.name}.${c.name}');
+      final ctorDecl = kernel[constants[ctorRef]!];
+      if (ctorDecl is! ConstructorDecl) {
+        throw const NativeUnsupported('a constructor not in the kernel');
+      }
+      final nf = ctorDecl.numFields;
+      final fieldTypes = <Expr>[];
+      var telescope = afterParams(ctorDecl.type);
+      for (var q = 0; q < nf; q++) {
+        if (telescope is! Pi) {
+          throw const NativeUnsupported('an ill-formed type');
+        }
+        fieldTypes.add(telescope.type);
+        telescope = telescope.body;
+      }
+      // The constructor's index, under its fields.
+      final (_, resultArgs) = appSpine(telescope);
+      if (resultArgs.length != np + 1) {
+        throw const NativeUnsupported('an ill-formed type');
+      }
+      final ctorIndex = resultArgs[np];
+      // Its recursive fields: a hypothesis each in the minor (unused).
+      final recursive = <int>[];
+      for (var q = 0; q < nf; q++) {
+        if (_reflexiveArity(c.fields[q].binder.type, ind.ref) != null) {
+          recursive.add(q);
+        }
+      }
+      final nh = recursive.length;
+      // The arm for it, binding all its fields or all but the implicit
+      // ones (left out as holes).
+      IrMatchArm? arm;
+      List<int>? bound;
+      for (final a in arms) {
+        final (head, args) = ir.appSpine(a.patterns.single);
+        if (head is! IrConst || head.ref != ctorRef) continue;
+        if (args.length != np + nf || c.fields.length != nf) continue;
+        final fields = <int>[];
+        var ok = true;
+        for (var q = 0; q < nf && ok; q++) {
+          final x = args[np + q];
+          if (x is IrHole &&
+              c.fields[q].binder.info == irt.BinderInfo.implicit) {
+            continue;
+          }
+          if (x is! IrBVar) ok = false;
+          fields.add(q);
+        }
+        if (!ok || a.vars.length != fields.length) continue;
+        for (var e = 0; e < fields.length && ok; e++) {
+          final x = args[np + fields[e]] as IrBVar;
+          ok = x.index == fields.length - 1 - e;
+        }
+        if (!ok) continue;
+        arm = a;
+        bound = fields;
+        break;
+      }
+      // Under the fields, the hypotheses and the equation.
+      final hType = eqNat(
+        liftLooseBVars(ctorIndex, nh),
+        liftLooseBVars(index, nf + nh),
+      );
+      final Expr body;
+      if (arm == null) {
+        // Impossible: `@Nat.noConfusion R J I h : R`.
+        body = mkApp(Const(KName.parse('Nat.noConfusion'), [level]), [
+          liftLooseBVars(result, nf + nh + 1),
+          liftLooseBVars(ctorIndex, nh + 1),
+          liftLooseBVars(index, nf + nh + 1),
+          BVar(0),
+        ]);
+      } else {
+        used++;
+        final k = bound!.length;
+        final boundFields = bound;
+        final armBody = ir.transformTerm(arm.body, (x, depth) {
+          if (x is! IrBVar || x.index < depth) return null;
+          final i = x.index - depth;
+          if (i < k) {
+            final q = boundFields[k - 1 - i];
+            return IrBVar(depth + nf - 1 - q, x.name, span: x.span);
+          }
+          return IrBVar(x.index + nf - k, x.name, span: x.span);
+        });
+        if (_mentions(armBody, d.ref)) {
+          throw const NativeUnsupported(
+            'a recursive match on an indexed family at an index of its own',
+          );
+        }
+        final step = _under(fieldTypes, () => _t(armBody, 0, null));
+        // The matched value (index nf + j under the fields) must not be
+        // read: inside the recursor it is the top-level value.
+        if (_mentionsBVar(step, nf + j)) {
+          throw const NativeUnsupported(
+            'an arm that mentions the matched value itself',
+          );
+        }
+        body = liftLooseBVars(step, nh + 1);
+      }
+      var minor = Lam(KName.parse('h'), hType, body);
+      for (var h = nh - 1; h >= 0; h--) {
+        final q = recursive[h];
+        // `motive (field's index) field`, under the fields and the
+        // hypotheses before it.
+        final (_, fieldArgs) = appSpine(fieldTypes[q]);
+        final ihType = Pi(
+          KName.parse('h'),
+          eqNat(
+            // Under the fields before q: lifted past the rest and the
+            // hypotheses before this one.
+            liftLooseBVars(fieldArgs.last, nf - q + h),
+            liftLooseBVars(index, nf + h),
+          ),
+          liftLooseBVars(result, nf + h + 1),
+        );
+        minor = Lam(KName.parse('ih'), ihType, minor);
+      }
+      for (var q = nf - 1; q >= 0; q--) {
+        minor = Lam(KName.parse(c.fields[q].binder.name), fieldTypes[q], minor);
+      }
+      minors.add(minor);
+    }
+    if (used != arms.length) {
+      throw const NativeUnsupported(
+        'a match other than one arm `ctor(fields) ↦ …` per constructor',
+      );
+    }
+    final levels = rec.levelParams.isEmpty ? const <Level>[] : [level];
+    return mkApp(Const(indName.str('rec'), levels), [
+      ...tyArgs.take(np),
+      motive,
+      ...minors,
+      index,
+      BVar(j),
+      mkApp(Const(KName.parse('Eq.refl'), _one), [nat, index]),
     ]);
   }
 

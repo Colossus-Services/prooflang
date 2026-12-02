@@ -31,7 +31,7 @@ void main() {
       final out = StringBuffer();
       final code = await runCli(['verify', dir], out: out, err: out);
       expect(code, 0, reason: '$out');
-      expect('$out', contains('10 obligations: 10 verified, 0 failed, 0 open'));
+      expect('$out', contains('15 obligations: 15 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test(
@@ -42,6 +42,9 @@ void main() {
         'FamiliesBaseline.le_of_le',
         'FamiliesBaseline.le_add',
         'FamiliesBaseline.even_ne_one',
+        'FamiliesBaseline.length_two',
+        'FamiliesBaseline.head_cons',
+        'FamiliesBaseline.one_cons',
       ]),
       timeout: const Timeout(Duration(minutes: 5)),
     );

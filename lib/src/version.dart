@@ -4,4 +4,4 @@
 
 /// The ProofLang compiler version. Must equal `version` in `pubspec.yaml`;
 /// `test/meta/version_test.dart` enforces it.
-const String prooflangVersion = '0.53.0';
+const String prooflangVersion = '0.54.0';

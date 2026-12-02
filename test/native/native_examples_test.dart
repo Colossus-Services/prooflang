@@ -485,7 +485,9 @@ void main() {
     // `example/lean_to_prooflang/families` (since 0.48.0): indexed
     // families, a `match` on a vector compiled to its recursor, and
     // induction on a vector or a rule's derivation with its indices
-    // generalized, as tactics and as `strategy induction`.
+    // generalized, as tactics and as `strategy induction`. Since 0.54.0: a
+    // written-out vector's inferred lengths, a match at the index `n + 1`,
+    // and `cases` at the index 1.
     expectAllNative(await nativeRecords('example/lean_to_prooflang/families'), {
       for (final m in ['Families', 'FamiliesAutomated'])
         for (final t in [
@@ -494,8 +496,11 @@ void main() {
           'le_of_le',
           'le_add',
           'even_ne_one',
+          'length_two',
+          'head_cons',
         ])
           '$m.$t',
+      'Families.one_cons',
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
 

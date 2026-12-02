@@ -3363,12 +3363,18 @@ final class _ModuleElaborator {
   /// Defaults literals nothing constrained: naturals to ℕ (as Lean does) and
   /// decimals to ℝ (`MVarOrigin.decimal`).
   void _defaultLiterals() {
-    for (final id in _meta.unassigned(MVarOrigin.numeral).toList()) {
-      _meta.assign(id, Prelude.nat.term);
+    // A numeral's type unified with another unsolved metavariable (since
+    // 0.54.0: `cons(5, nil)`, `5`'s type the vector's implicit `α`) still
+    // defaults, through it, as Lean's does.
+    void defaultTo(MVarOrigin origin, IrTerm type) {
+      for (final id in _meta.withOrigin(origin).toList()) {
+        final v = _meta.instantiate(IrMVar(id));
+        if (v is IrMVar && !_meta.isAssigned(v.id)) _meta.assign(v.id, type);
+      }
     }
-    for (final id in _meta.unassigned(MVarOrigin.decimal).toList()) {
-      _meta.assign(id, Prelude.real.term);
-    }
+
+    defaultTo(MVarOrigin.numeral, Prelude.nat.term);
+    defaultTo(MVarOrigin.decimal, Prelude.real.term);
   }
 
   /// Instantiates solved metavariables; any left unsolved become `_` for

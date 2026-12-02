@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.53.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.54.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -307,9 +307,10 @@ proof.
   ([`example/lean_to_prooflang/families/`](example/lean_to_prooflang/families/COMPARISON.md)).
   Since 0.48.0: vectors that carry their length in their type (counted
   length, a bound on the sum), and predicates defined by rules (an order,
-  the even numbers), by induction on a vector or on a derivation. All 10
-  obligations are proved with Lean and also without it, and `verify
-  --offline` links them.
+  the even numbers), by induction on a vector or on a derivation. Since
+  0.54.0 also a written-out vector, the head of a non-empty one, and
+  `cases` on a vector of length 1. All 15 obligations are proved with Lean
+  and also without it, and `verify --offline` links them.
 - **Infinitely branching trees**
   ([`example/lean_to_prooflang/branching/`](example/lean_to_prooflang/branching/COMPARISON.md)).
   Since 0.49.0: a reflexive type (a node with one child per natural

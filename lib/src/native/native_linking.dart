@@ -350,6 +350,22 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
     if (proof != null) return (statement, proof);
   }
   final rec = head is Const ? env[head.name] : null;
+  // The index equation carried through the cases (since 0.54.0: `head`
+  // on `Vec ℕ (n + 1)`): `T.rec … I x (Eq.refl I)`.
+  if (rec is RecursorDecl && args.length == rec.majorIndex + 2) {
+    final proof = _indexEquationProof(
+      tc,
+      env,
+      theirs,
+      native,
+      xs,
+      rec,
+      head as Const,
+      args,
+      eqAt,
+    );
+    return proof == null ? null : (statement, proof);
+  }
   if (rec is! RecursorDecl) {
     // Not recursive: the values are definitionally equal.
     final refl = mkApp(Const(_eqRefl, [level]), [
@@ -523,6 +539,237 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
     xs[m],
   ]);
   return (statement, tc.lamOver(xs, proof));
+}
+
+/// The proof of `∀ xs, theirs xs = native xs` (over the locals [xs]) when
+/// native's body is `T.rec params motive minors I x (Eq.refl I)` ([args]
+/// of [recHead], the recursor [rec]): a match on an indexed family at an
+/// index `I` of its own, its equation carried through the cases
+/// (`native_elaborator.dart`'s `_indexEquationRec`, since 0.54.0). Null for
+/// any other shape.
+///
+/// By `T.rec` into `λ k w, ∀ (h : k = I), theirs xs[x := h ▸ w] = native
+/// xs[x := h ▸ w]`, at `I x (Eq.refl I)`, where `Eq.rfl ▸ x` is `x`. Each
+/// constructor case, under its fields, hypotheses and equation `h : J = I`:
+/// - an impossible one (native's minor is `Nat.noConfusion`): the same;
+/// - one whose index is `I` itself: `Eq.refl`, both sides computing (the
+///   cast is the identity by K);
+/// - one with `J = q + 1`, `I = p + 1`, `q` a field and `p` a parameter
+///   nothing else depends on: `q = p` by `Nat.succ.inj h`, and `Eq.rec`
+///   along it from the case `p := q`, which is the one before. The kernel
+///   checks every step.
+Expr? _indexEquationProof(
+  TypeChecker tc,
+  KernelEnv env,
+  DefinitionDecl theirs,
+  DefinitionDecl native,
+  List<FVar> xs,
+  RecursorDecl rec,
+  Const recHead,
+  List<Expr> args,
+  Expr Function(List<Expr> args) eqAt,
+) {
+  if (rec.numMotives != 1 || rec.numIndices != 1 || rec.all.length != 1) {
+    return null;
+  }
+  final np = rec.numParams;
+  final major = args[rec.majorIndex];
+  final m = xs.indexWhere((x) => identical(x, major));
+  final refl = args[rec.majorIndex + 1];
+  final index = args[rec.majorIndex - 1];
+  final reflHead = appHead(refl);
+  if (m < 0 || reflHead is! Const || '${reflHead.name}' != 'Eq.refl') {
+    return null;
+  }
+  final eqRec = env[KName.parse('Eq.rec')];
+  if (eqRec is! RecursorDecl || eqRec.levelParams.length != 2) return null;
+  final tyArgs = args.sublist(0, np);
+  final minors = args.sublist(np + 1, np + 1 + rec.numMinors);
+  final nat = Const(KName.parse('Nat'), const []);
+  final typeName = rec.all.single;
+  Expr family(Expr k) => mkApp(Const(typeName, const []), [...tyArgs, k]);
+  final familyLevel = _levelOf(tc, family(index));
+  // `h ▸ w`, from `T params k` to `T params I`.
+  Expr cast(Expr k, Expr h, Expr w) {
+    final kk = tc.mkLocal(KName.parse('k'), nat);
+    final hh = tc.mkLocal(
+      KName.parse('h'),
+      mkApp(Const(KNames.eq, [Level.zero.succ()]), [nat, k, kk]),
+    );
+    return mkApp(Const(eqRec.name, [familyLevel, Level.zero.succ()]), [
+      nat,
+      k,
+      tc.lamOver([kk, hh], family(kk)),
+      w,
+      index,
+      h,
+    ]);
+  }
+
+  List<Expr> at(Expr t) => [
+    for (var i = 0; i < xs.length; i++) i == m ? t : xs[i],
+  ];
+  Expr eqNat(Expr a, Expr b) =>
+      mkApp(Const(KNames.eq, [Level.zero.succ()]), [nat, a, b]);
+  // The motive.
+  final k = tc.mkLocal(KName.parse('k'), nat);
+  final w = tc.mkLocal(KName.parse('w'), family(k));
+  final h = tc.mkLocal(KName.parse('h'), eqNat(k, index));
+  final motive = tc.lamOver([k, w], tc.piOver([h], eqAt(at(cast(k, h, w)))));
+  // Into Prop: the elimination level, if the recursor has one, is 0.
+  final levels = rec.levelParams.length == recHead.levels.length
+      ? [Level.zero, ...recHead.levels.skip(1)]
+      : recHead.levels;
+  var recType = instantiateLevels(rec.type, rec.levelParams, levels);
+  for (final p in tyArgs) {
+    recType = instantiate1((tc.whnf(recType) as Pi).body, p);
+  }
+  recType = instantiate1((tc.whnf(recType) as Pi).body, motive);
+  final cases = <Expr>[];
+  for (final nativeMinor in minors) {
+    final pi = tc.whnf(recType);
+    if (pi is! Pi) return null;
+    // The minor's binders: fields and hypotheses, then the equation.
+    var minorType = pi.type;
+    final binders = <FVar>[];
+    while (true) {
+      final wt = tc.whnf(minorType);
+      if (wt is! Pi) break;
+      final x = tc.mkLocal(wt.name, wt.type);
+      binders.add(x);
+      minorType = instantiate1(wt.body, x);
+    }
+    if (binders.isEmpty) return null;
+    final eq = binders.last;
+    final goal = minorType;
+    // Native's minor at the same binders: impossible when its body is
+    // `Nat.noConfusion`.
+    var body = nativeMinor;
+    for (final x in binders) {
+      if (body is! Lam) return null;
+      body = instantiate1(body.body, x);
+    }
+    final (eqHead, eqArgs) = appSpine(tc.whnf(tc.localOf(eq).type));
+    if (eqHead is! Const || eqArgs.length != 3) return null;
+    final ctorIndex = eqArgs[1];
+    final Expr proof;
+    if (appHead(body) case Const(:final name)
+        when '$name' == 'Nat.noConfusion') {
+      proof = mkApp(Const(KName.parse('Nat.noConfusion'), [Level.zero]), [
+        goal,
+        ctorIndex,
+        index,
+        eq,
+      ]);
+    } else {
+      final (goalHead, goalArgs) = appSpine(tc.whnf(goal));
+      if (goalHead is! Const || goalArgs.length != 3) return null;
+      final reflAt = mkApp(Const(KName.parse('Eq.refl'), (goalHead).levels), [
+        goalArgs[0],
+        goalArgs[1],
+      ]);
+      if (tc.isDefEq(ctorIndex, index)) {
+        proof = reflAt;
+      } else {
+        // `q + 1 = p + 1`: `p` a parameter, `q` a field.
+        final (jh, ja) = appSpine(tc.whnf(ctorIndex));
+        final (ih, ia) = appSpine(tc.whnf(index));
+        if (jh is! Const ||
+            ih is! Const ||
+            '${jh.name}' != 'Nat.succ' ||
+            '${ih.name}' != 'Nat.succ' ||
+            ja.length != 1 ||
+            ia.length != 1) {
+          return null;
+        }
+        // `m + 1` unfolds to `Nat.succ (m + 0)`: the arguments normalized.
+        final q = tc.whnf(ja.single);
+        final pRaw = tc.whnf(ia.single);
+        final pos = xs.indexWhere((x) => identical(x, pRaw) || x == pRaw);
+        if (q is! FVar || pos < 0 || !binders.contains(q)) return null;
+        final p = xs[pos];
+        // Nothing else among the parameters may depend on `p`.
+        for (var i = pos + 1; i < xs.length; i++) {
+          if (i != m && _mentions(tc.localOf(xs[i]).type, xs[pos])) {
+            return null;
+          }
+        }
+        // `Π (h : J = I), goal`, abstracted over `p`.
+        final general = tc.piOver([eq], goal);
+        final p2 = tc.mkLocal(KName.parse('p'), nat);
+        final e2 = tc.mkLocal(KName.parse('e'), eqNat(q, p2));
+        final generalAt = instantiate1(abstractFVars(general, [p]), p2);
+        final eqMotive = tc.lamOver([p2, e2], generalAt);
+        // The case `p := q`: `λ h, Eq.refl _`.
+        final atQ = instantiate1(abstractFVars(general, [p]), q);
+        final atQPi = tc.whnf(atQ);
+        if (atQPi is! Pi) return null;
+        final h2 = tc.mkLocal(atQPi.name, atQPi.type);
+        final atQGoal = tc.whnf(instantiate1(atQPi.body, h2));
+        final (_, atQArgs) = appSpine(atQGoal);
+        if (atQArgs.length != 3) return null;
+        final base = tc.lamOver(
+          [h2],
+          mkApp(Const(KName.parse('Eq.refl'), goalHead.levels), [
+            atQArgs[0],
+            atQArgs[1],
+          ]),
+        );
+        final inj = mkApp(Const(KName.parse('Nat.succ.inj'), const []), [
+          q,
+          p,
+          eq,
+        ]);
+        proof = App(
+          mkApp(Const(eqRec.name, [Level.zero, Level.zero.succ()]), [
+            nat,
+            q,
+            eqMotive,
+            base,
+            p,
+            inj,
+          ]),
+          eq,
+        );
+      }
+    }
+    final minor = tc.lamOver(binders, proof);
+    cases.add(minor);
+    recType = instantiate1(pi.body, minor);
+  }
+  return tc.lamOver(
+    xs,
+    mkApp(Const(rec.name, levels), [
+      ...tyArgs,
+      motive,
+      ...cases,
+      index,
+      major,
+      refl,
+    ]),
+  );
+}
+
+/// Whether [e] mentions the local [x]. For [_indexEquationProof].
+bool _mentions(Expr e, FVar x) {
+  var found = false;
+  void go(Expr t) {
+    if (found) return;
+    switch (t) {
+      case FVar() when identical(t, x) || t == x:
+        found = true;
+      case App(:final fn, :final arg):
+        go(fn);
+        go(arg);
+      case Lam(:final type, :final body) || Pi(:final type, :final body):
+        go(type);
+        go(body);
+      default:
+    }
+  }
+
+  go(e);
+  return found;
 }
 
 /// The proof of `∀ xs, theirs xs = native xs` (over the locals [xs]) when

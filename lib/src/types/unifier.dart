@@ -51,6 +51,12 @@ final class MetaContext {
       .where((e) => e.value == origin && !isAssigned(e.key))
       .map((e) => e.key);
 
+  /// Every metavariable with the given origin, assigned or not, in
+  /// creation order (since 0.54.0: a numeral's type unified with another
+  /// unsolved metavariable is still a numeral's, to default).
+  Iterable<int> withOrigin(MVarOrigin origin) =>
+      _origins.entries.where((e) => e.value == origin).map((e) => e.key);
+
   /// Replaces every assigned metavariable in [term] by its (instantiated)
   /// value.
   IrTerm instantiate(IrTerm term) {
@@ -210,6 +216,14 @@ final class Unifier {
     if (_pattern(y) case (final m, final vars)) {
       if (_assignPattern(m, vars, x) case final ok?) return ok;
     }
+    // Natural-number numerals (since 0.54.0), as Lean's unifier takes
+    // them: closed arithmetic is its value (`0 + 1` is `1`, a written-out
+    // vector's length against its declared one), and a numeral against
+    // `t + c` is `t` against the numeral minus `c` (`Vec(ℕ, 1)` against
+    // `Vec(ℕ, ?n + 1)`: `?n := 0`).
+    final xv = _natValue(x), yv = _natValue(y);
+    if (xv != null && yv != null) return xv == yv;
+    if (_offset(x, y) ?? _offset(y, x) case final ok?) return ok;
     switch ((x, y)) {
       case (IrSort(level: final l1), IrSort(level: final l2)):
         return l1 == l2 || _levelsMayUnify(l1, l2);
@@ -231,6 +245,48 @@ final class Unifier {
       default:
         return meta.instantiate(x) == meta.instantiate(y);
     }
+  }
+
+  /// The value of [t] when it is closed natural-number arithmetic: a
+  /// numeral at ℕ, or a sum or product of such; null otherwise. For
+  /// [unify] and [_offset].
+  BigInt? _natValue(IrTerm t) {
+    final x = whnf(t);
+    switch (x) {
+      case IrNatLit(:final value, :final type) when _isNat(type):
+        return value;
+      case IrBinary(op: IrBinaryOp.add, :final left, :final right):
+        final a = _natValue(left);
+        final b = a == null ? null : _natValue(right);
+        return b == null ? null : a! + b;
+      case IrBinary(op: IrBinaryOp.mul, :final left, :final right):
+        final a = _natValue(left);
+        final b = a == null ? null : _natValue(right);
+        return b == null ? null : a! * b;
+      default:
+        return null;
+    }
+  }
+
+  /// ℕ, the std type (named here: this layer imports only the IR).
+  static const _nat = IrConst(ConstRef.std('ℕ'));
+
+  /// Whether [t] is ℕ (its metavariables resolved). For [_natValue].
+  bool _isNat(IrTerm t) => meta.instantiate(t) == _nat;
+
+  /// [numeral] (closed arithmetic at ℕ, [_natValue]) against [sum], `t +
+  /// c` with `c` a numeral no greater: `t` unified with the difference.
+  /// Null when the two have no such shapes (left to structural
+  /// unification); false when the numeral is smaller. For [unify].
+  bool? _offset(IrTerm numeral, IrTerm sum) {
+    final k = _natValue(numeral);
+    if (k == null) return null;
+    final s = whnf(sum);
+    if (s is! IrBinary || s.op != IrBinaryOp.add) return null;
+    final c = _natValue(s.right);
+    if (c == null || _natValue(s.left) != null) return null;
+    if (k < c) return false;
+    return unify(s.left, IrNatLit(k - c, _nat));
   }
 
   /// [t] as a Miller pattern: an unassigned metavariable applied to distinct

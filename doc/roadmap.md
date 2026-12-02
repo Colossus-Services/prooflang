@@ -271,8 +271,15 @@ compiled natively to the block recursor, and mutual induction by
 `strategy induction` (the forests example: 16/16 with Lean and strictly
 offline, the automated module 8/8 natively).
 
-**Next:** nested types natively (rose trees through `List`), and the
-native tactics running a hand-written recursive proof.
+**0.54.0:** indexed families' remaining gaps natively: a written-out
+vector (numerals in unification and defaulting), a `match` at an index of
+its own (the index equation through the cases, linked offline by proof),
+and `cases` at a numeral index in the native tactics (the families
+example: 15/15 with Lean, natively and strictly offline).
+
+**Next:** the native tactics running a hand-written recursive proof
+(`match` in a mutual group), and nested types natively (rose trees
+through `List`).
 
 ## Phase 7: AI integration (Later)
 

@@ -114,7 +114,7 @@ Measured:
 | Limits example (since 0.23.0) | 6/6 | 6/6 | nothing |
 | Euclid example | **12/12** (10/12 before 0.11.0) | 12/12 | nothing: the recursive `factorial` links by proof |
 | 20-module benchmark | **23/23** (18/23 before 0.11.0, 19/23 in 0.11.0) | 23/23 | nothing |
-| Families example (since 0.48.0) | 10/10 | 10/10 | nothing: `length`, `total` and `allBelow` on vectors link by proof |
+| Families example (since 0.48.0) | 15/15 (10/10 before 0.54.0) | 15/15 | nothing: `length`, `total` and `allBelow` on vectors link by proof, and `head` (a match at the index `n + 1`) by the index equation |
 | Branching example (since 0.49.0) | 10/10 | 10/10 | nothing: definitions on a reflexive type link by proof |
 | Forests example (since 0.53.0) | 16/16 | 16/16 | nothing: each mutual group links by proof, all its members at once, by the block recursor |
 
@@ -292,6 +292,11 @@ statement linking and pins like any certificate.
     - Since 0.49.0, on a **reflexive** type (`lim(f: ℕ → Ord)`): a
       recursive call through a function field (`double(f(n))`) is its
       hypothesis applied (`ih n`).
+    - Since 0.54.0, on an indexed family at an **index of its own**
+      (`head(v: Vec(ℕ, n + 1))`, one ℕ index, no recursive call): the
+      index equation carried through the cases, an impossible constructor
+      closed by `Nat.noConfusion`. Offline, Lean's matcher is proved equal
+      to it by the same equation.
     - Since 0.53.0, a `mutual definition` group: the members that call
       each other, one `f(x: T) → R: match x:` per type of a mutual block,
       compile to the block recursor (one motive per type), a call on a
