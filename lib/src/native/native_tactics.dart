@@ -224,7 +224,12 @@ final class _Cases extends _Tactic {
   /// alone, whose cases are left to the tactics after it.
   final Map<String, (List<String>, List<_Tactic>)>? cases;
 
-  const _Cases(this.variable, this.cases);
+  /// The line of a `cases x` alone: on a variable that is no project
+  /// inductive type's (`h : False`), it goes to the prover as a
+  /// [_Finish], as it did before 0.54.0.
+  final String? text;
+
+  const _Cases(this.variable, this.cases, {this.text});
 }
 
 /// `have name : type := value` (`this` when unnamed; the type inferred
@@ -824,7 +829,7 @@ final class _TacticParser {
       if (casesLine != null) {
         final variable = casesLine[1]!;
         if (casesLine[2] == null) {
-          out.add(_Cases(variable, null));
+          out.add(_Cases(variable, null, text: line));
           continue;
         }
         final cases = <String, (List<String>, List<_Tactic>)>{};
@@ -2240,6 +2245,8 @@ final class _Run {
         throw const _Unsupported('no hypothesis matches');
       case _Induction():
         return _induction(t, g);
+      case _Cases(:final text) when text != null && !_onProjectType(t, g):
+        return _step(_Finish(text), g);
       case _Cases():
         return _cases(t, g);
       case _MatchNat():
@@ -3884,15 +3891,16 @@ final class _Run {
       // the premise, which the prover's closers do not see through.
       _Goal(g.context, _betaAll(_subst(tc.localOf(m).type)), meta: m);
 
-  /// `induction n with | zero => … | succ k ih => …` on a natural number
-  /// `n` (by `Nat.rec`), or `induction n using r with | c names => …` (by
-  /// the eliminator `r`, `Nat.strongRecOn`: its motive first, its major
-  /// premise the binder at ℕ, and one case per minor premise, by name).
-  ///
-  /// Hypotheses that mention `n` are reverted into the motive and
-  /// introduced again in each case under their names, as Lean's
-  /// `induction` generalizes them: the induction hypothesis then takes
-  /// them as premises (`ih : d ≤ k → d ∣ k!`).
+  /// Whether [t]'s variable is of a project inductive type, the only kind
+  /// [_cases] takes. For [_step]: a bare `cases h` on another (`h : False`)
+  /// goes to the prover instead.
+  bool _onProjectType(_Cases t, _Goal g) {
+    final x = _local(t.variable, g);
+    if (x == null) return false;
+    final head = appHead(tc.whnf(_subst(tc.localOf(x).type)));
+    return head is Const && tactics.projectInductives.contains(head.name);
+  }
+
   /// [e] as `base + offset` at ℕ (whnf by whnf: a numeral, `Nat.succ`, a
   /// local): `base` null for a closed numeral; null when it has no such
   /// form. For [_cases]' index equations.
@@ -4056,6 +4064,10 @@ final class _Run {
         binders.add(b);
         minorType = instantiate1(w.body, b);
       }
+      // More names than explicit fields: Lean rejects the alternative.
+      if (nextName < given.length) {
+        throw _Unsupported('cases: too many names for $short');
+      }
       final fields = binders.sublist(0, ctor.numFields);
       final rest = binders.sublist(ctor.numFields);
       final eq = indexed ? rest.last : null;
@@ -4065,6 +4077,9 @@ final class _Run {
         mkApp(Const(ctorName, head.levels), [...params, ...fs]),
       );
       if (!indexed) {
+        if (alternative == null && t.cases != null) {
+          throw _Unsupported('cases: no alternative for $short');
+        }
         subgoals.add(_Goal([...context, ...fields], caseGoal(fields)));
         names.add(short);
         takesProof.add(true);
@@ -4192,6 +4207,13 @@ final class _Run {
     }
 
     if (t.cases == null) return (subgoals, build);
+    // An alternative for no possible case (an impossible constructor, a
+    // misspelled one): Lean rejects it, so a native proof must not pass.
+    for (final name in t.cases!.keys) {
+      if (!names.contains(name)) {
+        throw _Unsupported('cases: the alternative $name matches no case');
+      }
+    }
     // With alternatives: each case's own tactics, now.
     final proofs = <Expr>[];
     for (var i = 0; i < subgoals.length; i++) {
@@ -4203,6 +4225,15 @@ final class _Run {
     return (const [], (_) => build(proofs));
   }
 
+  /// `induction n with | zero => … | succ k ih => …` on a natural number
+  /// `n` (by `Nat.rec`), or `induction n using r with | c names => …` (by
+  /// the eliminator `r`, `Nat.strongRecOn`: its motive first, its major
+  /// premise the binder at ℕ, and one case per minor premise, by name).
+  ///
+  /// Hypotheses that mention `n` are reverted into the motive and
+  /// introduced again in each case under their names, as Lean's
+  /// `induction` generalizes them: the induction hypothesis then takes
+  /// them as premises (`ih : d ≤ k → d ∣ k!`).
   _Split _induction(_Induction t, _Goal g) {
     final x = _local(t.variable, g);
     if (x == null) throw const _Unsupported('induction on this variable');

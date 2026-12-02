@@ -3373,8 +3373,10 @@ final class _ModuleElaborator {
       }
     }
 
-    defaultTo(MVarOrigin.numeral, Prelude.nat.term);
+    // Decimals first: a numeral unified with a decimal (`1 + 0.5`) is ℝ
+    // through it, never the decimal ℕ through the numeral.
     defaultTo(MVarOrigin.decimal, Prelude.real.term);
+    defaultTo(MVarOrigin.numeral, Prelude.nat.term);
   }
 
   /// Instantiates solved metavariables; any left unsolved become `_` for

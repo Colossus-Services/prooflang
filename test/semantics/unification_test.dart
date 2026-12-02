@@ -73,6 +73,20 @@ void main() {
     }
   });
 
+  test('a numeral with a decimal defaults to ℝ, not the decimal to ℕ', () {
+    // Since 0.54.0 a numeral's type defaults through what it was unified
+    // with; decimals go first, so `1 + 0.5` is at ℝ.
+    final c = compileOne('theorem t: 1 + 0.5 = 1.5\n');
+    final t = moduleNamed(c, 'M').decls.whereType<IrTheorem>().single;
+    final types = <IrTerm>[];
+    visitTerm(t.statement, (x, _) {
+      if (x is IrNatLit) types.add(x.type);
+      if (x is IrDecLit) types.add(x.type);
+    });
+    expect(types, isNotEmpty);
+    expect(types.every((ty) => ty == Prelude.real.term), isTrue);
+  });
+
   test('a mismatch that is not about levels is still one', () {
     final c = compileOne(
       'extern Setoid(α: Sort(u)) → Sort(max(1, u)) = Setoid from Init.Core\n'

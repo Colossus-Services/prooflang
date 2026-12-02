@@ -1540,9 +1540,16 @@ final class NativeElaborator {
       // Its recursive fields: a hypothesis each in the minor (unused).
       final recursive = <int>[];
       for (var q = 0; q < nf; q++) {
-        if (_reflexiveArity(c.fields[q].binder.type, ind.ref) != null) {
-          recursive.add(q);
+        final arity = _reflexiveArity(c.fields[q].binder.type, ind.ref);
+        if (arity == null) continue;
+        // A function field's hypothesis is a function too: not built here.
+        if (arity > 0) {
+          throw const NativeUnsupported(
+            'a match at an index of its own on a family with a reflexive '
+            'field',
+          );
         }
+        recursive.add(q);
       }
       final nh = recursive.length;
       // The arm for it, binding all its fields or all but the implicit

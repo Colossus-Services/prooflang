@@ -617,7 +617,11 @@ Expr? _indexEquationProof(
   final h = tc.mkLocal(KName.parse('h'), eqNat(k, index));
   final motive = tc.lamOver([k, w], tc.piOver([h], eqAt(at(cast(k, h, w)))));
   // Into Prop: the elimination level, if the recursor has one, is 0.
-  final levels = rec.levelParams.length == recHead.levels.length
+  // The recursor has an elimination level when it has one more level than
+  // its type (`Le.rec`, into Prop only, has none): that one is 0.
+  final ind = env[typeName];
+  if (ind is! InductiveDecl) return null;
+  final levels = rec.levelParams.length == ind.levelParams.length + 1
       ? [Level.zero, ...recHead.levels.skip(1)]
       : recHead.levels;
   var recType = instantiateLevels(rec.type, rec.levelParams, levels);

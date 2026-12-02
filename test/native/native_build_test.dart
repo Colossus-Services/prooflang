@@ -504,6 +504,25 @@ proof c:
     expect(out, contains('3 proved without Lean'));
   });
 
+  test('a match at an index of its own with a reflexive field is left to '
+      'Lean', () async {
+    await build('''
+module M
+
+inductive W → ℕ → Type:
+    leaf → W(0)
+    lim({n ∈ ℕ}, f: ℕ → W(n)) → W(n + 1)
+
+definition g({n ∈ ℕ}, w: W(n + 1)) → ℕ:
+    match w:
+        lim(f) ↦ 0
+
+theorem t({n ∈ ℕ}, w: W(n + 1)): g(w) = 0
+proof t: strategy automatic
+''');
+    expect(unproved().values.join('\n'), isNot(contains('did not check')));
+  });
+
   test('a mutual group without a function per type says why', () async {
     // Since 0.53.0: the block recursor takes one motive per type; a group
     // defining only the forest's function is left to Lean.
