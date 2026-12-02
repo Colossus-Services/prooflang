@@ -66,7 +66,7 @@ Version 0.57.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 - **Phase 4, the Lean importer:** theorems, definitions and whole modules,
   universe-polymorphic ones included, each import self-checked, with a
   Lean → ProofLang → Lean round-trip suite (five Mathlib modules, order
-  theory included, 574 theorems, each kernel-verified through the
+  theory included, 602 theorems, each kernel-verified through the
   generated Lean).
 - **Phase 5, proof automation:** structured `have` proofs, `calc` chains,
   and the `induction`, `simplify`, `rewrite` and `search` strategies. The

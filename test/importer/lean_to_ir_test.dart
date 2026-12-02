@@ -915,9 +915,10 @@ void main() {
       expect(outcome.source, isNot(contains('λ x: α')));
     });
 
-    test('two instances of one class are refused (0.57.0)', () {
-      // ∀ (α : Type) (x y : Preorder α), True: which one `≤` would use is
-      // not stated in ProofLang.
+    test('an operator two instances may provide is refused (0.57.0)', () {
+      // ∀ (α : Type) [x y : Preorder α] (a b : α),
+      //   @LE.le α (@Preorder.toLE α x) a b: `a ≤ b` would mean whichever
+      // instance search picks, not ProofLang-stated.
       final r = LeanToIr(
         export(
           pi(
@@ -926,14 +927,164 @@ void main() {
             pi(
               'x',
               app(c('Preorder', [one]), [bvar(0)]),
-              pi('y', app(c('Preorder', [one]), [bvar(1)]), c('True')),
+              pi(
+                'y',
+                app(c('Preorder', [one]), [bvar(1)]),
+                pi(
+                  'a',
+                  bvar(2),
+                  pi(
+                    'b',
+                    bvar(3),
+                    app(c('LE.le', [one]), [
+                      bvar(4),
+                      app(c('Preorder.toLE', [one]), [bvar(4), bvar(3)]),
+                      bvar(1),
+                      bvar(0),
+                    ]),
+                  ),
+                ),
+                'instImplicit',
+              ),
+              'instImplicit',
             ),
           ),
         ),
         module: 'X',
       ).convert();
       expect(r.theorems, isEmpty);
-      expect('${r.problems}', contains('two instances of one class'));
+      expect('${r.problems}', contains('two instances may provide it'));
+    });
+
+    test('an explicit binder of a class is an instance (0.57.0)', () {
+      // ∀ (α : Type) (x : Preorder α) (a : α), @LE.le α (… x) a a: Lean
+      // takes `x` as a local instance (the generated Lean's `(inst : Group
+      // G)` is one), so `a ≤ a` means it.
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'x',
+              app(c('Preorder', [one]), [bvar(0)]),
+              pi(
+                'a',
+                bvar(1),
+                app(c('LE.le', [one]), [
+                  bvar(2),
+                  app(c('Preorder.toLE', [one]), [bvar(2), bvar(1)]),
+                  bvar(0),
+                  bvar(0),
+                ]),
+              ),
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      expect(r.theorems, hasLength(1));
+    });
+
+    test('two instances no operator uses are fine (0.57.0)', () {
+      // ∀ (α : Type) [x y : Preorder α], True: no operator to be ambiguous.
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'x',
+              app(c('Preorder', [one]), [bvar(0)]),
+              pi(
+                'y',
+                app(c('Preorder', [one]), [bvar(1)]),
+                c('True'),
+                'instImplicit',
+              ),
+              'instImplicit',
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      expect(r.theorems, hasLength(1));
+    });
+
+    test('an operator beside an operator-free instance is fine (0.57.0)', () {
+      // ∀ (α : Type) [x : Preorder α] [t : TopologicalSpace α] (a : α),
+      //   @LE.le α (@Preorder.toLE α x) a a: a topology provides no `≤`.
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'x',
+              app(c('Preorder', [one]), [bvar(0)]),
+              pi(
+                't',
+                app(c('TopologicalSpace', [one]), [bvar(1)]),
+                pi(
+                  'a',
+                  bvar(2),
+                  app(c('LE.le', [one]), [
+                    bvar(3),
+                    app(c('Preorder.toLE', [one]), [bvar(3), bvar(2)]),
+                    bvar(0),
+                    bvar(0),
+                  ]),
+                ),
+                'instImplicit',
+              ),
+              'instImplicit',
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      expect(r.theorems, hasLength(1));
+    });
+
+    test('negation at an explicit instance is refused (0.57.0)', () {
+      // ∀ (α : Type) (x : Neg α) (a : α), @Neg.neg α x a = a: `-a` would
+      // mean the searched instance, not `x`.
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'x',
+              app(c('Neg', [one]), [bvar(0)]),
+              pi(
+                'a',
+                bvar(1),
+                app(c('Eq', [one]), [
+                  bvar(2),
+                  app(c('Neg.neg', [one]), [bvar(2), bvar(1), bvar(0)]),
+                  bvar(0),
+                ]),
+              ),
+            ),
+          ),
+          [
+            {
+              'name': 'Neg',
+              'kind': 'inductive',
+              'module': 'Init.Prelude',
+              'levelParams': ['u'],
+              'type': pi('α', type, type),
+            },
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.theorems, isEmpty);
+      expect('${r.problems}', contains('built from the arguments'));
     });
 
     test('a partial heterogeneous operator takes its own operand type', () {

@@ -137,13 +137,14 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Mathlib.Logic.Function.Basic` imports 128 (100 before).
 
 **Done in 0.57.0:**
-- **The prelude's classes at any universe**, and instance arguments after
-  the explicit ones filled, as Lean's are.
+- **The prelude's classes at any universe**, and implicit and instance
+  arguments after the explicit ones filled, as Lean's are.
 - **Refused**, as meaning something else in Lean: an extern's premise with
-  implicit binders, two instances of one class, an operator at an instance
-  built from the arguments.
-- **The round-trip suite** gains `Mathlib.Order.Basic` (191 theorems; 33
-  before): 574 theorems across five modules.
+  implicit binders, an operator two instances in scope may provide, an
+  operator at an instance built from the arguments.
+- **The round-trip suite** gains `Mathlib.Order.Basic` (193 theorems; 33
+  before), and `Mathlib.Logic.Function.Basic` imports 154 (128 before):
+  602 theorems across five modules.
 
 **Remaining:**
 - non-concrete `imax` levels; structure projections

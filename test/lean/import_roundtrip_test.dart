@@ -49,8 +49,9 @@ void main() {
     // the module is dropped by the bulk import's self-check and reported.
     // 100 until 0.51.0: since 0.52.0 a dependent implicit argument solved by
     // pattern unification (`Function.swap`'s `φ`), and universe-polymorphic
-    // constants used at other levels.
-    'Mathlib.Logic.Function.Basic': (theorems: 128, definitions: 5),
+    // constants used at other levels. 154 since 0.57.0: implicit arguments
+    // after the explicit ones, and prelude classes flexible in universe.
+    'Mathlib.Logic.Function.Basic': (theorems: 154, definitions: 5),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -59,9 +60,9 @@ void main() {
     // Since 0.57.0 (0.56.0 imported 33 of its theorems): the prelude's
     // classes at any universe (`LinearOrder(β)`, `β: Type(u)`), instance
     // arguments after the explicit ones, η-expansion binders named apart.
-    // Not: a premise with implicit binders, two instances of one class, an
-    // operator at an instance built from the arguments.
-    'Mathlib.Order.Basic': (theorems: 191, definitions: 1),
+    // Not: a premise with implicit binders, an operator two instances in
+    // scope may provide, or one at an instance built from the arguments.
+    'Mathlib.Order.Basic': (theorems: 193, definitions: 1),
   };
 
   group('round trip', skip: skip, () {

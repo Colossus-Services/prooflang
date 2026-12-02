@@ -380,63 +380,187 @@ final class LeanToIr {
   // Declarations
   // ===================================================================
 
+  /// The prelude classes that provide no operator ProofLang spells (a
+  /// topology, finiteness, decidable equality): an instance of one beside
+  /// an operator's never makes the operator ambiguous. For
+  /// [_refuseOperatorInstance].
+  static const _operatorFreeClasses = {
+    'TopologicalSpace',
+    'Fintype',
+    'DecidableEq',
+  };
+
+  /// The prelude order classes: what may provide `≤`, `<`.
+  static const _orderClasses = {'Preorder', 'PartialOrder', 'LinearOrder'};
+
+  /// The prelude additive classes: what may provide `+`, `-`, `0`.
+  static const _additiveClasses = {
+    'AddMonoid',
+    'AddCommMonoid',
+    'AddGroup',
+    'AddCommGroup',
+    'Ring',
+    'CommRing',
+    'Field',
+  };
+
+  /// The prelude multiplicative classes: what may provide `*`, `/`, `^`,
+  /// `∣`, `1`.
+  static const _multiplicativeClasses = {
+    'Monoid',
+    'CommMonoid',
+    'Group',
+    'CommGroup',
+    'Ring',
+    'CommRing',
+    'Field',
+  };
+
   /// Whether the Lean term [e] (under [s]) mentions a bound variable that is
-  /// neither a type (its type a sort) nor an instance (its type a class): an
-  /// instance argument built from the declaration's other arguments
-  /// (`(lift f inj).toLT`). For [_app]'s operators, which drop their
-  /// instance arguments.
+  /// neither a type (its type a sort, or a family of them: `β : ι → Type`)
+  /// nor an instance ([_isInstanceLike]): an instance argument built from
+  /// the declaration's other arguments (`(lift f inj).toLT`, or an explicit
+  /// `(x : C α)` of a class not known as one, since 0.57.0). An index
+  /// applied to an instance
+  /// binder (`inst i`, of `[inst : ∀ i, LE (β i)]`) is the instance search
+  /// finds too. For [_refuseOperatorInstance].
   bool _builtFromArguments(LeanExpr e, _Scope s) {
-    bool go(LeanExpr x, int depth) => switch (x) {
-      LeanBVar(:final index) =>
-        index >= depth &&
-            () {
-              if (s.isInstance(index - depth)) return false;
-              final type = s.typeOf(index - depth);
-              if (type is IrSort) return false;
-              final (head, _) = appSpine(type);
-              final isClass =
-                  head is IrConst &&
-                  (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
-                      _externs.any((c) => c.ref == head.ref && c.isClass) ||
-                      _classExterns.contains(head.ref));
-              return !isClass;
-            }(),
-      LeanApp(:final fn, :final arg) => go(fn, depth) || go(arg, depth),
-      LeanLam(:final type, :final body) || LeanPi(:final type, :final body) =>
-        go(type, depth) || go(body, depth + 1),
-      LeanLet(:final type, :final value, :final body) =>
-        go(type, depth) || go(value, depth) || go(body, depth + 1),
-      LeanProj(:final target) => go(target, depth),
-      _ => false,
-    };
+    bool go(LeanExpr x, int depth) {
+      switch (x) {
+        case LeanBVar(:final index):
+          if (index < depth) return false;
+          if (_isInstanceLike(index - depth, s)) return false;
+          return !_endsInSort(s.typeOf(index - depth));
+        case LeanApp():
+          final (head, args) = _leanSpine(x);
+          // An instance binder applied to indices: each must be a bound
+          // variable (of the instance term or the declaration).
+          if (head is LeanBVar &&
+              head.index >= depth &&
+              _isInstanceLike(head.index - depth, s)) {
+            return args.any((a) => a is! LeanBVar);
+          }
+          return go(head, depth) || args.any((a) => go(a, depth));
+        case LeanLam(:final type, :final body) ||
+            LeanPi(:final type, :final body):
+          return go(type, depth) || go(body, depth + 1);
+        case LeanLet(:final type, :final value, :final body):
+          return go(type, depth) || go(value, depth) || go(body, depth + 1);
+        case LeanProj(:final target):
+          return go(target, depth);
+        default:
+          return false;
+      }
+    }
+
     return go(e, 0);
   }
 
-  /// Refuses [context] (of [owner]) when two of its entries are of the same
-  /// class (`LE.ext (x y : LE α)`, since 0.57.0): ProofLang's operators
-  /// take their instance by search, so `x ≤ y` under both would mean one
-  /// of them, whatever Lean's term says. For [_theorem].
-  void _refuseInstanceClash(List<IrContextEntry> context, String owner) {
-    // Each class entry's position and type (under the entries before it).
-    final classes = <(int, IrTerm)>[];
-    for (final (j, e) in context.indexed) {
-      final (head, _) = appSpine(e.binder.type);
-      final isClass =
-          head is IrConst &&
-          (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
-              _externs.any((x) => x.ref == head.ref && x.isClass) ||
-              _classExterns.contains(head.ref));
-      if (!isClass) continue;
-      // An earlier one's type, brought under the entries up to this one.
-      for (final (i, t) in classes) {
-        if (shiftLooseBVars(t, j - i) == e.binder.type) {
-          throw _Unsupported(
-            '$owner has two instances of one class (which one an operator '
-            'uses is not stated in ProofLang)',
-          );
-        }
+  /// Whether bound variable [index] of [s] is an instance as Lean takes
+  /// one: an instance binder, or any binder of a known class (Lean makes
+  /// every local of a class type a local instance; the generated Lean's
+  /// `(inst : Group G)` is one). A class outside the prelude is known once
+  /// an instance parameter of an extern named it ([_classExterns]); an
+  /// unknown one counts as a value, which only refuses more. For
+  /// [_builtFromArguments] and [_refuseOperatorInstance].
+  bool _isInstanceLike(int index, _Scope s) {
+    if (s.isInstance(index)) return true;
+    var type = s.typeOf(index);
+    while (type is IrPi) {
+      type = type.body;
+    }
+    final (head, _) = appSpine(type);
+    return head is IrConst &&
+        (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
+            _classExterns.contains(head.ref));
+  }
+
+  /// Whether [type] is a sort or a function type ending in one (a type
+  /// family). For [_builtFromArguments].
+  static bool _endsInSort(IrTerm type) {
+    var t = type;
+    while (t is IrPi) {
+      t = t.body;
+    }
+    return t is IrSort;
+  }
+
+  /// [e]'s head and arguments (`f a b` is `f`, `[a, b]`). For
+  /// [_builtFromArguments].
+  static (LeanExpr, List<LeanExpr>) _leanSpine(LeanExpr e) {
+    final args = <LeanExpr>[];
+    var x = e;
+    while (x is LeanApp) {
+      args.add(x.arg);
+      x = x.fn;
+    }
+    return (x, args.reversed.toList());
+  }
+
+  /// Refuses [lean], an operator ProofLang spells without its instance
+  /// argument [instance] (it is found by search), at carrier [carrier]
+  /// (under [s]), when search may find another one (since 0.57.0):
+  /// - when [instance] is built from the declaration's arguments
+  ///   ([_builtFromArguments]);
+  /// - when another instance binder in scope, over the same carrier, may
+  ///   provide the operator too (`LE.ext`'s `(x y : LE α)`, or `(x : LE α)
+  ///   [Preorder α]`): which one `a ≤ b` means is not stated in ProofLang.
+  ///   A binder of [providers] (prelude classes; null: any but the
+  ///   operator-free ones) or of a class outside the prelude counts, unless
+  ///   it takes more than the carrier (a mixin, `OrderBot α [LE α]`, which
+  ///   provides no operator of its own).
+  ///
+  /// For [_app]'s operators.
+  void _refuseOperatorInstance(
+    String lean,
+    LeanExpr instance,
+    IrTerm carrier,
+    _Scope s, {
+    Set<String>? providers,
+  }) {
+    if (_builtFromArguments(instance, s)) {
+      throw _Unsupported('$lean at an instance built from the arguments');
+    }
+    final used = <int>{};
+    void collect(LeanExpr x, int depth) {
+      switch (x) {
+        case LeanBVar(:final index) when index >= depth:
+          used.add(index - depth);
+        case LeanApp(:final fn, :final arg):
+          collect(fn, depth);
+          collect(arg, depth);
+        case LeanLam(:final type, :final body) ||
+            LeanPi(:final type, :final body):
+          collect(type, depth);
+          collect(body, depth + 1);
+        case LeanProj(:final target):
+          collect(target, depth);
+        default:
       }
-      classes.add((j, e.binder.type));
+    }
+
+    collect(instance, 0);
+    for (var k = 0; k < s.length; k++) {
+      if (used.contains(k)) continue;
+      final (head, classArgs) = appSpine(s.typeOf(k));
+      if (head is! IrConst || classArgs.length != 1) continue;
+      if (classArgs.single != carrier) continue;
+      final prelude = Prelude.byRef(head.ref);
+      // Lean takes any local of a class type as an instance, an explicit
+      // `(x : LE α)` too; a binder `(f : Filter α)` of an extern that is
+      // no class provides nothing.
+      if (!_isInstanceLike(k, s)) continue;
+      final mayProvide = prelude == null
+          ? true
+          : prelude.kind == StdKind.typeClass &&
+                (providers?.contains(prelude.leanName) ??
+                    !_operatorFreeClasses.contains(prelude.leanName));
+      if (mayProvide) {
+        throw _Unsupported(
+          '$lean where two instances may provide it (${s.nameOf(k)} and '
+          'the one used): which one is not stated in ProofLang',
+        );
+      }
     }
   }
 
@@ -492,7 +616,6 @@ final class LeanToIr {
       args.add(kind == ContextKind.instance ? '_' : name);
       type = pi.body;
     }
-    _refuseInstanceClash(context, d.name);
     final statement = _term(type, scope);
     final ref = ConstRef(module, _declName(d.name, keepNamespace: false));
     return IrTheorem(
@@ -538,7 +661,11 @@ final class LeanToIr {
         final domain = _term(pi.type, scope);
         // Classified before the push: [domain] is under the outer scope.
         final isProp = _isProp(domain, scope);
-        final name = scope.push(body.name, domain);
+        final name = scope.push(
+          body.name,
+          domain,
+          instance: pi.info == LeanBinderInfo.instImplicit,
+        );
         params.add(_parameter(name, domain, pi.info, isProp, d.name));
         type = pi.body;
         body = body.body;
@@ -861,11 +988,24 @@ final class LeanToIr {
           op.opClass == IrOpClass.arithmetic ||
           op.opClass == IrOpClass.set;
       if (hasInstance && instance >= 1 && instance < args.length) {
-        if (_builtFromArguments(args[instance], s)) {
-          throw _Unsupported(
-            '${head.name} at an instance built from the arguments',
-          );
-        }
+        _refuseOperatorInstance(
+          head.name,
+          args[instance],
+          arg(0),
+          s,
+          providers: switch (op) {
+            IrBinaryOp.le ||
+            IrBinaryOp.lt ||
+            IrBinaryOp.ge ||
+            IrBinaryOp.gt => _orderClasses,
+            IrBinaryOp.add || IrBinaryOp.sub => _additiveClasses,
+            IrBinaryOp.mul ||
+            IrBinaryOp.div ||
+            IrBinaryOp.pow ||
+            IrBinaryOp.dvd => _multiplicativeClasses,
+            _ => null,
+          },
+        );
       }
       // Partially applied (since 0.52.0: `@Eq α` in `Subrelation r (@Eq
       // α)`, `And p`): η-expanded, `fun x y ↦ x = y`, the missing sides λ
@@ -960,15 +1100,36 @@ final class LeanToIr {
         return bin(IrBinaryOp.mod, 6);
       case 'HPow.hPow':
         return bin(IrBinaryOp.pow, 6);
+      // These drop their instance arguments too: refused at an instance
+      // search may not find ([_refuseOperatorInstance], since 0.57.0).
       case 'Neg.neg':
-        return need(3, () => IrUnary(IrUnaryOp.neg, arg(2)));
+        return need(3, () {
+          _refuseOperatorInstance(
+            head.name,
+            args[1],
+            arg(0),
+            s,
+            providers: _additiveClasses,
+          );
+          return IrUnary(IrUnaryOp.neg, arg(2));
+        });
       // `@abs α lattice addGroup x`: `|x|`. Fully applied only: a bare or
       // partial `abs` (`Monotone abs`) is a constant like any other.
       case 'abs' when args.length == 4:
+        for (final i in [args[1], args[2]]) {
+          _refuseOperatorInstance(head.name, i, arg(0), s);
+        }
         return IrUnary(IrUnaryOp.abs, arg(3));
       // `@Nat.cast R inst n` and `@Int.cast R inst z`, as Lean elaborates
       // `↑n`: the numeric coercion to `R` (fully applied only, as `abs`).
       case 'Nat.cast' || 'Int.cast' when args.length == 3:
+        _refuseOperatorInstance(
+          head.name,
+          args[1],
+          arg(0),
+          s,
+          providers: {..._additiveClasses, ..._multiplicativeClasses},
+        );
         return IrCoe(arg(2), arg(0));
       case 'HasSubset.Subset':
         return bin(IrBinaryOp.subset, 4);
@@ -982,11 +1143,22 @@ final class LeanToIr {
         return bin(IrBinaryOp.compose, 5);
       case 'Membership.mem':
         // Lean 4: `@Membership.mem α γ inst s a` — the collection first.
-        return need(5, () => IrBinary(IrBinaryOp.mem, arg(4), arg(3)));
+        // The carrier is the collection's type `γ`.
+        return need(5, () {
+          _refuseOperatorInstance(head.name, args[2], arg(1), s);
+          return IrBinary(IrBinaryOp.mem, arg(4), arg(3));
+        });
       case 'OfNat.ofNat':
         return need(3, () {
           final n = args[1];
           if (n is! LeanNatLit) throw const _Unsupported('non-literal OfNat');
+          _refuseOperatorInstance(
+            head.name,
+            args[2],
+            arg(0),
+            s,
+            providers: {..._additiveClasses, ..._multiplicativeClasses},
+          );
           return IrNatLit(n.value, arg(0));
         });
       case 'Exists' || 'ExistsUnique':
@@ -1247,6 +1419,9 @@ final class _Scope {
 
   /// Whether bound variable [index] is an instance binder.
   bool isInstance(int index) => _instances[_instances.length - 1 - index];
+
+  /// The number of binders in scope.
+  int get length => _names.length;
 
   String get innermost => _names.last;
 

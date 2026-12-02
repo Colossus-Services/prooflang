@@ -3543,7 +3543,10 @@ final class _ModuleElaborator {
     final sort = Prelude.sorts[name];
     if (sort != null) return _ResolvedSort(sort);
     final std = Prelude.lookup(name);
-    if (std != null) return _ResolvedConst(std.ref, std.type);
+    // A prelude constant's universe (a class's `Type u → Type u`) is
+    // flexible at each use, like any used constant's: rigid, it would clash
+    // with a declaration's own `u` (or with its `Type`).
+    if (std != null) return _ResolvedConst(std.ref, flexibleLevels(std.type));
     _fail(
       SemanticCodes.unknownName,
       span,
@@ -3987,15 +3990,19 @@ final class _ModuleElaborator {
       term = IrApp(term, arg.term, span: span);
       type = instantiate(type.body, arg.term);
     }
-    // Instance arguments after the explicit ones (since 0.57.0:
-    // `DecidableLE(α)`, `DecidableLE (α) [LE α]`) are synthesized, as
-    // Lean's are: holes for Lean's instance search.
+    // Implicit and instance arguments after the explicit ones (since 0.57.0:
+    // `DecidableLE(α)`, `DecidableLE (α) [LE α]`) are filled, as Lean fills
+    // them: an implicit by unification (a metavariable), an instance by
+    // Lean's instance search (a hole).
     var rest = _unifier.whnf(_meta.instantiate(type));
     while (args.isNotEmpty &&
         rest is IrPi &&
-        rest.binder.info == BinderInfo.instance) {
-      term = IrApp(term, const IrHole(), span: span);
-      type = instantiate(rest.body, const IrHole());
+        rest.binder.info != BinderInfo.explicit) {
+      final arg = rest.binder.info == BinderInfo.implicit
+          ? _meta.fresh()
+          : const IrHole();
+      term = IrApp(term, arg, span: span);
+      type = instantiate(rest.body, arg);
       rest = _unifier.whnf(_meta.instantiate(type));
     }
     return (term: term, type: type);
