@@ -537,9 +537,9 @@ mutual inductive Forest:
     nil
     cons(first: Tree, rest: Forest)
 
-mutual theorem a(t: Tree): 0 ≤ 0
+mutual theorem a(t: Tree): 1 = 0
 
-mutual theorem b(f: Forest): 0 ≤ 0
+mutual theorem b(f: Forest): 1 = 0
 
 proof a:
     by:
@@ -551,12 +551,94 @@ proof a:
 proof b:
     by:
         match f with
-        | .nil => exact Nat.le_refl 0
+        | .nil =>
+          have h := b .nil
+          exact h
         | .cons t g =>
           have h := a t
           exact h
 ''');
-    expect(unproved().values.join('\n'), contains('other than on a field'));
+    // False statements, "proved" only by a circular citation: neither is
+    // proved, and the group says why.
+    final reasons = unproved();
+    expect(reasons.keys, containsAll(['M.a', 'M.b']));
+    expect(reasons.values.join('\n'), contains('other than on a field'));
+  });
+
+  test('mutual blocks: other blocks as before, comments, nested and inline '
+      'arms', () async {
+    // Since 0.55.0's review: a mutual theorem's block that is no `match x
+    // with` (`omega`) is run as any block; a comment naming a sibling is no
+    // citation; the top-level arm is taken, not a nested one; an inline
+    // first tactic and a `have … := by` block keep their structure; a
+    // `match` that `cases` declines goes to the prover.
+    final (out, _) = await build('''
+module M
+
+mutual inductive Tree:
+    node(label: ℕ, children: Forest)
+
+mutual inductive Forest:
+    nil
+    cons(first: Tree, rest: Forest)
+
+mutual definition size(t: Tree) → ℕ:
+    match t:
+        node(_, f) ↦ sizeF(f) + 1
+
+mutual definition sizeF(f: Forest) → ℕ:
+    match f:
+        nil ↦ 0
+        cons(t, g) ↦ size(t) + sizeF(g)
+
+mutual theorem a(t: Tree): 0 ≤ size(t)
+
+mutual theorem b(f: Forest): 0 ≤ sizeF(f)
+
+proof a:
+    by:
+        omega
+
+proof b:
+    by:
+        omega
+
+mutual theorem c(t: Tree): 0 < size(t)
+
+mutual theorem d(f: Forest): 0 ≤ sizeF(f)
+
+proof c:
+    by:
+        match t with
+        | .node x f =>
+          -- d on the children is not even needed here
+          simp [size]
+
+proof d:
+    by:
+        match f with
+        | .cons t g =>
+          have ih := d g
+          match g with
+          | .nil => omega
+          | .cons u h => omega
+        | .nil => have h : 0 ≤ 0 := by
+            omega
+          exact h
+
+theorem e(x: Tree, h: 0 < size(x)): 0 < size(x)
+
+proof e:
+    by:
+        match x with
+        | .node a f => exact h
+''', json: true);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    final notVerified = [
+      for (final r in records.cast<Map>())
+        if (r['status'] != 'verified') r['declaration'],
+    ];
+    expect(notVerified, isEmpty, reason: unproved().toString());
   });
 
   test('a mutual group without a function per type says why', () async {

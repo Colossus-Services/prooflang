@@ -912,7 +912,9 @@ final class _TacticParser {
         final c = offset ?? -1;
         final whole = [line, ...lines.sublist(start, i)].join(' ');
         if (byConstructor && constructors.isNotEmpty) {
-          // Not a project type's variable: the prover's, as before.
+          // `cases` with these alternatives; [_step] gives the whole
+          // `match` to the prover, as before, when the variable is no
+          // project type's or `cases` declines it.
           out.add(_Cases(match[1]!, constructors, text: whole));
         } else if (shaped &&
             rest != null &&
@@ -2266,6 +2268,14 @@ final class _Run {
         return _induction(t, g);
       case _Cases(:final text) when text != null && !_onProjectType(t, g):
         return _step(_Finish(text), g);
+      // A bare `cases x` or a `match` (since 0.55.0) that `cases` declines
+      // goes to the prover as a whole, as it did before.
+      case _Cases(:final text?):
+        try {
+          return _cases(t, g);
+        } on _Unsupported {
+          return _step(_Finish(text), g);
+        }
       case _Cases():
         return _cases(t, g);
       case _MatchNat():

@@ -372,6 +372,8 @@ NativeBuildResult buildNative({
       }
     }
     final moduleHash = moduleTextHash(o.text);
+    // The module's mutual groups' case proofs, shared by its theorems.
+    final mutualCases = <String, Object>{};
     for (final a in o.audits) {
       final watch = Stopwatch()..start();
       final hitsBefore = cache?.hits ?? 0;
@@ -385,6 +387,7 @@ NativeBuildResult buildNative({
         cache: cache,
         moduleHash: moduleHash,
         explain: explain,
+        mutualCases: mutualCases,
       );
       // The prover's time only: an answer from the cache took none of it,
       // and would rank the costly proofs as the cheapest.
@@ -589,6 +592,7 @@ String? _proveOne(
   NativeProofCache? cache,
   String moduleHash = '',
   bool explain = false,
+  Map<String, Object>? mutualCases,
 }) {
   // Theorems and instance laws alike: a law's obligation is its statement
   // at the instance's fields.
@@ -652,6 +656,7 @@ String? _proveOne(
       env: kernel.env,
       proved: proved,
       leanName: a.leanName,
+      mutualCasesCache: mutualCases,
     ).prove(a.plan, a.obligation.context, a.obligation.goal);
   } on NotNative catch (e) {
     // At the step it failed at (since 0.37.0); what was tried there, with
