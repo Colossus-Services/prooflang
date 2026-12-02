@@ -975,43 +975,84 @@ final class NativePlanProver {
     IrTerm goal, {
     required String how,
   }) {
-    final typeName = elaborator.constants[inductive];
-    final block = typeName == null ? null : env[typeName];
-    if (typeName == null || block is! InductiveDecl) {
+    // Each member's statement as `Π (t : D), P t`: its domain `D` (a type
+    // of the block, or since 0.56.0 a nested occurrence, `Seq Rose`).
+    final statements = [
+      for (final x in members) _statement(x.context, x.statement),
+    ];
+    final selfStatement = _statement(context, goal);
+    if (statements.any((s) => s is! Pi) || selfStatement is! Pi) {
+      throw const NotNative('a mutual statement not over its type');
+    }
+    final memberDomains = [for (final s in statements) (s as Pi).type];
+    // The block (its first type, a member's domain that is a type itself)
+    // and its recursor's motives' domains: the block's types, then its
+    // nested occurrences.
+    InductiveDecl? root;
+    for (final d in memberDomains) {
+      final t = d is Const ? env[d.name] : null;
+      if (t is InductiveDecl) {
+        final first = env[t.all.first];
+        root = first is InductiveDecl ? first : null;
+        break;
+      }
+    }
+    final rec0 = root == null ? null : env[root.all.first.str('rec')];
+    if (root == null || root.numParams != 0 || rec0 is! RecursorDecl) {
       throw const NotNative('a mutual block not compiled natively');
     }
-    final memberOf = <KName, IrMutualMember>{
-      for (final x in members) ?elaborator.constants[x.inductive]: x,
+    final motiveDomains = <Expr>[];
+    var raw = rec0.type;
+    for (var k = 0; k < rec0.numMotives; k++) {
+      final pi = raw as Pi;
+      final motiveType = pi.type;
+      if (motiveType is! Pi || motiveType.type.hasLooseBVars) {
+        throw const NotNative('a mutual block with indices');
+      }
+      motiveDomains.add(motiveType.type);
+      raw = pi.body;
+    }
+    final memberAt = <int, IrMutualMember>{
+      for (var k = 0; k < motiveDomains.length; k++)
+        if (memberDomains.indexOf(motiveDomains[k]) case final i when i >= 0)
+          k: members[i],
     };
+    final selfK = motiveDomains.indexOf(selfStatement.type);
+    if (selfK < 0) throw const NotNative('a mutual statement not in the block');
     final trueProp = Const(KName.parse('True'), const []);
     final motives = <Expr>[
-      for (final t in block.all)
-        if (memberOf[t] case final member?)
-          switch (_statement(member.context, member.statement)) {
-            Pi(:final name, :final type, :final body) => Lam(name, type, body),
-            _ => throw const NotNative('a mutual statement not over its type'),
-          }
+      for (var k = 0; k < motiveDomains.length; k++)
+        if (memberAt[k] != null)
+          () {
+            final s = statements[members.indexOf(memberAt[k]!)] as Pi;
+            return Lam(s.name, s.type, s.body);
+          }()
         else
-          Lam(KName.parse('t'), Const(t, const []), trueProp),
+          Lam(KName.parse('t'), motiveDomains[k], trueProp),
     ];
     final tc = TypeChecker(env);
-    final recName = typeName.str('rec');
-    final rec = env[recName];
-    if (rec is! RecursorDecl) {
+    // The recursor at the theorem's own type: the block's k-th type's, or
+    // a nested occurrence's (`T₀.rec_1`, …).
+    final types = root.all;
+    final recName = selfK < types.length
+        ? types[selfK].str('rec')
+        : types.first.str('rec_${selfK - types.length + 1}');
+    if (env[recName] is! RecursorDecl) {
       throw NotNative('mutual induction: no recursor $recName');
     }
     // Into `Prop`.
-    final levels = rec.levelParams.isEmpty ? const <Level>[] : [Level.zero];
-    var recType = instantiateLevels(rec.type, rec.levelParams, levels);
+    final levels = rec0.levelParams.isEmpty ? const <Level>[] : [Level.zero];
+    var recType = instantiateLevels(rec0.type, rec0.levelParams, levels);
     Expr proof = Const(recName, levels);
     for (final motive in motives) {
       final pi = tc.whnf(recType) as Pi;
       proof = App(proof, motive);
       recType = instantiate1(pi.body, motive);
     }
-    for (final t in block.all) {
-      final member = memberOf[t];
-      final ind = env[t];
+    for (var k = 0; k < motiveDomains.length; k++) {
+      final member = memberAt[k];
+      final head = appHead(motiveDomains[k]);
+      final ind = head is Const ? env[head.name] : null;
       if (ind is! InductiveDecl) {
         throw const NotNative('a mutual block not compiled natively');
       }
@@ -1037,10 +1078,7 @@ final class NativePlanProver {
           if (w is! Pi) break;
           final x = tc.mkLocal(w.name, w.type);
           final fieldType = tc.whnf(w.type);
-          final head = appHead(fieldType);
-          if (binders.length < nf &&
-              head is Const &&
-              block.all.contains(head.name)) {
+          if (binders.length < nf && motiveDomains.contains(fieldType)) {
             recursiveFields.add(binders.length);
           }
           // A function into a block type (a reflexive field) has a
@@ -1051,8 +1089,7 @@ final class NativePlanProver {
             while (codomain is Pi) {
               codomain = codomain.body;
             }
-            final inner = appHead(codomain);
-            if (inner is Const && block.all.contains(inner.name)) {
+            if (motiveDomains.contains(codomain)) {
               throw const NotNative(
                 'mutual induction over a reflexive field (a function into '
                 'a type of the block)',

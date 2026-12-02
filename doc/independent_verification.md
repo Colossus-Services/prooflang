@@ -117,6 +117,7 @@ Measured:
 | Families example (since 0.48.0) | 15/15 (10/10 before 0.54.0) | 15/15 | nothing: `length`, `total` and `allBelow` on vectors link by proof, and `head` (a match at the index `n + 1`) by the index equation |
 | Branching example (since 0.49.0) | 10/10 | 10/10 | nothing: definitions on a reflexive type link by proof |
 | Forests example (since 0.53.0) | 16/16 | 16/16 | nothing: each mutual group links by proof, all its members at once, by the block recursor |
+| Roses example (since 0.56.0) | 10/10 | 10/10 | nothing: each pair over a nested type links by proof, a motive per nested occurrence |
 
 Every example project now verifies strictly, so CI runs no
 `--trust-elaboration`. Since 0.48.0 a theorem's implicit binders (`{n ∈
@@ -303,8 +304,11 @@ statement linking and pins like any certificate.
       field being that field's hypothesis. A mutual induction is the block
       recursor into `Prop`, the group's statements its motives; it proves
       the whole group at once, citing none of it.
-    - A `match` on a nested type is left to Lean. So is a statement with an
-      argument left to inference (a written-out vector's implicit lengths).
+    - Since 0.56.0, on a **nested** type (`Rose` in `Seq(Rose)`): a
+      `mutual definition` group with one function per motive of the
+      recursor, a nested occurrence's (`sizes(ks: Seq(Rose))`) by its own
+      recursor (`Rose.rec_1`). Mutual induction, mutual `by:` blocks and
+      `cases` take the same motives.
   - **Structures and classes** link by digest as Lean declares them: the
     type, `S.mk`, and one projection per field. A parent (`Ext extends
     Base`) is the subobject field `toBase`, and an inherited field access
