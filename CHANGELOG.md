@@ -1,3 +1,37 @@
+## 0.57.0
+
+The Lean importer reaches order theory. The round-trip suite gains
+`Mathlib.Order.Basic`: 191 theorems imported, self-checked, and each
+kernel-verified through the generated Lean (0.56.0 imported 33 of them).
+In all, the suite covers 574 theorems across five modules; the four
+earlier modules keep their counts.
+
+- **The front end:**
+  - **The prelude's classes at any universe.** `Preorder`, `LinearOrder`,
+    `Monoid`, … are `(α: Type(u)) → Type(u)`, as Mathlib's are, their `u`
+    a used constant's (flexible at each use); `Type → Type` before, so
+    `LinearOrder(β)` at `β: Type(u)` was a type mismatch.
+  - **Instance arguments after the explicit ones** are filled (holes for
+    Lean's instance search), as Lean fills them: `DecidableLE(α)`, whose
+    `[LE α]` follows `α`, is a type.
+- **The importer:**
+  - **η-expansion binders are named apart** from the variables in scope
+    (`λ x' ↦ …` under a theorem's own `x`, which it shadowed).
+  - **Refused, with the reason**, three cases where the printed ProofLang
+    would mean something else in Lean although its hash matched (the
+    self-check compares hashes, which do not record instances):
+    - an extern with a premise that has implicit binders (`le : ∀ ⦃x y⦄,
+      …`), as a theorem's has been since 0.52.0;
+    - a theorem with two instances of one class (`LE.ext (x y : LE α)`):
+      ProofLang's operators take their instance by search, so which one
+      `≤` uses is not stated;
+    - an operator at an instance built from the declaration's arguments
+      (`(lift f inj).toLT`), which instance search does not find.
+- **Not done** from the plan: structure projections on structures with
+  parents, non-concrete `imax` levels, and quoted Lean names. None of them
+  blocked `Mathlib.Order.Basic`; its remaining refusals are mostly
+  instance parameters of classes ProofLang cannot name (`StrongLT`'s).
+
 ## 0.56.0
 
 Nested types without Lean. A rose tree (a node's children are a sequence

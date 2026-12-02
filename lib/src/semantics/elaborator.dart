@@ -3987,6 +3987,17 @@ final class _ModuleElaborator {
       term = IrApp(term, arg.term, span: span);
       type = instantiate(type.body, arg.term);
     }
+    // Instance arguments after the explicit ones (since 0.57.0:
+    // `DecidableLE(α)`, `DecidableLE (α) [LE α]`) are synthesized, as
+    // Lean's are: holes for Lean's instance search.
+    var rest = _unifier.whnf(_meta.instantiate(type));
+    while (args.isNotEmpty &&
+        rest is IrPi &&
+        rest.binder.info == BinderInfo.instance) {
+      term = IrApp(term, const IrHole(), span: span);
+      type = instantiate(rest.body, const IrHole());
+      rest = _unifier.whnf(_meta.instantiate(type));
+    }
     return (term: term, type: type);
   }
 

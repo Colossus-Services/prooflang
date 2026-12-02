@@ -87,6 +87,24 @@ void main() {
     expect(types.every((ty) => ty == Prelude.real.term), isTrue);
   });
 
+  test('a prelude class at any universe (0.57.0)', () {
+    // `Preorder(α)` at `α: Type(u)`: Mathlib's classes are polymorphic.
+    final c = compileOne('theorem t(α: Type(u), h: Preorder(α)): true\n');
+    expectClean(c);
+  });
+
+  test('an instance argument after the explicit ones is filled (0.57.0)', () {
+    // `IsLow(α)`: its `[Preorder(α)]` comes after `α`, as Lean fills it.
+    final c = compileOne(
+      'extern IsLow(α: Type, i: Preorder(α)) → Prop = IsLow from M\n'
+      'theorem t(α: Type, h: Preorder(α), p: IsLow(α)): IsLow(α)\n',
+    );
+    expect(
+      errorCodes(c).where((e) => e != TypeCodes.deferredToLean.id),
+      isEmpty,
+    );
+  });
+
   test('a mismatch that is not about levels is still one', () {
     final c = compileOne(
       'extern Setoid(α: Sort(u)) → Sort(max(1, u)) = Setoid from Init.Core\n'

@@ -882,6 +882,60 @@ void main() {
       expect(outcome.source, contains('P((λ x: α ↦ λ y: α ↦ x = y))'));
     });
 
+    test('η-expansion names its binders apart (0.57.0)', () {
+      // ∀ (α : Type) (x : α) (P : (α → α → Prop) → Prop), P (@Eq α) → x = x:
+      // the λ's first binder is not `x`, the theorem's own.
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'x',
+              bvar(0),
+              pi(
+                'P',
+                pi('r', pi('a', bvar(1), pi('b', bvar(2), prop)), prop),
+                pi(
+                  'h',
+                  app(bvar(0), [
+                    app(c('Eq', [one]), [bvar(2)]),
+                  ]),
+                  app(c('Eq', [one]), [bvar(3), bvar(2), bvar(2)]),
+                ),
+              ),
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, isNot(contains('λ x: α')));
+    });
+
+    test('two instances of one class are refused (0.57.0)', () {
+      // ∀ (α : Type) (x y : Preorder α), True: which one `≤` would use is
+      // not stated in ProofLang.
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'x',
+              app(c('Preorder', [one]), [bvar(0)]),
+              pi('y', app(c('Preorder', [one]), [bvar(1)]), c('True')),
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.theorems, isEmpty);
+      expect('${r.problems}', contains('two instances of one class'));
+    });
+
     test('a partial heterogeneous operator takes its own operand type', () {
       // `@HPow.hPow ℝ ℕ ℝ inst x` is `λ y: ℕ, x ^ y` (ℕ, the second type
       // argument), not `λ y: ℝ, …` (rpow).

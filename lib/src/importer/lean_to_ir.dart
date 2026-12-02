@@ -380,6 +380,66 @@ final class LeanToIr {
   // Declarations
   // ===================================================================
 
+  /// Whether the Lean term [e] (under [s]) mentions a bound variable that is
+  /// neither a type (its type a sort) nor an instance (its type a class): an
+  /// instance argument built from the declaration's other arguments
+  /// (`(lift f inj).toLT`). For [_app]'s operators, which drop their
+  /// instance arguments.
+  bool _builtFromArguments(LeanExpr e, _Scope s) {
+    bool go(LeanExpr x, int depth) => switch (x) {
+      LeanBVar(:final index) =>
+        index >= depth &&
+            () {
+              if (s.isInstance(index - depth)) return false;
+              final type = s.typeOf(index - depth);
+              if (type is IrSort) return false;
+              final (head, _) = appSpine(type);
+              final isClass =
+                  head is IrConst &&
+                  (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
+                      _externs.any((c) => c.ref == head.ref && c.isClass) ||
+                      _classExterns.contains(head.ref));
+              return !isClass;
+            }(),
+      LeanApp(:final fn, :final arg) => go(fn, depth) || go(arg, depth),
+      LeanLam(:final type, :final body) || LeanPi(:final type, :final body) =>
+        go(type, depth) || go(body, depth + 1),
+      LeanLet(:final type, :final value, :final body) =>
+        go(type, depth) || go(value, depth) || go(body, depth + 1),
+      LeanProj(:final target) => go(target, depth),
+      _ => false,
+    };
+    return go(e, 0);
+  }
+
+  /// Refuses [context] (of [owner]) when two of its entries are of the same
+  /// class (`LE.ext (x y : LE α)`, since 0.57.0): ProofLang's operators
+  /// take their instance by search, so `x ≤ y` under both would mean one
+  /// of them, whatever Lean's term says. For [_theorem].
+  void _refuseInstanceClash(List<IrContextEntry> context, String owner) {
+    // Each class entry's position and type (under the entries before it).
+    final classes = <(int, IrTerm)>[];
+    for (final (j, e) in context.indexed) {
+      final (head, _) = appSpine(e.binder.type);
+      final isClass =
+          head is IrConst &&
+          (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
+              _externs.any((x) => x.ref == head.ref && x.isClass) ||
+              _classExterns.contains(head.ref));
+      if (!isClass) continue;
+      // An earlier one's type, brought under the entries up to this one.
+      for (final (i, t) in classes) {
+        if (shiftLooseBVars(t, j - i) == e.binder.type) {
+          throw _Unsupported(
+            '$owner has two instances of one class (which one an operator '
+            'uses is not stated in ProofLang)',
+          );
+        }
+      }
+      classes.add((j, e.binder.type));
+    }
+  }
+
   IrTheorem _theorem(LeanDecl d) {
     // Universe parameters are fine: sorts convert with their levels, and
     // Lean infers the instantiation of every universe-polymorphic use.
@@ -408,7 +468,11 @@ final class LeanToIr {
           : (_isProp(domain, scope)
                 ? ContextKind.hypothesis
                 : ContextKind.variable);
-      final name = scope.push(pi.name, domain);
+      final name = scope.push(
+        pi.name,
+        domain,
+        instance: kind == ContextKind.instance,
+      );
       // Variables and hypotheses (`{h: n > 0}`) alike; an instance entry
       // stays explicit, as ProofLang's IR keeps it.
       final implicit =
@@ -428,6 +492,7 @@ final class LeanToIr {
       args.add(kind == ContextKind.instance ? '_' : name);
       type = pi.body;
     }
+    _refuseInstanceClash(context, d.name);
     final statement = _term(type, scope);
     final ref = ConstRef(module, _declName(d.name, keepNamespace: false));
     return IrTheorem(
@@ -607,11 +672,22 @@ final class LeanToIr {
     var type = c.type;
     while (type is LeanPi) {
       final pi = type;
+      // A premise with implicit binders of its own (`le : ∀ ⦃x y⦄, …`): its
+      // ProofLang `∀` is explicit, and Lean's implicit lambdas then meet it
+      // (since 0.57.0, as for a theorem's since 0.52.0).
+      for (var t = pi.type; t is LeanPi; t = t.body) {
+        if (!t.info.isExplicit && t.info != LeanBinderInfo.instImplicit) {
+          throw _Unsupported(
+            '$lean has a premise with implicit binders (${pi.name})',
+          );
+        }
+      }
       final domain = _term(pi.type, scope);
       final isProp = _isProp(domain, scope);
       final name = scope.push(
         _binderName(pi.name) == 'x' ? 'a' : pi.name,
         domain,
+        instance: pi.info == LeanBinderInfo.instImplicit,
       );
       params.add(_parameter(name, domain, pi.info, isProp, lean));
       type = pi.body;
@@ -674,13 +750,21 @@ final class LeanToIr {
       case LeanApp():
         final (head, args) = e.spine;
         return _app(head, args, s);
-      case LeanLam(:final name, :final type, :final body):
+      case LeanLam(:final name, :final info, :final type, :final body):
         final t = _term(type, s);
-        final inner = s.child(name, t);
+        final inner = s.child(
+          name,
+          t,
+          instance: info == LeanBinderInfo.instImplicit,
+        );
         return IrLam(IrBinder(inner.innermost, t), _term(body, inner));
       case LeanPi(:final name, :final info, :final type, :final body):
         final t = _term(type, s);
-        final inner = s.child(name, t);
+        final inner = s.child(
+          name,
+          t,
+          instance: info == LeanBinderInfo.instImplicit,
+        );
         final b = _term(body, inner);
         // A non-dependent proposition is an implication (no binder in IR:
         // shift the body's indices down past the removed binder), when its
@@ -761,6 +845,28 @@ final class LeanToIr {
     }
 
     IrTerm bin(IrBinaryOp op, int arity) {
+      // The operator's type and instance arguments are dropped: ProofLang's
+      // operator finds its instance by search. One built from the
+      // declaration's arguments (since 0.57.0: `LT α` from `f` and its
+      // injectivity) is not what search finds: not imported.
+      // The instance is the argument before the operands, after the types
+      // (`@LE.le α inst`, `@HAdd.hAdd α β γ inst`); `Eq` and the
+      // connectives have none. A type argument may well mention a value
+      // (`@Eq (β a)`).
+      final instance = arity - 3;
+      // Only relations, arithmetic and sets take an instance (composition
+      // and products take types alone).
+      final hasInstance =
+          op.opClass == IrOpClass.relation ||
+          op.opClass == IrOpClass.arithmetic ||
+          op.opClass == IrOpClass.set;
+      if (hasInstance && instance >= 1 && instance < args.length) {
+        if (_builtFromArguments(args[instance], s)) {
+          throw _Unsupported(
+            '${head.name} at an instance built from the arguments',
+          );
+        }
+      }
       // Partially applied (since 0.52.0: `@Eq α` in `Subrelation r (@Eq
       // α)`, `And p`): η-expanded, `fun x y ↦ x = y`, the missing sides λ
       // binders of the carrier's type (`α`, the first argument), or `Prop`
@@ -783,22 +889,24 @@ final class LeanToIr {
           (logic || args.length >= arity - 2)) {
         final left = logic ? IrSort.prop : arg(0);
         final right = logic ? IrSort.prop : (heterogeneous ? arg(1) : arg(0));
+        // The binders named apart from the variables in scope (since
+        // 0.57.0: `λ x ↦ …` under a theorem's own `x` shadowed it).
+        final xScope = s.child('x', left);
+        final x = xScope.innermost;
         if (missing == 2) {
+          final y = xScope.child('y', right).innermost;
           return IrLam(
-            IrBinder('x', left),
+            IrBinder(x, left),
             IrLam(
-              IrBinder('y', shiftLooseBVars(right, 1)),
-              IrBinary(op, const IrBVar(1, 'x'), const IrBVar(0, 'y')),
+              IrBinder(y, shiftLooseBVars(right, 1)),
+              IrBinary(op, IrBVar(1, x), IrBVar(0, y)),
             ),
           );
         }
+        final y = s.child('y', right).innermost;
         return IrLam(
-          IrBinder('y', right),
-          IrBinary(
-            op,
-            shiftLooseBVars(arg(arity - 2), 1),
-            const IrBVar(0, 'y'),
-          ),
+          IrBinder(y, right),
+          IrBinary(op, shiftLooseBVars(arg(arity - 2), 1), IrBVar(0, y)),
         );
       }
       return need(arity, () => IrBinary(op, arg(arity - 2), arg(arity - 1)));
@@ -1126,9 +1234,19 @@ final class _Scope {
   final List<String> _names;
   final List<IrTerm> _types;
 
-  _Scope([List<String>? names, List<IrTerm>? types])
+  /// Which binders are Lean instance binders (`[inst : LE α]`), by
+  /// position (since 0.57.0): what an operator's instance argument may be
+  /// ([LeanToIr._builtFromArguments]).
+  final List<bool> _instances;
+
+  _Scope([List<String>? names, List<IrTerm>? types, List<bool>? instances])
     : _names = names ?? [],
-      _types = types ?? [];
+      _types = types ?? [],
+      _instances =
+          instances ?? List.filled((names ?? []).length, false, growable: true);
+
+  /// Whether bound variable [index] is an instance binder.
+  bool isInstance(int index) => _instances[_instances.length - 1 - index];
 
   String get innermost => _names.last;
 
@@ -1148,17 +1266,18 @@ final class _Scope {
   }
 
   /// Adds a binder to this scope (for telescopes) and returns its name.
-  String push(String lean, IrTerm type) {
+  String push(String lean, IrTerm type, {bool instance = false}) {
     final n = _fresh(lean);
     _names.add(n);
     _types.add(type);
+    _instances.add(instance);
     return n;
   }
 
   /// A copy of this scope with one more binder.
-  _Scope child(String lean, IrTerm type) {
-    final c = _Scope([..._names], [..._types]);
-    c.push(lean, type);
+  _Scope child(String lean, IrTerm type, {bool instance = false}) {
+    final c = _Scope([..._names], [..._types], [..._instances]);
+    c.push(lean, type, instance: instance);
     return c;
   }
 }

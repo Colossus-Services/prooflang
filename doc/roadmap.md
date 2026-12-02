@@ -136,6 +136,15 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - **The round-trip suite** gains `Mathlib.Logic.Relation` (163 theorems), and
   `Mathlib.Logic.Function.Basic` imports 128 (100 before).
 
+**Done in 0.57.0:**
+- **The prelude's classes at any universe**, and instance arguments after
+  the explicit ones filled, as Lean's are.
+- **Refused**, as meaning something else in Lean: an extern's premise with
+  implicit binders, two instances of one class, an operator at an instance
+  built from the arguments.
+- **The round-trip suite** gains `Mathlib.Order.Basic` (191 theorems; 33
+  before): 574 theorems across five modules.
+
 **Remaining:**
 - non-concrete `imax` levels; structure projections
 - Lean names with no ProofLang spelling (`Bool.not`)

@@ -56,6 +56,12 @@ void main() {
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
     // (`casesOn`, `recOn`) or takes a premise with implicit binders.
     'Mathlib.Logic.Relation': (theorems: 163, definitions: 6),
+    // Since 0.57.0 (0.56.0 imported 33 of its theorems): the prelude's
+    // classes at any universe (`LinearOrder(β)`, `β: Type(u)`), instance
+    // arguments after the explicit ones, η-expansion binders named apart.
+    // Not: a premise with implicit binders, two instances of one class, an
+    // operator at an instance built from the arguments.
+    'Mathlib.Order.Basic': (theorems: 191, definitions: 1),
   };
 
   group('round trip', skip: skip, () {

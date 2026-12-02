@@ -107,10 +107,19 @@ abstract final class Prelude {
     leanImports: imports,
   );
 
+  /// `(α: Type(u)) → Type(u)`: a class over a type of any universe, as
+  /// Mathlib's are (`LinearOrder.{u} (α : Type u)`, since 0.57.0; `Type →
+  /// Type` before). Its `u` is a used constant's own universe variable,
+  /// flexible at each use, so `LinearOrder(β)` at `β: Type(u_3)` checks.
+  static const _classType = IrPi(
+    IrBinder('α', IrSort(LevelSucc(LevelParam('u')))),
+    IrSort(LevelSucc(LevelParam('u'))),
+  );
+
   static StdEntry _class(String name, String import) => StdEntry(
     ref: ConstRef.std(name),
     aliases: [name],
-    type: _typeToType,
+    type: _classType,
     leanName: name,
     kind: StdKind.typeClass,
     leanImports: [import],
