@@ -1313,20 +1313,43 @@ final class _ModuleElaborator {
     return [for (var i = start; member(i); i++) _decls[i] as IrTheorem];
   }
 
-  /// The inductive type a mutual theorem [t] is about, when its context is
-  /// one variable of a project inductive type without parameters or
-  /// indices (`t: Tree`); null otherwise. For [_mutualInductionProof].
-  IrInductive? _mutualSubject(IrTheorem t) {
+  /// The type a mutual theorem [t] is about, when its context is one
+  /// variable of a project inductive type without indices, at closed
+  /// parameters (`t: Tree`, or since 0.56.0 `ts: Seq(Rose)`, a nested
+  /// occurrence): the type, its declaration and its parameters; null
+  /// otherwise. For [_mutualInductionProof] and [_mutualTactics].
+  ({IrTerm type, IrInductive decl, List<IrTerm> params})? _mutualSubject(
+    IrTheorem t,
+  ) {
     if (t.context.length != 1 ||
         t.context.single.kind != ContextKind.variable) {
       return null;
     }
     final type = _unifier.whnf(t.context.single.binder.type);
-    final decl = type is IrConst ? env[type.ref]?.decl : null;
-    if (decl is! IrInductive || decl.params.isNotEmpty || decl.indexed) {
+    final (head, args) = appSpine(type);
+    final decl = head is IrConst ? env[head.ref]?.decl : null;
+    if (decl is! IrInductive ||
+        decl.indexed ||
+        args.length != decl.params.length ||
+        args.any(hasLooseBVars)) {
       return null;
     }
-    return decl;
+    return (type: type, decl: decl, params: args);
+  }
+
+  /// [t], under [under] bound variables of its own and the [params.length]
+  /// parameters of an inductive type around them (a constructor's field
+  /// type), with the parameters replaced by [params] (closed, outermost
+  /// first): `Seq(α)`'s `tail: Seq(α)` at `α := Rose`. For [_mutualCases].
+  static IrTerm _atParams(IrTerm t, int under, List<IrTerm> params) {
+    if (params.isEmpty) return t;
+    final np = params.length;
+    return transformTerm(t, (x, depth) {
+      if (x is! IrBVar || x.index < depth + under) return null;
+      final k = x.index - depth - under;
+      if (k < np) return params[np - 1 - k];
+      return IrBVar(x.index - np, x.name, span: x.span);
+    });
   }
 
   /// `strategy induction(on = t)` [spec] on the mutual theorem [d] of
@@ -1349,27 +1372,28 @@ final class _ModuleElaborator {
         TypeCodes.typeMismatch,
         span,
         "induction in a mutual group needs the theorem to be about one "
-        'variable of an inductive type without parameters or indices '
+        'variable of an inductive type without indices, at closed '
+        'parameters '
         "(`mutual theorem ${d.ref.name}(t: T): …`), and 'on' to name it",
         hints: ['state any other assumption inside the statement'],
       );
     }
     // The type each theorem of the group is about.
-    final theoremOf = <ConstRef, ConstRef>{};
+    final theoremOf = <IrTerm, ConstRef>{};
     for (final t in group) {
       final s = _mutualSubject(t);
       if (s == null) continue;
-      if (theoremOf.containsKey(s.ref)) {
+      if (theoremOf.containsKey(s.type)) {
         _fail(
           TypeCodes.typeMismatch,
           span,
-          "two theorems of this mutual group, '${theoremOf[s.ref]!.name}' "
-          "and '${t.ref.name}', are about ${s.ref.name}: a mutual induction "
-          'has one statement per type',
+          "two theorems of this mutual group, '${theoremOf[s.type]!.name}' "
+          "and '${t.ref.name}', are about ${_pp(s.type)}: a mutual "
+          'induction has one statement per type',
           hints: ['state them as one theorem with ∧'],
         );
       }
-      theoremOf[s.ref] = t.ref;
+      theoremOf[s.type] = t.ref;
     }
     final statementOf = {for (final t in group) t.ref: t.statement};
     // Every member's cases: its own, and its siblings' (the block
@@ -1377,11 +1401,11 @@ final class _ModuleElaborator {
     final members = <IrMutualMember>[];
     for (final t in group) {
       final s = _mutualSubject(t);
-      if (s == null || theoremOf[s.ref] != t.ref) continue;
+      if (s == null || theoremOf[s.type] != t.ref) continue;
       members.add(
         IrMutualMember(
           t.ref,
-          s.ref,
+          s.decl.ref,
           t.context,
           t.statement,
           _mutualCases(t, s, theoremOf, statementOf),
@@ -1389,7 +1413,7 @@ final class _ModuleElaborator {
       );
     }
     return IrMutualInductionProof(
-      subject.ref,
+      subject.decl.ref,
       members.firstWhere((m) => m.theorem == d.ref).cases,
       members,
       span: spec.span,
@@ -1408,12 +1432,12 @@ final class _ModuleElaborator {
     Map<String, ProofDecl> proofs,
   ) {
     if (_mutualSubject(d) == null) return null;
-    final theoremOf = <ConstRef, ConstRef>{};
+    final theoremOf = <IrTerm, ConstRef>{};
     for (final t in group) {
       final s = _mutualSubject(t);
       if (s == null) continue;
-      if (theoremOf.containsKey(s.ref)) return null;
-      theoremOf[s.ref] = t.ref;
+      if (theoremOf.containsKey(s.type)) return null;
+      theoremOf[s.type] = t.ref;
     }
     final statementOf = {for (final t in group) t.ref: t.statement};
     final members = <IrMutualMember>[];
@@ -1424,7 +1448,7 @@ final class _ModuleElaborator {
       members.add(
         IrMutualMember(
           t.ref,
-          s.ref,
+          s.decl.ref,
           t.context,
           t.statement,
           _mutualCases(t, s, theoremOf, statementOf),
@@ -1469,23 +1493,58 @@ final class _ModuleElaborator {
   /// [statementOf]). For [_mutualInductionProof].
   List<IrMutualCase> _mutualCases(
     IrTheorem d,
-    IrInductive subject,
-    Map<ConstRef, ConstRef> theoremOf,
+    ({IrTerm type, IrInductive decl, List<IrTerm> params}) subjectOf,
+    Map<IrTerm, ConstRef> theoremOf,
     Map<ConstRef, IrTerm> statementOf,
   ) {
+    final subject = subjectOf.decl;
+    final params = subjectOf.params;
     final cases = <IrMutualCase>[];
-    final block = _mutualBlockOf(subject);
+    // The block the recursion is over: the subject's own, or (a nested
+    // occurrence, since 0.56.0: `Seq(Rose)`) its arguments' type's.
+    IrInductive? root = subject;
+    if (params.isNotEmpty) {
+      root = null;
+      for (final p in params) {
+        if (appSpine(p).$1 case IrConst(:final ref)
+            when env[ref]?.decl is IrInductive) {
+          root = env[ref]!.decl as IrInductive;
+          break;
+        }
+      }
+    }
+    // The subject's own block always (`Seq(ℕ)`'s `tail: Seq(ℕ)`), and the
+    // nested occurrence's root block when there is one.
+    final block = {
+      ..._mutualBlockOf(subject),
+      if (root != null) ..._mutualBlockOf(root),
+    };
+    // Whether [t] is a type of the block or a nested occurrence of one
+    // (`Seq(Rose)`): a field of it is a structural recursion Lean accepts.
+    bool inBlock(IrTerm t) {
+      final (head, args) = appSpine(t);
+      if (head is! IrConst) return false;
+      if (block.contains(head.ref)) return true;
+      return args.any((a) {
+        final h = appSpine(a).$1;
+        return h is IrConst && block.contains(h.ref);
+      });
+    }
+
     for (final ctor in subject.constructors) {
       final nf = ctor.fields.length;
+      // The fields' types at the subject's parameters.
+      final fieldTypes = [
+        for (var q = 0; q < nf; q++)
+          _atParams(ctor.fields[q].binder.type, q, params),
+      ];
       final hypothesisFields = <int>[];
       final hypothesisTheorems = <ConstRef>[];
       for (var q = 0; q < nf; q++) {
-        final type = _unifier.whnf(ctor.fields[q].binder.type);
-        if (type is! IrConst) continue;
-        final sibling = theoremOf[type.ref];
-        // Only a type of the same mutual block (or the type itself) is a
-        // structural recursion Lean accepts.
-        if (sibling == null || !block.contains(type.ref)) continue;
+        final type = _unifier.whnf(fieldTypes[q]);
+        if (hasLooseBVars(type)) continue;
+        final sibling = theoremOf[type];
+        if (sibling == null || !inBlock(type)) continue;
         hypothesisFields.add(q);
         hypothesisTheorems.add(sibling);
       }
@@ -1507,6 +1566,7 @@ final class _ModuleElaborator {
       final goal = instantiate(
         d.statement,
         mkApps(IrConst(constructorRef), [
+          ...params,
           for (var q = 0; q < nf; q++)
             IrBVar(nf - 1 - q + nh, ctor.fields[q].binder.name),
         ]),
@@ -1515,7 +1575,7 @@ final class _ModuleElaborator {
         IrMutualCase(
           constructorRef,
           [for (final f in ctor.fields) f.binder.name],
-          [for (final f in ctor.fields) f.binder.type],
+          fieldTypes,
           hypothesisFields,
           hypothesisTheorems,
           hypothesisTypes,

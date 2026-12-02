@@ -1,0 +1,28 @@
+module RosesAutomated
+
+-- The theorems of Roses.prooflang with ProofLang's induction strategy
+-- instead of Lean tactic blocks: a tree's case has the sequence theorem
+-- at its children, a sequence's the tree theorem at its first tree and
+-- its own at the rest. Compare COMPARISON.md.
+
+import Roses
+
+theorem size_pos(r: Roses.Rose): 0 < Roses.size(r)
+
+proof size_pos: strategy automatic
+
+mutual theorem size_bump(r: Roses.Rose): Roses.size(Roses.bump(r)) = Roses.size(r)
+
+mutual theorem sizes_bumps(ks: Roses.Seq(Roses.Rose)): Roses.sizes(Roses.bumps(ks)) = Roses.sizes(ks)
+
+proof size_bump: strategy induction(on = r)
+
+proof sizes_bumps: strategy induction(on = ks)
+
+mutual theorem total_bump(r: Roses.Rose): Roses.total(Roses.bump(r)) = Roses.total(r) + Roses.size(r)
+
+mutual theorem totals_bumps(ks: Roses.Seq(Roses.Rose)): Roses.totals(Roses.bumps(ks)) = Roses.totals(ks) + Roses.sizes(ks)
+
+proof total_bump: strategy induction(on = r)
+
+proof totals_bumps: strategy induction(on = ks)

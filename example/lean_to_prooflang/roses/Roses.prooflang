@@ -1,0 +1,99 @@
+module Roses
+
+-- Rose trees: a node has a label and any number of children, kept in a
+-- sequence of trees (a *nested* type: `Rose` occurs inside `Seq(Rose)`).
+-- Functions on them come in pairs, one on a tree and one on a sequence of
+-- trees, defined together; so do the theorems. The proofs are Lean tactic
+-- blocks, those of Baseline.lean word for word. Compare COMPARISON.md and
+-- RosesAutomated.prooflang.
+
+-- No elements, or one and more.
+inductive Seq(α: Type):
+    empty
+    more(head: α, tail: Seq(α))
+
+-- A labelled node and its children.
+inductive Rose:
+    node(label: ℕ, kids: Seq(Rose))
+
+-- The number of nodes.
+mutual definition size(r: Rose) → ℕ:
+    match r:
+        node(_, ks) ↦ sizes(ks) + 1
+
+mutual definition sizes(ks: Seq(Rose)) → ℕ:
+    match ks:
+        empty ↦ 0
+        more(r, rest) ↦ size(r) + sizes(rest)
+
+-- The sum of the labels.
+mutual definition total(r: Rose) → ℕ:
+    match r:
+        node(x, ks) ↦ x + totals(ks)
+
+mutual definition totals(ks: Seq(Rose)) → ℕ:
+    match ks:
+        empty ↦ 0
+        more(r, rest) ↦ total(r) + totals(rest)
+
+-- Every label one more.
+mutual definition bump(r: Rose) → Rose:
+    match r:
+        node(x, ks) ↦ node(x + 1, bumps(ks))
+
+mutual definition bumps(ks: Seq(Rose)) → Seq(Rose):
+    match ks:
+        empty ↦ empty
+        more(r, rest) ↦ more(bump(r), bumps(rest))
+
+-- A tree has at least one node.
+theorem size_pos(r: Rose): 0 < size(r)
+
+proof size_pos:
+    by:
+        match r with
+        | .node x ks => simp [size]
+
+-- Bumping keeps the shape.
+mutual theorem size_bump(r: Rose): size(bump(r)) = size(r)
+
+mutual theorem sizes_bumps(ks: Seq(Rose)): sizes(bumps(ks)) = sizes(ks)
+
+proof size_bump:
+    by:
+        match r with
+        | .node x ks =>
+          have ih := sizes_bumps ks
+          simp only [bump, size, ih]
+
+proof sizes_bumps:
+    by:
+        match ks with
+        | .empty => simp only [bumps]
+        | .more r rest =>
+          have ih₁ := size_bump r
+          have ih₂ := sizes_bumps rest
+          simp only [bumps, sizes, ih₁, ih₂]
+
+-- Bumping adds one per node to the sum.
+mutual theorem total_bump(r: Rose): total(bump(r)) = total(r) + size(r)
+
+mutual theorem totals_bumps(ks: Seq(Rose)): totals(bumps(ks)) = totals(ks) + sizes(ks)
+
+proof total_bump:
+    by:
+        match r with
+        | .node x ks =>
+          have ih := totals_bumps ks
+          simp only [bump, total, size, ih]
+          omega
+
+proof totals_bumps:
+    by:
+        match ks with
+        | .empty => simp only [bumps, totals, sizes]
+        | .more r rest =>
+          have ih₁ := total_bump r
+          have ih₂ := totals_bumps rest
+          simp only [bumps, totals, sizes, ih₁, ih₂]
+          omega

@@ -542,6 +542,16 @@ String? addNativeInductives(
       if (rec == null) throw KernelError('no recursor was generated');
       kernel.add(rec);
     }
+    // A nested type's auxiliary recursors (since 0.56.0: `Rose.rec_1` at
+    // `Seq Rose`), what a match on the nested occurrence compiles to.
+    for (var i = 1; i <= nested; i++) {
+      final name = names.first.str('rec_$i');
+      final rec =
+          kernel.generatedRecursor(name, [KName.parse('u')]) ??
+          kernel.generatedRecursor(name, const []);
+      if (rec == null) throw KernelError('no recursor $name was generated');
+      kernel.add(rec);
+    }
     return null;
   } on NativeUnsupported catch (e) {
     for (final d in group) {

@@ -82,10 +82,12 @@ bool linkDefinitionByProof(
 /// compilation at the same position of [natives] at every argument (since
 /// 0.53.0), *proved* in [env] as [linkDefinitionByProof] proves one
 /// definition: the block recursor into `λ t, theirsₖ t = nativeₖ t` per
-/// type, each constructor case the native minor premise applied by
-/// `congr` to the hypotheses (a field of type `Tⱼ` gives `theirsⱼ r =
-/// nativeⱼ r`). [natives] are what `NativeElaborator.mutualDefinitions`
-/// makes: `λ x, Tᵢ.rec motives minors x`, one per type of the block. All
+/// motive (a type of the block, or since 0.56.0 a nested occurrence,
+/// `Seq Rose`), each constructor case the native minor premise applied by
+/// `congr` to the hypotheses (a field of a motive's domain `Dⱼ` gives
+/// `theirsⱼ r = nativeⱼ r`). [natives] are what
+/// `NativeElaborator.mutualDefinitions` makes: `λ x, rec motives minors
+/// x`, one per motive, each at its own recursor (`Tᵢ.rec`, `T₀.rec_k`). All
 /// or nothing: false when any member's proof fails, the shapes differ, or
 /// a proof depends on an axiom outside [allowedAxioms].
 bool linkMutualDefinitionsByProof(
@@ -103,18 +105,19 @@ bool linkMutualDefinitionsByProof(
     for (var i = 0; i < theirs.length; i++) {
       if (!tc.isDefEq(theirs[i].type, natives[i].type)) return false;
     }
-    // Each member: its type `Tᵢ` and closed result `Rᵢ`, from its type.
-    final typeOf = <KName, int>{};
+    // Each member: its domain `Dᵢ` (a type of the block, or since 0.56.0 a
+    // nested occurrence, `Seq Rose`) and closed result `Rᵢ`, from its type.
+    final domains = <Expr>[];
     final results = <Expr>[];
-    for (final (i, n) in natives.indexed) {
+    for (final n in natives) {
       final t = tc.whnf(n.type);
       if (t is! Pi || t.body.hasLooseBVars) return false;
-      final head = appHead(tc.whnf(t.type));
-      if (head is! Const) return false;
-      typeOf[head.name] = i;
+      domains.add(tc.whnf(t.type));
       results.add(t.body);
     }
-    // The block's minors, from the first member's value.
+    // The block's minors, from the first member's value: the recursor's
+    // motives' domains (the block's types, then its nested occurrences),
+    // each with its member.
     final first = natives.first.value;
     if (first is! Lam) return false;
     final (recHead, recArgs) = appSpine(first.body);
@@ -123,9 +126,21 @@ bool linkMutualDefinitionsByProof(
         rec.numParams != 0 ||
         rec.numIndices != 0 ||
         rec.numMotives != natives.length ||
-        recArgs.length != rec.numMotives + rec.numMinors + 1 ||
-        !rec.all.every(typeOf.containsKey)) {
+        recArgs.length != rec.numMotives + rec.numMinors + 1) {
       return false;
+    }
+    final motiveDomains = <Expr>[];
+    for (Expr raw = rec.type; motiveDomains.length < rec.numMotives;) {
+      if (raw is! Pi || raw.type is! Pi) return false;
+      motiveDomains.add((raw.type as Pi).type);
+      raw = raw.body;
+    }
+    // The member at each motive.
+    final memberAtMotive = <int, int>{};
+    for (var k = 0; k < motiveDomains.length; k++) {
+      final i = domains.indexWhere((d) => d == motiveDomains[k]);
+      if (i < 0) return false;
+      memberAtMotive[k] = i;
     }
     final minors = recArgs.sublist(
       rec.numMotives,
@@ -140,22 +155,32 @@ bool linkMutualDefinitionsByProof(
       apply(natives[i].name, a),
     ]);
     final motives = [
-      for (final t in rec.all)
+      for (var k = 0; k < motiveDomains.length; k++)
         () {
-          final i = typeOf[t]!;
-          final x = tc.mkLocal(KName.parse('t'), Const(t, const []));
-          return tc.lamOver([x], eqAt(i, x));
+          final x = tc.mkLocal(KName.parse('t'), motiveDomains[k]);
+          return tc.lamOver([x], eqAt(memberAtMotive[k]!, x));
         }(),
     ];
     final cases = <Expr>[];
     var minorIndex = 0;
-    for (final t in rec.all) {
-      final ind = env[t];
-      if (ind is! InductiveDecl) return false;
+    for (final domain in motiveDomains) {
+      final (head, params) = appSpine(domain);
+      final ind = head is Const ? env[head.name] : null;
+      if (ind is! InductiveDecl || head is! Const) return false;
       for (final ctorName in ind.ctors) {
         final ctor = env[ctorName];
         if (ctor is! ConstructorDecl) return false;
-        var ctorType = ctor.type;
+        // The constructor at the domain's parameters (`Seq.more` at Rose).
+        var ctorType = instantiateLevels(
+          ctor.type,
+          ctor.levelParams,
+          head.levels,
+        );
+        for (final p in params) {
+          final w = tc.whnf(ctorType);
+          if (w is! Pi) return false;
+          ctorType = instantiate1(w.body, p);
+        }
         final fields = <FVar>[];
         for (var f = 0; f < ctor.numFields; f++) {
           final w = tc.whnf(ctorType);
@@ -168,16 +193,13 @@ bool linkMutualDefinitionsByProof(
         final recursive = <(FVar, int)>[];
         for (final field in fields) {
           final type = tc.whnf(tc.localOf(field).type);
-          final head = appHead(type);
           if (type is Pi) {
             // A reflexive field of a block type is not handled.
-            final inner = appHead(type.body);
-            if (inner is Const && typeOf.containsKey(inner.name)) return false;
+            if (motiveDomains.contains(type.body)) return false;
             continue;
           }
-          if (head is Const && typeOf.containsKey(head.name)) {
-            recursive.add((field, typeOf[head.name]!));
-          }
+          final k = motiveDomains.indexOf(type);
+          if (k >= 0) recursive.add((field, memberAtMotive[k]!));
         }
         final hyps = [
           for (final (r, j) in recursive)
@@ -209,15 +231,15 @@ bool linkMutualDefinitionsByProof(
     for (final (i, n) in natives.indexed) {
       final t = tc.whnf(n.type) as Pi;
       final x = tc.mkLocal(t.name, t.type);
-      final typeName = (appHead(tc.whnf(t.type)) as Const).name;
-      final proof = tc.lamOver(
-        [x],
-        mkApp(Const(typeName.str('rec'), propLevels), [
-          ...motives,
-          ...cases,
-          x,
-        ]),
-      );
+      // The member's own recursor, as its native value has it (`T.rec`, or
+      // a nested occurrence's `T₀.rec_1`).
+      final value = n.value;
+      if (value is! Lam) return false;
+      final ownRec = appHead(value.body);
+      if (ownRec is! Const) return false;
+      final proof = tc.lamOver([
+        x,
+      ], mkApp(Const(ownRec.name, propLevels), [...motives, ...cases, x]));
       final theorem = TheoremDecl(
         freshName(env, '_prooflang.linked.${n.name}'),
         const [],

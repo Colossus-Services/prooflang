@@ -525,6 +525,24 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Roses: all of it, natively', () async {
+    // `example/lean_to_prooflang/roses` (since 0.56.0): a nested type
+    // (`Rose` inside `Seq(Rose)`), definitions and theorems in pairs over
+    // it and its sequences, by the recursor's motive per nested
+    // occurrence; as tactics and as `strategy induction`.
+    expectAllNative(await nativeRecords('example/lean_to_prooflang/roses'), {
+      for (final m in ['Roses', 'RosesAutomated'])
+        for (final t in [
+          'size_pos',
+          'size_bump',
+          'sizes_bumps',
+          'total_bump',
+          'totals_bumps',
+        ])
+          '$m.$t',
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('Forests: all of it, natively', () async {
     // `example/lean_to_prooflang/forests` (since 0.53.0): mutual types and
     // definitions (each compiled to the block recursor), and mutual

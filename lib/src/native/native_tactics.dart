@@ -3979,9 +3979,9 @@ final class _Run {
     if (head is! Const ||
         ind is! InductiveDecl ||
         rec is! RecursorDecl ||
-        // A mutual block's (since 0.55.0): one motive per type, the others'
-        // `λ _, True`, on types without indices.
-        rec.numMotives != rec.all.length ||
+        // A mutual block's (since 0.55.0) or a nested type's (since
+        // 0.56.0): one motive per type or nested occurrence, the others'
+        // `λ _, True`, on types without parameters or indices.
         (rec.numMotives > 1 && ind.numIndices > 0) ||
         ind.numIndices > 1 ||
         args.length != ind.numParams + ind.numIndices ||
@@ -4045,19 +4045,40 @@ final class _Run {
         ? [Level.zero, ...head.levels]
         : head.levels;
     var recType = instantiateLevels(rec.type, rec.levelParams, levels);
-    // One motive per type of the block: the goal's for `x`'s type, `λ _,
-    // True` for the others (their cases are `True.intro`).
+    // One motive per type of the block or nested occurrence (the
+    // recursor's motives' domains): the goal's for `x`'s, `λ _, True` for
+    // the others (their cases are `True.intro`).
     final trueProp = _c('True');
+    final motiveDomains = <Expr>[];
+    if (rec.numMotives == 1) {
+      motiveDomains.add(xType);
+    } else {
+      var raw = instantiateLevels(rec.type, rec.levelParams, levels);
+      // Past the parameters (a parametric mutual block, `A(α)`/`B(α)`), at
+      // the variable's.
+      for (final p in params) {
+        final pi = tc.whnf(raw);
+        if (pi is! Pi) throw const _Unsupported('cases: the recursor');
+        raw = instantiate1(pi.body, p);
+      }
+      for (var k = 0; k < rec.numMotives; k++) {
+        final pi = tc.whnf(raw);
+        if (pi is! Pi || pi.type is! Pi) {
+          throw const _Unsupported('cases: the recursor');
+        }
+        motiveDomains.add(tc.whnf((pi.type as Pi).type));
+        raw = pi.body;
+      }
+    }
+    final selfK = motiveDomains.indexOf(xType);
+    if (selfK < 0) throw const _Unsupported('cases: the recursor');
     final motives = [
-      for (final t in rec.all)
-        if (t == head.name)
+      for (var k = 0; k < motiveDomains.length; k++)
+        if (k == selfK)
           motive
         else
           () {
-            final w = tc.mkLocal(
-              KName.parse('w'),
-              mkApp(Const(t, head.levels), params),
-            );
+            final w = tc.mkLocal(KName.parse('w'), motiveDomains[k]);
             return tc.lamOver([w], trueProp);
           }(),
     ];
@@ -4080,14 +4101,15 @@ final class _Run {
     final takesProof = <bool>[];
     final names = <String>[];
     final allCtors = [
-      for (final t in rec.all)
-        if (env[t] case InductiveDecl(:final ctors))
-          for (final c in ctors) (t, c),
+      for (var k = 0; k < motiveDomains.length; k++)
+        if (appHead(motiveDomains[k]) case Const(:final name))
+          if (env[name] case InductiveDecl(:final ctors))
+            for (final c in ctors) (k, c),
     ];
-    for (final (blockType, ctorName) in allCtors) {
+    for (final (motiveK, ctorName) in allCtors) {
       final pi = tc.whnf(recType);
       if (pi is! Pi) throw const _Unsupported('cases: the recursor');
-      if (blockType != head.name) {
+      if (motiveK != selfK) {
         // Another type of the block: `λ binders, True.intro`.
         final binders = <FVar>[];
         var minorType = pi.type;

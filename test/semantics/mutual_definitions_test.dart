@@ -197,6 +197,22 @@ void main() {
     expect(text, isNot(contains('in\ntheorem a')));
   });
 
+  test('induction on a parametric type at ℕ keeps its own hypothesis', () {
+    // Since 0.56.0 a member may be about `Seq(ℕ)`: its `tail: Seq(ℕ)`
+    // field has the theorem itself (the subject's own block).
+    final c = compileOne(
+      'inductive Seq(α: Type):\n'
+      '    empty\n'
+      '    more(head: α, tail: Seq(α))\n'
+      'mutual theorem t(xs: Seq(ℕ)): xs = xs\n'
+      'proof t: strategy induction(on = xs)\n',
+    );
+    expectClean(c);
+    final t = declNamed(c, 'M', 't') as IrTheorem;
+    final more = (t.proof! as IrMutualInductionProof).cases.last;
+    expect(more.hypothesisFields, [1]);
+  });
+
   test('two theorems of a group about one type are refused', () {
     final c = compileOne(
       '${forest}mutual theorem a(t: Tree): 0 < size(t)\n'

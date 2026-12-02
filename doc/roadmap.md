@@ -282,7 +282,13 @@ project type, and a mutual group of `by:` blocks by the block recursor,
 a call of the group's theorem on a field being that field's hypothesis
 (the forests example: 16/16 natively).
 
-**Next:** nested types natively (rose trees through `List`).
+**0.56.0:** nested types natively: mutual definitions, mutual induction,
+mutual `by:` blocks and `cases` over the recursor's motives' domains (a
+nested occurrence's `Seq(Rose)` included), linked offline by proof (the
+roses example: 10/10 with Lean, natively and strictly offline).
+
+**Next:** constructors for ProofLang's `List` (nesting through it), and
+nested types with parameters.
 
 ## Phase 7: AI integration (Later)
 

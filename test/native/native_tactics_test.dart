@@ -360,6 +360,35 @@ inductive Vec(α: Type) → ℕ → Type:
       );
     });
 
+    test('on a parametric mutual type (0.56.0 review)', () {
+      final m = NativeModule('''
+mutual inductive A(α: Type):
+    a0
+    a1(x ∈ α, b: B(α))
+
+mutual inductive B(α: Type):
+    b0(a: A(α))
+
+theorem t(x: A(ℕ)): x = x
+''');
+      final (statement, contextCount) = m.statements['t']!;
+      final tactics = NativeTactics(
+        m.env,
+        m.prover,
+        fallback: false,
+        projectInductives: m.elaborator.inductiveNames,
+      );
+      final proof = tactics.prove(
+        statement,
+        contextCount,
+        'cases x with\n| a0 => rfl\n| a1 y b => rfl',
+        'M.t',
+      );
+      printOnFailure('not run: ${tactics.lastFailure}');
+      expect(proof, isNotNull);
+      expect(m.accepts(statement, proof!), isTrue);
+    });
+
     test('every alternative given: one case each', () {
       expect(
         runsCases(
