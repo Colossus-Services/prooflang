@@ -867,6 +867,10 @@ final class _TacticParser {
         int? offset;
         List<_Tactic>? rest;
         var shaped = true;
+        // Constructor patterns (since 0.55.0: `| .node x f => …`, every
+        // variable a name): the `match` is that `cases`.
+        final constructors = <String, (List<String>, List<_Tactic>)>{};
+        var byConstructor = true;
         while (i < lines.length && lines[i].trim().startsWith('|')) {
           final caseIndent = _indent(lines[i]);
           final head = lines[i].trim().substring(1);
@@ -881,6 +885,17 @@ final class _TacticParser {
             i++;
           }
           final pattern = arrow < 0 ? '' : head.substring(0, arrow).trim();
+          final ctor = RegExp(r"^\.([\w'₀-₉]+)((?:\s+[\w'₀-₉]+)*)$")
+              .firstMatch(pattern);
+          if (ctor != null && !constructors.containsKey(ctor[1])) {
+            final vars = ctor[2]!.trim();
+            constructors[ctor[1]!] = (
+              vars.isEmpty ? <String>[] : vars.split(RegExp(r'\s+')),
+              _block(body),
+            );
+          } else {
+            byConstructor = false;
+          }
           final numeral = int.tryParse(pattern);
           final successor = RegExp(r"^([\w'₀-₉]+)\s*\+\s*(\d+)$")
               .firstMatch(pattern);
@@ -895,7 +910,11 @@ final class _TacticParser {
           }
         }
         final c = offset ?? -1;
-        if (shaped &&
+        final whole = [line, ...lines.sublist(start, i)].join(' ');
+        if (byConstructor && constructors.isNotEmpty) {
+          // Not a project type's variable: the prover's, as before.
+          out.add(_Cases(match[1]!, constructors, text: whole));
+        } else if (shaped &&
             rest != null &&
             c >= 1 &&
             numerals.length == c &&
@@ -910,7 +929,7 @@ final class _TacticParser {
           );
         } else {
           // Not this shape: the whole `match` the prover's, as before.
-          out.add(_Finish([line, ...lines.sublist(start, i)].join(' ')));
+          out.add(_Finish(whole));
         }
         continue;
       }
@@ -3950,7 +3969,10 @@ final class _Run {
     if (head is! Const ||
         ind is! InductiveDecl ||
         rec is! RecursorDecl ||
-        rec.numMotives != 1 ||
+        // A mutual block's (since 0.55.0): one motive per type, the others'
+        // `λ _, True`, on types without indices.
+        rec.numMotives != rec.all.length ||
+        (rec.numMotives > 1 && ind.numIndices > 0) ||
         ind.numIndices > 1 ||
         args.length != ind.numParams + ind.numIndices ||
         !tactics.projectInductives.contains(head.name)) {
@@ -4013,7 +4035,23 @@ final class _Run {
         ? [Level.zero, ...head.levels]
         : head.levels;
     var recType = instantiateLevels(rec.type, rec.levelParams, levels);
-    for (final p in [...params, motive]) {
+    // One motive per type of the block: the goal's for `x`'s type, `λ _,
+    // True` for the others (their cases are `True.intro`).
+    final trueProp = _c('True');
+    final motives = [
+      for (final t in rec.all)
+        if (t == head.name)
+          motive
+        else
+          () {
+            final w = tc.mkLocal(
+              KName.parse('w'),
+              mkApp(Const(t, head.levels), params),
+            );
+            return tc.lamOver([w], trueProp);
+          }(),
+    ];
+    for (final p in [...params, ...motives]) {
       final pi = tc.whnf(recType);
       if (pi is! Pi) throw const _Unsupported('cases: the recursor');
       recType = instantiate1(pi.body, p);
@@ -4031,9 +4069,30 @@ final class _Run {
     // proof.
     final takesProof = <bool>[];
     final names = <String>[];
-    for (final ctorName in ind.ctors) {
+    final allCtors = [
+      for (final t in rec.all)
+        if (env[t] case InductiveDecl(:final ctors))
+          for (final c in ctors) (t, c),
+    ];
+    for (final (blockType, ctorName) in allCtors) {
       final pi = tc.whnf(recType);
       if (pi is! Pi) throw const _Unsupported('cases: the recursor');
+      if (blockType != head.name) {
+        // Another type of the block: `λ binders, True.intro`.
+        final binders = <FVar>[];
+        var minorType = pi.type;
+        while (true) {
+          final w = tc.whnf(minorType);
+          if (w is! Pi) break;
+          final b = tc.mkLocal(w.name, w.type);
+          binders.add(b);
+          minorType = instantiate1(w.body, b);
+        }
+        takesProof.add(false);
+        minorOf.add((_) => tc.lamOver(binders, _c('True.intro')));
+        recType = instantiate1(pi.body, Sort(Level.zero));
+        continue;
+      }
       final ctor = env[ctorName];
       if (ctor is! ConstructorDecl) throw const _Unsupported('cases');
       final short = '$ctorName'.split('.').last;
@@ -4198,7 +4257,7 @@ final class _Run {
       ];
       return mkApp(Const(rec.name, levels), [
         ...params,
-        motive,
+        ...motives,
         ...built,
         if (indexed) index!,
         x,

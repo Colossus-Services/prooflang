@@ -1253,6 +1253,13 @@ final class _ModuleElaborator {
             spec = null;
           }
         }
+        // A mutual theorem's `by:` block carries its group (since 0.55.0).
+        if (d.mutual && spec is IrTacticProof) {
+          final mutual = _mutualTactics(d, _mutualTheoremGroup(i), byName);
+          if (mutual != null) {
+            spec = IrTacticProof(spec.text, mutual: mutual, span: spec.span);
+          }
+        }
         if (spec != null) {
           _decls[i] = d.withProof(spec);
           env.add(
@@ -1387,6 +1394,47 @@ final class _ModuleElaborator {
       members,
       span: spec.span,
     );
+  }
+
+  /// The group of the mutual theorem [d] proved by a `by:` block, for a
+  /// proof without Lean (since 0.55.0): its theorems about one variable of
+  /// a type of a block, each with its cases ([_mutualCases]), and their
+  /// blocks ([proofs], by name). Null when [d] is not about one such
+  /// variable or two theorems are about one type: Lean alone runs the
+  /// block then, as any other, with no error. For [_attachProofs].
+  IrMutualTactics? _mutualTactics(
+    IrTheorem d,
+    List<IrTheorem> group,
+    Map<String, ProofDecl> proofs,
+  ) {
+    if (_mutualSubject(d) == null) return null;
+    final theoremOf = <ConstRef, ConstRef>{};
+    for (final t in group) {
+      final s = _mutualSubject(t);
+      if (s == null) continue;
+      if (theoremOf.containsKey(s.ref)) return null;
+      theoremOf[s.ref] = t.ref;
+    }
+    final statementOf = {for (final t in group) t.ref: t.statement};
+    final members = <IrMutualMember>[];
+    final texts = <ConstRef, String>{};
+    for (final t in group) {
+      final s = _mutualSubject(t);
+      if (s == null) continue;
+      members.add(
+        IrMutualMember(
+          t.ref,
+          s.ref,
+          t.context,
+          t.statement,
+          _mutualCases(t, s, theoremOf, statementOf),
+        ),
+      );
+      if (proofs[t.ref.name]?.step case TacticStep(:final text)) {
+        texts[t.ref] = text;
+      }
+    }
+    return IrMutualTactics(d.ref, members, texts);
   }
 
   /// The types of [subject]'s block: the run of `mutual inductive`s it was

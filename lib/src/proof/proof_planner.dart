@@ -25,7 +25,11 @@ final class TacticPlan extends ProofPlan {
   /// Where [text] came from, so Lean errors inside it map to exact lines.
   final SourceSpan? span;
 
-  const TacticPlan(this.text, this.span);
+  /// A `mutual theorem`'s group (since 0.55.0), for a proof without Lean;
+  /// Lean's code is [text] alone.
+  final IrMutualTactics? mutual;
+
+  const TacticPlan(this.text, this.span, {this.mutual});
 }
 
 /// Direct resolution: an earlier theorem states exactly this obligation
@@ -703,8 +707,8 @@ final class ProofPlanner {
           }
         }
         return MutualInductionPlan(m, unfold, automaticPortfolio);
-      case IrTacticProof(:final text, :final span):
-        return TacticPlan(text, span);
+      case IrTacticProof(:final text, :final span, :final mutual):
+        return TacticPlan(text, span, mutual: mutual);
       case IrStructuredProof(
         :final steps,
         :final conclusion,

@@ -523,6 +523,42 @@ proof t: strategy automatic
     expect(unproved().values.join('\n'), isNot(contains('did not check')));
   });
 
+  test('a mutual block citing a sibling other than on a field is not '
+      'native', () async {
+    // Since 0.55.0 a call of a theorem of the group on a field is that
+    // field's hypothesis; any other citation would be circular.
+    await build('''
+module M
+
+mutual inductive Tree:
+    node(label: ℕ, children: Forest)
+
+mutual inductive Forest:
+    nil
+    cons(first: Tree, rest: Forest)
+
+mutual theorem a(t: Tree): 0 ≤ 0
+
+mutual theorem b(f: Forest): 0 ≤ 0
+
+proof a:
+    by:
+        match t with
+        | .node x f =>
+          have h := b .nil
+          exact h
+
+proof b:
+    by:
+        match f with
+        | .nil => exact Nat.le_refl 0
+        | .cons t g =>
+          have h := a t
+          exact h
+''');
+    expect(unproved().values.join('\n'), contains('other than on a field'));
+  });
+
   test('a mutual group without a function per type says why', () async {
     // Since 0.53.0: the block recursor takes one motive per type; a group
     // defining only the forest's function is left to Lean.

@@ -596,7 +596,32 @@ final class IrNameArg extends IrStrategyArg {
 final class IrTacticProof extends IrProofSpec {
   final String text;
 
-  const IrTacticProof(this.text, {super.span});
+  /// For a `mutual theorem`'s block (since 0.55.0), its group: what a
+  /// proof without Lean needs to run the blocks of the whole group at once
+  /// (Lean gets [text] alone, as for any other block).
+  final IrMutualTactics? mutual;
+
+  const IrTacticProof(this.text, {this.mutual, super.span});
+}
+
+/// The group of a `mutual theorem` proved by a `by:` block (since 0.55.0,
+/// [IrTacticProof.mutual]): its theorems ([members], as a mutual
+/// induction's: statement and cases each) and each one's block ([texts],
+/// by theorem; one without a block is missing). Without Lean the group is
+/// proved by the block recursor, the group's statements its motives, each
+/// constructor case by the arm of its theorem's `match` for it: a call of
+/// a theorem of the group on a field is that field's hypothesis.
+final class IrMutualTactics {
+  final ConstRef theorem;
+  final List<IrMutualMember> members;
+  final Map<ConstRef, String> texts;
+
+  IrMutualTactics(
+    this.theorem,
+    List<IrMutualMember> members,
+    Map<ConstRef, String> texts,
+  ) : members = List.unmodifiable(members),
+      texts = Map.unmodifiable(texts);
 }
 
 /// Where an obligation comes from.
