@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "pattern": "_ ∣ _ * _",
+  "matches": [
+    {
+      "declaration": "M.dvd_mul",
+      "module": "M",
+      "file": "test/fixtures/find/M.prooflang",
+      "line": 6,
+      "id": "pl1:31fe23b5122ea8590a7d046144e0094b5954bb8521f47ccca8435ecdf27585d0",
+      "statement": "a: ℕ, b: ℕ ⊢ a ∣ a * b",
+      "matched": {
+        "in": "goal"
+      },
+      "lastBuild": {
+        "status": "unbuilt"
+      },
+      "cite": {
+        "strategy": "simplify(using = [M.dvd_mul])"
+      }
+    },
+    {
+      "declaration": "M.from_dvd",
+      "module": "M",
+      "file": "test/fixtures/find/M.prooflang",
+      "line": 8,
+      "id": "pl1:d24db7e833fbe48f1dd8cab4373607a509641b443e51e83226cecd24d92e7da0",
+      "statement": "a: ℕ, b: ℕ, h: a ∣ b * 2 ⊢ a ∣ b * 2 + b * 2",
+      "matched": {
+        "in": "hypothesis",
+        "name": "h"
+      },
+      "lastBuild": {
+        "status": "unbuilt"
+      },
+      "cite": {
+        "strategy": "simplify(using = [M.from_dvd])"
+      }
+    }
+  ]
+}

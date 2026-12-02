@@ -15,6 +15,7 @@ import '../ir/ir_printer.dart';
 import '../ir/ir_term.dart';
 import '../source/source_file.dart';
 import '../std/prelude.dart';
+import '../syntax/parser.dart';
 import '../types/unifier.dart';
 import 'environment.dart';
 import 'project.dart';
@@ -65,6 +66,82 @@ ElaborationResult elaborate(ModuleGraph graph) {
     environment: env,
     skipped: skipped,
   );
+}
+
+/// The module a search pattern is elaborated in ([elaboratePattern]): not
+/// a ProofLang module name (it has a `#`), so no project module is it.
+const patternModuleName = 'find#pattern';
+
+/// Elaborates [pattern] (since 0.58.0), a ProofLang proposition or term
+/// in which each `_` is a hole (`_ ∣ _ * _`, `_ × _`), for `prooflang
+/// find`: in the scope of the modules [imports], already elaborated into
+/// [env] (which gains the pattern's declaration, in [patternModuleName]).
+/// The result is the pattern, each hole (and anything only a hole
+/// determines, such as an operator's carrier) an [IrHole]; null, with
+/// [diagnostics] saying why, when it does not elaborate.
+({IrTerm? statement, List<Diagnostic> diagnostics}) elaboratePattern(
+  Environment env,
+  List<String> imports,
+  String pattern,
+) {
+  // On one line: a pattern spanning lines would break the layout.
+  final line = pattern.replaceAll('\n', ' ');
+  // A proposition, as a theorem's statement.
+  final asProposition = _elaboratePatternDecl(
+    env,
+    imports,
+    'theorem pattern: $line\n',
+  );
+  final theorem = asProposition.decl;
+  if (theorem is IrTheorem) {
+    return (statement: theorem.statement, diagnostics: asProposition.errors);
+  }
+  // Not a proposition (`_ × _`, `f(_)`): a term, as a definition's value.
+  if (!asProposition.errors.any(
+    (d) => d.code == TypeCodes.expectedProposition,
+  )) {
+    return (statement: null, diagnostics: asProposition.errors);
+  }
+  final asTerm = _elaboratePatternDecl(
+    env,
+    imports,
+    'definition pattern_term: $line\n',
+  );
+  final definition = asTerm.decl;
+  if (definition is IrDefinition) {
+    return (statement: definition.value, diagnostics: asTerm.errors);
+  }
+  return (statement: null, diagnostics: asTerm.errors);
+}
+
+/// [text], one declaration, elaborated as [elaboratePattern]'s pattern:
+/// the declaration, or null with the errors why. The deferral of a hole
+/// to Lean is no error here: it is the point. For [elaboratePattern].
+({IrDecl? decl, List<Diagnostic> errors}) _elaboratePatternDecl(
+  Environment env,
+  List<String> imports,
+  String text,
+) {
+  final parsed = parseString(text, uri: '<pattern>');
+  if (parsed.hasErrors) return (decl: null, errors: parsed.diagnostics);
+  final sink = DiagnosticSink();
+  final module = _ModuleElaborator(
+    env,
+    sink,
+    LoadedModule(
+      name: patternModuleName,
+      path: '<pattern>',
+      parsed: parsed,
+      imports: imports,
+    ),
+    patternHoles: true,
+  ).run();
+  final errors = [
+    for (final d in sink.toList())
+      if (d.code != TypeCodes.deferredToLean && d.isError) d,
+  ];
+  if (errors.isNotEmpty) return (decl: null, errors: errors);
+  return (decl: module.decls.firstOrNull, errors: errors);
 }
 
 /// Unwinds the current declaration after its diagnostic was reported.
@@ -162,7 +239,18 @@ final class _ModuleElaborator {
 
   static int _nextFVarId = 0;
 
-  _ModuleElaborator(this.env, this.sink, this.module);
+  /// Whether `_` is a hole (since 0.58.0): a metavariable of unknown type,
+  /// left as an [IrHole] if nothing solves it; numerals are then not
+  /// defaulted either ([_defaultLiterals]). Only for a search pattern
+  /// ([elaboratePattern]); elsewhere `_` is a name like any other.
+  final bool patternHoles;
+
+  _ModuleElaborator(
+    this.env,
+    this.sink,
+    this.module, {
+    this.patternHoles = false,
+  });
 
   String get _moduleName => module.name;
 
@@ -3471,6 +3559,11 @@ final class _ModuleElaborator {
   /// Defaults literals nothing constrained: naturals to ℕ (as Lean does) and
   /// decimals to ℝ (`MVarOrigin.decimal`).
   void _defaultLiterals() {
+    // A search pattern's numeral is at any type (since 0.58.0): its type,
+    // left unsolved, becomes a hole, and so does every type it fixes (a set
+    // literal's element type, a binder's), so `_ ∈ {0, 1}` matches a real
+    // set too.
+    if (patternHoles) return;
     // A numeral's type unified with another unsolved metavariable (since
     // 0.54.0: `cons(5, nil)`, `5`'s type the vector's implicit `α`) still
     // defaults, through it, as Lean's does.
@@ -3696,6 +3789,11 @@ final class _ModuleElaborator {
   _Typed _elabCore(Expr e, IrTerm? expected) {
     final s = e.span;
     switch (e) {
+      // In a pattern every `_` is a hole, even under a binder named `_`
+      // (`∃ _ ∈ ℕ, _ > 0`: the second is no reference to the first).
+      case NameExpr(:final name) when patternHoles && name == '_':
+        final type = _meta.fresh();
+        return (term: _meta.fresh(), type: type);
       case NameExpr(:final name):
         return _instantiateImplicits(_resolvedTerm(_resolveName(name, s), s));
       case NatLiteral(:final value):

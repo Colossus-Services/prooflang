@@ -55,7 +55,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.57.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.58.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -189,6 +189,11 @@ dart run bin/prooflang.dart obligations example/automation --format json
 dart run bin/prooflang.dart submit Automation.Search.pow2_ge_square_search \
     example/automation --strategy 'search(depth = 3, timeout = 30s)'
 dart run bin/prooflang.dart submit <obligation-id> --by 'omega' --apply
+
+# Find a lemma to cite (since 0.58.0): the theorems whose statement
+# contains a pattern, `_` a hole; --lean searches a Mathlib module
+dart run bin/prooflang.dart find '_ * _ > 0' example/benchmark
+dart run bin/prooflang.dart find '_ < _ → _ ≤ _' --lean Mathlib.Order.Basic
 ```
 
 `--format obligations` prints every goal as a readable sequent, for example

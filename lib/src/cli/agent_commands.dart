@@ -8,11 +8,20 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../ast/ast.dart';
+import '../diagnostics/diagnostic.dart';
 import '../diagnostics/diagnostic_renderer.dart';
+import '../importer/ir_to_prooflang.dart';
+import '../importer/lean_exporter_runner.dart';
+import '../importer/lean_to_ir.dart';
 import '../ir/ir_decl.dart';
+import '../ir/ir_match.dart';
+import '../ir/ir_printer.dart';
+import '../ir/ir_term.dart';
 import '../lean/lean_project.dart';
 import '../semantics/compilation.dart';
+import '../semantics/elaborator.dart';
 import 'cli.dart';
+import 'import_command.dart';
 import 'inspect_formats.dart';
 import 'lean_commands.dart';
 
@@ -198,6 +207,240 @@ final class ObligationsCommand extends SourceCommand {
       );
     }
     return true;
+  }
+}
+
+/// `prooflang find PATTERN [FILE-OR-DIRECTORY…]` (since 0.58.0): the
+/// theorems whose statement (its goal, or one of its hypotheses) contains
+/// [PATTERN], a ProofLang proposition or term in which each `_` is a hole
+/// (`_ ∣ _ * _`): with the matching theorem's statement, obligation id and
+/// last build's verdict, and how to cite it. With `--lean MODULE`, the
+/// theorems of that Lean module instead, imported as `import-lean --all`
+/// would (only what it can express is searched).
+///
+/// The pattern is elaborated in the scope of the searched modules, so its
+/// names are theirs, and matched against the elaborated IR: `a * b` in a
+/// group and `n * m` in ℕ both match `_ * _`, and a bound variable's name
+/// does not matter.
+final class FindCommand extends SourceCommand {
+  @override
+  final name = 'find';
+
+  @override
+  final description =
+      'List the theorems whose statement contains a pattern (`_` is a '
+      'hole), in the project or a Lean module.';
+
+  FindCommand(super.out, super.err) {
+    argParser
+      ..addOption(
+        'lean',
+        help:
+            'Search this Lean module (`Mathlib.Order.Basic`) instead of the '
+            'project: what `import-lean --all` imports of it.',
+      )
+      ..addOption(
+        'format',
+        allowed: ['text', 'json'],
+        defaultsTo: 'text',
+        help: 'Output format: json is one document, for agents.',
+      )
+      ..addOption(
+        'lean-packages',
+        help:
+            'With --lean: a .lake/packages directory holding a built Mathlib.',
+      );
+  }
+
+  @override
+  String get invocation =>
+      'prooflang find <pattern> [<file-or-directory>...] [--lean <Module>]';
+
+  @override
+  Future<bool> run() async {
+    final rest = argResults!.rest;
+    if (rest.isEmpty) usageException('Give the pattern to find.');
+    final pattern = rest.first;
+    final lean = argResults!['lean'] as String?;
+    if (lean != null && rest.length > 1) {
+      usageException('--lean searches a Lean module: give no project paths.');
+    }
+
+    final List<Compilation> compilations;
+    // For a Lean module: each imported theorem's Lean name.
+    Map<ConstRef, String> leanNames = const {};
+    if (lean != null) {
+      final imported = await _importLean(lean);
+      if (imported == null) return false;
+      compilations = [imported.compilation];
+      leanNames = {
+        for (final MapEntry(:key, :value) in imported.imported.origins.entries)
+          key: value,
+      };
+    } else {
+      final files = collectSources(rest.length > 1 ? rest.sublist(1) : ['.']);
+      if (files == null) return false;
+      compilations = compileAll(files);
+      final errors = [
+        for (final c in compilations)
+          for (final d in c.diagnostics)
+            if (d.isError) d,
+      ];
+      if (errors.isNotEmpty) {
+        err.write(const TextDiagnosticRenderer().renderAll(errors));
+        return false;
+      }
+    }
+
+    final found = <Map<String, Object?>>[];
+    String? patternText;
+    // Why the pattern did not elaborate in the first project it failed in:
+    // reported when it elaborates in none. A project whose scope lacks a
+    // name the pattern uses (`double`, declared by another) is skipped.
+    List<Diagnostic>? firstFailure;
+    var searched = 0;
+    for (final c in compilations) {
+      final env = c.environment;
+      final elaborated = elaboratePattern(env, [
+        for (final m in c.elaboration.modules) m.name,
+      ], pattern);
+      final statement = elaborated.statement;
+      if (statement == null) {
+        firstFailure ??= elaborated.diagnostics;
+        continue;
+      }
+      searched++;
+      final printer = IrPrinter(implicitArity: env.implicitArity);
+      patternText ??= printer.term(statement);
+      final records = lean == null
+          ? _lastRecords(c.graph.root)
+          : const <_Records>[];
+      for (final m in c.elaboration.modules) {
+        if (m.name == patternModuleName) continue;
+        final file = c.graph.modules.firstWhere((l) => l.name == m.name).path;
+        final edited = lean == null ? File(file).lastModifiedSync() : null;
+        for (final o in m.obligations) {
+          if (o.origin is! TheoremOrigin) continue;
+          final theorem = (o.origin as TheoremOrigin).theorem;
+          final where = _whereMatches(statement, o);
+          if (where == null) continue;
+          final declaration = _declarationOf(m.name, o);
+          final leanName = leanNames[theorem];
+          found.add({
+            'declaration': declaration,
+            'module': m.name,
+            if (lean == null) 'file': file,
+            if (lean == null && o.span != null)
+              'line': o.span!.startLocation.line,
+            'id': o.id,
+            'statement': printer.sequent(o.context, o.goal),
+            'matched': where,
+            'lean': ?leanName,
+            if (edited != null)
+              'lastBuild': _lastVerdict(records, declaration, o.id, edited),
+            // How a proof cites it: a strategy's lemma list for a project
+            // theorem (qualified: a bare name two imported modules declare
+            // is ambiguous), a `by:` block's tactic for a Lean one.
+            'cite': lean != null
+                ? {'by': 'exact ${leanName ?? theorem.name}'}
+                : {'strategy': 'simplify(using = [${theorem.qualified}])'},
+          });
+        }
+      }
+    }
+    if (searched == 0 && firstFailure != null) {
+      err.write(const TextDiagnosticRenderer().renderAll(firstFailure));
+      err.writeln('prooflang: the pattern does not elaborate');
+      return false;
+    }
+
+    if (argResults!['format'] == 'json') {
+      out.writeln(
+        const JsonEncoder.withIndent('  ').convert({
+          'version': 1,
+          'pattern': patternText,
+          'lean': ?lean,
+          'matches': found,
+        }),
+      );
+      return true;
+    }
+    for (final f in found) {
+      // A Lean module's theorems have no build of ours.
+      final status = lean != null
+          ? 'lean'
+          : (f['lastBuild'] as Map<String, Object?>)['status'];
+      final at = f['file'] == null
+          ? ''
+          : ' (${f['file']}${f['line'] == null ? '' : ':${f['line']}'})';
+      out.writeln('$status  ${f['declaration']}$at');
+      if (f['lean'] != null) out.writeln('  lean: ${f['lean']}');
+      out.writeln('  id: ${f['id']}');
+      out.writeln('  ${f['statement']}');
+      final where = f['matched'] as Map<String, Object?>;
+      if (where['in'] != 'goal') {
+        out.writeln('  matched in ${where['in']} ${where['name']}');
+      }
+      final cite = f['cite'] as Map<String, Object?>;
+      out.writeln(
+        cite['by'] != null
+            ? '  cite: by: ${cite['by']} …'
+            : '  cite: strategy ${cite['strategy']}',
+      );
+    }
+    out.writeln(
+      '${found.length} theorem${found.length == 1 ? '' : 's'} '
+      'match${found.length == 1 ? 'es' : ''} $patternText.',
+    );
+    return true;
+  }
+
+  /// Where [pattern] occurs in [o]'s sequent: `{in: goal}`, else the first
+  /// context entry whose type contains it, by its kind (`{in: hypothesis,
+  /// name: h}`, `{in: variable, name: s}` for a variable's type, `{in:
+  /// instance, …}`); null when nowhere. For [run].
+  static Map<String, Object?>? _whereMatches(IrTerm pattern, IrObligation o) {
+    if (irOccurs(pattern, o.goal)) return {'in': 'goal'};
+    for (final e in o.context) {
+      if (irOccurs(pattern, e.binder.type)) {
+        return {'in': e.kind.name, 'name': e.binder.name};
+      }
+    }
+    return null;
+  }
+
+  /// The Lean module [lean], imported and self-checked as `import-lean
+  /// --all` imports it; null, with the reason on [err], when it cannot be.
+  /// For `--lean`.
+  Future<ImportOutcome?> _importLean(String lean) async {
+    try {
+      final workspace = hostMathlibLocator()
+          .locate(flag: argResults!['lean-packages'] as String?)
+          .workspace;
+      final export = await runLeanExporter(
+        workspace: workspace,
+        module: lean,
+        declarations: const ['--all'],
+        values: true,
+      );
+      final outcome = checkDroppingMismatches(
+        LeanToIr(export, module: 'Imported').convert(),
+        importAndCheck,
+        bulk: true,
+      );
+      if (!outcome.ok) {
+        err.writeln('prooflang: nothing of $lean could be imported to search');
+        return null;
+      }
+      return outcome;
+    } on LeanSetupError catch (e) {
+      err.writeln('prooflang: $e');
+    } on LeanExportError catch (e) {
+      err.writeln('prooflang: $e');
+    } on UnprintableIrError catch (e) {
+      err.writeln('prooflang: cannot import $lean: ${e.message}');
+    }
+    return null;
   }
 }
 
