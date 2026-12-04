@@ -10,6 +10,14 @@ theorem len_double(xs: List(ℕ)): Lists.len(Lists.double(xs)) = Lists.len(xs)
 
 proof len_double: strategy induction(on = xs)
 
+theorem root_bump(r: Lists.Rose(ℕ)): Lists.root(Lists.bump(r)) = Lists.root(r) + 1
+
+proof root_bump: strategy induction(on = r)
+
+theorem count_leaf(α: Type, x: α): Lists.count(α, Lists.node(x, nil)) = 1
+
+proof count_leaf: strategy automatic
+
 mutual theorem size_bump(r: Lists.Rose(ℕ)): Lists.size(Lists.bump(r)) = Lists.size(r)
 
 mutual theorem sizes_bumps(ks: List(Lists.Rose(ℕ))): Lists.sizes(Lists.bumps(ks)) = Lists.sizes(ks)

@@ -68,6 +68,31 @@ def bumps (ks : List (Rose ℕ)) : List (Rose ℕ) :=
   | r :: rest => bump r :: bumps rest
 end
 
+/-- The root's label: a match that does not recurse. -/
+def root (r : Rose ℕ) : ℕ :=
+  match r with
+  | .node x _ => x
+
+mutual
+/-- The number of nodes, whatever the labels. -/
+def count (α : Type) (r : Rose α) : ℕ :=
+  match r with
+  | .node _ ks => counts α ks + 1
+def counts (α : Type) (ks : List (Rose α)) : ℕ :=
+  match ks with
+  | [] => 0
+  | r :: rest => count α r + counts α rest
+end
+
+/-- Bumping adds one to the root's label. -/
+theorem root_bump (r : Rose ℕ) : root (bump r) = root r + 1 := by
+  match r with
+  | .node x ks => simp only [bump, root]
+
+/-- A leaf is one node, at any label type. -/
+theorem count_leaf (α : Type) (x : α) : count α (.node x []) = 1 := by
+  simp only [count, counts]
+
 /-- A tree has at least one node. -/
 theorem size_pos (r : Rose ℕ) : 0 < size r := by
   match r with

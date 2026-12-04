@@ -105,12 +105,52 @@ bool linkMutualDefinitionsByProof(
     for (var i = 0; i < theirs.length; i++) {
       if (!tc.isDefEq(theirs[i].type, natives[i].type)) return false;
     }
+    // The members' shared parameters (since 0.62.0: `size(α: Type, r:
+    // Rose(α))`), as locals: every member's type and value is opened at
+    // them, each being `Π params, Π x, R` and `λ params x, rec …`.
+    var p = -1;
+    for (final n in natives) {
+      var count = 0;
+      for (var t = n.type; t is Pi; t = t.body) {
+        count++;
+      }
+      if (p >= 0 && count != p + 1) return false;
+      p = count - 1;
+    }
+    final ps = <FVar>[];
+    {
+      var t = natives.first.type;
+      for (var i = 0; i < p; i++) {
+        final w = tc.whnf(t) as Pi;
+        final x = tc.mkLocal(w.name, w.type);
+        ps.add(x);
+        t = instantiate1(w.body, x);
+      }
+    }
+    Expr openType(Expr t) {
+      for (final x in ps) {
+        final w = tc.whnf(t);
+        if (w is! Pi) throw KernelError('a member without the params');
+        t = instantiate1(w.body, x);
+      }
+      return t;
+    }
+
+    Expr openValue(Expr v) {
+      for (final x in ps) {
+        if (v is! Lam) throw KernelError('a member without the params');
+        v = instantiate1(v.body, x);
+      }
+      return v;
+    }
+
     // Each member: its domain `Dᵢ` (a type of the block, or since 0.56.0 a
-    // nested occurrence, `Seq Rose`) and closed result `Rᵢ`, from its type.
+    // nested occurrence, `Seq Rose`) and result `Rᵢ`, not depending on the
+    // matched value, from its type.
     final domains = <Expr>[];
     final results = <Expr>[];
     for (final n in natives) {
-      final t = tc.whnf(n.type);
+      final t = tc.whnf(openType(n.type));
       if (t is! Pi || t.body.hasLooseBVars) return false;
       domains.add(tc.whnf(t.type));
       results.add(t.body);
@@ -118,7 +158,7 @@ bool linkMutualDefinitionsByProof(
     // The block's minors, from the first member's value: the recursor's
     // motives' domains (the block's types, then its nested occurrences),
     // each with its member.
-    final first = natives.first.value;
+    final first = openValue(natives.first.value);
     if (first is! Lam) return false;
     final (recHead, recArgs) = appSpine(first.body);
     final rec = recHead is Const ? env[recHead.name] : null;
@@ -161,8 +201,8 @@ bool linkMutualDefinitionsByProof(
       np + rec.numMotives + rec.numMinors,
     );
     final levels = [for (final r in results) _levelOf(tc, r)];
-    Expr apply(KName f, Expr arg) => App(Const(f, const []), arg);
-    // `theirsᵢ a = nativeᵢ a`.
+    Expr apply(KName f, Expr arg) => mkApp(Const(f, const []), [...ps, arg]);
+    // `theirsᵢ params a = nativeᵢ params a`.
     Expr eqAt(int i, Expr a) => mkApp(Const(KNames.eq, [levels[i]]), [
       results[i],
       apply(theirs[i].name, a),
@@ -247,16 +287,16 @@ bool linkMutualDefinitionsByProof(
         ? const <Level>[]
         : [Level.zero, ...recLevels.skip(1)];
     for (final (i, n) in natives.indexed) {
-      final t = tc.whnf(n.type) as Pi;
+      final t = tc.whnf(openType(n.type)) as Pi;
       final x = tc.mkLocal(t.name, t.type);
       // The member's own recursor, as its native value has it (`T.rec`, or
       // a nested occurrence's `T₀.rec_1`).
-      final value = n.value;
+      final value = openValue(n.value);
       if (value is! Lam) return false;
       final ownRec = appHead(value.body);
       if (ownRec is! Const) return false;
       final proof = tc.lamOver(
-        [x],
+        [...ps, x],
         mkApp(Const(ownRec.name, propLevels), [
           ...blockParams,
           ...motives,
@@ -267,7 +307,7 @@ bool linkMutualDefinitionsByProof(
       final theorem = TheoremDecl(
         freshName(env, '_prooflang.linked.${n.name}'),
         const [],
-        tc.piOver([x], eqAt(i, x)),
+        tc.piOver([...ps, x], eqAt(i, x)),
         proof,
       );
       Kernel(env).add(theorem);
@@ -360,6 +400,106 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
 /// `∀ xs, theirs xs = native xs` and its proof (see
 /// [linkDefinitionByProof]), or null when [native] has no shape it
 /// handles.
+/// The proof of `∀ xs, theirs xs = native xs` for a native value `rec
+/// params motives minors x` with several motives (a non-recursive `match`
+/// on a mutual or nested type, since 0.62.0): the same recursor into
+/// `Prop`, the matched type's motive `λ t, theirs xs[x := t] = native
+/// xs[x := t]`, every other `λ _, True`. A case of the matched type is
+/// `Eq.refl`: both sides reduce to its arm at the constructor (Lean's
+/// matcher by `casesOn`, the native value by the recursor's ι-rule); any
+/// other is `True.intro`. Null when the shapes differ; the kernel checks
+/// the rest. For [_statementAndProof].
+Expr? _casesProof(
+  TypeChecker tc,
+  KernelEnv env,
+  List<FVar> xs,
+  RecursorDecl rec,
+  Const head,
+  List<Expr> args,
+  Expr Function(List<Expr> args) eqAt,
+) {
+  if (rec.numIndices != 0) return null;
+  final major = args[rec.majorIndex];
+  final m = xs.indexWhere((x) => identical(x, major));
+  if (m < 0) return null;
+  final params = args.sublist(0, rec.numParams);
+  // Into Prop: the motive's universe 0, the type's own as the value has
+  // them.
+  final levels = head.levels.isEmpty
+      ? const <Level>[]
+      : [Level.zero, ...head.levels.skip(1)];
+  var recType = instantiateLevels(rec.type, rec.levelParams, levels);
+  for (final p in params) {
+    final w = tc.whnf(recType);
+    if (w is! Pi) return null;
+    recType = instantiate1(w.body, p);
+  }
+  final majorType = tc.whnf(tc.localOf(xs[m]).type);
+  // `PUnit.{0}`, a proposition with one proof: what the native value's
+  // other motives use, so the certificate declares it (it may well not
+  // declare `True`).
+  final trueProp = Const(KName.parse('PUnit'), [Level.zero]);
+  final trueIntro = Const(KName.parse('PUnit.unit'), [Level.zero]);
+  final motiveDomains = <Expr>[];
+  final motives = <Expr>[];
+  var own = -1;
+  for (var k = 0; k < rec.numMotives; k++) {
+    final w = tc.whnf(recType);
+    if (w is! Pi || w.type is! Pi) return null;
+    final domain = (w.type as Pi).type;
+    motiveDomains.add(domain);
+    final Expr motive;
+    if (own < 0 && tc.isDefEq(domain, majorType)) {
+      own = k;
+      final t = tc.mkLocal(KName.parse('t'), domain);
+      motive = tc.lamOver([
+        t,
+      ], eqAt([for (var i = 0; i < xs.length; i++) i == m ? t : xs[i]]));
+    } else {
+      motive = Lam(KName.parse('t'), domain, trueProp);
+    }
+    motives.add(motive);
+    recType = instantiate1(w.body, motive);
+  }
+  if (own < 0) return null;
+  final cases = <Expr>[];
+  for (var k = 0; k < motiveDomains.length; k++) {
+    final typeHead = appHead(motiveDomains[k]);
+    final type = typeHead is Const ? env[typeHead.name] : null;
+    if (type is! InductiveDecl) return null;
+    for (var c = 0; c < type.ctors.length; c++) {
+      final w = tc.whnf(recType);
+      if (w is! Pi) return null;
+      // The case's binders, as locals, and what it must prove.
+      final binders = <FVar>[];
+      var goal = w.type;
+      while (true) {
+        final g = tc.whnf(goal);
+        if (g is! Pi) break;
+        final b = tc.mkLocal(g.name, g.type);
+        binders.add(b);
+        goal = instantiate1(g.body, b);
+      }
+      final Expr body;
+      if (k == own) {
+        final eq = tc.whnf(goal);
+        final (eqHead, eqArgs) = appSpine(eq);
+        if (eqHead is! Const || eqArgs.length != 3) return null;
+        body = mkApp(Const(_eqRefl, eqHead.levels), [eqArgs[0], eqArgs[1]]);
+      } else {
+        body = trueIntro;
+      }
+      final minor = tc.lamOver(binders, body);
+      cases.add(minor);
+      recType = instantiate1(w.body, minor);
+    }
+  }
+  return tc.lamOver(
+    xs,
+    mkApp(Const(head.name, levels), [...params, ...motives, ...cases, major]),
+  );
+}
+
 (Expr, Expr)? _statementAndProof(
   TypeChecker tc,
   KernelEnv env,
@@ -419,6 +559,13 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
       apply(native.name, xs),
     ]);
     return (statement, tc.lamOver(xs, refl));
+  }
+  // A match that does not recurse, on a mutual or nested type (since
+  // 0.62.0, `NativeElaborator._casesRec`): the recursor's other motives
+  // are `PUnit`.
+  if (rec.numMotives > 1 && args.length == rec.majorIndex + 1) {
+    final proof = _casesProof(tc, env, xs, rec, head as Const, args, eqAt);
+    return proof == null ? null : (statement, proof);
   }
   // Structural recursion on one parameter, as native compilation writes
   // it: params, one motive, the minors, the indices (an indexed family's,

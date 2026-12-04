@@ -118,6 +118,8 @@ const linkingRoots = ['congr', 'funext'];
 /// `ProofLangCertify.lean` in the generated project ([projectDir], with the
 /// build's [leanPath]), and writes it with its manifest into
 /// [certificateDir]. Returns the number of certified obligations.
+/// [alsoExport] are Lean declarations exported too (and what they depend
+/// on), although no verified theorem mentions them.
 ///
 /// [scriptsUsed] are the search scripts the build's code generation
 /// replayed — not the store as it is after the build, which also holds the
@@ -129,6 +131,7 @@ Future<int> exportCertificate({
   required List<LeanModuleOutput> outputs,
   required List<VerificationRecord> records,
   required Map<String, String> scriptsUsed,
+  List<String> alsoExport = const [],
 }) async {
   final verified = [
     for (final r in records)
@@ -161,6 +164,13 @@ Future<int> exportCertificate({
       // not Lean's own proofs did: `congr`, and `funext` for a reflexive
       // type's case (since 0.49.0).
       ...linkingRoots,
+      // Every member of a `mutual definition` group (since 0.62.0, the
+      // build's [alsoExport]): offline verification links a group all at
+      // once, but Lean's compilation of one member need not mention the
+      // others (`size` by `brecOn` without `sizes`), so a certificate
+      // would otherwise lack them. Optional (`?`): one whose module did not
+      // compile is skipped, not a failed export.
+      for (final n in alsoExport) '?$n',
     ],
     workingDirectory: projectDir,
     environment: {'LEAN_PATH': leanPath},

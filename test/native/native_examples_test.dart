@@ -554,6 +554,10 @@ void main() {
       for (final m in ['Lists', 'ListsAutomated'])
         for (final t in [
           'len_double',
+          // Since 0.62.0: a match that does not recurse, on a nested type,
+          // and a mutual pair generic in the labels.
+          'root_bump',
+          'count_leaf',
           if (m == 'Lists') 'size_pos',
           'size_bump',
           'sizes_bumps',

@@ -274,6 +274,13 @@ Future<LeanBuildResult> buildLean({
         outputs: outputs,
         records: records,
         scriptsUsed: scriptsUsed,
+        // A mutual group links offline all at once: every member is
+        // exported, whichever the verified theorems mention.
+        alsoExport: [
+          for (final m in modules)
+            for (final d in m.decls)
+              if (d is IrDefinition && d.mutual) LeanNames.declaration(d.ref),
+        ],
       );
     } on CertificateExportError catch (e) {
       certificateError = e.message;

@@ -329,8 +329,16 @@ mutual groups at an instance (`Rose(ℕ)`) natively and linked offline by
 proof (the lists example: 11/11 with Lean, natively and strictly
 offline).
 
-**Next:** a non-recursive `match` on a nested type, and mutual groups
-generic in the nested type's parameters (`size(α: Type, r: Rose(α))`).
+**0.62.0:** a `match` that does not recurse on a mutual or nested type
+(its recursor, the other motives `PUnit`), and mutual definitions generic
+in the nested type's parameters (`count(α: Type, r: Rose(α))`), natively
+and linked offline (the lists example: 15/15 with Lean, natively and
+strictly offline).
+
+**Next:** mutual theorems generic in the parameters (`mutual theorem
+count_pos(α: Type, r: Rose(α))`): the front end's mutual induction, its
+Lean code and the native mutual induction take one variable at closed
+parameters.
 
 ## Phase 7: AI integration (Later)
 

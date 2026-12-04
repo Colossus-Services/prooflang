@@ -1,3 +1,30 @@
+## 0.62.0
+
+The native gaps over nested types. A `match` that does not recurse on a
+mutual or nested type, and mutual definitions generic in a nested type's
+parameter, are compiled without Lean and link strictly offline. The lists
+example grows to 15 obligations (11 in 0.59.0), all verified by Lean,
+natively and strictly offline.
+
+- **A `match` that does not recurse** on a mutual or nested type
+  (`root(r: Rose(ℕ))`: `node(x, _) ↦ x`; before, a `match` on such a type
+  had to be a mutual group): the type's recursor, its own motive `λ t, R`
+  and every other `λ _, PUnit` (their minors `PUnit.unit`). Its
+  parameters may be the definition's (`top(α: Type, r: Rose(α))`).
+  Offline, Lean's compilation (`casesOn` and a matcher) is proved equal by
+  the same recursor into `Prop`, each case `Eq.refl`.
+- **Mutual definitions generic in the parameters** (`count(α: Type, r:
+  Rose(α))` with `counts(α: Type, ks: List(Rose(α)))`): the members share
+  their leading parameters (the same, with the same types) before the
+  matched value, and are compiled under them, each `λ α x, Rose.rec α …`;
+  a call of a member must pass them on unchanged. Offline, the proof that
+  Lean's compilation equals the native one is at every `α`.
+- **Certificates hold every member of a mutual group:** Lean's
+  compilation of one member need not mention the others (`count` by
+  `brecOn` without `counts`), and the group links offline all at once.
+- **Not yet:** mutual theorems generic in the parameters (`mutual theorem
+  count_pos(α: Type, r: Rose(α))`), which still need Lean.
+
 ## 0.61.0
 
 The Lean importer reaches monotone functions and pairs. The round-trip

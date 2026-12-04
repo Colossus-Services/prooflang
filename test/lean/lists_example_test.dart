@@ -33,13 +33,15 @@ void main() {
       final out = StringBuffer();
       final code = await runCli(['verify', dir], out: out, err: out);
       expect(code, 0, reason: '$out');
-      expect('$out', contains('11 obligations: 11 verified, 0 failed, 0 open'));
+      expect('$out', contains('15 obligations: 15 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test(
       'the Lean baseline compiles and uses only standard axioms',
       () => expectBaselineCompilesWithStandardAxioms(workspace!, dir, [
         'ListsBaseline.len_double',
+        'ListsBaseline.root_bump',
+        'ListsBaseline.count_leaf',
         'ListsBaseline.size_pos',
         'ListsBaseline.size_bump',
         'ListsBaseline.sizes_bumps',
