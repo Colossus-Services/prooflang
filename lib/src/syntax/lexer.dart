@@ -44,6 +44,21 @@ bool isProofLangIdentifier(String name) {
       r.tokens.first.lexeme == name;
 }
 
+/// Whether [part] is one part of a Lean name that Lean source writes as it
+/// is (since 0.64.0, for an extern's quoted Lean name, `"Bool.true"`): a
+/// letter or `_` first, then letters, digits, `_`, `'`, `!`, `?` and
+/// subscripts; not a hygiene or numeric part (`_@`, `_hyg`, `12`), which
+/// no source spells. Nothing else gets through: a quoted name is copied
+/// into the generated Lean, so it must be a name, never a term or more
+/// declarations. Used by the parser and the Lean importer.
+bool isLeanNamePart(String part) =>
+    part != '_@' && part != '_hyg' && _leanNamePart.hasMatch(part);
+
+final _leanNamePart = RegExp(
+  r"^[\p{L}_][\p{L}\p{N}_'!?₀-ₜᵢ-ᵪ]*$",
+  unicode: true,
+);
+
 /// Hard keywords and word-spelled operators (language spec §3.3, §3.4).
 const Map<String, TokenKind> _wordTokens = {
   'module': TokenKind.kwModule,

@@ -840,8 +840,11 @@ final class LeanToIr {
     if (existing != null) return existing;
     final c = decl ?? export.constants[lean];
     if (c == null) throw _Unsupported('no type exported for $lean');
-    // `extern … = Lean.Name` spells the Lean name in ProofLang.
-    if (!lean.split('.').every(isProofLangIdentifier)) {
+    // `extern … = Lean.Name` spells the Lean name in ProofLang, since 0.64.0
+    // quoted when a part is no ProofLang identifier (`= "Bool.true"`). A
+    // part Lean source cannot write (a private or hygienic name's numeric
+    // or `_hyg` parts) has no spelling at all.
+    if (!lean.split('.').every(isLeanNamePart)) {
       throw _Unsupported('$lean has no ProofLang spelling');
     }
     // An eliminator (`casesOn`, `recOn`, `below`, …: an implicit `motive`)
@@ -1334,6 +1337,12 @@ final class LeanToIr {
       // was a function, so `α: outParam(Sort u)` was no type.
       case 'outParam' || 'semiOutParam':
         return need(1, () => arg(0));
+      // `autoParam T tac` and `optParam T d` are `T`, reducibly (since
+      // 0.64.0): a structure field's tactic or default value (`Equiv.mk`'s
+      // `left_inv : autoParam (LeftInverse invFun toFun) _`), with no
+      // meaning of their own. As externs they were other types.
+      case 'autoParam' || 'optParam':
+        return need(2, () => arg(0));
       // `Prod α β` is ProofLang's `α × β` (since 0.61.0), the type its
       // `p.1`/`p.2` (Lean's `Prod.fst`/`Prod.snd`) are on; an extern
       // `Prod` was another type. Not fully applied (`Prod α`, a type

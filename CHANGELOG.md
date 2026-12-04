@@ -1,3 +1,27 @@
+## 0.64.0
+
+The Lean importer reaches Booleans and linear orders. The round-trip suite
+gains `Mathlib.Data.Bool.Basic` (64 theorems; 0.63.0 imported 9) and
+`Mathlib.Order.Defs.LinearOrder` (73), each self-checked and
+kernel-verified through the generated Lean; `Mathlib.Logic.Function.Basic`
+rises to 165 (163). In all, the suite covers 1021 theorems across ten
+modules.
+
+- **Quoted Lean names:** an extern's Lean name may be a string, `extern
+  BoolTrue → Bool = "Bool.true"`, for a name with a part that is no
+  ProofLang identifier (`true`, `not`, `and`, `or` are keywords). The
+  importer writes the string form exactly when it is needed, and the
+  generated Lean uses the name as it is. Before, such a constant had no
+  ProofLang spelling, and nothing that used it imported.
+- **`autoParam T tac` and `optParam T d`** are `T`, as `outParam T` is
+  since 0.61.0: a structure field's tactic or default value (`Equiv.mk`'s
+  `left_inv`), with no meaning of its own.
+- **Not done** from the plan: structure projections on structures with
+  parents, which no module of the suite has needed. Most of
+  `Mathlib.Logic.Equiv.Defs` stays refused: its statements use a
+  definition at the type it unfolds to (`Function.RightInverse g f` as
+  `LeftInverse f g`), and an extern does not unfold.
+
 ## 0.63.0
 
 The Lean importer reaches coercions. `Mathlib.Order.Monotone.Basic` now

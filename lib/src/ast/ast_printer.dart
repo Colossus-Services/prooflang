@@ -16,6 +16,12 @@ final class AstPrinter {
 
   const AstPrinter();
 
+  /// [value] as a string literal, escaped as the lexer reads it back (`\\`,
+  /// `\"`, `\n`, `\t`). For string literals and (since 0.64.0) an extern's
+  /// quoted Lean name.
+  static String _quoted(String value) =>
+      '"${value.replaceAll('\\', r'\\').replaceAll('"', r'\"').replaceAll('\n', r'\n').replaceAll('\t', r'\t')}"';
+
   String printModule(AstModule module) {
     final sections = <String>[];
     if (module.header != null) {
@@ -66,7 +72,7 @@ final class AstPrinter {
     ExternDecl() =>
       'extern ${d.isClass ? 'class ' : ''}${d.name.name}${_params(d.params)} → '
           '${_expr(d.type, BinaryOperator.relationPower + 1, tail: false, indent: '')}'
-          ' = ${d.leanName.dotted}'
+          ' = ${d.leanName.quoted ? _quoted(d.leanName.dotted) : d.leanName.dotted}'
           '${d.leanModule == null ? '' : ' from ${d.leanModule!.dotted}'}\n',
     ProofDecl() =>
       'proof ${d.name.name}:\n$_step${_proofStep(d.step, _step)}\n',
@@ -371,7 +377,7 @@ final class AstPrinter {
       case DecimalLiteral(:final text):
         return text;
       case StringLiteral(:final value):
-        return '"${value.replaceAll('\\', r'\\').replaceAll('"', r'\"').replaceAll('\n', r'\n').replaceAll('\t', r'\t')}"';
+        return _quoted(value);
       case DurationLiteral(:final amount, :final unit):
         return '$amount${unit.name}';
       case BoolLiteral(:final value):

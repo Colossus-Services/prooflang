@@ -180,12 +180,22 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   (90), `Mathlib.Logic.Function.Basic` 163, `Mathlib.Data.Prod.Basic` 41:
   882 theorems across eight modules.
 
+**Done in 0.64.0:**
+- **Quoted Lean names:** an extern's Lean name with a part that is no
+  ProofLang identifier is a string (`extern BoolTrue → Bool =
+  "Bool.true"`).
+- **`autoParam T tac` and `optParam T d` are `T`.**
+- **The round-trip suite** gains `Mathlib.Data.Bool.Basic` (64 theorems;
+  9 before) and `Mathlib.Order.Defs.LinearOrder` (73);
+  `Mathlib.Logic.Function.Basic` imports 165: 1021 theorems across ten
+  modules.
+
 **Remaining:**
-- `imax` levels that do not reduce; structure projections
+- `imax` levels that do not reduce; structure projections (no module of
+  the suite has needed them)
 - a definition used at the type it unfolds to (`Set(α)` as
-  `Set(OrderDual(α))`, the extern `OrderDual` opaque)
-- Lean names with no ProofLang spelling (`Bool.not`): no module of the
-  suite needs one yet
+  `Set(OrderDual(α))`; `Function.RightInverse g f` as `LeftInverse f g`,
+  most of `Mathlib.Logic.Equiv.Defs`): the externs are opaque
 - fidelity levels 1 and 4
 
 The importer is built in this order:

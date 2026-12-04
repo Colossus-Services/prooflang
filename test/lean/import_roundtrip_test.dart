@@ -55,8 +55,9 @@ void main() {
     // instances of classes outside the prelude as `extern class`. 159 and
     // 8 since 0.61.0: pairs as `α × β`, `List` at any universe. 163 since
     // 0.63.0: applications whose implicit arguments only instance search
-    // fixes print with their type.
-    'Mathlib.Logic.Function.Basic': (theorems: 163, definitions: 8),
+    // fixes print with their type. 165 since 0.64.0: quoted Lean names
+    // (`Bool.true`), `autoParam` erased.
+    'Mathlib.Logic.Function.Basic': (theorems: 165, definitions: 8),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -92,6 +93,14 @@ void main() {
     // Since 0.61.0: Lean's `Prod α β` is ProofLang's `α × β`. 41 since
     // 0.63.0, as Function.Basic.
     'Mathlib.Data.Prod.Basic': (theorems: 41, definitions: 1),
+    // Since 0.64.0 (0.63.0 imported 9 of its theorems): a Lean name with
+    // a part that is no ProofLang identifier is quoted (`extern BoolTrue →
+    // Bool = "Bool.true"`).
+    'Mathlib.Data.Bool.Basic': (theorems: 64, definitions: 3),
+    // Since 0.64.0: linear orders' definitions (`min`, `max`, `compare`).
+    // Not: their eliminators (`casesOn`), nor an order two instances may
+    // provide.
+    'Mathlib.Order.Defs.LinearOrder': (theorems: 73, definitions: 3),
   };
 
   group('round trip', skip: skip, () {
