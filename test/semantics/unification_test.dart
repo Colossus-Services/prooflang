@@ -106,6 +106,18 @@ void main() {
     );
   });
 
+  test('`Set` and `Finset` at any universe (0.60.0)', () {
+    // Mathlib's `MonotoneOn … (s : Set α)` at `α : Type u`: `Type → Type`
+    // before, a mismatch.
+    expectClean(
+      compileOne(
+        'theorem t(α: Type(u), s: Set(α), f: Finset(α)): ∀ x ∈ s: x ∈ s\n',
+      ),
+    );
+    // At `Type` as before.
+    expectClean(compileOne('theorem t(s: Set(ℕ)): ∀ x ∈ s: x ∈ s\n'));
+  });
+
   test('an instance argument after the explicit ones is filled (0.57.0)', () {
     // `IsLow(α)`: its `[Preorder(α)]` comes after `α`, as Lean fills it.
     final c = compileOne(

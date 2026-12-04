@@ -361,6 +361,13 @@ final class LeanToIr {
       ].join();
     } else {
       base = parts.last;
+      // A theorem named like a prelude constant (`Monotone.max`) would
+      // shadow it in its own statement (`max(f(x), g(x))` would then be
+      // the theorem): it keeps its namespace, `Monotone_max` (since
+      // 0.60.0).
+      if (parts.length > 1 && Prelude.provides(base)) {
+        base = '${parts[parts.length - 2]}_$base';
+      }
     }
     if (!isProofLangIdentifier(base)) base = 'lean_${_usedNames.length}';
     // A disambiguating number goes before trailing primes, which must end
@@ -592,6 +599,9 @@ final class LeanToIr {
           : (_isProp(domain, scope)
                 ? ContextKind.hypothesis
                 : ContextKind.variable);
+      // An instance of a class outside the prelude: an `extern class`, as
+      // in a quantifier ([_markClassExtern]).
+      if (kind == ContextKind.instance) _markClassExtern(domain);
       final name = scope.push(
         pi.name,
         domain,
@@ -771,6 +781,18 @@ final class LeanToIr {
     );
   }
 
+  /// Records the class of the instance binder type [domain] (`Lattice(α)`)
+  /// as an `extern class` when it is one of this import's externs: the
+  /// printed binder is then an instance, as Lean's is. For [_term]'s
+  /// instance quantifiers and [_theorem]'s instance entries ([_parameter]
+  /// does the same for definitions' parameters).
+  void _markClassExtern(IrTerm domain) {
+    final (head, _) = appSpine(domain);
+    if (head is IrConst && _externs.any((e) => e.ref == head.ref)) {
+      _classExterns.add(head.ref);
+    }
+  }
+
   /// The extern for Lean constant [lean], creating it on first use. [decl]
   /// supplies its type when it is an exported declaration rather than a
   /// constant one mentions.
@@ -904,6 +926,11 @@ final class LeanToIr {
           return IrBinary(IrBinaryOp.implies, t, shiftLooseBVars(b, -1));
         }
         if (_isPropValued(b, inner)) {
+          // An instance binder over a class outside the prelude (`∀ [inst :
+          // SemilatticeSup α]`): its extern is an `extern class`, so the
+          // ProofLang binder is an instance again, which the operators under
+          // it (`max` for `⊔`) find by Lean's search (since 0.60.0).
+          if (info == LeanBinderInfo.instImplicit) _markClassExtern(t);
           return IrQuant(
             IrQuantKind.forall,
             IrBinder(
@@ -1267,6 +1294,11 @@ final class LeanToIr {
         _leanCoreName(e.leanName): e,
   };
 
+  /// The prelude's `max` and `min` (Mathlib's `⊔` and `⊓` too), by Lean
+  /// name: their instance may come from any order or lattice class in
+  /// scope, of which the prelude has `LinearOrder`. For [_stdWithImplicits].
+  static const _latticeFunctions = {'Max.max', 'Min.min'};
+
   /// A fully applied std constant with implicit parameters, as its std
   /// entry: the Lean binders are aligned with the entry's — Lean's
   /// instance arguments the entry leaves to Lean are dropped, any the entry
@@ -1296,6 +1328,30 @@ final class LeanToIr {
         if (!(dropInstances && leanInfos[i] == LeanBinderInfo.instImplicit)) i,
     ];
     if (kept.length != irInfos.length) return null;
+    // A dropped instance is found again by search, as an operator's is
+    // (since 0.60.0): refused when built from the arguments (`min` at
+    // `Subtype.semilatticeInf … Pinf`), and for `max`/`min` when another
+    // binder in scope may provide it ([_refuseOperatorInstance]). The
+    // carrier is the first argument (`Max.max {α} [Max α]`).
+    if (dropInstances && args.isNotEmpty) {
+      final carrier = _term(args.first, s);
+      for (var i = 0; i < args.length; i++) {
+        if (leanInfos[i] != LeanBinderInfo.instImplicit) continue;
+        if (_latticeFunctions.contains(head.name)) {
+          _refuseOperatorInstance(
+            head.name,
+            args[i],
+            carrier,
+            s,
+            providers: const {'LinearOrder'},
+          );
+        } else if (_builtFromArguments(args[i], s)) {
+          throw _Unsupported(
+            '${head.name} at an instance built from the arguments',
+          );
+        }
+      }
+    }
     IrTerm fn = IrConst(std.ref);
     for (var j = 0; j < kept.length; j++) {
       fn = IrApp(

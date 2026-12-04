@@ -157,7 +157,9 @@ abstract final class Prelude {
   static final StdEntry set = StdEntry(
     ref: const ConstRef.std('Set'),
     aliases: const ['Set'],
-    type: _typeToType,
+    // At any universe, as Mathlib's `Set.{u} (α : Type u)` (since 0.60.0;
+    // `Type → Type` before, so `Set(α)` at `α: Type(u)` was a mismatch).
+    type: _classType,
     leanName: 'Set',
     kind: StdKind.typeFormer,
     leanImports: const ['Mathlib.Data.Set.Basic'],
@@ -168,7 +170,8 @@ abstract final class Prelude {
   static final StdEntry finset = StdEntry(
     ref: const ConstRef.std('Finset'),
     aliases: const ['Finset'],
-    type: _typeToType,
+    // At any universe, as Mathlib's `Finset.{u}` (since 0.60.0).
+    type: _classType,
     leanName: 'Finset',
     kind: StdKind.typeFormer,
     leanImports: const ['Mathlib.Data.Finset.Defs'],

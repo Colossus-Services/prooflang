@@ -146,6 +146,18 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   before), and `Mathlib.Logic.Function.Basic` imports 154 (128 before):
   602 theorems across five modules.
 
+**Done in 0.60.0:**
+- **Instances of classes outside the prelude** (`[SemilatticeSup α]`) as
+  `extern class`, in a theorem's context and in its statement's
+  quantifiers, so `max`/`min` (Mathlib's `⊔`/`⊓`) find them.
+- **A theorem named like a prelude constant** (`Monotone.max`) keeps its
+  namespace; **`Set` and `Finset` at any universe**.
+- **Refused:** `max`/`min` at an instance built from the arguments, or one
+  another binder in scope may provide.
+- **The round-trip suite** gains `Mathlib.Order.Lattice` (91 theorems; 13
+  before); `Mathlib.Logic.Function.Basic` imports 157, `Mathlib.Logic.Relation`
+  167: 700 theorems across six modules.
+
 **Remaining:**
 - non-concrete `imax` levels; structure projections
 - Lean names with no ProofLang spelling (`Bool.not`)

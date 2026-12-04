@@ -1180,5 +1180,126 @@ void main() {
         contains('a premise with implicit binders'),
       );
     });
+
+    group('lattice imports (0.60.0)', () {
+      Map<String, Object?> constant(String name, Object type) => {
+        'name': name,
+        'kind': 'definition',
+        'module': 'X.Defs',
+        'levelParams': <String>[],
+        'type': type,
+      };
+      // `C : Type → Type`, a class outside the prelude.
+      final classC = constant('X.C', pi('α', type, type));
+      // `Max.max : {α : Type} → [Max α] → α → α → α`.
+      final maxMax = constant(
+        'Max.max',
+        pi(
+          'α',
+          type,
+          pi(
+            'self',
+            app(c('Max'), [bvar(0)]),
+            pi('a', bvar(1), pi('b', bvar(2), bvar(3))),
+            'instImplicit',
+          ),
+          'implicit',
+        ),
+      );
+      final maxClass = constant('Max', pi('α', type, type));
+
+      LeanExport exportOf(String name, Object type, List<Object> constants) =>
+          LeanExport.fromJson({
+            'version': 1,
+            'module': 'X.Thms',
+            'declarations': [
+              {
+                'name': name,
+                'kind': 'theorem',
+                'levelParams': <String>[],
+                'type': type,
+              },
+            ],
+            'constants': constants,
+          });
+
+      // An instance binder of a class outside the prelude, named in the
+      // source (`x`: a context entry) or not (Lean's inaccessible `inst✝`,
+      // which ends the context: a `∀` in the statement). Either way it
+      // reads back as an instance only if `C` is an `extern class`.
+      for (final (binder, form) in [
+        ('x', 'x: XC(α)'),
+        ('inst._@.X._hyg.1', '∀ x: XC(α)'),
+      ]) {
+        test('an instance binder makes its extern a class: $form', () {
+          // ∀ (α : Type) [binder : X.C α], True
+          final r = LeanToIr(
+            exportOf(
+              'X.t',
+              pi(
+                'α',
+                type,
+                pi(binder, app(c('X.C'), [bvar(0)]), c('True'), 'instImplicit'),
+              ),
+              [classC],
+            ),
+            module: 'X',
+          ).convert();
+          expect(r.problems, isEmpty);
+          expect(r.externs.single.isClass, isTrue);
+          final outcome = importAndCheck(r);
+          expect(outcome.mismatches, isEmpty, reason: outcome.source);
+          expect(outcome.source, contains('extern class XC'));
+          expect(outcome.source, contains(form));
+        });
+      }
+
+      test('a theorem named like a prelude constant keeps its namespace', () {
+        // `Mono.max : True`: as `max` it would shadow the prelude's `max`.
+        final r = LeanToIr(
+          exportOf('Mono.max', c('True'), const []),
+          module: 'X',
+        ).convert();
+        expect(r.theorems.single.ref.name, 'Mono_max');
+      });
+
+      test('`max` at an instance built from the arguments is refused', () {
+        // ∀ (α : Type) (f : Nat → Max α) (a : α), @Max.max α (f 0) a a = a:
+        // `max(a, a)` would mean the instance Lean's search finds, not `f 0`.
+        final r = LeanToIr(
+          exportOf(
+            'X.t',
+            pi(
+              'α',
+              type,
+              pi(
+                'f',
+                pi('n', c('Nat'), app(c('Max'), [bvar(1)])),
+                pi(
+                  'a',
+                  bvar(1),
+                  app(c('Eq', [one]), [
+                    bvar(2),
+                    app(c('Max.max'), [
+                      bvar(2),
+                      app(bvar(1), [
+                        {'k': 'nat', 'v': '0'},
+                      ]),
+                      bvar(0),
+                      bvar(0),
+                    ]),
+                    bvar(0),
+                  ]),
+                ),
+              ),
+            ),
+            [maxClass, maxMax, constant('Nat', type)],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.theorems, isEmpty);
+        expect('${r.problems}', contains('Max.max at an instance built from'));
+      });
+    });
   });
 }
