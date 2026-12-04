@@ -22,12 +22,22 @@ final class Identifier extends AstNode {
 final class QualifiedName extends AstNode {
   final List<Identifier> parts;
 
-  QualifiedName(super.span, List<Identifier> parts) : parts = _frozen(parts);
+  /// Written as a string (since 0.64.0, an extern's Lean name only:
+  /// `"Bool.true"`), for a name with a part that is no ProofLang
+  /// identifier (`true` is a keyword). The printer writes the string form
+  /// exactly when this is set; the importer sets it when needed.
+  final bool quoted;
+
+  QualifiedName(super.span, List<Identifier> parts, {this.quoted = false})
+    : parts = _frozen(parts);
 
   String get dotted => parts.map((p) => p.name).join('.');
 
   @override
-  Map<String, Object?> get fields => {'parts': parts};
+  Map<String, Object?> get fields => {
+    'parts': parts,
+    if (quoted) 'quoted': true,
+  };
 
   @override
   R accept<R>(AstVisitor<R> visitor) => visitor.visitQualifiedName(this);

@@ -483,6 +483,31 @@ final class Parser {
     return QualifiedName(_spanFrom(start), parts);
   }
 
+  /// An extern's Lean name: dotted ProofLang identifiers (`Nat.Prime`), or
+  /// since 0.64.0 a string (`"Bool.true"`) for one a part of which is no
+  /// ProofLang identifier (a keyword, `true`, `not`). The parts are the
+  /// same either way: the printer writes the string form exactly when it
+  /// is needed. For [_parseExtern].
+  QualifiedName _parseLeanName() {
+    if (_current.kind != TokenKind.string) {
+      return _parseQualifiedName('as the Lean name');
+    }
+    final t = _advance();
+    final text = t.value as String;
+    final parts = text.split('.');
+    if (text.isEmpty || parts.any((p) => p.isEmpty)) {
+      _error(
+        ParseCodes.expectedIdentifier,
+        t.span,
+        "'$text' is not a Lean name",
+        hints: ['write the dotted name, e.g. "Bool.true"'],
+      );
+    }
+    return QualifiedName(t.span, [
+      for (final p in parts) Identifier(t.span, p),
+    ], quoted: true);
+  }
+
   ModuleHeader _parseModuleHeader() {
     final start = _advance().span.start;
     final name = _parseQualifiedName('after module');
@@ -617,7 +642,7 @@ final class Parser {
         'a function-typed result needs parentheses: `→ (ℕ → ℕ)`',
       ],
     );
-    final leanName = _parseQualifiedName('as the Lean name');
+    final leanName = _parseLeanName();
     QualifiedName? leanModule;
     if (_atWord('from')) {
       _advance();

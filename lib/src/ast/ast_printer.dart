@@ -66,7 +66,7 @@ final class AstPrinter {
     ExternDecl() =>
       'extern ${d.isClass ? 'class ' : ''}${d.name.name}${_params(d.params)} → '
           '${_expr(d.type, BinaryOperator.relationPower + 1, tail: false, indent: '')}'
-          ' = ${d.leanName.dotted}'
+          ' = ${d.leanName.quoted ? '"${d.leanName.dotted}"' : d.leanName.dotted}'
           '${d.leanModule == null ? '' : ' from ${d.leanModule!.dotted}'}\n',
     ProofDecl() =>
       'proof ${d.name.name}:\n$_step${_proofStep(d.step, _step)}\n',

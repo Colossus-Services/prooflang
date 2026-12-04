@@ -35,12 +35,26 @@ void main() {
         _primeExtern,
         'extern Two → ℕ = Nat.two\n',
         'extern Shift(n ∈ ℕ) → (ℕ → ℕ) = Nat.add\n',
+        // Since 0.64.0: a Lean name with a keyword part, quoted.
+        'extern BoolTrue → Bool = "Bool.true"\n',
       ]) {
         final first = parseString(src).module;
         final printed = const AstPrinter().printModule(first);
         expect(printed, src);
         expect(parseString(printed).module, first);
       }
+    });
+
+    test('a quoted Lean name has the same parts (0.64.0)', () {
+      final d =
+          parseString(
+                'extern BoolNot(b: Bool) → Bool = "Bool.not" from Init.Prelude\n',
+              ).module.declarations.single
+              as ExternDecl;
+      expect(d.leanName.dotted, 'Bool.not');
+      expect(d.leanName.quoted, isTrue);
+      final bad = parseString('extern X → Bool = "Bool..not"\n');
+      expect(bad.diagnostics, isNotEmpty);
     });
 
     test('`extern` stays an ordinary identifier elsewhere', () {
@@ -137,6 +151,25 @@ void main() {
     test('no Lean declaration is created for the extern', () {
       expect(lean, isNot(contains('def NatPrime')));
     });
+  });
+
+  test('a quoted Lean name is used as the Lean constant (0.64.0)', () {
+    final c = compileOne(
+      'extern Bool → Type = Bool\n'
+      'extern BoolTrue → Bool = "Bool.true"\n'
+      'extern BoolNot(b: Bool) → Bool = "Bool.not"\n'
+      'theorem t: BoolNot(BoolNot(BoolTrue)) = BoolTrue\n'
+      'proof t: by: rfl\n',
+    );
+    expectClean(c);
+    final env = c.environment;
+    final lean = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
+    expect(lean, contains('Bool.not (Bool.not Bool.true) = Bool.true'));
   });
 
   test('an implicit argument only the type fixes is written out (0.63.0)', () {

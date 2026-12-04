@@ -1805,6 +1805,23 @@ void main() {
         );
       });
 
+      test('`autoParam T tac` and `optParam T d` are `T` (0.64.0)', () {
+        final ir = LeanToIr(exportOf(c('True')), module: 'X');
+        expect(
+          ir.termOf(app(c('autoParam', [one]), [c('Nat'), c('X.tac')])),
+          isA<IrConst>(),
+        );
+        expect(
+          ir.termOf(
+            app(c('optParam', [one]), [
+              c('Nat'),
+              {'k': 'nat', 'v': '0'},
+            ]),
+          ),
+          isA<IrConst>(),
+        );
+      });
+
       test('`imax` levels that reduce', () {
         final ir = LeanToIr(exportOf(c('True')), module: 'X');
         Map<String, Object?> level(String k, [Object? a, Object? b]) => {
