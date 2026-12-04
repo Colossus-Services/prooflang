@@ -169,9 +169,21 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   theorems) and `Mathlib.Data.Prod.Basic` (35): 839 theorems across eight
   modules.
 
+**Done in 0.63.0:**
+- **Coercions whose types only instance search fixes** (`DFunLike.coe`,
+  the order dual's `toDual`/`ofDual`; `Function.const β` given `β`
+  alone): the application is ascribed its type, in ProofLang and in the
+  generated Lean.
+- **Refused:** an extern at one of two instance binders in scope, or at an
+  instance built from the arguments, as operators are.
+- **The round-trip suite:** `Mathlib.Order.Monotone.Basic` imports 123
+  (90), `Mathlib.Logic.Function.Basic` 163, `Mathlib.Data.Prod.Basic` 41:
+  882 theorems across eight modules.
+
 **Remaining:**
 - `imax` levels that do not reduce; structure projections
-- coercions whose types come from instance search (`DFunLike.coe`)
+- a definition used at the type it unfolds to (`Set(α)` as
+  `Set(OrderDual(α))`, the extern `OrderDual` opaque)
 - Lean names with no ProofLang spelling (`Bool.not`): no module of the
   suite needs one yet
 - fidelity levels 1 and 4

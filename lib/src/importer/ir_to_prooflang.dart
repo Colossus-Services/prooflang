@@ -91,7 +91,8 @@ final class ImportPrinter {
       return mask;
     }
 
-    return () => _Scope(hidden);
+    final externTypes = {for (final e in m.externs) e.ref: types[e.ref]!};
+    return () => _Scope(hidden, (ref) => externTypes[ref]);
   }
 
   /// The ProofLang source of [m], headed by [comment] lines.
@@ -234,6 +235,50 @@ final class ImportPrinter {
     return Binder(_s, [_id(name)], kind, domain);
   }
 
+  /// [call] (the printed application of [head] to [args]) with its type
+  /// ascribed, `(call: T)`, when an implicit parameter of the extern
+  /// [head] is mentioned by no explicit, non-instance parameter's type
+  /// (since 0.63.0): `DFunLike.coe {F α β} [self :
+  /// DFunLike F α β] (a : F)`, a coercion `⇑e`, whose `α` and `β` only
+  /// instance search finds (Lean's `outParam`s), which ProofLang's
+  /// elaborator does not run. The type — the extern's at [args], the
+  /// arguments the IR keeps — gives them to unification instead; Lean's
+  /// own elaboration is unchanged (the ascription is the term's type).
+  /// Null when no ascription is needed, the type is not that of a value
+  /// the application's arguments fix (some argument is a hole), or it has
+  /// no ProofLang spelling. For [_expr]'s applications: a call, and an
+  /// application to implicit arguments only (printed as its head).
+  Expr? _ascribed(Expr call, IrTerm head, List<IrTerm> args, _Scope scope) {
+    if (head is! IrConst) return null;
+    final type = scope.externType(head.ref);
+    if (type == null || !hasUndeterminedImplicit(type, args.length)) {
+      return null;
+    }
+    var t = type;
+    for (final a in args) {
+      if (t is! IrPi) return null;
+      if (a is IrHole && t.binder.info != BinderInfo.instance) return null;
+      t = instantiate(t.body, a);
+    }
+    // Its bound variables are the scope's, as the arguments' are.
+    if (_mentionsHole(t)) return null;
+    try {
+      return AscriptionExpr(_s, call, _expr(betaReduce(t), scope));
+    } on UnprintableIrError {
+      // The bare call, as before 0.63.0 (the self-check judges it).
+      return null;
+    }
+  }
+
+  /// Whether [t] holds a hole (`_`). For [_ascribed].
+  static bool _mentionsHole(IrTerm t) {
+    var found = false;
+    visitTerm(t, (x, _) {
+      if (x is IrHole) found = true;
+    });
+    return found;
+  }
+
   static bool _isNumberType(IrTerm t) =>
       t is IrConst && Prelude.byRef(t.ref)?.numericRank != null;
 
@@ -278,7 +323,12 @@ final class ImportPrinter {
           for (var i = 0; i < args.length; i++)
             if (i >= mask.length || !mask[i]) args[i],
         ];
-        if (shown.isEmpty) return _expr(head, scope);
+        if (shown.isEmpty) {
+          // Only implicit arguments (`OrderDual.toDual {α}`): ascribed too
+          // when nothing else would fix them ([_ascribed]).
+          final bare = _expr(head, scope);
+          return _ascribed(bare, head, args, scope) ?? bare;
+        }
         // Textbook notation for the prelude's congruence and factorial
         // (they elaborate back to these very constants).
         if (head case IrConst(:final ref) when ref.isStd) {
@@ -304,9 +354,10 @@ final class ImportPrinter {
             );
           }
         }
-        return CallExpr(_s, _expr(head, scope), [
+        final call = CallExpr(_s, _expr(head, scope), [
           for (final a in shown) _expr(a, scope),
         ]);
+        return _ascribed(call, head, args, scope) ?? call;
       case IrBinary(:final op, :final left, :final right):
         return BinaryExpr(
           _s,
@@ -549,16 +600,26 @@ final class _Scope {
   /// those arguments for hashing; the printed call drops them.
   final List<bool> Function(ConstRef ref) hiddenParameters;
 
-  _Scope(this.hiddenParameters, [List<String>? names, List<IrTerm>? types])
-    : _names = names ?? [],
-      _types = types ?? [];
+  /// The type of an extern of the module (its parameters as Πs, instance
+  /// ones with instance binder info), for [ImportPrinter._ascribed]; null
+  /// for any other constant.
+  final IrTerm? Function(ConstRef ref) externType;
+
+  _Scope(
+    this.hiddenParameters,
+    this.externType, [
+    List<String>? names,
+    List<IrTerm>? types,
+  ]) : _names = names ?? [],
+       _types = types ?? [];
 
   void push(String name, IrTerm type) {
     _names.add(name);
     _types.add(type);
   }
 
-  _Scope copy() => _Scope(hiddenParameters, [..._names], [..._types]);
+  _Scope copy() =>
+      _Scope(hiddenParameters, externType, [..._names], [..._types]);
 
   String nameOf(int index) => _names[_names.length - 1 - index];
 

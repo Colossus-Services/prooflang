@@ -138,4 +138,26 @@ void main() {
       expect(lean, isNot(contains('def NatPrime')));
     });
   });
+
+  test('an implicit argument only the type fixes is written out (0.63.0)', () {
+    // `Function.const {α} (β) (a : α) : β → α`, given `β` alone and
+    // ascribed: Lean, like ProofLang, could not infer `α`, so the generated
+    // Lean ascribes its type too (not `@` with every argument: a
+    // hand-written extern need not list the constant's binders).
+    final c = compileOne(
+      'extern Const({α: Type}, β: Type, a: α, b: β) → α = Function.const\n'
+      'theorem t: (Const(ℕ): ℕ → ℕ → ℕ) = (Const(ℕ): ℕ → ℕ → ℕ)\n'
+      'proof t: by: rfl\n',
+    );
+    expectClean(c);
+    final env = c.environment;
+    final lean = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
+    expect(lean, contains('(Function.const ℕ : ℕ → (ℕ → ℕ))'));
+    expect(lean, isNot(contains('@Function.const')));
+  });
 }

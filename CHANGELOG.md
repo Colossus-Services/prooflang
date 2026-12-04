@@ -1,3 +1,40 @@
+## 0.63.0
+
+The Lean importer reaches coercions. `Mathlib.Order.Monotone.Basic` now
+imports 123 theorems (90 in 0.62.0), its order-dual statements included,
+`Mathlib.Logic.Function.Basic` 163 (159) and `Mathlib.Data.Prod.Basic` 41
+(35), each self-checked and kernel-verified through the generated Lean.
+In all, the round-trip suite covers 882 theorems across eight modules.
+
+- **Applications only their type fixes:** an extern's implicit argument
+  that no explicit, non-instance argument mentions is found by Lean's
+  instance search (`DFunLike.coe {F α β} [DFunLike F α β] e`, a coercion
+  `⇑e`, whose `α` and `β` are `outParam`s) or from the expected type
+  (`Function.const β` given `β` alone). ProofLang's elaborator does
+  neither, so such an application is printed with its type ascribed,
+  `(DFunLikeCoe(e): β → OrderDual(β))`, and unification fixes them; an
+  application with only implicit arguments (`OrderDual.toDual {α}`) is
+  ascribed too.
+  An implicit is fixed when an explicit argument's type mentions it, or a
+  fixed implicit's does.
+- **In the generated Lean,** such an application of an extern (also one a
+  ProofLang source writes) is ascribed its type too, `(Function.const ℕ :
+  ℕ → (ℕ → ℕ))`: as ProofLang, Lean could not infer the others, but does
+  from the expected type. (Not the `@` form: a hand-written extern need
+  not list the constant's binders.)
+- **Refused**, as operators are since 0.57.0: an extern at an instance
+  argument built from the arguments, or that another instance binder in
+  scope may provide at the same class arguments
+  (`Preorder.toLE_injective_iff`'s `@Preorder.toLE α a₁ = @Preorder.toLE α
+  a₂`, which as ProofLang would say `toLE = toLE`; two `FunLike F α β`
+  for a coercion): the same class, a prelude class of the same family
+  (an `AddGroup` provides no `Preorder`), or a class outside the prelude
+  whose instances are data. A decidability instance, or one of a class
+  that is a proposition (`Nonempty α`), is never refused.
+- **Not done:** a set at `α` used at `OrderDual(α)` (16 of
+  `Mathlib.Order.Monotone.Basic`'s theorems): equal only by unfolding
+  `OrderDual`, an opaque extern.
+
 ## 0.62.0
 
 The native gaps over nested types. A `match` that does not recurse on a

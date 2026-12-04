@@ -1917,6 +1917,43 @@ final class _ModuleWriter {
     return !args.any((a) => a is IrHole);
   }
 
+  /// The type to ascribe an extern's application [t] (since 0.63.0), when
+  /// it has an implicit argument its explicit ones do not fix
+  /// ([hasUndeterminedImplicit]: `Function.const {α} β` given `β` alone,
+  /// which an imported statement has ascribed its type in ProofLang too):
+  /// Lean, as ProofLang, could not infer it, but does from the expected
+  /// type. An ascription, not the `@` form: a hand-written extern need not
+  /// list the Lean constant's binders, so its arguments cannot be passed
+  /// by position. Null otherwise, or when a non-instance argument is a hole
+  /// (the type would not be known). For [_term]'s applications.
+  IrTerm? _ascriptionOf(IrTerm t) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst || args.isEmpty || gen.externOf(head.ref) == null) {
+      return null;
+    }
+    final type = gen.typeOf(head.ref);
+    if (type == null || !hasUndeterminedImplicit(type, args.length)) {
+      return null;
+    }
+    var rest = type;
+    for (final a in args) {
+      if (rest is! IrPi) return null;
+      if (a is IrHole && rest.binder.info != BinderInfo.instance) return null;
+      rest = instantiate(rest.body, a);
+    }
+    final result = betaReduce(rest);
+    return _mentionsHole(result) ? null : result;
+  }
+
+  /// Whether [t] holds a hole. For [_ascriptionOf].
+  static bool _mentionsHole(IrTerm t) {
+    var found = false;
+    visitTerm(t, (x, _) {
+      if (x is IrHole) found = true;
+    });
+    return found;
+  }
+
   bool _isNat(IrTerm type) =>
       type is IrHole || (type is IrConst && type.ref == Prelude.nat.ref);
 
@@ -1975,8 +2012,13 @@ final class _ModuleWriter {
         }
         final shown = head is IrConst ? _explicitArgs(head.ref, args) : args;
         final h = _arg(head, s);
-        if (shown.isEmpty) return h;
-        return '$h ${shown.map((a) => _arg(a, s)).join(' ')}';
+        final call = shown.isEmpty
+            ? h
+            : '$h ${shown.map((a) => _arg(a, s)).join(' ')}';
+        if (_ascriptionOf(t) case final type?) {
+          return '($call : ${_term(type, s)})';
+        }
+        return call;
       case IrLam():
         final parts = <String>[];
         var body = t as IrTerm;
