@@ -462,6 +462,43 @@ proof u: strategy automatic
     expect(status['M.u'], 'verified', reason: '${unproved()} $out');
   });
 
+  test('a recursive match on a nested type alone is refused', () async {
+    // Outside a mutual group, a recursion through the nesting would need
+    // the list's motive: refused with its reason, never an ill-typed term.
+    await build('''
+module M
+
+inductive Rose:
+    node(children: List(Rose))
+
+definition loop(r: Rose) → ℕ:
+    match r:
+        node(cs) ↦ loop(r)
+
+theorem t(r: Rose): loop(r) = loop(r)
+proof t: strategy automatic
+''');
+    final reasons = unproved().values.join('\n');
+    expect(reasons, contains('unless the match does not recurse'));
+    expect(reasons, isNot(contains('did not check')));
+  });
+
+  test('a mutual group whose member takes no parameter', () async {
+    // Not `f(params, x: T) → R`: refused with its reason (a crash before
+    // the review of 0.62.0), the build going on.
+    final (out, _) = await build('''
+module M
+
+mutual definition one → ℕ: 1
+
+mutual definition two → ℕ: one + 1
+
+theorem t: two = 2
+proof t: strategy automatic
+''', json: true);
+    expect(out, contains('"records"'));
+  });
+
   test('a mutual pair generic in the parameters (0.62.0)', () async {
     // `count(α, r)`/`counts(α, ks)`: compiled under `α`, the block
     // recursor at `α`; a call passes `α` on.

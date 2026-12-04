@@ -108,13 +108,16 @@ bool linkMutualDefinitionsByProof(
     // The members' shared parameters (since 0.62.0: `size(α: Type, r:
     // Rose(α))`), as locals: every member's type and value is opened at
     // them, each being `Π params, Π x, R` and `λ params x, rec …`.
+    // Counted from each native value's leading λs (`λ params x, rec …`),
+    // not its type's Πs, which include a function result's own (`→ ℕ →
+    // ℕ`).
     var p = -1;
     for (final n in natives) {
       var count = 0;
-      for (var t = n.type; t is Pi; t = t.body) {
+      for (var v = n.value; v is Lam; v = v.body) {
         count++;
       }
-      if (p >= 0 && count != p + 1) return false;
+      if (count == 0 || (p >= 0 && count != p + 1)) return false;
       p = count - 1;
     }
     final ps = <FVar>[];
@@ -397,18 +400,16 @@ Set<String> axiomsOf(KernelEnv env, Decl decl) {
   return out;
 }
 
-/// `∀ xs, theirs xs = native xs` and its proof (see
-/// [linkDefinitionByProof]), or null when [native] has no shape it
-/// handles.
 /// The proof of `∀ xs, theirs xs = native xs` for a native value `rec
 /// params motives minors x` with several motives (a non-recursive `match`
 /// on a mutual or nested type, since 0.62.0): the same recursor into
 /// `Prop`, the matched type's motive `λ t, theirs xs[x := t] = native
-/// xs[x := t]`, every other `λ _, True`. A case of the matched type is
-/// `Eq.refl`: both sides reduce to its arm at the constructor (Lean's
-/// matcher by `casesOn`, the native value by the recursor's ι-rule); any
-/// other is `True.intro`. Null when the shapes differ; the kernel checks
-/// the rest. For [_statementAndProof].
+/// xs[x := t]`, every other `λ _, PUnit.{0}` (the certificate declares
+/// `PUnit`, which the native value uses, but may not declare `True`). A
+/// case of the matched type is `Eq.refl`: both sides reduce to its arm at
+/// the constructor (Lean's matcher by `casesOn`, the native value by the
+/// recursor's ι-rule); any other is `PUnit.unit`. Null when the shapes
+/// differ; the kernel checks the rest. For [_statementAndProof].
 Expr? _casesProof(
   TypeChecker tc,
   KernelEnv env,
@@ -500,6 +501,9 @@ Expr? _casesProof(
   );
 }
 
+/// `∀ xs, theirs xs = native xs` and its proof (see
+/// [linkDefinitionByProof]), or null when [native] has no shape it
+/// handles.
 (Expr, Expr)? _statementAndProof(
   TypeChecker tc,
   KernelEnv env,

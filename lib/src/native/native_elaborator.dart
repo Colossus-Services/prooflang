@@ -300,6 +300,7 @@ final class NativeElaborator {
       'type of the block, every member with the same parameters',
     );
     final first = group.first;
+    if (first.params.isEmpty) throw notOfTheBlock;
     final p = first.params.length - 1;
     final shared = first.params.take(p).toList();
     for (final d in group) {
@@ -576,8 +577,9 @@ final class NativeElaborator {
     return null;
   }
 
-  /// [recType] (a recursor's type) after its parameters, at [params]. For
-  /// [mutualBlockOf] and [mutualDefinitions].
+  /// [recType] (a recursor's type) after its parameters, at [params]
+  /// (closed: `instantiate1`). For [mutualBlockOf]; [_mutualMembers], whose
+  /// parameters may be open, uses `instantiate1Open` itself.
   static Expr _afterParams(Expr recType, List<Expr> params) {
     for (final p in params) {
       recType = instantiate1((recType as Pi).body, p);
