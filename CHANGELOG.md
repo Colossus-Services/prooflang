@@ -1,3 +1,37 @@
+## 0.61.0
+
+The Lean importer reaches monotone functions and pairs. The round-trip
+suite gains `Mathlib.Order.Monotone.Basic` (90 theorems; 0.60.0 wrote
+nothing for it) and `Mathlib.Data.Prod.Basic` (35), each theorem
+self-checked and kernel-verified through the generated Lean. With
+`Mathlib.Logic.Function.Basic` at 159 (157), `Mathlib.Order.Basic` at 199
+(195) and `Mathlib.Order.Lattice` at 97 (91), the suite covers 839
+theorems across eight modules.
+
+- **Set builders print:** Lean's `{x | P}` (`Set.ofPred`) as `{x: T | P}`,
+  or `{x ∈ S | P}` with a bounding set. The printer had no spelling for
+  them.
+- **A declaration with no ProofLang spelling** is dropped on its own in a
+  bulk import, with what depends on it, and reported with why; before, one
+  such declaration left nothing written. A dependent of a dropped
+  declaration (by the self-check too) is now reported as depending on it,
+  not with the other's reason.
+- **Pairs:** Lean's `Prod α β` is ProofLang's `α × β` (an extern `Prod`
+  before, another type), and `Prod.fst p`/`Prod.snd p` print as `p.1`/`p.2`.
+  `Prod` not fully applied (`Prod α`) stays the extern.
+- **At any universe,** as Lean's: `List` and its constructors (since
+  0.59.0 at `Type`), and the pair projections.
+- **`outParam T`** (and `semiOutParam T`) is `T`: a mark for instance
+  search, with no meaning of its own.
+- **`imax` levels that reduce:** `imax u v` is `max u v` when `v` is a
+  successor (never zero), and `v` when `u` is zero or `u` is `v` (zero
+  when `v` is, as before). Other `imax` levels are still refused.
+- **Not done** from the plan: Lean names that need quoting (`Bool.not`).
+  No module of the suite refuses a declaration for one; ProofLang would
+  need a quoted-name syntax. Still refused: coercions whose types only
+  instance search determines (`DFunLike.coe`, the order dual's
+  `toDual`/`ofDual`), and what uses them.
+
 ## 0.60.0
 
 The Lean importer reaches lattices. The round-trip suite gains

@@ -4835,9 +4835,11 @@ final class _ModuleElaborator {
     IrTerm type,
     Expr source,
   ) {
+    // Its universes flexible at this use, as a constructor's term is
+    // ([_const]): `List.cons` is at any `Type(u)` (since 0.61.0).
     final t = _instantiateImplicits((
       term: IrConst(ctor, span: source.span),
-      type: env[ctor]!.type,
+      type: flexibleLevels(env[ctor]!.type),
     ));
     var term = t.term;
     var ty = _unifier.whnf(_meta.instantiate(t.type));

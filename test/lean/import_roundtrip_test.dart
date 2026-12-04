@@ -52,8 +52,9 @@ void main() {
     // constants used at other levels. 154 since 0.57.0: implicit arguments
     // after the explicit ones, and prelude classes flexible in universe.
     // 157 and 6 definitions since 0.60.0: `Set` at any universe, and
-    // instances of classes outside the prelude as `extern class`.
-    'Mathlib.Logic.Function.Basic': (theorems: 157, definitions: 6),
+    // instances of classes outside the prelude as `extern class`. 159 and
+    // 8 since 0.61.0: pairs as `α × β`, `List` at any universe.
+    'Mathlib.Logic.Function.Basic': (theorems: 159, definitions: 8),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -66,15 +67,24 @@ void main() {
     // Not: a premise with implicit binders, an operator two instances in
     // scope may provide, or one at an instance built from the arguments.
     // 195 since 0.60.0: an explicit binder of a class (`(x : LE α)`) is an
-    // instance entry, as it reads back.
-    'Mathlib.Order.Basic': (theorems: 195, definitions: 1),
+    // instance entry, as it reads back. 199 since 0.61.0, as Function.Basic.
+    'Mathlib.Order.Basic': (theorems: 199, definitions: 1),
     // Since 0.60.0 (0.59.0 imported 13 of its theorems): an instance of a
     // class outside the prelude (`SemilatticeSup α`) is an `extern class`,
     // so `max` (Mathlib's `⊔`) finds it by Lean's search; a theorem named
     // like a prelude constant (`Monotone.max`) keeps its namespace; `Set`
     // at any universe. Not: `max`/`min` at an instance built from the
-    // arguments (`Subtype.semilatticeSup`).
-    'Mathlib.Order.Lattice': (theorems: 91, definitions: 0),
+    // arguments (`Subtype.semilatticeSup`). 97 since 0.61.0 (pairs).
+    'Mathlib.Order.Lattice': (theorems: 97, definitions: 0),
+    // Since 0.61.0 (0.60.0 wrote nothing: one set builder had no ProofLang
+    // spelling, which stopped the whole import): `{x: T | P}` prints, a
+    // declaration that cannot be printed is dropped on its own, `p.1`
+    // and `p.2` of a pair, `List` at any universe, `outParam` erased. Not:
+    // the order dual's coercions (`DFunLike.coe`), whose types come from
+    // instance search, and what uses them.
+    'Mathlib.Order.Monotone.Basic': (theorems: 90, definitions: 0),
+    // Since 0.61.0: Lean's `Prod α β` is ProofLang's `α × β`.
+    'Mathlib.Data.Prod.Basic': (theorems: 35, definitions: 1),
   };
 
   group('round trip', skip: skip, () {

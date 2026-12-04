@@ -70,11 +70,15 @@ final class ImportedModule {
        leanImports = List.unmodifiable(leanImports);
 
   /// This module without the declarations named in [drop] and, transitively,
-  /// every declaration that mentions one of them; each removed declaration
-  /// is reported with [reason]. For bulk imports (`--all`), where one
-  /// declaration the self-check rejects should not sink the rest.
+  /// every declaration that mentions one of them; each declaration of
+  /// [drop] is reported with [reason], each dependent with the one it
+  /// depends on (since 0.61.0; [reason] too before, which was not its
+  /// own). For bulk imports (`--all`), where one declaration the
+  /// self-check rejects should not sink the rest.
   ImportedModule without(Set<String> drop, String reason) {
     final removed = <ConstRef>{};
+    // A dependent → the removed declaration it mentions, for its report.
+    final dependsOn = <ConstRef, ConstRef>{};
     Set<ConstRef> mentions(IrDecl d) => switch (d) {
       IrExtern(:final params, :final type) => {
         for (final p in params) ...referencedConstants(p.binder.type),
@@ -100,8 +104,11 @@ final class ImportedModule {
     while (changed) {
       changed = false;
       for (final d in all) {
-        if (!removed.contains(d.ref) && mentions(d).any(removed.contains)) {
+        if (removed.contains(d.ref)) continue;
+        final cause = mentions(d).where(removed.contains).firstOrNull;
+        if (cause != null) {
           removed.add(d.ref);
+          dependsOn[d.ref] = cause;
           changed = true;
         }
       }
@@ -123,7 +130,13 @@ final class ImportedModule {
       hashes: hashes,
       problems: [
         ...problems,
-        for (final r in removed) ImportProblem(origins[r] ?? r.name, reason),
+        for (final r in removed)
+          ImportProblem(origins[r] ?? r.name, switch (dependsOn[r]) {
+            final cause? =>
+              'it depends on ${origins[cause] ?? cause.name}, which was '
+                  'not imported',
+            null => reason,
+          }),
       ],
       origins: {
         for (final MapEntry(:key, :value) in origins.entries)
@@ -1032,18 +1045,57 @@ final class LeanToIr {
   }
 
   /// A Lean level as an IR level (folded like the elaborator's, so the
-  /// printed `Type(u)` re-elaborates to the same level). `imax` is kept only
-  /// when concrete: ProofLang has no spelling for it.
+  /// printed `Type(u)` re-elaborates to the same level). ProofLang has no
+  /// spelling for `imax`: it is kept when concrete (zero when `b` is,
+  /// whatever `a`), and since 0.61.0 when it reduces (`imax a b` is `max a
+  /// b` when `b` is never zero, a successor; `b` when `a` is zero or `a` is
+  /// `b`).
   static IrLevel _level(LeanLevel l) => switch (l) {
     LeanLevelZero() => IrLevel.zero,
     LeanLevelSucc(:final of) => _level(of).succ(),
     LeanLevelMax(:final a, :final b) => IrLevel.max(_level(a), _level(b)),
     LeanLevelIMax(concrete: final int c) => LevelNat(c),
+    LeanLevelIMax(:final a, :final b) when _neverZero(b) => IrLevel.max(
+      _level(a),
+      _level(b),
+    ),
+    LeanLevelIMax(:final a, :final b)
+        when a.concrete == 0 || _sameLevel(a, b) =>
+      _level(b),
     LeanLevelIMax() => throw const _Unsupported('imax universe levels'),
     LeanLevelParam(:final name) =>
       isProofLangIdentifier(name)
           ? LevelParam(name)
           : throw _Unsupported('the universe name $name'),
+  };
+
+  /// Whether the Lean level [l] is at least 1 at every instantiation: a
+  /// successor, or a `max` with such a side. For [_level]'s `imax`.
+  static bool _neverZero(LeanLevel l) => switch (l) {
+    LeanLevelSucc() => true,
+    LeanLevelMax(:final a, :final b) => _neverZero(a) || _neverZero(b),
+    LeanLevelIMax(:final b) => _neverZero(b),
+    _ => (l.concrete ?? 0) > 0,
+  };
+
+  /// Whether [x] and [y] are the same Lean level, structurally (`LeanLevel`
+  /// has no `==`). For [_level]'s `imax a a`.
+  static bool _sameLevel(LeanLevel x, LeanLevel y) => switch ((x, y)) {
+    (LeanLevelZero(), LeanLevelZero()) => true,
+    (LeanLevelSucc(of: final p), LeanLevelSucc(of: final q)) => _sameLevel(
+      p,
+      q,
+    ),
+    (
+      LeanLevelMax(a: final a1, b: final b1),
+      LeanLevelMax(a: final a2, b: final b2),
+    ) ||
+    (
+      LeanLevelIMax(a: final a1, b: final b1),
+      LeanLevelIMax(a: final a2, b: final b2),
+    ) => _sameLevel(a1, a2) && _sameLevel(b1, b2),
+    (LeanLevelParam(name: final p), LeanLevelParam(name: final q)) => p == q,
+    _ => false,
   };
 
   /// A constant applied to [args]: the logic, relation, arithmetic and set
@@ -1276,6 +1328,18 @@ final class LeanToIr {
         });
       case 'Set':
         return need(1, () => IrApp(Prelude.set.term, arg(0)));
+      // `outParam T` (and `semiOutParam T`) is `T`, reducibly: a mark for
+      // Lean's instance search on a class's argument (`DFunLike F α β`'s
+      // `α`), with no meaning of its own (since 0.61.0). As an extern it
+      // was a function, so `α: outParam(Sort u)` was no type.
+      case 'outParam' || 'semiOutParam':
+        return need(1, () => arg(0));
+      // `Prod α β` is ProofLang's `α × β` (since 0.61.0), the type its
+      // `p.1`/`p.2` (Lean's `Prod.fst`/`Prod.snd`) are on; an extern
+      // `Prod` was another type. Not fully applied (`Prod α`, a type
+      // former), it stays the extern, as before.
+      case 'Prod' when args.length == 2:
+        return IrBinary(IrBinaryOp.prod, arg(0), arg(1));
       // `{x : α | P}` is stored as `Set.ofPred α (λ x, P)` (`setOf` in
       // other Mathlib versions): the set builder.
       case 'Set.ofPred' || 'setOf':
