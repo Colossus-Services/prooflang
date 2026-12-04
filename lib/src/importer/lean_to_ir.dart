@@ -131,15 +131,12 @@ final class ImportedModule {
       problems: [
         ...problems,
         for (final r in removed)
-          ImportProblem(
-            origins[r] ?? r.name,
-            switch (dependsOn[r]) {
-              final cause? =>
-                'it depends on ${origins[cause] ?? cause.name}, which was '
-                    'not imported',
-              null => reason,
-            },
-          ),
+          ImportProblem(origins[r] ?? r.name, switch (dependsOn[r]) {
+            final cause? =>
+              'it depends on ${origins[cause] ?? cause.name}, which was '
+                  'not imported',
+            null => reason,
+          }),
       ],
       origins: {
         for (final MapEntry(:key, :value) in origins.entries)
