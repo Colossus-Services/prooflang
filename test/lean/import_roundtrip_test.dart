@@ -51,18 +51,30 @@ void main() {
     // pattern unification (`Function.swap`'s `φ`), and universe-polymorphic
     // constants used at other levels. 154 since 0.57.0: implicit arguments
     // after the explicit ones, and prelude classes flexible in universe.
-    'Mathlib.Logic.Function.Basic': (theorems: 154, definitions: 5),
+    // 157 and 6 definitions since 0.60.0: `Set` at any universe, and
+    // instances of classes outside the prelude as `extern class`.
+    'Mathlib.Logic.Function.Basic': (theorems: 157, definitions: 6),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
     // (`casesOn`, `recOn`) or takes a premise with implicit binders.
-    'Mathlib.Logic.Relation': (theorems: 163, definitions: 6),
+    // 167 since 0.60.0, as Function.Basic.
+    'Mathlib.Logic.Relation': (theorems: 167, definitions: 6),
     // Since 0.57.0 (0.56.0 imported 33 of its theorems): the prelude's
     // classes at any universe (`LinearOrder(β)`, `β: Type(u)`), instance
     // arguments after the explicit ones, η-expansion binders named apart.
     // Not: a premise with implicit binders, an operator two instances in
     // scope may provide, or one at an instance built from the arguments.
-    'Mathlib.Order.Basic': (theorems: 193, definitions: 1),
+    // 195 since 0.60.0: an explicit binder of a class (`(x : LE α)`) is an
+    // instance entry, as it reads back.
+    'Mathlib.Order.Basic': (theorems: 195, definitions: 1),
+    // Since 0.60.0 (0.59.0 imported 13 of its theorems): an instance of a
+    // class outside the prelude (`SemilatticeSup α`) is an `extern class`,
+    // so `max` (Mathlib's `⊔`) finds it by Lean's search; a theorem named
+    // like a prelude constant (`Monotone.max`) keeps its namespace; `Set`
+    // at any universe. Not: `max`/`min` at an instance built from the
+    // arguments (`Subtype.semilatticeSup`).
+    'Mathlib.Order.Lattice': (theorems: 91, definitions: 0),
   };
 
   group('round trip', skip: skip, () {

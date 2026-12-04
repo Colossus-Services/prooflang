@@ -83,6 +83,13 @@ abstract final class Prelude {
 
   static const _typeToType = IrPi(IrBinder('α', _type), _type);
 
+  /// `Type(u)` and `Type(v)`: the element types of the functions over
+  /// [set] and [finset] (`card`, `filter`, the images and big operators),
+  /// at any universe as the collections are (since 0.60.0). Their `u` and
+  /// `v` are flexible at each use, as a used constant's.
+  static const _typeU = IrSort(LevelSucc(LevelParam('u')));
+  static const _typeV = IrSort(LevelSucc(LevelParam('v')));
+
   /// `{α : Type} → α → … → α` with [arity] explicit arguments.
   static IrTerm _polymorphic(int arity) {
     IrTerm result = IrBVar(arity, 'α');
@@ -157,7 +164,9 @@ abstract final class Prelude {
   static final StdEntry set = StdEntry(
     ref: const ConstRef.std('Set'),
     aliases: const ['Set'],
-    type: _typeToType,
+    // At any universe, as Mathlib's `Set.{u} (α : Type u)` (since 0.60.0;
+    // `Type → Type` before, so `Set(α)` at `α: Type(u)` was a mismatch).
+    type: _classType,
     leanName: 'Set',
     kind: StdKind.typeFormer,
     leanImports: const ['Mathlib.Data.Set.Basic'],
@@ -168,7 +177,8 @@ abstract final class Prelude {
   static final StdEntry finset = StdEntry(
     ref: const ConstRef.std('Finset'),
     aliases: const ['Finset'],
-    type: _typeToType,
+    // At any universe, as Mathlib's `Finset.{u}` (since 0.60.0).
+    type: _classType,
     leanName: 'Finset',
     kind: StdKind.typeFormer,
     leanImports: const ['Mathlib.Data.Finset.Defs'],
@@ -191,7 +201,7 @@ abstract final class Prelude {
     ref: const ConstRef.std('card'),
     aliases: const ['card'],
     type: IrPi(
-      const IrBinder('α', _type, info: BinderInfo.implicit),
+      const IrBinder('α', _typeU, info: BinderInfo.implicit),
       IrPi(IrBinder('s', _finsetOf(const IrBVar(0, 'α'))), nat.term),
     ),
     leanName: 'Finset.card',
@@ -206,7 +216,7 @@ abstract final class Prelude {
     ref: const ConstRef.std('filter'),
     aliases: const [],
     type: IrPi(
-      const IrBinder('α', _type, info: BinderInfo.implicit),
+      const IrBinder('α', _typeU, info: BinderInfo.implicit),
       IrPi(
         const IrBinder('p', IrPi(IrBinder('_', IrBVar(0, 'α')), IrSort.prop)),
         IrPi(
@@ -228,9 +238,9 @@ abstract final class Prelude {
     ref: ConstRef.std(name),
     aliases: const [],
     type: IrPi(
-      const IrBinder('α', _type, info: BinderInfo.implicit),
+      const IrBinder('α', _typeU, info: BinderInfo.implicit),
       IrPi(
-        const IrBinder('β', _type, info: BinderInfo.implicit),
+        const IrBinder('β', _typeV, info: BinderInfo.implicit),
         IrPi(
           IrBinder('s', _finsetOf(const IrBVar(1, 'α'))),
           const IrPi(
@@ -261,9 +271,9 @@ abstract final class Prelude {
       ref: ConstRef.std(name),
       aliases: const [],
       type: IrPi(
-        const IrBinder('α', _type, info: BinderInfo.implicit),
+        const IrBinder('α', _typeU, info: BinderInfo.implicit),
         IrPi(
-          const IrBinder('β', _type, info: BinderInfo.implicit),
+          const IrBinder('β', _typeV, info: BinderInfo.implicit),
           IrPi(
             const IrBinder(
               'f',
