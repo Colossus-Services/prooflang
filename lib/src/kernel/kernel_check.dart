@@ -265,7 +265,9 @@ final class Kernel {
         }
         // As Lean's kernel: locals carry types without annotations.
         final dom = consumeTypeAnnotations(instantiateRev(p.type, localParams));
-        if (identical(t, first)) {
+        // The extended block's first type (with nesting, a rebuilt copy of
+        // [first]) binds the parameters; the others must agree with them.
+        if (identical(t, types.first)) {
           localParams.add(tc.mkLocal(p.name, dom));
         } else {
           if (!tc.isDefEq(dom, tc.localOf(params[i]).type)) {
@@ -278,7 +280,7 @@ final class Kernel {
         }
         ty = p.body;
       }
-      if (identical(t, first)) params.addAll(localParams);
+      if (identical(t, types.first)) params.addAll(localParams);
       var rest = instantiateRev(ty, params);
       final idx = <FVar>[];
       for (var i = 0; i < t.numIndices; i++) {

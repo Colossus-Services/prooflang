@@ -118,6 +118,7 @@ Measured:
 | Branching example (since 0.49.0) | 10/10 | 10/10 | nothing: definitions on a reflexive type link by proof |
 | Forests example (since 0.53.0) | 16/16 | 16/16 | nothing: each mutual group links by proof, all its members at once, by the block recursor |
 | Roses example (since 0.56.0) | 10/10 | 10/10 | nothing: each pair over a nested type links by proof, a motive per nested occurrence |
+| Lists example (since 0.59.0) | 11/11 | 11/11 | nothing: definitions by `match` on a `List` link by proof, and each pair over `Rose(ℕ)` and `List(Rose(ℕ))` by the block recursor at `ℕ` |
 
 Every example project now verifies strictly, so CI runs no
 `--trust-elaboration`. Since 0.48.0 a theorem's implicit binders (`{n ∈

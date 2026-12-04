@@ -1,0 +1,27 @@
+module ListsAutomated
+
+-- Lists.prooflang's theorems again, by ProofLang's strategies: induction
+-- on a list, and mutual induction through the nesting `List(Rose(ℕ))`.
+-- See COMPARISON.md.
+
+import Lists
+
+theorem len_double(xs: List(ℕ)): Lists.len(Lists.double(xs)) = Lists.len(xs)
+
+proof len_double: strategy induction(on = xs)
+
+mutual theorem size_bump(r: Lists.Rose(ℕ)): Lists.size(Lists.bump(r)) = Lists.size(r)
+
+mutual theorem sizes_bumps(ks: List(Lists.Rose(ℕ))): Lists.sizes(Lists.bumps(ks)) = Lists.sizes(ks)
+
+proof size_bump: strategy induction(on = r)
+
+proof sizes_bumps: strategy induction(on = ks)
+
+mutual theorem total_bump(r: Lists.Rose(ℕ)): Lists.total(Lists.bump(r)) = Lists.total(r) + Lists.size(r)
+
+mutual theorem totals_bumps(ks: List(Lists.Rose(ℕ))): Lists.totals(Lists.bumps(ks)) = Lists.totals(ks) + Lists.sizes(ks)
+
+proof total_bump: strategy induction(on = r)
+
+proof totals_bumps: strategy induction(on = ks)

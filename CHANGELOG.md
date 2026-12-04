@@ -1,3 +1,36 @@
+## 0.59.0
+
+Nesting through `List`, with parameters. ProofLang's `List` gets its
+constructors, `nil` and `cons(head, tail)`, and a nested type may take
+parameters: `Rose(α)` with `node(label: α, kids: List(Rose(α)))`. The new
+lists example (`example/lean_to_prooflang/lists`) has 11 obligations, all
+verified by Lean, natively and strictly offline.
+
+- **`List`'s constructors**, Lean's `List.nil` and `List.cons`: in terms
+  (`cons(1, nil)`, the element type inferred), in `match` arms, and as the
+  cases of `induction` on a list. `List` is the prelude's first inductive
+  type; nothing is generated for it in Lean. A module's own `nil` or
+  `cons` (a vector's) still comes first, and in a pattern of any other
+  type the names bind variables, as before.
+- **Natively**, a `match` on a list is `List.rec`, at its two universes
+  (the motive's and the element type's), and `cons(x, xs)` is
+  `List.cons.{u} α x xs`. The native tactics' `induction xs with | nil =>
+  … | cons x rest ih => …` runs on lists too.
+- **Nested types with parameters:** mutual definitions, mutual induction
+  and mutual `by:` blocks over `Rose(ℕ)` and `List(Rose(ℕ))` use the block
+  recursor at the parameters (`Rose.rec ℕ …`). The block is the one whose
+  recursor has a motive for every member's type, so a member over `List`
+  or a nested `Seq` is not mistaken for it. Offline, Lean's compilation is
+  proved equal to the native one at those parameters.
+- **A kernel fix:** a nested block with parameters crashed the native
+  build: the nesting rebuilds the block's types, and the parameters were
+  bound only at the original first type.
+- **The importer** reads Lean's `List.nil` and `List.cons` as the prelude
+  constructors.
+- **Not yet:** a `match` on a nested type that does not recurse (it needs
+  the auxiliary types' motives), and members generic in the parameters
+  (`size(α: Type, r: Rose(α))`); both still verify with Lean.
+
 ## 0.58.0
 
 Finding a lemma to cite. `prooflang find PATTERN` lists the theorems

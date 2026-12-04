@@ -297,8 +297,15 @@ mutual `by:` blocks and `cases` over the recursor's motives' domains (a
 nested occurrence's `Seq(Rose)` included), linked offline by proof (the
 roses example: 10/10 with Lean, natively and strictly offline).
 
-**Next:** constructors for ProofLang's `List` (nesting through it), and
-nested types with parameters.
+**0.59.0:** ProofLang's `List` has constructors, `nil` and `cons` (Lean's
+`List.nil` and `List.cons`), for `match`, terms and nesting through it;
+nested types with parameters (`Rose(α)` inside `List(Rose(α))`), their
+mutual groups at an instance (`Rose(ℕ)`) natively and linked offline by
+proof (the lists example: 11/11 with Lean, natively and strictly
+offline).
+
+**Next:** a non-recursive `match` on a nested type, and mutual groups
+generic in the nested type's parameters (`size(α: Type, r: Rose(α))`).
 
 ## Phase 7: AI integration (Later)
 

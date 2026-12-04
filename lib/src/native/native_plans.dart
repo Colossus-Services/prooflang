@@ -987,30 +987,12 @@ final class NativePlanProver {
     // The block (its first type, a member's domain that is a type itself)
     // and its recursor's motives' domains: the block's types, then its
     // nested occurrences.
-    InductiveDecl? root;
-    for (final d in memberDomains) {
-      final t = d is Const ? env[d.name] : null;
-      if (t is InductiveDecl) {
-        final first = env[t.all.first];
-        root = first is InductiveDecl ? first : null;
-        break;
-      }
-    }
-    final rec0 = root == null ? null : env[root.all.first.str('rec')];
-    if (root == null || root.numParams != 0 || rec0 is! RecursorDecl) {
+    // (Since 0.59.0 with parameters: `Rose(ℕ)`, the recursor at `ℕ`.)
+    final block = NativeElaborator.mutualBlockOf(env, memberDomains);
+    if (block == null) {
       throw const NotNative('a mutual block not compiled natively');
     }
-    final motiveDomains = <Expr>[];
-    var raw = rec0.type;
-    for (var k = 0; k < rec0.numMotives; k++) {
-      final pi = raw as Pi;
-      final motiveType = pi.type;
-      if (motiveType is! Pi || motiveType.type.hasLooseBVars) {
-        throw const NotNative('a mutual block with indices');
-      }
-      motiveDomains.add(motiveType.type);
-      raw = pi.body;
-    }
+    final (:root, rec: rec0, :params, :typeLevels, :motiveDomains) = block;
     final memberAt = <int, IrMutualMember>{
       for (var k = 0; k < motiveDomains.length; k++)
         if (memberDomains.indexOf(motiveDomains[k]) case final i when i >= 0)
@@ -1039,10 +1021,18 @@ final class NativePlanProver {
     if (env[recName] is! RecursorDecl) {
       throw NotNative('mutual induction: no recursor $recName');
     }
-    // Into `Prop`.
-    final levels = rec0.levelParams.isEmpty ? const <Level>[] : [Level.zero];
+    // Into `Prop`: the motive's level (if the recursor has one), then the
+    // block type's own (`List.{0}`'s; none for a project type).
+    final levels = rec0.levelParams.length == typeLevels.length
+        ? typeLevels
+        : [Level.zero, ...typeLevels];
     var recType = instantiateLevels(rec0.type, rec0.levelParams, levels);
     Expr proof = Const(recName, levels);
+    for (final p in params) {
+      final pi = tc.whnf(recType) as Pi;
+      proof = App(proof, p);
+      recType = instantiate1(pi.body, p);
+    }
     for (final motive in motives) {
       final pi = tc.whnf(recType) as Pi;
       proof = App(proof, motive);

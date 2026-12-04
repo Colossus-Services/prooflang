@@ -62,7 +62,16 @@ final class ConstInfo {
 final class Environment {
   final Map<ConstRef, ConstInfo> _consts = {
     for (final e in Prelude.entries)
-      e.ref: ConstInfo(ref: e.ref, kind: ConstKind.std, type: e.type),
+      e.ref: ConstInfo(
+        ref: e.ref,
+        kind: Prelude.inductiveConstructors.containsKey(e.ref)
+            ? ConstKind.constructor
+            : ConstKind.std,
+        type: e.type,
+        // A prelude inductive (`List`) carries its declaration, which
+        // `match` and the nested-type machinery read.
+        decl: Prelude.inductives[e.ref],
+      ),
   };
 
   /// module name → (declaration name → ref), in declaration order.
@@ -84,7 +93,10 @@ final class Environment {
   }
 
   /// Constructor → the inductive type it builds.
-  final Map<ConstRef, ConstRef> constructorOwners = {};
+  /// (The prelude inductives' constructors are there from the start.)
+  final Map<ConstRef, ConstRef> constructorOwners = {
+    ...Prelude.inductiveConstructors,
+  };
 
   /// Every `coercion` declared so far (a module sees its own and its
   /// imports').

@@ -4,6 +4,7 @@
 
 import 'package:meta/meta.dart';
 
+import '../ir/ir_decl.dart';
 import '../ir/ir_term.dart';
 
 /// What a prelude entry is.
@@ -787,6 +788,8 @@ abstract final class Prelude {
       leanName: 'List',
       kind: StdKind.typeFormer,
     ),
+    listNil,
+    listCons,
     StdEntry(
       ref: const ConstRef.std('Fin'),
       aliases: const ['Fin'],
@@ -843,6 +846,71 @@ abstract final class Prelude {
     ])
       _class(c, import),
   ]);
+
+  /// `List(α)` at the bound variable [index]: a constructor's types below.
+  static IrTerm _listAt(int index) =>
+      IrApp(const IrConst(ConstRef.std('List')), IrBVar(index, 'α'));
+
+  /// `nil: {α: Type} → List(α)`, Lean's `List.nil` (`[]`).
+  static final listNil = StdEntry(
+    ref: const ConstRef.std('List.nil'),
+    aliases: const ['nil', 'List.nil'],
+    type: IrPi(
+      const IrBinder('α', _type, info: BinderInfo.implicit),
+      _listAt(0),
+    ),
+    leanName: 'List.nil',
+    kind: StdKind.function,
+  );
+
+  /// `cons: {α: Type} → (head: α) → (tail: List(α)) → List(α)`, Lean's
+  /// `List.cons` (`head :: tail`).
+  static final listCons = StdEntry(
+    ref: const ConstRef.std('List.cons'),
+    aliases: const ['cons', 'List.cons'],
+    type: IrPi(
+      const IrBinder('α', _type, info: BinderInfo.implicit),
+      IrPi(
+        const IrBinder('head', IrBVar(0, 'α')),
+        IrPi(IrBinder('tail', _listAt(1)), _listAt(2)),
+      ),
+    ),
+    leanName: 'List.cons',
+    kind: StdKind.function,
+  );
+
+  /// The prelude's inductive types, by their type's ref: what `match`, the
+  /// nested-type machinery and the native build read from an inductive
+  /// declaration (since 0.59.0 `List`, whose constructors are [listNil]
+  /// and [listCons]). Lean's own types: nothing is generated for them.
+  static final Map<ConstRef, IrInductive> inductives = {
+    const ConstRef.std('List'): IrInductive(
+      const ConstRef.std('List'),
+      params: const [
+        IrContextEntry(IrBinder('α', _type), ContextKind.variable),
+      ],
+      constructors: [
+        IrConstructor('nil', const []),
+        IrConstructor('cons', [
+          const IrContextEntry(
+            IrBinder('head', IrBVar(0, 'α')),
+            ContextKind.variable,
+          ),
+          IrContextEntry(IrBinder('tail', _listAt(1)), ContextKind.variable),
+        ]),
+      ],
+    ),
+  };
+
+  /// The constructors of [inductives] → their type (`List.cons` → `List`),
+  /// each a std entry ([listNil], [listCons]). The one place that names
+  /// them: the environment's constructor owners, and the native
+  /// compilation of their terms and of `match`es through them, read it.
+  static final Map<ConstRef, ConstRef> inductiveConstructors = {
+    for (final MapEntry(key: type, value: d) in inductives.entries)
+      for (final c in d.constructors)
+        ConstRef.std('${type.name}.${c.name}'): type,
+  };
 
   /// `Prop` and `Type` are sorts, not constants.
   static const Map<String, IrSort> sorts = {

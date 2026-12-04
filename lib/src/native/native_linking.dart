@@ -123,14 +123,28 @@ bool linkMutualDefinitionsByProof(
     final (recHead, recArgs) = appSpine(first.body);
     final rec = recHead is Const ? env[recHead.name] : null;
     if (rec is! RecursorDecl ||
-        rec.numParams != 0 ||
         rec.numIndices != 0 ||
         rec.numMotives != natives.length ||
-        recArgs.length != rec.numMotives + rec.numMinors + 1) {
+        recArgs.length != rec.numParams + rec.numMotives + rec.numMinors + 1) {
       return false;
     }
+    // The block's parameters (since 0.59.0: `Rose(ℕ)`'s `ℕ`), closed: the
+    // recursor is at them, as the native compilation applies it.
+    final np = rec.numParams;
+    final blockParams = recArgs.sublist(0, np);
+    if (blockParams.any((p) => p.hasLooseBVars)) return false;
+    // At the native value's universes (the motive's, then a prelude block
+    // type's own: `List.rec.{1, 0}`), so the motives' domains compare with
+    // the members' (`List.{0} (Rose ℕ)`).
+    final recLevels = (recHead as Const).levels;
+    if (recLevels.length != rec.levelParams.length) return false;
+    Expr raw = instantiateLevels(rec.type, rec.levelParams, recLevels);
+    for (final p in blockParams) {
+      if (raw is! Pi) return false;
+      raw = instantiate1(raw.body, p);
+    }
     final motiveDomains = <Expr>[];
-    for (Expr raw = rec.type; motiveDomains.length < rec.numMotives;) {
+    while (motiveDomains.length < rec.numMotives) {
       if (raw is! Pi || raw.type is! Pi) return false;
       motiveDomains.add((raw.type as Pi).type);
       raw = raw.body;
@@ -143,8 +157,8 @@ bool linkMutualDefinitionsByProof(
       memberAtMotive[k] = i;
     }
     final minors = recArgs.sublist(
-      rec.numMotives,
-      rec.numMotives + rec.numMinors,
+      np + rec.numMotives,
+      np + rec.numMotives + rec.numMinors,
     );
     final levels = [for (final r in results) _levelOf(tc, r)];
     Expr apply(KName f, Expr arg) => App(Const(f, const []), arg);
@@ -226,8 +240,12 @@ bool linkMutualDefinitionsByProof(
         cases.add(tc.lamOver([...fields, ...hyps], proof));
       }
     }
-    // Into Prop: the elimination level, if the recursor has one, is 0.
-    final propLevels = rec.levelParams.isEmpty ? const <Level>[] : [Level.zero];
+    // Into Prop: the elimination level, if the recursor has one, is 0; a
+    // block type's own universes stay. (A recursor that defines data has
+    // the motive's level, first: the native value is at [recLevels].)
+    final propLevels = recLevels.isEmpty
+        ? const <Level>[]
+        : [Level.zero, ...recLevels.skip(1)];
     for (final (i, n) in natives.indexed) {
       final t = tc.whnf(n.type) as Pi;
       final x = tc.mkLocal(t.name, t.type);
@@ -237,9 +255,15 @@ bool linkMutualDefinitionsByProof(
       if (value is! Lam) return false;
       final ownRec = appHead(value.body);
       if (ownRec is! Const) return false;
-      final proof = tc.lamOver([
-        x,
-      ], mkApp(Const(ownRec.name, propLevels), [...motives, ...cases, x]));
+      final proof = tc.lamOver(
+        [x],
+        mkApp(Const(ownRec.name, propLevels), [
+          ...blockParams,
+          ...motives,
+          ...cases,
+          x,
+        ]),
+      );
       final theorem = TheoremDecl(
         freshName(env, '_prooflang.linked.${n.name}'),
         const [],

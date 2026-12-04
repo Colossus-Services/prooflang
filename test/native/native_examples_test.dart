@@ -543,6 +543,27 @@ void main() {
     });
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('Lists: all of it, natively', () async {
+    // `example/lean_to_prooflang/lists` (since 0.59.0): `match` on
+    // ProofLang's `List` by `nil` and `cons` (Lean's `List.rec`, at its
+    // two universes), and a nested type with a parameter through it
+    // (`Rose(α)` inside `List(Rose(α))`), the block's recursor at `ℕ`; as
+    // tactics (`induction xs with`, mutual `match` blocks) and as `strategy
+    // induction`.
+    expectAllNative(await nativeRecords('example/lean_to_prooflang/lists'), {
+      for (final m in ['Lists', 'ListsAutomated'])
+        for (final t in [
+          'len_double',
+          if (m == 'Lists') 'size_pos',
+          'size_bump',
+          'sizes_bumps',
+          'total_bump',
+          'totals_bumps',
+        ])
+          '$m.$t',
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('Forests: all of it, natively', () async {
     // `example/lean_to_prooflang/forests` (since 0.53.0): mutual types and
     // definitions (each compiled to the block recursor), and mutual
