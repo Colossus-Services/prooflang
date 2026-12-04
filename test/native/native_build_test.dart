@@ -484,6 +484,32 @@ proof len_two: strategy automatic
     },
   );
 
+  test('a mutual group whose block is `List` itself (0.59.0)', () async {
+    // `count` alone in its component is about `List(Rose)` only, so its
+    // block is `List`'s: `List.rec`'s motive's domain is `List.{u} …` until
+    // its universe is set to the member's (`List.{0} Rose`).
+    final (out, _) = await build('''
+module M
+
+inductive Rose:
+    node(label: ℕ, kids: List(Rose))
+
+mutual definition count(ks: List(Rose)) → ℕ:
+    match ks:
+        nil ↦ 0
+        cons(r, rest) ↦ count(rest) + 1
+
+theorem count_one(r: Rose): count(cons(r, nil)) = 1
+proof count_one: strategy automatic
+''', json: true);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    final status = {
+      for (final r in records.cast<Map<String, Object?>>())
+        r['declaration']: r['status'],
+    };
+    expect(status['M.count_one'], 'verified', reason: '${unproved()} $out');
+  });
+
   test('a mutual group with different parameters is refused', () async {
     // Compiled under the first type's parameters, `B` would silently get
     // `A`'s: refused instead.

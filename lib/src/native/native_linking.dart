@@ -133,7 +133,12 @@ bool linkMutualDefinitionsByProof(
     final np = rec.numParams;
     final blockParams = recArgs.sublist(0, np);
     if (blockParams.any((p) => p.hasLooseBVars)) return false;
-    Expr raw = rec.type;
+    // At the native value's universes (the motive's, then a prelude block
+    // type's own: `List.rec.{1, 0}`), so the motives' domains compare with
+    // the members' (`List.{0} (Rose ℕ)`).
+    final recLevels = (recHead as Const).levels;
+    if (recLevels.length != rec.levelParams.length) return false;
+    Expr raw = instantiateLevels(rec.type, rec.levelParams, recLevels);
     for (final p in blockParams) {
       if (raw is! Pi) return false;
       raw = instantiate1(raw.body, p);
@@ -235,8 +240,12 @@ bool linkMutualDefinitionsByProof(
         cases.add(tc.lamOver([...fields, ...hyps], proof));
       }
     }
-    // Into Prop: the elimination level, if the recursor has one, is 0.
-    final propLevels = rec.levelParams.isEmpty ? const <Level>[] : [Level.zero];
+    // Into Prop: the elimination level, if the recursor has one, is 0; a
+    // block type's own universes stay. (A recursor that defines data has
+    // the motive's level, first: the native value is at [recLevels].)
+    final propLevels = recLevels.isEmpty
+        ? const <Level>[]
+        : [Level.zero, ...recLevels.skip(1)];
     for (final (i, n) in natives.indexed) {
       final t = tc.whnf(n.type) as Pi;
       final x = tc.mkLocal(t.name, t.type);

@@ -4807,7 +4807,9 @@ final class _ModuleElaborator {
   ///
   /// A prelude constructor (`nil`, `cons`) is one only in a pattern of its
   /// own type ([type] a `List`): elsewhere the name stays a variable, as it
-  /// was before `List` had constructors.
+  /// was before `List` had constructors. A type not yet known (a
+  /// metavariable) takes the constructor, which then fixes it by
+  /// unification: as a variable, `nil` would silently match everything.
   ConstRef? _constructorNamed(String name, IrTerm type) {
     if (_lookupLocal(name) != null) return null;
     final ref =
@@ -4820,6 +4822,7 @@ final class _ModuleElaborator {
     final owner = std == null ? null : env.constructorOwners[std];
     if (owner == null) return null;
     final (head, _) = appSpine(_unifier.whnf(_meta.instantiate(type)));
+    if (head is IrMVar) return std;
     return head is IrConst && head.ref == owner ? std : null;
   }
 

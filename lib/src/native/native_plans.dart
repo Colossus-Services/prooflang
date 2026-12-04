@@ -992,7 +992,7 @@ final class NativePlanProver {
     if (block == null) {
       throw const NotNative('a mutual block not compiled natively');
     }
-    final (:root, rec: rec0, :params, :motiveDomains) = block;
+    final (:root, rec: rec0, :params, :typeLevels, :motiveDomains) = block;
     final memberAt = <int, IrMutualMember>{
       for (var k = 0; k < motiveDomains.length; k++)
         if (memberDomains.indexOf(motiveDomains[k]) case final i when i >= 0)
@@ -1021,8 +1021,11 @@ final class NativePlanProver {
     if (env[recName] is! RecursorDecl) {
       throw NotNative('mutual induction: no recursor $recName');
     }
-    // Into `Prop`.
-    final levels = rec0.levelParams.isEmpty ? const <Level>[] : [Level.zero];
+    // Into `Prop`: the motive's level (if the recursor has one), then the
+    // block type's own (`List.{0}`'s; none for a project type).
+    final levels = rec0.levelParams.length == typeLevels.length
+        ? typeLevels
+        : [Level.zero, ...typeLevels];
     var recType = instantiateLevels(rec0.type, rec0.levelParams, levels);
     Expr proof = Const(recName, levels);
     for (final p in params) {

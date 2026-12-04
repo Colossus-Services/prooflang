@@ -902,6 +902,16 @@ abstract final class Prelude {
     ),
   };
 
+  /// The constructors of [inductives] → their type (`List.cons` → `List`),
+  /// each a std entry ([listNil], [listCons]). The one place that names
+  /// them: the environment's constructor owners, and the native
+  /// compilation of their terms and of `match`es through them, read it.
+  static final Map<ConstRef, ConstRef> inductiveConstructors = {
+    for (final MapEntry(key: type, value: d) in inductives.entries)
+      for (final c in d.constructors)
+        ConstRef.std('${type.name}.${c.name}'): type,
+  };
+
   /// `Prop` and `Type` are sorts, not constants.
   static const Map<String, IrSort> sorts = {
     'Prop': IrSort.prop,

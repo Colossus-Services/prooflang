@@ -309,7 +309,8 @@ final class NativeElaborator {
     if (block == null) {
       throw const NativeUnsupported('a mutual block not compiled natively');
     }
-    final (:root, rec: rec0, params: rootParams, :motiveDomains) = block;
+    final (:root, rec: rec0, params: rootParams, :typeLevels, :motiveDomains) =
+        block;
     Expr atParams(Expr recType) => _afterParams(recType, rootParams);
     // The member for each motive: one each.
     final memberOf = <int, int>{};
@@ -344,7 +345,11 @@ final class NativeElaborator {
           liftLooseBVars(results[memberOf[k]!], 1),
         ),
     ];
-    final recLevels = rec0.levelParams.isEmpty ? const <Level>[] : [level];
+    // The motive's universe, then the block type's own (`List.rec.{u_1,
+    // u}` for a group over `List(Rose(ℕ))` alone; none for a project type).
+    final recLevels = rec0.levelParams.length == typeLevels.length
+        ? typeLevels
+        : [level, ...typeLevels];
     // The minors' types: the recursor's at the motives.
     var recType = atParams(
       instantiateLevels(rec0.type, rec0.levelParams, recLevels),
@@ -356,11 +361,8 @@ final class NativeElaborator {
       for (final e in constants.entries) e.value: e.key,
       // A nested occurrence's constructors may be a prelude type's (since
       // 0.59.0: `List(Rose)`'s `List.cons`).
-      for (final MapEntry(key: type, value: d) in Prelude.inductives.entries)
-        for (final c in d.constructors)
-          ?_stdKernelName(ConstRef.std('${type.name}.${c.name}')): ConstRef.std(
-            '${type.name}.${c.name}',
-          ),
+      for (final ctor in Prelude.inductiveConstructors.keys)
+        ?_stdKernelName(ctor): ctor,
     };
     _groupMembersResolved
       ..clear()
@@ -445,7 +447,9 @@ final class NativeElaborator {
   /// `Rose`, `Seq(Rose)`) is by recursion over, in [kernel]: its first type
   /// [root], whose recursor [rec] has a motive for every domain; the
   /// block's parameters [params], read off a domain that is a type of the
-  /// block (since 0.59.0: `Rose(ℕ)` gives `ℕ`, for `Rose(α)`); and the
+  /// block (since 0.59.0: `Rose(ℕ)` gives `ℕ`, for `Rose(α)`); the type's
+  /// own universes [typeLevels] (`List.{0}`'s `0`; none for a project
+  /// type), which follow the motive's in the recursor's levels; and the
   /// motives' domains [motiveDomains] at them, in order (the block's types,
   /// then its nested occurrences: `Rose ℕ`, `List (Rose ℕ)`). A domain's
   /// head may be a type of its own outside the block (`List`, a nested
@@ -457,6 +461,7 @@ final class NativeElaborator {
     InductiveDecl root,
     RecursorDecl rec,
     List<Expr> params,
+    List<Level> typeLevels,
     List<Expr> motiveDomains,
   })?
   mutualBlockOf(KernelEnv kernel, List<Expr> domains) {
@@ -470,8 +475,19 @@ final class NativeElaborator {
           ? kernel[first.all.first.str('rec')]
           : null;
       if (first is! InductiveDecl || rec is! RecursorDecl) continue;
+      // The type's own universes, as the domain has them (`List.{0}`): the
+      // recursor's level parameters after the motive's (if it has one), set
+      // to them, so its motives' domains compare with the members'.
+      final typeLevels = (head as Const).levels;
+      final lps = rec.levelParams;
+      final ownStart = lps.length - typeLevels.length;
+      if (ownStart < 0 || ownStart > 1) continue;
+      final recType = instantiateLevels(rec.type, lps, [
+        for (var i = 0; i < ownStart; i++) LParam(lps[i]),
+        ...typeLevels,
+      ]);
       final motiveDomains = <Expr>[];
-      var raw = _afterParams(rec.type, args);
+      var raw = _afterParams(recType, args);
       var indexed = false;
       for (var k = 0; k < rec.numMotives; k++) {
         final pi = raw as Pi;
@@ -489,6 +505,7 @@ final class NativeElaborator {
           root: first,
           rec: rec,
           params: args,
+          typeLevels: typeLevels,
           motiveDomains: motiveDomains,
         );
       }
@@ -705,26 +722,21 @@ final class NativeElaborator {
   }
 
   /// The kernel name of the inductive type or constructor [ref]: a project
-  /// one's from [constants], a prelude one's from [_stdKernelName].
+  /// one's from [constants], a prelude one's from [_stdKernelName]. Used by
+  /// [_inductiveRec] for the matched type's recursor (`List.rec`).
   KName? _kernelNameOf(ConstRef ref) => constants[ref] ?? _stdKernelName(ref);
 
-  /// The prelude constructor heading [t] (`cons(x, xs)`'s `List.cons`),
-  /// when [env] declares it; null otherwise. For [_t]'s constructor case.
+  /// The prelude constructor heading [t] (`cons(x, xs)`'s `List.cons`,
+  /// one of [Prelude.inductiveConstructors]), when [env] declares it; null
+  /// otherwise. The guard of [_t]'s constructor case, which gives it its
+  /// universe (project constructors have none).
   ConstRef? _stdConstructorHead(IrTerm t) {
     final (head, _) = ir.appSpine(t);
-    if (head is! IrConst || !_isStdConstructor(head.ref)) return null;
-    return _stdKernelName(head.ref) == null ? null : head.ref;
-  }
-
-  /// Whether [ref] is a constructor of a prelude inductive (`List.cons`).
-  static bool _isStdConstructor(ConstRef ref) {
-    if (!ref.isStd) return false;
-    for (final MapEntry(key: type, value: d) in Prelude.inductives.entries) {
-      for (final c in d.constructors) {
-        if (ref.name == '${type.name}.${c.name}') return true;
-      }
+    if (head is! IrConst ||
+        !Prelude.inductiveConstructors.containsKey(head.ref)) {
+      return null;
     }
-    return false;
+    return _stdKernelName(head.ref) == null ? null : head.ref;
   }
 
   /// The kernel declarations of a project inductive type [d] named
