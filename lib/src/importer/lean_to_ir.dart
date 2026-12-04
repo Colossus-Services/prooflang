@@ -1032,18 +1032,57 @@ final class LeanToIr {
   }
 
   /// A Lean level as an IR level (folded like the elaborator's, so the
-  /// printed `Type(u)` re-elaborates to the same level). `imax` is kept only
-  /// when concrete: ProofLang has no spelling for it.
+  /// printed `Type(u)` re-elaborates to the same level). ProofLang has no
+  /// spelling for `imax`: it is kept when concrete, and since 0.61.0 when
+  /// it reduces (`imax a b` is `max a b` when `b` is never zero, a
+  /// successor; `b` when `a` is zero or `a` is `b`; zero when `b` is).
   static IrLevel _level(LeanLevel l) => switch (l) {
     LeanLevelZero() => IrLevel.zero,
     LeanLevelSucc(:final of) => _level(of).succ(),
     LeanLevelMax(:final a, :final b) => IrLevel.max(_level(a), _level(b)),
     LeanLevelIMax(concrete: final int c) => LevelNat(c),
+    LeanLevelIMax(:final a, :final b) when _neverZero(b) => IrLevel.max(
+      _level(a),
+      _level(b),
+    ),
+    LeanLevelIMax(:final a, :final b)
+        when a.concrete == 0 || _sameLevel(a, b) =>
+      _level(b),
+    LeanLevelIMax(:final b) when b.concrete == 0 => IrLevel.zero,
     LeanLevelIMax() => throw const _Unsupported('imax universe levels'),
     LeanLevelParam(:final name) =>
       isProofLangIdentifier(name)
           ? LevelParam(name)
           : throw _Unsupported('the universe name $name'),
+  };
+
+  /// Whether the Lean level [l] is at least 1 at every instantiation: a
+  /// successor, or a `max` with such a side. For [_level]'s `imax`.
+  static bool _neverZero(LeanLevel l) => switch (l) {
+    LeanLevelSucc() => true,
+    LeanLevelMax(:final a, :final b) => _neverZero(a) || _neverZero(b),
+    LeanLevelIMax(:final b) => _neverZero(b),
+    _ => (l.concrete ?? 0) > 0,
+  };
+
+  /// Whether [x] and [y] are the same Lean level, structurally (`LeanLevel`
+  /// has no `==`). For [_level]'s `imax a a`.
+  static bool _sameLevel(LeanLevel x, LeanLevel y) => switch ((x, y)) {
+    (LeanLevelZero(), LeanLevelZero()) => true,
+    (LeanLevelSucc(of: final p), LeanLevelSucc(of: final q)) => _sameLevel(
+      p,
+      q,
+    ),
+    (
+      LeanLevelMax(a: final a1, b: final b1),
+      LeanLevelMax(a: final a2, b: final b2),
+    ) ||
+    (
+      LeanLevelIMax(a: final a1, b: final b1),
+      LeanLevelIMax(a: final a2, b: final b2),
+    ) => _sameLevel(a1, a2) && _sameLevel(b1, b2),
+    (LeanLevelParam(name: final p), LeanLevelParam(name: final q)) => p == q,
+    _ => false,
   };
 
   /// A constant applied to [args]: the logic, relation, arithmetic and set
@@ -1276,6 +1315,17 @@ final class LeanToIr {
         });
       case 'Set':
         return need(1, () => IrApp(Prelude.set.term, arg(0)));
+      // `outParam T` (and `semiOutParam T`) is `T`, reducibly: a mark for
+      // Lean's instance search on a class's argument (`DFunLike F α β`'s
+      // `α`), with no meaning of its own (since 0.61.0). As an extern it
+      // was a function, so `α: outParam(Sort u)` was no type.
+      case 'outParam' || 'semiOutParam':
+        return need(1, () => arg(0));
+      // `Prod α β` is ProofLang's `α × β` (since 0.61.0), the type its
+      // `p.1`/`p.2` (Lean's `Prod.fst`/`Prod.snd`) are on; an extern
+      // `Prod` was another type.
+      case 'Prod':
+        return need(2, () => IrBinary(IrBinaryOp.prod, arg(0), arg(1)));
       // `{x : α | P}` is stored as `Set.ofPred α (λ x, P)` (`setOf` in
       // other Mathlib versions): the set builder.
       case 'Set.ofPred' || 'setOf':

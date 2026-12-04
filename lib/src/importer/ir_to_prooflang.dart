@@ -40,11 +40,41 @@ final class ImportPrinter {
 
   const ImportPrinter();
 
-  /// The ProofLang source of [m], headed by [comment] lines.
-  String print(ImportedModule m, {List<String> comment = const []}) {
-    // Which parameters of the module's externs and definitions, and of std
-    // constants, are non-explicit — wherever they are (an instance
-    // parameter may follow explicit ones).
+  /// The declarations of [m] that have no ProofLang spelling, by name, each
+  /// with why ([UnprintableIrError.message]): each is printed on its own,
+  /// as [print] would. A bulk import drops them, and what depends on them,
+  /// instead of writing nothing (since 0.61.0).
+  Map<String, String> unprintable(ImportedModule m) {
+    final scopeOf = _scopes(m);
+    final found = <String, String>{};
+    void attempt(String name, void Function() printIt) {
+      try {
+        printIt();
+      } on UnprintableIrError catch (e) {
+        found[name] = e.message;
+      }
+    }
+
+    for (final e in m.externs) {
+      attempt(e.ref.name, () => _extern(e, scopeOf()));
+    }
+    for (final d in m.definitions) {
+      attempt(d.ref.name, () => _definition(d, scopeOf()));
+    }
+    for (final t in m.theorems) {
+      attempt(t.ref.name, () {
+        _theorem(t, scopeOf());
+        _proof(t);
+      });
+    }
+    return found;
+  }
+
+  /// A fresh printing scope for [m]'s declarations: which parameters of its
+  /// externs and definitions, and of std constants, are non-explicit —
+  /// wherever they are (an instance parameter may follow explicit ones).
+  /// For [print] and [unprintable].
+  _Scope Function() _scopes(ImportedModule m) {
     final types = <ConstRef, IrTerm>{
       for (final e in m.externs) e.ref: _pi(e.params, e.type),
       for (final d in m.definitions) d.ref: _pi(d.params, d.type),
@@ -59,7 +89,12 @@ final class ImportPrinter {
       return mask;
     }
 
-    _Scope scope() => _Scope(hidden);
+    return () => _Scope(hidden);
+  }
+
+  /// The ProofLang source of [m], headed by [comment] lines.
+  String print(ImportedModule m, {List<String> comment = const []}) {
+    final scope = _scopes(m);
     final decls = <Declaration>[
       for (final e in m.externs) _extern(e, scope()),
       for (final d in m.definitions) _definition(d, scope()),
@@ -256,6 +291,16 @@ final class ImportPrinter {
           if (ref.name == 'factorial' && shown.length == 1) {
             return FactorialExpr(_s, _expr(shown.single, scope));
           }
+          // A pair's projections are `p.1` and `p.2` (since 0.61.0): the
+          // prelude's `fst`/`snd` have no name of their own.
+          if ((ref == Prelude.fst.ref || ref == Prelude.snd.ref) &&
+              shown.length == 1) {
+            return FieldAccessExpr(
+              _s,
+              _expr(shown.single, scope),
+              _id(ref == Prelude.fst.ref ? '1' : '2'),
+            );
+          }
         }
         return CallExpr(_s, _expr(head, scope), [
           for (final a in shown) _expr(a, scope),
@@ -279,6 +324,20 @@ final class ImportPrinter {
         final inner = scope.copy();
         final b = _binder(binder.name, binder.type, inner);
         return LambdaExpr(_s, [b], _expr(body, inner));
+      // The set builder (Lean's `{x | P}`, `Set.ofPred`; since 0.61.0):
+      // `{x ∈ S | P}` with a bounding set, else `{x: T | P}` (`{n ∈ ℕ |
+      // P}` at a number type), as the elaborator reads them back.
+      case IrSetOf(:final binder, :final bound, :final predicate):
+        final inner = scope.copy();
+        final Binder b;
+        if (bound != null) {
+          final set = _expr(bound, scope);
+          inner.push(binder.name, binder.type);
+          b = Binder(_s, [_id(binder.name)], BinderKind.membership, set);
+        } else {
+          b = _binder(binder.name, binder.type, inner);
+        }
+        return SetBuilderExpr(_s, b, _expr(predicate, inner));
       case IrPi(:final binder, :final body):
         // `P → T` with `P` a proposition reads back as an implication, and
         // the IR's implications are `IrBinary` (the importer makes an `IrPi`

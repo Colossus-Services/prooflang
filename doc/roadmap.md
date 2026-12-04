@@ -158,9 +158,22 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   before); `Mathlib.Logic.Function.Basic` imports 157, `Mathlib.Logic.Relation`
   167, `Mathlib.Order.Basic` 195: 702 theorems across six modules.
 
+**Done in 0.61.0:**
+- **Set builders** print (`{x: T | P}`); a declaration with no ProofLang
+  spelling is dropped on its own in a bulk import (one stopped the whole
+  import before).
+- **Pairs** are `α × β`, their projections `p.1`/`p.2`; `List` and the
+  pair projections at any universe; `outParam T` is `T`.
+- **`imax` levels that reduce** (`imax u (v + 1)` is `max u (v + 1)`).
+- **The round-trip suite** gains `Mathlib.Order.Monotone.Basic` (90
+  theorems) and `Mathlib.Data.Prod.Basic` (35): 839 theorems across eight
+  modules.
+
 **Remaining:**
-- non-concrete `imax` levels; structure projections
-- Lean names with no ProofLang spelling (`Bool.not`)
+- `imax` levels that do not reduce; structure projections
+- coercions whose types come from instance search (`DFunLike.coe`)
+- Lean names with no ProofLang spelling (`Bool.not`): no module of the
+  suite needs one yet
 - fidelity levels 1 and 4
 
 The importer is built in this order:

@@ -726,10 +726,11 @@ abstract final class Prelude {
   }) => StdEntry(
     ref: ConstRef.std(name),
     aliases: const [],
+    // At any universes, as Lean's `Prod.fst.{u, v}` (since 0.61.0).
     type: IrPi(
-      const IrBinder('α', _type, info: BinderInfo.implicit),
+      const IrBinder('α', _typeU, info: BinderInfo.implicit),
       IrPi(
-        const IrBinder('β', _type, info: BinderInfo.implicit),
+        const IrBinder('β', _typeV, info: BinderInfo.implicit),
         IrPi(
           const IrBinder(
             'p',
@@ -794,7 +795,9 @@ abstract final class Prelude {
     StdEntry(
       ref: const ConstRef.std('List'),
       aliases: const ['List'],
-      type: _typeToType,
+      // At any universe, as Lean's `List.{u}` (since 0.61.0), with its
+      // constructors and inductive declaration below.
+      type: _classType,
       leanName: 'List',
       kind: StdKind.typeFormer,
     ),
@@ -861,25 +864,25 @@ abstract final class Prelude {
   static IrTerm _listAt(int index) =>
       IrApp(const IrConst(ConstRef.std('List')), IrBVar(index, 'α'));
 
-  /// `nil: {α: Type} → List(α)`, Lean's `List.nil` (`[]`).
+  /// `nil: {α: Type(u)} → List(α)`, Lean's `List.nil` (`[]`).
   static final listNil = StdEntry(
     ref: const ConstRef.std('List.nil'),
     aliases: const ['nil', 'List.nil'],
     type: IrPi(
-      const IrBinder('α', _type, info: BinderInfo.implicit),
+      const IrBinder('α', _typeU, info: BinderInfo.implicit),
       _listAt(0),
     ),
     leanName: 'List.nil',
     kind: StdKind.function,
   );
 
-  /// `cons: {α: Type} → (head: α) → (tail: List(α)) → List(α)`, Lean's
+  /// `cons: {α: Type(u)} → (head: α) → (tail: List(α)) → List(α)`, Lean's
   /// `List.cons` (`head :: tail`).
   static final listCons = StdEntry(
     ref: const ConstRef.std('List.cons'),
     aliases: const ['cons', 'List.cons'],
     type: IrPi(
-      const IrBinder('α', _type, info: BinderInfo.implicit),
+      const IrBinder('α', _typeU, info: BinderInfo.implicit),
       IrPi(
         const IrBinder('head', IrBVar(0, 'α')),
         IrPi(IrBinder('tail', _listAt(1)), _listAt(2)),
@@ -897,8 +900,9 @@ abstract final class Prelude {
     const ConstRef.std('List'): IrInductive(
       const ConstRef.std('List'),
       params: const [
-        IrContextEntry(IrBinder('α', _type), ContextKind.variable),
+        IrContextEntry(IrBinder('α', _typeU), ContextKind.variable),
       ],
+      type: _typeU,
       constructors: [
         IrConstructor('nil', const []),
         IrConstructor('cons', [

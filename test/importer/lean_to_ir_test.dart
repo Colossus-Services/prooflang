@@ -1461,5 +1461,188 @@ void main() {
         expect(outcome.mismatches, isEmpty, reason: outcome.source);
       });
     });
+
+    group('0.61.0', () {
+      Map<String, Object?> constant(String name, Object type) => {
+        'name': name,
+        'kind': 'definition',
+        'module': 'X.Defs',
+        'levelParams': <String>[],
+        'type': type,
+      };
+      LeanExport exportOf(Object type, [List<Object> constants = const []]) =>
+          LeanExport.fromJson({
+            'version': 1,
+            'module': 'X.Thms',
+            'declarations': [
+              {
+                'name': 'X.t',
+                'kind': 'theorem',
+                'levelParams': <String>[],
+                'type': type,
+              },
+            ],
+            'constants': constants,
+          });
+      Map<String, Object?> eq(Object t, Object a, Object b) =>
+          app(c('Eq', [one]), [t, a, b]);
+      Map<String, Object?> lam(String n, Object t, Object b) => {
+        'k': 'lam',
+        'n': n,
+        'bi': 'default',
+        't': t,
+        'b': b,
+      };
+
+      test('a set builder prints, and checks', () {
+        // ∀ (α : Type) (p : α → Prop), Set.ofPred α (λ x, p x) = same
+        final setOf = app(c('Set.ofPred', [one]), [
+          bvar(1),
+          lam('x', bvar(1), app(bvar(1), [bvar(0)])),
+        ]);
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'p',
+                pi('a', bvar(0), prop),
+                eq(app(c('Set', [one]), [bvar(1)]), setOf, setOf),
+              ),
+            ),
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('{x: α | p(x)}'));
+      });
+
+      test('a pair type is `×`, its projections `p.1` and `p.2`', () {
+        // ∀ (p : Prod Nat Nat), Prod.fst p = Prod.snd p → True
+        final prodNat = app(c('Prod', [one, one]), [c('Nat'), c('Nat')]);
+        Map<String, Object?> proj(String n) =>
+            app(c(n, [one, one]), [c('Nat'), c('Nat'), bvar(0)]);
+        final projType = pi(
+          'α',
+          type,
+          pi(
+            'β',
+            type,
+            pi('p', app(c('Prod', [one, one]), [bvar(1), bvar(0)]), bvar(2)),
+            'implicit',
+          ),
+          'implicit',
+        );
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'p',
+              prodNat,
+              pi(
+                'h',
+                eq(c('Nat'), proj('Prod.fst'), proj('Prod.snd')),
+                c('True'),
+              ),
+            ),
+            [constant('Prod.fst', projType), constant('Prod.snd', projType)],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('p: ℕ × ℕ'));
+        expect(outcome.source, contains('p.1 = p.2'));
+      });
+
+      test('`outParam T` is `T`', () {
+        final ir = LeanToIr(exportOf(c('True')), module: 'X');
+        expect(
+          ir.termOf(app(c('outParam', [one]), [c('Nat')])),
+          isA<IrConst>(),
+        );
+      });
+
+      test('`imax` levels that reduce', () {
+        final ir = LeanToIr(exportOf(c('True')), module: 'X');
+        Map<String, Object?> level(String k, [Object? a, Object? b]) => {
+          'k': k,
+          'a': ?a,
+          'b': ?b,
+        };
+        final u = {'k': 'param', 'n': 'u'};
+        final v = {'k': 'param', 'n': 'v'};
+        final succV = {'k': 'succ', 'l': v};
+        IrLevel sortOf(Object l) =>
+            (ir.termOf({'k': 'sort', 'l': l}) as IrSort).level;
+        // imax u (v + 1) = max u (v + 1): never zero.
+        expect(
+          sortOf(level('imax', u, succV)),
+          IrLevel.max(LevelParam('u'), LevelParam('v').succ()),
+        );
+        // imax 0 v = v; imax u u = u; imax u 0 = 0.
+        expect(sortOf(level('imax', {'k': 'zero'}, v)), LevelParam('v'));
+        expect(sortOf(level('imax', u, u)), LevelParam('u'));
+        expect(sortOf(level('imax', u, {'k': 'zero'})), IrLevel.zero);
+        // imax u v stays refused.
+        expect(() => sortOf(level('imax', u, v)), throwsA(anything));
+      });
+
+      test('an unprintable declaration is dropped on its own', () {
+        // Two theorems; one is made unprintable by an IR node the printer
+        // has no spelling for, as a bulk import meets it.
+        final r = LeanToIr(
+          LeanExport.fromJson({
+            'version': 1,
+            'module': 'X.Thms',
+            'declarations': [
+              for (final n in ['X.good', 'X.bad'])
+                {
+                  'name': n,
+                  'kind': 'theorem',
+                  'levelParams': <String>[],
+                  'type': c('True'),
+                },
+            ],
+            'constants': <Object>[],
+          }),
+          module: 'X',
+        ).convert();
+        // A metavariable: never printed (the elaborator's own).
+        final broken = ImportedModule(
+          module: r.module,
+          externs: r.externs,
+          theorems: [
+            for (final t in r.theorems)
+              t.ref.name == 'bad'
+                  ? IrTheorem(
+                      t.ref,
+                      context: t.context,
+                      statement: const IrMVar(0),
+                      proof: t.proof,
+                    )
+                  : t,
+          ],
+          hashes: r.hashes,
+          problems: r.problems,
+          origins: r.origins,
+          leanImports: r.leanImports,
+        );
+        expect(const ImportPrinter().unprintable(broken).keys, ['bad']);
+        final outcome = checkDroppingMismatches(
+          broken,
+          importAndCheck,
+          bulk: true,
+        );
+        expect(outcome.imported.theorems.map((t) => t.ref.name), ['good']);
+        expect(
+          '${outcome.imported.problems}',
+          contains('no ProofLang spelling'),
+        );
+      });
+    });
   });
 }

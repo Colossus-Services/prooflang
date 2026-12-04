@@ -92,6 +92,18 @@ ImportOutcome checkDroppingMismatches(
   required bool bulk,
 }) {
   var current = imported;
+  // A bulk import first drops what has no ProofLang spelling (since
+  // 0.61.0; before, one such declaration left nothing written), with why.
+  if (bulk) {
+    final unprintable = const ImportPrinter().unprintable(current);
+    final byReason = <String, Set<String>>{};
+    for (final MapEntry(key: name, value: why) in unprintable.entries) {
+      (byReason[why] ??= {}).add(name);
+    }
+    for (final MapEntry(key: why, value: names) in byReason.entries) {
+      current = current.without(names, 'it has no ProofLang spelling ($why)');
+    }
+  }
   var outcome = check(current);
   // A round that removes nothing stops the loop (the mismatch is then
   // reported as before).
