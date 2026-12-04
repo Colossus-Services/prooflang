@@ -43,7 +43,9 @@ final class ImportPrinter {
   /// The declarations of [m] that have no ProofLang spelling, by name, each
   /// with why ([UnprintableIrError.message]): each is printed on its own,
   /// as [print] would. A bulk import drops them, and what depends on them,
-  /// instead of writing nothing (since 0.61.0).
+  /// instead of writing nothing (since 0.61.0). What belongs to the module
+  /// rather than to one declaration (its name, its Lean imports) is not
+  /// tried: no drop would help, so [print] still stops the import there.
   Map<String, String> unprintable(ImportedModule m) {
     final scopeOf = _scopes(m);
     final found = <String, String>{};

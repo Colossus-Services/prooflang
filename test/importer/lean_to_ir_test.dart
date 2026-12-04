@@ -524,7 +524,8 @@ void main() {
       expect(r.theorems.map((t) => t.ref.name), ['e']);
       expect(r.problems.map((p) => (p.declaration, p.message)), [
         ('Foo.double', 'rejected'),
-        ('Foo.d', 'rejected'),
+        // Since 0.61.0 with its own cause.
+        ('Foo.d', 'it depends on Foo.double, which was not imported'),
       ]);
       expect(r.origins.keys.map((k) => k.name), isNot(contains('d')));
     });
@@ -1589,6 +1590,47 @@ void main() {
         expect(sortOf(level('imax', u, {'k': 'zero'})), IrLevel.zero);
         // imax u v stays refused.
         expect(() => sortOf(level('imax', u, v)), throwsA(anything));
+      });
+
+      test('a dependent is reported as depending on the dropped one', () {
+        // ∀ (n : X.E), True: dropping the extern `E` drops the theorem,
+        // reported with its own cause.
+        final r = LeanToIr(
+          exportOf(pi('n', c('X.E'), c('True')), [constant('X.E', type)]),
+          module: 'X',
+        ).convert();
+        final e = r.externs.single.ref.name;
+        final reduced = r.without({e}, 'some reason');
+        expect(reduced.theorems, isEmpty);
+        final byName = {
+          for (final p in reduced.problems) p.declaration: p.message,
+        };
+        // An extern has no Lean origin recorded: its ProofLang name.
+        expect(byName[e], 'some reason');
+        expect(byName['X.t'], 'it depends on $e, which was not imported');
+      });
+
+      test('`Prod` not fully applied stays an extern', () {
+        // ∀ (f : (Type → Type) → Prop), f (Prod Nat) → True
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'f',
+              pi('g', pi('a', type, type), prop),
+              pi(
+                'h',
+                app(bvar(0), [
+                  app(c('Prod', [one, one]), [c('Nat')]),
+                ]),
+                c('True'),
+              ),
+            ),
+            [constant('Prod', pi('α', type, pi('β', type, type)))],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        expect(r.externs.map((e) => e.leanName), contains('Prod'));
       });
 
       test('an unprintable declaration is dropped on its own', () {

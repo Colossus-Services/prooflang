@@ -13,16 +13,19 @@ theorems across eight modules.
   them.
 - **A declaration with no ProofLang spelling** is dropped on its own in a
   bulk import, with what depends on it, and reported with why; before, one
-  such declaration left nothing written.
+  such declaration left nothing written. A dependent of a dropped
+  declaration (by the self-check too) is now reported as depending on it,
+  not with the other's reason.
 - **Pairs:** Lean's `Prod α β` is ProofLang's `α × β` (an extern `Prod`
   before, another type), and `Prod.fst p`/`Prod.snd p` print as `p.1`/`p.2`.
+  `Prod` not fully applied (`Prod α`) stays the extern.
 - **At any universe,** as Lean's: `List` and its constructors (since
   0.59.0 at `Type`), and the pair projections.
 - **`outParam T`** (and `semiOutParam T`) is `T`: a mark for instance
   search, with no meaning of its own.
 - **`imax` levels that reduce:** `imax u v` is `max u v` when `v` is a
-  successor (never zero), `v` when `u` is zero or `u` is `v`, and zero when
-  `v` is. Other `imax` levels are still refused.
+  successor (never zero), and `v` when `u` is zero or `u` is `v` (zero
+  when `v` is, as before). Other `imax` levels are still refused.
 - **Not done** from the plan: Lean names that need quoting (`Bool.not`).
   No module of the suite refuses a declaration for one; ProofLang would
   need a quoted-name syntax. Still refused: coercions whose types only
