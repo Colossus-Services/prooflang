@@ -172,8 +172,8 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 **Done in 0.63.0:**
 - **Coercions whose types only instance search fixes** (`DFunLike.coe`,
   the order dual's `toDual`/`ofDual`; `Function.const β` given `β`
-  alone): the application is ascribed its type in ProofLang, and written
-  with every argument (`@f …`) in the generated Lean.
+  alone): the application is ascribed its type, in ProofLang and in the
+  generated Lean.
 - **Refused:** an extern at one of two instance binders in scope, or at an
   instance built from the arguments, as operators are.
 - **The round-trip suite:** `Mathlib.Order.Monotone.Basic` imports 123

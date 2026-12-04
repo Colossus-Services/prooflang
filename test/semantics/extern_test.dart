@@ -142,7 +142,8 @@ void main() {
   test('an implicit argument only the type fixes is written out (0.63.0)', () {
     // `Function.const {α} (β) (a : α) : β → α`, given `β` alone and
     // ascribed: Lean, like ProofLang, could not infer `α`, so the generated
-    // Lean gives every argument, `@Function.const ℕ ℕ`.
+    // Lean ascribes its type too (not `@` with every argument: a
+    // hand-written extern need not list the constant's binders).
     final c = compileOne(
       'extern Const({α: Type}, β: Type, a: α, b: β) → α = Function.const\n'
       'theorem t: (Const(ℕ): ℕ → ℕ → ℕ) = (Const(ℕ): ℕ → ℕ → ℕ)\n'
@@ -156,6 +157,7 @@ void main() {
       externOf: env.extern,
       planner: ProofPlanner(),
     ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
-    expect(lean, contains('@Function.const ℕ ℕ'));
+    expect(lean, contains('(Function.const ℕ : ℕ → (ℕ → ℕ))'));
+    expect(lean, isNot(contains('@Function.const')));
   });
 }

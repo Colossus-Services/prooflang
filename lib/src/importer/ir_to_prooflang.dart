@@ -244,8 +244,10 @@ final class ImportPrinter {
   /// elaborator does not run. The type — the extern's at [args], the
   /// arguments the IR keeps — gives them to unification instead; Lean's
   /// own elaboration is unchanged (the ascription is the term's type).
-  /// Null when no ascription is needed, or the type is not that of a value
-  /// the application's arguments fix (some argument is a hole).
+  /// Null when no ascription is needed, the type is not that of a value
+  /// the application's arguments fix (some argument is a hole), or it has
+  /// no ProofLang spelling. For [_expr]'s applications: a call, and an
+  /// application to implicit arguments only (printed as its head).
   Expr? _ascribed(Expr call, IrTerm head, List<IrTerm> args, _Scope scope) {
     if (head is! IrConst) return null;
     final type = scope.externType(head.ref);
@@ -260,7 +262,12 @@ final class ImportPrinter {
     }
     // Its bound variables are the scope's, as the arguments' are.
     if (_mentionsHole(t)) return null;
-    return AscriptionExpr(_s, call, _expr(betaReduce(t), scope));
+    try {
+      return AscriptionExpr(_s, call, _expr(betaReduce(t), scope));
+    } on UnprintableIrError {
+      // The bare call, as before 0.63.0 (the self-check judges it).
+      return null;
+    }
   }
 
   /// Whether [t] holds a hole (`_`). For [_ascribed].

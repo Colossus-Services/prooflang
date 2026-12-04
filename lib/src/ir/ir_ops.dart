@@ -213,20 +213,42 @@ bool hasLooseBVar(IrTerm term, int index) {
 /// alone). A parameter not given finds nothing. The importer's printer
 /// ascribes such an application its type, and the Lean code generator
 /// writes it with every argument (`@f a₁ … aₙ`).
+///
+/// Determination propagates: an implicit is fixed too when the type of an
+/// implicit that is fixed mentions it (`{α} {x : α} (h : P x)` given `h`:
+/// `h` fixes `x`, whose type fixes `α`), computed to a fixed point.
 bool hasUndeterminedImplicit(IrTerm type, int n) {
   final binders = <IrBinder>[];
   for (var t = type; t is IrPi && binders.length < n; t = t.body) {
     binders.add(t.binder);
   }
-  for (var i = 0; i < binders.length; i++) {
-    if (binders[i].info != BinderInfo.implicit) continue;
-    var determined = false;
-    for (var j = i + 1; j < binders.length && !determined; j++) {
-      if (binders[j].info != BinderInfo.explicit) continue;
-      // Binder i, seen from binder j's type, is index j - 1 - i.
-      determined = hasLooseBVar(binders[j].type, j - 1 - i);
+  // Binder i, seen from binder j's type (j > i), is index j - 1 - i.
+  bool mentions(int j, int i) => hasLooseBVar(binders[j].type, j - 1 - i);
+  final determined = {
+    for (var j = 0; j < binders.length; j++)
+      if (binders[j].info == BinderInfo.explicit) j,
+  };
+  var changed = true;
+  while (changed) {
+    changed = false;
+    for (var i = 0; i < binders.length; i++) {
+      if (determined.contains(i) || binders[i].info != BinderInfo.implicit) {
+        continue;
+      }
+      // Fixed by an explicit argument's type, or a fixed implicit's.
+      for (var j = i + 1; j < binders.length; j++) {
+        if (determined.contains(j) && mentions(j, i)) {
+          determined.add(i);
+          changed = true;
+          break;
+        }
+      }
     }
-    if (!determined) return true;
+  }
+  for (var i = 0; i < binders.length; i++) {
+    if (binders[i].info == BinderInfo.implicit && !determined.contains(i)) {
+      return true;
+    }
   }
   return false;
 }

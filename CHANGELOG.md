@@ -15,15 +15,22 @@ In all, the round-trip suite covers 882 theorems across eight modules.
   `(DFunLikeCoe(e): β → OrderDual(β))`, and unification fixes them; an
   application with only implicit arguments (`OrderDual.toDual {α}`) is
   ascribed too.
+  An implicit is fixed when an explicit argument's type mentions it, or a
+  fixed implicit's does.
 - **In the generated Lean,** such an application of an extern (also one a
-  ProofLang source writes) is given every argument, `@Function.const ℕ ℕ`,
-  its instance arguments `_` for Lean to synthesize: as ProofLang, Lean
-  could not infer the others.
+  ProofLang source writes) is ascribed its type too, `(Function.const ℕ :
+  ℕ → (ℕ → ℕ))`: as ProofLang, Lean could not infer the others, but does
+  from the expected type. (Not the `@` form: a hand-written extern need
+  not list the constant's binders.)
 - **Refused**, as operators are since 0.57.0: an extern at an instance
-  argument that two instance binders in scope over its carrier may provide
+  argument built from the arguments, or that another instance binder in
+  scope may provide at the same class arguments
   (`Preorder.toLE_injective_iff`'s `@Preorder.toLE α a₁ = @Preorder.toLE α
-  a₂`, which as ProofLang would say `toLE = toLE`), or that is built from
-  the arguments; a decidability instance is exempt.
+  a₂`, which as ProofLang would say `toLE = toLE`; two `FunLike F α β`
+  for a coercion): the same class, a prelude class of the same family
+  (an `AddGroup` provides no `Preorder`), or a class outside the prelude
+  whose instances are data. A decidability instance, or one of a class
+  that is a proposition (`Nonempty α`), is never refused.
 - **Not done:** a set at `α` used at `OrderDual(α)` (16 of
   `Mathlib.Order.Monotone.Basic`'s theorems): equal only by unfolding
   `OrderDual`, an opaque extern.

@@ -1562,6 +1562,177 @@ void main() {
         expect('${r.problems}', contains('two instances may provide it'));
       });
 
+      // `X.mono : {α : Type} → [Preorder α] → (α → α) → Prop`, used in
+      // `∀ (α : Type) [a : AddGroup α] [p : Preorder α] (f : α → α),
+      // @X.mono α p f → True`: an `AddGroup` provides no `Preorder`.
+      final mono = constant(
+        'X.mono',
+        pi(
+          'α',
+          type,
+          pi(
+            'inst',
+            app(c('Preorder', [one]), [bvar(0)]),
+            pi('f', pi('a', bvar(1), bvar(2)), prop),
+            'instImplicit',
+          ),
+          'implicit',
+        ),
+      );
+      Map<String, Object?> monoTheorem(String otherClass) => pi(
+        'α',
+        type,
+        pi(
+          'a',
+          app(c(otherClass, [one]), [bvar(0)]),
+          pi(
+            'p',
+            app(c('Preorder', [one]), [bvar(1)]),
+            pi(
+              'f',
+              pi('x', bvar(2), bvar(3)),
+              pi('h', app(c('X.mono'), [bvar(3), bvar(1), bvar(0)]), c('True')),
+            ),
+            'instImplicit',
+          ),
+          'instImplicit',
+        ),
+      );
+
+      test('an extern beside another family\'s class is fine (0.63.0)', () {
+        final r = LeanToIr(
+          exportOf(monoTheorem('AddGroup'), [mono]),
+          module: 'X',
+        ).convert();
+        expect('${r.problems}', isNot(contains('two instances')));
+        expect(r.theorems, hasLength(1), reason: '${r.problems}');
+      });
+
+      test('an extern beside the same family\'s class is refused', () {
+        // A `LinearOrder` may provide the `Preorder` too.
+        final r = LeanToIr(
+          exportOf(monoTheorem('LinearOrder'), [mono]),
+          module: 'X',
+        ).convert();
+        expect('${r.problems}', contains('two instances may provide it'));
+      });
+
+      test('two instances of a class with several arguments are refused', () {
+        // X.coe : {F α : Type} → [X.FunLike F α] → F → α.
+        // ∀ (F α : Type) [i₁ i₂ : X.FunLike F α] (e : F),
+        //   @X.coe F α i₁ e = @X.coe F α i₂ e
+        final funLike = constant(
+          'X.FunLike',
+          pi('F', type, pi('α', type, type)),
+        );
+        final coe = constant(
+          'X.coe',
+          pi(
+            'F',
+            type,
+            pi(
+              'α',
+              type,
+              pi(
+                'inst',
+                app(c('X.FunLike'), [bvar(1), bvar(0)]),
+                pi('e', bvar(2), bvar(2)),
+                'instImplicit',
+              ),
+              'implicit',
+            ),
+            'implicit',
+          ),
+        );
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'F',
+              type,
+              pi(
+                'α',
+                type,
+                pi(
+                  'i₁',
+                  app(c('X.FunLike'), [bvar(1), bvar(0)]),
+                  pi(
+                    'i₂',
+                    app(c('X.FunLike'), [bvar(2), bvar(1)]),
+                    pi(
+                      'e',
+                      bvar(3),
+                      eq(
+                        bvar(3),
+                        app(c('X.coe'), [bvar(4), bvar(3), bvar(2), bvar(0)]),
+                        app(c('X.coe'), [bvar(4), bvar(3), bvar(1), bvar(0)]),
+                      ),
+                    ),
+                    'instImplicit',
+                  ),
+                  'instImplicit',
+                ),
+              ),
+            ),
+            [funLike, coe],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.theorems, isEmpty);
+        expect('${r.problems}', contains('two instances may provide it'));
+      });
+
+      test('an instance of a Prop class is never refused', () {
+        // X.pick : {α : Type} → [X.N α] → α → α, `X.N : Type → Prop`
+        // (`Nonempty`). ∀ (α : Type) [n₁ n₂ : X.N α] (a : α),
+        //   @X.pick α n₁ a = @X.pick α n₂ a: proofs, so the same.
+        final propClass = constant('X.N', pi('α', type, prop));
+        final pick = constant(
+          'X.pick',
+          pi(
+            'α',
+            type,
+            pi(
+              'inst',
+              app(c('X.N'), [bvar(0)]),
+              pi('a', bvar(1), bvar(2)),
+              'instImplicit',
+            ),
+            'implicit',
+          ),
+        );
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'n₁',
+                app(c('X.N'), [bvar(0)]),
+                pi(
+                  'n₂',
+                  app(c('X.N'), [bvar(1)]),
+                  pi(
+                    'a',
+                    bvar(2),
+                    eq(
+                      bvar(3),
+                      app(c('X.pick'), [bvar(3), bvar(2), bvar(0)]),
+                      app(c('X.pick'), [bvar(3), bvar(1), bvar(0)]),
+                    ),
+                  ),
+                  'instImplicit',
+                ),
+                'instImplicit',
+              ),
+            ),
+            [propClass, pick],
+          ),
+          module: 'X',
+        ).convert();
+        expect('${r.problems}', isNot(contains('two instances')));
+        expect(r.theorems, hasLength(1), reason: '${r.problems}');
+      });
+
       test('a set builder prints, and checks', () {
         // ∀ (α : Type) (p : α → Prop), Set.ofPred α (λ x, p x) = same
         final setOf = app(c('Set.ofPred', [one]), [

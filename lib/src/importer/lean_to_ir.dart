@@ -1424,13 +1424,22 @@ final class LeanToIr {
   /// Refuses the extern [lean]'s application to [args] when its instance
   /// argument [i] (left to instance search in ProofLang, a hole) may not be
   /// the one search finds (since 0.63.0, as for operators since 0.57.0,
-  /// [_refuseOperatorInstance]): built from the arguments, or one of two
-  /// instance binders in scope over its class's carrier
-  /// (`Preorder.toLE_injective_iff`'s `@Preorder.toLE α a₁ = @Preorder.toLE
-  /// α a₂`, which as ProofLang would be `toLE = toLE`). The carrier is the
-  /// earlier argument the instance's class is applied to (`[self :
-  /// Preorder α]`'s `α`); a decidability instance means the same whichever.
-  /// For [_app].
+  /// [_refuseOperatorInstance]):
+  /// - built from the arguments;
+  /// - or not the only instance binder in scope that may provide its class
+  ///   at its class's arguments (`Preorder.toLE_injective_iff`'s
+  ///   `@Preorder.toLE α a₁ = @Preorder.toLE α a₂`, which as ProofLang
+  ///   would be `toLE = toLE`; `[i₁ i₂ : FunLike F α β]` for a coercion).
+  ///   Another binder may provide it when it has the same class arguments
+  ///   and is the same class, a prelude class of the same family (the
+  ///   order, additive or multiplicative classes), or any class outside the
+  ///   prelude whose instances are data (its hierarchy is not known here).
+  ///
+  /// A decidability instance, or any instance of a class that is a
+  /// proposition (`Nonempty α`, `Fact p`), means the same whichever: never
+  /// refused. The class's arguments are read where they are the extern's
+  /// earlier parameters (`[self : DFunLike F α β]`); where one is another
+  /// term, only the first check applies. For [_app].
   void _refuseExternInstance(
     String lean,
     List<LeanExpr> args,
@@ -1446,20 +1455,85 @@ final class LeanToIr {
     }
     if (binderType == null) return;
     final (classHead, classArgs) = _leanSpine(binderType);
-    if (classHead is LeanConst &&
-        _subsingletonClasses.contains(classHead.name)) {
+    if (classHead is! LeanConst ||
+        _subsingletonClasses.contains(classHead.name) ||
+        _isPropClassNamed(classHead.name)) {
       return;
     }
-    if (classArgs.length != 1 || classArgs.single is! LeanBVar) {
-      if (_builtFromArguments(args[i], s)) {
-        throw _Unsupported('$lean at an instance built from the arguments');
+    if (_builtFromArguments(args[i], s)) {
+      throw _Unsupported('$lean at an instance built from the arguments');
+    }
+    // The class's arguments, each the extern's parameter `index` places
+    // before the instance, at this application.
+    final carriers = <IrTerm>[];
+    for (final a in classArgs) {
+      if (a is! LeanBVar) return;
+      final j = i - 1 - a.index;
+      if (j < 0) return;
+      carriers.add(_term(args[j], s));
+    }
+    // The binders the instance argument itself uses (it is one of them).
+    final used = <int>{};
+    void collect(LeanExpr x, int depth) {
+      switch (x) {
+        case LeanBVar(:final index) when index >= depth:
+          used.add(index - depth);
+        case LeanApp(:final fn, :final arg):
+          collect(fn, depth);
+          collect(arg, depth);
+        case LeanLam(:final type, :final body) ||
+            LeanPi(:final type, :final body):
+          collect(type, depth);
+          collect(body, depth + 1);
+        default:
       }
-      return;
     }
-    // The class's argument, the binder `index` places before the instance.
-    final j = i - 1 - (classArgs.single as LeanBVar).index;
-    if (j < 0) return;
-    _refuseOperatorInstance(lean, args[i], _term(args[j], s), s);
+
+    collect(args[i], 0);
+    final family = [
+      _orderClasses,
+      _additiveClasses,
+      _multiplicativeClasses,
+    ].where((f) => f.contains(classHead.name)).firstOrNull;
+    for (var k = 0; k < s.length; k++) {
+      if (used.contains(k) || !_isInstanceLike(k, s)) continue;
+      final (head, binderArgs) = appSpine(s.typeOf(k));
+      if (head is! IrConst || binderArgs.length != carriers.length) continue;
+      var same = true;
+      for (var a = 0; a < carriers.length && same; a++) {
+        same = binderArgs[a] == carriers[a];
+      }
+      if (!same) continue;
+      final prelude = Prelude.byRef(head.ref);
+      final name = prelude?.leanName ?? _leanNameOfExtern(head.ref);
+      final mayProvide =
+          name == classHead.name ||
+          (prelude != null
+              ? family?.contains(prelude.leanName) ?? false
+              : !_isPropClass(head.ref));
+      if (mayProvide) {
+        throw _Unsupported(
+          '$lean where two instances may provide it (${s.nameOf(k)} and '
+          'the one used): which one is not stated in ProofLang',
+        );
+      }
+    }
+  }
+
+  /// The Lean name of the extern [ref] of this import, if it is one. For
+  /// [_refuseExternInstance].
+  String? _leanNameOfExtern(ConstRef ref) =>
+      _externs.where((e) => e.ref == ref).firstOrNull?.leanName;
+
+  /// Whether the Lean constant [name] is a class whose instances are
+  /// proofs (its type ends in `Prop`: `Nonempty`, `Fact`). For
+  /// [_refuseExternInstance].
+  bool _isPropClassNamed(String name) {
+    var t = export.constants[name]?.type;
+    while (t is LeanPi) {
+      t = t.body;
+    }
+    return t is LeanSort && t.level.concrete == 0;
   }
 
   /// Lean name → std entry, for the entries *with* implicit parameters
