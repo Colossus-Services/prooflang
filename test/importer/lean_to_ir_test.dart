@@ -1495,6 +1495,73 @@ void main() {
         'b': b,
       };
 
+      test('an application only its type fixes is ascribed (0.63.0)', () {
+        // X.coe : {α : Type} → X.E → α (as `DFunLike.coe`'s `α`, which only
+        // instance search fixes). ∀ (e : X.E), @X.coe Nat e = @X.coe Nat e
+        final coe = app(c('X.coe'), [c('Nat'), bvar(0)]);
+        final r = LeanToIr(
+          exportOf(pi('e', c('X.E'), eq(c('Nat'), coe, coe)), [
+            constant('X.E', type),
+            constant(
+              'X.coe',
+              pi('α', type, pi('e', c('X.E'), bvar(1)), 'implicit'),
+            ),
+          ]),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('(XCoe(e): ℕ) = (XCoe(e): ℕ)'));
+      });
+
+      test('an extern at one of two instance binders is refused (0.63.0)', () {
+        // X.toLE : {α : Type} → [self : Preorder α] → X.L α.
+        // ∀ (α : Type) [a₁ a₂ : Preorder α], @X.toLE α a₁ = @X.toLE α a₂:
+        // as ProofLang, both sides would be `toLE` at the instance found.
+        final toLE = constant(
+          'X.toLE',
+          pi(
+            'α',
+            type,
+            pi(
+              'self',
+              app(c('Preorder', [one]), [bvar(0)]),
+              app(c('X.L'), [bvar(1)]),
+              'instImplicit',
+            ),
+            'implicit',
+          ),
+        );
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'a₁',
+                app(c('Preorder', [one]), [bvar(0)]),
+                pi(
+                  'a₂',
+                  app(c('Preorder', [one]), [bvar(1)]),
+                  eq(
+                    app(c('X.L'), [bvar(2)]),
+                    app(c('X.toLE'), [bvar(2), bvar(1)]),
+                    app(c('X.toLE'), [bvar(2), bvar(0)]),
+                  ),
+                  'instImplicit',
+                ),
+                'instImplicit',
+              ),
+            ),
+            [toLE, constant('X.L', pi('α', type, type))],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.theorems, isEmpty);
+        expect('${r.problems}', contains('two instances may provide it'));
+      });
+
       test('a set builder prints, and checks', () {
         // ∀ (α : Type) (p : α → Prop), Set.ofPred α (λ x, p x) = same
         final setOf = app(c('Set.ofPred', [one]), [

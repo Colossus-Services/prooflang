@@ -1413,9 +1413,53 @@ final class LeanToIr {
     final instances = _instancePositions(ref);
     for (var i = 0; i < explicit.length; i++) {
       final isInstance = i < instances.length && instances[i];
+      if (isInstance && known == null && std == null && definition == null) {
+        _refuseExternInstance(head.name, explicit, i, s);
+      }
       fn = IrApp(fn, isInstance ? const IrHole() : _term(explicit[i], s));
     }
     return fn;
+  }
+
+  /// Refuses the extern [lean]'s application to [args] when its instance
+  /// argument [i] (left to instance search in ProofLang, a hole) may not be
+  /// the one search finds (since 0.63.0, as for operators since 0.57.0,
+  /// [_refuseOperatorInstance]): built from the arguments, or one of two
+  /// instance binders in scope over its class's carrier
+  /// (`Preorder.toLE_injective_iff`'s `@Preorder.toLE α a₁ = @Preorder.toLE
+  /// α a₂`, which as ProofLang would be `toLE = toLE`). The carrier is the
+  /// earlier argument the instance's class is applied to (`[self :
+  /// Preorder α]`'s `α`); a decidability instance means the same whichever.
+  /// For [_app].
+  void _refuseExternInstance(
+    String lean,
+    List<LeanExpr> args,
+    int i,
+    _Scope s,
+  ) {
+    final c = export.constants[lean];
+    LeanExpr? binderType;
+    var t = c?.type;
+    for (var k = 0; k <= i && t is LeanPi; k++) {
+      if (k == i) binderType = t.type;
+      t = t.body;
+    }
+    if (binderType == null) return;
+    final (classHead, classArgs) = _leanSpine(binderType);
+    if (classHead is LeanConst &&
+        _subsingletonClasses.contains(classHead.name)) {
+      return;
+    }
+    if (classArgs.length != 1 || classArgs.single is! LeanBVar) {
+      if (_builtFromArguments(args[i], s)) {
+        throw _Unsupported('$lean at an instance built from the arguments');
+      }
+      return;
+    }
+    // The class's argument, the binder `index` places before the instance.
+    final j = i - 1 - (classArgs.single as LeanBVar).index;
+    if (j < 0) return;
+    _refuseOperatorInstance(lean, args[i], _term(args[j], s), s);
   }
 
   /// Lean name → std entry, for the entries *with* implicit parameters

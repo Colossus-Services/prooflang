@@ -204,6 +204,33 @@ bool hasLooseBVar(IrTerm term, int index) {
   return found;
 }
 
+/// Whether the Π type [type] (a constant's), applied to its first [n]
+/// arguments, has an implicit parameter among them that no later explicit,
+/// non-instance one among them mentions (since 0.63.0): one that
+/// unification cannot find from the arguments given, only the expected
+/// type or instance search can (`DFunLike.coe {F α β} [self] (a : F)`'s
+/// `α`, Lean's `outParam`s; `Function.const {α} (β)` applied to `β`
+/// alone). A parameter not given finds nothing. The importer's printer
+/// ascribes such an application its type, and the Lean code generator
+/// writes it with every argument (`@f a₁ … aₙ`).
+bool hasUndeterminedImplicit(IrTerm type, int n) {
+  final binders = <IrBinder>[];
+  for (var t = type; t is IrPi && binders.length < n; t = t.body) {
+    binders.add(t.binder);
+  }
+  for (var i = 0; i < binders.length; i++) {
+    if (binders[i].info != BinderInfo.implicit) continue;
+    var determined = false;
+    for (var j = i + 1; j < binders.length && !determined; j++) {
+      if (binders[j].info != BinderInfo.explicit) continue;
+      // Binder i, seen from binder j's type, is index j - 1 - i.
+      determined = hasLooseBVar(binders[j].type, j - 1 - i);
+    }
+    if (!determined) return true;
+  }
+  return false;
+}
+
 /// Whether [term] has any loose bound variable.
 bool hasLooseBVars(IrTerm term) {
   var found = false;

@@ -1910,9 +1910,27 @@ final class _ModuleWriter {
   /// explicit mentions them — so the application is written `@f a₁ … aₙ`.
   /// Std constants are left to Lean (their instance arguments are holes,
   /// and the expected type determines the rest).
+  ///
+  /// Since 0.63.0 also an extern's application with an implicit argument
+  /// that its explicit ones do not fix ([hasUndeterminedImplicit]:
+  /// `Function.const {α} β` given `β` alone, which an imported statement
+  /// has ascribed its type in ProofLang): only its instance arguments may
+  /// be holes, `_` in the `@` form, which Lean then synthesizes.
   bool _needsExplicitForm(IrTerm t) {
     final (head, args) = appSpine(t);
     if (head is! IrConst || args.isEmpty || head.ref.isStd) return false;
+    final type = gen.typeOf(head.ref);
+    if (gen.externOf(head.ref) != null &&
+        type != null &&
+        hasUndeterminedImplicit(type, args.length)) {
+      var t = type;
+      for (final a in args) {
+        if (t is! IrPi) return false;
+        if (a is IrHole && t.binder.info != BinderInfo.instance) return false;
+        t = t.body;
+      }
+      return true;
+    }
     if (_explicitArgs(head.ref, args).isNotEmpty) return false;
     return !args.any((a) => a is IrHole);
   }

@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.62.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.63.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -67,7 +67,7 @@ Version 0.62.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 - **Phase 4, the Lean importer:** theorems, definitions and whole modules,
   universe-polymorphic ones included, each import self-checked, with a
   Lean → ProofLang → Lean round-trip suite (eight Mathlib modules, order,
-  lattice and monotonicity theory included, 839 theorems, each
+  lattice and monotonicity theory included, 882 theorems, each
   kernel-verified through the generated Lean).
 - **Phase 5, proof automation:** structured `have` proofs, `calc` chains,
   and the `induction`, `simplify`, `rewrite` and `search` strategies. The
