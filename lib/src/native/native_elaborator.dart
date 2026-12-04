@@ -250,10 +250,17 @@ final class NativeElaborator {
             }
             body = compiled;
           }
+        } else if (head is IrConst &&
+            inductives[head.ref] != null &&
+            !inductives[head.ref]!.indexed &&
+            !_mentions(d.value, d.ref)) {
+          // A match that does not recurse, on a mutual or nested type
+          // (since 0.62.0): its recursor, the other motives unit.
+          body = _casesRec(d, j, arms, result, inductives[head.ref]!);
         } else {
           throw const NativeUnsupported(
             'a match on something other than ℕ or a native inductive type '
-            '(not mutual or nested)',
+            '(not mutual or nested, unless the match does not recurse)',
           );
         }
       } else {
@@ -277,41 +284,97 @@ final class NativeElaborator {
   /// (every constructor's arm, a call `g(field)` to the member about the
   /// field's type being that field's induction hypothesis) for all. The
   /// kernel checks the result; anything else is [NativeUnsupported].
+  ///
+  /// Since 0.62.0 the members may share leading parameters (`size(α: Type,
+  /// r: Rose(α))`, `sizes(α: Type, ks: List(Rose(α)))`): the same ones,
+  /// with the same types, before the matched `x`. Everything is compiled
+  /// under them, each member `λ params x, rec …`, and a call of a member
+  /// passes them on unchanged.
   List<(Expr, Expr)> mutualDefinitions(List<IrDefinition> group) {
     final kernel = env;
     if (kernel == null) {
       throw const NativeUnsupported('a mutual block not in the kernel');
     }
-    // Each member: `f(x: D) → R: match x:`, its domain `D` (a type of the
-    // block, or since 0.56.0 a nested occurrence of one, `Seq(Rose)`).
-    final domains = <Expr>[];
-    final matchOf = <IrMatch>[];
+    const notOfTheBlock = NativeUnsupported(
+      'a mutual definition other than `f(params, x: T) → R: match x:` on a '
+      'type of the block, every member with the same parameters',
+    );
+    final first = group.first;
+    if (first.params.isEmpty) throw notOfTheBlock;
+    final p = first.params.length - 1;
+    final shared = first.params.take(p).toList();
     for (final d in group) {
       final value = d.value;
-      if (d.params.length != 1 ||
+      if (d.params.length != p + 1 ||
           value is! IrMatch ||
           value.scrutinees.length != 1 ||
           value.scrutinees.single is! IrBVar ||
           (value.scrutinees.single as IrBVar).index != 0 ||
           _mentionsBVarIr(d.type, 0)) {
-        throw const NativeUnsupported(
-          'a mutual definition other than `f(x: T) → R: match x:` on a '
-          'type of the block',
-        );
+        throw notOfTheBlock;
       }
-      domains.add(_type(d.params.single.binder.type));
-      matchOf.add(value);
+      for (var i = 0; i < p; i++) {
+        final a = d.params[i], b = shared[i];
+        if (a.kind != b.kind ||
+            a.binder.type != b.binder.type ||
+            a.binder.info != b.binder.info) {
+          throw notOfTheBlock;
+        }
+      }
+    }
+    final paramTypes = _telescope(shared);
+    final members = _under(paramTypes, () => _mutualMembers(group, p, kernel));
+    return [
+      for (final (type, value) in members)
+        (
+          _wrap(shared, paramTypes, type, Pi.new),
+          _wrap(shared, paramTypes, value, Lam.new),
+        ),
+    ];
+  }
+
+  /// [mutualDefinitions] under the members' [p] shared parameters (pushed
+  /// onto [_scope]): each member's type and value after them, `Π x, R` and
+  /// `λ x, rec …`, open over them.
+  List<(Expr, Expr)> _mutualMembers(
+    List<IrDefinition> group,
+    int p,
+    KernelEnv kernel,
+  ) {
+    // Each member: `f(params, x: D) → R: match x:`, its domain `D` (a type
+    // of the block, or since 0.56.0 a nested occurrence of one,
+    // `Seq(Rose)`), open over the parameters.
+    final domains = <Expr>[];
+    final matchOf = <IrMatch>[];
+    for (final d in group) {
+      domains.add(_type(d.params.last.binder.type));
+      matchOf.add(d.value as IrMatch);
     }
     // The block's first type (a member's domain that is a project type
     // itself), and its recursor's motives' domains, in order: the block's
-    // types, then its nested occurrences.
-    final block = mutualBlockOf(kernel, domains);
+    // types, then its nested occurrences. Found at stand-ins for the
+    // parameters (the kernel's terms are closed), then opened back.
+    final standIns = [for (var i = 0; i < p; i++) FVar(_standInBase - i)];
+    final block = mutualBlockOf(kernel, [
+      for (final d in domains) instantiateRev(d, standIns),
+    ]);
     if (block == null) {
       throw const NativeUnsupported('a mutual block not compiled natively');
     }
-    final (:root, rec: rec0, params: rootParams, :typeLevels, :motiveDomains) =
-        block;
-    Expr atParams(Expr recType) => _afterParams(recType, rootParams);
+    final root = block.root, rec0 = block.rec, typeLevels = block.typeLevels;
+    final rootParams = [
+      for (final x in block.params) abstractFVars(x, standIns),
+    ];
+    final motiveDomains = [
+      for (final x in block.motiveDomains) abstractFVars(x, standIns),
+    ];
+    Expr atParams(Expr recType) {
+      for (final x in rootParams) {
+        recType = instantiate1Open((recType as Pi).body, x);
+      }
+      return recType;
+    }
+
     // The member for each motive: one each.
     final memberOf = <int, int>{};
     for (var k = 0; k < motiveDomains.length; k++) {
@@ -355,7 +418,7 @@ final class NativeElaborator {
       instantiateLevels(rec0.type, rec0.levelParams, recLevels),
     );
     for (final m in motives) {
-      recType = instantiate1((recType as Pi).body, m);
+      recType = instantiate1Open((recType as Pi).body, m);
     }
     final refOf = {
       for (final e in constants.entries) e.value: e.key,
@@ -407,6 +470,7 @@ final class NativeElaborator {
                 for (var m = 0; m < motiveDomains.length; m++)
                   results[memberOf[m]!],
               ],
+              p,
             ),
           );
           recType = instantiate1(pi.body, Sort(Level.zero));
@@ -426,13 +490,13 @@ final class NativeElaborator {
           final recName = k < types.length
               ? types[k].str('rec')
               : types.first.str('rec_${k - types.length + 1}');
-          final name = KName.parse(d.params.single.binder.name);
+          final name = KName.parse(d.params.last.binder.name);
           final type = Pi(name, domains[i], liftLooseBVars(results[i], 1));
           final value = Lam(
             name,
             domains[i],
             mkApp(Const(recName, recLevels), [
-              ...rootParams,
+              for (final x in rootParams) liftLooseBVars(x, 1),
               for (final m in motives) liftLooseBVars(m, 1),
               for (final m in minors) liftLooseBVars(m, 1),
               BVar(0),
@@ -513,8 +577,9 @@ final class NativeElaborator {
     return null;
   }
 
-  /// [recType] (a recursor's type) after its parameters, at [params]. For
-  /// [mutualBlockOf] and [mutualDefinitions].
+  /// [recType] (a recursor's type) after its parameters, at [params]
+  /// (closed: `instantiate1`). For [mutualBlockOf]; [_mutualMembers], whose
+  /// parameters may be open, uses `instantiate1Open` itself.
   static Expr _afterParams(Expr recType, List<Expr> params) {
     for (final p in params) {
       recType = instantiate1((recType as Pi).body, p);
@@ -529,7 +594,9 @@ final class NativeElaborator {
   /// domains [motiveDomains], their members [byMotive] and results
   /// [resultsByMotive]), is that field's hypothesis. [domain] is the arm's
   /// member's own domain, which the arm is compiled under (and must not
-  /// mention).
+  /// mention). Everything is open over the group's [p] shared parameters
+  /// (since 0.62.0), the outermost entries of [_scope]; a call passes them
+  /// on unchanged (`sizes(α, ks)`).
   Expr _mutualMinor(
     Expr domain,
     ConstRef ctorRef,
@@ -539,23 +606,35 @@ final class NativeElaborator {
     List<Expr> motiveDomains,
     List<IrDefinition> byMotive,
     List<Expr> resultsByMotive,
+    int p,
   ) {
     final nf = ctor.numFields;
     final np = ctor.numParams;
-    // The binders' types: the fields, then the hypotheses.
+    // The binders' types: the fields, then the hypotheses. Each is under
+    // the shared parameters and the binders before it; the arm is compiled
+    // under [domain] too, between the two (dropped at the end), so each is
+    // lifted past it (binder b's own binders, below b, stay).
     final types = <Expr>[];
     final names = <KName>[];
+    final sharedTypes = <Expr>[];
     for (var t = minorType; t is Pi; t = t.body) {
-      types.add(t.type);
+      sharedTypes.add(t.type);
+      types.add(liftLooseBVars(t.type, 1, types.length));
       names.add(t.name);
     }
     if (types.length < nf) throw const NativeUnsupported('an ill-formed type');
     final fieldTypes = types.sublist(0, nf);
-    // The fields with a hypothesis (of a motive's domain), in order.
+    // The fields with a hypothesis (of a motive's domain), in order: a
+    // field whose type mentions no earlier field, lowered to the shared
+    // parameters (as the motives' domains are) to compare.
     final recursive = <int, (FVar, int)>{};
     for (var q = 0; q < nf; q++) {
-      final t = fieldTypes[q];
-      final k = t.hasLooseBVars ? -1 : motiveDomains.indexOf(t);
+      final t = sharedTypes[q];
+      final k = _hasLooseBVarBelow(t, q)
+          ? -1
+          : motiveDomains.indexOf(
+              instantiateRev(t, List.filled(q, Sort(Level.zero))),
+            );
       if (k >= 0) recursive[q] = (FVar(-1 - recursive.length), k);
     }
     if (recursive.length != types.length - nf) {
@@ -579,8 +658,14 @@ final class NativeElaborator {
       );
     }
     _groupCall = (ref, args, depth) {
-      if (args.length != 1) return null;
-      final a = args.single;
+      if (args.length != p + 1) return null;
+      // The shared parameters unchanged: parameter i is, under the arm's
+      // fields and the matched value, index nf + p - i.
+      for (var i = 0; i < p; i++) {
+        final x = args[i];
+        if (x is! IrBVar || x.index != depth + nf + p - i) return null;
+      }
+      final a = args.last;
       if (a is! IrBVar) return null;
       final offset = a.index - depth;
       if (offset < 0 || offset >= nf) return null;
@@ -591,7 +676,7 @@ final class NativeElaborator {
     final step = _withPlaceholders(
       [
         for (final (marker, k) in recursive.values)
-          (marker, resultsByMotive[k], 0),
+          (marker, resultsByMotive[k], p),
       ],
       () => _under([
         domain,
@@ -1292,6 +1377,148 @@ final class NativeElaborator {
     return mkApp(Const(indName.str('rec'), levels), [
       ...tyArgs,
       motive,
+      ...minors,
+      BVar(j),
+    ]);
+  }
+
+  /// `T.rec params motives minors t` (since 0.62.0) for a `match t:` that
+  /// does not recurse, on a value of a mutual or nested type [ind]
+  /// (`label(r: Rose(ℕ))`, `Rose` inside `List(Rose)`), one arm per
+  /// constructor `ctor(fields) ↦ …`. The recursor of [ind]'s block has a
+  /// motive per type of the block and nested occurrence: [ind]'s is `λ t,
+  /// R`, every other `λ _, PUnit` (its minors `PUnit.unit`), and [ind]'s
+  /// minors are the arms under the fields, their hypotheses unused. The
+  /// block's parameters may be open (`isLeaf(α: Type, r: Rose(α))`): the
+  /// recursor's type is read at stand-ins for the definition's parameters
+  /// (as [_indexedRec]'s), abstracted back. For [definition].
+  Expr _casesRec(
+    IrDefinition d,
+    int j,
+    List<IrMatchArm> arms,
+    Expr result,
+    IrInductive ind,
+  ) {
+    final kernel = env;
+    final indName = constants[ind.ref];
+    final rec = indName == null ? null : kernel?[indName.str('rec')];
+    if (kernel == null || rec is! RecursorDecl || rec.numIndices != 0) {
+      throw const NativeUnsupported('a mutual or nested type not compiled');
+    }
+    final n = d.params.length;
+    final matched = n - 1 - j;
+    final np = ind.params.length;
+    final tyApp = liftLooseBVars(
+      _under(
+        _scope.sublist(_scope.length - n, _scope.length - n + matched),
+        () => _type(d.params[matched].binder.type),
+      ),
+      n - matched,
+    );
+    final (_, tyArgs) = appSpine(tyApp);
+    if (tyArgs.length != np || rec.numParams != np) {
+      throw const NativeUnsupported('a partially applied inductive type');
+    }
+    // Closed at stand-ins for the definition's parameters, and back.
+    final standIns = [for (var i = 0; i < n; i++) FVar(_standInBase - i)];
+    Expr closed(Expr e) => instantiateRev(e, standIns);
+    Expr open(Expr e) => abstractFVars(e, standIns);
+    final level = _sortLevel(result);
+    final levels = rec.levelParams.isEmpty ? const <Level>[] : [level];
+    final unitType = Const(KName.parse('PUnit'), [level]);
+    final unit = Const(KName.parse('PUnit.unit'), [level]);
+    if (kernel[unitType.name] == null) {
+      throw const NativeUnsupported('PUnit not in the kernel');
+    }
+    var recType = instantiateLevels(rec.type, rec.levelParams, levels);
+    for (final p in tyArgs) {
+      if (recType is! Pi) throw const NativeUnsupported('an ill-formed type');
+      recType = instantiate1(recType.body, closed(p));
+    }
+    // The motives, in order; [ind]'s is the one at the matched type.
+    final closedType = closed(tyApp);
+    final motiveDomains = <Expr>[];
+    final motives = <Expr>[];
+    var own = -1;
+    for (var k = 0; k < rec.numMotives; k++) {
+      final pi = recType;
+      if (pi is! Pi || pi.type is! Pi) {
+        throw const NativeUnsupported('an ill-formed type');
+      }
+      final domain = (pi.type as Pi).type;
+      motiveDomains.add(domain);
+      final isOwn = own < 0 && domain == closedType;
+      if (isOwn) own = k;
+      final motive = Lam(
+        KName.parse('t'),
+        domain,
+        isOwn ? liftLooseBVars(closed(result), 1) : unitType,
+      );
+      motives.add(open(motive));
+      recType = instantiate1(pi.body, motive);
+    }
+    if (own < 0) {
+      throw const NativeUnsupported('a type not among its recursor motives');
+    }
+    const oneArmEach = NativeUnsupported(
+      'a match other than one arm `ctor(fields) ↦ …` per constructor',
+    );
+    if (arms.length != ind.constructors.length) throw oneArmEach;
+    // The minors, motive by motive, a constructor of its domain's type each.
+    final minors = <Expr>[];
+    for (var k = 0; k < motiveDomains.length; k++) {
+      final domainHead = appHead(motiveDomains[k]);
+      final type = domainHead is Const ? kernel[domainHead.name] : null;
+      if (type is! InductiveDecl) {
+        throw const NativeUnsupported('a nested type not in the kernel');
+      }
+      for (var c = 0; c < type.ctors.length; c++) {
+        final pi = recType;
+        if (pi is! Pi) throw const NativeUnsupported('an ill-formed type');
+        // The minor's binders (fields, then hypotheses), opened back as a
+        // whole, so each type's stand-ins count the binders before it.
+        final binderTypes = <Expr>[];
+        final binderNames = <KName>[];
+        for (var t = open(pi.type); t is Pi; t = t.body) {
+          binderTypes.add(t.type);
+          binderNames.add(t.name);
+        }
+        Expr body;
+        if (k != own) {
+          body = unit;
+        } else {
+          final ctor = ind.constructors[c];
+          final ctorRef = ConstRef(
+            ind.ref.module,
+            '${ind.ref.name}.${ctor.name}',
+          );
+          final nf = ctor.fields.length;
+          final arm = arms.where((a) {
+            final (head, args) = ir.appSpine(a.patterns.single);
+            if (head is! IrConst || head.ref != ctorRef) return false;
+            if (args.length != np + nf || a.vars.length != nf) return false;
+            for (var q = 0; q < nf; q++) {
+              final x = args[np + q];
+              if (x is! IrBVar || x.index != nf - 1 - q) return false;
+            }
+            return true;
+          }).firstOrNull;
+          if (arm == null || binderTypes.length < nf) throw oneArmEach;
+          final fieldTypes = binderTypes.sublist(0, nf);
+          final step = _under(fieldTypes, () => _t(arm.body, 0, null));
+          body = liftLooseBVars(step, binderTypes.length - nf);
+        }
+        Expr minor = body;
+        for (var b = binderTypes.length - 1; b >= 0; b--) {
+          minor = Lam(binderNames[b], binderTypes[b], minor);
+        }
+        minors.add(minor);
+        recType = instantiate1(pi.body, closed(minor));
+      }
+    }
+    return mkApp(Const(indName!.str('rec'), levels), [
+      ...tyArgs,
+      ...motives,
       ...minors,
       BVar(j),
     ]);

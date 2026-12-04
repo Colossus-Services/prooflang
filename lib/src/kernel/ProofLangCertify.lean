@@ -316,7 +316,14 @@ unsafe def main (args : List String) : IO UInt32 := do
           | .thmInfo _ => none
           | _ => if c.isUnsafe then none else some n).toArray.qsort
             (·.toString < ·.toString) |>.toList
-      else requested.map (·.toName)
+      -- A `?name` is optional (since 0.62.0: a mutual group's members,
+      -- exported for offline linking): skipped when the environment
+      -- lacks it (its module did not compile), not an error.
+      else requested.filterMap fun s =>
+        if s.startsWith "?" then
+          let n := (s.drop 1).toName
+          if env.contains n then some n else none
+        else some s.toName
     -- Every root must exist before anything is written: a failure halfway
     -- would leave a truncated certificate in place of the old one.
     for r in roots do

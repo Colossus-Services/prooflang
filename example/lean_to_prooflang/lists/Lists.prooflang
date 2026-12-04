@@ -61,6 +61,36 @@ mutual definition bumps(ks: List(Rose(ℕ))) → List(Rose(ℕ)):
         nil ↦ nil
         cons(r, rest) ↦ cons(bump(r), bumps(rest))
 
+-- The root's label: a match that does not recurse.
+definition root(r: Rose(ℕ)) → ℕ:
+    match r:
+        node(x, _) ↦ x
+
+-- The number of nodes, whatever the labels: a pair generic in them.
+mutual definition count(α: Type, r: Rose(α)) → ℕ:
+    match r:
+        node(_, ks) ↦ counts(α, ks) + 1
+
+mutual definition counts(α: Type, ks: List(Rose(α))) → ℕ:
+    match ks:
+        nil ↦ 0
+        cons(r, rest) ↦ count(α, r) + counts(α, rest)
+
+-- Bumping adds one to the root's label.
+theorem root_bump(r: Rose(ℕ)): root(bump(r)) = root(r) + 1
+
+proof root_bump:
+    by:
+        match r with
+        | .node x ks => simp only [bump, root]
+
+-- A leaf is one node, at any label type.
+theorem count_leaf(α: Type, x: α): count(α, node(x, nil)) = 1
+
+proof count_leaf:
+    by:
+        simp only [count, counts]
+
 -- A tree has at least one node.
 theorem size_pos(r: Rose(ℕ)): 0 < size(r)
 

@@ -429,25 +429,103 @@ proof implicit_hypothesis: strategy automatic
     expect(status['M.implicit_hypothesis'], 'verified', reason: out);
   });
 
-  test('a match on a nested type is refused with its reason', () async {
-    // `Rose` compiles (nested through `List`), but a `match` on it would
-    // need the auxiliary types' motives: refused, not an ill-typed term.
+  test('a match that does not recurse on a nested type (0.62.0)', () async {
+    // `Rose` nested through `List`: its recursor has a motive for `List
+    // Rose` too, which is `PUnit` (refused before, with its reason). At
+    // closed parameters and at the definition's own (`top(α, r)`).
+    final (out, _) = await build('''
+module M
+
+inductive Rose(α: Type):
+    node(label: α, children: List(Rose(α)))
+
+definition zero(r: Rose(ℕ)) → ℕ:
+    match r:
+        node(_, cs) ↦ 0
+
+theorem t(x ∈ ℕ): zero(node(x, nil)) = 0
+proof t: strategy automatic
+
+definition top(α: Type, r: Rose(α)) → α:
+    match r:
+        node(x, _) ↦ x
+
+theorem u(x ∈ ℕ): top(ℕ, node(x, nil)) = x
+proof u: strategy automatic
+''', json: true);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    final status = {
+      for (final r in records.cast<Map<String, Object?>>())
+        r['declaration']: r['status'],
+    };
+    expect(status['M.t'], 'verified', reason: '${unproved()} $out');
+    expect(status['M.u'], 'verified', reason: '${unproved()} $out');
+  });
+
+  test('a recursive match on a nested type alone is refused', () async {
+    // Outside a mutual group, a recursion through the nesting would need
+    // the list's motive: refused with its reason, never an ill-typed term.
     await build('''
 module M
 
 inductive Rose:
     node(children: List(Rose))
 
-definition zero(r ∈ Rose) → ℕ:
+definition loop(r: Rose) → ℕ:
     match r:
-        node(cs) ↦ 0
+        node(cs) ↦ loop(r)
 
-theorem t(r ∈ Rose): zero(r) = 0
+theorem t(r: Rose): loop(r) = loop(r)
 proof t: strategy automatic
 ''');
     final reasons = unproved().values.join('\n');
-    expect(reasons, contains('not mutual or nested'));
+    expect(reasons, contains('unless the match does not recurse'));
     expect(reasons, isNot(contains('did not check')));
+  });
+
+  test('a mutual group whose member takes no parameter', () async {
+    // Not `f(params, x: T) → R`: refused with its reason (a crash before
+    // the review of 0.62.0), the build going on.
+    final (out, _) = await build('''
+module M
+
+mutual definition one → ℕ: 1
+
+mutual definition two → ℕ: one + 1
+
+theorem t: two = 2
+proof t: strategy automatic
+''', json: true);
+    expect(out, contains('"records"'));
+  });
+
+  test('a mutual pair generic in the parameters (0.62.0)', () async {
+    // `count(α, r)`/`counts(α, ks)`: compiled under `α`, the block
+    // recursor at `α`; a call passes `α` on.
+    final (out, _) = await build('''
+module M
+
+inductive Rose(α: Type):
+    node(label: α, children: List(Rose(α)))
+
+mutual definition count(α: Type, r: Rose(α)) → ℕ:
+    match r:
+        node(_, ks) ↦ counts(α, ks) + 1
+
+mutual definition counts(α: Type, ks: List(Rose(α))) → ℕ:
+    match ks:
+        nil ↦ 0
+        cons(r, rest) ↦ count(α, r) + counts(α, rest)
+
+theorem t(x ∈ ℕ): count(ℕ, node(x, cons(node(x, nil), nil))) = 2
+proof t: strategy automatic
+''', json: true);
+    final records = (jsonDecode(out) as Map)['records'] as List;
+    final status = {
+      for (final r in records.cast<Map<String, Object?>>())
+        r['declaration']: r['status'],
+    };
+    expect(status['M.t'], 'verified', reason: '${unproved()} $out');
   });
 
   test(

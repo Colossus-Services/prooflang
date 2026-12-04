@@ -1,10 +1,12 @@
 # Lists and rose trees: Lean 4 and ProofLang
 
-Six theorems about ProofLang's `List` (Lean's), and about a rose tree
+Eight theorems about ProofLang's `List` (Lean's), and about a rose tree
 whose children are a `List` of trees: `Rose(α)` is a *nested* type with a
 parameter, occurring inside `List(Rose(α))`.
 
 - doubling every element keeps a list's length;
+- bumping adds one to the root's label (since 0.62.0);
+- a leaf is one node, at any label type (since 0.62.0);
 - a tree has at least one node;
 - adding one to every label keeps the size of a tree, and of a list of
   trees;
@@ -21,8 +23,8 @@ as one structural recursion through the nesting.
 | File | What it is | Checked by |
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
-| [`Lists.prooflang`](Lists.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (6/6), ProofLang's kernel without Lean (6/6), and `verify --offline` (6/6) |
-| [`ListsAutomated.prooflang`](ListsAutomated.prooflang) | five of them again, by `strategy induction` | Lean (5/5), ProofLang's kernel without Lean (5/5), and `verify --offline` (5/5) |
+| [`Lists.prooflang`](Lists.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (8/8), ProofLang's kernel without Lean (8/8), and `verify --offline` (8/8) |
+| [`ListsAutomated.prooflang`](ListsAutomated.prooflang) | seven of them again, by `strategy induction` (and `count_leaf` by `strategy automatic`) | Lean (7/7), ProofLang's kernel without Lean (7/7), and `verify --offline` (7/7) |
 
 ## Without Lean
 
@@ -30,6 +32,7 @@ as one structural recursion through the nesting.
 |---|---|---|
 | v0.58.0 | — (`List` had no constructors to match on) | — |
 | v0.59.0 | **11 of 11** | **11 of 11** |
+| v0.62.0 | **15 of 15** (with `root` and `count`) | **15 of 15** |
 
 What v0.59.0 added:
 - **`List`'s constructors.** A `match` on a list is Lean's `List.rec`,
@@ -77,11 +80,20 @@ proof total_bump: strategy induction(on = r)
 proof totals_bumps: strategy induction(on = ks)
 ```
 
+What v0.62.0 added:
+- **A `match` that does not recurse** on a nested type (`root(r)`: `node(x,
+  _) ↦ x`) is the recursor with every other motive `PUnit`, and links
+  offline by cases, each `Eq.refl`.
+- **A mutual pair generic in the labels** (`count(α: Type, r: Rose(α))`,
+  `counts(α: Type, ks: List(Rose(α)))`): compiled under `α`, the block
+  recursor at `α`, and linked offline at every `α`. A certificate now holds
+  every member of a mutual group, even one the verified theorems do not
+  mention (Lean's `count` does not mention `counts`).
+
 ## Limits
 
-- The functions are on `Rose(ℕ)`, an instance of the type: a member
-  generic in the parameter (`size(α: Type, r: Rose(α))`) still needs Lean.
-- A `match` on a nested type that does not recurse (`node(_, _) ↦ 1`)
-  needs the auxiliary types' motives, and also still needs Lean.
+- Theorems in a mutual group are still about one variable of a type at
+  closed parameters (`Rose(ℕ)`): a `mutual theorem` generic in `α` needs
+  Lean.
 - `size_pos` is a `match` proof: Lean's `induction` tactic does not take
   a nested type, so there is no `strategy induction` version of it.

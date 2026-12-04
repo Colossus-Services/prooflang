@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.61.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.62.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -341,8 +341,9 @@ proof.
   ([`example/lean_to_prooflang/lists/`](example/lean_to_prooflang/lists/COMPARISON.md)).
   Since 0.59.0: `match` on ProofLang's `List` by `nil` and `cons`, and a
   rose tree with a label type parameter whose children are a `List` of
-  trees. All 11 obligations are proved with Lean and also without it, and
-  `verify --offline` links them.
+  trees; since 0.62.0 a `match` that does not recurse on it, and a pair of
+  functions generic in the labels. All 15 obligations are proved with Lean
+  and also without it, and `verify --offline` links them.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.

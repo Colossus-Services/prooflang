@@ -82,4 +82,60 @@ proof rose_refl: by: rfl
       }, timeout: const Timeout(Duration(minutes: 10)));
     }
   });
+
+  // Since 0.62.0: definitions over a nested type linked by proof, each in
+  // a shape the linker must read right.
+  const nestedDefinitions = '''
+module Off
+
+inductive Rose(α: Type):
+    node(label: α, kids: List(Rose(α)))
+
+-- A mutual pair whose results are functions: its shared parameters are
+-- counted from the values' λs, not the types' arrows.
+mutual definition shift(r: Rose(ℕ)) → ℕ → ℕ:
+    match r:
+        node(x, ks) ↦ shifts(ks)
+
+mutual definition shifts(ks: List(Rose(ℕ))) → ℕ → ℕ:
+    match ks:
+        nil ↦ λ k ∈ ℕ ↦ k + 1
+        cons(r, rest) ↦ shifts(rest)
+
+theorem shift_leaf(x, k ∈ ℕ): shift(node(x, nil))(k) = k + 1
+proof shift_leaf: strategy automatic
+
+-- A match that does not recurse: by cases.
+definition root(α: Type, r: Rose(α)) → α:
+    match r:
+        node(x, _) ↦ x
+
+theorem root_leaf(x ∈ ℕ): root(ℕ, node(x, nil)) = x
+proof root_leaf: strategy automatic
+
+-- A pair generic in the labels, only one member of which Lean's
+-- compilation of the theorem mentions: both are in the certificate.
+mutual definition count(α: Type, r: Rose(α)) → ℕ:
+    match r:
+        node(_, ks) ↦ counts(α, ks) + 1
+
+mutual definition counts(α: Type, ks: List(Rose(α))) → ℕ:
+    match ks:
+        nil ↦ 0
+        cons(r, rest) ↦ count(α, r) + counts(α, rest)
+
+theorem count_leaf(x ∈ ℕ): count(ℕ, node(x, nil)) = 1
+proof count_leaf: strategy automatic
+''';
+
+  group('definitions over a nested type (0.62.0)', skip: f.skip, () {
+    f.certifiedProject(nestedDefinitions, 3);
+
+    for (final t in ['shift_leaf', 'root_leaf', 'count_leaf']) {
+      test('$t links strictly', () async {
+        final r = await f.offlineRecords(f.tmp.path);
+        expect(r[t]!['status'], 'verified', reason: '$t: ${r[t]}');
+      }, timeout: const Timeout(Duration(minutes: 10)));
+    }
+  });
 }
