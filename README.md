@@ -46,7 +46,8 @@ ProofLang's kernel. It covers:
 - induction over the project's definitions and inductive types, including
   indexed families (since 0.48.0), reflexive types (since 0.49.0) and
   mutual ones, with mutual definitions and mutual induction (since
-  0.53.0), and nested ones through a project type (since 0.56.0).
+  0.53.0), and nested ones through a project type (since 0.56.0) or
+  through `List`, with parameters (since 0.59.0).
 
 Every example project listed below, and the 44-obligation automation
 benchmark, is proved this way in full. Anything outside the fragment
@@ -55,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.58.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.59.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -336,6 +337,12 @@ proof.
   trees), with functions and theorems in pairs over a tree and over a
   sequence of trees. All 10 obligations are proved with Lean and also
   without it, and `verify --offline` links them.
+- **Lists**
+  ([`example/lean_to_prooflang/lists/`](example/lean_to_prooflang/lists/COMPARISON.md)).
+  Since 0.59.0: `match` on ProofLang's `List` by `nil` and `cons`, and a
+  rose tree with a label type parameter whose children are a `List` of
+  trees. All 11 obligations are proved with Lean and also without it, and
+  `verify --offline` links them.
 
 All of it is kernel-verified, and the comparisons are reported honestly.
 ProofLang's statements and definitions read closer to the mathematics.

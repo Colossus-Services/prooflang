@@ -230,9 +230,9 @@ final class NativeElaborator {
         if (_isNat(matchedType)) {
           body = _natRec(d, self, j, arms, result);
         } else if (head is IrConst &&
-            inductives[head.ref] != null &&
-            _simplyRecursive(inductives[head.ref]!)) {
-          final ind = inductives[head.ref]!;
+            _inductiveOf(head.ref) != null &&
+            _simplyRecursive(_inductiveOf(head.ref)!)) {
+          final ind = _inductiveOf(head.ref)!;
           if (!ind.indexed) {
             body = _inductiveRec(d, self, j, arms, result, ind);
           } else {
@@ -305,30 +305,12 @@ final class NativeElaborator {
     // The block's first type (a member's domain that is a project type
     // itself), and its recursor's motives' domains, in order: the block's
     // types, then its nested occurrences.
-    InductiveDecl? root;
-    for (final dom in domains) {
-      final t = dom is Const ? kernel[dom.name] : null;
-      if (t is InductiveDecl) {
-        final first = kernel[t.all.first];
-        root = first is InductiveDecl ? first : null;
-        break;
-      }
-    }
-    final rec0 = root == null ? null : kernel[root.all.first.str('rec')];
-    if (root == null || root.numParams != 0 || rec0 is! RecursorDecl) {
+    final block = mutualBlockOf(kernel, domains);
+    if (block == null) {
       throw const NativeUnsupported('a mutual block not compiled natively');
     }
-    final motiveDomains = <Expr>[];
-    var recTypeRaw = rec0.type;
-    for (var k = 0; k < rec0.numMotives; k++) {
-      final pi = recTypeRaw as Pi;
-      final motiveType = pi.type;
-      if (motiveType is! Pi || motiveType.type.hasLooseBVars) {
-        throw const NativeUnsupported('a mutual block with indices');
-      }
-      motiveDomains.add(motiveType.type);
-      recTypeRaw = pi.body;
-    }
+    final (:root, rec: rec0, params: rootParams, :motiveDomains) = block;
+    Expr atParams(Expr recType) => _afterParams(recType, rootParams);
     // The member for each motive: one each.
     final memberOf = <int, int>{};
     for (var k = 0; k < motiveDomains.length; k++) {
@@ -364,11 +346,22 @@ final class NativeElaborator {
     ];
     final recLevels = rec0.levelParams.isEmpty ? const <Level>[] : [level];
     // The minors' types: the recursor's at the motives.
-    var recType = instantiateLevels(rec0.type, rec0.levelParams, recLevels);
+    var recType = atParams(
+      instantiateLevels(rec0.type, rec0.levelParams, recLevels),
+    );
     for (final m in motives) {
       recType = instantiate1((recType as Pi).body, m);
     }
-    final refOf = {for (final e in constants.entries) e.value: e.key};
+    final refOf = {
+      for (final e in constants.entries) e.value: e.key,
+      // A nested occurrence's constructors may be a prelude type's (since
+      // 0.59.0: `List(Rose)`'s `List.cons`).
+      for (final MapEntry(key: type, value: d) in Prelude.inductives.entries)
+        for (final c in d.constructors)
+          ?_stdKernelName(ConstRef.std('${type.name}.${c.name}')): ConstRef.std(
+            '${type.name}.${c.name}',
+          ),
+    };
     _groupMembersResolved
       ..clear()
       ..addAll([for (final d in group) d.ref]);
@@ -437,6 +430,7 @@ final class NativeElaborator {
             name,
             domains[i],
             mkApp(Const(recName, recLevels), [
+              ...rootParams,
               for (final m in motives) liftLooseBVars(m, 1),
               for (final m in minors) liftLooseBVars(m, 1),
               BVar(0),
@@ -445,6 +439,70 @@ final class NativeElaborator {
           return (type, value);
         }(),
     ];
+  }
+
+  /// The inductive block a mutual group over [domains] (the members' types:
+  /// `Rose`, `Seq(Rose)`) is by recursion over, in [kernel]: its first type
+  /// [root], whose recursor [rec] has a motive for every domain; the
+  /// block's parameters [params], read off a domain that is a type of the
+  /// block (since 0.59.0: `Rose(ℕ)` gives `ℕ`, for `Rose(α)`); and the
+  /// motives' domains [motiveDomains] at them, in order (the block's types,
+  /// then its nested occurrences: `Rose ℕ`, `List (Rose ℕ)`). A domain's
+  /// head may be a type of its own outside the block (`List`, a nested
+  /// `Seq`), whose recursor lacks the others' motives: so the block is the
+  /// one with all of them. Null when there is none, or it has indices.
+  /// Shared by [mutualDefinitions] and the native mutual induction
+  /// (`NativePlans`), which must agree.
+  static ({
+    InductiveDecl root,
+    RecursorDecl rec,
+    List<Expr> params,
+    List<Expr> motiveDomains,
+  })?
+  mutualBlockOf(KernelEnv kernel, List<Expr> domains) {
+    for (final dom in domains) {
+      final (head, args) = appSpine(dom);
+      final t = head is Const ? kernel[head.name] : null;
+      if (t is! InductiveDecl || args.length != t.numParams) continue;
+      if (args.any((a) => a.hasLooseBVars)) continue;
+      final first = kernel[t.all.first];
+      final rec = first is InductiveDecl
+          ? kernel[first.all.first.str('rec')]
+          : null;
+      if (first is! InductiveDecl || rec is! RecursorDecl) continue;
+      final motiveDomains = <Expr>[];
+      var raw = _afterParams(rec.type, args);
+      var indexed = false;
+      for (var k = 0; k < rec.numMotives; k++) {
+        final pi = raw as Pi;
+        final motiveType = pi.type;
+        if (motiveType is! Pi || motiveType.type.hasLooseBVars) {
+          indexed = true;
+          break;
+        }
+        motiveDomains.add(motiveType.type);
+        raw = pi.body;
+      }
+      if (indexed) continue;
+      if (domains.every(motiveDomains.contains)) {
+        return (
+          root: first,
+          rec: rec,
+          params: args,
+          motiveDomains: motiveDomains,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// [recType] (a recursor's type) after its parameters, at [params]. For
+  /// [mutualBlockOf] and [mutualDefinitions].
+  static Expr _afterParams(Expr recType, List<Expr> params) {
+    for (final p in params) {
+      recType = instantiate1((recType as Pi).body, p);
+    }
+    return recType;
   }
 
   /// The minor premise of the constructor [ctorRef] ([ctor] in the kernel)
@@ -625,6 +683,48 @@ final class NativeElaborator {
     }
     final (head, _) = ir.appSpine(t);
     return head is IrConst && head.ref == ref ? arity : null;
+  }
+
+  /// The inductive type [ref] a `match` compiles against: a compiled
+  /// project one ([inductives]) or (since 0.59.0) a prelude one, `List`,
+  /// when [env] declares its Lean type. For [definition].
+  IrInductive? _inductiveOf(ConstRef ref) =>
+      inductives[ref] ??
+      (Prelude.inductives[ref] != null && _stdKernelName(ref) != null
+          ? Prelude.inductives[ref]
+          : null);
+
+  /// The kernel name of the prelude constant [ref] (`List.cons`), when
+  /// [env] declares it; null otherwise. For prelude inductives and their
+  /// constructors, which [constants] (project constants only) leaves out.
+  KName? _stdKernelName(ConstRef ref) {
+    final entry = ref.isStd ? Prelude.byRef(ref) : null;
+    if (entry == null) return null;
+    final name = KName.parse(entry.leanConstant);
+    return env?[name] == null ? null : name;
+  }
+
+  /// The kernel name of the inductive type or constructor [ref]: a project
+  /// one's from [constants], a prelude one's from [_stdKernelName].
+  KName? _kernelNameOf(ConstRef ref) => constants[ref] ?? _stdKernelName(ref);
+
+  /// The prelude constructor heading [t] (`cons(x, xs)`'s `List.cons`),
+  /// when [env] declares it; null otherwise. For [_t]'s constructor case.
+  ConstRef? _stdConstructorHead(IrTerm t) {
+    final (head, _) = ir.appSpine(t);
+    if (head is! IrConst || !_isStdConstructor(head.ref)) return null;
+    return _stdKernelName(head.ref) == null ? null : head.ref;
+  }
+
+  /// Whether [ref] is a constructor of a prelude inductive (`List.cons`).
+  static bool _isStdConstructor(ConstRef ref) {
+    if (!ref.isStd) return false;
+    for (final MapEntry(key: type, value: d) in Prelude.inductives.entries) {
+      for (final c in d.constructors) {
+        if (ref.name == '${type.name}.${c.name}') return true;
+      }
+    }
+    return false;
   }
 
   /// The kernel declarations of a project inductive type [d] named
@@ -1042,11 +1142,11 @@ final class NativeElaborator {
       ),
       n - matched,
     );
-    final (_, tyArgs) = appSpine(tyApp);
+    final (tyHead, tyArgs) = appSpine(tyApp);
     if (tyArgs.length != np) {
       throw const NativeUnsupported('a partially applied inductive type');
     }
-    final indName = constants[ind.ref]!;
+    final indName = _kernelNameOf(ind.ref)!;
     final minors = <Expr>[];
     // Whether an arm reads the matched value itself, and whether one makes
     // a recursive call: see the check after the loop.
@@ -1172,9 +1272,11 @@ final class NativeElaborator {
     // its recursor has no universe of its own (the kernel then checks that
     // the result is a proposition).
     final rec = env?[indName.str('rec')];
+    // The motive's universe, then the type's own (a prelude type's: `List.rec.{u_1, u}` at `List.{u} α`; a project type has none).
+    final typeLevels = tyHead is Const ? tyHead.levels : const <Level>[];
     final levels = rec is RecursorDecl && rec.levelParams.isEmpty
         ? const <Level>[]
-        : [_sortLevel(result)];
+        : [_sortLevel(result), ...typeLevels];
     return mkApp(Const(indName.str('rec'), levels), [
       ...tyArgs,
       motive,
@@ -2412,6 +2514,28 @@ final class NativeElaborator {
         return mkApp(Const(KName.parse('Exists'), [u.succ()]), [
           alpha,
           Lam(name, alpha, mkApp(_c('And'), [mem, p])),
+        ]);
+      // A prelude constructor (since 0.59.0: `cons(x, xs)`, `List.cons.{u}
+      // α x xs`), when the environment declares it: its universe the level
+      // below its type argument's sort, as for `List(α)` below.
+      case IrConst() || IrApp() when _stdConstructorHead(t) != null:
+        final (head, args) = ir.appSpine(t);
+        final ref = (head as IrConst).ref;
+        final name = _stdKernelName(ref)!;
+        if (args.isEmpty) {
+          throw NativeUnsupported('${ref.name} without its type argument');
+        }
+        final alpha = go(args.first);
+        final Level? u = switch (_sortLevel(alpha)) {
+          LSucc(:final of) => of,
+          _ => null,
+        };
+        if (env![name]!.levelParams.length != 1 || u == null) {
+          throw NativeUnsupported('the constructor ${ref.name} here');
+        }
+        return mkApp(Const(name, [u]), [
+          alpha,
+          for (final a in args.skip(1)) go(a),
         ]);
       case IrConst() || IrApp() when _projectHead(t) != null:
         final (head, args) = ir.appSpine(t);

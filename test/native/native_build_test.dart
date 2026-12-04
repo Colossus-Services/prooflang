@@ -450,6 +450,40 @@ proof t: strategy automatic
     expect(reasons, isNot(contains('did not check')));
   });
 
+  test(
+    'a nested type with a parameter, and `match` on a list (0.59.0)',
+    () async {
+      // `Rose(α)` inside `List(Rose(α))`: the kernel's extended block (the
+      // nesting's auxiliary types) binds the parameters at its own first
+      // type, which crashed the build before. `len` is `List.rec` at its two
+      // universes; `cons(…)` is `List.cons.{0} ℕ …`.
+      final (out, _) = await build('''
+module M
+
+inductive Rose(α: Type):
+    node(label: α, kids: List(Rose(α)))
+
+theorem node_refl(x ∈ ℕ): node(x, nil) = node(x, nil)
+proof node_refl: strategy automatic
+
+definition len(xs: List(ℕ)) → ℕ:
+    match xs:
+        nil ↦ 0
+        cons(_, rest) ↦ len(rest) + 1
+
+theorem len_two: len(cons(1, cons(2, nil))) = 2
+proof len_two: strategy automatic
+''', json: true);
+      final records = (jsonDecode(out) as Map)['records'] as List;
+      final status = {
+        for (final r in records.cast<Map<String, Object?>>())
+          r['declaration']: r['status'],
+      };
+      expect(status['M.node_refl'], 'verified', reason: '${unproved()} $out');
+      expect(status['M.len_two'], 'verified', reason: '${unproved()} $out');
+    },
+  );
+
   test('a mutual group with different parameters is refused', () async {
     // Compiled under the first type's parameters, `B` would silently get
     // `A`'s: refused instead.

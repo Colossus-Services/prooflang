@@ -1,0 +1,114 @@
+module Lists
+
+-- Lists, and rose trees whose children are a list of trees: `Rose(α)`
+-- occurs inside `List(Rose(α))`, a *nested* type through ProofLang's own
+-- `List` (Lean's), whose constructors are `nil` and `cons(head, tail)`.
+-- The proofs are Lean tactic blocks, those of Baseline.lean word for
+-- word. Compare COMPARISON.md and ListsAutomated.prooflang.
+
+-- The number of elements.
+definition len(xs: List(ℕ)) → ℕ:
+    match xs:
+        nil ↦ 0
+        cons(_, rest) ↦ len(rest) + 1
+
+-- Every element twice as large.
+definition double(xs: List(ℕ)) → List(ℕ):
+    match xs:
+        nil ↦ nil
+        cons(x, rest) ↦ cons(2 * x, double(rest))
+
+-- Doubling keeps the length.
+theorem len_double(xs: List(ℕ)): len(double(xs)) = len(xs)
+
+proof len_double:
+    by:
+        induction xs with
+        | nil => rfl
+        | cons x rest ih => simp only [double, len, ih]
+
+-- A labelled node and its children.
+inductive Rose(α: Type):
+    node(label: α, kids: List(Rose(α)))
+
+-- The number of nodes.
+mutual definition size(r: Rose(ℕ)) → ℕ:
+    match r:
+        node(_, ks) ↦ sizes(ks) + 1
+
+mutual definition sizes(ks: List(Rose(ℕ))) → ℕ:
+    match ks:
+        nil ↦ 0
+        cons(r, rest) ↦ size(r) + sizes(rest)
+
+-- The sum of the labels.
+mutual definition total(r: Rose(ℕ)) → ℕ:
+    match r:
+        node(x, ks) ↦ x + totals(ks)
+
+mutual definition totals(ks: List(Rose(ℕ))) → ℕ:
+    match ks:
+        nil ↦ 0
+        cons(r, rest) ↦ total(r) + totals(rest)
+
+-- Every label one more.
+mutual definition bump(r: Rose(ℕ)) → Rose(ℕ):
+    match r:
+        node(x, ks) ↦ node(x + 1, bumps(ks))
+
+mutual definition bumps(ks: List(Rose(ℕ))) → List(Rose(ℕ)):
+    match ks:
+        nil ↦ nil
+        cons(r, rest) ↦ cons(bump(r), bumps(rest))
+
+-- A tree has at least one node.
+theorem size_pos(r: Rose(ℕ)): 0 < size(r)
+
+proof size_pos:
+    by:
+        match r with
+        | .node x ks => simp [size]
+
+-- Bumping keeps the shape.
+mutual theorem size_bump(r: Rose(ℕ)): size(bump(r)) = size(r)
+
+mutual theorem sizes_bumps(ks: List(Rose(ℕ))): sizes(bumps(ks)) = sizes(ks)
+
+proof size_bump:
+    by:
+        match r with
+        | .node x ks =>
+          have ih := sizes_bumps ks
+          simp only [bump, size, ih]
+
+proof sizes_bumps:
+    by:
+        match ks with
+        | .nil => simp only [bumps]
+        | .cons r rest =>
+          have ih₁ := size_bump r
+          have ih₂ := sizes_bumps rest
+          simp only [bumps, sizes, ih₁, ih₂]
+
+-- Bumping adds one per node to the sum.
+mutual theorem total_bump(r: Rose(ℕ)): total(bump(r)) = total(r) + size(r)
+
+mutual theorem totals_bumps(ks: List(Rose(ℕ))): totals(bumps(ks)) = totals(ks) + sizes(ks)
+
+proof total_bump:
+    by:
+        match r with
+        | .node x ks =>
+          have ih := totals_bumps ks
+          simp only [bump, total, size, ih]
+          omega
+
+proof totals_bumps:
+    by:
+        match ks with
+        | .nil => simp only [bumps, totals, sizes]
+        | .cons r rest =>
+          have ih₁ := total_bump r
+          have ih₂ := totals_bumps rest
+          simp only [bumps, totals, sizes, ih₁, ih₂]
+          omega

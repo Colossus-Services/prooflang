@@ -4771,7 +4771,7 @@ final class _ModuleElaborator {
       _ => (null, const <Expr>[]),
     };
     if (head != null) {
-      if (_constructorNamed(head) case final ctor?) {
+      if (_constructorNamed(head, type) case final ctor?) {
         return _constructorPattern(ctor, args, type, p);
       }
     }
@@ -4804,12 +4804,23 @@ final class _ModuleElaborator {
   /// The constructor [name] (bare or `Type.ctor`) refers to, if any — in
   /// a pattern, such a name matches the constructor instead of binding a
   /// variable (as in Lean).
-  ConstRef? _constructorNamed(String name) {
+  ///
+  /// A prelude constructor (`nil`, `cons`) is one only in a pattern of its
+  /// own type ([type] a `List`): elsewhere the name stays a variable, as it
+  /// was before `List` had constructors.
+  ConstRef? _constructorNamed(String name, IrTerm type) {
     if (_lookupLocal(name) != null) return null;
     final ref =
         _own[name] ??
         [for (final m in module.imports) ?env.exportsOf(m)[name]].firstOrNull;
-    return ref != null && env[ref]?.kind == ConstKind.constructor ? ref : null;
+    if (ref != null) {
+      return env[ref]?.kind == ConstKind.constructor ? ref : null;
+    }
+    final std = Prelude.lookup(name)?.ref;
+    final owner = std == null ? null : env.constructorOwners[std];
+    if (owner == null) return null;
+    final (head, _) = appSpine(_unifier.whnf(_meta.instantiate(type)));
+    return head is IrConst && head.ref == owner ? std : null;
   }
 
   /// `ctor(p₁, …, pₙ)` as a pattern of [type]: the constructor's implicit
