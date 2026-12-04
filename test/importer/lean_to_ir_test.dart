@@ -985,6 +985,15 @@ void main() {
       ).convert();
       expect(r.problems, isEmpty);
       expect(r.theorems, hasLength(1));
+      // Since 0.60.0 an instance entry, as the elaborator reads it back
+      // (the self-check agrees), still passed by name.
+      expect(r.theorems.single.context[1].kind, ContextKind.instance);
+      expect(
+        (r.theorems.single.proof as IrTacticProof).text,
+        contains('X.t α x'),
+      );
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
     });
 
     test('two instances no operator uses are fine (0.57.0)', () {
@@ -1299,6 +1308,157 @@ void main() {
         ).convert();
         expect(r.theorems, isEmpty);
         expect('${r.problems}', contains('Max.max at an instance built from'));
+      });
+
+      test('a decidability instance built from the arguments is fine', () {
+        // ∀ (α : Type) (p : α → Prop) (d : DecidablePred p) (s : Finset α),
+        //   Finset.filter p s = s, `@Finset.filter α p d s`: `d` is an
+        // argument, but any decidability instance means the same.
+        final finset = constant('Finset', pi('α', type, type));
+        final filter = constant(
+          'Finset.filter',
+          pi(
+            'α',
+            type,
+            pi(
+              'p',
+              pi('a', bvar(0), prop),
+              pi(
+                'inst',
+                app(c('DecidablePred'), [bvar(0)]),
+                pi(
+                  's',
+                  app(c('Finset'), [bvar(2)]),
+                  app(c('Finset'), [bvar(3)]),
+                ),
+                'instImplicit',
+              ),
+            ),
+            'implicit',
+          ),
+        );
+        final decidablePred = constant(
+          'DecidablePred',
+          pi('p', pi('a', type, prop), type),
+        );
+        final r = LeanToIr(
+          exportOf(
+            'X.t',
+            pi(
+              'α',
+              type,
+              pi(
+                'p',
+                pi('a', bvar(0), prop),
+                pi(
+                  'd',
+                  app(c('DecidablePred'), [bvar(0)]),
+                  pi(
+                    's',
+                    app(c('Finset'), [bvar(2)]),
+                    app(c('Eq', [one]), [
+                      app(c('Finset'), [bvar(3)]),
+                      app(c('Finset.filter'), [
+                        bvar(3),
+                        bvar(2),
+                        bvar(1),
+                        bvar(0),
+                      ]),
+                      bvar(0),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+            [finset, filter, decidablePred],
+          ),
+          module: 'X',
+        ).convert();
+        expect(
+          '${r.problems}',
+          isNot(contains('at an instance built from the arguments')),
+        );
+        expect(r.theorems, hasLength(1), reason: '${r.problems}');
+      });
+
+      test('`max` beside an instance of a Prop class is fine', () {
+        // ∀ (α : Type) [x : LinearOrder α] [y : X.N α] (a : α),
+        //   @Max.max α (…x) a a = a, with `X.N : Type → Prop` (`Nonempty`):
+        // a proof provides no operator, so `max` is not ambiguous.
+        final propClass = constant('X.N', pi('α', type, prop));
+        final r = LeanToIr(
+          exportOf(
+            'X.t',
+            pi(
+              'α',
+              type,
+              pi(
+                'x',
+                app(c('LinearOrder', [one]), [bvar(0)]),
+                pi(
+                  'y',
+                  app(c('X.N'), [bvar(1)]),
+                  pi(
+                    'a',
+                    bvar(2),
+                    app(c('Eq', [one]), [
+                      bvar(3),
+                      app(c('Max.max'), [
+                        bvar(3),
+                        app(c('LinearOrder.toMax', [one]), [bvar(3), bvar(2)]),
+                        bvar(0),
+                        bvar(0),
+                      ]),
+                      bvar(0),
+                    ]),
+                  ),
+                  'instImplicit',
+                ),
+                'instImplicit',
+              ),
+            ),
+            [maxClass, maxMax, propClass],
+          ),
+          module: 'X',
+        ).convert();
+        expect('${r.problems}', isNot(contains('two instances may provide')));
+        expect(r.theorems, hasLength(1), reason: '${r.problems}');
+      });
+
+      test('an extern is a class whatever declaration makes it first', () {
+        // `X.b : ∀ (α : Type) (x : X.C α), True` comes first, `X.a : ∀ (α
+        // : Type) [x : X.C α], True` second: `C` is a class from the
+        // start, so `b`'s `x` is an instance entry, as it reads back.
+        final r = LeanToIr(
+          LeanExport.fromJson({
+            'version': 1,
+            'module': 'X.Thms',
+            'declarations': [
+              for (final (name, info) in [
+                ('X.b', 'default'),
+                ('X.a', 'instImplicit'),
+              ])
+                {
+                  'name': name,
+                  'kind': 'theorem',
+                  'levelParams': <String>[],
+                  'type': pi(
+                    'α',
+                    type,
+                    pi('x', app(c('X.C'), [bvar(0)]), c('True'), info),
+                  ),
+                },
+            ],
+            'constants': [classC],
+          }),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        for (final t in r.theorems) {
+          expect(t.context[1].kind, ContextKind.instance, reason: t.ref.name);
+        }
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
       });
     });
   });

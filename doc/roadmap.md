@@ -156,7 +156,7 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   another binder in scope may provide.
 - **The round-trip suite** gains `Mathlib.Order.Lattice` (91 theorems; 13
   before); `Mathlib.Logic.Function.Basic` imports 157, `Mathlib.Logic.Relation`
-  167: 700 theorems across six modules.
+  167, `Mathlib.Order.Basic` 195: 702 theorems across six modules.
 
 **Remaining:**
 - non-concrete `imax` levels; structure projections

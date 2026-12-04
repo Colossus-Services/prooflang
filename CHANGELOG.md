@@ -4,8 +4,8 @@ The Lean importer reaches lattices. The round-trip suite gains
 `Mathlib.Order.Lattice`: 91 theorems imported, self-checked, and each
 kernel-verified through the generated Lean (0.59.0 imported 13 of them).
 `Mathlib.Logic.Function.Basic` rises to 157 theorems (154 before) and 6
-definitions, `Mathlib.Logic.Relation` to 167 (163). In all, the suite
-covers 700 theorems across six modules.
+definitions, `Mathlib.Logic.Relation` to 167 (163), `Mathlib.Order.Basic`
+to 195 (193). In all, the suite covers 702 theorems across six modules.
 
 - **Instances of classes outside the prelude** (`[SemilatticeSup α]`,
   `[Lattice α]`): their class is imported as an `extern class`, in a
@@ -14,17 +14,26 @@ covers 700 theorems across six modules.
   binder reads back as an instance. Under it, `max` and `min` (Mathlib's
   `⊔` and `⊓`, now `Max.max` and `Min.min`) find it by Lean's search. Before,
   such a binder was a plain `∀`, and the self-check refused the theorem.
+  Which classes are `extern class` is settled before any declaration is
+  converted (every class some declaration takes as an instance), so it
+  does not depend on the order of the module's declarations.
+- **An explicit binder of a class** (`(x : LE α)`) is an instance entry, as
+  ProofLang reads `x: LE(α)` back (a variable before, whose meaning
+  differed); the citation still passes it by name.
 - **A theorem named like a prelude constant** keeps its namespace
   (`Monotone.max` → `Monotone_max`): as `max` it shadowed the prelude's
   `max` in its own statement.
 - **`Set` and `Finset` at any universe**, as Mathlib's (`Set.{u} (α : Type
-  u)`), like the prelude's classes since 0.57.0: `Set(α)` at `α: Type(u)`
-  was a type mismatch.
+  u)`), like the prelude's classes since 0.57.0, and the functions over
+  them (`card`, the filter and image of `{x ∈ s | P}` and `{f(x) | x ∈
+  s}`, `∑`, `∏`): `Set(α)` at `α: Type(u)` was a type mismatch.
 - **Refused**, as the operators are since 0.57.0: `max` or `min` at an
   instance built from the arguments (`Subtype.coe_inf`'s, from its
-  hypothesis), or one another binder in scope may provide; any other
-  prelude function with a dropped instance, at one built from the
-  arguments.
+  hypothesis), or one another binder in scope may provide (a class that
+  is a proposition, `Nonempty α`, provides none); any other prelude
+  function with a dropped instance, at one built from the arguments,
+  except a decidability instance (`Finset.filter`'s `DecidablePred`),
+  which means the same whichever is found.
 - **Not done** from the plan: structure projections on structures with
   parents; `Mathlib.Order.Lattice` did not need them. Its remaining
   refusals are premises with implicit binders (`Subtype.lattice`'s), an

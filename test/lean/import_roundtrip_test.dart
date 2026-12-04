@@ -65,7 +65,9 @@ void main() {
     // arguments after the explicit ones, η-expansion binders named apart.
     // Not: a premise with implicit binders, an operator two instances in
     // scope may provide, or one at an instance built from the arguments.
-    'Mathlib.Order.Basic': (theorems: 193, definitions: 1),
+    // 195 since 0.60.0: an explicit binder of a class (`(x : LE α)`) is an
+    // instance entry, as it reads back.
+    'Mathlib.Order.Basic': (theorems: 195, definitions: 1),
     // Since 0.60.0 (0.59.0 imported 13 of its theorems): an instance of a
     // class outside the prelude (`SemilatticeSup α`) is an `extern class`,
     // so `max` (Mathlib's `⊔`) finds it by Lean's search; a theorem named

@@ -114,6 +114,15 @@ void main() {
         'theorem t(α: Type(u), s: Set(α), f: Finset(α)): ∀ x ∈ s: x ∈ s\n',
       ),
     );
+    // Their functions too: `card`, a filter, an image and a big operator.
+    expectClean(
+      compileOne(
+        'theorem u(α: Type(u), s: Finset(α)): card({x ∈ s | x = x}) ≥ 0\n'
+        'theorem v(α: Type(u), f: α → α, s: Finset(α)): '
+        'card({f(x) | x ∈ s}) ≥ 0\n'
+        'theorem w(α: Type(u), s: Finset(α)): ∑ x ∈ s: 1 ≥ 0\n',
+      ),
+    );
     // At `Type` as before.
     expectClean(compileOne('theorem t(s: Set(ℕ)): ∀ x ∈ s: x ∈ s\n'));
   });

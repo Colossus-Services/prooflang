@@ -557,8 +557,11 @@ final class LeanToIr {
       // `(x : LE α)` too; a binder `(f : Filter α)` of an extern that is
       // no class provides nothing.
       if (!_isInstanceLike(k, s)) continue;
+      // A class outside the prelude may provide it, unless it is a
+      // proposition (`Nonempty α`, `Nontrivial α`: no data, so no
+      // operator; since 0.60.0).
       final mayProvide = prelude == null
-          ? true
+          ? !_isPropClass(head.ref)
           : prelude.kind == StdKind.typeClass &&
                 (providers?.contains(prelude.leanName) ??
                     !_operatorFreeClasses.contains(prelude.leanName));
@@ -569,6 +572,24 @@ final class LeanToIr {
         );
       }
     }
+  }
+
+  /// Whether the extern [ref] is a class whose instances are proofs (its
+  /// type ends in `Prop`: `Nonempty`), which provide no operator. For
+  /// [_refuseOperatorInstance].
+  bool _isPropClass(ConstRef ref) {
+    final e = _externs.where((x) => x.ref == ref).firstOrNull;
+    return e != null && e.type == IrSort.prop;
+  }
+
+  /// Whether [domain] is a class applied (`Preorder(α)`, or an extern
+  /// class's): what ProofLang's elaborator makes an instance entry of. For
+  /// [_theorem]'s context.
+  bool _isClassDomain(IrTerm domain) {
+    final (head, _) = appSpine(domain);
+    if (head is! IrConst) return false;
+    return Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
+        _classExterns.contains(head.ref);
   }
 
   IrTheorem _theorem(LeanDecl d) {
@@ -594,7 +615,12 @@ final class LeanToIr {
         }
       }
       final domain = _term(pi.type, scope);
-      final kind = pi.info == LeanBinderInfo.instImplicit
+      // An explicit binder of a class (`(x : Preorder α)`) is an instance
+      // too, as ProofLang's elaborator reads `x: Preorder(α)` back (since
+      // 0.60.0; a variable before, whose meaning differed); it is still
+      // passed by name, as Lean's binder is explicit.
+      final kind =
+          pi.info == LeanBinderInfo.instImplicit || _isClassDomain(domain)
           ? ContextKind.instance
           : (_isProp(domain, scope)
                 ? ContextKind.hypothesis
@@ -623,7 +649,7 @@ final class LeanToIr {
           kind,
         ),
       );
-      args.add(kind == ContextKind.instance ? '_' : name);
+      args.add(pi.info == LeanBinderInfo.instImplicit ? '_' : name);
       type = pi.body;
     }
     final statement = _term(type, scope);
@@ -853,8 +879,51 @@ final class LeanToIr {
     _externs.add(ext);
     _externByLean[lean] = ref;
     _hashes[ref] = _hasher.hashDecl(ext);
+    // A class some declaration takes as an instance is one from the start,
+    // so every declaration reads its binders alike (since 0.60.0).
+    if (_instanceClassesResolved.contains(lean)) _classExterns.add(ref);
     return ref;
   }
+
+  /// The Lean constants heading the type of an instance binder anywhere in
+  /// the export (its declarations' types and values, and its constants'
+  /// types): the classes this import uses as such. Resolved once, before
+  /// any declaration is converted, so whether an extern is an `extern
+  /// class` does not depend on which declaration made it first. For
+  /// [_extern].
+  late final Set<String> _instanceClassesResolved = () {
+    final names = <String>{};
+    void walk(LeanExpr x) {
+      switch (x) {
+        case LeanPi(:final info, :final type, :final body) ||
+            LeanLam(:final info, :final type, :final body):
+          if (info == LeanBinderInfo.instImplicit) {
+            final (head, _) = _leanSpine(type);
+            if (head is LeanConst) names.add(head.name);
+          }
+          walk(type);
+          walk(body);
+        case LeanApp(:final fn, :final arg):
+          walk(fn);
+          walk(arg);
+        case LeanLet(:final type, :final value, :final body):
+          walk(type);
+          walk(value);
+          walk(body);
+        default:
+          break;
+      }
+    }
+
+    for (final d in export.declarations) {
+      walk(d.type);
+      if (d.value case final v?) walk(v);
+    }
+    for (final c in export.constants.values) {
+      walk(c.type);
+    }
+    return names;
+  }();
 
   /// The type of extern [ref] as a closed Π-type.
   ///
@@ -1299,6 +1368,16 @@ final class LeanToIr {
   /// scope, of which the prelude has `LinearOrder`. For [_stdWithImplicits].
   static const _latticeFunctions = {'Max.max', 'Min.min'};
 
+  /// Classes with at most one instance up to equality (decidability): an
+  /// instance of one built from the arguments means the same as the one
+  /// search finds. For [_stdWithImplicits].
+  static const _subsingletonClasses = {
+    'Decidable',
+    'DecidablePred',
+    'DecidableRel',
+    'DecidableEq',
+  };
+
   /// A fully applied std constant with implicit parameters, as its std
   /// entry: the Lean binders are aligned with the entry's — Lean's
   /// instance arguments the entry leaves to Lean are dropped, any the entry
@@ -1313,8 +1392,10 @@ final class LeanToIr {
       irInfos.add(t.binder.info);
     }
     final leanInfos = <LeanBinderInfo>[];
+    final leanBinderTypes = <LeanExpr>[];
     for (var t = lean.type; t is LeanPi; t = t.body) {
       leanInfos.add(t.info);
+      leanBinderTypes.add(t.type);
     }
     if (args.length != leanInfos.length) return null;
     final irInstances = irInfos.where((i) => i == BinderInfo.instance).length;
@@ -1337,6 +1418,14 @@ final class LeanToIr {
       final carrier = _term(args.first, s);
       for (var i = 0; i < args.length; i++) {
         if (leanInfos[i] != LeanBinderInfo.instImplicit) continue;
+        // A decidability instance (`Finset.filter`'s `DecidablePred p`,
+        // `fun x => Nat.decLt x m`, which mentions the arguments) is a
+        // subsingleton: whichever search finds, the meaning is the same.
+        final (classHead, _) = _leanSpine(leanBinderTypes[i]);
+        if (classHead is LeanConst &&
+            _subsingletonClasses.contains(classHead.name)) {
+          continue;
+        }
         if (_latticeFunctions.contains(head.name)) {
           _refuseOperatorInstance(
             head.name,
