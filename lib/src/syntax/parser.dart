@@ -486,8 +486,10 @@ final class Parser {
   /// An extern's Lean name: dotted ProofLang identifiers (`Nat.Prime`), or
   /// since 0.64.0 a string (`"Bool.true"`) for one a part of which is no
   /// ProofLang identifier (a keyword, `true`, `not`). The parts are the
-  /// same either way: the printer writes the string form exactly when it
-  /// is needed. For [_parseExtern].
+  /// same either way, each a Lean name part ([isLeanNamePart]: the name is
+  /// copied into the generated Lean, so it must be a name); the printer
+  /// keeps the form that was written (the importer quotes exactly when it
+  /// is needed). For [_parseExtern].
   QualifiedName _parseLeanName() {
     if (_current.kind != TokenKind.string) {
       return _parseQualifiedName('as the Lean name');
@@ -495,7 +497,7 @@ final class Parser {
     final t = _advance();
     final text = t.value as String;
     final parts = text.split('.');
-    if (text.isEmpty || parts.any((p) => p.isEmpty)) {
+    if (text.isEmpty || !parts.every(isLeanNamePart)) {
       _error(
         ParseCodes.expectedIdentifier,
         t.span,

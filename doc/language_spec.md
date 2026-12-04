@@ -194,8 +194,13 @@ is Lean's business, and its own indentation is meaningful to Lean.
 declaration ::= definition | theorem | proof | structure | class | inductive
               | instance | law | axiom | extern | coercion
 
-extern     ::= 'extern' 'class'? IDENT params? '→' expr⁶¹ '=' qualifiedName ('from' qualifiedName)? NEWLINE
+extern     ::= 'extern' 'class'? IDENT params? '→' expr⁶¹ '=' leanName ('from' qualifiedName)? NEWLINE
                -- expr⁶¹: parsed above the relations, so '=' ends the type
+leanName   ::= qualifiedName | STRING
+               -- STRING (since 0.64.0): a dotted Lean name with a part that
+               -- is no ProofLang identifier ("Bool.true"); each part a Lean
+               -- name part (a letter or '_', then letters, digits, _ ' ! ?
+               -- and subscripts), copied into the generated Lean as it is
 class      ::= 'class' IDENT params? ('extends' expr (',' expr)*)? ':'
                NEWLINE INDENT structureMember+ DEDENT    -- soft keyword
 inductive  ::= 'mutual'? 'inductive' IDENT params? ('→' expr)? ':'
@@ -265,6 +270,10 @@ Notes:
   - If Lean rejects that, every obligation in the module fails.
   - References are written as the Lean name, and the `from` module is
     imported.
+  - A Lean name with a part that is no ProofLang identifier is written as
+    a string (since 0.64.0): `extern BoolTrue → Bool = "Bool.true"`. Each
+    part must still be a Lean name part, so a string can only name a
+    constant.
   - The identity of an extern is the Lean constant, not its ProofLang name.
     An extern naming the same Lean constant, with the same type, as a
     standard-library entry *is* that entry: `extern NatPrime(p ∈ ℕ) → Prop =

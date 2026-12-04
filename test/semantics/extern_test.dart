@@ -53,8 +53,24 @@ void main() {
               as ExternDecl;
       expect(d.leanName.dotted, 'Bool.not');
       expect(d.leanName.quoted, isTrue);
-      final bad = parseString('extern X → Bool = "Bool..not"\n');
-      expect(bad.diagnostics, isNotEmpty);
+      // Only a name: anything else the generated Lean would take as a
+      // term, or as more declarations, is refused.
+      for (final bad in [
+        'Bool..not',
+        'Nat.add 1',
+        'Bool.not (x)',
+        r'True\naxiom cheat : False',
+        'foo._@.M._hyg.12',
+        'X.0.foo',
+      ]) {
+        final r = parseString('extern X → Bool = "$bad"\n');
+        expect(r.diagnostics, isNotEmpty, reason: bad);
+      }
+      // Lean's own name characters are fine.
+      for (final good in ["Nat.succ_le'", 'List.get?', 'Fin.x₁']) {
+        final r = parseString('extern X → Bool = "$good"\n');
+        expect(r.diagnostics, isEmpty, reason: good);
+      }
     });
 
     test('`extern` stays an ordinary identifier elsewhere', () {

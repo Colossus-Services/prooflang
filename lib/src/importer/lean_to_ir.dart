@@ -841,9 +841,10 @@ final class LeanToIr {
     final c = decl ?? export.constants[lean];
     if (c == null) throw _Unsupported('no type exported for $lean');
     // `extern … = Lean.Name` spells the Lean name in ProofLang, since 0.64.0
-    // quoted when a part is no ProofLang identifier (`= "Bool.true"`): only
-    // an empty part has no spelling.
-    if (lean.split('.').any((p) => p.isEmpty)) {
+    // quoted when a part is no ProofLang identifier (`= "Bool.true"`). A
+    // part Lean source cannot write (a private or hygienic name's numeric
+    // or `_hyg` parts) has no spelling at all.
+    if (!lean.split('.').every(isLeanNamePart)) {
       throw _Unsupported('$lean has no ProofLang spelling');
     }
     // An eliminator (`casesOn`, `recOn`, `below`, …: an implicit `motive`)

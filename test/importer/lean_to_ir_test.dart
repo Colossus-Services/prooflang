@@ -1805,6 +1805,32 @@ void main() {
         );
       });
 
+      test('a name Lean source cannot write has no spelling (0.64.0)', () {
+        // ∀ (n : _private.X.0.P), True: a private constant's numeric part.
+        // Refused, as before quoted names (they quote only names Lean
+        // writes: `Bool.true`).
+        final r = LeanToIr(
+          exportOf(pi('n', c('_private.X.0.P'), c('True')), [
+            constant('_private.X.0.P', type),
+          ]),
+          module: 'X',
+        ).convert();
+        expect(r.theorems, isEmpty);
+        expect('${r.problems}', contains('has no ProofLang spelling'));
+        // A keyword part is quoted instead.
+        final ok = LeanToIr(
+          exportOf(pi('b', c('Bool'), eq(c('Bool'), bvar(0), c('Bool.true'))), [
+            constant('Bool', type),
+            constant('Bool.true', c('Bool')),
+          ]),
+          module: 'X',
+        ).convert();
+        expect(ok.problems, isEmpty);
+        final outcome = importAndCheck(ok);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('= "Bool.true"'));
+      });
+
       test('`autoParam T tac` and `optParam T d` are `T` (0.64.0)', () {
         final ir = LeanToIr(exportOf(c('True')), module: 'X');
         expect(

@@ -121,11 +121,12 @@ final class ImportPrinter {
   }
 
   /// An extern's Lean name: dotted identifiers, or (since 0.64.0) quoted
-  /// when a part is no ProofLang identifier (`"Bool.true"`). Any Lean name
-  /// of non-empty parts has a spelling. For [_extern].
+  /// when a part is no ProofLang identifier (`"Bool.true"`). A name with a
+  /// part Lean source cannot write ([isLeanNamePart]) has none (the
+  /// importer refuses such a constant before). For [_extern].
   static QualifiedName _leanName(String dotted) {
     final parts = dotted.split('.');
-    if (parts.any((p) => p.isEmpty)) {
+    if (!parts.every(isLeanNamePart)) {
       throw UnprintableIrError("'$dotted' is not a Lean name ProofLang spells");
     }
     return QualifiedName(_s, [
