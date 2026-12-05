@@ -609,10 +609,15 @@ final class ExplainCommand extends _LeanCommand {
         final (ctx, names) = printer.context(params);
         return '($ctx) : ${printer.term(type, names)}';
       }(),
-      IrExtern(:final params, :final type, :final leanName) => () {
-        final (ctx, names) = printer.context(params);
-        return '($ctx) : ${printer.term(type, names)}  = Lean $leanName';
-      }(),
+      IrExtern(:final params, :final type, :final leanName, :final value) =>
+        () {
+          final (ctx, names) = printer.context(params);
+          final unfolding = value == null
+              ? ''
+              : ', unfolds to ${printer.term(value, names)}';
+          return '($ctx) : ${printer.term(type, names)}  = Lean $leanName'
+              '$unfolding';
+        }(),
       IrStructure(:final fields) => fields.map((f) => f.name).join(', '),
       IrInductive(:final constructors) =>
         constructors.map((c) => c.name).join(' | '),

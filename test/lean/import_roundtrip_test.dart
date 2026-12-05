@@ -56,8 +56,13 @@ void main() {
     // 8 since 0.61.0: pairs as `α × β`, `List` at any universe. 163 since
     // 0.63.0: applications whose implicit arguments only instance search
     // fixes print with their type. 165 since 0.64.0: quoted Lean names
-    // (`Bool.true`), `autoParam` erased.
-    'Mathlib.Logic.Function.Basic': (theorems: 165, definitions: 8),
+    // (`Bool.true`), `autoParam` erased. 183 since 0.65.0: the
+    // definitions statements use where Lean unfolds them are transparent
+    // externs (`extern … unfolds to body`), and a pattern over parameters
+    // (`?β x` against `α`) solves a coercion's dependent result type. 7
+    // definitions: `Function.eval`, reducible, is such an extern; not
+    // `Function.extend`, whose `dite` takes a classical instance.
+    'Mathlib.Logic.Function.Basic': (theorems: 183, definitions: 7),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -79,17 +84,18 @@ void main() {
     // so `max` (Mathlib's `⊔`) finds it by Lean's search; a theorem named
     // like a prelude constant (`Monotone.max`) keeps its namespace; `Set`
     // at any universe. Not: `max`/`min` at an instance built from the
-    // arguments (`Subtype.semilatticeSup`). 97 since 0.61.0 (pairs).
-    'Mathlib.Order.Lattice': (theorems: 97, definitions: 0),
+    // arguments (`Subtype.semilatticeSup`). 97 since 0.61.0 (pairs). 99
+    // since 0.65.0, as Function.Basic.
+    'Mathlib.Order.Lattice': (theorems: 99, definitions: 0),
     // Since 0.61.0 (0.60.0 wrote nothing: one set builder had no ProofLang
     // spelling, which stopped the whole import): `{x: T | P}` prints, a
     // declaration that cannot be printed is dropped on its own, `p.1`
     // and `p.2` of a pair, `List` at any universe, `outParam` erased. 123
     // since 0.63.0 (90 before): the order dual's coercions (`DFunLike.coe`,
-    // whose types only instance search fixes) print with their type. Not:
-    // a set at `α` used at `OrderDual(α)`, equal only by unfolding the
-    // extern `OrderDual`.
-    'Mathlib.Order.Monotone.Basic': (theorems: 123, definitions: 0),
+    // whose types only instance search fixes) print with their type. 139
+    // since 0.65.0: a set at `α` used at `OrderDual(α)`, equal by unfolding
+    // `OrderDual`, now a transparent extern (`unfolds to α`).
+    'Mathlib.Order.Monotone.Basic': (theorems: 139, definitions: 0),
     // Since 0.61.0: Lean's `Prod α β` is ProofLang's `α × β`. 41 since
     // 0.63.0, as Function.Basic.
     'Mathlib.Data.Prod.Basic': (theorems: 41, definitions: 1),
@@ -101,6 +107,15 @@ void main() {
     // Not: their eliminators (`casesOn`), nor an order two instances may
     // provide.
     'Mathlib.Order.Defs.LinearOrder': (theorems: 73, definitions: 3),
+    // Since 0.65.0 (0.64.0 imported 56 of its theorems, and verified none
+    // of them): `Function.RightInverse` and `LeftInverse` unfold (`symm`
+    // passes `right_inv` as `left_inv`), `Equiv.Perm` (an `abbrev`) stays
+    // the Lean constant so instance search sees through it, a `∀` meets a
+    // theorem's `Π`, and coercions' dependent result types solve at
+    // parameters. Not: what cites a theorem whose universe level its use
+    // loses (`ULift.down_up`, so `Equiv.ulift`), an instance built from
+    // the arguments, or an eliminator.
+    'Mathlib.Logic.Equiv.Defs': (theorems: 130, definitions: 14),
   };
 
   group('round trip', skip: skip, () {

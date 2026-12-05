@@ -22,14 +22,26 @@ final class IrValidator {
   final IrTerm? Function(ConstRef ref) typeOf;
   final IrStructure? Function(ConstRef ref) structureOf;
 
-  IrValidator({required this.typeOf, required this.structureOf});
+  /// Transparent externs' unfoldings (`Environment.unfolding`, since
+  /// 0.65.0), so IR the elaborator accepted by unfolding one validates as
+  /// it does; none: nothing unfolds.
+  final IrTerm? Function(ConstRef ref)? unfoldingOf;
+
+  IrValidator({
+    required this.typeOf,
+    required this.structureOf,
+    this.unfoldingOf,
+  });
 
   final List<String> _problems = [];
   final Map<int, IrTerm> _fvarTypes = {};
   int _nextFVar = 1 << 30; // disjoint from elaborator ids
   String _where = '';
 
-  late final Unifier _unifier = Unifier(MetaContext());
+  late final Unifier _unifier = Unifier(
+    MetaContext(),
+    unfoldingOf: unfoldingOf,
+  );
 
   static const _printer = IrPrinter();
 
@@ -64,7 +76,7 @@ final class IrValidator {
         _withTelescope(context, () => _expectProp(statement, 'statement'));
       case IrLaw(:final params, :final statement):
         _withTelescope(params, () => _expectProp(statement, 'statement'));
-      case IrExtern(:final params, :final type):
+      case IrExtern(:final params, :final type, :final value):
         // The declared type must be closed and a type; whether the Lean
         // constant really has it is checked by Lean (lean_codegen).
         _withTelescope(params, () {
@@ -72,6 +84,13 @@ final class IrValidator {
           final sort = _infer(type);
           if (sort != null && _unifier.whnf(sort) is! IrSort) {
             _problem('extern type is not a type');
+          }
+          // Its unfolding (since 0.65.0) has the type, as a definition's
+          // value does; that the constant unfolds to it Lean checks.
+          if (value != null) {
+            _closedUnder(value, params.length);
+            final vt = _infer(value);
+            if (vt != null) _expectEqual(vt, type, 'extern unfolding');
           }
         });
       case IrStructure(:final params, :final fields):

@@ -69,6 +69,24 @@ final class ImportedModule {
        origins = Map.unmodifiable(origins),
        leanImports = List.unmodifiable(leanImports);
 
+  /// This module with the externs named in [names] opaque: without their
+  /// unfoldings (since 0.65.0). What a bulk import keeps of an extern whose
+  /// unfolding does not read back: the extern itself still does, and no
+  /// hash changes (an extern's hash leaves its unfolding out).
+  ImportedModule withoutUnfoldings(Set<String> names) => ImportedModule(
+    module: module,
+    externs: [
+      for (final e in externs)
+        e.value != null && names.contains(e.ref.name) ? e.opaque : e,
+    ],
+    definitions: definitions,
+    theorems: theorems,
+    hashes: hashes,
+    problems: problems,
+    origins: origins,
+    leanImports: leanImports,
+  );
+
   /// This module without the declarations named in [drop] and, transitively,
   /// every declaration that mentions one of them; each declaration of
   /// [drop] is reported with [reason], each dependent with the one it
@@ -117,7 +135,15 @@ final class ImportedModule {
       module: module,
       externs: [
         for (final e in externs)
-          if (!removed.contains(e.ref)) e,
+          if (!removed.contains(e.ref))
+            // An unfolding is no dependency (the extern reads without it):
+            // one mentioning a removed declaration is dropped, keeping the
+            // extern, opaque (since 0.65.0).
+            switch (e.value) {
+              final v? when referencedConstants(v).any(removed.contains) =>
+                e.opaque,
+              _ => e,
+            },
       ],
       definitions: [
         for (final d in definitions)
@@ -281,7 +307,17 @@ final class LeanToIr {
         continue;
       }
       try {
-        final def = _definition(d);
+        // A reducible definition (`abbrev Perm α := Equiv α α`) stays the
+        // Lean constant, as an extern whose unfolding is its body (since
+        // 0.65.0): instance search sees through it, which the `def` a
+        // ProofLang definition generates would hide (`DFunLike (Perm α) …`
+        // has no instance then).
+        // Unless its type mentions an imported definition: every extern is
+        // declared before every definition, so it stays one (in order).
+        final asExtern =
+            d.reducible &&
+            !_leanConstantNames(d.type).any(_definitionByLean.containsKey);
+        final def = asExtern ? null : _definition(d);
         if (def != null) {
           definitions.add(def);
           _definitionParams[def.ref] = def.params;
@@ -321,22 +357,28 @@ final class LeanToIr {
         problems.add(ImportProblem(d.name, e.message));
       }
     }
+    // After everything else: an unfolding mentions only what the
+    // declarations already need.
+    final unfoldings = <ConstRef, IrTerm>{
+      for (final e in List.of(_externs)) e.ref: ?_unfolding(e),
+    };
     return ImportedModule(
       module: module,
-      externs: [
+      externs: _declarationOrder([
         for (final e in _externs)
-          _classExterns.contains(e.ref)
+          _classExterns.contains(e.ref) || unfoldings.containsKey(e.ref)
               ? IrExtern(
                   e.ref,
                   params: e.params,
                   type: e.type,
                   leanName: e.leanName,
                   leanModule: e.leanModule,
-                  isClass: true,
+                  isClass: _classExterns.contains(e.ref),
+                  value: unfoldings[e.ref],
                   span: e.span,
                 )
               : e,
-      ],
+      ]),
       definitions: definitions,
       theorems: theorems,
       hashes: _hashes,
@@ -735,9 +777,126 @@ final class LeanToIr {
     }
   }
 
-  /// Whether [e] mentions [self] or the auxiliary constants Lean compiles
-  /// recursion and pattern matching into.
-  static bool _usesCompilationMachinery(LeanExpr e, String self) {
+  /// [externs] (in creation order) reordered so each comes after every
+  /// extern it mentions, as ProofLang reads declarations in order (since
+  /// 0.65.0). Creation order already has an extern after those its
+  /// parameters and type mention (they are created while converting
+  /// them); an unfolding may mention a later one (`Equiv.Perm`'s `Equiv α
+  /// α`), and moves its extern after it. An unfolding through which an
+  /// extern would come to depend on itself (`A` unfolds to a term with `B`,
+  /// whose type mentions `A`) is dropped: that extern stays opaque. Order
+  /// is otherwise kept. For [convert].
+  static List<IrExtern> _declarationOrder(List<IrExtern> externs) {
+    final byRef = {for (final e in externs) e.ref: e};
+    Set<ConstRef> mentions(IrExtern e) => {
+      for (final p in e.params) ...referencedConstants(p.binder.type),
+      ...referencedConstants(e.type),
+      if (e.value != null) ...referencedConstants(e.value!),
+    }..removeWhere((r) => !byRef.containsKey(r));
+    // Whether [from] reaches [target] through the externs' mentions.
+    bool reaches(ConstRef from, ConstRef target) {
+      final seen = <ConstRef>{};
+      final work = [from];
+      while (work.isNotEmpty) {
+        final r = work.removeLast();
+        if (!seen.add(r)) continue;
+        for (final m in mentions(byRef[r]!)) {
+          if (m == target) return true;
+          work.add(m);
+        }
+      }
+      return false;
+    }
+
+    // Drop the unfoldings on a cycle, one at a time (each drop may break
+    // other cycles too), until none is.
+    var changed = true;
+    while (changed) {
+      changed = false;
+      for (final e in byRef.values.toList()) {
+        if (e.value != null && reaches(e.ref, e.ref)) {
+          byRef[e.ref] = e.opaque;
+          changed = true;
+        }
+      }
+    }
+    // Now acyclic: each extern after its mentions, depth first.
+    final placed = <ConstRef>{};
+    final ordered = <IrExtern>[];
+    void place(ConstRef r) {
+      if (!placed.add(r)) return;
+      mentions(byRef[r]!).forEach(place);
+      ordered.add(byRef[r]!);
+    }
+
+    for (final e in externs) {
+      place(e.ref);
+    }
+    return ordered;
+  }
+
+  /// Whether an extern's unfolding is being converted ([_unfolding]):
+  /// [_extern] then creates no extern, so an unfolding mentions only
+  /// constants the import already has (it never grows the import).
+  bool _convertingUnfolding = false;
+
+  /// What extern [e]'s Lean constant unfolds to, under its parameters
+  /// (since 0.65.0), for `extern … unfolds to body`: its exported value
+  /// (`Function.RightInverse g f := LeftInverse f g`, `OrderDual α := α`)
+  /// with one leading λ per parameter, converted as a definition's body is.
+  /// Null — the extern stays opaque, as before — when the constant is no
+  /// definition with an exported value, is irreducible, uses Lean's
+  /// compilation machinery,
+  /// has fewer λs than parameters, or mentions a constant the import does
+  /// not otherwise have (or a class it does not already read as one).
+  /// Called by [convert] after every declaration is converted.
+  IrTerm? _unfolding(IrExtern e) {
+    final c = export.constants[e.leanName];
+    final value = c?.value;
+    if (c == null || value == null || c.kind != 'definition') return null;
+    // Lean does not unfold an irreducible definition (`rfl` fails on it).
+    if (c.irreducible) return null;
+    if (_usesCompilationMachinery(value, e.leanName)) return null;
+    final scope = _Scope();
+    var body = value;
+    for (final p in e.params) {
+      if (body is! LeanLam) return null;
+      scope.push(
+        body.name,
+        p.binder.type,
+        instance: p.kind == ContextKind.instance,
+      );
+      body = body.body;
+    }
+    final classesBefore = {..._classExterns};
+    _convertingUnfolding = true;
+    try {
+      final converted = _term(body, scope);
+      // Converting it marked a class: the declarations' binders would read
+      // otherwise than they were converted. Not given.
+      if (_classExterns.length != classesBefore.length) {
+        _classExterns.retainAll(classesBefore);
+        return null;
+      }
+      // An imported definition is declared after every extern: an
+      // unfolding mentioning one could not be read. Not given.
+      final definitions = _definitionByLean.values.toSet();
+      if (referencedConstants(converted).any(definitions.contains)) {
+        return null;
+      }
+      return converted;
+    } on _Unsupported {
+      _classExterns.retainAll(classesBefore);
+      return null;
+    } finally {
+      _convertingUnfolding = false;
+    }
+  }
+
+  /// The names of the constants [e] mentions. For [convert]'s choice of an
+  /// `abbrev`'s form, [_usesCompilationMachinery] and
+  /// [_refuseClassicalInstance].
+  static Set<String> _leanConstantNames(LeanExpr e) {
     final names = <String>{};
     void walk(LeanExpr x) {
       switch (x) {
@@ -755,12 +914,21 @@ final class LeanToIr {
           walk(type);
           walk(value);
           walk(body);
+        case LeanProj(:final target):
+          walk(target);
         default:
           break;
       }
     }
 
     walk(e);
+    return names;
+  }
+
+  /// Whether [e] mentions [self] or the auxiliary constants Lean compiles
+  /// recursion and pattern matching into.
+  static bool _usesCompilationMachinery(LeanExpr e, String self) {
+    final names = _leanConstantNames(e);
     return names.any(
       (n) =>
           n == self ||
@@ -838,6 +1006,10 @@ final class LeanToIr {
   ConstRef _extern(String lean, {LeanDecl? decl}) {
     final existing = _externByLean[lean];
     if (existing != null) return existing;
+    // An unfolding mentions only what the import already has ([_unfolding]).
+    if (_convertingUnfolding) {
+      throw _Unsupported('$lean is not otherwise imported');
+    }
     final c = decl ?? export.constants[lean];
     if (c == null) throw _Unsupported('no type exported for $lean');
     // `extern … = Lean.Name` spells the Lean name in ProofLang, since 0.64.0
@@ -856,6 +1028,35 @@ final class LeanToIr {
         throw _Unsupported(
           '$lean is an eliminator (its motive is not inferred)',
         );
+      }
+    }
+    // A ProofLang constant carries no universe levels: Lean infers each of
+    // its levels, from the sorts ProofLang prints (its parameters' `{α:
+    // Type(s)}`, its type's `LinOrd → Type(u + 1)`) or from where it is
+    // used. A theorem's level only constants' level arguments mention
+    // (`ULift.down_up.{r, s} : ULift.down.{r} (ULift.up.{r} a) = a`) its
+    // use may not fix: Lean reduces the statement to `a = a`, losing `r`,
+    // and the generated Lean is left with a universe metavariable (since
+    // 0.65.0, when `Equiv.ulift`'s definition first imported; it failed
+    // the module). Other constants' such levels (`PUnit.unit.{u}`) their
+    // use fixes (`a: PUnit` beside it), as before.
+    // An explicit parameter's type fixes its levels however it mentions
+    // them (`(a b : PUnit.{u})`: the arguments at each use have them).
+    if (c.kind == 'theorem') {
+      final determined = <String>{};
+      _collectLevelParams(c.type, determined, constants: false);
+      for (var t = c.type; t is LeanPi; t = t.body) {
+        if (t.info.isExplicit) {
+          _collectLevelParams(t.type, determined, constants: true);
+        }
+      }
+      for (final u in c.levelParams) {
+        if (!determined.contains(u)) {
+          throw _Unsupported(
+            '$lean has the universe level $u, which no sort in its type '
+            'determines',
+          );
+        }
       }
     }
     final scope = _Scope();
@@ -899,6 +1100,57 @@ final class LeanToIr {
     // so every declaration reads its binders alike (since 0.60.0).
     if (_instanceClassesResolved.contains(lean)) _classExterns.add(ref);
     return ref;
+  }
+
+  /// Adds the universe level parameters [e]'s sorts mention to [out], and
+  /// with [constants] its constants' level arguments too (which ProofLang
+  /// does not print). For [_extern]'s check that Lean can infer every
+  /// level of a theorem.
+  static void _collectLevelParams(
+    LeanExpr e,
+    Set<String> out, {
+    required bool constants,
+  }) {
+    void level(LeanLevel l) {
+      switch (l) {
+        case LeanLevelParam(:final name):
+          out.add(name);
+        case LeanLevelSucc(:final of):
+          level(of);
+        case LeanLevelMax(:final a, :final b) ||
+            LeanLevelIMax(:final a, :final b):
+          level(a);
+          level(b);
+        default:
+          break;
+      }
+    }
+
+    void walk(LeanExpr x) {
+      switch (x) {
+        case LeanSort(level: final l):
+          level(l);
+        case LeanConst(:final levels) when constants:
+          levels.forEach(level);
+        case LeanApp(:final fn, :final arg):
+          walk(fn);
+          walk(arg);
+        case LeanLam(:final type, :final body) ||
+            LeanPi(:final type, :final body):
+          walk(type);
+          walk(body);
+        case LeanLet(:final type, :final value, :final body):
+          walk(type);
+          walk(value);
+          walk(body);
+        case LeanProj(:final target):
+          walk(target);
+        default:
+          break;
+      }
+    }
+
+    walk(e);
   }
 
   /// The Lean constants heading the type of an instance binder anywhere in
@@ -1422,12 +1674,36 @@ final class LeanToIr {
     final instances = _instancePositions(ref);
     for (var i = 0; i < explicit.length; i++) {
       final isInstance = i < instances.length && instances[i];
-      if (isInstance && known == null && std == null && definition == null) {
+      // An imported definition's instance too (since 0.65.0): its
+      // generated Lean leaves it to instance search as an extern's
+      // (`propEquivPUnit`'s `@equivPUnit p (uniqueProp h)`).
+      if (isInstance && known == null && std == null) {
         _refuseExternInstance(head.name, explicit, i, s);
       }
+      if (isInstance) _refuseClassicalInstance(head.name, explicit[i]);
       fn = IrApp(fn, isInstance ? const IrHole() : _term(explicit[i], s));
     }
     return fn;
+  }
+
+  /// Refuses [lean]'s instance argument [instance] when it is a classical
+  /// one (`Classical.propDecidable p`, `Classical.dec…`): ProofLang leaves
+  /// an instance to Lean's search, which does not find those (they are
+  /// instances only under `open Classical`), so the generated Lean would
+  /// fail, and the module with it (since 0.65.0, when `Function.extend`'s
+  /// `dite` first imported). A decidability instance is otherwise anyone's
+  /// ([_subsingletonClasses]). For [_app] and [_stdWithImplicits].
+  ///
+  /// Anywhere in the instance: as `fun n => Classical.propDecidable (p n)`
+  /// (a `DecidablePred`), or inside another instance (`instDecidableAnd
+  /// (Classical.propDecidable a) …`), search does not find it either.
+  void _refuseClassicalInstance(String lean, LeanExpr instance) {
+    final classical = _leanConstantNames(instance)
+        .where((n) => n.startsWith('Classical.'))
+        .firstOrNull;
+    if (classical != null) {
+      throw _Unsupported('$lean at a classical instance ($classical)');
+    }
   }
 
   /// Refuses the extern [lean]'s application to [args] when its instance
@@ -1634,6 +1910,9 @@ final class LeanToIr {
     }
     IrTerm fn = IrConst(std.ref);
     for (var j = 0; j < kept.length; j++) {
+      if (irInfos[j] == BinderInfo.instance) {
+        _refuseClassicalInstance(head.name, args[kept[j]]);
+      }
       fn = IrApp(
         fn,
         irInfos[j] == BinderInfo.instance

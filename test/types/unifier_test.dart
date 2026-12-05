@@ -94,4 +94,79 @@ void main() {
       isFalse,
     );
   });
+
+  group('since 0.65.0', () {
+    // Locals x: α and y: T(x), as a declaration's parameters are.
+    const x = IrFVar(1, 'x');
+    const y = IrFVar(2, 'y');
+    const t = IrConst(ConstRef('M', 'T'));
+    final types = <int, IrTerm>{1: alpha, 2: const IrApp(t, x)};
+
+    test('a pattern over locals is solved after first-order fails', () {
+      // `?m x y =?= α`: ?m := λ x: α ↦ λ y: T(x) ↦ α, the second binder
+      // over the λ's own `x`, as Lean's `fun x (y : T x) => α`.
+      final meta = MetaContext();
+      final u = Unifier(meta, localType: (id) => types[id]);
+      final m = meta.fresh();
+      expect(u.unify(IrApp(IrApp(m, x), y), alpha), isTrue);
+      expect(
+        meta.instantiate(m),
+        const IrLam(
+          IrBinder('x', alpha),
+          IrLam(IrBinder('y', IrApp(t, IrBVar(0, 'x'))), alpha),
+        ),
+      );
+    });
+
+    test('first-order unification still comes first', () {
+      // `?m x =?= f x`: ?m := f, as before (not λ x ↦ f x — the same once
+      // η-reduced — nor anything else).
+      final meta = MetaContext();
+      final u = Unifier(meta, localType: (id) => types[id]);
+      final m = meta.fresh();
+      expect(u.unify(IrApp(m, x), const IrApp(f, x)), isTrue);
+      expect(meta.instantiate(m), f);
+    });
+
+    test('a transparent extern unfolds only fully applied', () {
+      // R := λ a b ↦ L(b, a); `R(p, q) =?= L(q, p)`, but the spine's `R p`
+      // against `L q` is not unfolded (it is no full application).
+      const r = ConstRef('M', 'R');
+      const l = IrConst(ConstRef('M', 'L'));
+      const p = IrConst(ConstRef('M', 'p'));
+      const q = IrConst(ConstRef('M', 'q'));
+      var asked = 0;
+      final meta = MetaContext();
+      final u = Unifier(
+        meta,
+        unfoldingOf: (ref) {
+          if (ref != r) return null;
+          asked++;
+          return const IrLam(
+            IrBinder('a', alpha),
+            IrLam(
+              IrBinder('b', alpha),
+              IrApp(IrApp(l, IrBVar(0, 'b')), IrBVar(1, 'a')),
+            ),
+          );
+        },
+      );
+      expect(
+        u.unify(
+          const IrApp(IrApp(IrConst(r), p), q),
+          const IrApp(IrApp(l, q), p),
+        ),
+        isTrue,
+      );
+      // An opaque `L` against an unfolding that is no `L(q, p)` fails.
+      expect(
+        u.unify(
+          const IrApp(IrApp(IrConst(r), p), q),
+          const IrApp(IrApp(l, p), q),
+        ),
+        isFalse,
+      );
+      expect(asked, greaterThan(0));
+    });
+  });
 }

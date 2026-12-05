@@ -128,9 +128,11 @@ Set<ConstRef> _directDeps(IrDecl d) {
       ...ofTelescope(params),
       ...referencedConstants(statement),
     },
-    IrExtern(:final params, :final type) => {
+    IrExtern(:final params, :final type, :final value) => {
       ...ofTelescope(params),
       ...referencedConstants(type),
+      // Its unfolding is checked in the generated Lean too.
+      if (value != null) ...referencedConstants(value),
     },
     IrStructure(:final params, :final parents, :final fields) => {
       ...ofTelescope(params),

@@ -339,9 +339,10 @@ final class _ModuleWriter {
         case IrLaw(:final params, :final statement):
           yield* tele(params);
           yield statement;
-        case IrExtern(:final params, :final type):
+        case IrExtern(:final params, :final type, :final value):
           yield* tele(params);
           yield type;
+          if (value != null) yield value;
         case IrStructure(:final params, :final parents, :final fields):
           yield* tele(params);
           yield* parents;
@@ -568,7 +569,7 @@ final class _ModuleWriter {
           _line('    ${_term(statement, scope)} := by');
           _proof(o, scope, context);
         });
-      case IrExtern(:final params, :final type, :final leanName):
+      case IrExtern(:final params, :final type, :final leanName, :final value):
         // No Lean declaration is created: references print the Lean name.
         // This `example` makes Lean check the extern's claim — that the
         // constant applied to the parameters has the declared type — so a
@@ -584,9 +585,20 @@ final class _ModuleWriter {
                   params[i].binder.info == BinderInfo.explicit)
                 ' ${scope.nameAt(i)}',
           ].join();
+          final applied = '${LeanNames.dotted(leanName)}$args';
+          final typeText = _term(type, scope);
           _line('-- extern $name = $leanName');
-          _line('example$binders : ${_term(type, scope)} :=');
-          _line('  ${LeanNames.dotted(leanName)}$args');
+          _line('example$binders : $typeText :=');
+          _line('  $applied');
+          // Its unfolding (since 0.65.0), which ProofLang's checker used:
+          // Lean confirms the constant is definitionally that term.
+          // Parenthesized: `=` binds tighter than a connective at the
+          // unfolding's top (`a ∧ ¬b ∨ b ∧ ¬a`).
+          if (value != null) {
+            _line('example$binders :');
+            _line('    ($applied : $typeText) = (${_term(value, scope)}) :=');
+            _line('  rfl');
+          }
         });
       case IrAxiom(:final context, :final statement):
         _region(span: d.span, declaration: full, () {

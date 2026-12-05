@@ -94,7 +94,9 @@ and or not implies iff in notin subset union inter times compose divides
 **Soft keywords** (keywords only where the grammar expects them, ordinary
 identifiers elsewhere): `given prove strategy laws extends extern from class
 inductive mutual coercion have calc let mod termination_by decreasing prod
-sum`.
+sum unfolds to`.
+- `unfolds to` (since 0.65.0) introduces a transparent extern's body (§4),
+  only after an extern's Lean name or `from` module.
 - `extern`, `class`, `inductive`, `mutual inductive` and `coercion` start a
   declaration only at the start of a top-level line, followed by a name;
   so do `mutual definition` and `mutual theorem` (since 0.53.0).
@@ -194,7 +196,7 @@ is Lean's business, and its own indentation is meaningful to Lean.
 declaration ::= definition | theorem | proof | structure | class | inductive
               | instance | law | axiom | extern | coercion
 
-extern     ::= 'extern' 'class'? IDENT params? '→' expr⁶¹ '=' leanName ('from' qualifiedName)? NEWLINE
+extern     ::= 'extern' 'class'? IDENT params? '→' expr⁶¹ '=' leanName ('from' qualifiedName)? ('unfolds' 'to' expr)? NEWLINE
                -- expr⁶¹: parsed above the relations, so '=' ends the type
 leanName   ::= qualifiedName | STRING
                -- STRING (since 0.64.0): a dotted Lean name with a part that
@@ -279,6 +281,19 @@ Notes:
     standard-library entry *is* that entry: `extern NatPrime(p ∈ ℕ) → Prop =
     Nat.Prime` hashes like the prelude's `Prime`.
   - A function-typed result needs parentheses: `→ (ℕ → ℕ)`.
+  - **Transparent externs** (since 0.65.0) state what the Lean constant
+    unfolds to: `extern RightInverse(…, g: β → α, f: α → β) → Prop =
+    Function.RightInverse unfolds to LeftInverse(f, g)`.
+    - The body is elaborated under the parameters at the declared type, and
+      may mention only earlier declarations.
+    - The type checker unfolds the extern where Lean would. It does so only
+      once comparing the terms as they are has failed, and only when that
+      attempt solved nothing. A hypothesis of type `RightInverse(g, f)` then
+      passes where `LeftInverse(f, g)` is expected.
+    - The generated Lean checks the claim with `rfl`, so a wrong body fails
+      the module, like a wrong type does.
+    - The body is not part of the extern's identity: its semantic hash
+      leaves it out.
 - **Implicit parameters.** `{α: Type}` in a parameter list is inferred at
   each use and never passed: `twice({α: Type}, f: α → α, x ∈ α)` is called
   as `twice(f, x)`. A **Greek letter** (`α`, `β₁`, `γ'`) that a signature uses

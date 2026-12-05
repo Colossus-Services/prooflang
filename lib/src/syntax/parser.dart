@@ -618,11 +618,14 @@ final class Parser {
     );
   }
 
-  /// `extern Name(params) → Type = Lean.Name [from Lean.Module]`.
+  /// `extern Name(params) → Type = Lean.Name [from Lean.Module] [unfolds to
+  /// body]`.
   ///
   /// The type is parsed above the relations, so the `=` that introduces the
   /// Lean name ends it (otherwise `Prop = Nat.Prime` would be an equation);
-  /// a function-typed result therefore needs parentheses.
+  /// a function-typed result therefore needs parentheses. `unfolds to`
+  /// (since 0.65.0) is a pair of soft keywords, as `from` is: `unfolds` is
+  /// no module name part only when `to` follows it.
   ExternDecl _parseExtern() {
     final start = _advance().span.start; // 'extern'
     // `extern class Name(…)`: `class` followed by a name.
@@ -650,6 +653,12 @@ final class Parser {
       _advance();
       leanModule = _parseQualifiedName('as the Lean module');
     }
+    Expr? unfolding;
+    if (_atWord('unfolds') && _atWord('to', 1)) {
+      _advance(); // 'unfolds'
+      _advance(); // 'to'
+      unfolding = _parseExpr();
+    }
     _expectLineEnd('after the extern declaration');
     return ExternDecl(
       _spanFrom(start),
@@ -659,6 +668,7 @@ final class Parser {
       leanName: leanName,
       leanModule: leanModule,
       isClass: isClass,
+      unfolding: unfolding,
     );
   }
 

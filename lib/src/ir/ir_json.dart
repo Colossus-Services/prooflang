@@ -334,6 +334,7 @@ abstract final class IrJson {
         :final type,
         :final leanName,
         :final leanModule,
+        :final value,
       ) =>
         {
           'kind': 'extern',
@@ -342,6 +343,9 @@ abstract final class IrJson {
           'lean': leanName,
           'leanModule': ?leanModule,
           if (d case IrExtern(isClass: true)) 'class': true,
+          // Only present when set (since 0.65.0), so opaque externs' JSON
+          // is unchanged.
+          if (value != null) 'value': term(value),
         },
       IrTheorem(
         :final context,

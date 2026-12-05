@@ -73,7 +73,8 @@ final class AstPrinter {
       'extern ${d.isClass ? 'class ' : ''}${d.name.name}${_params(d.params)} → '
           '${_expr(d.type, BinaryOperator.relationPower + 1, tail: false, indent: '')}'
           ' = ${d.leanName.quoted ? _quoted(d.leanName.dotted) : d.leanName.dotted}'
-          '${d.leanModule == null ? '' : ' from ${d.leanModule!.dotted}'}\n',
+          '${d.leanModule == null ? '' : ' from ${d.leanModule!.dotted}'}'
+          '${d.unfolding == null ? '' : ' unfolds to ${printExpr(d.unfolding!)}'}\n',
     ProofDecl() =>
       'proof ${d.name.name}:\n$_step${_proofStep(d.step, _step)}\n',
     StructureDecl() => _structure(d),

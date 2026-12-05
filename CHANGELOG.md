@@ -1,3 +1,70 @@
+## 0.65.0
+
+The Lean importer unfolds definitions where Lean does. The round-trip suite
+gains `Mathlib.Logic.Equiv.Defs`, with 130 theorems and 14 definitions. In
+0.64.0 it imported 56 of those theorems, and Lean verified none of them.
+`Mathlib.Logic.Function.Basic` rises to 183 theorems (from 165; its
+definitions go from 8 to 7, since `Function.eval`, reducible, is now an
+extern that unfolds),
+`Mathlib.Order.Monotone.Basic` to 139 (from 123, its order-dual statements)
+and `Mathlib.Order.Lattice` to 99 (from 97). Each import is self-checked
+and kernel-verified through the generated Lean. In all, the suite covers
+1187 theorems across eleven modules.
+
+- **Transparent externs:** `extern RightInverse(…, g: β → α, f: α → β) →
+  Prop = Function.RightInverse unfolds to LeftInverse(f, g)` states what
+  the Lean constant unfolds to.
+  - **Checker:** it unfolds the extern where Lean would, only once
+    comparing the terms as they are has failed without solving anything.
+    So `Equiv.symm`'s `right_inv` is accepted where a `left_inv` is
+    expected.
+  - **Lean:** the generated code checks the claim with `rfl`, and a wrong
+    body fails the module, as a wrong type does.
+  - **Hash:** the body is no part of the extern's identity, so its
+    semantic hash leaves the body out.
+  - **Grammar:** `unfolds to` is a pair of soft keywords.
+- **The importer writes them:**
+  - **Small definitions:** an extern of a small definition that statements
+    mention gets its exported value as its unfolding, if the value
+    converts using only constants the import already has. `OrderDual α` is
+    `α`, `LeftInverse g f` is `∀ x, g (f x) = x`.
+  - **`abbrev`s:** an `abbrev` of the module (`Equiv.Perm`) is now an extern
+    with its unfolding, not a ProofLang definition. Its generated `def`
+    hid it from instance search (`DFunLike (Perm α) …` had no instance).
+  - **Irreducible definitions** get no unfolding, since Lean does not
+    unfold them.
+  - **Declaration order:** externs are ordered so each comes after those
+    its unfolding mentions. An unfolding that would make an extern depend
+    on itself is dropped.
+  - **Self-check:** each unfolding is checked to read back as it was
+    imported. One that does not is dropped and the extern kept opaque,
+    before anything is dropped.
+- **Unification:**
+  - **Quantifiers:** a `∀` meets a `Π`, as in Lean, where they are one term
+    (`LeftInverse(f, g)` unfolds to the one, `ULift.up_down` has the
+    other). Quantifiers now also unify part by part.
+  - **Coercions' dependent result types:** a metavariable applied to
+    distinct parameters is solved as Lean's pattern unification solves it.
+    For example `(DFunLikeCoe(e, x): α)` gives `?β x := α`, so `?β := λ x:
+    T ↦ α`. Like unfolding, this runs only after the terms failed to unify
+    as they are, so what unified before keeps its solution and its hash.
+- **Refusals:** found by verifying `Mathlib.Logic.Equiv.Defs`. Before, each
+  of these failed the whole module in Lean.
+  - **Instances built from the arguments:** an imported definition at an
+    instance built from its arguments (`propEquivPUnit`'s `@equivPUnit p
+    (uniqueProp h)`) is refused, as an extern there already was.
+  - **Classical instances:** an instance argument that is a classical one
+    (`Function.extend`'s `dite` at `Classical.propDecidable`) is refused.
+    Lean's search, which the generated Lean leaves the instance to, does
+    not find it outside `open Classical`. `Function.extend` is then an
+    extern, as in 0.64.0.
+  - **Lost universe levels:** a theorem whose universe level only constants'
+    level arguments mention, which its use may lose, is refused. For
+    example `ULift.down_up`, whose statement Lean reduces to `a = a`, losing
+    `r`. A ProofLang constant carries no levels.
+- **Exporter:** for the constants the requested declarations mention, it
+  now exports small definitions' values and their reducibility.
+
 ## 0.64.0
 
 The Lean importer reaches Booleans and linear orders. The round-trip suite

@@ -164,7 +164,10 @@ final class SemanticHasher {
       case IrExtern(:final params, :final type, :final leanName):
         // Identity is the Lean constant plus its declared type — not the
         // ProofLang name — so two externs naming `Nat.Prime` are one
-        // constant, like any other renaming.
+        // constant, like any other renaming. Its unfolding (`value`, since
+        // 0.65.0) is left out: a fact about that constant, which Lean
+        // checks, not a part of what it is (and a bulk import may drop it
+        // without changing any dependent's hash).
         w.tag(_Tag.declExtern);
         w.string(leanName);
         w.telescope(params);
