@@ -1,0 +1,125 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@Tags(['lean'])
+@TestOn('vm')
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:prooflang/src/cli/cli.dart';
+import 'package:prooflang/src/cli/lean_commands.dart';
+import 'package:prooflang/src/lean/lean_project.dart';
+import 'package:test/test.dart';
+
+/// `verify --incremental` (since 0.67.0) against real Lean: a theorem an
+/// earlier build verified, unchanged since, is not proved again (its
+/// record is reused); an edited proof is; a failed one is never reused;
+/// and a theorem citing a reused one is checked against that one's axioms.
+void main() {
+  String? skip;
+  try {
+    hostMathlibLocator().locate();
+  } on LeanSetupError catch (e) {
+    skip = 'no Mathlib v4.36.0 available: ${e.message.split('\n').first}';
+  }
+
+  // `c` cites `a`: with `a` reused, Lean reports the stub among c's axioms.
+  String source({
+    String bProof = 'simp',
+    String cProof = 'exact (a (n + 0)).trans (a n)',
+  }) =>
+      '''
+module Inc
+
+theorem a(n ∈ ℕ): n + 0 = n
+
+proof a:
+    by: simp
+
+theorem b(n ∈ ℕ): 0 + n = n
+
+proof b:
+    by: $bProof
+
+theorem c(n ∈ ℕ): n + 0 + 0 = n
+
+proof c:
+    by: $cProof
+''';
+
+  group('verify --incremental', skip: skip, () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('prooflang_inc_'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    /// Writes [text] as the module and verifies incrementally: each
+    /// theorem's record (by short name) and whether the run succeeded.
+    Future<(Map<String, Map<String, Object?>>, bool)> verify(
+      String text,
+    ) async {
+      File('${dir.path}/Inc.prooflang').writeAsStringSync(text);
+      final out = StringBuffer();
+      final code = await runCli(
+        ['verify', '--incremental', '--format', 'json', dir.path],
+        out: out,
+        err: out,
+      );
+      final json = '$out'.substring('$out'.indexOf('{\n'));
+      final records = (jsonDecode(json) as Map)['records'] as List;
+      return (
+        {
+          for (final r in records.cast<Map<String, Object?>>())
+            (r['declaration'] as String).split('.').last: r,
+        },
+        code == 0,
+      );
+    }
+
+    test('reuses what did not change, and only that', () async {
+      final (first, ok1) = await verify(source());
+      expect(ok1, isTrue, reason: '$first');
+      expect(first.values.where((r) => r['reused'] == true), isEmpty);
+
+      // Nothing changed: all three reused.
+      final (second, ok2) = await verify(source());
+      expect(ok2, isTrue);
+      expect(second.values.every((r) => r['reused'] == true), isTrue);
+
+      // b's proof edited: b proved again, a and c reused.
+      final (third, ok3) = await verify(source(bProof: 'omega'));
+      expect(ok3, isTrue);
+      expect(third['b']!['reused'], isNull);
+      expect(third['a']!['reused'], isTrue);
+      expect(third['c']!['reused'], isTrue);
+
+      // c's proof edited: proved again while `a` is reused, so `a` is an
+      // axiom of the generated Lean; c's axioms are a's, not the stub.
+      final (fourth, ok4) = await verify(
+        source(bProof: 'omega', cProof: 'rw [a (n + 0)]; exact a n'),
+      );
+      expect(ok4, isTrue, reason: '$fourth');
+      expect(fourth['c']!['reused'], isNull);
+      expect(fourth['c']!['status'], 'verified');
+      expect(
+        (fourth['c']!['axioms'] as List).where((x) => '$x'.endsWith('.a')),
+        isEmpty,
+      );
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('a failed proof is never reused', () async {
+      // `0 + n = n` is no `rfl` (Nat's addition recurses on the right).
+      final (first, ok1) = await verify(source(bProof: 'rfl'));
+      expect(ok1, isFalse);
+      expect(first['b']!['status'], 'failed');
+      final (second, ok2) = await verify(source(bProof: 'rfl'));
+      expect(ok2, isFalse);
+      expect(second['b']!['status'], 'failed');
+      expect(second['b']!['reused'], isNull);
+      // The others were verified the first time, and are reused now.
+      expect(second['a']!['reused'], isTrue);
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  });
+}

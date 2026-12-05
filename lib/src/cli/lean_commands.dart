@@ -120,6 +120,7 @@ abstract base class _LeanCommand extends SourceCommand {
     bool certify = false,
     String? searchScriptsFrom,
     bool explain = false,
+    bool incremental = false,
   }) => buildLean(
     modules: c.elaboration.modules,
     sources: sourcesOf(c),
@@ -137,6 +138,7 @@ abstract base class _LeanCommand extends SourceCommand {
       certify: certify,
       searchScriptsFrom: searchScriptsFrom,
       explain: explain,
+      incremental: incremental,
     ),
   );
 }
@@ -194,6 +196,15 @@ final class BuildCommand extends _LeanCommand {
             'lemmas `search` applied, the rewrites); with Lean, the '
             'alternatives `strategy automatic` tried there. Natively, also '
             'the slowest obligations.',
+      )
+      ..addFlag(
+        'incremental',
+        defaultsTo: false,
+        help:
+            'With Lean: do not prove again a theorem an earlier '
+            '--incremental build verified, when neither it nor anything it '
+            'depends on changed since; reuse its record instead (marked '
+            '"earlier build"). Ignored with --certify.',
       )
       ..addFlag(
         'cache',
@@ -354,6 +365,7 @@ final class BuildCommand extends _LeanCommand {
           mathlib: mathlib,
           certify: certify,
           explain: argResults!['explain'] as bool,
+          incremental: argResults!['incremental'] as bool,
         );
       } on LeanSetupError catch (e) {
         err.writeln('prooflang: $e');
@@ -406,7 +418,8 @@ final class BuildCommand extends _LeanCommand {
           VerificationStatus.verified =>
             '✓ verified  ${r.declaration}'
                 '${assumed.isEmpty ? '' : '  (assuming axioms: ${assumed.join(', ')})'}'
-                '$link',
+                '$link'
+                '${r.reused ? '  (earlier build)' : ''}',
           VerificationStatus.failed =>
             '✗ failed    ${r.declaration} — ${r.reason}',
           VerificationStatus.open => '○ open      ${r.declaration} — no proof',

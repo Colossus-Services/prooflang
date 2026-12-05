@@ -1,3 +1,33 @@
+## 0.67.0
+
+Incremental verification. `verify --incremental` (or `build
+--incremental`) does not prove a theorem again when an earlier
+incremental build verified it and nothing it depends on has changed
+since. In an edit-and-verify loop, Lean then elaborates only the proofs
+that changed. On an unchanged rerun of the lists example, the four
+non-mutual theorems were reused and Lean did not run at all (0 compiled,
+1 cached).
+
+- **Keys:** each theorem's key covers its own generated Lean (statement and
+  proof) and its module's base key. The base key covers the toolchain, the
+  module's Lean without any theorem's lines, every theorem's semantic hash
+  (statement) in the module, and the imported modules' base keys. Editing
+  one proof changes one key. Editing a statement or a definition changes
+  every key in its module and downstream.
+- **Generation:** a reused theorem is written as an `axiom` of its
+  statement, which later proofs cite as before. Its record is the earlier
+  one, marked `reused` (*earlier build* in the text report).
+- **Axioms:** a theorem citing a reused one finds the stub among its
+  `#print axioms`, and is checked against the axioms that theorem was
+  verified with instead. `sorryAx` or an undeclared axiom is never hidden.
+- **What is never reused:**
+  - mutual theorems, since a `mutual` block takes no axioms;
+  - failed or open theorems;
+  - any theorem of a module that did not compile, or whose import failed.
+  - `--certify` ignores the flag, because a certificate needs every proof.
+- **Storage:** the cache is `generated/lean/.prooflang-incremental.json`.
+  The default `verify` stays a full build.
+
 ## 0.66.0
 
 Generic mutual theorems run without Lean. The lists example now proves 17

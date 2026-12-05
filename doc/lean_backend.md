@@ -239,6 +239,38 @@ A no-op rebuild of the benchmark runs no Lean at all (*0 compiled, 20 cached*)
 and finishes in about 3 s, including `dart run` startup. Timeouts are never
 cached.
 
+**Incremental verification (since 0.67.0).** With `verify --incremental`
+(or `build --incremental`), Lean does not prove a theorem again when an
+earlier `--incremental` build verified it and its *key* is unchanged.
+- **The key** is a SHA-256 over two things:
+  - the module's *base key*: the toolchain identity, the module's generated
+    Lean without any theorem's lines or the audit, every theorem's
+    semantic hash in the module (its statement), and the base keys of the
+    modules it imports;
+  - the theorem's own generated lines (its statement and proof).
+
+  So editing one proof re-proves that theorem alone. Editing a statement,
+  a definition or anything else in a module re-proves every theorem in it,
+  and in the modules downstream.
+- **Generation:** such a theorem is written as an `axiom` of its
+  statement, which later declarations cite as before. It has no audit, and
+  its record is the earlier one, marked `reused` (*earlier build* in the
+  text report).
+- **Axioms:** a theorem citing it finds the stub among its `#print axioms`
+  and is checked against the axioms the stub was verified with instead. A
+  stub never hides `sorryAx` or an undeclared axiom.
+- **What is never reused:**
+  - a mutual theorem, since a `mutual` block takes no axioms;
+  - a theorem that failed or is open;
+  - any theorem of a module that did not compile at all, or whose import
+    failed.
+- **Storage:** the cache is `generated/lean/.prooflang-incremental.json`,
+  keyed by Lean name.
+- **Certificates:** `--certify` ignores `--incremental`, because a
+  certificate needs every proof.
+
+The default `verify` stays a full build.
+
 **Known noise.** Lake (not Lean) warns that Mathlib "is designed for use with
 the module system; consider adding `module`". Opting generated files into the
 Lean module system would change declaration visibility, and it is not needed

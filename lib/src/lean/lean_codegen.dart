@@ -101,6 +101,13 @@ final class LeanCodegen {
   /// proof costs one run of its steps instead of a whole search.
   final Map<String, String> knownSearchScripts;
 
+  /// Theorems an earlier build verified, whose key is unchanged (`verify
+  /// --incremental`, since 0.67.0): each is written as an `axiom` of its
+  /// statement, which Lean does not prove again and later declarations cite
+  /// as before, and has no audit (its record is the earlier one). A mutual
+  /// theorem never is (a `mutual` block takes no axioms).
+  final Set<ConstRef> stubbedTheorems;
+
   LeanCodegen({
     required this.typeOf,
     required this.structureOf,
@@ -108,6 +115,7 @@ final class LeanCodegen {
     required this.planner,
     this.extraImports = const [],
     this.knownSearchScripts = const {},
+    this.stubbedTheorems = const {},
   });
 
   List<Diagnostic> get diagnostics => planner.diagnostics;
@@ -550,6 +558,24 @@ final class _ModuleWriter {
         });
       case IrTheorem(:final context, :final statement):
         final o = obligations['thm:${d.ref.qualified}']!;
+        if (!d.mutual && gen.stubbedTheorems.contains(d.ref)) {
+          // Verified before, unchanged since: its statement alone, which
+          // the planner still indexes (later proofs cite it as before).
+          _region(span: d.span, declaration: full, () {
+            final scope = _Scope();
+            final binders = _binders(context, scope);
+            _line('-- verified by an earlier build (`verify --incremental`)');
+            _line('axiom $name$binders :');
+            _line('    ${_term(statement, scope)}');
+          });
+          gen.planner.recordTheorem(
+            o.id,
+            d.ref,
+            statement: o.goal,
+            context: o.context,
+          );
+          return;
+        }
         _region(span: d.span, declaration: full, () {
           final scope = _Scope();
           final binders = _binders(context, scope);
