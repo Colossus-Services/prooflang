@@ -1,6 +1,6 @@
 # Lists and rose trees: Lean 4 and ProofLang
 
-Eight theorems about ProofLang's `List` (Lean's), and about a rose tree
+Ten theorems about ProofLang's `List` (Lean's), and about a rose tree
 whose children are a `List` of trees: `Rose(α)` is a *nested* type with a
 parameter, occurring inside `List(Rose(α))`.
 
@@ -10,7 +10,9 @@ parameter, occurring inside `List(Rose(α))`.
 - a tree has at least one node;
 - adding one to every label keeps the size of a tree, and of a list of
   trees;
-- it adds one per node to the sum of the labels, of a tree and of a list.
+- it adds one per node to the sum of the labels, of a tree and of a list;
+- copying a tree, or a list of trees, keeps its number of nodes, at any
+  label type (since 0.66.0: a mutual pair generic in `α`).
 
 `List` is matched on by its constructors, `nil` and `cons(head, tail)`
 (since 0.59.0; Lean's `List.nil` and `List.cons`). The tree functions come
@@ -23,7 +25,7 @@ as one structural recursion through the nesting.
 | File | What it is | Checked by |
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
-| [`Lists.prooflang`](Lists.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (8/8), ProofLang's kernel without Lean (8/8), and `verify --offline` (8/8) |
+| [`Lists.prooflang`](Lists.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (10/10), ProofLang's kernel without Lean (10/10), and `verify --offline` (10/10) |
 | [`ListsAutomated.prooflang`](ListsAutomated.prooflang) | seven of them again, by `strategy induction` (and `count_leaf` by `strategy automatic`) | Lean (7/7), ProofLang's kernel without Lean (7/7), and `verify --offline` (7/7) |
 
 ## Without Lean
@@ -33,6 +35,15 @@ as one structural recursion through the nesting.
 | v0.58.0 | — (`List` had no constructors to match on) | — |
 | v0.59.0 | **11 of 11** | **11 of 11** |
 | v0.62.0 | **15 of 15** (with `root` and `count`) | **15 of 15** |
+| v0.66.0 | **17 of 17** (with `count_copy` and `counts_copies`) | **17 of 17** |
+
+What v0.66.0 added:
+- **Generic mutual theorems.** `count_copy(α: Type, r: Rose(α))` and its
+  sibling share `α`. Without Lean, the group is proved under it: `α` is
+  opened once, the block recursor runs at `Rose α`, and each `match` arm
+  is a minor premise. A call is the field's hypothesis only if it passes
+  `α` on unchanged (`counts_copies α ks`). Before, such a group needed
+  Lean.
 
 What v0.59.0 added:
 - **`List`'s constructors.** A `match` on a list is Lean's `List.rec`,

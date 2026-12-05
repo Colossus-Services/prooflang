@@ -1426,39 +1426,56 @@ final class _ModuleElaborator {
   /// parameters (`t: Tree`, or since 0.56.0 `ts: Seq(Rose)`, a nested
   /// occurrence): the type, its declaration and its parameters; null
   /// otherwise. For [_mutualInductionProof] and [_mutualTactics].
-  ({IrTerm type, IrInductive decl, List<IrTerm> params})? _mutualSubject(
-    IrTheorem t,
-  ) {
-    if (t.context.length != 1 ||
-        t.context.single.kind != ContextKind.variable) {
+  ///
+  /// With [allowShared] (since 0.66.0, for [_mutualTactics]), the variable
+  /// may follow [shared] variables (`α: Type` in `count_copy(α: Type, r:
+  /// Rose(α))`), which the parameters may mention: they are then under
+  /// them, as the variable's type is.
+  ({IrTerm type, IrInductive decl, List<IrTerm> params, int shared})?
+  _mutualSubject(IrTheorem t, {bool allowShared = false}) {
+    final shared = t.context.length - 1;
+    if (shared < 0 ||
+        (shared > 0 && !allowShared) ||
+        t.context.any((e) => e.kind != ContextKind.variable)) {
       return null;
     }
-    final type = _unifier.whnf(t.context.single.binder.type);
+    final type = _unifier.whnf(t.context.last.binder.type);
     final (head, args) = appSpine(type);
     final decl = head is IrConst ? env[head.ref]?.decl : null;
+    // Its loose bound variables are the shared ones (none without).
     if (decl is! IrInductive ||
         decl.indexed ||
         args.length != decl.params.length ||
-        args.any(hasLooseBVars)) {
+        (shared == 0 && args.any(hasLooseBVars))) {
       return null;
     }
-    return (type: type, decl: decl, params: args);
+    return (type: type, decl: decl, params: args, shared: shared);
   }
 
   /// [t], under [under] bound variables of its own and the [params.length]
   /// parameters of an inductive type around them (a constructor's field
-  /// type), with the parameters replaced by [params] (closed, outermost
-  /// first): `Seq(α)`'s `tail: Seq(α)` at `α := Rose`. For [_mutualCases].
+  /// type), with the parameters replaced by [params] (outermost first):
+  /// `Seq(α)`'s `tail: Seq(α)` at `α := Rose`. A parameter's own loose
+  /// bound variables (a mutual group's shared ones, since 0.66.0) are
+  /// shifted past the binders it is put under. For [_mutualCases].
   static IrTerm _atParams(IrTerm t, int under, List<IrTerm> params) {
     if (params.isEmpty) return t;
     final np = params.length;
     return transformTerm(t, (x, depth) {
       if (x is! IrBVar || x.index < depth + under) return null;
       final k = x.index - depth - under;
-      if (k < np) return params[np - 1 - k];
+      if (k < np) return shiftLooseBVars(params[np - 1 - k], depth + under);
       return IrBVar(x.index - np, x.name, span: x.span);
     });
   }
+
+  /// [statement] (under a mutual group's shared variables and a member's
+  /// own variable) at [value] for that variable, under [lift] binders of a
+  /// case (its fields, and hypotheses before): the shared variables'
+  /// indices lifted past them (none without shared ones). For
+  /// [_mutualCases]'s hypotheses and goal.
+  static IrTerm _caseInstance(IrTerm statement, IrTerm value, int lift) =>
+      instantiate(shiftLooseBVars(statement, lift, 1), value);
 
   /// `strategy induction(on = t)` [spec] on the mutual theorem [d] of
   /// [group] (since 0.53.0) as an [IrMutualInductionProof]: each case of
@@ -1539,10 +1556,29 @@ final class _ModuleElaborator {
     List<IrTheorem> group,
     Map<String, ProofDecl> proofs,
   ) {
-    if (_mutualSubject(d) == null) return null;
+    final own = _mutualSubject(d, allowShared: true);
+    if (own == null) return null;
+    // The shared variables (since 0.66.0): the leading ones, the same in
+    // every member (by type); a theorem with others is left out, as one
+    // about no type of the block is.
+    List<IrTerm> sharedTypes(IrTheorem t, int n) => [
+      for (final e in t.context.take(n)) e.binder.type,
+    ];
+    final shared = sharedTypes(d, own.shared);
+    ({IrTerm type, IrInductive decl, List<IrTerm> params, int shared})?
+    subjectOf(IrTheorem t) {
+      final s = _mutualSubject(t, allowShared: true);
+      if (s == null || s.shared != own.shared) return null;
+      final types = sharedTypes(t, s.shared);
+      for (var i = 0; i < types.length; i++) {
+        if (types[i] != shared[i]) return null;
+      }
+      return s;
+    }
+
     final theoremOf = <IrTerm, ConstRef>{};
     for (final t in group) {
-      final s = _mutualSubject(t);
+      final s = subjectOf(t);
       if (s == null) continue;
       if (theoremOf.containsKey(s.type)) return null;
       theoremOf[s.type] = t.ref;
@@ -1551,15 +1587,16 @@ final class _ModuleElaborator {
     final members = <IrMutualMember>[];
     final texts = <ConstRef, String>{};
     for (final t in group) {
-      final s = _mutualSubject(t);
+      final s = subjectOf(t);
       if (s == null) continue;
       members.add(
         IrMutualMember(
           t.ref,
           s.decl.ref,
-          t.context,
+          [t.context.last],
           t.statement,
           _mutualCases(t, s, theoremOf, statementOf),
+          shared: t.context.sublist(0, s.shared),
         ),
       );
       if (proofs[t.ref.name]?.step case TacticStep(:final text)) {
@@ -1599,9 +1636,14 @@ final class _ModuleElaborator {
   /// constructor), each with a hypothesis per field of a type of the block
   /// that a theorem of the group is about ([theoremOf], their statements
   /// [statementOf]). For [_mutualInductionProof].
+  ///
+  /// With shared variables (since 0.66.0), [subjectOf]'s type and
+  /// parameters are under them, and so is every case: they are its
+  /// outermost binders, outside the fields.
   List<IrMutualCase> _mutualCases(
     IrTheorem d,
-    ({IrTerm type, IrInductive decl, List<IrTerm> params}) subjectOf,
+    ({IrTerm type, IrInductive decl, List<IrTerm> params, int shared})
+    subjectOf,
     Map<IrTerm, ConstRef> theoremOf,
     Map<ConstRef, IrTerm> statementOf,
   ) {
@@ -1649,8 +1691,15 @@ final class _ModuleElaborator {
       final hypothesisFields = <int>[];
       final hypothesisTheorems = <ConstRef>[];
       for (var q = 0; q < nf; q++) {
-        final type = _unifier.whnf(fieldTypes[q]);
-        if (hasLooseBVars(type)) continue;
+        final whnf = _unifier.whnf(fieldTypes[q]);
+        // A type mentioning an earlier field is no type of the block; one
+        // mentioning only the shared variables is compared as they are
+        // outside the fields (where the members' types are).
+        if (List.generate(q, (i) => hasLooseBVar(whnf, i)).any((m) => m)) {
+          continue;
+        }
+        final type = shiftLooseBVars(whnf, -q, q);
+        if (subjectOf.shared == 0 && hasLooseBVars(type)) continue;
         final sibling = theoremOf[type];
         if (sibling == null || !inBlock(type)) continue;
         hypothesisFields.add(q);
@@ -1659,25 +1708,27 @@ final class _ModuleElaborator {
       final nh = hypothesisFields.length;
       final hypothesisTypes = [
         for (var h = 0; h < nh; h++)
-          instantiate(
+          _caseInstance(
             statementOf[hypothesisTheorems[h]]!,
             IrBVar(
               nf - 1 - hypothesisFields[h] + h,
               ctor.fields[hypothesisFields[h]].binder.name,
             ),
+            nf + h,
           ),
       ];
       final constructorRef = ConstRef(
         subject.ref.module,
         '${subject.ref.name}.${ctor.name}',
       );
-      final goal = instantiate(
+      final goal = _caseInstance(
         d.statement,
         mkApps(IrConst(constructorRef), [
-          ...params,
+          for (final p in params) shiftLooseBVars(p, nf + nh),
           for (var q = 0; q < nf; q++)
             IrBVar(nf - 1 - q + nh, ctor.fields[q].binder.name),
         ]),
+        nf + nh,
       );
       cases.add(
         IrMutualCase(

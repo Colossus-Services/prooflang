@@ -258,9 +258,16 @@ final class IrMutualInductionProof extends IrProofSpec {
 /// ([IrMutualInductionProof.members]): [theorem], about [inductive], its
 /// context [context] (the one variable), [statement] under it, and its
 /// [cases].
+///
+/// Since 0.66.0, the variable may follow [shared] parameters, the same in
+/// every member of the group (`mutual theorem count_copy(α: Type, r:
+/// Rose(α))`): [context], [statement] and [cases] are then under them,
+/// which stay the outermost binders (the variable's type may mention
+/// them). Empty otherwise, as before.
 final class IrMutualMember {
   final ConstRef theorem;
   final ConstRef inductive;
+  final List<IrContextEntry> shared;
   final List<IrContextEntry> context;
   final IrTerm statement;
   final List<IrMutualCase> cases;
@@ -270,9 +277,11 @@ final class IrMutualMember {
     this.inductive,
     List<IrContextEntry> context,
     this.statement,
-    List<IrMutualCase> cases,
-  ) : context = List.unmodifiable(context),
-      cases = List.unmodifiable(cases);
+    List<IrMutualCase> cases, {
+    List<IrContextEntry> shared = const [],
+  }) : shared = List.unmodifiable(shared),
+       context = List.unmodifiable(context),
+       cases = List.unmodifiable(cases);
 }
 
 /// One case of an [IrMutualInductionProof]: the constructor [constructor],

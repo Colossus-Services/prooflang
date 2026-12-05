@@ -135,4 +135,33 @@ theorem totals_bumps (ks : List (Rose ℕ)) :
     omega
 end
 
+mutual
+/-- A copy of a tree, at any label type. -/
+def copy (α : Type) (r : Rose α) : Rose α :=
+  match r with
+  | .node x ks => .node x (copies α ks)
+def copies (α : Type) (ks : List (Rose α)) : List (Rose α) :=
+  match ks with
+  | [] => []
+  | r :: rest => copy α r :: copies α rest
+end
+
+mutual
+/-- Copying keeps the number of nodes. -/
+theorem count_copy (α : Type) (r : Rose α) : count α (copy α r) = count α r := by
+  match r with
+  | .node x ks =>
+    have ih := counts_copies α ks
+    simp only [copy, count, ih]
+
+theorem counts_copies (α : Type) (ks : List (Rose α)) :
+    counts α (copies α ks) = counts α ks := by
+  match ks with
+  | .nil => simp only [copies]
+  | .cons r rest =>
+    have ih₁ := count_copy α r
+    have ih₂ := counts_copies α rest
+    simp only [copies, counts, ih₁, ih₂]
+end
+
 end ListsBaseline

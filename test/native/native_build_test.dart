@@ -703,6 +703,83 @@ proof b:
     expect(reasons.values.join('\n'), contains('other than on a field'));
   });
 
+  test('a generic mutual block: a call not passing the shared variable on '
+      'is not native (0.66.0)', () async {
+    // `b ℕ []` cites `b` at another type, not the field's hypothesis (which
+    // is `b α f`): circular, as in the test above.
+    await build('''
+module M
+
+inductive Rose(α: Type):
+    node(label: α, kids: List(Rose(α)))
+
+mutual theorem a(α: Type, r: Rose(α)): 1 = 0
+
+mutual theorem b(α: Type, ks: List(Rose(α))): 1 = 0
+
+proof a:
+    by:
+        match r with
+        | .node x ks =>
+          have h := b ℕ []
+          exact h
+
+proof b:
+    by:
+        match ks with
+        | .nil =>
+          have h := b ℕ []
+          exact h
+        | .cons r rest =>
+          have h := a α r
+          exact h
+''');
+    final reasons = unproved();
+    expect(reasons.keys, containsAll(['M.a', 'M.b']));
+    expect(reasons.values.join('\n'), contains('other than on a field'));
+  });
+
+  test('a generic mutual group proves natively (0.66.0)', () async {
+    // The shared `α` is opened once, the block recursor at `Rose α`.
+    final (out, _) = await build('''
+module M
+
+inductive Rose(α: Type):
+    node(label: α, kids: List(Rose(α)))
+
+mutual definition count(α: Type, r: Rose(α)) → ℕ:
+    match r:
+        node(_, ks) ↦ counts(α, ks) + 1
+
+mutual definition counts(α: Type, ks: List(Rose(α))) → ℕ:
+    match ks:
+        nil ↦ 0
+        cons(r, rest) ↦ count(α, r) + counts(α, rest)
+
+mutual theorem count_pos(α: Type, r: Rose(α)): 0 < count(α, r)
+
+mutual theorem counts_nonneg(α: Type, ks: List(Rose(α))): 0 ≤ counts(α, ks)
+
+proof count_pos:
+    by:
+        match r with
+        | .node x ks =>
+          have ih := counts_nonneg α ks
+          simp only [count]
+          omega
+
+proof counts_nonneg:
+    by:
+        match ks with
+        | .nil => simp only [counts]
+        | .cons r rest =>
+          have ih₁ := count_pos α r
+          have ih₂ := counts_nonneg α rest
+          omega
+''');
+    expect(out, contains('2 proved without Lean'), reason: '${unproved()}');
+  });
+
   test('mutual blocks: other blocks as before, comments, nested and inline '
       'arms', () async {
     // Since 0.55.0's review: a mutual theorem's block that is no `match x

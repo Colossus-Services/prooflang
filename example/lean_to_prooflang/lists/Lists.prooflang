@@ -142,3 +142,35 @@ proof totals_bumps:
           have ih₂ := totals_bumps rest
           simp only [bumps, totals, sizes, ih₁, ih₂]
           omega
+
+-- A copy of a tree, at any label type (since 0.66.0, its theorems run
+-- without Lean too: generic in `α`, which the calls pass on).
+mutual definition copy(α: Type, r: Rose(α)) → Rose(α):
+    match r:
+        node(x, ks) ↦ node(x, copies(α, ks))
+
+mutual definition copies(α: Type, ks: List(Rose(α))) → List(Rose(α)):
+    match ks:
+        nil ↦ nil
+        cons(r, rest) ↦ cons(copy(α, r), copies(α, rest))
+
+-- Copying keeps the number of nodes.
+mutual theorem count_copy(α: Type, r: Rose(α)): count(α, copy(α, r)) = count(α, r)
+
+mutual theorem counts_copies(α: Type, ks: List(Rose(α))): counts(α, copies(α, ks)) = counts(α, ks)
+
+proof count_copy:
+    by:
+        match r with
+        | .node x ks =>
+          have ih := counts_copies α ks
+          simp only [copy, count, ih]
+
+proof counts_copies:
+    by:
+        match ks with
+        | .nil => simp only [copies]
+        | .cons r rest =>
+          have ih₁ := count_copy α r
+          have ih₂ := counts_copies α rest
+          simp only [copies, counts, ih₁, ih₂]

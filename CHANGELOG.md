@@ -1,3 +1,28 @@
+## 0.66.0
+
+Generic mutual theorems run without Lean. The lists example now proves 17
+of 17 theorems natively, with Lean, and offline (15 before). It adds
+`count_copy(α: Type, r: Rose(α))` and its sibling, a mutual pair generic
+in the labels.
+
+- **Shared variables:** a `mutual theorem` group whose members share
+  leading variables (`α: Type`) before the one variable they are about
+  is proved by the block recursor under them.
+  - **How:** the variables are opened once as locals, and the recursor runs
+    at the members' types (`Rose α`, `List (Rose α)`). Each `match` arm of
+    a member's `by:` block is a minor premise, closed over the shared
+    variables, and the proof is abstracted over them at the end.
+  - **Hypotheses:** an arm's call of a sibling is that field's hypothesis
+    only when it passes the shared variables on unchanged (`counts_copies α
+    ks`). Any other citation of the group (`b ℕ []`) is circular and
+    refused, as before.
+  - **Membership:** members must agree on the shared variables' types. A
+    theorem with other leading variables is left out of the group, as one
+    about no type of the block already was.
+  - **Before:** such a group needed Lean (`unknown name`).
+- **Not changed:** `strategy induction` on a mutual theorem still requires
+  one variable alone, and reports an error otherwise.
+
 ## 0.65.0
 
 The Lean importer unfolds definitions where Lean does. The round-trip suite
