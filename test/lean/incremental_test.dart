@@ -27,18 +27,24 @@ void main() {
   }
 
   // `c` cites `a`: with `a` reused, Lean reports the stub among c's axioms.
+  // [aLast] declares `a` after `c` instead (where `c` cannot cite it).
   String source({
+    String aProof = 'simp',
     String bProof = 'simp',
     String cProof = 'exact (a (n + 0)).trans (a n)',
-  }) =>
-      '''
-module Inc
-
+    bool aLast = false,
+  }) {
+    final a =
+        '''
 theorem a(n ∈ ℕ): n + 0 = n
 
 proof a:
-    by: simp
+    by: $aProof
+''';
+    return '''
+module Inc
 
+${aLast ? '' : a}
 theorem b(n ∈ ℕ): 0 + n = n
 
 proof b:
@@ -48,7 +54,9 @@ theorem c(n ∈ ℕ): n + 0 + 0 = n
 
 proof c:
     by: $cProof
-''';
+
+${aLast ? a : ''}''';
+  }
 
   group('verify --incremental', skip: skip, () {
     late Directory dir;
@@ -107,6 +115,30 @@ proof c:
         (fourth['c']!['axioms'] as List).where((x) => '$x'.endsWith('.a')),
         isEmpty,
       );
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('a theorem citing one whose proof broke is proved again', () async {
+      final (_, ok1) = await verify(source());
+      expect(ok1, isTrue);
+      // `a` now uses `sorry`: `c`, which cites it, must not keep its
+      // earlier verdict (a full build fails it: `sorryAx` through `a`).
+      final (second, ok2) = await verify(source(aProof: 'sorry'));
+      expect(ok2, isFalse);
+      expect(second['a']!['status'], 'failed');
+      expect(second['c']!['reused'], isNull);
+      expect(second['c']!['status'], 'failed');
+      // `b` cites nothing that changed: reused.
+      expect(second['b']!['reused'], isTrue);
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('moving a theorem proves again what may cite it', () async {
+      final (_, ok1) = await verify(source());
+      expect(ok1, isTrue);
+      // `a` after `c`: `c` cannot cite it any more (a full build fails it).
+      final (second, ok2) = await verify(source(aLast: true));
+      expect(ok2, isFalse);
+      expect(second['c']!['reused'], isNull);
+      expect(second['c']!['status'], 'failed');
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test('a failed proof is never reused', () async {

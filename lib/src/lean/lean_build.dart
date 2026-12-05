@@ -300,22 +300,23 @@ Future<LeanBuildResult> buildLean({
       explain: options.explain,
       stubbedAxioms: stubbedAxioms,
     );
-    // The module's reused records, in declaration order with the rest. A
-    // module that did not compile at all checked nothing this time: they
-    // fail as the others do, rather than stand on an earlier build.
-    final ran = result.failedImport == null && !result.timedOut;
+    // The module's reused records, in declaration order with the rest. They
+    // stand only if Lean ran the whole module (compiled, no error outside a
+    // declaration, its end marker reported): otherwise its stubs may not
+    // even have been read, and they fail as the others do, rather than
+    // stand on an earlier build (and their entries go).
     final reusedHere = [
       for (final o in modules[i].obligations)
         if (o.origin case TheoremOrigin(:final theorem)
             when reusedRecords.containsKey(theorem))
-          ran
+          v.ranToEnd
               ? _asReused(reusedRecords[theorem]!, o.id)
               : VerificationRecord(
                   obligationId: o.id,
                   declaration: theorem.qualified,
                   leanName: LeanNames.declaration(theorem),
                   status: VerificationStatus.failed,
-                  reason: 'not checked: the module did not compile',
+                  reason: 'not checked: Lean did not run the whole module',
                 ),
     ];
     records.addAll(
@@ -508,15 +509,27 @@ final class _BuildCache {
 /// mutual one, which a `mutual` block keeps), from the full generation
 /// [outputs] of [modules] (in dependency order): a SHA-256 over
 /// - its module's *base key*: the toolchain identity, the module's
-///   generated Lean without any theorem's lines or the audit (its
-///   definitions, structures, instances, externs, and the generator's
-///   version line), every theorem's semantic hash in the module (its
+///   generated Lean with each theorem's lines replaced by a placeholder
+///   line and without the audit (its definitions, structures, instances,
+///   externs, the generator's version line, and where each theorem is),
+///   every theorem's semantic hash in the module in declaration order (its
 ///   statement: what a proof citing it sees), and the base keys of the
 ///   modules it imports;
-/// - and its own generated lines (its statement and its proof).
+/// - its own generated lines (its statement and its proof);
+/// - and the keys of the earlier theorems (of its module, or of an earlier
+///   one) its lines mention by name: a theorem it may cite, whose proof
+///   (and so whose axioms, or failure) is then part of its own verdict.
+///   Over-approximated (a local variable named like a theorem counts too),
+///   never under: Lean's tactics use a theorem of the project only when
+///   its name is written.
 ///
-/// So editing a proof changes that theorem's key alone; a statement, every
-/// key in its module and downstream; anything else in a module, the same.
+/// So editing a proof changes that theorem's key and those of the
+/// theorems citing it; a statement, every key in its module and
+/// downstream; anything else in a module, or moving a theorem, the same.
+///
+/// [buildLean] calls it on the full generation (no stubs: the text an
+/// earlier build verified), to choose which theorems to stub and to key
+/// [_IncrementalCache.update].
 Map<ConstRef, String> _theoremKeys(
   List<IrModule> modules,
   List<LeanModuleOutput> outputs,
@@ -524,7 +537,12 @@ Map<ConstRef, String> _theoremKeys(
   String digest(List<String> parts) =>
       sha256.convert(utf8.encode(parts.join('\u0000'))).toString();
   final baseKeys = <String, String>{};
+  // Every theorem's key, mutual ones included (others may cite them).
   final keys = <ConstRef, String>{};
+  final mutual = <ConstRef>{};
+  // The theorems keyed so far (earlier ones), by the names a proof may
+  // write: the Lean name's last component and the full Lean name.
+  final earlier = <(String, String, ConstRef)>[];
   for (var i = 0; i < modules.length; i++) {
     final module = modules[i];
     final output = outputs[i];
@@ -549,35 +567,57 @@ Map<ConstRef, String> _theoremKeys(
       );
     }
     final lines = output.text.split('\n');
-    final ofTheorem = List<bool>.filled(lines.length, false);
-    for (final (start, end) in regions.values) {
+    // The theorem each line belongs to (null: none).
+    final theoremAt = List<String?>.filled(lines.length, null);
+    for (final MapEntry(key: name, value: (start, end)) in regions.entries) {
       for (var l = start; l <= end && l <= lines.length; l++) {
-        ofTheorem[l - 1] = true;
+        theoremAt[l - 1] = name;
       }
     }
     final base = [
       for (var l = 0; l < lines.length; l++)
-        if (!ofTheorem[l] && !lines[l].startsWith('#print axioms')) lines[l],
-    ].join('\n');
+        if (theoremAt[l] case final name?)
+          // One placeholder per theorem, where it is.
+          if (l == 0 || theoremAt[l - 1] != name) '⟨theorem $name⟩' else null
+        else if (!lines[l].startsWith('#print axioms'))
+          lines[l],
+    ].nonNulls.join('\n');
     final baseKey = digest([
       LeanToolchain.identity,
       base,
-      ...([for (final t in theorems) module.hashes[t.ref] ?? ''])..sort(),
+      for (final t in theorems) module.hashes[t.ref] ?? '',
       for (final imported in module.imports) baseKeys[imported] ?? '',
     ]);
     baseKeys[module.name] = baseKey;
     for (final t in theorems) {
-      if (t.mutual) continue;
-      final region = regions[LeanNames.declaration(t.ref)];
+      final leanName = LeanNames.declaration(t.ref);
+      final region = regions[leanName];
       if (region == null) continue;
       final (start, end) = region;
+      final text = lines
+          .sublist(start - 1, end.clamp(start - 1, lines.length))
+          .join('\n');
+      // The names written: whole tokens, and their dotted components.
+      final tokens = <String>{
+        for (final token in text.split(
+          RegExp(r"[\s()\[\]{},;:⟨⟩@!←→=+*\-<>]+"),
+        ))
+          if (token.isNotEmpty) ...[token, ...token.split('.')],
+      };
       keys[t.ref] = digest([
         baseKey,
-        lines.sublist(start - 1, end.clamp(start - 1, lines.length)).join('\n'),
+        text,
+        for (final (short, full, ref) in earlier)
+          if (tokens.contains(short) || tokens.contains(full)) keys[ref]!,
       ]);
+      if (t.mutual) mutual.add(t.ref);
+      earlier.add((LeanNames.component(t.ref.name), leanName, t.ref));
     }
   }
-  return keys;
+  return {
+    for (final MapEntry(:key, :value) in keys.entries)
+      if (!mutual.contains(key)) key: value,
+  };
 }
 
 /// [record] (an earlier build's) as this build's record of obligation
@@ -612,14 +652,24 @@ List<VerificationRecord> _inObligationOrder(
 /// it was verified at ([_theoremKeys]) and its record. A theorem whose key
 /// is the same now is not proved again; one that failed, or whose module
 /// was built and no longer has it verified, has no entry. Entries of
-/// modules not built this time stay (their keys decide when they are).
+/// modules not built or not checked this time stay (their keys decide
+/// when they are).
+///
+/// A `strategy search` theorem is proved once more after it is first
+/// verified: its key is from a generation without the script the search
+/// found, and the next generation replays that script (other lines, so
+/// another key). From then on it is reused like any other.
 final class _IncrementalCache {
   static const _version = 1;
 
   final String path;
-  final Map<String, Object?> _entries;
 
-  _IncrementalCache(this.path, this._entries);
+  /// Lean name → `{key, record}` (the record's JSON): what earlier builds
+  /// verified, read from [path] once and written back by [update], so a
+  /// build reuses a theorem without proving it.
+  final Map<String, Object?> _theoremEntriesCache;
+
+  _IncrementalCache(this.path, this._theoremEntriesCache);
 
   factory _IncrementalCache.load(String dir) {
     final file = File(p.join(dir, '.prooflang-incremental.json'));
@@ -637,7 +687,7 @@ final class _IncrementalCache {
   /// The record theorem [leanName] was verified with at [key], or null
   /// (another key, no entry, or not verified).
   VerificationRecord? verified(String leanName, String key) {
-    final e = _entries[leanName];
+    final e = _theoremEntriesCache[leanName];
     if (e is! Map || e['key'] != key) return null;
     try {
       final record = VerificationRecord.fromJson((e['record'] as Map).cast());
@@ -647,21 +697,24 @@ final class _IncrementalCache {
     }
   }
 
-  /// Records this build's verdict on every theorem of [keys]: the verified
-  /// ones (reused included) at their key, the others removed; then saves.
+  /// Records this build's verdict on every theorem of [keys] it has one
+  /// on: the verified ones (reused included) at their key, the others
+  /// removed. A theorem with no record (its module never checked: Lean
+  /// could not be set up for it) keeps its entry. Then saves.
   void update(Map<ConstRef, String> keys, List<VerificationRecord> records) {
     final byLeanName = {for (final r in records) r.leanName: r};
     for (final MapEntry(key: theorem, value: key) in keys.entries) {
       final leanName = LeanNames.declaration(theorem);
       final r = byLeanName[leanName];
-      if (r == null || r.status != VerificationStatus.verified) {
-        _entries.remove(leanName);
+      if (r == null) continue;
+      if (r.status != VerificationStatus.verified) {
+        _theoremEntriesCache.remove(leanName);
         continue;
       }
       final stored = r.toJson()..remove('reused');
-      _entries[leanName] = {'key': key, 'record': stored};
+      _theoremEntriesCache[leanName] = {'key': key, 'record': stored};
     }
-    final sorted = SplayTreeMap<String, Object?>.of(_entries);
+    final sorted = SplayTreeMap<String, Object?>.of(_theoremEntriesCache);
     File(path).writeAsStringSync(
       '${const JsonEncoder.withIndent('  ').convert({'version': _version, 'theorems': sorted})}\n',
     );

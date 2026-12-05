@@ -172,10 +172,18 @@ final class ModuleVerification {
   /// run (from keyed found-messages), for the build's search cache.
   final Map<String, String> foundScripts;
 
+  /// Whether Lean ran the whole module (since 0.67.0): it compiled, had no
+  /// error outside an audited declaration, and reported its end marker
+  /// ([moduleEndMarker], written when theorems are stubbed). What an
+  /// earlier build verified stands only then (`--incremental`): otherwise
+  /// the module's stubs may not even have been read.
+  final bool ranToEnd;
+
   ModuleVerification(
     List<VerificationRecord> records,
     List<Diagnostic> diagnostics, {
     Map<String, String> foundScripts = const {},
+    this.ranToEnd = false,
   }) : records = List.unmodifiable(records),
        diagnostics = List.unmodifiable(diagnostics),
        foundScripts = Map.unmodifiable(foundScripts);
@@ -472,5 +480,14 @@ ModuleVerification verifyModule(
     }
     records.add(record(a, VerificationStatus.verified, axioms: axioms));
   }
-  return ModuleVerification(records, diagnostics, foundScripts: foundScripts);
+  return ModuleVerification(
+    records,
+    diagnostics,
+    foundScripts: foundScripts,
+    ranToEnd:
+        moduleErrors.isEmpty &&
+        result.messages.any(
+          (m) => m.isInfo && m.text.contains(moduleEndMarker),
+        ),
+  );
 }

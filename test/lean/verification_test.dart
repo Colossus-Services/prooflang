@@ -116,6 +116,34 @@ void main() {
       expect(stubbed.text, isNot(contains('#print axioms M.good')));
     });
 
+    test('the module ran to its end only with the marker and no module '
+        'error', () {
+      ModuleVerification run(List<LeanMessage> messages) => verifyModule(
+        out,
+        ModuleCompileResult(messages: messages, exitCode: 0),
+        source: source,
+        declaredAxioms: const {},
+      );
+      final marker = LeanMessage(
+        severity: 'information',
+        line: 200,
+        column: 0,
+        text: '"$moduleEndMarker"',
+      );
+      final audits = [axioms('good', []), axioms('bad', [])];
+      expect(run([...audits, marker]).ranToEnd, isTrue);
+      // Killed before the end: no marker.
+      expect(run(audits).ranToEnd, isFalse);
+      // An error outside any audited declaration (line 1: the header).
+      final moduleError = LeanMessage(
+        severity: 'error',
+        line: 1,
+        column: 0,
+        text: 'unterminated comment',
+      );
+      expect(run([...audits, moduleError, marker]).ranToEnd, isFalse);
+    });
+
     test('a record round-trips its reused mark, only when set', () {
       final reused = VerificationRecord(
         obligationId: 'o',

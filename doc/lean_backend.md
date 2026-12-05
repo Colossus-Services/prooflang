@@ -242,16 +242,22 @@ cached.
 **Incremental verification (since 0.67.0).** With `verify --incremental`
 (or `build --incremental`), Lean does not prove a theorem again when an
 earlier `--incremental` build verified it and its *key* is unchanged.
-- **The key** is a SHA-256 over two things:
+- **The key** is a SHA-256 over three things:
   - the module's *base key*: the toolchain identity, the module's generated
-    Lean without any theorem's lines or the audit, every theorem's
-    semantic hash in the module (its statement), and the base keys of the
-    modules it imports;
-  - the theorem's own generated lines (its statement and proof).
+    Lean with a placeholder where each theorem is and without the audit,
+    every theorem's semantic hash in declaration order (its statement), and
+    the base keys of the modules it imports;
+  - the theorem's own generated lines (its statement and proof);
+  - the keys of the earlier theorems those lines name (theorems it may
+    cite, whose proofs are part of its verdict). This over-approximates:
+    a local variable named like a theorem counts too.
 
-  So editing one proof re-proves that theorem alone. Editing a statement,
-  a definition or anything else in a module re-proves every theorem in it,
-  and in the modules downstream.
+  So editing one proof re-proves that theorem and those citing it. Editing
+  a statement, a definition or anything else in a module, or moving a
+  theorem, re-proves every theorem in it, and in the modules downstream.
+- **Whole module:** a reused record stands only if Lean ran the whole
+  module. The stubbed module ends with `#eval` of a marker, which must be
+  reported, and there must be no error outside a declaration.
 - **Generation:** such a theorem is written as an `axiom` of its
   statement, which later declarations cite as before. It has no audit, and
   its record is the earlier one, marked `reused` (*earlier build* in the

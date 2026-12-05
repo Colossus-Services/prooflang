@@ -27,6 +27,11 @@ final class UnsupportedConstructError extends Error {
   String toString() => 'UnsupportedConstructError: $message';
 }
 
+/// What the generated Lean prints last when it has stubbed theorems
+/// (`#eval` of this string, since 0.67.0): its message shows Lean read the
+/// whole file, so the stubs stand. For `ModuleVerification.ranToEnd`.
+const moduleEndMarker = 'ProofLang: end of module';
+
 /// A declaration whose axioms the kernel audit checks: one per obligation.
 @immutable
 final class AuditTarget {
@@ -232,6 +237,14 @@ final class _ModuleWriter {
       for (final a in _audits) {
         _line('#print axioms ${a.leanName}');
       }
+    }
+    // With stubs, the end marker (only then: other modules' text, and so
+    // their goldens and build keys, stay as they were).
+    if (module.decls.any(
+      (d) => d is IrTheorem && !d.mutual && gen.stubbedTheorems.contains(d.ref),
+    )) {
+      _line();
+      _line('#eval "$moduleEndMarker"');
     }
     return LeanModuleOutput(
       proofLangModule: module.name,

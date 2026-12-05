@@ -8,12 +8,21 @@ that changed. On an unchanged rerun of the lists example, the four
 non-mutual theorems were reused and Lean did not run at all (0 compiled,
 1 cached).
 
-- **Keys:** each theorem's key covers its own generated Lean (statement and
-  proof) and its module's base key. The base key covers the toolchain, the
-  module's Lean without any theorem's lines, every theorem's semantic hash
-  (statement) in the module, and the imported modules' base keys. Editing
-  one proof changes one key. Editing a statement or a definition changes
-  every key in its module and downstream.
+- **Keys:** each theorem's key covers three things:
+  - its own generated Lean (statement and proof);
+  - the keys of the earlier theorems its Lean names, which it may cite, so
+    their proofs (and axioms, or failure) count too;
+  - its module's base key: the toolchain, the module's Lean with a
+    placeholder where each theorem is, every theorem's semantic hash
+    (statement) in declaration order, and the imported modules' base keys.
+
+  Editing a proof re-proves that theorem and those citing it. Editing a
+  statement or a definition, or moving a theorem, re-proves its module and
+  everything downstream.
+- **Whole module:** a reused record stands only if Lean ran the whole
+  module. With stubs, the module ends with an `#eval` marker, which must be
+  reported, and there must be no error outside a declaration. Otherwise
+  the stubs fail too, and their entries are dropped.
 - **Generation:** a reused theorem is written as an `axiom` of its
   statement, which later proofs cite as before. Its record is the earlier
   one, marked `reused` (*earlier build* in the text report).
