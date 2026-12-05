@@ -77,6 +77,11 @@ final class VerificationRecord {
   /// For [Checker.prooflangKernel]: how the statement was linked.
   final StatementLink? link;
 
+  /// Verified by an earlier build and not checked again (`verify
+  /// --incremental`, since 0.67.0): nothing it depends on changed since
+  /// (its key, `lean_build.dart`'s `_IncrementalCache`).
+  final bool reused;
+
   VerificationRecord({
     required this.obligationId,
     required this.declaration,
@@ -88,6 +93,7 @@ final class VerificationRecord {
     List<String> searchScripts = const [],
     this.checker = Checker.lean,
     this.link,
+    this.reused = false,
   }) : searchScripts = List.unmodifiable(searchScripts),
        axioms = List.unmodifiable(axioms),
        toolchain = toolchain ?? LeanToolchain.identity;
@@ -110,6 +116,8 @@ final class VerificationRecord {
     // Only when not Lean, so Lean records keep their format.
     if (checker != Checker.lean) 'checker': checker.name,
     'link': ?link?.name,
+    // Only when set, so other records keep their format.
+    if (reused) 'reused': true,
   };
 
   static VerificationRecord fromJson(Map<String, Object?> j) =>
@@ -129,6 +137,7 @@ final class VerificationRecord {
           final String l => StatementLink.values.byName(l),
           _ => null,
         },
+        reused: j['reused'] == true,
       );
 }
 
@@ -163,10 +172,18 @@ final class ModuleVerification {
   /// run (from keyed found-messages), for the build's search cache.
   final Map<String, String> foundScripts;
 
+  /// Whether Lean ran the whole module (since 0.67.0): it compiled, had no
+  /// error outside an audited declaration, and reported its end marker
+  /// ([moduleEndMarker], written when theorems are stubbed). What an
+  /// earlier build verified stands only then (`--incremental`): otherwise
+  /// the module's stubs may not even have been read.
+  final bool ranToEnd;
+
   ModuleVerification(
     List<VerificationRecord> records,
     List<Diagnostic> diagnostics, {
     Map<String, String> foundScripts = const {},
+    this.ranToEnd = false,
   }) : records = List.unmodifiable(records),
        diagnostics = List.unmodifiable(diagnostics),
        foundScripts = Map.unmodifiable(foundScripts);
@@ -257,12 +274,19 @@ String _portfolioMessage(
 /// Since 0.37.0 an error in a claim is named by it, and with [explain] an
 /// error on a `strategy automatic` portfolio lists the alternatives Lean
 /// tried (up to the one reported) as hints.
+///
+/// [stubbedAxioms] (since 0.67.0, `verify --incremental`): the theorems an
+/// earlier build verified, generated as axioms of their statements this
+/// time (by Lean name), each with the axioms it was verified with. A
+/// theorem citing one reports the stub among its axioms; it stands for
+/// those, so the rules apply to them instead.
 ModuleVerification verifyModule(
   LeanModuleOutput module,
   ModuleCompileResult result, {
   required SourceFile source,
   required Set<String> declaredAxioms,
   bool explain = false,
+  Map<String, List<String>> stubbedAxioms = const {},
 }) {
   final diagnostics = <Diagnostic>[];
   final moduleSpan = source.span(0, 0);
@@ -389,7 +413,13 @@ ModuleVerification verifyModule(
   for (final a in module.audits) {
     final span = a.obligation.span ?? moduleSpan;
     final errors = [...?errorsOf[a.leanName], ...moduleErrors];
-    final axioms = axiomsOf[a.leanName];
+    // A stub's axioms are those it was verified with (in order, once each).
+    final axioms = switch (axiomsOf[a.leanName]) {
+      final reported? => {
+        for (final ax in reported) ...(stubbedAxioms[ax] ?? [ax]),
+      }.toList(),
+      null => null,
+    };
     if (errors.isNotEmpty) {
       final first = errors.first;
       final claim = module.sourceMap.claimAt(first.line);
@@ -450,5 +480,14 @@ ModuleVerification verifyModule(
     }
     records.add(record(a, VerificationStatus.verified, axioms: axioms));
   }
-  return ModuleVerification(records, diagnostics, foundScripts: foundScripts);
+  return ModuleVerification(
+    records,
+    diagnostics,
+    foundScripts: foundScripts,
+    ranToEnd:
+        moduleErrors.isEmpty &&
+        result.messages.any(
+          (m) => m.isInfo && m.text.contains(moduleEndMarker),
+        ),
+  );
 }

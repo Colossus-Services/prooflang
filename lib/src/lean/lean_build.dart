@@ -55,6 +55,11 @@ final class LeanBuildOptions {
   /// the alternatives Lean tried there.
   final bool explain;
 
+  /// `--incremental` (since 0.67.0): a theorem an earlier build verified,
+  /// whose key is unchanged, is not proved again (`_IncrementalCache`).
+  /// Ignored with [certify], whose certificate needs every proof.
+  final bool incremental;
+
   const LeanBuildOptions({
     required this.outputDir,
     this.sharedPackages,
@@ -65,6 +70,7 @@ final class LeanBuildOptions {
     this.certify = false,
     this.searchScriptsFrom,
     this.explain = false,
+    this.incremental = false,
   });
 }
 
@@ -111,24 +117,52 @@ Future<LeanBuildResult> buildLean({
   required IrExtern? Function(ConstRef ref) externOf,
   required LeanBuildOptions options,
 }) async {
-  final planner = ProofPlanner();
   final searchCache = options.searchScriptsFrom != null
       ? _SearchScriptCache.loadFile(options.searchScriptsFrom!)
       : _SearchScriptCache.load(options.outputDir);
   // What code generation replays (the store grows during the build).
   final scriptsUsed = Map<String, String>.of(searchCache.scripts);
-  final codegen = LeanCodegen(
-    typeOf: typeOf,
-    structureOf: structureOf,
-    externOf: externOf,
-    planner: planner,
-    extraImports: options.extraImports,
-    knownSearchScripts: searchCache.scripts,
-  );
-  final outputs = [
-    for (final m in modules)
-      codegen.generate(m, sourcePath: sources[m.name]!.uri),
-  ];
+  // Every module's Lean, with [stubs] written as axioms: a fresh planner
+  // and generator each time, as generation records what it writes.
+  (LeanCodegen, List<LeanModuleOutput>) generate(Set<ConstRef> stubs) {
+    final codegen = LeanCodegen(
+      typeOf: typeOf,
+      structureOf: structureOf,
+      externOf: externOf,
+      planner: ProofPlanner(),
+      extraImports: options.extraImports,
+      knownSearchScripts: searchCache.scripts,
+      stubbedTheorems: stubs,
+    );
+    return (
+      codegen,
+      [
+        for (final m in modules)
+          codegen.generate(m, sourcePath: sources[m.name]!.uri),
+      ],
+    );
+  }
+
+  var (codegen, outputs) = generate(const {});
+  // `--incremental` (since 0.67.0): a theorem an earlier build verified,
+  // with the same key now (nothing it depends on changed), is written as
+  // an axiom and keeps its record. Keys come from the full generation, the
+  // one an earlier build verified. Never with a certificate, which needs
+  // every proof.
+  final incremental = options.incremental && options.runLean && !options.certify
+      ? _IncrementalCache.load(options.outputDir)
+      : null;
+  final theoremKeys = incremental == null
+      ? const <ConstRef, String>{}
+      : _theoremKeys(modules, outputs);
+  final reusedRecords = <ConstRef, VerificationRecord>{
+    if (incremental != null)
+      for (final MapEntry(key: theorem, value: key) in theoremKeys.entries)
+        theorem: ?incremental.verified(LeanNames.declaration(theorem), key),
+  };
+  if (reusedRecords.isNotEmpty) {
+    (codegen, outputs) = generate(reusedRecords.keys.toSet());
+  }
   // The search tactic's module, compiled first (its dependents wait on it
   // like on any import) but never verified: it holds no ProofLang
   // declarations.
@@ -236,8 +270,15 @@ Future<LeanBuildResult> buildLean({
     }
   }
 
+  // A stubbed theorem, by Lean name → the axioms it was verified with: a
+  // theorem citing it is checked against those ([verifyModule]).
+  final stubbedAxioms = {
+    for (final MapEntry(:key, :value) in reusedRecords.entries)
+      LeanNames.declaration(key): value.axioms,
+  };
   final records = <VerificationRecord>[];
-  for (final out in outputs) {
+  for (var i = 0; i < outputs.length; i++) {
+    final out = outputs[i];
     final ModuleCompileResult result;
     try {
       result = await futures[out.leanModule]!;
@@ -257,13 +298,36 @@ Future<LeanBuildResult> buildLean({
       source: sources[out.proofLangModule]!,
       declaredAxioms: declaredAxioms,
       explain: options.explain,
+      stubbedAxioms: stubbedAxioms,
     );
-    records.addAll(v.records);
+    // The module's reused records, in declaration order with the rest. They
+    // stand only if Lean ran the whole module (compiled, no error outside a
+    // declaration, its end marker reported): otherwise its stubs may not
+    // even have been read, and they fail as the others do, rather than
+    // stand on an earlier build (and their entries go).
+    final reusedHere = [
+      for (final o in modules[i].obligations)
+        if (o.origin case TheoremOrigin(:final theorem)
+            when reusedRecords.containsKey(theorem))
+          v.ranToEnd
+              ? _asReused(reusedRecords[theorem]!, o.id)
+              : VerificationRecord(
+                  obligationId: o.id,
+                  declaration: theorem.qualified,
+                  leanName: LeanNames.declaration(theorem),
+                  status: VerificationStatus.failed,
+                  reason: 'not checked: Lean did not run the whole module',
+                ),
+    ];
+    records.addAll(
+      _inObligationOrder(modules[i], [...v.records, ...reusedHere]),
+    );
     diagnostics.addAll(v.diagnostics);
     searchCache.addAll(v.foundScripts);
   }
   cache.save();
   searchCache.save();
+  incremental?.update(theoremKeys, records);
   int? certified;
   String? certificateError;
   if (options.certify) {
@@ -437,6 +501,222 @@ final class _BuildCache {
     final sorted = SplayTreeMap<String, Object?>.of(_entries);
     File(path).writeAsStringSync(
       '${const JsonEncoder.withIndent('  ').convert({'version': _version, 'modules': sorted})}\n',
+    );
+  }
+}
+
+/// The key of each theorem `--incremental` may reuse (since 0.67.0; not a
+/// mutual one, which a `mutual` block keeps), from the full generation
+/// [outputs] of [modules] (in dependency order): a SHA-256 over
+/// - its module's *base key*: the toolchain identity, the module's
+///   generated Lean with each theorem's lines replaced by a placeholder
+///   line and without the audit (its definitions, structures, instances,
+///   externs, the generator's version line, and where each theorem is),
+///   every theorem's semantic hash in the module in declaration order (its
+///   statement: what a proof citing it sees), and the base keys of the
+///   modules it imports;
+/// - its own generated lines (its statement and its proof);
+/// - and the keys of the earlier theorems (of its module, or of an earlier
+///   one) its lines mention by name: a theorem it may cite, whose proof
+///   (and so whose axioms, or failure) is then part of its own verdict.
+///   Over-approximated (a local variable named like a theorem counts too),
+///   never under: Lean's tactics use a theorem of the project only when
+///   its name is written.
+///
+/// So editing a proof changes that theorem's key and those of the
+/// theorems citing it; a statement, every key in its module and
+/// downstream; anything else in a module, or moving a theorem, the same.
+///
+/// [buildLean] calls it on the full generation (no stubs: the text an
+/// earlier build verified), to choose which theorems to stub and to key
+/// [_IncrementalCache.update].
+Map<ConstRef, String> _theoremKeys(
+  List<IrModule> modules,
+  List<LeanModuleOutput> outputs,
+) {
+  String digest(List<String> parts) =>
+      sha256.convert(utf8.encode(parts.join('\u0000'))).toString();
+  final baseKeys = <String, String>{};
+  // Every theorem's key, mutual ones included (others may cite them).
+  final keys = <ConstRef, String>{};
+  final mutual = <ConstRef>{};
+  // The theorems keyed so far (earlier ones), by the names a proof may
+  // write: the Lean name's last component and the full Lean name.
+  final earlier = <(String, String, ConstRef)>[];
+  for (var i = 0; i < modules.length; i++) {
+    final module = modules[i];
+    final output = outputs[i];
+    final theorems = [
+      for (final d in module.decls)
+        if (d is IrTheorem) d,
+    ];
+    final byLeanName = {
+      for (final t in theorems) LeanNames.declaration(t.ref): t,
+    };
+    // Each theorem's lines (1-based, inclusive), from its declaration
+    // region in the source map.
+    final regions = <String, (int, int)>{};
+    for (final e in output.sourceMap.entries) {
+      final name = e.declaration;
+      if (e.kind != SourceMapKind.declaration || name == null) continue;
+      if (!byLeanName.containsKey(name)) continue;
+      final (start, end) = regions[name] ?? (e.leanStartLine, e.leanEndLine);
+      regions[name] = (
+        e.leanStartLine < start ? e.leanStartLine : start,
+        e.leanEndLine > end ? e.leanEndLine : end,
+      );
+    }
+    final lines = output.text.split('\n');
+    // The theorem each line belongs to (null: none).
+    final theoremAt = List<String?>.filled(lines.length, null);
+    for (final MapEntry(key: name, value: (start, end)) in regions.entries) {
+      for (var l = start; l <= end && l <= lines.length; l++) {
+        theoremAt[l - 1] = name;
+      }
+    }
+    final base = [
+      for (var l = 0; l < lines.length; l++)
+        if (theoremAt[l] case final name?)
+          // One placeholder per theorem, where it is.
+          if (l == 0 || theoremAt[l - 1] != name) '⟨theorem $name⟩' else null
+        else if (!lines[l].startsWith('#print axioms'))
+          lines[l],
+    ].nonNulls.join('\n');
+    final baseKey = digest([
+      LeanToolchain.identity,
+      base,
+      for (final t in theorems) module.hashes[t.ref] ?? '',
+      for (final imported in module.imports) baseKeys[imported] ?? '',
+    ]);
+    baseKeys[module.name] = baseKey;
+    for (final t in theorems) {
+      final leanName = LeanNames.declaration(t.ref);
+      final region = regions[leanName];
+      if (region == null) continue;
+      final (start, end) = region;
+      final text = lines
+          .sublist(start - 1, end.clamp(start - 1, lines.length))
+          .join('\n');
+      // The names written: whole tokens, and their dotted components.
+      final tokens = <String>{
+        for (final token in text.split(
+          RegExp(r"[\s()\[\]{},;:⟨⟩@!←→=+*\-<>]+"),
+        ))
+          if (token.isNotEmpty) ...[token, ...token.split('.')],
+      };
+      keys[t.ref] = digest([
+        baseKey,
+        text,
+        for (final (short, full, ref) in earlier)
+          if (tokens.contains(short) || tokens.contains(full)) keys[ref]!,
+      ]);
+      if (t.mutual) mutual.add(t.ref);
+      earlier.add((LeanNames.component(t.ref.name), leanName, t.ref));
+    }
+  }
+  return {
+    for (final MapEntry(:key, :value) in keys.entries)
+      if (!mutual.contains(key)) key: value,
+  };
+}
+
+/// [record] (an earlier build's) as this build's record of obligation
+/// [obligationId], marked [VerificationRecord.reused]. For [buildLean].
+VerificationRecord _asReused(VerificationRecord record, String obligationId) =>
+    VerificationRecord(
+      obligationId: obligationId,
+      declaration: record.declaration,
+      leanName: record.leanName,
+      status: record.status,
+      axioms: record.axioms,
+      toolchain: record.toolchain,
+      searchScripts: record.searchScripts,
+      reused: true,
+    );
+
+/// [records] of [module] in its obligations' order (a record of no known
+/// obligation last), as a build without reused records lists them. For
+/// [buildLean].
+List<VerificationRecord> _inObligationOrder(
+  IrModule module,
+  List<VerificationRecord> records,
+) {
+  final position = {for (final (i, o) in module.obligations.indexed) o.id: i};
+  int at(VerificationRecord r) =>
+      position[r.obligationId] ?? module.obligations.length;
+  return [...records]..sort((a, b) => at(a).compareTo(at(b)));
+}
+
+/// The theorems earlier `--incremental` builds verified (since 0.67.0),
+/// in `generated/lean/.prooflang-incremental.json`: by Lean name, the key
+/// it was verified at ([_theoremKeys]) and its record. A theorem whose key
+/// is the same now is not proved again; one that failed, or whose module
+/// was built and no longer has it verified, has no entry. Entries of
+/// modules not built or not checked this time stay (their keys decide
+/// when they are).
+///
+/// A `strategy search` theorem is proved once more after it is first
+/// verified: its key is from a generation without the script the search
+/// found, and the next generation replays that script (other lines, so
+/// another key). From then on it is reused like any other.
+final class _IncrementalCache {
+  static const _version = 1;
+
+  final String path;
+
+  /// Lean name → `{key, record}` (the record's JSON): what earlier builds
+  /// verified, read from [path] once and written back by [update], so a
+  /// build reuses a theorem without proving it.
+  final Map<String, Object?> _theoremEntriesCache;
+
+  _IncrementalCache(this.path, this._theoremEntriesCache);
+
+  factory _IncrementalCache.load(String dir) {
+    final file = File(p.join(dir, '.prooflang-incremental.json'));
+    try {
+      final j = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
+      if (j['version'] == _version) {
+        return _IncrementalCache(file.path, (j['theorems'] as Map).cast());
+      }
+    } on Object {
+      // Missing or unreadable: nothing is reused.
+    }
+    return _IncrementalCache(file.path, {});
+  }
+
+  /// The record theorem [leanName] was verified with at [key], or null
+  /// (another key, no entry, or not verified).
+  VerificationRecord? verified(String leanName, String key) {
+    final e = _theoremEntriesCache[leanName];
+    if (e is! Map || e['key'] != key) return null;
+    try {
+      final record = VerificationRecord.fromJson((e['record'] as Map).cast());
+      return record.status == VerificationStatus.verified ? record : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Records this build's verdict on every theorem of [keys] it has one
+  /// on: the verified ones (reused included) at their key, the others
+  /// removed. A theorem with no record (its module never checked: Lean
+  /// could not be set up for it) keeps its entry. Then saves.
+  void update(Map<ConstRef, String> keys, List<VerificationRecord> records) {
+    final byLeanName = {for (final r in records) r.leanName: r};
+    for (final MapEntry(key: theorem, value: key) in keys.entries) {
+      final leanName = LeanNames.declaration(theorem);
+      final r = byLeanName[leanName];
+      if (r == null) continue;
+      if (r.status != VerificationStatus.verified) {
+        _theoremEntriesCache.remove(leanName);
+        continue;
+      }
+      final stored = r.toJson()..remove('reused');
+      _theoremEntriesCache[leanName] = {'key': key, 'record': stored};
+    }
+    final sorted = SplayTreeMap<String, Object?>.of(_theoremEntriesCache);
+    File(path).writeAsStringSync(
+      '${const JsonEncoder.withIndent('  ').convert({'version': _version, 'theorems': sorted})}\n',
     );
   }
 }

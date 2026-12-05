@@ -27,6 +27,11 @@ final class UnsupportedConstructError extends Error {
   String toString() => 'UnsupportedConstructError: $message';
 }
 
+/// What the generated Lean prints last when it has stubbed theorems
+/// (`#eval` of this string, since 0.67.0): its message shows Lean read the
+/// whole file, so the stubs stand. For `ModuleVerification.ranToEnd`.
+const moduleEndMarker = 'ProofLang: end of module';
+
 /// A declaration whose axioms the kernel audit checks: one per obligation.
 @immutable
 final class AuditTarget {
@@ -101,6 +106,13 @@ final class LeanCodegen {
   /// proof costs one run of its steps instead of a whole search.
   final Map<String, String> knownSearchScripts;
 
+  /// Theorems an earlier build verified, whose key is unchanged (`verify
+  /// --incremental`, since 0.67.0): each is written as an `axiom` of its
+  /// statement, which Lean does not prove again and later declarations cite
+  /// as before, and has no audit (its record is the earlier one). A mutual
+  /// theorem never is (a `mutual` block takes no axioms).
+  final Set<ConstRef> stubbedTheorems;
+
   LeanCodegen({
     required this.typeOf,
     required this.structureOf,
@@ -108,6 +120,7 @@ final class LeanCodegen {
     required this.planner,
     this.extraImports = const [],
     this.knownSearchScripts = const {},
+    this.stubbedTheorems = const {},
   });
 
   List<Diagnostic> get diagnostics => planner.diagnostics;
@@ -224,6 +237,14 @@ final class _ModuleWriter {
       for (final a in _audits) {
         _line('#print axioms ${a.leanName}');
       }
+    }
+    // With stubs, the end marker (only then: other modules' text, and so
+    // their goldens and build keys, stay as they were).
+    if (module.decls.any(
+      (d) => d is IrTheorem && !d.mutual && gen.stubbedTheorems.contains(d.ref),
+    )) {
+      _line();
+      _line('#eval "$moduleEndMarker"');
     }
     return LeanModuleOutput(
       proofLangModule: module.name,
@@ -550,6 +571,24 @@ final class _ModuleWriter {
         });
       case IrTheorem(:final context, :final statement):
         final o = obligations['thm:${d.ref.qualified}']!;
+        if (!d.mutual && gen.stubbedTheorems.contains(d.ref)) {
+          // Verified before, unchanged since: its statement alone, which
+          // the planner still indexes (later proofs cite it as before).
+          _region(span: d.span, declaration: full, () {
+            final scope = _Scope();
+            final binders = _binders(context, scope);
+            _line('-- verified by an earlier build (`verify --incremental`)');
+            _line('axiom $name$binders :');
+            _line('    ${_term(statement, scope)}');
+          });
+          gen.planner.recordTheorem(
+            o.id,
+            d.ref,
+            statement: o.goal,
+            context: o.context,
+          );
+          return;
+        }
         _region(span: d.span, declaration: full, () {
           final scope = _Scope();
           final binders = _binders(context, scope);

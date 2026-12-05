@@ -395,4 +395,6 @@ This phase adds:
 - `search` (semantic search over the theorem index): done in 0.58.0 as
   `prooflang find`, a pattern with holes matched against the elaborated
   statements of the project or of a Lean module (`--lean`)
-- incremental verification for agents
+- incremental verification for agents: done in 0.67.0 as `verify
+  --incremental` (a theorem verified before, with nothing it depends on
+  changed, is an axiom of its statement and keeps its record)

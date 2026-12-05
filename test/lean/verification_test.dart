@@ -58,15 +58,108 @@ void main() {
     List<LeanMessage> messages, {
     int exitCode = 0,
     Set<String> declared = const {},
+    Map<String, List<String>> stubbedAxioms = const {},
   }) {
     final v = verifyModule(
       out,
       ModuleCompileResult(messages: messages, exitCode: exitCode),
       source: source,
       declaredAxioms: declared,
+      stubbedAxioms: stubbedAxioms,
     );
     return {for (final r in v.records) r.declaration.split('.').last: r};
   }
+
+  group('incremental (0.67.0)', () {
+    test("a stub among a theorem's axioms stands for the stub's own", () {
+      // `good` cites `M.lemma`, written as an axiom this time; it was
+      // verified with `propext`, and `Classical.choice` is good's own.
+      final r = verify(
+        [
+          axioms('good', ['Classical.choice', 'M.lemma']),
+          axioms('bad', []),
+          axioms('open_one', ['sorryAx']),
+        ],
+        stubbedAxioms: {
+          'M.lemma': ['propext', 'Classical.choice'],
+        },
+      );
+      expect(r['good']!.status, VerificationStatus.verified);
+      expect(r['good']!.axioms, ['Classical.choice', 'propext']);
+    });
+
+    test('without the stub known, its name is an undeclared axiom', () {
+      final r = verify([
+        axioms('good', ['M.lemma']),
+        axioms('bad', []),
+        axioms('open_one', ['sorryAx']),
+      ]);
+      expect(r['good']!.status, VerificationStatus.failed);
+      expect(r['good']!.reason, contains('undeclared axioms: M.lemma'));
+    });
+
+    test('a stubbed theorem is an axiom of its statement, with no audit', () {
+      final c = compileOne(
+        'theorem good(x ∈ ℕ): x + 0 = x\nproof good: strategy automatic\n'
+        'theorem bad: 1 = 2\nproof bad: by: norm_num\n',
+      );
+      final env = c.environment;
+      final stubbed = LeanCodegen(
+        typeOf: (r) => env[r]?.type,
+        structureOf: env.structure,
+        externOf: env.extern,
+        planner: ProofPlanner(),
+        stubbedTheorems: {const ConstRef('M', 'good')},
+      ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang');
+      expect(stubbed.text, contains('axiom good (x : ℕ) :\n    (x + 0) = x'));
+      expect(stubbed.audits.map((a) => a.leanName), ['M.bad']);
+      expect(stubbed.text, isNot(contains('#print axioms M.good')));
+    });
+
+    test('the module ran to its end only with the marker and no module '
+        'error', () {
+      ModuleVerification run(List<LeanMessage> messages) => verifyModule(
+        out,
+        ModuleCompileResult(messages: messages, exitCode: 0),
+        source: source,
+        declaredAxioms: const {},
+      );
+      final marker = LeanMessage(
+        severity: 'information',
+        line: 200,
+        column: 0,
+        text: '"$moduleEndMarker"',
+      );
+      final audits = [axioms('good', []), axioms('bad', [])];
+      expect(run([...audits, marker]).ranToEnd, isTrue);
+      // Killed before the end: no marker.
+      expect(run(audits).ranToEnd, isFalse);
+      // An error outside any audited declaration (line 1: the header).
+      final moduleError = LeanMessage(
+        severity: 'error',
+        line: 1,
+        column: 0,
+        text: 'unterminated comment',
+      );
+      expect(run([...audits, moduleError, marker]).ranToEnd, isFalse);
+    });
+
+    test('a record round-trips its reused mark, only when set', () {
+      final reused = VerificationRecord(
+        obligationId: 'o',
+        declaration: 'M.good',
+        leanName: 'M.good',
+        status: VerificationStatus.verified,
+        reused: true,
+      );
+      expect(VerificationRecord.fromJson(reused.toJson()).reused, isTrue);
+      final fresh = VerificationRecord.fromJson(
+        (reused.toJson()..remove('reused')),
+      );
+      expect(fresh.reused, isFalse);
+      expect(fresh.toJson().containsKey('reused'), isFalse);
+    });
+  });
 
   test('standard axioms only: verified', () {
     final r = verify([
