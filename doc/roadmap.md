@@ -369,10 +369,13 @@ in the nested type's parameters (`count(α: Type, r: Rose(α))`), natively
 and linked offline (the lists example: 15/15 with Lean, natively and
 strictly offline).
 
-**Next:** mutual theorems generic in the parameters (`mutual theorem
-count_pos(α: Type, r: Rose(α))`): the front end's mutual induction, its
-Lean code and the native mutual induction take one variable at closed
-parameters.
+**0.66.0:** mutual theorems generic in the parameters (`mutual theorem
+count_copy(α: Type, r: Rose(α))`), proved by `by:` blocks: natively, under
+the shared variables, by the block recursor at `Rose α` (the lists
+example: 17/17 with Lean, natively and strictly offline).
+
+**Next:** `strategy induction` on such a group (the front end's mutual
+induction still takes one variable alone).
 
 ## Phase 7: AI integration (Later)
 

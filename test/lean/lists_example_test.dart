@@ -33,7 +33,7 @@ void main() {
       final out = StringBuffer();
       final code = await runCli(['verify', dir], out: out, err: out);
       expect(code, 0, reason: '$out');
-      expect('$out', contains('15 obligations: 15 verified, 0 failed, 0 open'));
+      expect('$out', contains('17 obligations: 17 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test(
@@ -47,6 +47,8 @@ void main() {
         'ListsBaseline.sizes_bumps',
         'ListsBaseline.total_bump',
         'ListsBaseline.totals_bumps',
+        'ListsBaseline.count_copy',
+        'ListsBaseline.counts_copies',
       ]),
       timeout: const Timeout(Duration(minutes: 5)),
     );
