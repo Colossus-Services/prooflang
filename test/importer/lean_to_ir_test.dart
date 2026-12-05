@@ -1311,54 +1311,65 @@ void main() {
         expect('${r.problems}', contains('Max.max at an instance built from'));
       });
 
-      test('a classical instance is refused (0.65.0)', () {
-        // ∀ (α : Type) (a : α) [X.C α], @X.pickC α (Classical.choice …) a = a
-        // in its simplest form: the instance is `Classical.dec…`, which
-        // Lean's search does not find outside `open Classical`.
-        final pickC = constant(
-          'X.pickC',
-          pi(
-            'α',
-            type,
-            pi(
-              'inst',
-              app(c('X.C'), [bvar(0)]),
-              pi('a', bvar(1), bvar(2)),
-              'instImplicit',
-            ),
-            'implicit',
-          ),
-        );
-        final r = LeanToIr(
-          exportOf(
-            'X.t',
+      // ∀ (α : Type) (a : α), @X.pickC α inst a = a, with `inst` a classical
+      // instance (`Classical.dec…`, which Lean's search does not find
+      // outside `open Classical`) itself, or inside a λ (as a
+      // `DecidablePred` is written).
+      for (final (form, instance) in [
+        ('itself', app(c('Classical.decC'), [bvar(1)])),
+        (
+          'inside a λ',
+          {
+            'k': 'lam',
+            'n': 'n',
+            'bi': 'default',
+            't': c('Nat'),
+            'b': app(c('Classical.decC'), [bvar(2)]),
+          },
+        ),
+      ]) {
+        test('a classical instance is refused, $form (0.65.0)', () {
+          final pickC = constant(
+            'X.pickC',
             pi(
               'α',
               type,
               pi(
-                'a',
-                bvar(0),
-                app(c('Eq', [one]), [
-                  bvar(1),
-                  app(c('X.pickC'), [
+                'inst',
+                app(c('X.C'), [bvar(0)]),
+                pi('a', bvar(1), bvar(2)),
+                'instImplicit',
+              ),
+              'implicit',
+            ),
+          );
+          final r = LeanToIr(
+            exportOf(
+              'X.t',
+              pi(
+                'α',
+                type,
+                pi(
+                  'a',
+                  bvar(0),
+                  app(c('Eq', [one]), [
                     bvar(1),
-                    app(c('Classical.decC'), [bvar(1)]),
+                    app(c('X.pickC'), [bvar(1), instance, bvar(0)]),
                     bvar(0),
                   ]),
-                  bvar(0),
-                ]),
+                ),
               ),
+              [classC, pickC],
             ),
-            [classC, pickC],
-          ),
-          module: 'X',
-        ).convert();
-        expect(r.theorems, isEmpty);
-        expect(
-          '${r.problems}',
-          contains('X.pickC at a classical instance (Classical.decC)'),
-        );
-      });
+            module: 'X',
+          ).convert();
+          expect(r.theorems, isEmpty);
+          expect(
+            '${r.problems}',
+            contains('X.pickC at a classical instance (Classical.decC)'),
+          );
+        });
+      }
 
       test('an imported definition at an instance built from the arguments '
           'is refused (0.65.0)', () {

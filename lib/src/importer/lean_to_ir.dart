@@ -135,7 +135,15 @@ final class ImportedModule {
       module: module,
       externs: [
         for (final e in externs)
-          if (!removed.contains(e.ref)) e,
+          if (!removed.contains(e.ref))
+            // An unfolding is no dependency (the extern reads without it):
+            // one mentioning a removed declaration is dropped, keeping the
+            // extern, opaque (since 0.65.0).
+            switch (e.value) {
+              final v? when referencedConstants(v).any(removed.contains) =>
+                e.opaque,
+              _ => e,
+            },
       ],
       definitions: [
         for (final d in definitions)
@@ -304,7 +312,12 @@ final class LeanToIr {
         // 0.65.0): instance search sees through it, which the `def` a
         // ProofLang definition generates would hide (`DFunLike (Perm α) …`
         // has no instance then).
-        final def = d.reducible ? null : _definition(d);
+        // Unless its type mentions an imported definition: every extern is
+        // declared before every definition, so it stays one (in order).
+        final asExtern =
+            d.reducible &&
+            !_leanConstantNames(d.type).any(_definitionByLean.containsKey);
+        final def = asExtern ? null : _definition(d);
         if (def != null) {
           definitions.add(def);
           _definitionParams[def.ref] = def.params;
@@ -880,9 +893,10 @@ final class LeanToIr {
     }
   }
 
-  /// Whether [e] mentions [self] or the auxiliary constants Lean compiles
-  /// recursion and pattern matching into.
-  static bool _usesCompilationMachinery(LeanExpr e, String self) {
+  /// The names of the constants [e] mentions. For [convert]'s choice of an
+  /// `abbrev`'s form, [_usesCompilationMachinery] and
+  /// [_refuseClassicalInstance].
+  static Set<String> _leanConstantNames(LeanExpr e) {
     final names = <String>{};
     void walk(LeanExpr x) {
       switch (x) {
@@ -900,12 +914,21 @@ final class LeanToIr {
           walk(type);
           walk(value);
           walk(body);
+        case LeanProj(:final target):
+          walk(target);
         default:
           break;
       }
     }
 
     walk(e);
+    return names;
+  }
+
+  /// Whether [e] mentions [self] or the auxiliary constants Lean compiles
+  /// recursion and pattern matching into.
+  static bool _usesCompilationMachinery(LeanExpr e, String self) {
+    final names = _leanConstantNames(e);
     return names.any(
       (n) =>
           n == self ||
@@ -1017,9 +1040,16 @@ final class LeanToIr {
     // 0.65.0, when `Equiv.ulift`'s definition first imported; it failed
     // the module). Other constants' such levels (`PUnit.unit.{u}`) their
     // use fixes (`a: PUnit` beside it), as before.
+    // An explicit parameter's type fixes its levels however it mentions
+    // them (`(a b : PUnit.{u})`: the arguments at each use have them).
     if (c.kind == 'theorem') {
       final determined = <String>{};
-      _collectSortLevelParams(c.type, determined);
+      _collectLevelParams(c.type, determined, constants: false);
+      for (var t = c.type; t is LeanPi; t = t.body) {
+        if (t.info.isExplicit) {
+          _collectLevelParams(t.type, determined, constants: true);
+        }
+      }
       for (final u in c.levelParams) {
         if (!determined.contains(u)) {
           throw _Unsupported(
@@ -1072,10 +1102,15 @@ final class LeanToIr {
     return ref;
   }
 
-  /// Adds the universe level parameters [e]'s sorts mention to [out] (not
-  /// its constants' level arguments, which ProofLang does not print). For
-  /// [_extern]'s check that Lean can infer every level of a constant.
-  static void _collectSortLevelParams(LeanExpr e, Set<String> out) {
+  /// Adds the universe level parameters [e]'s sorts mention to [out], and
+  /// with [constants] its constants' level arguments too (which ProofLang
+  /// does not print). For [_extern]'s check that Lean can infer every
+  /// level of a theorem.
+  static void _collectLevelParams(
+    LeanExpr e,
+    Set<String> out, {
+    required bool constants,
+  }) {
     void level(LeanLevel l) {
       switch (l) {
         case LeanLevelParam(:final name):
@@ -1095,6 +1130,8 @@ final class LeanToIr {
       switch (x) {
         case LeanSort(level: final l):
           level(l);
+        case LeanConst(:final levels) when constants:
+          levels.forEach(level);
         case LeanApp(:final fn, :final arg):
           walk(fn);
           walk(arg);
@@ -1656,10 +1693,16 @@ final class LeanToIr {
   /// fail, and the module with it (since 0.65.0, when `Function.extend`'s
   /// `dite` first imported). A decidability instance is otherwise anyone's
   /// ([_subsingletonClasses]). For [_app] and [_stdWithImplicits].
+  ///
+  /// Anywhere in the instance: as `fun n => Classical.propDecidable (p n)`
+  /// (a `DecidablePred`), or inside another instance (`instDecidableAnd
+  /// (Classical.propDecidable a) …`), search does not find it either.
   void _refuseClassicalInstance(String lean, LeanExpr instance) {
-    final (head, _) = _leanSpine(instance);
-    if (head is LeanConst && head.name.startsWith('Classical.')) {
-      throw _Unsupported('$lean at a classical instance (${head.name})');
+    final classical = _leanConstantNames(instance)
+        .where((n) => n.startsWith('Classical.'))
+        .firstOrNull;
+    if (classical != null) {
+      throw _Unsupported('$lean at a classical instance ($classical)');
     }
   }
 

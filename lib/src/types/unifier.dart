@@ -330,15 +330,33 @@ final class Unifier {
 
   /// The transparent extern heading [t] (`c args…`, [unfoldingOf] gives
   /// its unfolding), or null. For [_unfoldAndRetry].
+  ///
+  /// Only a fully applied one (as many arguments as its unfolding has
+  /// λs): the spine's partial applications (`RightInverse α`, reached by
+  /// [_structural] recursing on `fn`) are not unfolded, which could assign
+  /// metavariables there, fail, and so (the assignment count changed) stop
+  /// the whole application from unfolding; it would also spend the budget
+  /// once per spine level.
   ConstRef? _unfoldableHead(IrTerm t) {
-    final (head, _) = appSpine(t);
+    final (head, args) = appSpine(t);
     if (head is! IrConst) return null;
-    return unfoldingOf?.call(head.ref) == null ? null : head.ref;
+    final unfolding = unfoldingOf?.call(head.ref);
+    if (unfolding == null) return null;
+    var arity = 0;
+    for (var u = unfolding; u is IrLam; u = u.body) {
+      arity++;
+    }
+    return args.length >= arity ? head.ref : null;
   }
 
   /// [t] (headed by a transparent extern) with its head replaced by the
   /// unfolding, at flexible levels as a constant's type is at a use
   /// ([flexibleLevels]); [whnf] then β-reduces it. For [_unfoldAndRetry].
+  ///
+  /// Should a sort of the unfolding reach a solved metavariable, and so a
+  /// stored term, the elaborator rejects the declaration (no stored term
+  /// may have a flexible level): a refusal, never a wrong acceptance. No
+  /// importer unfolding has had a sort where that happens.
   IrTerm _unfold(IrTerm t) {
     final (head, args) = appSpine(t);
     var unfolded = flexibleLevels(unfoldingOf!((head as IrConst).ref)!);
@@ -489,13 +507,16 @@ final class Unifier {
       final type = switch (vars[j]) {
         IrBVar(index: final k) when _binderTypes.length - 1 - k >= 0 =>
           _binderTypes[_binderTypes.length - 1 - k],
-        IrFVar(:final id) => localType?.call(id),
+        IrFVar(:final id) => _overEarlierBinders(localType?.call(id), vars, j),
         _ => null,
       };
       lam = IrLam(
         IrBinder(
           'x',
-          type == null || hasLooseBVars(type)
+          // A local's type may refer to the earlier λs (abstracted by
+          // [_overEarlierBinders]); a bound variable's, to binders outside
+          // the pattern, which the solution cannot: a hole then.
+          type == null || (vars[j] is IrBVar && hasLooseBVars(type))
               ? const IrHole()
               : meta.instantiate(type),
         ),
@@ -504,6 +525,22 @@ final class Unifier {
     }
     meta.assign(mvar.id, lam);
     return true;
+  }
+
+  /// The type [type] of the pattern's local variable `vars[j]` as its λ
+  /// binder's type: an earlier pattern variable it mentions (`y: T(x)` in
+  /// `?β x y`) becomes that λ's own bound variable, as in Lean's `fun x (y
+  /// : T x) => …` (so the solution, and the hash including it, is Lean's).
+  /// Null stays null. For [_assignPattern].
+  IrTerm? _overEarlierBinders(IrTerm? type, List<IrTerm> vars, int j) {
+    if (type == null) return null;
+    return transformTerm(meta.instantiate(type), (t, depth) {
+      if (t is! IrFVar) return null;
+      final k = vars.indexOf(t);
+      if (k < 0 || k >= j) return null;
+      // Under binders 0 … j - 1, binder k is index j - 1 - k.
+      return IrBVar(depth + j - 1 - k, t.name, span: t.span);
+    });
   }
 
   bool _assign(IrMVar mvar, IrTerm value) {

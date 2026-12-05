@@ -119,6 +119,24 @@ definition packed(h: RightInverse(Down, Up)) → Prop: Pack(Up, Down, h)
       expectClean(c);
     });
 
+    test('it unfolds against unsolved implicit arguments', () {
+      // `UsePack`'s α, β, g and f are all implicit: `LeftInverse(?g, ?f)`
+      // meets `RightInverse(Down, Up)`. Unfolding the spine's partial
+      // applications would assign some of them, fail, and so stop the
+      // whole application from unfolding.
+      final c = compileOne('''
+$inverses
+extern UsePack({α: Sort(u_1)}, {β: Sort(u_2)}, {g: β → α}, {f: α → β}, h: LeftInverse(g, f)) → Prop = UsePack
+
+extern Up(n ∈ ℕ) → ℤ = Up
+
+extern Down(z ∈ ℤ) → ℕ = Down
+
+definition used(h: RightInverse(Down, Up)) → Prop: UsePack(h)
+''');
+      expectClean(c);
+    });
+
     test('an opaque extern does not unfold', () {
       final c = compileOne('''
 extern LeftInverse({α: Sort(u_1)}, {β: Sort(u_2)}, g: β → α, f: α → β) → Prop = Function.LeftInverse

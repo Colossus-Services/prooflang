@@ -22,14 +22,26 @@ final class IrValidator {
   final IrTerm? Function(ConstRef ref) typeOf;
   final IrStructure? Function(ConstRef ref) structureOf;
 
-  IrValidator({required this.typeOf, required this.structureOf});
+  /// Transparent externs' unfoldings (`Environment.unfolding`, since
+  /// 0.65.0), so IR the elaborator accepted by unfolding one validates as
+  /// it does; none: nothing unfolds.
+  final IrTerm? Function(ConstRef ref)? unfoldingOf;
+
+  IrValidator({
+    required this.typeOf,
+    required this.structureOf,
+    this.unfoldingOf,
+  });
 
   final List<String> _problems = [];
   final Map<int, IrTerm> _fvarTypes = {};
   int _nextFVar = 1 << 30; // disjoint from elaborator ids
   String _where = '';
 
-  late final Unifier _unifier = Unifier(MetaContext());
+  late final Unifier _unifier = Unifier(
+    MetaContext(),
+    unfoldingOf: unfoldingOf,
+  );
 
   static const _printer = IrPrinter();
 

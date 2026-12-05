@@ -317,6 +317,48 @@ void main() {
     expect(outcome.imported.theorems.map((t) => t.ref.name), ['trivial']);
   });
 
+  test('dropping what an unfolding mentions keeps the extern, opaque', () {
+    final m = convert([packed, trivial], [leftInverse, rightInverse, pack]);
+    final reduced = m.without({'FunctionLeftInverse'}, 'dropped');
+    // RightInverse's type does not mention LeftInverse: it stays, without
+    // the unfolding that does.
+    final right = externOf(reduced, 'Function.RightInverse');
+    expect(right.value, isNull);
+    // Pack's type does: dropped, with what uses it.
+    expect(reduced.externs.map((e) => e.leanName), isNot(contains('Foo.Pack')));
+    expect(reduced.definitions, isEmpty);
+    expect(importAndCheck(reduced).mismatches, isEmpty);
+  });
+
+  test('an abbrev whose type mentions an imported definition stays one', () {
+    // def Foo.T : Type := Nat ; abbrev Foo.Same (x : Foo.T) : Foo.T := x:
+    // as an extern, it would come before the definition `T` it mentions.
+    final type1 = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    final m = convert(
+      [
+        decl('Foo.T', 'definition', type1, value: c('Nat'), levels: const []),
+        decl(
+          'Foo.Same',
+          'definition',
+          pi('x', c('Foo.T'), c('Foo.T')),
+          value: lam('x', c('Foo.T'), bvar(0)),
+          levels: const [],
+          reducible: true,
+        ),
+        trivial,
+      ],
+      [decl('Nat', 'inductive', type1, levels: const [])],
+    );
+    expect(m.definitions.map((d) => d.ref.name), ['T', 'Same']);
+    expect(importAndCheck(m).mismatches, isEmpty);
+  });
+
   test('an irreducible definition gets no unfolding', () {
     // Lean does not unfold it, so `rfl` would fail in the generated Lean.
     final m = convert(
@@ -456,6 +498,49 @@ void main() {
         isNot(contains('universe level')),
         reason: 'as a theorem of its own it is fine: its statement is all',
       );
+    });
+
+    test("a theorem's level an explicit parameter's type fixes is fine", () {
+      // theorem Foo.up_refl.{r, s} {α : Sort s} (u : Foo.U.{r, s} α) :
+      //   u = u — `r` only in `Foo.U.{r, s}`'s levels, but of an explicit
+      // parameter (as `PUnit.subsingleton (a b : PUnit.{u})`): each use
+      // passes an argument of that type.
+      final upRefl = decl(
+        'Foo.up_refl',
+        'theorem',
+        pi(
+          'α',
+          sort('s'),
+          pi('u', uOf(0), app(c('Eq', ['s']), [uOf(1), bvar(0), bvar(0)])),
+          'implicit',
+        ),
+        levels: const ['r', 's'],
+      );
+      // def Foo.cites {α} (u : Foo.U α) : u = u := Foo.up_refl u
+      final cites = decl(
+        'Foo.cites',
+        'definition',
+        pi(
+          'α',
+          sort('s'),
+          pi('u', uOf(0), app(c('Eq', ['s']), [uOf(1), bvar(0), bvar(0)])),
+          'implicit',
+        ),
+        value: lam(
+          'α',
+          sort('s'),
+          lam(
+            'u',
+            uOf(0),
+            app(c('Foo.up_refl', ['r', 's']), [bvar(1), bvar(0)]),
+          ),
+          'implicit',
+        ),
+        levels: const ['r', 's'],
+      );
+      final m = convert([cites, trivial], [u, upRefl]);
+      expect('${m.problems}', isNot(contains('universe level')));
+      expect(m.definitions.map((d) => d.ref.name), ['cites']);
     });
 
     test("another constant's such level is left to its use", () {

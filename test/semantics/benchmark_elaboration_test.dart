@@ -72,6 +72,7 @@ void main() {
         final validator = IrValidator(
           typeOf: (ref) => env[ref]?.type,
           structureOf: env.structure,
+          unfoldingOf: env.unfolding,
         );
         for (final m in c.elaboration.modules) {
           expect(validator.validateModule(m), isEmpty, reason: m.name);
