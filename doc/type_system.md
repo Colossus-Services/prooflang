@@ -99,6 +99,20 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   `1 : ?m` with `?m := G`, would let that local leak out of its binder.
 - **Weak-head normalization is β only.** Definitions are never unfolded, which
   is what keeps the checker an under-approximation of Lean.
+- **Fallbacks after a failed comparison** (since 0.65.0). These run only
+  when comparing two terms as they are fails without solving anything. They
+  apply in this order:
+  - A metavariable applied to distinct parameters, as in `?β x` against
+    `α`, is solved as Lean solves it: `?β := λ x: T ↦ α`, with `T` the
+    parameter's type.
+  - A *transparent extern* (`extern … unfolds to body`, language spec §4)
+    at the head of either term is unfolded, and the comparison is tried
+    again.
+
+  Lean takes both steps too, and checks each unfolding with `rfl`, so the
+  checker still accepts nothing Lean rejects.
+- **An unbounded `∀` is a Π** (since 0.65.0). `∀ x: α: P` and `(x: α) → P`
+  unify part by part, as in Lean, where both are the same term.
 - **Instance law goals are β-normalized**, so they read `∀ a: ℕ: 0 + a = a`
   and not `(λ a b ↦ a + b)(0, a) = a`. This is definitional, so the
   proposition is unchanged.

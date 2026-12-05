@@ -252,6 +252,16 @@ final class LeanDecl {
   final String? module;
   final LeanRange? range;
 
+  /// A reducible definition (`abbrev`, since 0.65.0): instance search sees
+  /// through it, so the importer keeps the Lean constant (a transparent
+  /// extern) rather than declaring a ProofLang definition.
+  final bool reducible;
+
+  /// An irreducible definition (`@[irreducible]`, since 0.65.0): Lean's
+  /// unifier does not unfold it, so neither may ProofLang's (its extern
+  /// gets no unfolding).
+  final bool irreducible;
+
   LeanDecl({
     required this.name,
     required this.kind,
@@ -260,6 +270,8 @@ final class LeanDecl {
     this.value,
     this.module,
     this.range,
+    this.reducible = false,
+    this.irreducible = false,
   }) : levelParams = List.unmodifiable(levelParams);
 
   static LeanDecl fromJson(Map<String, Object?> j) {
@@ -271,6 +283,8 @@ final class LeanDecl {
       type: LeanExpr.fromJson(j['type']),
       value: j['value'] == null ? null : LeanExpr.fromJson(j['value']),
       module: j['module'] as String?,
+      reducible: j['reducible'] == true,
+      irreducible: j['irreducible'] == true,
       range: r == null
           ? null
           : LeanRange(

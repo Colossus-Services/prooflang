@@ -163,6 +163,11 @@ final class ExternDecl extends Declaration {
   /// type is an instance binder (found by Lean's instance search).
   final bool isClass;
 
+  /// `… unfolds to body` (since 0.65.0): what the Lean constant applied to
+  /// [params] unfolds to, so ProofLang's checker may unfold it where Lean
+  /// does; Lean checks the claim. Null for an opaque extern.
+  final Expr? unfolding;
+
   ExternDecl(
     super.span,
     super.name, {
@@ -171,6 +176,7 @@ final class ExternDecl extends Declaration {
     required this.leanName,
     this.leanModule,
     this.isClass = false,
+    this.unfolding,
   }) : params = params == null ? null : _frozen(params);
 
   @override
@@ -182,6 +188,7 @@ final class ExternDecl extends Declaration {
     'leanModule': leanModule,
     // Only present when set, so other externs' dumps are unchanged.
     if (isClass) 'class': true,
+    'unfolding': ?unfolding,
   };
 
   @override

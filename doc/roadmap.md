@@ -190,12 +190,24 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Mathlib.Logic.Function.Basic` imports 165: 1021 theorems across ten
   modules.
 
+**Done in 0.65.0:**
+- **Transparent externs:** `extern … unfolds to body` states what a Lean
+  constant unfolds to. The checker unfolds it where Lean would, and the
+  generated Lean checks the claim with `rfl`. The importer writes these
+  for the small definitions statements mention, and for `abbrev`s.
+- **Unification:** a `∀` meets a `Π`, and a pattern over parameters (`?β x`
+  against `α`) solves coercions' dependent result types.
+- **The round-trip suite** gains `Mathlib.Logic.Equiv.Defs` (130 theorems;
+  0.64.0 imported 56 and verified none). `Mathlib.Logic.Function.Basic`
+  imports 183, `Mathlib.Order.Monotone.Basic` 139 (its order-dual
+  statements) and `Mathlib.Order.Lattice` 99: 1187 theorems across eleven
+  modules.
+
 **Remaining:**
 - `imax` levels that do not reduce; structure projections (no module of
   the suite has needed them)
-- a definition used at the type it unfolds to (`Set(α)` as
-  `Set(OrderDual(α))`; `Function.RightInverse g f` as `LeftInverse f g`,
-  most of `Mathlib.Logic.Equiv.Defs`): the externs are opaque
+- a theorem whose universe level its use loses (`ULift.down_up`, so
+  `Equiv.ulift`): ProofLang constants carry no levels
 - fidelity levels 1 and 4
 
 The importer is built in this order:

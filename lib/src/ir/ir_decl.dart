@@ -785,6 +785,15 @@ final class IrExtern extends IrDecl {
   /// `extern class`: a Lean typeclass, whose binders are instance binders.
   final bool isClass;
 
+  /// What the Lean constant applied to [params] unfolds to (`extern …
+  /// unfolds to body`, since 0.65.0), under [params]; null for an opaque
+  /// extern. ProofLang's unifier unfolds it where Lean's would
+  /// (`Function.RightInverse g f` is `LeftInverse f g`), only once
+  /// structural unification fails; the Lean backend checks the claim
+  /// (`rfl`). It is a checked fact about the constant, not part of its
+  /// identity: the semantic hash leaves it out.
+  final IrTerm? value;
+
   IrExtern(
     super.ref, {
     required List<IrContextEntry> params,
@@ -792,8 +801,21 @@ final class IrExtern extends IrDecl {
     required this.leanName,
     this.leanModule,
     this.isClass = false,
+    this.value,
     super.span,
   }) : params = List.unmodifiable(params);
+
+  /// This extern without its [value] (opaque): what a bulk import keeps
+  /// when the value does not read back (`ImportedModule.withoutUnfoldings`).
+  IrExtern get opaque => IrExtern(
+    ref,
+    params: params,
+    type: type,
+    leanName: leanName,
+    leanModule: leanModule,
+    isClass: isClass,
+    span: span,
+  );
 }
 
 /// A reusable proposition template.

@@ -161,6 +161,9 @@ final class ImportPrinter {
     return t;
   }
 
+  /// `extern name(params) → T = Lean.Name from Module`, and `unfolds to
+  /// body` when it is transparent (since 0.65.0): the body is under the
+  /// parameters, as the type is.
   ExternDecl _extern(IrExtern e, _Scope scope) {
     return ExternDecl(
       _s,
@@ -170,6 +173,7 @@ final class ImportPrinter {
       leanName: _leanName(e.leanName),
       leanModule: e.leanModule == null ? null : _qualified(e.leanModule!),
       isClass: e.isClass,
+      unfolding: e.value == null ? null : _expr(e.value!, scope),
     );
   }
 

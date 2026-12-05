@@ -141,6 +141,33 @@ final class Environment {
     return d is IrExtern ? d : null;
   }
 
+  /// Transparent externs' unfoldings, closed (`λ params, value`), by
+  /// constant: [unfolding] builds each once, as the unifier asks for it at
+  /// every failed attempt. An extern's declaration never changes once
+  /// added, so entries never go stale.
+  final Map<ConstRef, IrTerm> _unfoldingsCache = {};
+
+  /// What transparent extern [ref] unfolds to, as `λ params, value` (since
+  /// 0.65.0; the elaborator's unifier unfolds it); null for any other
+  /// constant.
+  IrTerm? unfolding(ConstRef ref) {
+    if (_unfoldingsCache[ref] case final cached?) return cached;
+    final e = extern(ref);
+    final value = e?.value;
+    if (e == null || value == null) return null;
+    var closed = value;
+    for (final p in e.params.reversed) {
+      final info = p.kind == ContextKind.instance
+          ? BinderInfo.instance
+          : p.binder.info;
+      closed = IrLam(
+        IrBinder(p.binder.name, p.binder.type, info: info),
+        closed,
+      );
+    }
+    return _unfoldingsCache[ref] = closed;
+  }
+
   /// Identity used by the semantic hasher (`ir_canonical.dart`).
   String identity(ConstRef ref) => ref.isStd
       ? 'std:${ref.name}'

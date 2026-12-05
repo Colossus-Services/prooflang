@@ -1,0 +1,476 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@TestOn('vm')
+library;
+
+import 'package:prooflang/prooflang.dart';
+import 'package:prooflang/src/cli/import_command.dart';
+import 'package:prooflang/src/importer/ir_to_prooflang.dart';
+import 'package:prooflang/src/importer/lean_export.dart';
+import 'package:prooflang/src/importer/lean_to_ir.dart';
+import 'package:test/test.dart';
+
+/// The importer's unfoldings (since 0.65.0): a definition a declaration
+/// mentions becomes a transparent extern (`extern … unfolds to body`) when
+/// its exported value converts, so a statement that uses it where Lean
+/// unfolds it (`RightInverse f g` as `LeftInverse g f`) reads back.
+void main() {
+  // Hand-written exports, in the exporter's format.
+  Map<String, Object?> c(String n, [List<String> levels = const []]) => {
+    'k': 'const',
+    'n': n,
+    'ls': [
+      for (final l in levels) l == '0' ? {'k': 'zero'} : {'k': 'param', 'n': l},
+    ],
+  };
+  Map<String, Object?> app(Object f, List<Object> args) {
+    var e = f;
+    for (final a in args) {
+      e = {'k': 'app', 'f': e, 'a': a};
+    }
+    return e as Map<String, Object?>;
+  }
+
+  Map<String, Object?> bvar(int i) => {'k': 'bvar', 'i': i};
+  Map<String, Object?> sort(String level) => {
+    'k': 'sort',
+    'l': level == '0' ? {'k': 'zero'} : {'k': 'param', 'n': level},
+  };
+  Map<String, Object?> pi(
+    String n,
+    Object t,
+    Object b, [
+    String bi = 'default',
+  ]) => {'k': 'pi', 'n': n, 'bi': bi, 't': t, 'b': b};
+  Map<String, Object?> lam(
+    String n,
+    Object t,
+    Object b, [
+    String bi = 'default',
+  ]) => {'k': 'lam', 'n': n, 'bi': bi, 't': t, 'b': b};
+  final prop = sort('0');
+  Map<String, Object?> decl(
+    String name,
+    String kind,
+    Object type, {
+    Object? value,
+    List<String> levels = const ['u_1', 'u_2'],
+    bool reducible = false,
+  }) => {
+    'name': name,
+    'kind': kind,
+    'module': 'Foo',
+    'levelParams': levels,
+    'type': type,
+    'value': ?value,
+    if (reducible) 'reducible': true,
+  };
+
+  // `{α : Sort u_1} → {β : Sort u_2} → (g : β → α) → (f : α → β) → body`
+  // and the matching λs: the binders every constant below starts with.
+  Map<String, Object?> inverseTelescope(
+    Map<String, Object?> Function(String n, Object t, Object b, [String bi])
+    binder,
+    Object body,
+  ) => binder(
+    'α',
+    sort('u_1'),
+    binder(
+      'β',
+      sort('u_2'),
+      binder(
+        'g',
+        pi('a', bvar(0), bvar(2)),
+        binder('f', pi('a', bvar(2), bvar(2)), body),
+      ),
+      'implicit',
+    ),
+    'implicit',
+  );
+
+  // def Function.LeftInverse (g : β → α) (f : α → β) : Prop :=
+  //   ∀ x, g (f x) = x
+  final leftInverse = decl(
+    'Function.LeftInverse',
+    'definition',
+    inverseTelescope(pi, prop),
+    value: inverseTelescope(
+      lam,
+      pi(
+        'x',
+        bvar(3),
+        app(c('Eq', ['u_1']), [
+          bvar(4),
+          app(bvar(2), [
+            app(bvar(1), [bvar(0)]),
+          ]),
+          bvar(0),
+        ]),
+      ),
+    ),
+  );
+  // def Function.RightInverse (g : β → α) (f : α → β) : Prop :=
+  //   LeftInverse f g
+  Map<String, Object?> rightInverseValue(String target) => inverseTelescope(
+    lam,
+    app(c(target, ['u_2', 'u_1']), [bvar(2), bvar(3), bvar(0), bvar(1)]),
+  );
+  final rightInverse = decl(
+    'Function.RightInverse',
+    'definition',
+    inverseTelescope(pi, prop),
+    value: rightInverseValue('Function.LeftInverse'),
+  );
+  // Foo.Pack (g : β → α) (f : α → β) (h : LeftInverse g f) : Prop
+  final pack = decl(
+    'Foo.Pack',
+    'axiom',
+    inverseTelescope(
+      pi,
+      pi(
+        'h',
+        app(c('Function.LeftInverse', ['u_1', 'u_2']), [
+          bvar(3),
+          bvar(2),
+          bvar(1),
+          bvar(0),
+        ]),
+        prop,
+      ),
+    ),
+  );
+  // def Foo.packed (g : β → α) (f : α → β) (h : RightInverse f g) : Prop :=
+  //   Foo.Pack g f h — `h` is a `LeftInverse g f` once that unfolds.
+  final packed = decl(
+    'Foo.packed',
+    'definition',
+    inverseTelescope(
+      pi,
+      pi(
+        'h',
+        app(c('Function.RightInverse', ['u_2', 'u_1']), [
+          bvar(2),
+          bvar(3),
+          bvar(0),
+          bvar(1),
+        ]),
+        prop,
+      ),
+    ),
+    value: inverseTelescope(
+      lam,
+      lam(
+        'h',
+        app(c('Function.RightInverse', ['u_2', 'u_1']), [
+          bvar(2),
+          bvar(3),
+          bvar(0),
+          bvar(1),
+        ]),
+        app(c('Foo.Pack', ['u_1', 'u_2']), [
+          bvar(4),
+          bvar(3),
+          bvar(2),
+          bvar(1),
+          bvar(0),
+        ]),
+      ),
+    ),
+  );
+  // theorem Foo.packed_true : True — so the import has a theorem.
+  final trivial = decl('Foo.trivial', 'theorem', c('True'), levels: const []);
+
+  LeanExport exportOf(List<Object> decls, List<Object> constants) =>
+      LeanExport.fromJson({
+        'version': 1,
+        'module': 'Foo',
+        'declarations': decls,
+        'constants': constants,
+      });
+
+  ImportedModule convert(List<Object> decls, List<Object> constants) =>
+      LeanToIr(exportOf(decls, constants), module: 'Imported').convert();
+
+  IrExtern externOf(ImportedModule m, String lean) =>
+      m.externs.singleWhere((e) => e.leanName == lean);
+
+  test('a mentioned definition becomes a transparent extern', () {
+    final m = convert([packed, trivial], [leftInverse, rightInverse, pack]);
+    expect(m.problems, isEmpty);
+    expect(
+      externOf(m, 'Function.RightInverse').value,
+      isNotNull,
+      reason: 'its body converts',
+    );
+    expect(externOf(m, 'Function.LeftInverse').value, isA<IrQuant>());
+    // A constant with no value (an axiom here) stays opaque.
+    expect(externOf(m, 'Foo.Pack').value, isNull);
+    final printed = const ImportPrinter().print(m);
+    expect(
+      printed,
+      contains(
+        '= Function.RightInverse from Foo unfolds to '
+        'FunctionLeftInverse(f, g)',
+      ),
+    );
+  });
+
+  test('the definition using the unfolding reads back', () {
+    final m = convert([packed, trivial], [leftInverse, rightInverse, pack]);
+    final outcome = checkDroppingMismatches(m, importAndCheck, bulk: true);
+    expect(outcome.mismatches, isEmpty);
+    expect(outcome.imported.definitions.map((d) => d.ref.name), ['packed']);
+    // Without unfoldings, its ProofLang form does not elaborate.
+    final opaque = m.withoutUnfoldings({for (final e in m.externs) e.ref.name});
+    expect(importAndCheck(opaque).mismatches, contains('packed'));
+  });
+
+  test('an unfolding mentions only what the import already has', () {
+    // RightInverse unfolding to a constant nothing else mentions.
+    final m = convert(
+      [packed, trivial],
+      [
+        leftInverse,
+        decl(
+          'Function.RightInverse',
+          'definition',
+          inverseTelescope(pi, prop),
+          value: rightInverseValue('Foo.Elsewhere'),
+        ),
+        decl('Foo.Elsewhere', 'definition', inverseTelescope(pi, prop)),
+        pack,
+      ],
+    );
+    expect(externOf(m, 'Function.RightInverse').value, isNull);
+    expect(m.externs.map((e) => e.leanName), isNot(contains('Foo.Elsewhere')));
+  });
+
+  test('an extern comes after the externs its unfolding mentions', () {
+    // `Function.RightInverse` is created first (the declaration's type
+    // mentions it); its unfolding mentions `LeftInverse`, created later.
+    final m = convert([packed, trivial], [leftInverse, rightInverse, pack]);
+    final order = m.externs.map((e) => e.leanName).toList();
+    expect(
+      order.indexOf('Function.LeftInverse'),
+      lessThan(order.indexOf('Function.RightInverse')),
+    );
+  });
+
+  test('an unfolding that would close a cycle is dropped', () {
+    // LeftInverse unfolding to RightInverse and back.
+    final cyclicLeft = decl(
+      'Function.LeftInverse',
+      'definition',
+      inverseTelescope(pi, prop),
+      value: inverseTelescope(
+        lam,
+        app(c('Function.RightInverse', ['u_2', 'u_1']), [
+          bvar(2),
+          bvar(3),
+          bvar(0),
+          bvar(1),
+        ]),
+      ),
+    );
+    final m = convert([packed, trivial], [cyclicLeft, rightInverse, pack]);
+    final values = [
+      externOf(m, 'Function.LeftInverse').value,
+      externOf(m, 'Function.RightInverse').value,
+    ];
+    expect(values.where((v) => v == null), isNotEmpty);
+    // The order is a valid declaration order: the printed source reads.
+    expect(importAndCheck(m).diagnostics.where((d) => d.isError), isEmpty);
+  });
+
+  test('an unfolding that does not read back is dropped, not the extern', () {
+    final m = convert([trivial, packed], [leftInverse, rightInverse, pack]);
+    // A wrong unfolding (a natural number where a proposition is due).
+    final broken = ImportedModule(
+      module: m.module,
+      externs: [
+        for (final e in m.externs)
+          e.leanName == 'Function.RightInverse'
+              ? IrExtern(
+                  e.ref,
+                  params: e.params,
+                  type: e.type,
+                  leanName: e.leanName,
+                  leanModule: e.leanModule,
+                  value: IrNatLit(BigInt.one, Prelude.nat.term),
+                )
+              : e,
+      ],
+      definitions: m.definitions,
+      theorems: m.theorems,
+      hashes: m.hashes,
+      problems: m.problems,
+      origins: m.origins,
+    );
+    final outcome = checkDroppingMismatches(broken, importAndCheck, bulk: true);
+    expect(outcome.mismatches, isEmpty);
+    final right = externOf(outcome.imported, 'Function.RightInverse');
+    expect(right.value, isNull);
+    // What needed the unfolding is dropped, the rest kept.
+    expect(outcome.imported.definitions, isEmpty);
+    expect(outcome.imported.theorems.map((t) => t.ref.name), ['trivial']);
+  });
+
+  test('an irreducible definition gets no unfolding', () {
+    // Lean does not unfold it, so `rfl` would fail in the generated Lean.
+    final m = convert(
+      [packed, trivial],
+      [
+        leftInverse,
+        {...rightInverse, 'irreducible': true},
+        pack,
+      ],
+    );
+    expect(externOf(m, 'Function.RightInverse').value, isNull);
+    expect(externOf(m, 'Function.LeftInverse').value, isNotNull);
+  });
+
+  test('a reducible definition stays the Lean constant', () {
+    // abbrev Foo.Same (α : Sort u_1) : Sort u_1 := α
+    final same = decl(
+      'Foo.Same',
+      'definition',
+      pi('α', sort('u_1'), sort('u_1')),
+      value: lam('α', sort('u_1'), bvar(0)),
+      levels: const ['u_1'],
+      reducible: true,
+    );
+    final m = convert([same, trivial], const []);
+    expect(m.definitions, isEmpty);
+    final e = externOf(m, 'Foo.Same');
+    expect(e.value, isA<IrBVar>());
+    expect(
+      const ImportPrinter().print(m),
+      contains('= Foo.Same from Foo unfolds to α'),
+    );
+  });
+
+  group('universe levels', () {
+    // Foo.U.{r, s} (α : Sort s) : Sort (max s r), as `ULift`;
+    // Foo.up.{r, s} {α : Sort s} (a : α) : Foo.U.{r, s} α, as `ULift.up`.
+    final u = decl(
+      'Foo.U',
+      'axiom',
+      pi('α', sort('s'), {
+        'k': 'sort',
+        'l': {
+          'k': 'max',
+          'a': {'k': 'param', 'n': 's'},
+          'b': {'k': 'param', 'n': 'r'},
+        },
+      }),
+      levels: const ['r', 's'],
+    );
+    final up = decl(
+      'Foo.up',
+      'axiom',
+      pi(
+        'α',
+        sort('s'),
+        pi('a', bvar(0), app(c('Foo.U', ['r', 's']), [bvar(1)])),
+        'implicit',
+      ),
+      levels: const ['r', 's'],
+    );
+    // theorem Foo.t (α : Sort s) (a : α) (p : Foo.U.{r, s} α → Prop) :
+    //   [p (Foo.up a) →] True, as `PUnit.max_eq` uses `PUnit.unit`.
+    Map<String, Object?> theorem(String name, {required bool usesUp}) => decl(
+      name,
+      'theorem',
+      pi(
+        'α',
+        sort('s'),
+        pi(
+          'a',
+          bvar(0),
+          pi(
+            'p',
+            pi('x', app(c('Foo.U', ['r', 's']), [bvar(1)]), prop),
+            usesUp
+                ? pi(
+                    'h',
+                    app(bvar(0), [
+                      app(c('Foo.up', ['r', 's']), [bvar(2), bvar(1)]),
+                    ]),
+                    c('True'),
+                  )
+                : c('True'),
+          ),
+        ),
+      ),
+      levels: const ['r', 's'],
+    );
+    // theorem Foo.up_spec.{r, s} {α : Sort s} (a : α) :
+    //   Foo.U.{r, s} α = Foo.U.{r, s} α — its `r` only in a constant's
+    // levels, as `ULift.down_up`'s; and a definition whose value cites it
+    // (`Equiv.ulift` cites `ULift.down_up`).
+    Map<String, Object?> uOf(int i) => app(c('Foo.U', ['r', 's']), [bvar(i)]);
+    final upSpec = decl(
+      'Foo.up_spec',
+      'theorem',
+      pi(
+        'α',
+        sort('s'),
+        pi('a', bvar(0), app(c('Eq', ['s']), [sort('s'), uOf(1), uOf(1)])),
+        'implicit',
+      ),
+      levels: const ['r', 's'],
+    );
+    final citing = decl(
+      'Foo.citing',
+      'definition',
+      pi(
+        'α',
+        sort('s'),
+        pi('a', bvar(0), app(c('Eq', ['s']), [sort('s'), uOf(1), uOf(1)])),
+        'implicit',
+      ),
+      value: lam(
+        'α',
+        sort('s'),
+        lam(
+          'a',
+          bvar(0),
+          app(c('Foo.up_spec', ['r', 's']), [bvar(1), bvar(0)]),
+        ),
+        'implicit',
+      ),
+      levels: const ['r', 's'],
+    );
+
+    test("a theorem's level only a constant argument mentions is refused", () {
+      final m = convert([citing, trivial], [u, upSpec]);
+      // The definition's value cites it: not a definition, and not an
+      // extern of the theorem.
+      expect(m.definitions, isEmpty);
+      expect(m.externs.map((e) => e.leanName), isNot(contains('Foo.up_spec')));
+      final t = convert([upSpec, trivial], [u]);
+      expect(
+        '${t.problems}',
+        isNot(contains('universe level')),
+        reason: 'as a theorem of its own it is fine: its statement is all',
+      );
+    });
+
+    test("another constant's such level is left to its use", () {
+      // `Foo.up a` (as `PUnit.unit`): its use beside `p`'s binder fixes it.
+      final m = convert([theorem('Foo.t', usesUp: true)], [u, up]);
+      expect(m.problems, isEmpty);
+      expect(m.theorems, hasLength(1));
+    });
+
+    test('a level a sort of the type mentions is fine', () {
+      // `Foo.U`'s `r` is in its type's `Sort (max s r)`, which ProofLang
+      // prints (as `LinOrd → Type(u + 1)`), so Lean infers it.
+      final m = convert([theorem('Foo.t', usesUp: false)], [u, up]);
+      expect(m.problems, isEmpty);
+      expect(m.externs.map((e) => e.leanName), ['Foo.U']);
+    });
+  });
+}

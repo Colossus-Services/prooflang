@@ -388,9 +388,21 @@ final class _ModuleElaborator {
     );
   }
 
+  /// The type of the local variable with id [id] in the current local
+  /// context, or null (it has left the context). For the [Unifier]
+  /// [_begin] makes: a pattern's λ binder over a local takes its type.
+  IrTerm? _localType(int id) =>
+      _locals.where((l) => l.fvar.id == id).lastOrNull?.type;
+
   void _begin(String name) {
     _meta = MetaContext();
-    _unifier = Unifier(_meta);
+    // Transparent externs unfold where structural unification fails, and
+    // a pattern over locals types its λ binders by the locals' types.
+    _unifier = Unifier(
+      _meta,
+      unfoldingOf: env.unfolding,
+      localType: _localType,
+    );
     _locals.clear();
     _selfRef = null;
     _selfType = null;
@@ -505,20 +517,28 @@ final class _ModuleElaborator {
   /// An extern is typed here like any declaration, so its uses are checked;
   /// that the Lean constant really has this type is checked by Lean
   /// (`lean_codegen.dart` emits the check).
+  ///
+  /// Its unfolding (`unfolds to body`, since 0.65.0) is elaborated at the
+  /// declared type, as a definition's body is; it cannot mention the
+  /// extern itself (it is not registered yet), so unfolding terminates.
   IrExtern _elabExtern(ExternDecl d, ConstRef ref) {
     final params = _pushParams(d.params, signature: [d.type]);
     final type = _elabType(d.type).term;
+    final unfolding = d.unfolding == null
+        ? null
+        : _elab(d.unfolding!, expected: type).term;
     _defaultLiterals();
+    final ids = [for (final l in params) l.fvar.id];
     return IrExtern(
       ref,
       params: _finishTelescope(params),
-      type: _finish(
-        _abstractAll(type, [for (final l in params) l.fvar.id]),
-        d.span,
-      ),
+      type: _finish(_abstractAll(type, ids), d.span),
       leanName: d.leanName.dotted,
       leanModule: d.leanModule?.dotted,
       isClass: d.isClass,
+      value: unfolding == null
+          ? null
+          : _finish(_abstractAll(unfolding, ids), d.span),
       span: d.name.span,
     );
   }

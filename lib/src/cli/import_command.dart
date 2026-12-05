@@ -11,6 +11,8 @@ import '../diagnostics/diagnostic_renderer.dart';
 import '../importer/ir_to_prooflang.dart';
 import '../importer/lean_exporter_runner.dart';
 import '../importer/lean_to_ir.dart';
+import '../ir/ir_canonical.dart';
+import '../ir/ir_decl.dart';
 import '../ir/ir_term.dart';
 import '../lean/lean_project.dart';
 import '../lean/toolchain.dart';
@@ -76,10 +78,33 @@ ImportOutcome importAndCheck(
     ...imported.theorems,
   ]) {
     final again = elaborated?.hashes[ConstRef(imported.module, d.ref.name)];
-    if (again != imported.hashes[d.ref]) mismatches.add(d.ref.name);
+    if (again != imported.hashes[d.ref]) {
+      mismatches.add(d.ref.name);
+    } else if (d case IrExtern(value: final value?)) {
+      // An extern's hash leaves its unfolding out (since 0.65.0), so the
+      // unfolding is compared on its own.
+      final elaboratedValue = elaborated?.decls
+          .whereType<IrExtern>()
+          .where((e) => e.ref.name == d.ref.name)
+          .firstOrNull
+          ?.value;
+      if (elaboratedValue == null ||
+          _unfoldingHasher.hashTerm(elaboratedValue) !=
+              _unfoldingHasher.hashTerm(value)) {
+        mismatches.add(d.ref.name);
+      }
+    }
   }
   return ImportOutcome(source, imported, mismatches, c.diagnostics, c);
 }
+
+/// Compares an imported extern's unfolding with the one its printed form
+/// elaborates to, for [importAndCheck]: both mention the same module's
+/// constants, so a constant's qualified name identifies it.
+const _unfoldingHasher = SemanticHasher(_qualifiedName);
+
+/// A constant's identity for [_unfoldingHasher].
+String _qualifiedName(ConstRef ref) => ref.qualified;
 
 /// [check] of [imported], then, for a bulk import, again without the
 /// declarations whose printed form did not mean what was imported (and
@@ -92,6 +117,20 @@ ImportOutcome checkDroppingMismatches(
   required bool bulk,
 }) {
   var current = imported;
+  // An extern whose unfolding has no ProofLang spelling, or does not read
+  // back, stays opaque, as before 0.65.0 (in any import: the unfolding is
+  // an addition the import can do without).
+  ImportedModule opaqueWhere(Iterable<String> names) {
+    final transparent = {
+      for (final e in current.externs)
+        if (e.value != null && names.contains(e.ref.name)) e.ref.name,
+    };
+    return transparent.isEmpty
+        ? current
+        : current.withoutUnfoldings(transparent);
+  }
+
+  current = opaqueWhere(const ImportPrinter().unprintable(current).keys);
   // A bulk import first drops what has no ProofLang spelling (since
   // 0.61.0; before, one such declaration left nothing written), with why.
   if (bulk) {
@@ -105,6 +144,15 @@ ImportOutcome checkDroppingMismatches(
     }
   }
   var outcome = check(current);
+  // Mismatched transparent externs first lose their unfoldings (an
+  // unfolding that does not elaborate leaves the extern, and so its
+  // dependents, unelaborated): checked again before anything is dropped.
+  while (outcome.mismatches.isNotEmpty) {
+    final reduced = opaqueWhere(outcome.mismatches);
+    if (identical(reduced, current)) break;
+    current = reduced;
+    outcome = check(current);
+  }
   // A round that removes nothing stops the loop (the mismatch is then
   // reported as before).
   while (bulk && outcome.mismatches.isNotEmpty) {

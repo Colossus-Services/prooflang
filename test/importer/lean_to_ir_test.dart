@@ -1311,6 +1311,140 @@ void main() {
         expect('${r.problems}', contains('Max.max at an instance built from'));
       });
 
+      test('a classical instance is refused (0.65.0)', () {
+        // ∀ (α : Type) (a : α) [X.C α], @X.pickC α (Classical.choice …) a = a
+        // in its simplest form: the instance is `Classical.dec…`, which
+        // Lean's search does not find outside `open Classical`.
+        final pickC = constant(
+          'X.pickC',
+          pi(
+            'α',
+            type,
+            pi(
+              'inst',
+              app(c('X.C'), [bvar(0)]),
+              pi('a', bvar(1), bvar(2)),
+              'instImplicit',
+            ),
+            'implicit',
+          ),
+        );
+        final r = LeanToIr(
+          exportOf(
+            'X.t',
+            pi(
+              'α',
+              type,
+              pi(
+                'a',
+                bvar(0),
+                app(c('Eq', [one]), [
+                  bvar(1),
+                  app(c('X.pickC'), [
+                    bvar(1),
+                    app(c('Classical.decC'), [bvar(1)]),
+                    bvar(0),
+                  ]),
+                  bvar(0),
+                ]),
+              ),
+            ),
+            [classC, pickC],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.theorems, isEmpty);
+        expect(
+          '${r.problems}',
+          contains('X.pickC at a classical instance (Classical.decC)'),
+        );
+      });
+
+      test('an imported definition at an instance built from the arguments '
+          'is refused (0.65.0)', () {
+        // def X.pick {α : Type} [X.C α] (a : α) : α := a, and
+        // ∀ (α : Type) (f : Nat → X.C α) (a : α), @X.pick α (f 0) a = a:
+        // its generated Lean leaves the instance to search, as an extern's
+        // (`propEquivPUnit`'s `@equivPUnit p (uniqueProp h)`).
+        final pickType = pi(
+          'α',
+          type,
+          pi(
+            'inst',
+            app(c('X.C'), [bvar(0)]),
+            pi('a', bvar(1), bvar(2)),
+            'instImplicit',
+          ),
+          'implicit',
+        );
+        final r = LeanToIr(
+          LeanExport.fromJson({
+            'version': 1,
+            'module': 'X.Thms',
+            'declarations': [
+              {
+                'name': 'X.pick',
+                'kind': 'definition',
+                'levelParams': <String>[],
+                'type': pickType,
+                'value': {
+                  'k': 'lam',
+                  'n': 'α',
+                  'bi': 'implicit',
+                  't': type,
+                  'b': {
+                    'k': 'lam',
+                    'n': 'inst',
+                    'bi': 'instImplicit',
+                    't': app(c('X.C'), [bvar(0)]),
+                    'b': {
+                      'k': 'lam',
+                      'n': 'a',
+                      'bi': 'default',
+                      't': bvar(1),
+                      'b': bvar(0),
+                    },
+                  },
+                },
+              },
+              {
+                'name': 'X.t',
+                'kind': 'theorem',
+                'levelParams': <String>[],
+                'type': pi(
+                  'α',
+                  type,
+                  pi(
+                    'f',
+                    pi('n', c('Nat'), app(c('X.C'), [bvar(1)])),
+                    pi(
+                      'a',
+                      bvar(1),
+                      app(c('Eq', [one]), [
+                        bvar(2),
+                        app(c('X.pick'), [
+                          bvar(2),
+                          app(bvar(1), [
+                            {'k': 'nat', 'v': '0'},
+                          ]),
+                          bvar(0),
+                        ]),
+                        bvar(0),
+                      ]),
+                    ),
+                  ),
+                ),
+              },
+            ],
+            'constants': [classC, constant('Nat', type)],
+          }),
+          module: 'X',
+        ).convert();
+        expect(r.definitions.map((d) => d.ref.name), ['pick']);
+        expect(r.theorems, isEmpty);
+        expect('${r.problems}', contains('X.pick at an instance built from'));
+      });
+
       test('a decidability instance built from the arguments is fine', () {
         // ∀ (α : Type) (p : α → Prop) (d : DecidablePred p) (s : Finset α),
         //   Finset.filter p s = s, `@Finset.filter α p d s`: `d` is an
