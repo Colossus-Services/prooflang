@@ -739,6 +739,42 @@ proof b:
     expect(reasons.values.join('\n'), contains('other than on a field'));
   });
 
+  test('a generic mutual block rebinding a shared variable is not native '
+      '(0.66.0)', () async {
+    // The arm names the label `T`, so `b T ks` passes the label, not the
+    // shared `T`: it is no hypothesis about the shared one.
+    await build('''
+module M
+
+inductive Rose(α: Type):
+    node(label: α, kids: List(Rose(α)))
+
+mutual theorem a(T: Type, r: Rose(T)): 1 = 0
+
+mutual theorem b(T: Type, ks: List(Rose(T))): 1 = 0
+
+proof a:
+    by:
+        match r with
+        | .node T ks =>
+          have h := b T ks
+          exact h
+
+proof b:
+    by:
+        match ks with
+        | .nil =>
+          have h := b ℕ []
+          exact h
+        | .cons r rest =>
+          have h := a T r
+          exact h
+''');
+    final reasons = unproved();
+    expect(reasons.keys, contains('M.a'));
+    expect(reasons.values.join('\n'), contains('rebinding the shared'));
+  });
+
   test('a generic mutual group proves natively (0.66.0)', () async {
     // The shared `α` is opened once, the block recursor at `Rose α`.
     final (out, _) = await build('''

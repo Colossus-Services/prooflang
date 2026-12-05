@@ -833,13 +833,6 @@ final class NativePlanProver {
     );
   }
 
-  /// The proof of the case [c] of [member] (a theorem of [mutual]'s group)
-  /// by its block's arm for [c]'s constructor: the arm's tactics run on
-  /// `Π fields hypotheses, goal`, the fields named as the arm names them,
-  /// each call `t f` of a theorem `t` of the group on a field `f` that has
-  /// a hypothesis being that hypothesis. Any other mention of a theorem of
-  /// the group is [NotNative]: it would cite what is being proved. For
-  /// [_mutualTactics].
   /// An identifier of the tactic language, as the tactic parser reads one
   /// (primes and subscript digits included). For [_mutualArm].
   static const _name = "[\\w'₀-₉]+";
@@ -851,6 +844,17 @@ final class NativePlanProver {
     return at < 0 ? line : line.substring(0, at).trimRight();
   }
 
+  /// The proof of the case [c] of [member] (a theorem of [mutual]'s group)
+  /// by its block's arm for [c]'s constructor: the arm's tactics run on
+  /// `Π shared fields hypotheses, goal` (the group's shared variables,
+  /// since 0.66.0, as the theorem names them; the fields as the arm names
+  /// them), each call `t shared… f` of a theorem `t` of the group, passing
+  /// the shared variables on unchanged, on a field `f` that has a
+  /// hypothesis being that hypothesis. Any other mention of a theorem of
+  /// the group is [NotNative]: it would cite what is being proved. So is an
+  /// arm that rebinds a shared variable's name (a field `x` beside a shared
+  /// `x`), where a call's `x` would not be the shared one. For
+  /// [_mutualTactics].
   Expr _mutualArm(
     IrMutualTactics mutual,
     IrMutualMember member,
@@ -903,6 +907,23 @@ final class NativePlanProver {
     }
     if (names == null || names.length != c.fieldNames.length) {
       throw NotNative('no arm `| .$constructor` naming every field');
+    }
+    // A shared variable's name rebound in the arm (as a field, or by a
+    // binder of its tactics: `fun x =>`, `intro x`, a nested arm's `| .c x
+    // =>`) would make a call's `x` another variable than the shared one
+    // the call is read as passing on. (A call `t x f`, as in `have ih := t
+    // x f`, binds nothing: the binders are read before `=>` or `:=`.)
+    for (final e in member.shared) {
+      final shared = RegExp.escape(e.binder.name);
+      final rebinding = RegExp(
+        "(?:(?<![\\w'₀-₉.])(?:fun|λ|intro|intros|rintro|obtain)\\s|^\\s*\\|)"
+        "[^=:]*(?<![\\w'₀-₉.])$shared(?![\\w'₀-₉])",
+      );
+      if (names.contains(e.binder.name) || body.any(rebinding.hasMatch)) {
+        throw NotNative(
+          'a mutual block rebinding the shared variable ${e.binder.name}',
+        );
+      }
     }
     // The hypotheses' names, which the calls they replace become.
     String hypothesisName(int h) => 'mutual_ih_${h + 1}';
@@ -973,8 +994,10 @@ final class NativePlanProver {
   /// its type's motive (a type of the block, or since 0.56.0 a nested
   /// occurrence, by `T₀.rec_k`): motives the [members]' statements (`λ _,
   /// True` for a domain no theorem is about), minors their cases, each
-  /// proved by [proveCase] (closed: `Π fields hypotheses, goal`), once per
-  /// [how] and case ([mutualCasesCache]).
+  /// proved by [proveCase] (closed: `Π shared fields hypotheses, goal`,
+  /// with the group's shared variables since 0.66.0, none before), once
+  /// per [how] and case ([mutualCasesCache]). The recursion runs under the
+  /// shared variables, opened as locals, and is abstracted over them.
   Expr _mutualBlock(
     List<IrMutualMember> members,
     Expr Function(IrMutualMember member, IrMutualCase c) proveCase,

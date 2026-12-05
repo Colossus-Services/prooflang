@@ -1547,7 +1547,8 @@ final class _ModuleElaborator {
 
   /// The group of the mutual theorem [d] proved by a `by:` block, for a
   /// proof without Lean (since 0.55.0): its theorems about one variable of
-  /// a type of a block, each with its cases ([_mutualCases]), and their
+  /// a type of a block (since 0.66.0 after shared leading variables, the
+  /// same as [d]'s), each with its cases ([_mutualCases]), and their
   /// blocks ([proofs], by name). Null when [d] is not about one such
   /// variable or two theorems are about one type: Lean alone runs the
   /// block then, as any other, with no error. For [_attachProofs].
@@ -1561,17 +1562,25 @@ final class _ModuleElaborator {
     // The shared variables (since 0.66.0): the leading ones, the same in
     // every member (by type); a theorem with others is left out, as one
     // about no type of the block is.
+
+    /// The types of [t]'s first [n] context entries (its shared variables'
+    /// types): what [subjectOf] compares with [d]'s.
     List<IrTerm> sharedTypes(IrTheorem t, int n) => [
       for (final e in t.context.take(n)) e.binder.type,
     ];
-    final shared = sharedTypes(d, own.shared);
+    final ownSharedTypes = sharedTypes(d, own.shared);
+
+    /// [t]'s subject ([_mutualSubject]) when [t] is a member of [d]'s
+    /// group: as many shared variables as [d], of the same types; null
+    /// otherwise. Used by the `theoremOf` and `members` loops below, which
+    /// must agree on the members.
     ({IrTerm type, IrInductive decl, List<IrTerm> params, int shared})?
     subjectOf(IrTheorem t) {
       final s = _mutualSubject(t, allowShared: true);
       if (s == null || s.shared != own.shared) return null;
       final types = sharedTypes(t, s.shared);
       for (var i = 0; i < types.length; i++) {
-        if (types[i] != shared[i]) return null;
+        if (types[i] != ownSharedTypes[i]) return null;
       }
       return s;
     }
