@@ -26,7 +26,7 @@ as one structural recursion through the nesting.
 |---|---|---|
 | [`Baseline.lean`](Baseline.lean) | the theorems in plain Lean 4 with Mathlib | compiles, standard axioms only |
 | [`Lists.prooflang`](Lists.prooflang) | the same statements in ProofLang, with the baseline's tactic proofs word for word | Lean (10/10), ProofLang's kernel without Lean (10/10), and `verify --offline` (10/10) |
-| [`ListsAutomated.prooflang`](ListsAutomated.prooflang) | seven of them again, by `strategy induction` (and `count_leaf` by `strategy automatic`) | Lean (7/7), ProofLang's kernel without Lean (7/7), and `verify --offline` (7/7) |
+| [`ListsAutomated.prooflang`](ListsAutomated.prooflang) | nine of them again, by `strategy induction` (and `count_leaf` by `strategy automatic`) | Lean (9/9), ProofLang's kernel without Lean (9/9), and `verify --offline` (9/9) |
 
 ## Without Lean
 
@@ -36,6 +36,14 @@ as one structural recursion through the nesting.
 | v0.59.0 | **11 of 11** | **11 of 11** |
 | v0.62.0 | **15 of 15** (with `root` and `count`) | **15 of 15** |
 | v0.66.0 | **17 of 17** (with `count_copy` and `counts_copies`) | **17 of 17** |
+| v0.68.0 | **19 of 19** (those two by `strategy induction` too) | **19 of 19** |
+
+What v0.68.0 added:
+- **`strategy induction` on generic mutual theorems.** `count_copy` and
+  `counts_copies` in `ListsAutomated.prooflang` need no tactics: in Lean,
+  each `match` arm's hypothesis is the sibling at the shared `α` and the
+  field (`have ih₁ := counts_copies α ks`); without Lean, each case is
+  proved by the portfolio under `α`, its fields and its hypotheses.
 
 What v0.66.0 added:
 - **Generic mutual theorems.** `count_copy(α: Type, r: Rose(α))` and its
@@ -103,8 +111,8 @@ What v0.62.0 added:
 
 ## Limits
 
-- Theorems in a mutual group are still about one variable of a type at
-  closed parameters (`Rose(ℕ)`): a `mutual theorem` generic in `α` needs
-  Lean.
+- Theorems in a mutual group are about one variable of a type of the
+  block, after variables every member shares (`α`); any other assumption
+  goes inside the statement.
 - `size_pos` is a `match` proof: Lean's `induction` tactic does not take
   a nested type, so there is no `strategy induction` version of it.

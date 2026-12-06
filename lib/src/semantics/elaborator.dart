@@ -1425,18 +1425,16 @@ final class _ModuleElaborator {
   /// variable of a project inductive type without indices, at closed
   /// parameters (`t: Tree`, or since 0.56.0 `ts: Seq(Rose)`, a nested
   /// occurrence): the type, its declaration and its parameters; null
-  /// otherwise. For [_mutualInductionProof] and [_mutualTactics].
+  /// otherwise. For [_mutualMembers].
   ///
-  /// With [allowShared] (since 0.66.0, for [_mutualTactics]), the variable
-  /// may follow [shared] variables (`α: Type` in `count_copy(α: Type, r:
-  /// Rose(α))`), which the parameters may mention: they are then under
-  /// them, as the variable's type is.
+  /// The variable may follow [shared] variables (since 0.66.0 for a `by:`
+  /// block, 0.68.0 for `strategy induction`: `α: Type` in `count_copy(α:
+  /// Type, r: Rose(α))`), which the parameters may mention: they are then
+  /// under them, as the variable's type is.
   ({IrTerm type, IrInductive decl, List<IrTerm> params, int shared})?
-  _mutualSubject(IrTheorem t, {bool allowShared = false}) {
+  _mutualSubject(IrTheorem t) {
     final shared = t.context.length - 1;
-    if (shared < 0 ||
-        (shared > 0 && !allowShared) ||
-        t.context.any((e) => e.kind != ContextKind.variable)) {
+    if (shared < 0 || t.context.any((e) => e.kind != ContextKind.variable)) {
       return null;
     }
     final type = _unifier.whnf(t.context.last.binder.type);
@@ -1481,87 +1479,70 @@ final class _ModuleElaborator {
   /// [group] (since 0.53.0) as an [IrMutualInductionProof]: each case of
   /// `t`'s type, with a hypothesis per field whose type a theorem of the
   /// group is about (itself included). Each theorem of the group proved so
-  /// must be about one variable alone, of a type of one mutual block, and
-  /// no two about the same type (the block recursor has one motive per
-  /// type); Lean checks the recursion is structural.
+  /// must be about one variable, of a type of one mutual block, and no two
+  /// about the same type (the block recursor has one motive per type);
+  /// Lean checks the recursion is structural.
+  ///
+  /// Since 0.68.0 the variable may follow shared leading variables, as in
+  /// a `by:` block's group (0.66.0, [_mutualMembers]): `mutual theorem
+  /// count_copy(α: Type, r: Rose(α))`, its cases under `α`.
   IrMutualInductionProof _mutualInductionProof(
     IrTheorem d,
     IrStrategyProof spec,
     List<IrTheorem> group,
   ) {
     final span = spec.span ?? d.span!;
-    final subject = _mutualSubject(d);
     final variable = (spec.args['on']! as IrNameArg).value;
-    if (subject == null || d.context.single.binder.name != variable) {
+    final members = _mutualMembers(
+      d,
+      group,
+      onSharedType: (first, second, type) => _fail(
+        TypeCodes.typeMismatch,
+        span,
+        "two theorems of this mutual group, '${first.name}' and "
+        "'${second.name}', are about ${_pp(type)}: a mutual induction has "
+        'one statement per type',
+        hints: ['state them as one theorem with ∧'],
+      ),
+    );
+    if (members == null || d.context.last.binder.name != variable) {
       _fail(
         TypeCodes.typeMismatch,
         span,
-        "induction in a mutual group needs the theorem to be about one "
-        'variable of an inductive type without indices, at closed '
-        'parameters '
-        "(`mutual theorem ${d.ref.name}(t: T): …`), and 'on' to name it",
+        'induction in a mutual group needs the theorem to be about one '
+        'variable of an inductive type without indices, after any '
+        'variables every theorem of the group shares '
+        "(`mutual theorem ${d.ref.name}(t: T): …`, or `(α: Type, t: T(α))`), "
+        "and 'on' to name it",
         hints: ['state any other assumption inside the statement'],
       );
     }
-    // The type each theorem of the group is about.
-    final theoremOf = <IrTerm, ConstRef>{};
-    for (final t in group) {
-      final s = _mutualSubject(t);
-      if (s == null) continue;
-      if (theoremOf.containsKey(s.type)) {
-        _fail(
-          TypeCodes.typeMismatch,
-          span,
-          "two theorems of this mutual group, '${theoremOf[s.type]!.name}' "
-          "and '${t.ref.name}', are about ${_pp(s.type)}: a mutual "
-          'induction has one statement per type',
-          hints: ['state them as one theorem with ∧'],
-        );
-      }
-      theoremOf[s.type] = t.ref;
-    }
-    final statementOf = {for (final t in group) t.ref: t.statement};
-    // Every member's cases: its own, and its siblings' (the block
-    // recursor's minor premises, for a proof without Lean).
-    final members = <IrMutualMember>[];
-    for (final t in group) {
-      final s = _mutualSubject(t);
-      if (s == null || theoremOf[s.type] != t.ref) continue;
-      members.add(
-        IrMutualMember(
-          t.ref,
-          s.decl.ref,
-          t.context,
-          t.statement,
-          _mutualCases(t, s, theoremOf, statementOf),
-        ),
-      );
-    }
     return IrMutualInductionProof(
-      subject.decl.ref,
+      members.firstWhere((m) => m.theorem == d.ref).inductive,
       members.firstWhere((m) => m.theorem == d.ref).cases,
       members,
       span: spec.span,
     );
   }
 
-  /// The group of the mutual theorem [d] proved by a `by:` block, for a
-  /// proof without Lean (since 0.55.0): its theorems about one variable of
-  /// a type of a block (since 0.66.0 after shared leading variables, the
-  /// same as [d]'s), each with its cases ([_mutualCases]), and their
-  /// blocks ([proofs], by name). Null when [d] is not about one such
-  /// variable or two theorems are about one type: Lean alone runs the
-  /// block then, as any other, with no error. For [_attachProofs].
-  IrMutualTactics? _mutualTactics(
+  /// The members of the mutual theorem [d]'s [group] a mutual induction or
+  /// a `by:` block without Lean can use: its theorems about one variable
+  /// of a type of a block, after shared leading variables (since 0.66.0:
+  /// as many as [d]'s, of the same types; none before), each with its
+  /// cases ([_mutualCases]). A theorem with other variables is left out,
+  /// as one about no type of the block is. Null when [d] itself is not
+  /// about one such variable. Two theorems about one type call
+  /// [onSharedType] (the first's, the second's and the type), which may
+  /// throw; the group is null when it returns. For [_mutualInductionProof]
+  /// and [_mutualTactics].
+  List<IrMutualMember>? _mutualMembers(
     IrTheorem d,
-    List<IrTheorem> group,
-    Map<String, ProofDecl> proofs,
-  ) {
-    final own = _mutualSubject(d, allowShared: true);
+    List<IrTheorem> group, {
+    required void Function(ConstRef first, ConstRef second, IrTerm type)
+    onSharedType,
+  }) {
+    final own = _mutualSubject(d);
     if (own == null) return null;
-    // The shared variables (since 0.66.0): the leading ones, the same in
-    // every member (by type); a theorem with others is left out, as one
-    // about no type of the block is.
 
     /// The types of [t]'s first [n] context entries (its shared variables'
     /// types): what [subjectOf] compares with [d]'s.
@@ -1576,7 +1557,7 @@ final class _ModuleElaborator {
     /// must agree on the members.
     ({IrTerm type, IrInductive decl, List<IrTerm> params, int shared})?
     subjectOf(IrTheorem t) {
-      final s = _mutualSubject(t, allowShared: true);
+      final s = _mutualSubject(t);
       if (s == null || s.shared != own.shared) return null;
       final types = sharedTypes(t, s.shared);
       for (var i = 0; i < types.length; i++) {
@@ -1585,33 +1566,51 @@ final class _ModuleElaborator {
       return s;
     }
 
+    // The type each theorem of the group is about.
     final theoremOf = <IrTerm, ConstRef>{};
     for (final t in group) {
       final s = subjectOf(t);
       if (s == null) continue;
-      if (theoremOf.containsKey(s.type)) return null;
+      if (theoremOf[s.type] case final first?) {
+        onSharedType(first, t.ref, s.type);
+        return null;
+      }
       theoremOf[s.type] = t.ref;
     }
     final statementOf = {for (final t in group) t.ref: t.statement};
-    final members = <IrMutualMember>[];
-    final texts = <ConstRef, String>{};
-    for (final t in group) {
-      final s = subjectOf(t);
-      if (s == null) continue;
-      members.add(
-        IrMutualMember(
-          t.ref,
-          s.decl.ref,
-          [t.context.last],
-          t.statement,
-          _mutualCases(t, s, theoremOf, statementOf),
-          shared: t.context.sublist(0, s.shared),
-        ),
-      );
-      if (proofs[t.ref.name]?.step case TacticStep(:final text)) {
-        texts[t.ref] = text;
-      }
-    }
+    // Every member's cases: its own, and its siblings' (the block
+    // recursor's minor premises, for a proof without Lean).
+    return [
+      for (final t in group)
+        if (subjectOf(t) case final s?)
+          IrMutualMember(
+            t.ref,
+            s.decl.ref,
+            [t.context.last],
+            t.statement,
+            _mutualCases(t, s, theoremOf, statementOf),
+            shared: t.context.sublist(0, s.shared),
+          ),
+    ];
+  }
+
+  /// The group of the mutual theorem [d] proved by a `by:` block, for a
+  /// proof without Lean (since 0.55.0): its members ([_mutualMembers]) and
+  /// their blocks ([proofs], by name). Null when [d] is not about one such
+  /// variable or two theorems are about one type: Lean alone runs the
+  /// block then, as any other, with no error. For [_attachProofs].
+  IrMutualTactics? _mutualTactics(
+    IrTheorem d,
+    List<IrTheorem> group,
+    Map<String, ProofDecl> proofs,
+  ) {
+    final members = _mutualMembers(d, group, onSharedType: (_, _, _) {});
+    if (members == null) return null;
+    final texts = <ConstRef, String>{
+      for (final m in members)
+        if (proofs[m.theorem.name]?.step case TacticStep(:final text))
+          m.theorem: text,
+    };
     return IrMutualTactics(d.ref, members, texts);
   }
 
@@ -1644,7 +1643,7 @@ final class _ModuleElaborator {
   /// The cases of the mutual theorem [d] about [subject] (one per
   /// constructor), each with a hypothesis per field of a type of the block
   /// that a theorem of the group is about ([theoremOf], their statements
-  /// [statementOf]). For [_mutualInductionProof].
+  /// [statementOf]). For [_mutualMembers].
   ///
   /// With shared variables (since 0.66.0), [subjectOf]'s type and
   /// parameters are under them, and so is every case: they are its
