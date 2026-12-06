@@ -343,6 +343,15 @@ The steps:
      prelude does not provide becomes an `extern class` (since 0.5.0).
      The exporter closes over the constants' own types, so a class such as
      `Max`, mentioned only in `Max.max`'s type, is exported too.
+   - **Instance projections** (since 0.72.0). A class projection at a
+     reducible instance built from a local instance binder becomes that
+     binder's projection when Lean's `whnf` makes it one on the same
+     carrier: `⇑f` at `EquivLike.toFunLike x` is `EquivLikeCoe(f)`.
+     ProofLang's checker searches no instances, so it could not see the
+     two as one. The exporter marks instances (`"instance": true`). Not
+     unfolded: an instance built from the arguments, one across a type
+     synonym (`OrderDual`), or a concrete one (`⇑e` of an `Equiv` stays the
+     coercion, as Mathlib states it).
    - **Universes** (since 0.5.0). Levels convert to `Type(u)` and
      `Sort(max(u, v))`. Lean infers each universe-polymorphic use, so no
      explicit instantiation is printed. A non-concrete `imax` is

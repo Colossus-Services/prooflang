@@ -1692,6 +1692,9 @@ final class LeanToIr {
       }
       return access;
     }
+    if (_instanceProjectionUnfolded(head, args, s) case final unfolded?) {
+      return _term(unfolded, s);
+    }
     final known = knownConstants[head.name];
     final std = _stdByLean[head.name];
     final definition = _definitionByLean[head.name];
@@ -1736,6 +1739,121 @@ final class LeanToIr {
       fn = IrApp(fn, isInstance ? const IrHole() : _term(explicit[i], s));
     }
     return fn;
+  }
+
+  /// The class projection [head] (`DFunLike.coe`) applied to [args], with
+  /// its instance unfolded (since 0.72.0), or null: when the instance is a
+  /// reducible instance built from a local instance binder
+  /// (`EquivLike.toFunLike x`, of `[x : EquivLike F α β]`) whose field is
+  /// again a projection of that binder on the same carrier (`F`), the
+  /// application is that projection (`EquivLike.coe x f`), as Lean's
+  /// `whnf` makes it.
+  ///
+  /// ProofLang leaves an instance to Lean's search and its checker searches
+  /// none, so `DFunLikeCoe(f)` and `EquivLikeCoe(f)` were different terms
+  /// to it: `EquivLike.toEquiv`, which builds an `Equiv` from `⇑f` with
+  /// `EquivLike.left_inv`'s proof about `EquivLike.coe f`, did not check.
+  /// The unfolded term is Lean's own reduct, so Lean's `exact` accepts the
+  /// statement as the original's.
+  ///
+  /// Only to a projection of a local binder: at a concrete instance (`⇑e`
+  /// of an `Equiv`, through `Equiv.instEquivLike`) it would reduce to the
+  /// structure's field (`e.toFun`), and Mathlib states its theorems with
+  /// the coercion. Only at an instance search finds, not one built from
+  /// the arguments ([_builtFromArguments]): `Equiv.ord_def`'s `compare a
+  /// b`, at the `Ord α` that `e` builds, would unfold to its right side
+  /// (`compare (e a) (e b)`), true by definition but with Mathlib's
+  /// statement gone; it stays refused ([_refuseExternInstance]). For
+  /// [_app], before a head becomes an extern; the operators (`a + b`, at
+  /// `instHAdd x`) never get here.
+  LeanExpr? _instanceProjectionUnfolded(
+    LeanConst head,
+    List<LeanExpr> args,
+    _Scope s,
+  ) {
+    if (knownConstants.containsKey(head.name) ||
+        _stdByLean.containsKey(head.name) ||
+        _definitionByLean.containsKey(head.name)) {
+      return null;
+    }
+    final projection = _projectionFunction(head.name);
+    if (projection == null || args.length <= projection.self) return null;
+    if (_builtFromArguments(args[projection.self], s)) return null;
+    // The instance, unfolded to its structure's constructor (through
+    // reducible instance definitions, a bounded number of times).
+    var instance = args[projection.self];
+    for (var step = 0; ; step++) {
+      if (step == 8) return null;
+      final (instHead, instArgs) = _leanSpine(instance);
+      if (instHead is! LeanConst) return null;
+      if (instHead.name == '${projection.structure}.mk') {
+        final params = _piArity(export.constants[projection.structure]?.type);
+        final at = params + projection.index;
+        if (params < 0 || at >= instArgs.length) return null;
+        final field = leanBeta(instArgs[at], args.sublist(projection.self + 1));
+        // Only a projection of a local instance binder, on the same carrier
+        // (the class's first argument): `EquivLike F …` for `DFunLike F …`.
+        // Not across a type synonym: `toDual_sup`'s `min` at `OrderDual α`
+        // is `max` at `α` by its instance, which ProofLang would read as
+        // `max` of `OrderDual α` values, another statement.
+        final (fieldHead, fieldArgs) = _leanSpine(field);
+        if (fieldHead is! LeanConst) return null;
+        final inner = _projectionFunction(fieldHead.name);
+        if (inner == null ||
+            inner.self == 0 ||
+            projection.self == 0 ||
+            fieldArgs.length <= inner.self ||
+            fieldArgs[inner.self] is! LeanBVar ||
+            !leanSameTerm(fieldArgs[0], args[0])) {
+          return null;
+        }
+        return field;
+      }
+      final definition = export.constants[instHead.name];
+      final value = definition?.value;
+      // Lean's instance transparency: reducible definitions and instances.
+      if (definition == null ||
+          !(definition.reducible || definition.instance) ||
+          value == null) {
+        return null;
+      }
+      instance = leanBeta(value, instArgs);
+      // A partially applied instance is no structure value.
+      if (instance is LeanLam) return null;
+    }
+  }
+
+  /// The Lean projection function [name]'s shape, from its exported value
+  /// `fun params… self => self.index` (a `LeanProj` of the last binder):
+  /// the structure, the field index, and the position of `self` among its
+  /// arguments. Null for any other constant, or one exported without its
+  /// value. For [_instanceProjectionUnfolded].
+  ({String structure, int index, int self})? _projectionFunction(String name) {
+    var value = export.constants[name]?.value;
+    var binders = 0;
+    while (value is LeanLam) {
+      binders++;
+      value = value.body;
+    }
+    if (binders == 0 ||
+        value is! LeanProj ||
+        value.target is! LeanBVar ||
+        (value.target as LeanBVar).index != 0) {
+      return null;
+    }
+    return (structure: value.structure, index: value.index, self: binders - 1);
+  }
+
+  /// The number of leading Πs of [type] (a structure's parameters, from its
+  /// type `(E : Sort u) → … → Sort v`), or -1 when it is unknown. For
+  /// [_instanceProjectionUnfolded].
+  static int _piArity(LeanExpr? type) {
+    if (type == null) return -1;
+    var n = 0;
+    for (var t = type; t is LeanPi; t = t.body) {
+      n++;
+    }
+    return n;
   }
 
   /// Refuses [lean]'s instance argument [instance] when it is a classical

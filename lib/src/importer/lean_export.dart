@@ -226,6 +226,131 @@ final class LeanOpaque extends LeanExpr {
   const LeanOpaque(this.kind);
 }
 
+/// [e] with its loose bound variables (index ≥ [cutoff]) shifted by
+/// [amount]: [e] moved under [amount] more binders. For [leanInstantiate].
+LeanExpr leanLift(LeanExpr e, int amount, [int cutoff = 0]) {
+  if (amount == 0) return e;
+  return switch (e) {
+    LeanBVar(:final index) when index >= cutoff => LeanBVar(index + amount),
+    LeanApp(:final fn, :final arg) => LeanApp(
+      leanLift(fn, amount, cutoff),
+      leanLift(arg, amount, cutoff),
+    ),
+    LeanLam(:final name, :final info, :final type, :final body) => LeanLam(
+      name,
+      info,
+      leanLift(type, amount, cutoff),
+      leanLift(body, amount, cutoff + 1),
+    ),
+    LeanPi(:final name, :final info, :final type, :final body) => LeanPi(
+      name,
+      info,
+      leanLift(type, amount, cutoff),
+      leanLift(body, amount, cutoff + 1),
+    ),
+    LeanLet(:final name, :final type, :final value, :final body) => LeanLet(
+      name,
+      leanLift(type, amount, cutoff),
+      leanLift(value, amount, cutoff),
+      leanLift(body, amount, cutoff + 1),
+    ),
+    LeanProj(:final structure, :final index, :final target) => LeanProj(
+      structure,
+      index,
+      leanLift(target, amount, cutoff),
+    ),
+    _ => e,
+  };
+}
+
+/// [body], the body of `fun x₁ … xₙ => body`, at [args] (`x₁ := args[0]`,
+/// …): bound variable `i` is `args[n - 1 - i]`, the ones past them move
+/// down by `n`. The arguments' own loose variables are lifted under the
+/// binders they land beneath. For [leanBeta].
+LeanExpr leanInstantiate(LeanExpr body, List<LeanExpr> args, [int depth = 0]) {
+  final n = args.length;
+  if (n == 0) return body;
+  LeanExpr go(LeanExpr e, int d) => switch (e) {
+    LeanBVar(:final index) when index >= d =>
+      index - d < n
+          ? leanLift(args[n - 1 - (index - d)], d)
+          : LeanBVar(index - n),
+    LeanApp(:final fn, :final arg) => LeanApp(go(fn, d), go(arg, d)),
+    LeanLam(:final name, :final info, :final type, :final body) => LeanLam(
+      name,
+      info,
+      go(type, d),
+      go(body, d + 1),
+    ),
+    LeanPi(:final name, :final info, :final type, :final body) => LeanPi(
+      name,
+      info,
+      go(type, d),
+      go(body, d + 1),
+    ),
+    LeanLet(:final name, :final type, :final value, :final body) => LeanLet(
+      name,
+      go(type, d),
+      go(value, d),
+      go(body, d + 1),
+    ),
+    LeanProj(:final structure, :final index, :final target) => LeanProj(
+      structure,
+      index,
+      go(target, d),
+    ),
+    _ => e,
+  };
+  return go(body, depth);
+}
+
+/// Whether [a] and [b] are the same Lean term, structurally (binder names
+/// and information aside; `LeanExpr` has no `==`). Universe levels are
+/// compared by [LeanLevel.concrete] only, which the importer drops anyway.
+/// Since 0.72.0, for the importer's instance-projection unfolding.
+bool leanSameTerm(LeanExpr a, LeanExpr b) => switch ((a, b)) {
+  (LeanBVar(index: final i), LeanBVar(index: final j)) => i == j,
+  (LeanSort(level: final l), LeanSort(level: final m)) =>
+    l.concrete == m.concrete,
+  (LeanConst(name: final m), LeanConst(name: final n)) => m == n,
+  (LeanApp(fn: final f, arg: final x), LeanApp(fn: final g, arg: final y)) =>
+    leanSameTerm(f, g) && leanSameTerm(x, y),
+  (
+    LeanLam(type: final s, body: final t),
+    LeanLam(type: final u, body: final v),
+  ) ||
+  (
+    LeanPi(type: final s, body: final t),
+    LeanPi(type: final u, body: final v),
+  ) => leanSameTerm(s, u) && leanSameTerm(t, v),
+  (LeanNatLit(value: final m), LeanNatLit(value: final n)) => m == n,
+  (LeanStrLit(value: final m), LeanStrLit(value: final n)) => m == n,
+  (
+    LeanProj(structure: final s, index: final i, target: final x),
+    LeanProj(structure: final t, index: final j, target: final y),
+  ) =>
+    s == t && i == j && leanSameTerm(x, y),
+  _ => false,
+};
+
+/// [fn] applied to [args], β-reduced at its head: each leading `fun` takes
+/// the next argument; what is left is applied. Since 0.72.0, for the
+/// importer's instance-projection unfolding (`LeanToIr`).
+LeanExpr leanBeta(LeanExpr fn, List<LeanExpr> args) {
+  var f = fn;
+  var i = 0;
+  final taken = <LeanExpr>[];
+  while (f is LeanLam && i < args.length) {
+    taken.add(args[i++]);
+    f = f.body;
+  }
+  f = leanInstantiate(f, taken);
+  for (; i < args.length; i++) {
+    f = LeanApp(f, args[i]);
+  }
+  return f;
+}
+
 /// 1-based line/0-based column source range of a declaration, as Lean
 /// stores it.
 @immutable
@@ -262,6 +387,11 @@ final class LeanDecl {
   /// gets no unfolding).
   final bool irreducible;
 
+  /// An instance (since 0.72.0): Lean unfolds it at instance transparency
+  /// (a class projection at it reduces to its field), though it is no
+  /// `@[reducible]` definition.
+  final bool instance;
+
   LeanDecl({
     required this.name,
     required this.kind,
@@ -272,6 +402,7 @@ final class LeanDecl {
     this.range,
     this.reducible = false,
     this.irreducible = false,
+    this.instance = false,
   }) : levelParams = List.unmodifiable(levelParams);
 
   static LeanDecl fromJson(Map<String, Object?> j) {
@@ -285,6 +416,7 @@ final class LeanDecl {
       module: j['module'] as String?,
       reducible: j['reducible'] == true,
       irreducible: j['irreducible'] == true,
+      instance: j['instance'] == true,
       range: r == null
           ? null
           : LeanRange(

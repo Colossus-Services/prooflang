@@ -106,12 +106,16 @@ def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json 
   -- A reducible definition (`abbrev`): instance search sees through it,
   -- which a ProofLang definition's generated `def` would not. An
   -- irreducible one: Lean's unifier (and `rfl`) does not unfold it.
+  -- An instance (since ProofLang 0.72.0): unfolded at instance
+  -- transparency, as Lean's `whnfI` of a class projection at it does,
+  -- though it is no `@[reducible]` definition.
   let reducibility : List (String × Json) :=
     match c with
     | .defnInfo _ =>
       match getReducibilityStatusCore env c.name with
       | .reducible => [("reducible", toJson true)]
       | .irreducible => [("irreducible", toJson true)]
+      | .instanceReducible | .implicitReducible => [("instance", toJson true)]
       | _ => []
     | _ => []
   Json.mkObj (base ++ value ++ module ++ range ++ reducibility)

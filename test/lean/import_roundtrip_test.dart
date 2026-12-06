@@ -127,8 +127,11 @@ void main() {
     // (`Eq.trans`'s `α`), a value of unknown type applied (`default x`),
     // and ascriptions for a definition used bare (`Bijective(symm)`) and
     // for coercions applied further or nested. 25 definitions since
-    // 0.71.0, as Logic.Basic.
-    'Mathlib.Logic.Equiv.Defs': (theorems: 167, definitions: 25),
+    // 0.71.0, as Logic.Basic. 172 and 26 since 0.72.0: a class projection
+    // at an instance derived from a local one unfolds to that one's
+    // projection (`⇑f`, at `EquivLike.toFunLike x`, is `EquivLike.coe f`),
+    // so `EquivLike.toEquiv` checks, and the five theorems about it.
+    'Mathlib.Logic.Equiv.Defs': (theorems: 172, definitions: 26),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability

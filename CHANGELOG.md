@@ -1,3 +1,30 @@
+## 0.72.0
+
+Coercions through a derived instance: `Mathlib.Logic.Equiv.Defs` imports
+172 theorems (167 before) and 26 definitions (25), each verified by Lean:
+1797 theorems across thirteen modules.
+
+- **Instance projections unfold:** a class projection at a reducible
+  instance built from a local instance binder is that binder's
+  projection, as Lean's `whnf` makes it. `⇑f`, Lean's `DFunLike.coe` at
+  `EquivLike.toFunLike x` for `[x : EquivLike F α β]`, imports as
+  `EquivLikeCoe(f)`. ProofLang leaves instances to Lean's search and its
+  checker searches none, so before, `EquivLike.toEquiv` (an `Equiv` built
+  from `⇑f` and `EquivLike.left_inv`'s proof about `EquivLike.coe f`) did
+  not check, and the five theorems about it were dropped with it.
+- **Only where nothing changes meaning:**
+  - The instance must be one search finds, not one built from the
+    arguments: `Equiv.ord_def`'s `compare a b` at the `Ord α` that `e`
+    builds would unfold to its right side, true by definition but with
+    the statement gone. It stays refused.
+  - The result must be on the same carrier: `toDual_sup`'s `min` at
+    `OrderDual α` is `max` at `α` by its instance, which ProofLang would
+    read as another statement.
+  - A concrete instance (`⇑e` of an `Equiv`) is not unfolded: Mathlib
+    states its theorems with the coercion, not `e.toFun`.
+- **The exporter** marks instances (`"instance": true`, from Lean's
+  instance reducibility), whose values it already exported.
+
 ## 0.71.0
 
 Two more Mathlib modules in the round-trip suite, and the fixes measuring
