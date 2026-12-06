@@ -269,10 +269,11 @@ earlier `--incremental` build verified it and its *key* is unchanged.
   group's key covers every member's lines, so editing one member re-proves
   the group. A reused group's members are axioms outside any `mutual`
   block, which takes none.
-- **Search:** a `strategy search` theorem is reused from the build after
-  the one whose search found its script (since 0.70.0; before, it was
-  proved once more). Its verdict is kept at the key of a generation that
-  replays the found script, which is what the next build computes.
+- **Search:** a `strategy search` theorem is proved once more after its
+  search first verifies it, because the next generation replays the found
+  script. That replay is text Lean has not compiled (a script may not
+  even parse back), and a verdict is kept only at the key of text Lean
+  compiled. From then on it is reused like any other theorem.
 - **What is never reused:**
   - a theorem that failed or is open;
   - any theorem of a module that did not compile at all, or whose import

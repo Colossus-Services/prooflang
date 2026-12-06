@@ -418,5 +418,4 @@ This phase adds:
 - incremental verification for agents: done in 0.67.0 as `verify
   --incremental` (a theorem verified before, with nothing it depends on
   changed, is an axiom of its statement and keeps its record); since
-  0.70.0 mutual groups too (reused whole), and a searched theorem from
-  the build after its search
+  0.70.0 mutual groups too (reused whole)

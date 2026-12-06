@@ -188,9 +188,10 @@ proof after:
       expect(third['after']!['reused'], isTrue);
     }, timeout: const Timeout(Duration(minutes: 10)));
 
-    test('a searched theorem is reused from the next build on', () async {
-      // Since 0.70.0 (before, it was proved once more): the verdict is kept
-      // at the key of the generation that replays the script found.
+    test('a searched theorem is proved again once, through its replay', () {
+      // The second build replays the script the search found: text Lean
+      // has not compiled, so it is proved (a script may not replay); the
+      // third reuses it. A verdict is kept only at text Lean compiled.
       const searched = '''
 module Inc
 
@@ -198,12 +199,17 @@ theorem searched(n ∈ ℕ): n + 0 = n
 
 proof searched: strategy search(depth = 2, timeout = 20s)
 ''';
-      final (first, ok1) = await verify(searched);
-      expect(ok1, isTrue, reason: '$first');
-      expect(first['searched']!['reused'], isNull);
-      final (second, ok2) = await verify(searched);
-      expect(ok2, isTrue, reason: '$second');
-      expect(second['searched']!['reused'], isTrue);
+      return () async {
+        final (first, ok1) = await verify(searched);
+        expect(ok1, isTrue, reason: '$first');
+        expect(first['searched']!['reused'], isNull);
+        final (second, ok2) = await verify(searched);
+        expect(ok2, isTrue, reason: '$second');
+        expect(second['searched']!['reused'], isNull);
+        final (third, ok3) = await verify(searched);
+        expect(ok3, isTrue, reason: '$third');
+        expect(third['searched']!['reused'], isTrue);
+      }();
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test('a failed proof is never reused', () async {

@@ -7,7 +7,6 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
@@ -336,19 +335,10 @@ Future<LeanBuildResult> buildLean({
   }
   cache.save();
   searchCache.save();
-  // The keys the next build computes (since 0.70.0): when a search found a
-  // script, the next generation replays it (other lines, so another key),
-  // and that is the key its verdict is kept at, so the theorem is reused
-  // then instead of proved once more. Its statement, which is all a
-  // citing proof sees, is unchanged.
-  final scriptsFound = !const MapEquality<String, String>().equals(
-    scriptsUsed,
-    searchCache.scripts,
-  );
-  incremental?.update(
-    scriptsFound ? _theoremKeys(modules, generate(const {}).$2) : theoremKeys,
-    records,
-  );
+  // Verdicts are kept at the keys of the text Lean compiled (never at a
+  // generation no build compiled: a searched theorem's next generation
+  // replays the script found, text whose verdict only Lean can give).
+  incremental?.update(theoremKeys, records);
   int? certified;
   String? certificateError;
   if (options.certify) {
@@ -716,10 +706,11 @@ List<VerificationRecord> _inObligationOrder(
 /// modules not built or not checked this time stay (their keys decide
 /// when they are).
 ///
-/// A `strategy search` theorem is reused from the build after the one
-/// whose search found its script (since 0.70.0; before, it was proved once
-/// more): the verdicts are kept at the keys of a generation that replays
-/// the scripts found ([buildLean]), the one the next build computes.
+/// A `strategy search` theorem is proved once more after it is first
+/// verified: its key is from a generation without the script the search
+/// found, and the next generation replays that script (other lines, so
+/// another key), which Lean must check (a script may not replay: it may
+/// not even parse back). From then on it is reused like any other.
 final class _IncrementalCache {
   static const _version = 1;
 
