@@ -153,6 +153,21 @@ void main() {
     expect(text, contains('have ih₁ := M.a n first'));
   });
 
+  test('a sibling taking a shared variable implicitly is called with `@`', () {
+    final c = compileOne(
+      '$forest'
+      'mutual theorem a({n: ℕ}, t: Tree): n ≤ n + size(t)\n'
+      'mutual theorem b(n ∈ ℕ, f: Forest): n ≤ n + sizeF(f)\n'
+      'proof a: strategy induction(on = t)\n'
+      'proof b: strategy induction(on = f)\n',
+    );
+    expectClean(c);
+    final text = lean(c);
+    // `b` takes `n` explicitly, `a` implicitly.
+    expect(text, contains('have ih₁ := M.b n children'));
+    expect(text, contains('have ih₁ := @M.a n first'));
+  });
+
   test('induction in a group is on the variable after the shared ones', () {
     final c = compileOne(
       '$forest$sharedTheorems'

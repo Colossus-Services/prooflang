@@ -1421,11 +1421,12 @@ final class _ModuleElaborator {
     return [for (var i = start; member(i); i++) _decls[i] as IrTheorem];
   }
 
-  /// The type a mutual theorem [t] is about, when its context is one
-  /// variable of a project inductive type without indices, at closed
-  /// parameters (`t: Tree`, or since 0.56.0 `ts: Seq(Rose)`, a nested
-  /// occurrence): the type, its declaration and its parameters; null
-  /// otherwise. For [_mutualMembers].
+  /// The type a mutual theorem [t] is about, when its context is variables
+  /// alone, the last of a project inductive type without indices (`t:
+  /// Tree`, or since 0.56.0 `ts: Seq(Rose)`, a nested occurrence), whose
+  /// parameters mention no other variables than the ones before it: the
+  /// type, its declaration, its parameters and how many variables precede
+  /// it; null otherwise. For [_mutualMembers].
   ///
   /// The variable may follow [shared] variables (since 0.66.0 for a `by:`
   /// block, 0.68.0 for `strategy induction`: `α: Type` in `count_copy(α:
@@ -1496,7 +1497,7 @@ final class _ModuleElaborator {
     final members = _mutualMembers(
       d,
       group,
-      onSharedType: (first, second, type) => _fail(
+      onDuplicateSubjectType: (first, second, type) => _fail(
         TypeCodes.typeMismatch,
         span,
         "two theorems of this mutual group, '${first.name}' and "
@@ -1532,14 +1533,14 @@ final class _ModuleElaborator {
   /// cases ([_mutualCases]). A theorem with other variables is left out,
   /// as one about no type of the block is. Null when [d] itself is not
   /// about one such variable. Two theorems about one type call
-  /// [onSharedType] (the first's, the second's and the type), which may
+  /// [onDuplicateSubjectType] (the first's, the second's and the type), which may
   /// throw; the group is null when it returns. For [_mutualInductionProof]
   /// and [_mutualTactics].
   List<IrMutualMember>? _mutualMembers(
     IrTheorem d,
     List<IrTheorem> group, {
     required void Function(ConstRef first, ConstRef second, IrTerm type)
-    onSharedType,
+    onDuplicateSubjectType,
   }) {
     final own = _mutualSubject(d);
     if (own == null) return null;
@@ -1572,7 +1573,7 @@ final class _ModuleElaborator {
       final s = subjectOf(t);
       if (s == null) continue;
       if (theoremOf[s.type] case final first?) {
-        onSharedType(first, t.ref, s.type);
+        onDuplicateSubjectType(first, t.ref, s.type);
         return null;
       }
       theoremOf[s.type] = t.ref;
@@ -1604,7 +1605,11 @@ final class _ModuleElaborator {
     List<IrTheorem> group,
     Map<String, ProofDecl> proofs,
   ) {
-    final members = _mutualMembers(d, group, onSharedType: (_, _, _) {});
+    final members = _mutualMembers(
+      d,
+      group,
+      onDuplicateSubjectType: (_, _, _) {},
+    );
     if (members == null) return null;
     final texts = <ConstRef, String>{
       for (final m in members)
