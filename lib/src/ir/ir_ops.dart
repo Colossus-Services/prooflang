@@ -216,17 +216,44 @@ bool hasLooseBVar(IrTerm term, int index) {
 ///
 /// Determination propagates: an implicit is fixed too when the type of an
 /// implicit that is fixed mentions it (`{α} {x : α} (h : P x)` given `h`:
-/// `h` fixes `x`, whose type fixes `α`), computed to a fixed point.
-bool hasUndeterminedImplicit(IrTerm type, int n) {
+/// `h` fixes `x`, whose type fixes `α`), computed to a fixed point. Only
+/// a mention other than as a function applied to arguments fixes it (since
+/// 0.71.0, [_hasRigidLooseBVar]): `Exists.intro`'s `p` in `h : p w` does
+/// not.
+///
+/// With [resultFixes] (since 0.71.0), the type after the [n] binders fixes
+/// what it mentions too: the application is elaborated against that
+/// expected type (the Lean code generator's check of an extern's
+/// signature, `example … : T := c x`). `hidden {α} {a : α} : α` still has
+/// one: its result type fixes `α`, but nothing fixes `a`. There, an
+/// application to variables bound inside a type (a Miller pattern, `p` in
+/// `∃ x: p(x)`) fixes it too, as Lean solves it uniquely: the check's `@`
+/// form, which a hand-written extern whose implicits are not the
+/// constant's breaks, is kept to what Lean cannot infer. Without it, such
+/// a pattern counts as unfixed, which costs only an ascription (the
+/// printer's, and the generator's at a use), and ProofLang's checker,
+/// solving the pattern, may leave its family unreduced
+/// (`Function.update`'s `β`).
+bool hasUndeterminedImplicit(IrTerm type, int n, {bool resultFixes = false}) {
   final binders = <IrBinder>[];
-  for (var t = type; t is IrPi && binders.length < n; t = t.body) {
-    binders.add(t.binder);
+  var result = type;
+  for (; result is IrPi && binders.length < n; result = result.body) {
+    binders.add(result.binder);
   }
-  // Binder i, seen from binder j's type (j > i), is index j - 1 - i.
-  bool mentions(int j, int i) => hasLooseBVar(binders[j].type, j - 1 - i);
+  // Binder i, seen from binder j's type (j > i), is index j - 1 - i; seen
+  // from the result type, n - 1 - i.
+  bool mentions(int j, int i) => j == binders.length
+      ? _hasRigidLooseBVar(result, j - 1 - i, patternsFix: resultFixes)
+      : _hasRigidLooseBVar(
+          binders[j].type,
+          j - 1 - i,
+          patternsFix: resultFixes,
+        );
   final determined = {
     for (var j = 0; j < binders.length; j++)
       if (binders[j].info == BinderInfo.explicit) j,
+    // The result type, as a determined pseudo-binder after the last.
+    if (resultFixes) binders.length,
   };
   var changed = true;
   while (changed) {
@@ -235,8 +262,9 @@ bool hasUndeterminedImplicit(IrTerm type, int n) {
       if (determined.contains(i) || binders[i].info != BinderInfo.implicit) {
         continue;
       }
-      // Fixed by an explicit argument's type, or a fixed implicit's.
-      for (var j = i + 1; j < binders.length; j++) {
+      // Fixed by an explicit argument's type, or a fixed implicit's (or
+      // the result type, with [resultFixes]).
+      for (var j = i + 1; j <= binders.length; j++) {
         if (determined.contains(j) && mentions(j, i)) {
           determined.add(i);
           changed = true;
@@ -251,6 +279,44 @@ bool hasUndeterminedImplicit(IrTerm type, int n) {
     }
   }
   return false;
+}
+
+/// Whether [term] mentions the loose bound variable [index] other than as
+/// a function applied to arguments (since 0.71.0). Used by
+/// [hasUndeterminedImplicit]: such an occurrence fixes nothing. Given
+/// `Exists.intro {p : α → Prop} (w : α) (h : p w)`'s `h : a = a` at `w :=
+/// a`, `?p a =?= (a = a)` has many solutions (`λ x ↦ x = a`, `λ x ↦ x = x`,
+/// `λ x ↦ a = a`), and the one a checker picks need not be Lean's.
+///
+/// With [patternsFix], an application to distinct variables bound inside
+/// [term] (a Miller pattern: `∃ x: p(x)`, `∀ x y: r(x, y)`) does fix it,
+/// uniquely, as Lean's unifier solves it (see [hasUndeterminedImplicit]).
+bool _hasRigidLooseBVar(IrTerm term, int index, {bool patternsFix = false}) {
+  // Every occurrence as a head is the `fn` of exactly one application (the
+  // innermost of its spine): rigid ones are the rest.
+  var all = 0;
+  var applied = 0;
+  var pattern = false;
+  // The applications that are another's `fn` (inner parts of a spine):
+  // only a whole spine is checked for a pattern. Filled before they are
+  // visited ([visitTerm] visits a term before its parts).
+  final innerApps = Set<IrApp>.identity();
+  visitTerm(term, (t, d) {
+    if (t is IrBVar && t.index == index + d) all++;
+    if (t is! IrApp) return;
+    final fn = t.fn;
+    if (fn is IrBVar && fn.index == index + d) applied++;
+    if (fn is IrApp) innerApps.add(fn);
+    if (!patternsFix || innerApps.contains(t)) return;
+    final (head, args) = appSpine(t);
+    if (head is! IrBVar || head.index != index + d) return;
+    final seen = <int>{};
+    // Each argument a distinct variable bound inside [term] (index < d).
+    if (args.every((a) => a is IrBVar && a.index < d && seen.add(a.index))) {
+      pattern = true;
+    }
+  });
+  return pattern || all > applied;
 }
 
 /// Whether [term] has any loose bound variable.

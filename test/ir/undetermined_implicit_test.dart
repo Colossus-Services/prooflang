@@ -62,4 +62,61 @@ void main() {
     );
     expect(hasUndeterminedImplicit(t, 3), isFalse);
   });
+
+  test('one only applied to an argument is not (since 0.71.0)', () {
+    // Exists.intro-like: {α : Type} → {p : α → Prop} → (w : α) → (h : p w)
+    // → Prop: `p w` has many solutions for `p`, so `h` fixes no `p`.
+    final t = IrPi(
+      implicit('α', type),
+      IrPi(
+        implicit('p', const IrPi(IrBinder('x', IrBVar(0, 'α')), IrSort.prop)),
+        const IrPi(
+          IrBinder('w', IrBVar(1, 'α')),
+          IrPi(
+            IrBinder('h', IrApp(IrBVar(1, 'p'), IrBVar(0, 'w'))),
+            IrSort.prop,
+          ),
+        ),
+      ),
+    );
+    expect(hasUndeterminedImplicit(t, 4), isTrue);
+  });
+
+  test('applied to variables bound inside, it is fixed for a check', () {
+    // Exists.choose-like: {p : ℕ → Prop} → (h : ∃ x, p x) → ℕ: `p x`
+    // under the `∃` is a Miller pattern, which Lean solves uniquely: for an
+    // extern's signature check (resultFixes), it fixes `p`; for an
+    // ascription, it does not (an ascription costs nothing).
+    final nat = const IrConst(ConstRef('M', 'N'));
+    final t = IrPi(
+      implicit('p', IrPi(IrBinder('x', nat), IrSort.prop)),
+      IrPi(
+        IrBinder(
+          'h',
+          IrQuant(
+            IrQuantKind.exists,
+            IrBinder('x', nat),
+            null,
+            const IrApp(IrBVar(1, 'p'), IrBVar(0, 'x')),
+          ),
+        ),
+        nat,
+      ),
+    );
+    expect(hasUndeterminedImplicit(t, 2, resultFixes: true), isFalse);
+    expect(hasUndeterminedImplicit(t, 2), isTrue);
+  });
+
+  test('with resultFixes, the result type fixes what it mentions', () {
+    // hidden-like: {α : Sort} → {a : α} → α. The result fixes `α`, not `a`.
+    final hidden = IrPi(
+      implicit('α', type),
+      IrPi(implicit('a', const IrBVar(0, 'α')), const IrBVar(1, 'α')),
+    );
+    expect(hasUndeterminedImplicit(hidden, 2, resultFixes: true), isTrue);
+    // {α : Type} → Set α: fixed by the result alone, not without it.
+    final empty = IrPi(implicit('α', type), IrApp(p, const IrBVar(0, 'α')));
+    expect(hasUndeterminedImplicit(empty, 1, resultFixes: true), isFalse);
+    expect(hasUndeterminedImplicit(empty, 1), isTrue);
+  });
 }

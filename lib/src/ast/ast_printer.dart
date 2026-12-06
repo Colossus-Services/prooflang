@@ -345,6 +345,20 @@ final class AstPrinter {
     _ => postfixPower,
   };
 
+  /// Whether [e], printed unparenthesized, ends with an ascription of a
+  /// name (`(x: T)`), which before `→` or `×` the parser reads as a Π or
+  /// Σ binder. For [_bare]'s binary operators. Its last operand is what
+  /// ends it; any other form ends with its own delimiter or keyword.
+  static bool _endsWithNameAscription(Expr e) => switch (e) {
+    AscriptionExpr(expr: NameExpr()) => true,
+    BinaryExpr(:final right) => _endsWithNameAscription(right),
+    RelationChainExpr(:final operands) => _endsWithNameAscription(
+      operands.last,
+    ),
+    UnaryExpr(:final operand) => _endsWithNameAscription(operand),
+    _ => false,
+  };
+
   /// Prefix forms whose body extends as far right as possible. They can
   /// only appear unparenthesised where nothing follows them ([tail]).
   static bool _extendsRight(Expr e) =>
@@ -390,7 +404,16 @@ final class AstPrinter {
           Associativity.right => (p + 1, p),
           Associativity.none => (p + 1, p + 1),
         };
-        final l = _expr(left, lp, tail: false, indent: indent);
+        var l = _expr(left, lp, tail: false, indent: indent);
+        // `s ⊆ (e: T) → P` would read back as `s ⊆ ((e: T) → P)`, a Π
+        // binder (since 0.71.0): the left side is parenthesized then,
+        // unless [_expr] already did (for precedence).
+        final wrapped = _power(left) < lp || _extendsRight(left);
+        if ((op == BinaryOperator.implies || op == BinaryOperator.product) &&
+            !wrapped &&
+            _endsWithNameAscription(left)) {
+          l = '($l)';
+        }
         final r = _expr(right, rp, tail: tail, indent: indent);
         return '$l ${op.symbol} $r';
       case CongruenceExpr(:final left, :final right, :final modulus):

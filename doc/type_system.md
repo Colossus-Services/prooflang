@@ -113,6 +113,11 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     values that are no pattern, as in `?β (e x)` against `α` (a
     coercion's result family, which only Lean's instance search fixes),
     is `λ (a: A), α`, typed by the metavariable's own type.
+  - (Since 0.71.0) *Membership in a set builder*: `a ∈ {x: T | P}` is
+    `P` at `a`, as Lean unfolds it (`Set.mem_setOf_eq` is `rfl`), so
+    `Decidable(p(a))` meets `Decidable(a ∈ {x | p(x)})`; `a ∉ {x: T | P}`
+    is `¬P` at `a`. Not a bounded
+    builder (`{x ∈ S | P}`, possibly a Finset's filter).
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   last is a guess Lean may not make; it is tried only where unification
@@ -129,6 +134,30 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   `{a}` solved as `A: Sort(v)` fixes its `{α}`, which `A = B` (no type
   argument in ProofLang) does not mention. The Lean backend writes such a
   call with what Lean cannot infer: `(@default (α → β)) x`.
+
+  Since 0.71.0:
+  - **The expected type first** where an argument alone would solve an
+    implicit ambiguously. When an explicit parameter's type applies an
+    unsolved metavariable (`Exists.intro {p} (w) (h : p w)`), the call's
+    result type is unified with the expected type before the arguments are
+    elaborated, as Lean's `propagateExpectedType` does. From `h : a = a`
+    alone, `?p a` could be `λ x ↦ x = x`; from `∃ x, x = a` it is Lean's.
+    Elsewhere the arguments still come first.
+  - **A declaration's own parameters** may be what a value's type fixes.
+    The types of solved implicits are compared before a theorem's,
+    axiom's or law's statement is abstracted over its parameters, so
+    `rfl`'s `{α}` in a theorem over `α` is that `α`, not a hole.
+- **Membership over any collection** (since 0.71.0). `a ∈ s` and `∀ a ∈ s`
+  with `s` neither a set nor a Finset are accepted when an instance of
+  Lean's `Membership(α, T)` (an `extern class`) with `T` the type of `s` is
+  in scope; `a` is then of type `α`. Lean finds the same instance for `∈`.
+  A collection whose type is not known yet picks no instance.
+- **Instances of propositions and families of instances** (since 0.71.0).
+  A binder whose type is a class's is an instance even when the class is a
+  proposition (`h: Fact(p)`, `Nonempty(α)`), and when the class is at the
+  end of Πs or `∀`s (`d: (x: α) → Decidable(P(x))`, `∀ i: Nonempty(α(i))`),
+  as Lean's `isClass?` sees them. Both were hypotheses or variables
+  before, explicit where Lean's were instances.
 - **An unbounded `∀` is a Π** (since 0.65.0). `∀ x: α: P` and `(x: α) → P`
   unify part by part, as in Lean, where both are the same term.
 - **Instance law goals are β-normalized**, so they read `∀ a: ℕ: 0 + a = a`

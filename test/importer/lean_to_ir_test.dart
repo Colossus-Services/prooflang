@@ -1952,6 +1952,210 @@ void main() {
         expect(outcome.source, contains('{x: α | p(x)}'));
       });
 
+      test('a predicate that is no λ is η-expanded (0.71.0)', () {
+        // ∀ (α : Type) (p : α → Prop), Set.ofPred α p = Set.ofPred α p ∧
+        //   (Exists α p → Exists α p)
+        final setOf = app(c('Set.ofPred', [one]), [bvar(1), bvar(0)]);
+        final exists = app(c('Exists', [one]), [bvar(1), bvar(0)]);
+        // The same, under `h`.
+        final existsUnderH = app(c('Exists', [one]), [bvar(2), bvar(1)]);
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'p',
+                pi('a', bvar(0), prop),
+                app(c('And'), [
+                  eq(app(c('Set', [one]), [bvar(1)]), setOf, setOf),
+                  pi('h', exists, existsUnderH),
+                ]),
+              ),
+            ),
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('{x: α | p(x)}'));
+        expect(outcome.source, contains('∃ x: α: p(x)'));
+      });
+
+      test('a predicate converting to a λ is applied by substitution', () {
+        // ∀ (α : Type) (a : α), Exists α (Eq α a) → True: `Eq α a`
+        // η-expands to `λ y ↦ a = y`; the body is `a = x`, no redex.
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'a',
+                bvar(0),
+                pi(
+                  'h',
+                  app(c('Exists', [one]), [
+                    bvar(1),
+                    app(c('Eq', [one]), [bvar(1), bvar(0)]),
+                  ]),
+                  c('True'),
+                ),
+              ),
+            ),
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('∃ x: α: a = x'));
+      });
+
+      test('a set builder applied to its type alone is a λ (0.71.0)', () {
+        // X.inj : {A B : Type} → (A → B) → Prop.
+        // ∀ (α : Type), X.inj (@Set.ofPred α) → True
+        final inj = constant(
+          'X.inj',
+          pi(
+            'A',
+            type,
+            pi('B', type, pi('f', pi('a', bvar(1), bvar(1)), prop), 'implicit'),
+            'implicit',
+          ),
+        );
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'h',
+                app(c('X.inj'), [
+                  pi('a', bvar(0), prop),
+                  app(c('Set', [one]), [bvar(0)]),
+                  app(c('Set.ofPred', [one]), [bvar(0)]),
+                ]),
+                c('True'),
+              ),
+            ),
+            [inj],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('↦ {x: α | p(x)}'));
+      });
+
+      test('an instance premise stays an instance binder (0.71.0)', () {
+        // ∀ (α : Type) [X.N α] (a : α), X.pick α inst a = a, X.N a class
+        // of propositions (`Nonempty`) and the binder anonymous: as `X.N α →
+        // …`, X.pick would find no instance in Lean.
+        final propClass = constant('X.N', pi('α', type, prop));
+        final pick = constant(
+          'X.pick',
+          pi(
+            'α',
+            type,
+            pi(
+              'inst',
+              app(c('X.N'), [bvar(0)]),
+              pi('a', bvar(1), bvar(2)),
+              'instImplicit',
+            ),
+            'implicit',
+          ),
+        );
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'inst._@.X._hyg.1',
+                app(c('X.N'), [bvar(0)]),
+                pi(
+                  'a',
+                  bvar(1),
+                  eq(
+                    bvar(2),
+                    app(c('X.pick'), [bvar(2), bvar(1), bvar(0)]),
+                    bvar(0),
+                  ),
+                ),
+                'instImplicit',
+              ),
+            ),
+            [propClass, pick],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final statement = r.theorems.single.statement;
+        expect(
+          statement,
+          isA<IrQuant>().having(
+            (q) => q.binder.info,
+            'info',
+            BinderInfo.instance,
+          ),
+        );
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      });
+
+      test('a Prop class instance built from the arguments is refused', () {
+        // As `apply_invFun_apply`'s `@invFun _ _ ⟨a⟩`: search builds no
+        // `X.N α` from `a`. ∀ (α : Type) (a : α), X.pick α (X.N.mk a) a = a
+        final propClass = constant('X.N', pi('α', type, prop));
+        final mk = constant(
+          'X.N.mk',
+          pi('α', type, pi('a', bvar(0), app(c('X.N'), [bvar(1)])), 'implicit'),
+        );
+        final pick = constant(
+          'X.pick',
+          pi(
+            'α',
+            type,
+            pi(
+              'inst',
+              app(c('X.N'), [bvar(0)]),
+              pi('a', bvar(1), bvar(2)),
+              'instImplicit',
+            ),
+            'implicit',
+          ),
+        );
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'a',
+                bvar(0),
+                eq(
+                  bvar(1),
+                  app(c('X.pick'), [
+                    bvar(1),
+                    app(c('X.N.mk'), [bvar(1), bvar(0)]),
+                    bvar(0),
+                  ]),
+                  bvar(0),
+                ),
+              ),
+            ),
+            [propClass, mk, pick],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.theorems, isEmpty);
+        expect('${r.problems}', contains('built from the arguments'));
+      });
+
       test('a pair type is `×`, its projections `p.1` and `p.2`', () {
         // ∀ (p : Prod Nat Nat), Prod.fst p = Prod.snd p → True
         final prodNat = app(c('Prod', [one, one]), [c('Nat'), c('Nat')]);

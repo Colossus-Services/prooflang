@@ -37,6 +37,17 @@ void main() {
     expect(printer.printModule(second.module), printed);
   }
 
+  test('an ascription of a name before → keeps its side (0.71.0)', () {
+    // Printed bare, `s ⊆ (e: Set(ℕ)) → s = e` reads back with `(e:
+    // Set(ℕ)) → …` a Π binder.
+    for (final source in [
+      'theorem t(s: Set(ℕ), e: Set(ℕ)): (s ⊆ (e: Set(ℕ))) → s = e\n',
+      'theorem t(e: Set(ℕ)): ((e: Set(ℕ)) = e) → e = e\n',
+    ]) {
+      expectRoundTrip('ascription', source);
+    }
+  });
+
   final corpora = [
     Directory('example/benchmark'),
     Directory('example/automation'),

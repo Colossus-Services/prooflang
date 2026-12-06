@@ -220,11 +220,39 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   186 and `Mathlib.Order.Lattice` 103: 1231 theorems across eleven
   modules.
 
+**Done in 0.71.0:**
+- **The round-trip suite gains `Mathlib.Data.Set.Basic`** (298 theorems)
+  **and Mathlib's `Logic.Basic`** (230; `Mathlib.Basic.Logic.Basic` in this
+  Mathlib), measured first: 288 and 211 imported, and the second verified
+  none, because one extern check (`hidden {α} {a : α} : α`) left `a` to
+  Lean. Its generated check now writes `@hidden α a`.
+- **Importing:** a set builder or `∃` over a predicate that is no λ, and a
+  bare `setOf`, are η-expanded; an instance premise inside a statement
+  (`[Nonempty α] → P`) stays an instance binder; an instance of a class of
+  propositions built from the arguments (`invFun`'s `⟨a⟩`) is refused, as
+  search does not build it; an implicit appearing only applied (`h : p w`)
+  counts as unfixed, so the call is ascribed.
+- **Checking:** `∈` over any collection with a `Membership` instance;
+  classes of propositions and families of instances as instances; the
+  expected type before the arguments where an implicit is applied;
+  implicits fixed by a value's type at a declaration's own parameters;
+  `a ∈ {x | P}` against `P` at `a`.
+- **Printing:** `s ⊆ (e: T) → P` keeps its left side parenthesized (read
+  back bare, `(e: T) →` is a Π binder).
+- With these, `Mathlib.Logic.Function.Basic` imports 201 (and 8
+  definitions), `Mathlib.Order.Basic` 213, `Mathlib.Order.Lattice` 107 and
+  `Mathlib.Logic.Equiv.Defs` 25 definitions: 1792 theorems across thirteen
+  modules.
+
 **Remaining:**
 - `imax` levels that do not reduce; structure projections (no module of
   the suite has needed them)
 - a theorem whose universe level its use loses (`ULift.down_up`, so
-  `Equiv.ulift`): ProofLang constants carry no levels
+  `Equiv.ulift`): ProofLang constants carry no levels; nor levels to agree
+  (`DecidablePred`'s `Sort (max 1 u)`, which the checker computes as `Type`)
+- a definition of a Π type with implicit or instance binders
+  (`Set.decidableSetOf`): `(x: T) →` has no implicit form
+- an instance two instances in scope may provide (`BEq`)
 - fidelity levels 1 and 4
 
 The importer is built in this order:

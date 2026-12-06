@@ -209,4 +209,26 @@ void main() {
     expect(lean, contains('(Function.const ℕ : ℕ → (ℕ → ℕ))'));
     expect(lean, isNot(contains('@Function.const')));
   });
+
+  test('a signature check passes an implicit nothing fixes (0.71.0)', () {
+    // Mathlib's `hidden {α} {a : α} : α`: the stated type `α` fixes `α`,
+    // nothing fixes `a`, so the check is written `@hidden α a`. One whose
+    // implicits the type fixes keeps Lean's inference (a hand-written
+    // extern need not list the constant's binders).
+    final c = compileOne(
+      'extern Hidden({α: Sort(u)}, {a: α}) → α = hidden unfolds to a\n'
+      'extern Id({α: Type}, a: α) → α = id\n',
+    );
+    expectClean(c);
+    final env = c.environment;
+    final lean = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
+    expect(lean, contains(': α :=\n  @hidden α a\n'));
+    expect(lean, contains('(@hidden α a : α) = (a) :='));
+    expect(lean, contains(': α :=\n  id a\n'));
+  });
 }
