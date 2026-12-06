@@ -338,10 +338,17 @@ final class Unifier {
   /// which is `Set`'s, `setOf`), else null. For [_unify]'s fallback: one
   /// side reduced, against the other as it is. A bounded builder (`{x ∈ S
   /// | P}`, possibly a Finset's filter) is not reduced.
+  ///
+  /// `a ∉ {x: T | P}` likewise is `¬P[a]`.
   IrTerm? _memberOfBuilder(IrTerm t) {
-    if (t case IrBinary(op: IrBinaryOp.mem, :final left, :final right)) {
+    if (t case IrBinary(
+      op: final op && (IrBinaryOp.mem || IrBinaryOp.notMem),
+      :final left,
+      :final right,
+    )) {
       if (whnf(right) case IrSetOf(bound: null, :final predicate)) {
-        return instantiate(predicate, left);
+        final p = instantiate(predicate, left);
+        return op == IrBinaryOp.mem ? p : IrUnary(IrUnaryOp.not, p);
       }
     }
     return null;

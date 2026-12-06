@@ -651,7 +651,9 @@ final class LeanToIr {
   /// (`[∀ x h, Decidable (P x h)]`) is of a class too, as for Lean's
   /// `isClass?` and ProofLang's elaborator, which reads it back as an
   /// instance; a family of propositions' instances is a `∀` in IR (`[∀ i,
-  /// Nonempty (α i)]`). For [_isClassDomain] and [_markClassExtern].
+  /// Nonempty (α i)]`), and a premise of one an implication (`[∀ x, P x →
+  /// Nonempty (β x)]`). For [_isClassDomain], [_markClassExtern] and
+  /// [_parameter].
   static IrTerm _classBody(IrTerm domain) {
     var t = domain;
     while (true) {
@@ -659,6 +661,8 @@ final class LeanToIr {
         t = t.body;
       } else if (t case IrQuant(kind: IrQuantKind.forall, bound: null)) {
         t = t.body;
+      } else if (t case IrBinary(op: IrBinaryOp.implies, :final right)) {
+        t = right;
       } else {
         return t;
       }
@@ -980,7 +984,8 @@ final class LeanToIr {
     String owner,
   ) {
     if (info == LeanBinderInfo.instImplicit) {
-      final (head, _) = appSpine(domain);
+      // A family of instances too (`[∀ a, Decidable (p a)]`, since 0.71.0).
+      final (head, _) = appSpine(_classBody(domain));
       final isPreludeClass =
           head is IrConst && Prelude.byRef(head.ref)?.kind == StdKind.typeClass;
       // A class outside the prelude is imported as an `extern class`.
@@ -1506,9 +1511,14 @@ final class LeanToIr {
           return make(IrBinder(inner.innermost, t), _term(p.body, inner));
         }
         final x = s.child('x', t).innermost;
+        final predicate = shiftLooseBVars(_term(p, s), 1);
+        // A predicate that converts to a λ (`Eq a`, η-expanded by [bin]) is
+        // applied by substitution: `a = x`, not `(λ y ↦ a = y)(x)`.
         return make(
           IrBinder(x, t),
-          IrApp(shiftLooseBVars(_term(p, s), 1), IrBVar(0, x)),
+          predicate is IrLam
+              ? instantiate(predicate.body, IrBVar(0, x))
+              : IrApp(predicate, IrBVar(0, x)),
         );
       });
     }

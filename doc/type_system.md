@@ -115,7 +115,8 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     is `λ (a: A), α`, typed by the metavariable's own type.
   - (Since 0.71.0) *Membership in a set builder*: `a ∈ {x: T | P}` is
     `P` at `a`, as Lean unfolds it (`Set.mem_setOf_eq` is `rfl`), so
-    `Decidable(p(a))` meets `Decidable(a ∈ {x | p(x)})`. Not a bounded
+    `Decidable(p(a))` meets `Decidable(a ∈ {x | p(x)})`; `a ∉ {x: T | P}`
+    is `¬P` at `a`. Not a bounded
     builder (`{x ∈ S | P}`, possibly a Finset's filter).
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
@@ -150,6 +151,7 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   with `s` neither a set nor a Finset are accepted when an instance of
   Lean's `Membership(α, T)` (an `extern class`) with `T` the type of `s` is
   in scope; `a` is then of type `α`. Lean finds the same instance for `∈`.
+  A collection whose type is not known yet picks no instance.
 - **Instances of propositions and families of instances** (since 0.71.0).
   A binder whose type is a class's is an instance even when the class is a
   proposition (`h: Fact(p)`, `Nonempty(α)`), and when the class is at the

@@ -1983,6 +1983,36 @@ void main() {
         expect(outcome.source, contains('∃ x: α: p(x)'));
       });
 
+      test('a predicate converting to a λ is applied by substitution', () {
+        // ∀ (α : Type) (a : α), Exists α (Eq α a) → True: `Eq α a`
+        // η-expands to `λ y ↦ a = y`; the body is `a = x`, no redex.
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'a',
+                bvar(0),
+                pi(
+                  'h',
+                  app(c('Exists', [one]), [
+                    bvar(1),
+                    app(c('Eq', [one]), [bvar(1), bvar(0)]),
+                  ]),
+                  c('True'),
+                ),
+              ),
+            ),
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('∃ x: α: a = x'));
+      });
+
       test('a set builder applied to its type alone is a λ (0.71.0)', () {
         // X.inj : {A B : Type} → (A → B) → Prop.
         // ∀ (α : Type), X.inj (@Set.ofPred α) → True

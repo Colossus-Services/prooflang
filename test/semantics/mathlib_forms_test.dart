@@ -43,6 +43,17 @@ void main() {
       expect(errorCodes(c), contains(TypeCodes.notASet.id));
     });
 
+    test('a collection of a type not known yet picks no instance', () {
+      // `Dflt`'s type is unsolved where `∀ x ∈ Dflt` needs a collection:
+      // the instance in scope is no reason to make it `β`.
+      final c = compileOne(
+        '${mem}extern Dflt({γ: Type}) → γ = default\n'
+        '\n'
+        'theorem t(α: Type, β: Type, m: Mem(α, β)): ∀ x ∈ Dflt: x = x\n',
+      );
+      expect(errorCodes(c), contains(TypeCodes.notASetOrType.id));
+    });
+
     test('only an instance of Lean\'s Membership', () {
       // Another class of the same shape is not Membership.
       final c = compileOne(
@@ -76,6 +87,43 @@ void main() {
       );
       expectClean(c);
       expect(theorem(c).context.last.kind, ContextKind.instance);
+    });
+
+    test('a family of propositions\' instances, with a premise', () {
+      // Lean's `[∀ x, P x → Fact (P x)]`.
+      final c = compileOne(
+        'extern class Fact(p: Prop) → Prop = Fact\n'
+        '\n'
+        'theorem t(α: Type, P: α → Prop, h: ∀ x: α: P(x) → Fact(P(x))): '
+        '∀ x: α: P(x) → P(x)\n',
+      );
+      expectClean(c);
+      expect(theorem(c).context.last.kind, ContextKind.instance);
+    });
+
+    test('an extern\'s parameter of a class of propositions too', () {
+      // As for any class (language spec §4): `Function.invFun`'s `[Nonempty
+      // α]`, left to instance search in calls and in the signature check.
+      final c = compileOne(
+        'extern class Nonempty(α: Sort(u)) → Prop = Nonempty\n'
+        '\n'
+        'extern InvFun({α: Sort(u)}, {β: Sort(v)}, inst: Nonempty(α), '
+        'f: α → β) → (β → α) = Function.invFun\n'
+        '\n'
+        'theorem t(α: Sort(u), h: Nonempty(α), f: α → α): '
+        'InvFun(f) = InvFun(f)\n',
+      );
+      expectClean(c);
+      final extern = declNamed(c, 'M', 'InvFun') as IrExtern;
+      expect(extern.params[2].kind, ContextKind.instance);
+      final env = c.environment;
+      final lean = LeanCodegen(
+        typeOf: (r) => env[r]?.type,
+        structureOf: env.structure,
+        externOf: env.extern,
+        planner: ProofPlanner(),
+      ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
+      expect(lean, contains('  Function.invFun f\n'));
     });
   });
 
@@ -119,6 +167,16 @@ void main() {
       '\n'
       'definition dec(α: Type, a: α, p: α → Prop, x: Dec(p(a))) → '
       'Dec(a ∈ {y: α | p(y)}): x\n',
+    );
+    expectClean(c);
+  });
+
+  test('non-membership in a set builder is its predicate negated', () {
+    final c = compileOne(
+      'extern Dec(p: Prop) → Type = Decidable\n'
+      '\n'
+      'definition dec(α: Type, a: α, p: α → Prop, x: Dec(¬p(a))) → '
+      'Dec(a ∉ {y: α | p(y)}): x\n',
     );
     expectClean(c);
   });

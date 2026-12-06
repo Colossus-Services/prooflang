@@ -82,6 +82,31 @@ void main() {
     expect(hasUndeterminedImplicit(t, 4), isTrue);
   });
 
+  test('applied to variables bound inside, it is fixed for a check', () {
+    // Exists.choose-like: {p : ℕ → Prop} → (h : ∃ x, p x) → ℕ: `p x`
+    // under the `∃` is a Miller pattern, which Lean solves uniquely: for an
+    // extern's signature check (resultFixes), it fixes `p`; for an
+    // ascription, it does not (an ascription costs nothing).
+    final nat = const IrConst(ConstRef('M', 'N'));
+    final t = IrPi(
+      implicit('p', IrPi(IrBinder('x', nat), IrSort.prop)),
+      IrPi(
+        IrBinder(
+          'h',
+          IrQuant(
+            IrQuantKind.exists,
+            IrBinder('x', nat),
+            null,
+            const IrApp(IrBVar(1, 'p'), IrBVar(0, 'x')),
+          ),
+        ),
+        nat,
+      ),
+    );
+    expect(hasUndeterminedImplicit(t, 2, resultFixes: true), isFalse);
+    expect(hasUndeterminedImplicit(t, 2), isTrue);
+  });
+
   test('with resultFixes, the result type fixes what it mentions', () {
     // hidden-like: {α : Sort} → {a : α} → α. The result fixes `α`, not `a`.
     final hidden = IrPi(

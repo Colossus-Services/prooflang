@@ -373,7 +373,11 @@ Notes:
   that the prelude does not provide, such as Mathlib's `Max`. A parameter
   whose type is that class is an instance parameter, as for a ProofLang
   `class`. The importer writes these for the classes of instance
-  parameters.
+  parameters. Since 0.71.0 this includes a class of propositions
+  (`extern class Nonempty(α: Sort(u)) → Prop`) and a family of instances
+  (`(x: α) → Decidable(P(x))`, `∀ i: Nonempty(α(i))`). A Lean argument of a
+  class type that Lean passes explicitly (`Classical.choice : Nonempty α →
+  α`) has no ProofLang spelling.
 - `class`, `inductive`, `mutual`, `coercion`, `extern`, `have`, `calc`,
   `let`, `prod` and `sum` are soft keywords (§3.3).
 

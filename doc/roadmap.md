@@ -239,9 +239,10 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `a ∈ {x | P}` against `P` at `a`.
 - **Printing:** `s ⊆ (e: T) → P` keeps its left side parenthesized (read
   back bare, `(e: T) →` is a Π binder).
-- With these, `Mathlib.Logic.Function.Basic` imports 201, `Mathlib.Order.Basic`
-  205, `Mathlib.Order.Lattice` 107 and `Mathlib.Logic.Equiv.Defs` 25
-  definitions: 1784 theorems across thirteen modules.
+- With these, `Mathlib.Logic.Function.Basic` imports 201 (and 8
+  definitions), `Mathlib.Order.Basic` 213, `Mathlib.Order.Lattice` 107 and
+  `Mathlib.Logic.Equiv.Defs` 25 definitions: 1792 theorems across thirteen
+  modules.
 
 **Remaining:**
 - `imax` levels that do not reduce; structure projections (no module of

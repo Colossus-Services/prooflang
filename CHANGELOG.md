@@ -1,7 +1,7 @@
 ## 0.71.0
 
 Two more Mathlib modules in the round-trip suite, and the fixes measuring
-them called for: 1784 theorems across thirteen modules (1231 across
+them called for: 1792 theorems across thirteen modules (1231 across
 eleven), each verified by Lean through the generated code.
 
 - **New modules:** `Mathlib.Data.Set.Basic` (298 theorems) and Mathlib's
@@ -19,22 +19,29 @@ eleven), each verified by Lean through the generated code.
     (`invFun`'s `⟨a⟩`) is refused, as for other classes: search does not
     build it.
   - An implicit that only appears applied (`p` in `h : p w`) counts as
-    unfixed, so the call is ascribed its type.
+    unfixed, so the call is ascribed its type. An extern's signature
+    check still leaves Lean what it solves uniquely (`p` in `∃ x, p x`).
+  - A predicate that converts to a λ (`Exists (Eq a)`) is applied by
+    substitution: `∃ x, a = x`.
 - **Checking:**
-  - `∈` works over any collection with a `Membership` instance in scope.
+  - `∈` works over any collection with a `Membership` instance in scope
+    (not one whose type is still unknown).
   - A class of propositions (`Fact p`) and a family of instances
-    (`∀ x, Decidable (P x)`) give instance binders.
+    (`∀ x, Decidable (P x)`, `∀ x, P x → Nonempty (β x)`) give instance
+    binders, as any class does (language spec §4). Lean's explicit
+    argument of such a class (`Classical.choice`'s) has no ProofLang
+    spelling.
   - The expected type is used before the arguments where an implicit is
     applied (`Exists.intro`'s `p`).
   - A value's type may fix an implicit at a declaration's own parameters
     (`rfl`'s `α`).
-  - `a ∈ {x | P}` unifies with `P` at `a`.
+  - `a ∈ {x | P}` unifies with `P` at `a`, and `a ∉ {x | P}` with `¬P`.
 - **Printing:** `s ⊆ (e: T) → P` keeps its left side in parentheses. Read
   back bare, `(e: T) →` was a Π binder.
 - **Gains elsewhere:** `Mathlib.Logic.Function.Basic` imports 201
-  theorems (186 before), `Mathlib.Order.Basic` 205 (199),
-  `Mathlib.Order.Lattice` 107 (103), and `Mathlib.Logic.Equiv.Defs` 25
-  definitions (18).
+  theorems (186 before) and 8 definitions (7), `Mathlib.Order.Basic` 213
+  (199) and 2 definitions (1), `Mathlib.Order.Lattice` 107 (103), and
+  `Mathlib.Logic.Equiv.Defs` 25 definitions (18).
 
 ## 0.70.0
 

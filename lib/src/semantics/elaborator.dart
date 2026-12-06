@@ -3452,6 +3452,13 @@ final class _ModuleElaborator {
   /// membership binder over a *set* adds a hypothesis `hx : x ∈ S` after
   /// each variable (declaration parameters and `given:`), whereas
   /// quantifiers keep the set as their bound instead.
+  ///
+  /// A binder whose type is a class's is an instance (language spec §4),
+  /// since 0.71.0 a class of propositions's too (`h: Fact(p)`,
+  /// `Nonempty(α)`), as Lean's `[h : Fact p]`. So an extern's explicit
+  /// Lean argument of a class (`Classical.choice : Nonempty α → α`) has no
+  /// ProofLang spelling, as for any class: its import is dropped by the
+  /// self-check, and a hand-written one fails Lean's signature check.
   List<_Local> _pushBinder(
     Binder b, {
     required bool hypothesesForSets,
@@ -3483,8 +3490,7 @@ final class _ModuleElaborator {
       case BinderKind.typed:
         final (:term, :sort) = _elabType(b.domain!);
         // A class first: a class of propositions (`Fact(p)`, `Nonempty(α)`)
-        // is an instance too, Lean's `[h : Fact p]` (since 0.71.0; it was
-        // a hypothesis, an explicit argument instead of Lean's).
+        // is an instance too (since 0.71.0; it was a hypothesis).
         final kind = _isClassApp(term)
             ? ContextKind.instance
             : (sort.isProp ? ContextKind.hypothesis : ContextKind.variable);
@@ -3596,6 +3602,11 @@ final class _ModuleElaborator {
   /// it as it drops a set's. The latest such instance first; null if none.
   /// Used by [_requireSet] (`a ∈ s`) and [_membershipDomain] (`∀ a ∈ s`).
   IrTerm? _membershipElement(IrTerm type) {
+    // A collection type not known yet would unify with any instance's: the
+    // latest one in scope is no reason to pick it.
+    if (appSpine(_unifier.whnf(_meta.instantiate(type))).$1 is IrMVar) {
+      return null;
+    }
     for (final l in _locals.reversed) {
       if (l.kind != ContextKind.instance) continue;
       final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(l.type)));
@@ -3631,8 +3642,9 @@ final class _ModuleElaborator {
   /// Whether [type] is a class's, so a binder of it is an instance: its
   /// head past any leading Πs (since 0.71.0: a family of instances,
   /// `(x: α) → Decidable(P(x))`, as Lean's `isClass?` sees through them;
-  /// a family of propositions' instances is a `∀`, `∀ i: Nonempty(α(i))`).
-  /// Used by [_pushBinder].
+  /// a family of propositions' instances is a `∀`, `∀ i: Nonempty(α(i))`,
+  /// and a premise an implication, `∀ x: P(x) → Nonempty(β(x))`). Used by
+  /// [_pushBinder].
   bool _isClassApp(IrTerm type) {
     var t = _unifier.whnf(_meta.instantiate(type));
     while (true) {
@@ -3640,6 +3652,8 @@ final class _ModuleElaborator {
         t = t.body;
       } else if (t case IrQuant(kind: IrQuantKind.forall, bound: null)) {
         t = t.body;
+      } else if (t case IrBinary(op: IrBinaryOp.implies, :final right)) {
+        t = right;
       } else {
         break;
       }

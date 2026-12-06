@@ -64,8 +64,8 @@ void main() {
     // `Function.extend`, whose `dite` takes a classical instance.
     // 186 since 0.69.0: the checker backtracks, has η, and solves a
     // coercion's result family at a value (constant approximation). 201
-    // since 0.71.0, as Logic.Basic.
-    'Mathlib.Logic.Function.Basic': (theorems: 201, definitions: 7),
+    // since 0.71.0, as Logic.Basic, and 8 definitions.
+    'Mathlib.Logic.Function.Basic': (theorems: 201, definitions: 8),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -81,8 +81,8 @@ void main() {
     // instance entry, as it reads back. 199 since 0.61.0, as Function.Basic.
     // Not (since 0.63.0, with the reason): an extern at one of two instance
     // binders (`Preorder.toLE_injective_iff`'s `@Preorder.toLE α a₁`).
-    // 205 since 0.71.0, as Logic.Basic.
-    'Mathlib.Order.Basic': (theorems: 205, definitions: 1),
+    // 213 and 2 definitions since 0.71.0, as Logic.Basic.
+    'Mathlib.Order.Basic': (theorems: 213, definitions: 2),
     // Since 0.60.0 (0.59.0 imported 13 of its theorems): an instance of a
     // class outside the prelude (`SemilatticeSup α`) is an `extern class`,
     // so `max` (Mathlib's `⊔`) finds it by Lean's search; a theorem named
