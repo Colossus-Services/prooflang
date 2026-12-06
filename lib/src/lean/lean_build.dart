@@ -7,6 +7,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
@@ -160,6 +161,14 @@ Future<LeanBuildResult> buildLean({
       for (final MapEntry(key: theorem, value: key) in theoremKeys.entries)
         theorem: ?incremental.verified(LeanNames.declaration(theorem), key),
   };
+  // A mutual group (since 0.70.0) is reused whole or not at all: its
+  // block is one Lean declaration group, stubbed only as a whole.
+  final mutualGroups = _mutualTheoremGroups(modules);
+  reusedRecords.removeWhere(
+    (theorem, _) =>
+        mutualGroups[theorem]?.any((m) => !reusedRecords.containsKey(m)) ??
+        false,
+  );
   if (reusedRecords.isNotEmpty) {
     (codegen, outputs) = generate(reusedRecords.keys.toSet());
   }
@@ -327,7 +336,19 @@ Future<LeanBuildResult> buildLean({
   }
   cache.save();
   searchCache.save();
-  incremental?.update(theoremKeys, records);
+  // The keys the next build computes (since 0.70.0): when a search found a
+  // script, the next generation replays it (other lines, so another key),
+  // and that is the key its verdict is kept at, so the theorem is reused
+  // then instead of proved once more. Its statement, which is all a
+  // citing proof sees, is unchanged.
+  final scriptsFound = !const MapEquality<String, String>().equals(
+    scriptsUsed,
+    searchCache.scripts,
+  );
+  incremental?.update(
+    scriptsFound ? _theoremKeys(modules, generate(const {}).$2) : theoremKeys,
+    records,
+  );
   int? certified;
   String? certificateError;
   if (options.certify) {
@@ -505,8 +526,8 @@ final class _BuildCache {
   }
 }
 
-/// The key of each theorem `--incremental` may reuse (since 0.67.0; not a
-/// mutual one, which a `mutual` block keeps), from the full generation
+/// The key of each theorem `--incremental` may reuse (since 0.67.0; since
+/// 0.70.0 a mutual one too, its group keyed as one), from the full generation
 /// [outputs] of [modules] (in dependency order): a SHA-256 over
 /// - its module's *base key*: the toolchain identity, the module's
 ///   generated Lean with each theorem's lines replaced by a placeholder
@@ -515,7 +536,8 @@ final class _BuildCache {
 ///   every theorem's semantic hash in the module in declaration order (its
 ///   statement: what a proof citing it sees), and the base keys of the
 ///   modules it imports;
-/// - its own generated lines (its statement and its proof);
+/// - its own generated lines (its statement and its proof; a mutual
+///   group's, every member's);
 /// - and the keys of the earlier theorems (of its module, or of an earlier
 ///   one) its lines mention by name: a theorem it may cite, whose proof
 ///   (and so whose axioms, or failure) is then part of its own verdict.
@@ -537,9 +559,8 @@ Map<ConstRef, String> _theoremKeys(
   String digest(List<String> parts) =>
       sha256.convert(utf8.encode(parts.join('\u0000'))).toString();
   final baseKeys = <String, String>{};
-  // Every theorem's key, mutual ones included (others may cite them).
+  // Every theorem's key (since 0.70.0 a mutual group's members share one).
   final keys = <ConstRef, String>{};
-  final mutual = <ConstRef>{};
   // The theorems keyed so far (earlier ones), by the names a proof may
   // write: the Lean name's last component and the full Lean name.
   final earlier = <(String, String, ConstRef)>[];
@@ -589,14 +610,30 @@ Map<ConstRef, String> _theoremKeys(
       for (final imported in module.imports) baseKeys[imported] ?? '',
     ]);
     baseKeys[module.name] = baseKey;
-    for (final t in theorems) {
-      final leanName = LeanNames.declaration(t.ref);
-      final region = regions[leanName];
-      if (region == null) continue;
+    // [t]'s generated lines, or null when it has none.
+    String? textOf(IrTheorem t) {
+      final region = regions[LeanNames.declaration(t.ref)];
+      if (region == null) return null;
       final (start, end) = region;
-      final text = lines
+      return lines
           .sublist(start - 1, end.clamp(start - 1, lines.length))
           .join('\n');
+    }
+
+    for (final t in theorems) {
+      if (keys.containsKey(t.ref)) continue;
+      // A mutual group (since 0.70.0) is keyed as one: Lean checks its
+      // block as one, and its members cite each other. Its key covers
+      // every member's lines, and is each member's.
+      final group = t.mutualGroup == null
+          ? [t]
+          : [
+              for (final x in theorems)
+                if (x.mutualGroup == t.mutualGroup) x,
+            ];
+      final texts = [for (final x in group) textOf(x)];
+      if (texts.contains(null)) continue;
+      final text = texts.join('\n');
       // The names written: whole tokens, and their dotted components.
       final tokens = <String>{
         for (final token in text.split(
@@ -604,20 +641,44 @@ Map<ConstRef, String> _theoremKeys(
         ))
           if (token.isNotEmpty) ...[token, ...token.split('.')],
       };
-      keys[t.ref] = digest([
+      final key = digest([
         baseKey,
         text,
         for (final (short, full, ref) in earlier)
           if (tokens.contains(short) || tokens.contains(full)) keys[ref]!,
       ]);
-      if (t.mutual) mutual.add(t.ref);
-      earlier.add((LeanNames.component(t.ref.name), leanName, t.ref));
+      for (final x in group) {
+        keys[x.ref] = key;
+        earlier.add((
+          LeanNames.component(x.ref.name),
+          LeanNames.declaration(x.ref),
+          x.ref,
+        ));
+      }
     }
   }
-  return {
-    for (final MapEntry(:key, :value) in keys.entries)
-      if (!mutual.contains(key)) key: value,
-  };
+  return keys;
+}
+
+/// The members of each mutual theorem group of [modules] (since 0.70.0),
+/// by member: `--incremental` reuses a group whole or not at all, as its
+/// `mutual … end` block is one ([buildLean]).
+Map<ConstRef, List<ConstRef>> _mutualTheoremGroups(List<IrModule> modules) {
+  final groups = <ConstRef, List<ConstRef>>{};
+  for (final module in modules) {
+    final byGroup = <int, List<ConstRef>>{};
+    for (final d in module.decls) {
+      if (d case IrTheorem(:final mutualGroup?)) {
+        (byGroup[mutualGroup] ??= []).add(d.ref);
+      }
+    }
+    for (final members in byGroup.values) {
+      for (final m in members) {
+        groups[m] = members;
+      }
+    }
+  }
+  return groups;
 }
 
 /// [record] (an earlier build's) as this build's record of obligation
@@ -655,10 +716,10 @@ List<VerificationRecord> _inObligationOrder(
 /// modules not built or not checked this time stay (their keys decide
 /// when they are).
 ///
-/// A `strategy search` theorem is proved once more after it is first
-/// verified: its key is from a generation without the script the search
-/// found, and the next generation replays that script (other lines, so
-/// another key). From then on it is reused like any other.
+/// A `strategy search` theorem is reused from the build after the one
+/// whose search found its script (since 0.70.0; before, it was proved once
+/// more): the verdicts are kept at the keys of a generation that replays
+/// the scripts found ([buildLean]), the one the next build computes.
 final class _IncrementalCache {
   static const _version = 1;
 
