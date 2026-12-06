@@ -87,6 +87,9 @@ The canonical form of a declaration is its IR after these steps:
    resolve to one constant.
 4. **Literal canonicalization:** numerals are stored in arbitrary-precision decimal
    form.
+5. **η-reduction** (since 0.69.0): `λ x ↦ f(x)`, with `x` not in `f`, is `f`.
+   Lean's definitional equality has η, and an elaboration may reach either
+   form (`Sigma(β)`, or Lean's `Sigma(fun i => β i)`).
 
 It is deliberately **not** normalized further. For example, `a + b` and `b + a`
 are *different* statements. Equality modulo proof is a theorem, not an

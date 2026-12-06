@@ -148,6 +148,38 @@ void main() {
         throwsStateError,
       );
     });
+
+    test('η-equal terms hash alike (since 0.69.0)', () {
+      final hasher = SemanticHasher((r) => r.qualified);
+      const f = IrConst(ConstRef('M', 'f'));
+      const g = IrConst(ConstRef('M', 'g'));
+      // `λ i ↦ f(i)` is `f`; `λ i j ↦ f(i, j)` too, inner λ first.
+      const once = IrLam(IrBinder('i', nat), IrApp(f, IrBVar(0, 'i')));
+      const twice = IrLam(
+        IrBinder('i', nat),
+        IrLam(
+          IrBinder('j', nat),
+          IrApp(IrApp(f, IrBVar(1, 'i')), IrBVar(0, 'j')),
+        ),
+      );
+      expect(hasher.hashTerm(once), hasher.hashTerm(f));
+      expect(hasher.hashTerm(twice), hasher.hashTerm(f));
+      // Not a λ whose function mentions its variable (`λ i ↦ g(i, i)`), nor
+      // one applying another argument.
+      const own = IrLam(
+        IrBinder('i', nat),
+        IrApp(IrApp(g, IrBVar(0, 'i')), IrBVar(0, 'i')),
+      );
+      expect(hasher.hashTerm(own), isNot(hasher.hashTerm(g)));
+      const swapped = IrLam(
+        IrBinder('i', nat),
+        IrLam(
+          IrBinder('j', nat),
+          IrApp(IrApp(f, IrBVar(0, 'j')), IrBVar(1, 'i')),
+        ),
+      );
+      expect(hasher.hashTerm(swapped), isNot(hasher.hashTerm(f)));
+    });
   });
 
   group('JSON', () {

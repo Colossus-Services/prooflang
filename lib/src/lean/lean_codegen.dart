@@ -1978,11 +1978,45 @@ final class _ModuleWriter {
   /// explicit mentions them — so the application is written `@f a₁ … aₙ`.
   /// Std constants are left to Lean (their instance arguments are holes,
   /// and the expected type determines the rest).
+  ///
+  /// Since 0.69.0 an instance argument may be a hole (Lean synthesizes it
+  /// in the `@` form too) when an implicit argument is a family (its
+  /// parameter a function type): `@uniqueElim α _ (fun _ => β)`, whose
+  /// `β : α → Sort` Lean's unifier does not recover from the expected type
+  /// `β → α → β` (`?β default =?= β`). A first-order implicit (a class
+  /// field's `α`) it does, and is left to it, as before.
   bool _needsExplicitForm(IrTerm t) {
     final (head, args) = appSpine(t);
     if (head is! IrConst || args.isEmpty || head.ref.isStd) return false;
     if (_explicitArgs(head.ref, args).isNotEmpty) return false;
-    return !args.any((a) => a is IrHole);
+    var type = gen.typeOf(head.ref);
+    var instanceHole = false;
+    var family = false;
+    for (final a in args) {
+      if (type is! IrPi) return !args.any((a) => a is IrHole);
+      final info = type.binder.info;
+      if (a is IrHole) {
+        if (info != BinderInfo.instance) return false;
+        instanceHole = true;
+      }
+      if (info == BinderInfo.implicit && type.binder.type is IrPi) {
+        family = true;
+      }
+      type = type.body;
+    }
+    return !instanceHole || family;
+  }
+
+  /// How many parameters [ref]'s type declares (its leading Πs), or null
+  /// when its type is unknown. For [_term]'s over-applied calls.
+  int? _arity(ConstRef ref) {
+    var type = gen.typeOf(ref);
+    if (type == null) return null;
+    var n = 0;
+    for (; type is IrPi; type = type.body) {
+      n++;
+    }
+    return n;
   }
 
   /// The type to ascribe an extern's application [t] (since 0.63.0), when
@@ -2072,6 +2106,21 @@ final class _ModuleWriter {
         return _const(ref, s);
       case IrApp():
         final (head, args) = appSpine(t);
+        // Applied past its declared parameters (since 0.69.0: `default x`,
+        // `default` at `α → β`): when the call at its own arity needs its
+        // type or every argument, that call is written so and applied to
+        // the rest, `((default : α → β) x)`; Lean elaborates no argument of
+        // a function whose type it does not know yet.
+        final arity = head is IrConst ? _arity(head.ref) : null;
+        if (head is IrConst && arity != null && args.length > arity) {
+          final own = mkApps(head, args.sublist(0, arity));
+          if (_needsExplicitForm(own) || _ascriptionOf(own) != null) {
+            return [
+              _arg(own, s),
+              for (final a in args.sublist(arity)) _arg(a, s),
+            ].join(' ');
+          }
+        }
         if (_needsExplicitForm(t)) {
           // Nothing explicit would let Lean infer the implicit arguments
           // (`leaf` of `Tree(ℕ)`): give them all, which the IR knows.

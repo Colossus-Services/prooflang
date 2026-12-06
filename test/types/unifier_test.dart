@@ -169,4 +169,70 @@ void main() {
       expect(asked, greaterThan(0));
     });
   });
+
+  group('since 0.69.0', () {
+    const x = IrFVar(1, 'x');
+    const p = IrConst(ConstRef('M', 'p'));
+    const g = IrConst(ConstRef('M', 'g'));
+    final types = <int, IrTerm>{1: alpha};
+
+    test('a failed attempt is rolled back before the next way', () {
+      // `?m x =?= f p`: first-order assigns ?m := f, then fails on `x`
+      // against `p`; rolled back, the pattern solves ?m := λ x: α ↦ f p.
+      final meta = MetaContext();
+      final u = Unifier(meta, localType: (id) => types[id]);
+      final m = meta.fresh();
+      expect(u.unify(IrApp(m, x), const IrApp(f, p)), isTrue);
+      expect(
+        meta.instantiate(m),
+        const IrLam(IrBinder('x', alpha), IrApp(f, p)),
+      );
+    });
+
+    test('rollback undoes exactly what came after the mark', () {
+      final meta = MetaContext();
+      final a = meta.fresh(), b = meta.fresh();
+      meta.assign(a.id, alpha);
+      final mark = meta.assignmentCount;
+      meta.assign(b.id, f);
+      meta.rollback(mark);
+      expect(meta.isAssigned(a.id), isTrue);
+      expect(meta.isAssigned(b.id), isFalse);
+      // And may be assigned again.
+      meta.assign(b.id, g);
+      expect(meta.instantiate(b), g);
+    });
+
+    test('a family at a value that is no pattern is constant in it', () {
+      // `?β (g p) =?= α`, ?β: Π (_: T), Sort: ?β := λ _: T ↦ α, typed as
+      // ?β's own binder (Lean's constant approximation).
+      const t = IrConst(ConstRef('M', 'T'));
+      final meta = MetaContext();
+      final u = Unifier(meta);
+      final beta = meta.fresh(
+        MVarOrigin.general,
+        const IrPi(IrBinder('a', t), IrSort.type),
+      );
+      expect(u.unify(IrApp(beta, const IrApp(g, p)), alpha), isTrue);
+      expect(meta.instantiate(beta), const IrLam(IrBinder('a', t), alpha));
+    });
+
+    test('without its type, a family stays unsolved', () {
+      final meta = MetaContext();
+      final u = Unifier(meta);
+      final beta = meta.fresh();
+      expect(u.unify(IrApp(beta, const IrApp(g, p)), alpha), isFalse);
+      expect(meta.isAssigned(beta.id), isFalse);
+    });
+
+    test('a λ is η-equal to the function it applies', () {
+      // `λ i: α ↦ f(i)` against `f`, both ways.
+      final u = Unifier(MetaContext());
+      const lam = IrLam(IrBinder('i', alpha), IrApp(f, IrBVar(0, 'i')));
+      expect(u.unify(lam, f), isTrue);
+      expect(u.unify(f, lam), isTrue);
+      // Not against another function.
+      expect(u.unify(lam, g), isFalse);
+    });
+  });
 }

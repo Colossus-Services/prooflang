@@ -62,7 +62,9 @@ void main() {
     // (`?β x` against `α`) solves a coercion's dependent result type. 7
     // definitions: `Function.eval`, reducible, is such an extern; not
     // `Function.extend`, whose `dite` takes a classical instance.
-    'Mathlib.Logic.Function.Basic': (theorems: 183, definitions: 7),
+    // 186 since 0.69.0: the checker backtracks, has η, and solves a
+    // coercion's result family at a value (constant approximation).
+    'Mathlib.Logic.Function.Basic': (theorems: 186, definitions: 7),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -85,8 +87,8 @@ void main() {
     // like a prelude constant (`Monotone.max`) keeps its namespace; `Set`
     // at any universe. Not: `max`/`min` at an instance built from the
     // arguments (`Subtype.semilatticeSup`). 97 since 0.61.0 (pairs). 99
-    // since 0.65.0, as Function.Basic.
-    'Mathlib.Order.Lattice': (theorems: 99, definitions: 0),
+    // since 0.65.0, as Function.Basic. 103 since 0.69.0, as Function.Basic.
+    'Mathlib.Order.Lattice': (theorems: 103, definitions: 0),
     // Since 0.61.0 (0.60.0 wrote nothing: one set builder had no ProofLang
     // spelling, which stopped the whole import): `{x: T | P}` prints, a
     // declaration that cannot be printed is dropped on its own, `p.1`
@@ -115,7 +117,14 @@ void main() {
     // parameters. Not: what cites a theorem whose universe level its use
     // loses (`ULift.down_up`, so `Equiv.ulift`), an instance built from
     // the arguments, or an eliminator.
-    'Mathlib.Logic.Equiv.Defs': (theorems: 130, definitions: 14),
+    // 167 theorems and 18 definitions since 0.69.0: a coercion's result
+    // family at a value (`e.symm (e x)`) solved by constant approximation,
+    // a failed unification rolled back before the next way, η (in the
+    // checker and the hash), an implicit argument's type from its value's
+    // (`Eq.trans`'s `α`), a value of unknown type applied (`default x`),
+    // and ascriptions for a definition used bare (`Bijective(symm)`) and
+    // for coercions applied further or nested.
+    'Mathlib.Logic.Equiv.Defs': (theorems: 167, definitions: 18),
   };
 
   group('round trip', skip: skip, () {

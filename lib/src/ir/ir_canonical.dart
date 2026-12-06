@@ -20,6 +20,7 @@ import 'ir_term.dart';
 /// - definitional sugar: `∀ x ∈ S, P` ↦ `∀ x, x ∈ S → P`, and
 ///   `∃ x ∈ S, P` ↦ `∃ x, x ∈ S ∧ P` (Mathlib's own unfolding)
 /// - `≠` ↦ `¬ =`, `∉` ↦ `¬ ∈`, `a > b` ↦ `b < a`, `a ≥ b` ↦ `b ≤ a`
+/// - η (since 0.69.0, in the hash: [_Writer.term]): `λ x ↦ f(x)` ↦ `f`
 ///
 /// It deliberately normalizes nothing further: `a + b` and `b + a` are
 /// different statements, because their equality is a theorem, not an
@@ -338,6 +339,18 @@ final class _Writer {
     }
   }
 
+  /// [t] η-reduced: `λ x ↦ f(x)`, `x` not in `f`, is `f`; inner λs first,
+  /// so `λ x y ↦ f(x, y)` is `f`. For [term]'s λs.
+  static IrTerm _etaReduced(IrTerm t) {
+    if (t is! IrLam) return t;
+    final body = _etaReduced(t.body);
+    if (body case IrApp(:final fn, arg: IrBVar(index: 0))
+        when !hasLooseBVar(fn, 0)) {
+      return shiftLooseBVars(fn, -1);
+    }
+    return identical(body, t.body) ? t : IrLam(t.binder, body, span: t.span);
+  }
+
   void term(IrTerm t) {
     switch (t) {
       case IrSort(level: final l):
@@ -359,10 +372,18 @@ final class _Writer {
         tag(_Tag.app);
         term(fn);
         term(arg);
-      case IrLam(binder: final b, :final body):
-        tag(_Tag.lam);
-        binder(b);
-        term(body);
+      case IrLam():
+        // η-reduced (since 0.69.0): `λ i ↦ β(i)` is `β`, as Lean's
+        // definitional equality has it, and as an elaboration may solve it
+        // (`Sigma(β)` against Lean's `Sigma(fun i => β i)`).
+        final reduced = _etaReduced(t);
+        if (reduced is! IrLam) {
+          term(reduced);
+        } else {
+          tag(_Tag.lam);
+          binder(reduced.binder);
+          term(reduced.body);
+        }
       case IrPi(binder: final b, :final body):
         tag(_Tag.pi);
         binder(b);
