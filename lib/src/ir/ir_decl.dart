@@ -230,7 +230,8 @@ final class IrInductionProof extends IrProofSpec {
 
 /// `strategy induction(on = t)` on a `mutual theorem` (since 0.53.0): a
 /// mutual induction over the block of [inductive], whose theorem's context
-/// is `t` alone. The goal is proved once per constructor of [inductive]
+/// is `t`, last, after the group's shared variables (since 0.68.0; none
+/// before, see [IrMutualMember.shared]). The goal is proved once per constructor of [inductive]
 /// ([cases], in the type's order), each case given, for every field that is
 /// a value of a type of the block, the sibling theorem about that type at
 /// the field (the induction hypotheses: a recursive call Lean checks is

@@ -341,9 +341,12 @@ Notes:
   whose recursion Lean checks is structural. `strategy induction(on = t)`
   on a theorem of a group is a *mutual induction*: each constructor case
   has, for every field whose type another theorem of the group is about,
-  that theorem at the field. Such a theorem is about one variable
-  (`mutual theorem t(x: T): …`, `T` without parameters or indices), and no
-  two theorems of a group are about the same type.
+  that theorem at the field. Such a theorem is about one variable of a
+  type without indices (`mutual theorem t(x: T): …`), after any variables
+  every theorem of the group shares, which the type may mention (since
+  0.68.0: `mutual theorem count_copy(α: Type, r: Rose(α))`; each hypothesis
+  passes them on). `on` names that last variable, and no two theorems of a
+  group are about the same type.
 - **Termination.** A definition whose recursion is not structural states
   what decreases, on the trailing lines of its block body:
   `termination_by m - i`. When Lean's default proof of the decrease fails,

@@ -33,3 +33,11 @@ mutual theorem totals_bumps(ks: List(Lists.Rose(ℕ))): Lists.totals(Lists.bumps
 proof total_bump: strategy induction(on = r)
 
 proof totals_bumps: strategy induction(on = ks)
+
+mutual theorem count_copy(α: Type, r: Lists.Rose(α)): Lists.count(α, Lists.copy(α, r)) = Lists.count(α, r)
+
+mutual theorem counts_copies(α: Type, ks: List(Lists.Rose(α))): Lists.counts(α, Lists.copies(α, ks)) = Lists.counts(α, ks)
+
+proof count_copy: strategy induction(on = r)
+
+proof counts_copies: strategy induction(on = ks)

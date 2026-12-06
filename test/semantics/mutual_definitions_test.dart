@@ -130,6 +130,52 @@ void main() {
     expect(errorCodes(c), contains(TypeCodes.typeMismatch.id));
   });
 
+  // Since 0.68.0: the variable after variables every member shares.
+  const sharedTheorems =
+      'mutual theorem a(n ∈ ℕ, t: Tree): n ≤ n + size(t)\n'
+      'mutual theorem b(n ∈ ℕ, f: Forest): n ≤ n + sizeF(f)\n';
+
+  test('induction in a group under shared variables passes them on', () {
+    final c = compileOne(
+      '$forest$sharedTheorems'
+      'proof a: strategy induction(on = t)\n'
+      'proof b: strategy induction(on = f)\n',
+    );
+    expectClean(c);
+    final proof = (declNamed(c, 'M', 'a') as IrTheorem).proof!;
+    final members = (proof as IrMutualInductionProof).members;
+    expect(members.map((m) => m.theorem.name), ['a', 'b']);
+    expect(members.map((m) => m.shared.single.binder.name), ['n', 'n']);
+    expect(members.map((m) => m.context.single.binder.name), ['t', 'f']);
+    final text = lean(c);
+    expect(text, contains('match t with'));
+    expect(text, contains('have ih₁ := M.b n children'));
+    expect(text, contains('have ih₁ := M.a n first'));
+  });
+
+  test('a sibling taking a shared variable implicitly is called with `@`', () {
+    final c = compileOne(
+      '$forest'
+      'mutual theorem a({n: ℕ}, t: Tree): n ≤ n + size(t)\n'
+      'mutual theorem b(n ∈ ℕ, f: Forest): n ≤ n + sizeF(f)\n'
+      'proof a: strategy induction(on = t)\n'
+      'proof b: strategy induction(on = f)\n',
+    );
+    expectClean(c);
+    final text = lean(c);
+    // `b` takes `n` explicitly, `a` implicitly.
+    expect(text, contains('have ih₁ := M.b n children'));
+    expect(text, contains('have ih₁ := @M.a n first'));
+  });
+
+  test('induction in a group is on the variable after the shared ones', () {
+    final c = compileOne(
+      '$forest$sharedTheorems'
+      'proof a: strategy induction(on = n)\n',
+    );
+    expect(errorCodes(c), contains(TypeCodes.typeMismatch.id));
+  });
+
   test('a member\'s hash depends on every member, not on their names', () {
     final edited = forest.replaceFirst('nil ↦ 0', 'nil ↦ 1');
     // `size` is unchanged, but it calls `sizeF`, which is not.

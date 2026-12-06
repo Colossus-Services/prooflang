@@ -1,3 +1,25 @@
+## 0.68.0
+
+`strategy induction` on generic mutual theorems. A mutual group whose
+theorems share leading variables (`mutual theorem count_copy(α: Type, r:
+Rose(α))` and `counts_copies(α: Type, ks: List(Rose(α)))`) can now be
+proved by `strategy induction`, not only by `by:` blocks (0.66.0). The
+lists example's automated module proves the pair this way: 19 of 19
+theorems with Lean, natively and strictly offline.
+
+- **Members:** `strategy induction` and a `by:` block now share one rule
+  for which theorems of a group take part: each is about one variable of
+  a type of the block, after as many shared variables as the theorem
+  proved, of the same types. Two theorems about one type are still an
+  error for `strategy induction`. `on` must name the variable after the
+  shared ones.
+- **Lean:** each `match` arm's hypothesis passes the shared variables on,
+  `have ih₁ := counts_copies α ks`, so Lean's structural recursion keeps
+  them fixed.
+- **Without Lean:** each case is proved by the portfolio under the shared
+  variables, then its fields and hypotheses, the block recursor running
+  under them as for a `by:` block.
+
 ## 0.67.0
 
 Incremental verification. `verify --incremental` (or `build

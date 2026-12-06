@@ -101,9 +101,10 @@ proof sumF_doubleF: strategy induction(on = f)
 
 ## Limits
 
-- A theorem of a group proved by induction is about one variable alone
-  (`mutual theorem t(x: T): …`), of a type without parameters or indices;
-  any other assumption goes inside the statement. Two theorems of one
+- A theorem of a group proved by induction is about one variable
+  (`mutual theorem t(x: T): …`), of a type without indices, after any
+  variables every theorem of the group shares (since 0.68.0, `α: Type`
+  in the lists example); any other assumption goes inside the statement. Two theorems of one
   group about the same type are refused: the recursor has one motive per
   type (state them as one, with `∧`).
 - Without Lean, a mutual definition is `f(x: T) → R: match x:`, one arm

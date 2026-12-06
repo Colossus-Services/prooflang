@@ -33,7 +33,8 @@ void main() {
       final out = StringBuffer();
       final code = await runCli(['verify', dir], out: out, err: out);
       expect(code, 0, reason: '$out');
-      expect('$out', contains('17 obligations: 17 verified, 0 failed, 0 open'));
+      // Since 0.68.0 the automated module's generic mutual pair too.
+      expect('$out', contains('19 obligations: 19 verified, 0 failed, 0 open'));
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test(

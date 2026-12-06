@@ -1144,13 +1144,31 @@ final class _ModuleWriter {
       // A mutual induction (since 0.53.0): `match t with`, each arm stating
       // its hypotheses as calls of the sibling theorems on the fields, which
       // Lean's structural recursion over the `mutual … end` block checks.
-      // The theorem's context is `t` alone.
+      // The theorem's context is `t`, after the group's shared variables
+      // (since 0.68.0: `α`), which each call passes on unchanged
+      // (`counts_copies α ks`). A sibling taking any of them, or its own
+      // variable, implicitly (`{α : Type}`, an auto-bound `α`) is called
+      // with every argument explicit, `@counts_copies α ks`.
       case MutualInductionPlan(
         :final proof,
         :final unfold,
         :final alternatives,
       ):
-        final t = scope.nameAt(scope.length - context.length);
+        final t = scope.nameAt(scope.length - 1);
+        final shared = [
+          for (var i = 0; i < context.length - 1; i++)
+            scope.nameAt(scope.length - context.length + i),
+        ];
+        // The head of a call of [sibling]: `@` before its name when one of
+        // its binders is not explicit.
+        String callOf(ConstRef sibling) {
+          final member = proof.members.firstWhere((m) => m.theorem == sibling);
+          final implicit = [
+            ...member.shared,
+            ...member.context,
+          ].any((e) => e.binder.info != BinderInfo.explicit);
+          return '${implicit ? '@' : ''}${LeanNames.declaration(sibling)}';
+        }
         final defs = unfold.map(LeanNames.declaration).join(', ');
         _line('${pad}match $t with');
         for (final c in proof.cases) {
@@ -1169,8 +1187,7 @@ final class _ModuleWriter {
             inner = inner.child(ih);
             _line(
               '$pad    have ${inner.last} := '
-              '${LeanNames.declaration(c.hypothesisTheorems[h])} '
-              '${names[c.hypothesisFields[h]]}',
+              '${[callOf(c.hypothesisTheorems[h]), ...shared, names[c.hypothesisFields[h]]].join(' ')}',
             );
           }
           _line('$pad    first');

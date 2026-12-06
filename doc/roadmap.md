@@ -374,8 +374,11 @@ count_copy(α: Type, r: Rose(α))`), proved by `by:` blocks: natively, under
 the shared variables, by the block recursor at `Rose α` (the lists
 example: 17/17 with Lean, natively and strictly offline).
 
-**Next:** `strategy induction` on such a group (the front end's mutual
-induction still takes one variable alone).
+**0.68.0:** `strategy induction` on such a group: each case's hypotheses
+are the siblings at the shared variables and a field (`have ih₁ :=
+counts_copies α ks` in Lean), and without Lean each case is proved by the
+portfolio under the shared variables (the lists example: 19/19 with Lean,
+natively and strictly offline).
 
 ## Phase 7: AI integration (Later)
 

@@ -797,6 +797,10 @@ final class NativePlanProver {
   /// premises; any other type `λ _, True`, each minor `True.intro`. So
   /// every theorem of the group is proved here, at once: a sibling's own
   /// proof is never cited, and there is no circularity. For [prove].
+  ///
+  /// A case is proved under the group's shared variables (since 0.68.0:
+  /// `α`, none before), then its fields and hypotheses, as [_mutualBlock]
+  /// expects it closed.
   Expr _mutualInduction(
     MutualInductionPlan plan,
     List<IrContextEntry> context,
@@ -805,7 +809,7 @@ final class NativePlanProver {
     final portfolio = PortfolioPlan(plan.alternatives);
     return _mutualBlock(
       plan.proof.members,
-      (member, c) => prove(portfolio, c.context, c.goal),
+      (member, c) => prove(portfolio, [...member.shared, ...c.context], c.goal),
       context,
       goal,
       how: 'induction',

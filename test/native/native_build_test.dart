@@ -816,6 +816,40 @@ proof counts_nonneg:
     expect(out, contains('2 proved without Lean'), reason: '${unproved()}');
   });
 
+  test('a mutual group under a shared value, by `strategy induction` '
+      '(0.68.0)', () async {
+    // The shared `n` opened once; each case proved by the portfolio under
+    // it, its fields and hypotheses (the siblings at `n` and a field).
+    final (out, _) = await build('''
+module M
+
+mutual inductive Tree:
+    node(label: ℕ, children: Forest)
+
+mutual inductive Forest:
+    nil
+    cons(first: Tree, rest: Forest)
+
+mutual definition size(t: Tree) → ℕ:
+    match t:
+        node(_, f) ↦ sizeF(f) + 1
+
+mutual definition sizeF(f: Forest) → ℕ:
+    match f:
+        nil ↦ 0
+        cons(t, g) ↦ size(t) + sizeF(g)
+
+mutual theorem a(n ∈ ℕ, t: Tree): n < n + size(t)
+
+mutual theorem b(n ∈ ℕ, f: Forest): n ≤ n + sizeF(f)
+
+proof a: strategy induction(on = t)
+
+proof b: strategy induction(on = f)
+''');
+    expect(out, contains('2 proved without Lean'), reason: '${unproved()}');
+  });
+
   test('mutual blocks: other blocks as before, comments, nested and inline '
       'arms', () async {
     // Since 0.55.0's review: a mutual theorem's block that is no `match x

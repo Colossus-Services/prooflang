@@ -564,8 +564,10 @@ void main() {
           'total_bump',
           'totals_bumps',
           // Since 0.66.0: mutual theorems generic in the labels (`α`
-          // shared, and passed on by the calls).
-          if (m == 'Lists') ...['count_copy', 'counts_copies'],
+          // shared, and passed on by the calls); since 0.68.0 by `strategy
+          // induction` too.
+          'count_copy',
+          'counts_copies',
         ])
           '$m.$t',
     });
