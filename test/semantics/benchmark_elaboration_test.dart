@@ -87,7 +87,7 @@ void main() {
               .length;
           expect(m.obligations.length, theorems + laws, reason: m.name);
           for (final o in m.obligations) {
-            expect(o.id, startsWith('pl1:'));
+            expect(o.id, startsWith('pl2:'));
           }
         }
       });

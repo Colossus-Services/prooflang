@@ -1985,7 +1985,13 @@ final class _ModuleWriter {
   /// `β : α → Sort` Lean's unifier does not recover from the expected type
   /// `β → α → β` (`?β default =?= β`). A first-order implicit (a class
   /// field's `α`) it does, and is left to it, as before.
-  bool _needsExplicitForm(IrTerm t) {
+  ///
+  /// With [appliedFurther] ([t] is a call at its own arity that more
+  /// arguments follow: `pick` in `pick 3`), instance holes are taken
+  /// whatever the implicits: Lean elaborates no argument of a function
+  /// whose type it does not know yet, so the expected type would come too
+  /// late.
+  bool _needsExplicitForm(IrTerm t, {bool appliedFurther = false}) {
     final (head, args) = appSpine(t);
     if (head is! IrConst || args.isEmpty || head.ref.isStd) return false;
     if (_explicitArgs(head.ref, args).isNotEmpty) return false;
@@ -2004,7 +2010,7 @@ final class _ModuleWriter {
       }
       type = type.body;
     }
-    return !instanceHole || family;
+    return !instanceHole || family || appliedFurther;
   }
 
   /// How many parameters [ref]'s type declares (its leading Πs), or null
@@ -2107,18 +2113,23 @@ final class _ModuleWriter {
       case IrApp():
         final (head, args) = appSpine(t);
         // Applied past its declared parameters (since 0.69.0: `default x`,
-        // `default` at `α → β`): when the call at its own arity needs its
-        // type or every argument, that call is written so and applied to
-        // the rest, `((default : α → β) x)`; Lean elaborates no argument of
-        // a function whose type it does not know yet.
+        // `default` at `α → β`): Lean elaborates no argument of a function
+        // whose type it does not know yet, so the call at its own arity is
+        // written with what fixes its type, then applied to the rest: with
+        // every argument when they are all implicit (instance ones holes),
+        // `(@default (α → β) _) x`; else ascribed, for an extern
+        // ([_ascriptionOf]), `((f a : α → β) x)`.
         final arity = head is IrConst ? _arity(head.ref) : null;
         if (head is IrConst && arity != null && args.length > arity) {
-          final own = mkApps(head, args.sublist(0, arity));
-          if (_needsExplicitForm(own) || _ascriptionOf(own) != null) {
-            return [
-              _arg(own, s),
-              for (final a in args.sublist(arity)) _arg(a, s),
-            ].join(' ');
+          final ownArgs = args.sublist(0, arity);
+          final own = mkApps(head, ownArgs);
+          final rest = [for (final a in args.sublist(arity)) _arg(a, s)];
+          if (_needsExplicitForm(own, appliedFurther: true)) {
+            final all = [for (final a in ownArgs) _arg(a, s)].join(' ');
+            return ['(@${_const(head.ref, s)} $all)', ...rest].join(' ');
+          }
+          if (_ascriptionOf(own) != null) {
+            return [_arg(own, s), ...rest].join(' ');
           }
         }
         if (_needsExplicitForm(t)) {

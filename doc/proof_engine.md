@@ -210,7 +210,7 @@ identifiers.
 `prooflang inspect --format obligations` emits:
 
 ```json
-{"id":"pl1:…","origin":{"kind":"theorem","name":"positive_product","span":{…}},
+{"id":"pl2:…","origin":{"kind":"theorem","name":"positive_product","span":{…}},
  "context":[{"name":"a","type":"ℝ"},{"name":"h₁","type":"a > 0"}],
  "goal":{"pretty":"a * b > 0","lean":"a * b > 0","ir":{…}},
  "available":[{"name":"mul_pos","statement":"0 < a → 0 < b → 0 < a * b"}],

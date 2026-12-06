@@ -95,7 +95,7 @@ It is deliberately **not** normalized further. For example, `a + b` and `b + a`
 are *different* statements. Equality modulo proof is a theorem, not an
 identity.
 
-**Semantic hash** = `SHA-256(canonical binary encoding)`, written `pl1:<hex>`
+**Semantic hash** = `SHA-256(canonical binary encoding)`, written `pl2:<hex>` (`pl1:` before 0.69.0's η-reduction)
 (the version prefix allows the encoding to evolve). The hash covers the
 statement, the types and the referenced constants by their own identities. It
 excludes the proof, spans and names of bound variables. The declaration's own

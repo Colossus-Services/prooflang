@@ -1,78 +1,78 @@
 == module Benchmark.AdditionCommutative
-theorem addition_is_commutative: ⊢ ∀ a: ℕ: ∀ b: ℕ: a + b = b + a  {pl1:bd416a40cf10}
+theorem addition_is_commutative: ⊢ ∀ a: ℕ: ∀ b: ℕ: a + b = b + a  {pl2:bd416a40cf10}
   obligation addition_is_commutative [by]: ⊢ ∀ a: ℕ: ∀ b: ℕ: a + b = b + a
 == module Benchmark.MultiplicationDistributes
-theorem mul_distributes_over_add: a: ℤ, b: ℤ, c: ℤ ⊢ a * (b + c) = a * b + a * c  {pl1:104e0a15824d}
+theorem mul_distributes_over_add: a: ℤ, b: ℤ, c: ℤ ⊢ a * (b + c) = a * b + a * c  {pl2:104e0a15824d}
   obligation mul_distributes_over_add [strategy automatic]: a: ℤ, b: ℤ, c: ℤ ⊢ a * (b + c) = a * b + a * c
 == module Benchmark.SquareNonnegative
-definition Square(x: ℝ) : ℝ := x * x  {pl1:f99439d724b2}
-theorem square_is_nonnegative: ⊢ ∀ x: ℝ: Square(x) ≥ 0  {pl1:6f3cfc929401}
+definition Square(x: ℝ) : ℝ := x * x  {pl2:f99439d724b2}
+theorem square_is_nonnegative: ⊢ ∀ x: ℝ: Square(x) ≥ 0  {pl2:34f0021f3f8b}
   obligation square_is_nonnegative [by]: ⊢ ∀ x: ℝ: Square(x) ≥ 0
 == module Benchmark.SumFirstNaturals
-definition sum_to(n: ℕ) : ℕ := match n: 0 ↦ 0 | k + 1 ↦ sum_to(k) + (k + 1)  [recursive]  {pl1:fac6db39822f}
-theorem gauss_sum: n: ℕ ⊢ 2 * sum_to(n) = n * (n + 1)  {pl1:b0b19c80c684}
+definition sum_to(n: ℕ) : ℕ := match n: 0 ↦ 0 | k + 1 ↦ sum_to(k) + (k + 1)  [recursive]  {pl2:fac6db39822f}
+theorem gauss_sum: n: ℕ ⊢ 2 * sum_to(n) = n * (n + 1)  {pl2:61a162eaadcb}
   obligation gauss_sum [by]: n: ℕ ⊢ 2 * sum_to(n) = n * (n + 1)
 == module Benchmark.PositiveProduct
-theorem positive_product: a: ℝ, b: ℝ, h₁: a > 0, h₂: b > 0 ⊢ a * b > 0  {pl1:67f4a327ba77}
+theorem positive_product: a: ℝ, b: ℝ, h₁: a > 0, h₂: b > 0 ⊢ a * b > 0  {pl2:67f4a327ba77}
   obligation positive_product [strategy automatic]: a: ℝ, b: ℝ, h₁: a > 0, h₂: b > 0 ⊢ a * b > 0
 == module Benchmark.ModusPonens
-theorem modus_ponens: P: Prop, Q: Prop, hp: P, hpq: P → Q ⊢ Q  {pl1:ec7c987612fa}
+theorem modus_ponens: P: Prop, Q: Prop, hp: P, hpq: P → Q ⊢ Q  {pl2:ec7c987612fa}
   obligation modus_ponens [by]: P: Prop, Q: Prop, hp: P, hpq: P → Q ⊢ Q
 == module Benchmark.DeMorgan
-theorem de_morgan_or: P: Prop, Q: Prop ⊢ ¬(P ∨ Q) ↔ ¬P ∧ ¬Q  {pl1:f0141598c7e8}
+theorem de_morgan_or: P: Prop, Q: Prop ⊢ ¬(P ∨ Q) ↔ ¬P ∧ ¬Q  {pl2:f0141598c7e8}
   obligation de_morgan_or [by]: P: Prop, Q: Prop ⊢ ¬(P ∨ Q) ↔ ¬P ∧ ¬Q
 == module Benchmark.Contrapositive
-theorem contrapositive: P: Prop, Q: Prop ⊢ (P → Q) → ¬Q → ¬P  {pl1:fac5971b4af6}
+theorem contrapositive: P: Prop, Q: Prop ⊢ (P → Q) → ¬Q → ¬P  {pl2:fac5971b4af6}
   obligation contrapositive [by]: P: Prop, Q: Prop ⊢ (P → Q) → ¬Q → ¬P
 == module Benchmark.QuantifierDuality
-theorem not_exists_iff_forall_not: α: Type, p: α → Prop ⊢ ¬(∃ x: α: p(x)) ↔ (∀ x: α: ¬p(x))  {pl1:5ba5d86e2b04}
+theorem not_exists_iff_forall_not: α: Type, p: α → Prop ⊢ ¬(∃ x: α: p(x)) ↔ (∀ x: α: ¬p(x))  {pl2:5ba5d86e2b04}
   obligation not_exists_iff_forall_not [by]: α: Type, p: α → Prop ⊢ ¬(∃ x: α: p(x)) ↔ (∀ x: α: ¬p(x))
 == module Benchmark.ExcludedMiddle
-theorem double_negation: P: Prop ⊢ ¬¬P → P  {pl1:3899b765851b}
+theorem double_negation: P: Prop ⊢ ¬¬P → P  {pl2:3899b765851b}
   obligation double_negation [by]: P: Prop ⊢ ¬¬P → P
 == module Benchmark.CompositionAssociative
-theorem composition_is_associative: α: Type, β: Type, γ: Type, δ: Type, f: γ → δ, g: β → γ, h: α → β ⊢ (f ∘ g) ∘ h = f ∘ g ∘ h  {pl1:b39c8dfe3ec9}
+theorem composition_is_associative: α: Type, β: Type, γ: Type, δ: Type, f: γ → δ, g: β → γ, h: α → β ⊢ (f ∘ g) ∘ h = f ∘ g ∘ h  {pl2:b39c8dfe3ec9}
   obligation composition_is_associative [by]: α: Type, β: Type, γ: Type, δ: Type, f: γ → δ, g: β → γ, h: α → β ⊢ (f ∘ g) ∘ h = f ∘ g ∘ h
 == module Benchmark.InjectiveComposition
-definition Injective(α: Type, β: Type, f: α → β) : Prop := ∀ x: α: ∀ y: α: f(x) = f(y) → x = y  {pl1:8e01a4c1e6d2}
-theorem injective_comp: α: Type, β: Type, γ: Type, f: β → γ, g: α → β, hf: Injective(β, γ, f), hg: Injective(α, β, g) ⊢ Injective(α, γ, f ∘ g)  {pl1:f8bf8d8b8fb6}
+definition Injective(α: Type, β: Type, f: α → β) : Prop := ∀ x: α: ∀ y: α: f(x) = f(y) → x = y  {pl2:8e01a4c1e6d2}
+theorem injective_comp: α: Type, β: Type, γ: Type, f: β → γ, g: α → β, hf: Injective(β, γ, f), hg: Injective(α, β, g) ⊢ Injective(α, γ, f ∘ g)  {pl2:f8ac2cfd6af1}
   obligation injective_comp [by]: α: Type, β: Type, γ: Type, f: β → γ, g: α → β, hf: Injective(β, γ, f), hg: Injective(α, β, g) ⊢ Injective(α, γ, f ∘ g)
 == module Benchmark.IdentityFunction
-definition identity(α: Type) : α → α := λ x: α ↦ x  {pl1:c8749fa7dfae}
-theorem identity_left: α: Type, β: Type, f: α → β ⊢ identity(β) ∘ f = f  {pl1:ffff85bdb4db}
+definition identity(α: Type) : α → α := λ x: α ↦ x  {pl2:c8749fa7dfae}
+theorem identity_left: α: Type, β: Type, f: α → β ⊢ identity(β) ∘ f = f  {pl2:4b7ffee95232}
   obligation identity_left [by]: α: Type, β: Type, f: α → β ⊢ identity(β) ∘ f = f
 == module Benchmark.Distance
-structure Point() : Type  {pl1:2137e629932d}
+structure Point() : Type  {pl2:2137e629932d}
   data x: ℝ
   data y: ℝ
-definition Distance(a: Point, b: Point) : ℝ := sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)  {pl1:0c05b3260213}
-theorem distance_nonnegative: a: Point, b: Point ⊢ Distance(a, b) ≥ 0  {pl1:437cb3da85a4}
+definition Distance(a: Point, b: Point) : ℝ := sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)  {pl2:3c08ad932e99}
+theorem distance_nonnegative: a: Point, b: Point ⊢ Distance(a, b) ≥ 0  {pl2:6ecfa8689036}
   obligation distance_nonnegative [by]: a: Point, b: Point ⊢ Distance(a, b) ≥ 0
 == module Benchmark.SubsetTransitive
-theorem subset_transitive: α: Type, A: Set(α), B: Set(α), C: Set(α), hab: A ⊆ B, hbc: B ⊆ C ⊢ A ⊆ C  {pl1:801247cabca9}
+theorem subset_transitive: α: Type, A: Set(α), B: Set(α), C: Set(α), hab: A ⊆ B, hbc: B ⊆ C ⊢ A ⊆ C  {pl2:801247cabca9}
   obligation subset_transitive [by]: α: Type, A: Set(α), B: Set(α), C: Set(α), hab: A ⊆ B, hbc: B ⊆ C ⊢ A ⊆ C
 == module Benchmark.UnionCommutative
-theorem union_commutative: α: Type, A: Set(α), B: Set(α) ⊢ A ∪ B = B ∪ A  {pl1:f2a8a6cb9950}
+theorem union_commutative: α: Type, A: Set(α), B: Set(α) ⊢ A ∪ B = B ∪ A  {pl2:f2a8a6cb9950}
   obligation union_commutative [by]: α: Type, A: Set(α), B: Set(α) ⊢ A ∪ B = B ∪ A
 == module Benchmark.IntersectionSubset
-theorem inter_subset_left: α: Type, A: Set(α), B: Set(α) ⊢ A ∩ B ⊆ A  {pl1:666cb2571188}
+theorem inter_subset_left: α: Type, A: Set(α), B: Set(α) ⊢ A ∩ B ⊆ A  {pl2:666cb2571188}
   obligation inter_subset_left [by]: α: Type, A: Set(α), B: Set(α) ⊢ A ∩ B ⊆ A
 == module Benchmark.EvenNumbers
-definition Evens() : Set(ℕ) := {n: ℕ | ∃ k: ℕ: n = 2 * k}  {pl1:d0f9965cbcdb}
-theorem four_is_even: ⊢ 4 ∈ Evens  {pl1:57857948e826}
-theorem evens_closed_under_addition: ⊢ ∀ m ∈ Evens: ∀ n ∈ Evens: m + n ∈ Evens  {pl1:328cd5f4de41}
+definition Evens() : Set(ℕ) := {n: ℕ | ∃ k: ℕ: n = 2 * k}  {pl2:d0f9965cbcdb}
+theorem four_is_even: ⊢ 4 ∈ Evens  {pl2:4dd6eed7313c}
+theorem evens_closed_under_addition: ⊢ ∀ m ∈ Evens: ∀ n ∈ Evens: m + n ∈ Evens  {pl2:b03f18c4fed1}
   obligation four_is_even [by]: ⊢ 4 ∈ Evens
   obligation evens_closed_under_addition [by]: ⊢ ∀ m ∈ Evens: ∀ n ∈ Evens: m + n ∈ Evens
 == module Benchmark.Monoid
-law associative: α: Type, op: α → α → α ⊢ ∀ a: α: ∀ b: α: ∀ c: α: op(op(a, b), c) = op(a, op(b, c))  {pl1:b849be898810}
-structure Monoid() : Type 1  {pl1:7a809b9d3bcb}
+law associative: α: Type, op: α → α → α ⊢ ∀ a: α: ∀ b: α: ∀ c: α: op(op(a, b), c) = op(a, op(b, c))  {pl2:b849be898810}
+structure Monoid() : Type 1  {pl2:569fcb52f420}
   data carrier: Type
   data op: carrier → carrier → carrier
   data unit: carrier
   law associative: associative(carrier, op)
   law left_unit: ∀ a: carrier: op(unit, a) = a
   law right_unit: ∀ a: carrier: op(a, unit) = a
-instance NatAddMonoid : Monoid  {pl1:df4aad0f2c42}
+instance NatAddMonoid : Monoid  {pl2:edeb5da1ea10}
   carrier := ℕ
   op := λ a: ℕ ↦ λ b: ℕ ↦ a + b
   unit := 0
@@ -80,5 +80,5 @@ instance NatAddMonoid : Monoid  {pl1:df4aad0f2c42}
   obligation NatAddMonoid.left_unit [by]: ⊢ ∀ a: ℕ: 0 + a = a
   obligation NatAddMonoid.right_unit [strategy automatic]: ⊢ ∀ a: ℕ: a + 0 = a
 == module Benchmark.GroupIdentityUnique
-theorem identity_is_unique: G: Type, [inst: Group(G)], e: G, h: ∀ a: G: e * a = a ⊢ e = 1  {pl1:c2f6a6518665}
+theorem identity_is_unique: G: Type, [inst: Group(G)], e: G, h: ∀ a: G: e * a = a ⊢ e = 1  {pl2:c2f6a6518665}
   obligation identity_is_unique [strategy search]: G: Type, [inst: Group(G)], e: G, h: ∀ a: G: e * a = a ⊢ e = 1

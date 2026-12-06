@@ -92,10 +92,12 @@ abstract final class Canonical {
 /// renaming a definition does not change the identity of what uses it).
 typedef ConstIdentity = String Function(ConstRef ref);
 
-/// Computes semantic hashes, written `pl1:<sha-256 hex>`. The `pl1` prefix
-/// versions the encoding: any change to it must change the prefix.
+/// Computes semantic hashes, written `pl2:<sha-256 hex>`. The prefix
+/// versions the encoding: any change to it must change the prefix. `pl2`
+/// since 0.69.0, when λs began to be η-reduced (a term without an η-redex
+/// keeps its `pl1` digest); `pl1` before.
 final class SemanticHasher {
-  static const prefix = 'pl1:';
+  static const prefix = 'pl2:';
 
   final ConstIdentity identity;
 

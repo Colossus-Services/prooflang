@@ -256,9 +256,10 @@ final class ImportPrinter {
   }
 
   /// [call] (the printed application of [head] to [args]) with its type
-  /// ascribed, `(call: T)`, when an implicit parameter of the extern
-  /// [head] is mentioned by no explicit, non-instance parameter's type
-  /// (since 0.63.0): `DFunLike.coe {F α β} [self :
+  /// ascribed, `(call: T)`, when an implicit parameter of the extern (or,
+  /// since 0.69.0, the module definition: `symm` used bare) [head] is
+  /// mentioned by no explicit, non-instance parameter's type (since
+  /// 0.63.0): `DFunLike.coe {F α β} [self :
   /// DFunLike F α β] (a : F)`, a coercion `⇑e`, whose `α` and `β` only
   /// instance search finds (Lean's `outParam`s), which ProofLang's
   /// elaborator does not run. The type — the extern's at [args], the

@@ -4227,9 +4227,13 @@ final class _ModuleElaborator {
       // A type not known yet (an unassigned metavariable, or one applied:
       // `default`'s `?α`, a coercion's `?β f`) applied to an argument is a
       // function's (since 0.69.0): `?A → ?B`, as Lean's elaborator makes
-      // it, both solved by the argument and the expected type.
+      // it, both solved by the argument and the expected type. Only for a
+      // constant's application (an implicit result type): a numeral's type
+      // is a metavariable too, and `2(x + 1)` stays an error.
       if (appSpine(type).$1 case IrMVar(:final id)
-          when type is! IrPi && !_meta.isAssigned(id)) {
+          when type is! IrPi &&
+              !_meta.isAssigned(id) &&
+              appSpine(term).$1 is IrConst) {
         final function = IrPi(IrBinder('x', _meta.fresh()), _meta.fresh());
         if (_unifier.unify(type, function)) {
           type = _unifier.whnf(_meta.instantiate(type));

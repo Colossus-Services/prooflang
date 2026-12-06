@@ -48,6 +48,34 @@ void main() {
     expect(lean, contains('(@Dflt (ℕ → ℕ)) 3 = f 3'));
   });
 
+  test('applied further, an instance hole is written too', () {
+    // `Pick` takes an instance besides its `α`, which no family is: the
+    // call at its arity is still written in full, `(@Pick (ℕ → ℕ) _) 3`.
+    final c = compileOne(
+      'extern class Inh(α: Sort(u)) → Sort(max(1, u)) = Inhabited\n'
+      '\n'
+      'extern Pick({α: Sort(u)}, inst: Inh(α)) → α = Pick\n'
+      '\n'
+      'theorem t(f: ℕ → ℕ): Pick(3) = f(3)\n',
+    );
+    expectClean(c);
+    final env = c.environment;
+    final lean = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
+    expect(lean, contains('(@Pick (ℕ → ℕ) _) 3 = f 3'));
+  });
+
+  test('a numeral is no function', () {
+    // `2(x + 1)` is not `2 * (x + 1)`: a numeral's type is not made a
+    // function's, so it stays an error.
+    final c = compileOne('theorem t(x ∈ ℕ): 2(x + 1) = 2 * x + 2\n');
+    expect(errorCodes(c), contains(TypeCodes.notAFunction.id));
+  });
+
   test("an implicit argument's type is its solution's type", () {
     // `Trans(h, h2)`: `a = b` has no type argument, so `{α}` is fixed only
     // by `{a}`'s solution, `A: Sort(v)` (as `Eq.trans`'s, in Lean).

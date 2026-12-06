@@ -189,6 +189,19 @@ void main() {
       );
     });
 
+    test('a failure leaves no assignment', () {
+      // `f(?a, x) =?= f(p, g)`: `?a := p` first, then `x` against `g`
+      // fails; nothing stays assigned.
+      final meta = MetaContext();
+      final u = Unifier(meta);
+      final a = meta.fresh();
+      expect(
+        u.unify(IrApp(IrApp(f, a), alpha), const IrApp(IrApp(f, p), g)),
+        isFalse,
+      );
+      expect(meta.assignmentCount, 0);
+    });
+
     test('rollback undoes exactly what came after the mark', () {
       final meta = MetaContext();
       final a = meta.fresh(), b = meta.fresh();

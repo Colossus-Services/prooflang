@@ -257,8 +257,12 @@ final class Unifier {
   }
 
   /// Makes [a] and [b] equal by assigning metavariables, or returns false.
-  /// A failed unification may leave partial assignments; callers report an
-  /// error and abandon the declaration, so this never needs undoing.
+  /// Since 0.69.0 a failure leaves no assignment: each failed attempt is
+  /// rolled back before the next way is tried, and the last way assigns
+  /// nothing when it fails (`f(?a, x)` against `f(b, y)` keeps no `?a :=
+  /// b`). So a caller may go on after a failure (the elaborator's `?A → ?B`
+  /// attempt, its assignment types); before, a failure could leave partial
+  /// assignments, and callers abandoned the declaration.
   bool unify(IrTerm a, IrTerm b) {
     // The outermost call sets the unfolding budget its recursion shares.
     if (unfoldingOf == null || _unfoldingsLeft != null) return _unify(a, b);
