@@ -227,6 +227,12 @@ final class _ModuleElaborator {
   late MetaContext _meta;
   late Unifier _unifier;
   final List<_Local> _locals = [];
+
+  /// Every local variable's type the declaration has bound, by id, kept
+  /// after it leaves [_locals] (a `∀`'s variable, out of scope once its body
+  /// is elaborated): what [_shallowType] reads, at [_finish], when the
+  /// local is long gone. Reset by [_begin]; filled by [_push].
+  final Map<int, IrTerm> _localTypesCache = {};
   ConstRef? _selfRef;
   IrTerm? _selfType;
   bool _usedSelf = false;
@@ -404,6 +410,7 @@ final class _ModuleElaborator {
       localType: _localType,
     );
     _locals.clear();
+    _localTypesCache.clear();
     _selfRef = null;
     _selfType = null;
     _usedSelf = false;
@@ -3350,6 +3357,7 @@ final class _ModuleElaborator {
       bound: bound,
     );
     _locals.add(local);
+    _localTypesCache[local.fvar.id] = type;
     return local;
   }
 
@@ -3664,10 +3672,71 @@ final class _ModuleElaborator {
     defaultTo(MVarOrigin.numeral, Prelude.nat.term);
   }
 
+  /// Solves what the types of solved implicit arguments fix (since 0.69.0),
+  /// as Lean's elaborator type-checks each assignment: `Eq.trans`'s `{a}`
+  /// solved as `α` (a local of type `Sort(u)`) fixes its `{α}`, of which
+  /// `α = β` (no type argument in ProofLang) says nothing. Each typed
+  /// metavariable ([MetaContext.typed]) whose value is known and whose type
+  /// is not has its value's type ([_shallowType]) unified with it, until a
+  /// round solves nothing. A failed unification is ignored: what it would
+  /// fix stays a hole, for Lean, as before. For [_finish].
+  void _solveByAssignmentTypes() {
+    while (true) {
+      final before = _meta.assignmentCount;
+      for (final id in _meta.typed.toList()) {
+        if (!_meta.isAssigned(id)) continue;
+        final type = _meta.instantiate(_meta.typeOf(id)!);
+        if (!containsMVar(type)) continue;
+        final valueType = _shallowType(_meta.instantiate(IrMVar(id)));
+        if (valueType == null) continue;
+        final mark = _meta.assignmentCount;
+        // A solution at a constant's flexible levels ([_shallowType]) would
+        // be a stored term the declaration is then rejected for; one
+        // mentioning a local, a variable the terms [_finish] is given were
+        // abstracted over before it was solved: undone, the hole stays.
+        final solved = _unifier.unify(type, valueType)
+            ? _meta.instantiate(type)
+            : null;
+        if (solved == null ||
+            hasFlexibleLevel(solved) ||
+            containsFVar(solved)) {
+          _meta.rollback(mark);
+        }
+      }
+      if (_meta.assignmentCount == before) return;
+    }
+  }
+
+  /// The type of [t] when it is cheap to tell: a local's, a constant's (at
+  /// flexible levels, as at a use), a sort's, or an application of one of
+  /// these (its function's Π at the argument); null otherwise. For
+  /// [_solveByAssignmentTypes].
+  IrTerm? _shallowType(IrTerm t) {
+    switch (t) {
+      case IrFVar(:final id):
+        return _localTypesCache[id];
+      case IrConst(:final ref):
+        final type = env[ref]?.type;
+        return type == null ? null : flexibleLevels(type);
+      case IrSort(:final level):
+        return IrSort(level.succ());
+      case IrApp(:final fn, :final arg):
+        final f = _shallowType(fn);
+        if (f == null) return null;
+        final pi = _unifier.whnf(_meta.instantiate(f));
+        return pi is IrPi ? instantiate(pi.body, arg) : null;
+      default:
+        return null;
+    }
+  }
+
   /// Instantiates solved metavariables; any left unsolved become `_` for
   /// Lean to infer, with one PL3900 info per declaration.
   IrTerm _finish(IrTerm term, SourceSpan? span) {
-    final t = _meta.instantiate(term);
+    var t = _meta.instantiate(term);
+    if (!containsMVar(t)) return t;
+    _solveByAssignmentTypes();
+    t = _meta.instantiate(term);
     if (!containsMVar(t)) return t;
     if (!_deferredReported) {
       _deferredReported = true;
@@ -4132,8 +4201,10 @@ final class _ModuleElaborator {
     var term = t.term;
     var type = _unifier.whnf(_meta.instantiate(t.type));
     while (type is IrPi && type.binder.info != BinderInfo.explicit) {
+      // An implicit argument's metavariable knows its type (since 0.69.0,
+      // for the unifier's constant approximation).
       final arg = type.binder.info == BinderInfo.implicit
-          ? _meta.fresh()
+          ? _meta.fresh(MVarOrigin.general, type.binder.type)
           : const IrHole();
       term = IrApp(term, arg, span: term.span);
       type = _unifier.whnf(instantiate(type.body, arg));
@@ -4153,6 +4224,21 @@ final class _ModuleElaborator {
       final t = _instantiateImplicits((term: term, type: type));
       term = t.term;
       type = _unifier.whnf(_meta.instantiate(t.type));
+      // A type not known yet (an unassigned metavariable, or one applied:
+      // `default`'s `?α`, a coercion's `?β f`) applied to an argument is a
+      // function's (since 0.69.0): `?A → ?B`, as Lean's elaborator makes
+      // it, both solved by the argument and the expected type. Only for a
+      // constant's application (an implicit result type): a numeral's type
+      // is a metavariable too, and `2(x + 1)` stays an error.
+      if (appSpine(type).$1 case IrMVar(:final id)
+          when type is! IrPi &&
+              !_meta.isAssigned(id) &&
+              appSpine(term).$1 is IrConst) {
+        final function = IrPi(IrBinder('x', _meta.fresh()), _meta.fresh());
+        if (_unifier.unify(type, function)) {
+          type = _unifier.whnf(_meta.instantiate(type));
+        }
+      }
       if (type is! IrPi) {
         if (i == 0) {
           _fail(
@@ -4181,7 +4267,7 @@ final class _ModuleElaborator {
         rest is IrPi &&
         rest.binder.info != BinderInfo.explicit) {
       final arg = rest.binder.info == BinderInfo.implicit
-          ? _meta.fresh()
+          ? _meta.fresh(MVarOrigin.general, rest.binder.type)
           : const IrHole();
       term = IrApp(term, arg, span: span);
       type = instantiate(rest.body, arg);

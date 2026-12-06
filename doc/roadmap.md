@@ -203,6 +203,23 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   statements) and `Mathlib.Order.Lattice` 99: 1187 theorems across eleven
   modules.
 
+**Done in 0.69.0:**
+- **Unification as Lean's:** a failed attempt is rolled back before the
+  next way is tried; η; constant approximation for a coercion's result
+  family at a value (`e.symm (e x) = x`, where only the `EquivLike`
+  instance fixes it).
+- **Implicit arguments:** a value of a type not known yet, applied, is a
+  function (`default x`); an implicit argument's type is its solution's
+  (`Eq.trans`'s `α`). The semantic hash η-reduces.
+- **Printing:** a definition used bare (`Bijective(symm)`), a coercion
+  applied further, and a coercion nested in another are ascribed their
+  types; the Lean backend writes `(@default (α → β)) x` and
+  `@uniqueElim α _ (fun _ => β)`.
+- **The round-trip suite:** `Mathlib.Logic.Equiv.Defs` imports 167
+  theorems (130 before) and 18 definitions, `Mathlib.Logic.Function.Basic`
+  186 and `Mathlib.Order.Lattice` 103: 1231 theorems across eleven
+  modules.
+
 **Remaining:**
 - `imax` levels that do not reduce; structure projections (no module of
   the suite has needed them)

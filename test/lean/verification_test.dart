@@ -322,7 +322,7 @@ void main() {
         axioms('bad', []),
         axioms('open_one', ['sorryAx']),
       ])['good']!;
-      expect(r.obligationId, startsWith('pl1:'));
+      expect(r.obligationId, startsWith('pl2:'));
       expect(r.toolchain, contains('v4.36.0'));
       expect(VerificationRecord.fromJson(r.toJson()).toJson(), r.toJson());
     },

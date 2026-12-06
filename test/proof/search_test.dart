@@ -36,7 +36,7 @@ void main() {
     expect(
       out.text,
       contains(
-        '  set_option maxHeartbeats 0 in prooflang_search 4 20000 "pl1:',
+        '  set_option maxHeartbeats 0 in prooflang_search 4 20000 "pl2:',
       ),
     );
     expect(out.text, contains('import ${LeanNames.searchModule}\n'));
@@ -141,7 +141,7 @@ void main() {
 
     test('the key is the obligation id, stable across builds', () {
       final key = keyOf(generateWith(const {}).text);
-      expect(key, startsWith('pl1:'));
+      expect(key, startsWith('pl2:'));
       expect(keyOf(generateWith(const {}).text), key);
     });
 
@@ -160,7 +160,7 @@ void main() {
     });
 
     test('a script for another obligation is not used', () {
-      final text = generateWith({'pl1:other': 'rfl'}).text;
+      final text = generateWith({'pl2:other': 'rfl'}).text;
       expect(text, isNot(contains('(rfl; done)')));
     });
 
@@ -241,7 +241,7 @@ void main() {
     // (a lazy `cast` view would only throw then).
     final lean = File('${leanOutputDir(tmp.path)}/ProofLangGenerated/S.lean')
         .readAsStringSync();
-    final key = RegExp(r'"(pl1:[0-9a-f]+)"').firstMatch(lean)![1]!;
+    final key = RegExp(r'"(pl2:[0-9a-f]+)"').firstMatch(lean)![1]!;
     // A non-string script: the store must be rejected as a whole.
     File('${leanOutputDir(tmp.path)}/.prooflang-search.json').writeAsStringSync(
       '{"version": 1, "toolchain": "${LeanToolchain.identity}", '

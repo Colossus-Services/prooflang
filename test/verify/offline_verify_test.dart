@@ -64,7 +64,7 @@ void main() {
         CertificateManifest(
           toolchain: LeanToolchain.identity,
           modules: {'ProofLangGenerated.A': 'not-this-text'},
-          obligations: {'A.t': 'pl1:other'},
+          obligations: {'A.t': 'pl2:other'},
         ).toJson(),
       ),
     );

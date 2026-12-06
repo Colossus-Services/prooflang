@@ -72,7 +72,7 @@ theorem hard(n ∈ ℕ): n * n > n
       ['a', 'b', 'h'],
     );
     expect((open['span'] as Map)['start'], containsPair('line', 7));
-    expect(open['id'], startsWith('pl1:'));
+    expect(open['id'], startsWith('pl2:'));
   });
 
   test('after a build, only what it did not verify, with why', () async {

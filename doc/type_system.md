@@ -99,18 +99,36 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   `1 : ?m` with `?m := G`, would let that local leak out of its binder.
 - **Weak-head normalization is β only.** Definitions are never unfolded, which
   is what keeps the checker an under-approximation of Lean.
-- **Fallbacks after a failed comparison** (since 0.65.0). These run only
-  when comparing two terms as they are fails without solving anything. They
-  apply in this order:
+- **Fallbacks after a failed comparison** (since 0.65.0). Since 0.69.0 each
+  starts from the state before the failed attempt: its assignments are
+  rolled back, as Lean's unifier backtracks (before, the fallbacks ran
+  only when the attempt had solved nothing). They apply in this order:
   - A metavariable applied to distinct parameters, as in `?β x` against
     `α`, is solved as Lean solves it: `?β := λ x: T ↦ α`, with `T` the
     parameter's type.
   - A *transparent extern* (`extern … unfolds to body`, language spec §4)
     at the head of either term is unfolded, and the comparison is tried
     again.
+  - (Since 0.69.0) *Constant approximation*: a metavariable applied to
+    values that are no pattern, as in `?β (e x)` against `α` (a
+    coercion's result family, which only Lean's instance search fixes),
+    is `λ (a: A), α`, typed by the metavariable's own type.
 
-  Lean takes both steps too, and checks each unfolding with `rfl`, so the
-  checker still accepts nothing Lean rejects.
+  Lean takes these steps too, and checks each unfolding with `rfl`. The
+  last is a guess Lean may not make; it is tried only where unification
+  would fail, so it turns an error into an acceptance that Lean (and the
+  importer's self-check) then judges, never an acceptance into an error.
+- **η** (since 0.69.0). `λ i: α ↦ f(i)` unifies with `f`, as Lean's
+  definitional equality has it, and the semantic hash η-reduces
+  (`semantic_model.md` §5).
+- **Implicit arguments, as Lean's elaborator fills them** (since 0.69.0).
+  A value whose type is not known yet (an unsolved metavariable, or one
+  applied) given an argument is a function: its type is `?A → ?B`, solved
+  by the argument and the expected type (`default(x)`, `default` at `α →
+  β`). And an implicit argument's type is its solution's: `Eq.trans`'s
+  `{a}` solved as `A: Sort(v)` fixes its `{α}`, which `A = B` (no type
+  argument in ProofLang) does not mention. The Lean backend writes such a
+  call with what Lean cannot infer: `(@default (α → β)) x`.
 - **An unbounded `∀` is a Π** (since 0.65.0). `∀ x: α: P` and `(x: α) → P`
   unify part by part, as in Lean, where both are the same term.
 - **Instance law goals are β-normalized**, so they read `∀ a: ℕ: 0 + a = a`

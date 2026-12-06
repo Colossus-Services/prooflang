@@ -91,8 +91,10 @@ final class ImportPrinter {
       return mask;
     }
 
-    final externTypes = {for (final e in m.externs) e.ref: types[e.ref]!};
-    return () => _Scope(hidden, (ref) => externTypes[ref]);
+    // Externs' and (since 0.69.0) definitions' types: a definition used
+    // bare (`Bijective(symm)`, `plift`) has implicit parameters nothing
+    // else fixes, as a coercion's.
+    return () => _Scope(hidden, (ref) => types[ref]);
   }
 
   /// The ProofLang source of [m], headed by [comment] lines.
@@ -254,9 +256,10 @@ final class ImportPrinter {
   }
 
   /// [call] (the printed application of [head] to [args]) with its type
-  /// ascribed, `(call: T)`, when an implicit parameter of the extern
-  /// [head] is mentioned by no explicit, non-instance parameter's type
-  /// (since 0.63.0): `DFunLike.coe {F α β} [self :
+  /// ascribed, `(call: T)`, when an implicit parameter of the extern (or,
+  /// since 0.69.0, the module definition: `symm` used bare) [head] is
+  /// mentioned by no explicit, non-instance parameter's type (since
+  /// 0.63.0): `DFunLike.coe {F α β} [self :
   /// DFunLike F α β] (a : F)`, a coercion `⇑e`, whose `α` and `β` only
   /// instance search finds (Lean's `outParam`s), which ProofLang's
   /// elaborator does not run. The type — the extern's at [args], the
@@ -268,20 +271,28 @@ final class ImportPrinter {
   /// application to implicit arguments only (printed as its head).
   Expr? _ascribed(Expr call, IrTerm head, List<IrTerm> args, _Scope scope) {
     if (head is! IrConst) return null;
-    final type = scope.externType(head.ref);
+    final type = scope.declaredType(head.ref);
     if (type == null || !hasUndeterminedImplicit(type, args.length)) {
       return null;
     }
     var t = type;
     for (final a in args) {
+      // A result family at its argument (`β(a')` at `β := λ _ ↦ γ → δ`)
+      // is a function's type when the call is applied further (since
+      // 0.69.0: `⇑(conj e) f x`).
+      if (t is! IrPi) t = betaReduce(t);
       if (t is! IrPi) return null;
       if (a is IrHole && t.binder.info != BinderInfo.instance) return null;
       t = instantiate(t.body, a);
     }
-    // Its bound variables are the scope's, as the arguments' are.
+    // Its bound variables are the scope's, as the arguments' are. Reduced
+    // first (since 0.69.0): a constant family at an argument (`(λ _ ↦ δ)
+    // (⇑e x)`) drops it, and with it the holes the argument holds (its
+    // instance), which the type itself does not mention.
+    t = betaReduce(t);
     if (_mentionsHole(t)) return null;
     try {
-      return AscriptionExpr(_s, call, _expr(betaReduce(t), scope));
+      return AscriptionExpr(_s, call, _expr(t, scope));
     } on UnprintableIrError {
       // The bare call, as before 0.63.0 (the self-check judges it).
       return null;
@@ -618,14 +629,14 @@ final class _Scope {
   /// those arguments for hashing; the printed call drops them.
   final List<bool> Function(ConstRef ref) hiddenParameters;
 
-  /// The type of an extern of the module (its parameters as Πs, instance
-  /// ones with instance binder info), for [ImportPrinter._ascribed]; null
-  /// for any other constant.
-  final IrTerm? Function(ConstRef ref) externType;
+  /// The type of an extern or (since 0.69.0) a definition of the module
+  /// (its parameters as Πs, instance ones with instance binder info), for
+  /// [ImportPrinter._ascribed]; null for any other constant.
+  final IrTerm? Function(ConstRef ref) declaredType;
 
   _Scope(
     this.hiddenParameters,
-    this.externType, [
+    this.declaredType, [
     List<String>? names,
     List<IrTerm>? types,
   ]) : _names = names ?? [],
@@ -637,7 +648,7 @@ final class _Scope {
   }
 
   _Scope copy() =>
-      _Scope(hiddenParameters, externType, [..._names], [..._types]);
+      _Scope(hiddenParameters, declaredType, [..._names], [..._types]);
 
   String nameOf(int index) => _names[_names.length - 1 - index];
 

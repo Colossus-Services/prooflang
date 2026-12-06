@@ -5,7 +5,7 @@
       "declaration": "M.open_one",
       "module": "M",
       "file": "test/fixtures/obligations/M.prooflang",
-      "id": "pl1:991c8c7fae8724d9786574fa02643ab695694d2614444cf13ee37def79826b37",
+      "id": "pl2:991c8c7fae8724d9786574fa02643ab695694d2614444cf13ee37def79826b37",
       "origin": {
         "kind": "theorem",
         "name": "open_one"

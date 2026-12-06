@@ -107,7 +107,7 @@ void main() {
         out,
         contains('statement:  a: Point, b: Point ⊢ Distance(a, b) ≥ 0'),
       );
-      expect(out, contains('hash:       pl1:'));
+      expect(out, contains('hash:       pl2:'));
       expect(out, contains('Benchmark.Distance.Distance'));
       expect(
         out,
@@ -247,7 +247,7 @@ void main() {
       expect(json['module'], 'Benchmark.PositiveProduct');
       final decl = (json['declarations'] as List).single as Map;
       expect(decl['kind'], 'theorem');
-      expect(decl['hash'], startsWith('pl1:'));
+      expect(decl['hash'], startsWith('pl2:'));
       expect(decl['proof'], {'kind': 'strategy', 'name': 'automatic'});
     });
 

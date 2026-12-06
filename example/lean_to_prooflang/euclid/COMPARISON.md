@@ -113,7 +113,7 @@ theorem euclid_mathlib(n ∈ ℕ): ∃ p ≥ n: NatPrime(p)
 ```
 
 **`euclid_mathlib` and the imported `exists_infinite_primes` have the same
-semantic hash**, `pl1:1f55b3e1…2231`. ProofLang identifies them as the same
+semantic hash**, `pl2:1f55b3e1…2231`. ProofLang identifies them as the same
 statement, across different names, modules and proofs, and across spellings:
 the extern `NatPrime` names the same Lean constant, with the same type, as
 the standard library's `Prime`, so it has the same identity. Lean
@@ -121,7 +121,7 @@ independently kernel-verifies both, one by citing Mathlib and the other
 self-contained.
 
 (Before 0.4.0 the import produced an extern too, and the hash was
-`pl1:cc609a9a…dc0f`. The standard library's `Prime` changed the identity of
+`pl2:cc609a9a…dc0f`. The standard library's `Prime` changed the identity of
 `Nat.Prime`, not the meaning of the statement.)
 
 ## 3. Measured: is it shorter?

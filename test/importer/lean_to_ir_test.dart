@@ -1660,6 +1660,54 @@ void main() {
         expect(outcome.source, contains('(XCoe(e): ℕ) = (XCoe(e): ℕ)'));
       });
 
+      test('a call applied past its family is ascribed (0.69.0)', () {
+        // X.coe : {α : Type} → {β : α → Type} → X.E → (a : α) → β a, as
+        // `DFunLike.coe`; at β := fun _ => ℕ → ℕ it takes one more
+        // argument: ∀ e m n, @X.coe ℕ (fun _ => ℕ → ℕ) e m n = (same).
+        final coe = app(c('X.coe'), [
+          c('Nat'),
+          lam('_', c('Nat'), pi('x', c('Nat'), c('Nat'))),
+          bvar(2),
+          bvar(1),
+          bvar(0),
+        ]);
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'e',
+              c('X.E'),
+              pi('m', c('Nat'), pi('n', c('Nat'), eq(c('Nat'), coe, coe))),
+            ),
+            [
+              constant('X.E', type),
+              constant(
+                'X.coe',
+                pi(
+                  'α',
+                  type,
+                  pi(
+                    'β',
+                    pi('a', bvar(0), type),
+                    pi(
+                      'e',
+                      c('X.E'),
+                      pi('a', bvar(2), app(bvar(2), [bvar(0)])),
+                    ),
+                    'implicit',
+                  ),
+                  'implicit',
+                ),
+              ),
+            ],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('(XCoe(e, m, n): ℕ)'));
+      });
+
       test('an extern at one of two instance binders is refused (0.63.0)', () {
         // X.toLE : {α : Type} → [self : Preorder α] → X.L α.
         // ∀ (α : Type) [a₁ a₂ : Preorder α], @X.toLE α a₁ = @X.toLE α a₂:

@@ -54,7 +54,7 @@ void main() {
     expect(m.keys, {'M.dvd_mul', 'M.from_dvd'});
     expect(m['M.dvd_mul']!['matched'], {'in': 'goal'});
     expect(m['M.dvd_mul']!['statement'], 'a: ℕ, b: ℕ ⊢ a ∣ a * b');
-    expect(m['M.dvd_mul']!['id'], startsWith('pl1:'));
+    expect(m['M.dvd_mul']!['id'], startsWith('pl2:'));
     expect(m['M.dvd_mul']!['lastBuild'], {'status': 'unbuilt'});
     // `from_dvd`'s goal is a sum: only its hypothesis matches.
     expect(m['M.from_dvd']!['matched'], {'in': 'hypothesis', 'name': 'h'});

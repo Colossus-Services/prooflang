@@ -33,22 +33,50 @@ final class MetaContext {
   /// Origin of each metavariable, for defaulting.
   final Map<int, MVarOrigin> _origins = {};
 
-  IrMVar fresh([MVarOrigin origin = MVarOrigin.general]) {
+  /// The type of each metavariable created with one (since 0.69.0: an
+  /// implicit argument's, its binder's type at the earlier arguments), for
+  /// [typeOf].
+  final Map<int, IrTerm> _types = {};
+
+  /// A new metavariable, of [type] when known (an implicit argument's):
+  /// [Unifier]'s constant approximation reads a function's binder types
+  /// from it.
+  IrMVar fresh([MVarOrigin origin = MVarOrigin.general, IrTerm? type]) {
     final id = _nextId++;
     _origins[id] = origin;
+    if (type != null) _types[id] = type;
     return IrMVar(id);
   }
 
+  /// The type metavariable [id] was created with ([fresh]), or null.
+  IrTerm? typeOf(int id) => _types[id];
+
+  /// The metavariables created with a type ([fresh]), in creation order.
+  Iterable<int> get typed => _types.keys;
+
   bool isAssigned(int id) => _assignments.containsKey(id);
 
-  /// How many metavariables are assigned: [Unifier.unify] compares it
-  /// before and after a failed attempt, to unfold only when the attempt
-  /// assigned nothing (since 0.65.0).
+  /// The assigned metavariables' ids, in assignment order: what [rollback]
+  /// undoes, last first.
+  final List<int> _assignmentOrder = [];
+
+  /// How many metavariables are assigned: a mark [rollback] returns to.
   int get assignmentCount => _assignments.length;
 
   void assign(int id, IrTerm value) {
     assert(!isAssigned(id), 'mvar ?m$id assigned twice');
     _assignments[id] = value;
+    _assignmentOrder.add(id);
+  }
+
+  /// Undoes the assignments made since [mark] (an [assignmentCount]), so
+  /// [Unifier.unify] tries its next way on the state before a failed one,
+  /// as Lean's unifier backtracks (since 0.69.0; before, a failed
+  /// attempt's assignments stayed, and stopped the other ways).
+  void rollback(int mark) {
+    while (_assignmentOrder.length > mark) {
+      _assignments.remove(_assignmentOrder.removeLast());
+    }
   }
 
   /// Unassigned metavariables with the given origin, in creation order.
@@ -229,8 +257,12 @@ final class Unifier {
   }
 
   /// Makes [a] and [b] equal by assigning metavariables, or returns false.
-  /// A failed unification may leave partial assignments; callers report an
-  /// error and abandon the declaration, so this never needs undoing.
+  /// Since 0.69.0 a failure leaves no assignment: each failed attempt is
+  /// rolled back before the next way is tried, and the last way assigns
+  /// nothing when it fails (`f(?a, x)` against `f(b, y)` keeps no `?a :=
+  /// b`). So a caller may go on after a failure (the elaborator's `?A → ?B`
+  /// attempt, its assignment types); before, a failure could leave partial
+  /// assignments, and callers abandoned the declaration.
   bool unify(IrTerm a, IrTerm b) {
     // The outermost call sets the unfolding budget its recursion shares.
     if (unfoldingOf == null || _unfoldingsLeft != null) return _unify(a, b);
@@ -268,13 +300,14 @@ final class Unifier {
     final xv = _natValue(x), yv = _natValue(y);
     if (xv != null && yv != null) return xv == yv;
     if (_offset(x, y) ?? _offset(y, x) case final ok?) return ok;
-    final assignedBefore = meta.assignmentCount;
+    final mark = meta.assignmentCount;
     if (_structural(x, y)) return true;
-    // The fallbacks below (since 0.65.0) run only when the attempt
-    // assigned nothing: its partial assignments would otherwise constrain
-    // them (Lean's unifier backtracks them; this one cannot), so they fail
-    // as before instead.
-    if (meta.assignmentCount != assignedBefore) return false;
+    // The fallbacks below (since 0.65.0) each start from the state before
+    // the failed attempt (since 0.69.0, by [MetaContext.rollback]; before,
+    // they ran only when it had assigned nothing): `?b p` against
+    // `EquivPerm(β')` first assigns `?b := EquivPerm`, then fails on `p`
+    // against `β'`, which must not stop the pattern below.
+    meta.rollback(mark);
     // A pattern over local variables (`?β x` against `α`: a coercion's
     // dependent result type at a parameter), after first-order
     // unification, so what that solved keeps its solution (and hash).
@@ -284,7 +317,56 @@ final class Unifier {
     if (_pattern(y, locals: true) case (final m, final vars)) {
       if (_assignPattern(m, vars, x) case final ok?) return ok;
     }
-    return _unfoldAndRetry(x, y);
+    if (_unfoldAndRetry(x, y)) return true;
+    meta.rollback(mark);
+    // A last resort (since 0.69.0): Lean's constant approximation.
+    return _constantApproximation(x, y) || _constantApproximation(y, x);
+  }
+
+  /// [flex], an unassigned metavariable applied to arguments that are no
+  /// pattern (`?β (e x)`, a coercion's result family at a coerced value),
+  /// against [value]: `?β := λ (x₁: A₁) … (xₙ: Aₙ), value`, constant in its
+  /// arguments, as Lean's unifier approximates it. The binder types are the
+  /// metavariable's own ([MetaContext.typeOf], a Π of at least n binders),
+  /// as Lean's solution has them (it is part of the elaborated term, and of
+  /// its hash). False when [flex] has no such shape, the type is unknown,
+  /// or [value] mentions bound variables or the metavariable.
+  ///
+  /// It is a guess Lean may not make (an instance may fix `?β` otherwise);
+  /// tried only where unification would fail, so it turns an error into an
+  /// acceptance Lean then checks (and the importer's self-check compares
+  /// with Lean's own term), never an acceptance into an error. For
+  /// [_unify]: a family whose argument is a coerced value
+  /// (`Equiv.symm_apply_apply`'s `e.symm (e x) = x`, where only the
+  /// `EquivLike` instance fixes `β := fun _ => α`).
+  bool _constantApproximation(IrTerm flex, IrTerm value) {
+    final (head, args) = appSpine(flex);
+    if (args.isEmpty || head is! IrMVar || meta.isAssigned(head.id)) {
+      return false;
+    }
+    final v = meta.instantiate(value);
+    if (hasLooseBVars(v) || appSpine(whnf(v)).$1 is IrMVar) return false;
+    var occurs = false;
+    visitTerm(v, (t, _) {
+      if (t is IrMVar && t.id == head.id) occurs = true;
+    });
+    if (occurs) return false;
+    // The binder types, each under the binders before it (as in the Π).
+    final binders = <IrBinder>[];
+    var type = meta.typeOf(head.id);
+    for (var i = 0; i < args.length; i++) {
+      final pi = type == null ? null : whnf(meta.instantiate(type));
+      if (pi is! IrPi) return false;
+      binders.add(IrBinder(pi.binder.name, pi.binder.type));
+      type = pi.body;
+    }
+    // The value under the n λs: closed, so no index shifts.
+    IrTerm lam = v;
+    for (final b in binders.reversed) {
+      lam = IrLam(b, lam);
+    }
+    meta.assign(head.id, lam);
+    return true;
   }
 
   /// [x] and [y] (in weak-head normal form) unified by their shapes: the
@@ -304,6 +386,18 @@ final class Unifier {
       case (final IrLam a, final IrLam b):
         return unify(a.binder.type, b.binder.type) &&
             _under(a.binder.type, b.binder.type, () => unify(a.body, b.body));
+      // η (since 0.69.0), as Lean's definitional equality has it: `λ i: α ↦
+      // β(i)` is `β` (`Sigma(β)` against an elaborated `Sigma(λ i ↦ β(i))`),
+      // the λ's body against the other side applied to its variable.
+      case (final IrLam l, final other) || (final other, final IrLam l):
+        return _under(
+          l.binder.type,
+          l.binder.type,
+          () => unify(
+            l.body,
+            IrApp(shiftLooseBVars(other, 1), IrBVar(0, l.binder.name)),
+          ),
+        );
       // Quantifiers part by part (since 0.65.0; before, only when equal
       // as they were): an unfolding's `∀ x: α: g(f(x)) = x` has
       // metavariables where the term it meets has the arguments.
@@ -333,10 +427,10 @@ final class Unifier {
   ///
   /// Only a fully applied one (as many arguments as its unfolding has
   /// λs): the spine's partial applications (`RightInverse α`, reached by
-  /// [_structural] recursing on `fn`) are not unfolded, which could assign
-  /// metavariables there, fail, and so (the assignment count changed) stop
-  /// the whole application from unfolding; it would also spend the budget
-  /// once per spine level.
+  /// [_structural] recursing on `fn`) are not unfolded: that would spend
+  /// the budget once per spine level, and (before 0.69.0, when a failed
+  /// attempt's assignments stayed) could stop the whole application from
+  /// unfolding.
   ConstRef? _unfoldableHead(IrTerm t) {
     final (head, args) = appSpine(t);
     if (head is! IrConst) return null;

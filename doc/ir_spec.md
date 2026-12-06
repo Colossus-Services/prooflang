@@ -178,7 +178,8 @@ produced it. That record is the source map (`lean_backend.md` §4).
   canonical form (`semantic_model.md` §5). Strings are UTF-8 with a length prefix,
   integers are LEB128, node tags come from the registry, and bound variables are
   de Bruijn indices. Display names are omitted.
-- `semanticHash = "pl1:" + hex(SHA-256(encoding))`.
+- `semanticHash = "pl2:" + hex(SHA-256(encoding))` (`pl1:` before 0.69.0,
+  when the encoding began to η-reduce λs).
 
 ## 7. Serialization and versioning
 

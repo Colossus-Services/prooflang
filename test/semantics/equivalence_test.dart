@@ -103,6 +103,6 @@ void main() {
     const src =
         'theorem t:\n    given:\n        x ∈ ℝ\n    prove:\n        |x| ≥ 0';
     expect(hashOf(src, 't'), hashOf(src, 't'));
-    expect(hashOf(src, 't'), startsWith('pl1:'));
+    expect(hashOf(src, 't'), startsWith('pl2:'));
   });
 }

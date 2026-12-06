@@ -1,3 +1,45 @@
+## 0.69.0
+
+The checker solves what Lean's elaborator solves for coercions and
+implicit arguments. The plan for this version was universe levels on
+imported constants, but measuring first showed that the level refusal
+cost Equiv.Defs little, while 69 of its declarations failed the
+importer's self-check. This version fixes most of those:
+`Mathlib.Logic.Equiv.Defs` imports 167 theorems (130 before) and 18
+definitions, each verified by Lean. `Mathlib.Logic.Function.Basic` gains
+3 theorems and `Mathlib.Order.Lattice` 4: the round-trip suite covers 1231
+theorems across eleven modules.
+
+- **Backtracking:** a failed unification attempt is rolled back before
+  the next way is tried (`MetaContext.rollback`). `?b p` against
+  `EquivPerm(β')` first assigns `?b := EquivPerm`, fails on `p`, and the
+  pattern `?b := λ _ ↦ EquivPerm(β')` then solves it.
+- **Constant approximation:** a metavariable applied to values that are
+  no pattern (`?β (e x)` against `α`: the result family of `e.symm (e x)`,
+  which only the `EquivLike` instance fixes) is constant in them, typed by
+  the metavariable's own type (an implicit argument now records it). It
+  is the last resort, so it only turns an error into an acceptance that
+  Lean judges.
+- **η:** `λ i ↦ β(i)` unifies with `β`, and the semantic hash η-reduces,
+  as Lean's definitional equality does.
+- **Implicit arguments:**
+  - A value whose type is not known yet, applied to an argument, is a
+    function, `?A → ?B` (`default(x)` at `α → β`).
+  - An implicit argument's type is its solution's: `Eq.trans`'s `{a}`
+    solved as `A: Sort(v)` fixes `{α}`, which `A = B` does not mention.
+    A solution at a constant's flexible level, or one that mentions a
+    local, is undone.
+- **Printing imports:** these are ascribed their types:
+  - a module definition used bare (`(symm: Equiv(α, β) → Equiv(β, α))`);
+  - a coercion applied past its result family (`⇑(conj e) f x`);
+  - a coercion nested in another, whose instance hole the reduced type
+    no longer mentions.
+- **Lean:** a call applied past its parameters whose own call needs its
+  type or every argument is written so, then applied (`(@default (α → β))
+  x`). The `@` form takes instance holes when an implicit argument is a
+  family Lean's unifier would not recover (`@uniqueElim α _ (fun _ =>
+  β)`).
+
 ## 0.68.0
 
 `strategy induction` on generic mutual theorems. A mutual group whose

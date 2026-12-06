@@ -87,12 +87,15 @@ The canonical form of a declaration is its IR after these steps:
    resolve to one constant.
 4. **Literal canonicalization:** numerals are stored in arbitrary-precision decimal
    form.
+5. **η-reduction** (since 0.69.0): `λ x ↦ f(x)`, with `x` not in `f`, is `f`.
+   Lean's definitional equality has η, and an elaboration may reach either
+   form (`Sigma(β)`, or Lean's `Sigma(fun i => β i)`).
 
 It is deliberately **not** normalized further. For example, `a + b` and `b + a`
 are *different* statements. Equality modulo proof is a theorem, not an
 identity.
 
-**Semantic hash** = `SHA-256(canonical binary encoding)`, written `pl1:<hex>`
+**Semantic hash** = `SHA-256(canonical binary encoding)`, written `pl2:<hex>` (`pl1:` before 0.69.0's η-reduction)
 (the version prefix allows the encoding to evolve). The hash covers the
 statement, the types and the referenced constants by their own identities. It
 excludes the proof, spans and names of bound variables. The declaration's own
