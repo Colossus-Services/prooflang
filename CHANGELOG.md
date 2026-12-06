@@ -1,3 +1,41 @@
+## 0.71.0
+
+Two more Mathlib modules in the round-trip suite, and the fixes measuring
+them called for: 1784 theorems across thirteen modules (1231 across
+eleven), each verified by Lean through the generated code.
+
+- **New modules:** `Mathlib.Data.Set.Basic` (298 theorems) and Mathlib's
+  `Logic.Basic` (230; at `Mathlib.Basic.Logic.Basic` in this Mathlib).
+  Before, they imported 288 and 211, and the second verified none: the
+  generated check of `hidden {α} {a : α} : α` left `a` to Lean, which
+  failed the module. A check now writes `@hidden α a` when nothing fixes
+  an implicit.
+- **Importing:**
+  - A set builder or `∃` over a predicate that is no λ (`setOf p`,
+    `Exists p`) is η-expanded, and so is a bare `setOf`.
+  - An instance premise inside a statement (`[Nonempty α] → P`) stays an
+    instance binder, not an implication.
+  - An instance of a class of propositions built from the arguments
+    (`invFun`'s `⟨a⟩`) is refused, as for other classes: search does not
+    build it.
+  - An implicit that only appears applied (`p` in `h : p w`) counts as
+    unfixed, so the call is ascribed its type.
+- **Checking:**
+  - `∈` works over any collection with a `Membership` instance in scope.
+  - A class of propositions (`Fact p`) and a family of instances
+    (`∀ x, Decidable (P x)`) give instance binders.
+  - The expected type is used before the arguments where an implicit is
+    applied (`Exists.intro`'s `p`).
+  - A value's type may fix an implicit at a declaration's own parameters
+    (`rfl`'s `α`).
+  - `a ∈ {x | P}` unifies with `P` at `a`.
+- **Printing:** `s ⊆ (e: T) → P` keeps its left side in parentheses. Read
+  back bare, `(e: T) →` was a Π binder.
+- **Gains elsewhere:** `Mathlib.Logic.Function.Basic` imports 201
+  theorems (186 before), `Mathlib.Order.Basic` 205 (199),
+  `Mathlib.Order.Lattice` 107 (103), and `Mathlib.Logic.Equiv.Defs` 25
+  definitions (18).
+
 ## 0.70.0
 
 `verify --incremental` covers mutual theorems.

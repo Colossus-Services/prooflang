@@ -319,8 +319,32 @@ final class Unifier {
     }
     if (_unfoldAndRetry(x, y)) return true;
     meta.rollback(mark);
+    // Membership in a set builder is its predicate (since 0.71.0): `a ∈ {x
+    // | P}` is `P[a]` in Lean by unfolding (`Set.mem_setOf_eq` is `rfl`), as
+    // a decidability instance's type meets it (`Decidable (p a)` against
+    // `Decidable (a ∈ {x | p x})`). A fallback, not [whnf]: a term built
+    // from a normal form keeps the membership a statement wrote.
+    final xMember = _memberOfBuilder(x);
+    final yMember = xMember == null ? _memberOfBuilder(y) : null;
+    if (xMember != null || yMember != null) {
+      if (_unify(xMember ?? x, yMember ?? y)) return true;
+      meta.rollback(mark);
+    }
     // A last resort (since 0.69.0): Lean's constant approximation.
     return _constantApproximation(x, y) || _constantApproximation(y, x);
+  }
+
+  /// `P[a]` when [t] is `a ∈ {x: T | P}` (a set builder with no bound,
+  /// which is `Set`'s, `setOf`), else null. For [_unify]'s fallback: one
+  /// side reduced, against the other as it is. A bounded builder (`{x ∈ S
+  /// | P}`, possibly a Finset's filter) is not reduced.
+  IrTerm? _memberOfBuilder(IrTerm t) {
+    if (t case IrBinary(op: IrBinaryOp.mem, :final left, :final right)) {
+      if (whnf(right) case IrSetOf(bound: null, :final predicate)) {
+        return instantiate(predicate, left);
+      }
+    }
+    return null;
   }
 
   /// [flex], an unassigned metavariable applied to arguments that are no

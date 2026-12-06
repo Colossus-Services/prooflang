@@ -641,10 +641,28 @@ final class LeanToIr {
   /// class's): what ProofLang's elaborator makes an instance entry of. For
   /// [_theorem]'s context.
   bool _isClassDomain(IrTerm domain) {
-    final (head, _) = appSpine(domain);
+    final (head, _) = appSpine(_classBody(domain));
     if (head is! IrConst) return false;
     return Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
         _classExterns.contains(head.ref);
+  }
+
+  /// [domain] past its leading Πs (since 0.71.0): a family of instances
+  /// (`[∀ x h, Decidable (P x h)]`) is of a class too, as for Lean's
+  /// `isClass?` and ProofLang's elaborator, which reads it back as an
+  /// instance; a family of propositions' instances is a `∀` in IR (`[∀ i,
+  /// Nonempty (α i)]`). For [_isClassDomain] and [_markClassExtern].
+  static IrTerm _classBody(IrTerm domain) {
+    var t = domain;
+    while (true) {
+      if (t is IrPi) {
+        t = t.body;
+      } else if (t case IrQuant(kind: IrQuantKind.forall, bound: null)) {
+        t = t.body;
+      } else {
+        return t;
+      }
+    }
   }
 
   IrTheorem _theorem(LeanDecl d) {
@@ -994,7 +1012,7 @@ final class LeanToIr {
   /// instance quantifiers and [_theorem]'s instance entries ([_parameter]
   /// does the same for definitions' parameters).
   void _markClassExtern(IrTerm domain) {
-    final (head, _) = appSpine(domain);
+    final (head, _) = appSpine(_classBody(domain));
     if (head is IrConst && _externs.any((e) => e.ref == head.ref)) {
       _classExterns.add(head.ref);
     }
@@ -1257,7 +1275,11 @@ final class LeanToIr {
         // body is a proposition too: `EqvGen r x y → Prop` (a motive's
         // type, since 0.52.0) is a function type into `Prop`, which as an
         // implication would print, and re-elaborate, as a proposition.
-        if (!hasLooseBVar(b, 0) &&
+        // Not an instance binder (since 0.71.0): `[Nonempty α] → P` as `Nonempty
+        // α → P` would give what `P` uses no instance in Lean (`invFun_comp`'s
+        // `invFun`); it stays `∀ inst: Nonempty(α): P`, an instance binder.
+        if (info != LeanBinderInfo.instImplicit &&
+            !hasLooseBVar(b, 0) &&
             _isProp(t, s) &&
             _isProp(shiftLooseBVars(b, -1), s)) {
           return IrBinary(IrBinaryOp.implies, t, shiftLooseBVars(b, -1));
@@ -1455,6 +1477,42 @@ final class LeanToIr {
       return need(arity, () => IrBinary(op, arg(arity - 2), arg(arity - 1)));
     }
 
+    // A binder former over a predicate (`Exists`, `ExistsUnique`, `Set.ofPred`
+    // as `{x | P}`): [make] builds it from its bound variable and body.
+    // Applied to its type `t` and a λ, the λ's own binder and body. Since
+    // 0.71.0, η-expanded otherwise: a predicate that is no λ (`Exists p`,
+    // `setOf p`) is `∃ x, p x`, and the former applied to its type alone
+    // (`Injective (@setOf α)`) is `λ p ↦ {x | p x}`. Equal to Lean's by η,
+    // which the checker and the semantic hash have since 0.69.0.
+    IrTerm predicateBinder(IrTerm Function(IrBinder, IrTerm) make) {
+      if (args.length == 1) {
+        final t = arg(0);
+        final predicate = s.child('p', IrPi(IrBinder('x', t), IrSort.prop));
+        final p = predicate.innermost;
+        final x = predicate.child('x', shiftLooseBVars(t, 1)).innermost;
+        return IrLam(
+          IrBinder(p, IrPi(IrBinder(x, t), IrSort.prop)),
+          make(
+            IrBinder(x, shiftLooseBVars(t, 1)),
+            IrApp(IrBVar(1, p), IrBVar(0, x)),
+          ),
+        );
+      }
+      return need(2, () {
+        final t = arg(0);
+        final p = args[1];
+        if (p is LeanLam) {
+          final inner = s.child(p.name, t);
+          return make(IrBinder(inner.innermost, t), _term(p.body, inner));
+        }
+        final x = s.child('x', t).innermost;
+        return make(
+          IrBinder(x, t),
+          IrApp(shiftLooseBVars(_term(p, s), 1), IrBVar(0, x)),
+        );
+      });
+    }
+
     // Mathlib elaborates `A ⊆ B`, `A ∪ B`, `A ∩ B` on sets as the lattice
     // operations `A ≤ B`, `max A B`, `min A B` — at exactly the set
     // instances (`Set.instLE α`, …), which are those relations. Read back
@@ -1565,22 +1623,16 @@ final class LeanToIr {
           return IrNatLit(n.value, arg(0));
         });
       case 'Exists' || 'ExistsUnique':
-        return need(2, () {
-          final p = args[1];
-          if (p is! LeanLam) {
-            throw _Unsupported('${head.name} of a non-λ predicate');
-          }
-          final t = arg(0);
-          final inner = s.child(p.name, t);
-          return IrQuant(
+        return predicateBinder(
+          (binder, body) => IrQuant(
             head.name == 'Exists'
                 ? IrQuantKind.exists
                 : IrQuantKind.existsUnique,
-            IrBinder(inner.innermost, t),
+            binder,
             null,
-            _term(p.body, inner),
-          );
-        });
+            body,
+          ),
+        );
       case 'Set':
         return need(1, () => IrApp(Prelude.set.term, arg(0)));
       // `outParam T` (and `semiOutParam T`) is `T`, reducibly: a mark for
@@ -1604,17 +1656,7 @@ final class LeanToIr {
       // `{x : α | P}` is stored as `Set.ofPred α (λ x, P)` (`setOf` in
       // other Mathlib versions): the set builder.
       case 'Set.ofPred' || 'setOf':
-        return need(2, () {
-          final p = args[1];
-          if (p is! LeanLam) throw const _Unsupported('a non-λ set predicate');
-          final t = arg(0);
-          final inner = s.child(p.name, t);
-          return IrSetOf(
-            IrBinder(inner.innermost, t),
-            null,
-            _term(p.body, inner),
-          );
-        });
+        return predicateBinder((binder, body) => IrSetOf(binder, null, body));
     }
     // A known structure's projection function, applied to its structure:
     // the field access, then any further arguments (a function-valued
@@ -1720,9 +1762,9 @@ final class LeanToIr {
   ///   order, additive or multiplicative classes), or any class outside the
   ///   prelude whose instances are data (its hierarchy is not known here).
   ///
-  /// A decidability instance, or any instance of a class that is a
-  /// proposition (`Nonempty α`, `Fact p`), means the same whichever: never
-  /// refused. The class's arguments are read where they are the extern's
+  /// A decidability instance is never refused. An instance of a class that
+  /// is a proposition (`Nonempty α`, `Fact p`) means the same whichever, so
+  /// only the first check applies to it (since 0.71.0). The class's arguments are read where they are the extern's
   /// earlier parameters (`[self : DFunLike F α β]`); where one is another
   /// term, only the first check applies. For [_app].
   void _refuseExternInstance(
@@ -1741,13 +1783,16 @@ final class LeanToIr {
     if (binderType == null) return;
     final (classHead, classArgs) = _leanSpine(binderType);
     if (classHead is! LeanConst ||
-        _subsingletonClasses.contains(classHead.name) ||
-        _isPropClassNamed(classHead.name)) {
+        _subsingletonClasses.contains(classHead.name)) {
       return;
     }
+    // Search builds no instance from the arguments, whatever its class: a
+    // proposition's too (since 0.71.0, when `Nonempty` binders first read
+    // back as instances: `apply_invFun_apply`'s `@invFun _ _ ⟨a⟩ f`).
     if (_builtFromArguments(args[i], s)) {
       throw _Unsupported('$lean at an instance built from the arguments');
     }
+    if (_isPropClassNamed(classHead.name)) return;
     // The class's arguments, each the extern's parameter `index` places
     // before the instance, at this application.
     final carriers = <IrTerm>[];

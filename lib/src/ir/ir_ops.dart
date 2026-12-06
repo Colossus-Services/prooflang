@@ -216,17 +216,32 @@ bool hasLooseBVar(IrTerm term, int index) {
 ///
 /// Determination propagates: an implicit is fixed too when the type of an
 /// implicit that is fixed mentions it (`{α} {x : α} (h : P x)` given `h`:
-/// `h` fixes `x`, whose type fixes `α`), computed to a fixed point.
-bool hasUndeterminedImplicit(IrTerm type, int n) {
+/// `h` fixes `x`, whose type fixes `α`), computed to a fixed point. Only
+/// a mention other than as a function applied to arguments fixes it (since
+/// 0.71.0, [_hasRigidLooseBVar]): `Exists.intro`'s `p` in `h : p w` does
+/// not.
+///
+/// With [resultFixes] (since 0.71.0), the type after the [n] binders fixes
+/// what it mentions too: the application is elaborated against that
+/// expected type (the Lean code generator's check of an extern's
+/// signature, `example … : T := c x`). `hidden {α} {a : α} : α` still has
+/// one: its result type fixes `α`, but nothing fixes `a`.
+bool hasUndeterminedImplicit(IrTerm type, int n, {bool resultFixes = false}) {
   final binders = <IrBinder>[];
-  for (var t = type; t is IrPi && binders.length < n; t = t.body) {
-    binders.add(t.binder);
+  var result = type;
+  for (; result is IrPi && binders.length < n; result = result.body) {
+    binders.add(result.binder);
   }
-  // Binder i, seen from binder j's type (j > i), is index j - 1 - i.
-  bool mentions(int j, int i) => hasLooseBVar(binders[j].type, j - 1 - i);
+  // Binder i, seen from binder j's type (j > i), is index j - 1 - i; seen
+  // from the result type, n - 1 - i.
+  bool mentions(int j, int i) => j == binders.length
+      ? _hasRigidLooseBVar(result, j - 1 - i)
+      : _hasRigidLooseBVar(binders[j].type, j - 1 - i);
   final determined = {
     for (var j = 0; j < binders.length; j++)
       if (binders[j].info == BinderInfo.explicit) j,
+    // The result type, as a determined pseudo-binder after the last.
+    if (resultFixes) binders.length,
   };
   var changed = true;
   while (changed) {
@@ -235,8 +250,9 @@ bool hasUndeterminedImplicit(IrTerm type, int n) {
       if (determined.contains(i) || binders[i].info != BinderInfo.implicit) {
         continue;
       }
-      // Fixed by an explicit argument's type, or a fixed implicit's.
-      for (var j = i + 1; j < binders.length; j++) {
+      // Fixed by an explicit argument's type, or a fixed implicit's (or
+      // the result type, with [resultFixes]).
+      for (var j = i + 1; j <= binders.length; j++) {
         if (determined.contains(j) && mentions(j, i)) {
           determined.add(i);
           changed = true;
@@ -251,6 +267,27 @@ bool hasUndeterminedImplicit(IrTerm type, int n) {
     }
   }
   return false;
+}
+
+/// Whether [term] mentions the loose bound variable [index] other than as
+/// a function applied to arguments (since 0.71.0). Used by
+/// [hasUndeterminedImplicit]: such an occurrence fixes nothing. Given
+/// `Exists.intro {p : α → Prop} (w : α) (h : p w)`'s `h : a = a` at `w :=
+/// a`, `?p a =?= (a = a)` has many solutions (`λ x ↦ x = a`, `λ x ↦ x = x`,
+/// `λ x ↦ a = a`), and the one a checker picks need not be Lean's.
+bool _hasRigidLooseBVar(IrTerm term, int index) {
+  // Every occurrence as a head is the `fn` of exactly one application (the
+  // innermost of its spine): rigid ones are the rest.
+  var all = 0;
+  var applied = 0;
+  visitTerm(term, (t, d) {
+    if (t is IrBVar && t.index == index + d) all++;
+    if (t is IrApp) {
+      final fn = t.fn;
+      if (fn is IrBVar && fn.index == index + d) applied++;
+    }
+  });
+  return all > applied;
 }
 
 /// Whether [term] has any loose bound variable.

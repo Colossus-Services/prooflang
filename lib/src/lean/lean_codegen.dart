@@ -624,14 +624,21 @@ final class _ModuleWriter {
         _region(span: d.span, declaration: full, () {
           final scope = _Scope();
           final binders = _binders(params, scope);
-          // Lean infers implicit and instance arguments.
+          // Lean infers implicit and instance arguments, unless one is
+          // fixed by nothing it sees (`hidden {α} {a : α} : α`'s `a`, since
+          // 0.71.0): then every argument is written, `@hidden α a`. Only
+          // then, so a hand-written extern whose implicit parameters are
+          // not the constant's (fewer, or in another order) still checks.
+          final explicitForm = _externHasUndeterminedImplicit(params, type);
           final args = [
             for (var i = 0; i < params.length; i++)
-              if (params[i].kind != ContextKind.instance &&
-                  params[i].binder.info == BinderInfo.explicit)
+              if (explicitForm ||
+                  params[i].kind != ContextKind.instance &&
+                      params[i].binder.info == BinderInfo.explicit)
                 ' ${scope.nameAt(i)}',
           ].join();
-          final applied = '${LeanNames.dotted(leanName)}$args';
+          final applied =
+              '${explicitForm ? '@' : ''}${LeanNames.dotted(leanName)}$args';
           final typeText = _term(type, scope);
           _line('-- extern $name = $leanName');
           _line('example$binders : $typeText :=');
@@ -2058,6 +2065,27 @@ final class _ModuleWriter {
     }
     final result = betaReduce(rest);
     return _mentionsHole(result) ? null : result;
+  }
+
+  /// Whether an extern's signature check (`example params : type := c
+  /// args`) would leave Lean an implicit argument that neither the explicit
+  /// arguments nor the stated [type] fix (since 0.71.0): Mathlib's `hidden
+  /// {α} {a : α} : α`, whose `a` only an `@` form can pass. Used by
+  /// [_decl]'s `IrExtern` case, which then writes `@c` with every
+  /// parameter (an imported extern lists the constant's binders in order).
+  static bool _externHasUndeterminedImplicit(
+    List<IrContextEntry> params,
+    IrTerm type,
+  ) {
+    var pi = type;
+    for (final e in params.reversed) {
+      // An instance entry is Lean's instance search's, not unification's.
+      final info = e.kind == ContextKind.instance
+          ? BinderInfo.instance
+          : e.binder.info;
+      pi = IrPi(IrBinder(e.binder.name, e.binder.type, info: info), pi);
+    }
+    return hasUndeterminedImplicit(pi, params.length, resultFixes: true);
   }
 
   /// Whether [t] holds a hole. For [_ascriptionOf].

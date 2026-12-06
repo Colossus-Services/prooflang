@@ -652,6 +652,7 @@ final class _ModuleElaborator {
     final statement = _elab(d.statement, expected: IrSort.prop);
     _expectProp(statement, d.statement);
     _defaultLiterals();
+    _solveForDeclaration(context);
     return IrTheorem(
       ref,
       context: _finishTelescope(context),
@@ -669,6 +670,7 @@ final class _ModuleElaborator {
     final statement = _elab(d.statement, expected: IrSort.prop);
     _expectProp(statement, d.statement);
     _defaultLiterals();
+    _solveForDeclaration(params);
     return IrAxiom(
       ref,
       context: _finishTelescope(params),
@@ -685,6 +687,7 @@ final class _ModuleElaborator {
     final statement = _elab(d.statement, expected: IrSort.prop);
     _expectProp(statement, d.statement);
     _defaultLiterals();
+    _solveForDeclaration(params);
     return IrLaw(
       ref,
       params: _finishTelescope(params),
@@ -3479,9 +3482,12 @@ final class _ModuleElaborator {
         }
       case BinderKind.typed:
         final (:term, :sort) = _elabType(b.domain!);
-        final kind = sort.isProp
-            ? ContextKind.hypothesis
-            : (_isClassApp(term) ? ContextKind.instance : ContextKind.variable);
+        // A class first: a class of propositions (`Fact(p)`, `Nonempty(α)`)
+        // is an instance too, Lean's `[h : Fact p]` (since 0.71.0; it was
+        // a hypothesis, an explicit argument instead of Lean's).
+        final kind = _isClassApp(term)
+            ? ContextKind.instance
+            : (sort.isProp ? ContextKind.hypothesis : ContextKind.variable);
         for (final n in b.names) {
           pushed.add(
             _push(n.name, term, kind, span: n.span)..implicit = b.implicit,
@@ -3548,6 +3554,9 @@ final class _ModuleElaborator {
     if (_collection(dt) case (:final element, :final finite)) {
       return (type: element, bound: d.term, finite: finite);
     }
+    if (_membershipElement(dt) case final element?) {
+      return (type: element, bound: d.term, finite: false);
+    }
     _fail(
       TypeCodes.notASetOrType,
       domain.span,
@@ -3579,6 +3588,30 @@ final class _ModuleElaborator {
 
   IrTerm _setOf(IrTerm element) => IrApp(Prelude.set.term, element);
 
+  /// The element type `α` of a collection of [type] that is neither a set
+  /// nor a Finset (since 0.71.0): when an instance of Lean's `Membership(α,
+  /// T)` (an `extern class`) with `T` [type] is in scope, as in Mathlib's
+  /// theorems over any collection (`[Membership α β] (s : β)`, `a ∈ s`).
+  /// Lean finds that instance for `∈` the same way; ProofLang's `∈` drops
+  /// it as it drops a set's. The latest such instance first; null if none.
+  /// Used by [_requireSet] (`a ∈ s`) and [_membershipDomain] (`∀ a ∈ s`).
+  IrTerm? _membershipElement(IrTerm type) {
+    for (final l in _locals.reversed) {
+      if (l.kind != ContextKind.instance) continue;
+      final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(l.type)));
+      if (head is! IrConst || args.length != 2) continue;
+      final extern = env.extern(head.ref);
+      if (extern == null ||
+          !extern.isClass ||
+          extern.leanName != 'Membership') {
+        continue;
+      }
+      // A failed unification assigns nothing (since 0.69.0).
+      if (_unifier.unify(args[1], type)) return args[0];
+    }
+    return null;
+  }
+
   /// The prelude constant [name], as notation elaborates it.
   static _Typed _stdConst(String name, SourceSpan span) {
     final e = Prelude.byRef(ConstRef.std(name))!;
@@ -3595,8 +3628,23 @@ final class _ModuleElaborator {
     return term;
   }
 
+  /// Whether [type] is a class's, so a binder of it is an instance: its
+  /// head past any leading Πs (since 0.71.0: a family of instances,
+  /// `(x: α) → Decidable(P(x))`, as Lean's `isClass?` sees through them;
+  /// a family of propositions' instances is a `∀`, `∀ i: Nonempty(α(i))`).
+  /// Used by [_pushBinder].
   bool _isClassApp(IrTerm type) {
-    final (head, _) = appSpine(_unifier.whnf(_meta.instantiate(type)));
+    var t = _unifier.whnf(_meta.instantiate(type));
+    while (true) {
+      if (t is IrPi) {
+        t = t.body;
+      } else if (t case IrQuant(kind: IrQuantKind.forall, bound: null)) {
+        t = t.body;
+      } else {
+        break;
+      }
+    }
+    final (head, _) = appSpine(t);
     return head is IrConst &&
         (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
             (env.structure(head.ref)?.isClass ?? false) ||
@@ -3680,7 +3728,12 @@ final class _ModuleElaborator {
   /// is not has its value's type ([_shallowType]) unified with it, until a
   /// round solves nothing. A failed unification is ignored: what it would
   /// fix stays a hole, for Lean, as before. For [_finish].
-  void _solveByAssignmentTypes() {
+  ///
+  /// A solution may mention the locals [params] (since 0.71.0): a
+  /// declaration's parameters, before anything was abstracted over them
+  /// (`rfl`'s `{α}` in a theorem's statement is the theorem's `α`). Called
+  /// so by [_solveForDeclaration].
+  void _solveByAssignmentTypes({Set<int> params = const {}}) {
     while (true) {
       final before = _meta.assignmentCount;
       for (final id in _meta.typed.toList()) {
@@ -3699,13 +3752,33 @@ final class _ModuleElaborator {
             : null;
         if (solved == null ||
             hasFlexibleLevel(solved) ||
-            containsFVar(solved)) {
+            _mentionsLocalOutside(solved, params)) {
           _meta.rollback(mark);
         }
       }
       if (_meta.assignmentCount == before) return;
     }
   }
+
+  /// Whether [term] mentions a local other than [params]. For
+  /// [_solveByAssignmentTypes].
+  static bool _mentionsLocalOutside(IrTerm term, Set<int> params) {
+    var found = false;
+    visitTerm(term, (t, _) {
+      if (t is IrFVar && !params.contains(t.id)) found = true;
+    });
+    return found;
+  }
+
+  /// [_solveByAssignmentTypes] for a declaration whose [params] are about
+  /// to be abstracted (its context's types and its statement, still over
+  /// those locals), so solutions may mention them (since 0.71.0). Every
+  /// metavariable of the declaration is in terms not yet abstracted: an
+  /// inner binder's terms were, but its own locals are not [params]. Used
+  /// by [_elabTheorem], [_elabAxiom] and [_elabLaw], after
+  /// [_defaultLiterals].
+  void _solveForDeclaration(List<_Local> params) =>
+      _solveByAssignmentTypes(params: {for (final l in params) l.fvar.id});
 
   /// The type of [t] when it is cheap to tell: a local's, a constant's (at
   /// flexible levels, as at a use), a sort's, or an application of one of
@@ -4039,7 +4112,7 @@ final class _ModuleElaborator {
         return (term: IrSort(sortLevel), type: IrSort(sortLevel.succ()));
       case CallExpr(:final callee, :final args):
         final fn = _elabCallee(callee);
-        return _elabCall(fn, args, s);
+        return _elabCall(fn, args, s, expected: expected);
       case FieldAccessExpr():
         final qualified = _resolveQualified(e);
         if (qualified != null) {
@@ -4217,13 +4290,24 @@ final class _ModuleElaborator {
     _ => _elab(callee),
   };
 
-  _Typed _elabCall(_Typed fn, List<Expr> args, SourceSpan span) {
+  /// [fn] applied to [args]. With [expected], the type the call must have,
+  /// propagated first where an argument alone would solve an implicit
+  /// ambiguously ([_propagateExpectedType]).
+  _Typed _elabCall(
+    _Typed fn,
+    List<Expr> args,
+    SourceSpan span, {
+    IrTerm? expected,
+  }) {
     var term = fn.term;
     var type = fn.type;
     for (var i = 0; i < args.length; i++) {
       final t = _instantiateImplicits((term: term, type: type));
       term = t.term;
       type = _unifier.whnf(_meta.instantiate(t.type));
+      if (i == 0 && expected != null) {
+        _propagateExpectedType(type, args.length, expected);
+      }
       // A type not known yet (an unassigned metavariable, or one applied:
       // `default`'s `?α`, a coercion's `?β f`) applied to an argument is a
       // function's (since 0.69.0): `?A → ?B`, as Lean's elaborator makes
@@ -4274,6 +4358,51 @@ final class _ModuleElaborator {
       rest = _unifier.whnf(_meta.instantiate(type));
     }
     return (term: term, type: type);
+  }
+
+  /// Unifies the result type of a call with the [expected] one before its
+  /// [count] arguments are elaborated (since 0.71.0), as Lean's elaborator
+  /// does (`propagateExpectedType`), but only where elaborating them first
+  /// could go wrong: when an explicit parameter's type applies an unsolved
+  /// metavariable (`Exists.intro {p} (w) (h : p w)`'s `?p w`). Given `h :
+  /// a = a` first, `?p a =?= (a = a)` picks one of many solutions (`λ x ↦ x
+  /// = x`), and the expected `∃ x, x = a` then fails; from the expected
+  /// type, `?p` is Lean's. Elsewhere unchanged: arguments first.
+  ///
+  /// Only when the [count] parameters are all explicit, and the result type
+  /// mentions none of them (it is known before they are). A failed
+  /// unification assigns nothing, so the arguments then decide, as before.
+  /// Used by [_elabCall], before its first argument.
+  void _propagateExpectedType(IrTerm type, int count, IrTerm expected) {
+    var rest = type;
+    var flexible = false;
+    for (var k = 0; k < count; k++) {
+      if (rest is! IrPi || rest.binder.info != BinderInfo.explicit) return;
+      flexible = flexible || _appliesMVar(_meta.instantiate(rest.binder.type));
+      rest = rest.body;
+    }
+    // The result type, seen from outside the [count] binders: it must not
+    // mention them (a dependent result is only known from the arguments).
+    if (!flexible || hasLooseBVars(rest)) return;
+    final result = _unifier.whnf(_meta.instantiate(rest));
+    // A trailing implicit or instance parameter is filled after the
+    // arguments ([_elabCall]): the call's type is not this one yet.
+    if (result is IrPi && result.binder.info != BinderInfo.explicit) return;
+    _unifier.unify(result, expected);
+  }
+
+  /// Whether [term] applies an unassigned metavariable to an argument
+  /// (`?p w`), whose solution from a value is not unique. For
+  /// [_propagateExpectedType].
+  bool _appliesMVar(IrTerm term) {
+    var found = false;
+    visitTerm(term, (t, _) {
+      if (t is! IrApp) return;
+      if (appSpine(t).$1 case IrMVar(:final id) when !_meta.isAssigned(id)) {
+        found = true;
+      }
+    });
+    return found;
   }
 
   static String _calleeText(SourceSpan callSpan, List<Expr> args) {
@@ -4339,7 +4468,7 @@ final class _ModuleElaborator {
       _unifier.unify(ty, _setOf(element));
       return element;
     }
-    final element = _setElement(ty);
+    final element = _setElement(ty) ?? _membershipElement(ty);
     if (element != null) return element;
     _fail(
       TypeCodes.notASet,
