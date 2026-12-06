@@ -346,12 +346,14 @@ The steps:
    - **Instance projections** (since 0.72.0). A class projection at a
      reducible instance built from a local instance binder becomes that
      binder's projection when Lean's `whnf` makes it one on the same
-     carrier: `⇑f` at `EquivLike.toFunLike x` is `EquivLikeCoe(f)`.
+     carriers: `⇑f` at `EquivLike.toFunLike x` is `EquivLikeCoe(f)`.
      ProofLang's checker searches no instances, so it could not see the
-     two as one. The exporter marks instances (`"instance": true`). Not
-     unfolded: an instance built from the arguments, one across a type
-     synonym (`OrderDual`), or a concrete one (`⇑e` of an `Equiv` stays the
-     coercion, as Mathlib states it).
+     two as one. The exporter marks instance-reducible definitions
+     (`"instanceReducible": true`). Not unfolded: an instance built from
+     the arguments, one across a type synonym in any class argument
+     (`OrderDual`), a concrete one (`⇑e` of an `Equiv` stays the coercion,
+     as Mathlib states it). Each definition unfolded is instantiated at the
+     use's universe levels.
    - **Universes** (since 0.5.0). Levels convert to `Type(u)` and
      `Sort(max(u, v))`. Lean infers each universe-polymorphic use, so no
      explicit instantiation is printed. A non-concrete `imax` is

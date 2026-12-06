@@ -304,15 +304,113 @@ LeanExpr leanInstantiate(LeanExpr body, List<LeanExpr> args, [int depth = 0]) {
   return go(body, depth);
 }
 
+/// Whether [x] and [y] are the same Lean level, structurally (`LeanLevel`
+/// has no `==`): `u` is not `v`, nor `u + 1`.
+bool leanSameLevel(LeanLevel x, LeanLevel y) => switch ((x, y)) {
+  (LeanLevelZero(), LeanLevelZero()) => true,
+  (LeanLevelSucc(of: final p), LeanLevelSucc(of: final q)) => leanSameLevel(
+    p,
+    q,
+  ),
+  (
+    LeanLevelMax(a: final a1, b: final b1),
+    LeanLevelMax(a: final a2, b: final b2),
+  ) ||
+  (
+    LeanLevelIMax(a: final a1, b: final b1),
+    LeanLevelIMax(a: final a2, b: final b2),
+  ) => leanSameLevel(a1, a2) && leanSameLevel(b1, b2),
+  (LeanLevelParam(name: final p), LeanLevelParam(name: final q)) => p == q,
+  _ => false,
+};
+
+/// [l] with each universe parameter in [subst] replaced by its level.
+LeanLevel leanSubstLevel(LeanLevel l, Map<String, LeanLevel> subst) =>
+    switch (l) {
+      LeanLevelParam(:final name) => subst[name] ?? l,
+      LeanLevelSucc(:final of) => LeanLevelSucc(leanSubstLevel(of, subst)),
+      LeanLevelMax(:final a, :final b) => LeanLevelMax(
+        leanSubstLevel(a, subst),
+        leanSubstLevel(b, subst),
+      ),
+      LeanLevelIMax(:final a, :final b) => LeanLevelIMax(
+        leanSubstLevel(a, subst),
+        leanSubstLevel(b, subst),
+      ),
+      _ => l,
+    };
+
+/// [e] with each universe parameter in [subst] replaced, in its sorts and
+/// constants' levels: a definition's value instantiated at the levels of
+/// a use (`D.{u}` used as `D.{v}`). Since 0.72.0, for the importer's
+/// instance-projection unfolding.
+LeanExpr leanSubstLevels(LeanExpr e, Map<String, LeanLevel> subst) {
+  if (subst.isEmpty) return e;
+  LeanExpr go(LeanExpr x) => switch (x) {
+    LeanSort(:final level) => LeanSort(leanSubstLevel(level, subst)),
+    LeanConst(:final name, :final levels) => LeanConst(name, [
+      for (final l in levels) leanSubstLevel(l, subst),
+    ]),
+    LeanApp(:final fn, :final arg) => LeanApp(go(fn), go(arg)),
+    LeanLam(:final name, :final info, :final type, :final body) => LeanLam(
+      name,
+      info,
+      go(type),
+      go(body),
+    ),
+    LeanPi(:final name, :final info, :final type, :final body) => LeanPi(
+      name,
+      info,
+      go(type),
+      go(body),
+    ),
+    LeanLet(:final name, :final type, :final value, :final body) => LeanLet(
+      name,
+      go(type),
+      go(value),
+      go(body),
+    ),
+    LeanProj(:final structure, :final index, :final target) => LeanProj(
+      structure,
+      index,
+      go(target),
+    ),
+    _ => x,
+  };
+  return go(e);
+}
+
+/// Whether [e] has the loose bound variable [index] (a reference to the
+/// binder [index] levels out).
+bool leanHasLooseBVar(LeanExpr e, int index) => switch (e) {
+  LeanBVar(index: final i) => i == index,
+  LeanApp(:final fn, :final arg) =>
+    leanHasLooseBVar(fn, index) || leanHasLooseBVar(arg, index),
+  LeanLam(:final type, :final body) || LeanPi(:final type, :final body) =>
+    leanHasLooseBVar(type, index) || leanHasLooseBVar(body, index + 1),
+  LeanLet(:final type, :final value, :final body) =>
+    leanHasLooseBVar(type, index) ||
+        leanHasLooseBVar(value, index) ||
+        leanHasLooseBVar(body, index + 1),
+  LeanProj(:final target) => leanHasLooseBVar(target, index),
+  _ => false,
+};
+
 /// Whether [a] and [b] are the same Lean term, structurally (binder names
-/// and information aside; `LeanExpr` has no `==`). Universe levels are
-/// compared by [LeanLevel.concrete] only, which the importer drops anyway.
-/// Since 0.72.0, for the importer's instance-projection unfolding.
+/// and information aside; `LeanExpr` has no `==`), levels included
+/// ([leanSameLevel]). Since 0.72.0, for the importer's instance-projection
+/// unfolding.
 bool leanSameTerm(LeanExpr a, LeanExpr b) => switch ((a, b)) {
   (LeanBVar(index: final i), LeanBVar(index: final j)) => i == j,
-  (LeanSort(level: final l), LeanSort(level: final m)) =>
-    l.concrete == m.concrete,
-  (LeanConst(name: final m), LeanConst(name: final n)) => m == n,
+  (LeanSort(level: final l), LeanSort(level: final m)) => leanSameLevel(l, m),
+  (
+    LeanConst(name: final m, levels: final k),
+    LeanConst(name: final n, levels: final l),
+  ) =>
+    m == n &&
+        k.length == l.length &&
+        [for (var i = 0; i < k.length; i++) i]
+            .every((i) => leanSameLevel(k[i], l[i])),
   (LeanApp(fn: final f, arg: final x), LeanApp(fn: final g, arg: final y)) =>
     leanSameTerm(f, g) && leanSameTerm(x, y),
   (
@@ -387,10 +485,12 @@ final class LeanDecl {
   /// gets no unfolding).
   final bool irreducible;
 
-  /// An instance (since 0.72.0): Lean unfolds it at instance transparency
-  /// (a class projection at it reduces to its field), though it is no
-  /// `@[reducible]` definition.
-  final bool instance;
+  /// Instance-reducible (since 0.72.0): Lean unfolds it at instance
+  /// transparency (a class projection at it reduces to its field), though
+  /// it is no `@[reducible]` definition. Every instance is, but not only
+  /// instances: `Nat.add` and a class's parent projections are too, so this
+  /// does not say a constant is an instance.
+  final bool instanceReducible;
 
   LeanDecl({
     required this.name,
@@ -402,7 +502,7 @@ final class LeanDecl {
     this.range,
     this.reducible = false,
     this.irreducible = false,
-    this.instance = false,
+    this.instanceReducible = false,
   }) : levelParams = List.unmodifiable(levelParams);
 
   static LeanDecl fromJson(Map<String, Object?> j) {
@@ -416,7 +516,7 @@ final class LeanDecl {
       module: j['module'] as String?,
       reducible: j['reducible'] == true,
       irreducible: j['irreducible'] == true,
-      instance: j['instance'] == true,
+      instanceReducible: j['instanceReducible'] == true,
       range: r == null
           ? null
           : LeanRange(

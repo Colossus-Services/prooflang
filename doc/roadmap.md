@@ -247,10 +247,12 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 **Done in 0.72.0:**
 - **Instance projections unfold:** a class projection at a reducible
   instance built from a local instance binder, whose field is that
-  binder's projection on the same carrier, imports as that projection
+  binder's projection on the same carriers, imports as that projection
   (`⇑f` at `EquivLike.toFunLike x` is `EquivLikeCoe(f)`). Not at an
   instance built from the arguments (`Equiv.ord_def`), across a type
-  synonym (`toDual_sup`), or at a concrete instance (`⇑e` of an `Equiv`).
+  synonym in any class argument (`toDual_sup`), or at a concrete instance
+  (`⇑e` of an `Equiv`). Unfolded definitions are instantiated at the
+  use's universe levels.
 - With it, `EquivLike.toEquiv` checks: `Mathlib.Logic.Equiv.Defs` imports
   172 theorems and 26 definitions, 1797 theorems across thirteen modules.
 

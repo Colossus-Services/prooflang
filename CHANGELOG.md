@@ -17,13 +17,20 @@ Coercions through a derived instance: `Mathlib.Logic.Equiv.Defs` imports
     arguments: `Equiv.ord_def`'s `compare a b` at the `Ord α` that `e`
     builds would unfold to its right side, true by definition but with
     the statement gone. It stays refused.
-  - The result must be on the same carrier: `toDual_sup`'s `min` at
-    `OrderDual α` is `max` at `α` by its instance, which ProofLang would
-    read as another statement.
+  - The result must be on the same carriers, in every class argument
+    (`EquivLike F α β` for `DFunLike F α (fun _ => β)`): `toDual_sup`'s
+    `min` at `OrderDual α` is `max` at `α` by its instance, which
+    ProofLang would read as another statement, and likewise `SMul M αᵒᵈ`
+    from `SMul M α`.
   - A concrete instance (`⇑e` of an `Equiv`) is not unfolded: Mathlib
     states its theorems with the coercion, not `e.toFun`.
-- **The exporter** marks instances (`"instance": true`, from Lean's
-  instance reducibility), whose values it already exported.
+  - Each definition unfolded is instantiated at the use's universe levels
+    (not left at its own parameters, which would leak into the
+    statement); a use with another number of levels is not unfolded.
+- **The exporter** marks instance-reducible definitions
+  (`"instanceReducible": true`: instances, and others such as `Nat.add`),
+  whose values it already exported. Not `implicit_reducible` ones, which
+  Lean does not unfold at instance transparency.
 
 ## 0.71.0
 
