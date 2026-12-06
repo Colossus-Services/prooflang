@@ -141,6 +141,77 @@ ${aLast ? a : ''}''';
       expect(second['c']!['status'], 'failed');
     }, timeout: const Timeout(Duration(minutes: 10)));
 
+    test('a mutual group is reused whole, and proved again whole', () async {
+      // Since 0.70.0: a group's key covers every member's lines.
+      String group({String countsProof = 'strategy induction(on = ks)'}) =>
+          '''
+module Inc
+
+inductive Rose(α: Type):
+    node(label: α, kids: List(Rose(α)))
+
+mutual definition count(α: Type, r: Rose(α)) → ℕ:
+    match r:
+        node(_, ks) ↦ counts(α, ks) + 1
+
+mutual definition counts(α: Type, ks: List(Rose(α))) → ℕ:
+    match ks:
+        nil ↦ 0
+        cons(r, rest) ↦ count(α, r) + counts(α, rest)
+
+mutual theorem count_pos(α: Type, r: Rose(α)): 0 < count(α, r)
+
+mutual theorem counts_nonneg(α: Type, ks: List(Rose(α))): 0 ≤ counts(α, ks)
+
+proof count_pos: strategy induction(on = r)
+
+proof counts_nonneg: $countsProof
+
+theorem after(n ∈ ℕ): n + 0 = n
+
+proof after:
+    by: simp
+''';
+      final (first, ok1) = await verify(group());
+      expect(ok1, isTrue, reason: '$first');
+      final (second, ok2) = await verify(group());
+      expect(ok2, isTrue, reason: '$second');
+      expect(second.values.every((r) => r['reused'] == true), isTrue);
+      // One member's proof edited: both members proved again; the theorem
+      // after them, citing neither, still reused.
+      final (third, ok3) = await verify(
+        group(countsProof: 'by: exact Nat.zero_le _'),
+      );
+      expect(ok3, isTrue, reason: '$third');
+      expect(third['count_pos']!['reused'], isNull);
+      expect(third['counts_nonneg']!['reused'], isNull);
+      expect(third['after']!['reused'], isTrue);
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    test('a searched theorem is proved again once, through its replay', () {
+      // The second build replays the script the search found: text Lean
+      // has not compiled, so it is proved (a script may not replay); the
+      // third reuses it. A verdict is kept only at text Lean compiled.
+      const searched = '''
+module Inc
+
+theorem searched(n ∈ ℕ): n + 0 = n
+
+proof searched: strategy search(depth = 2, timeout = 20s)
+''';
+      return () async {
+        final (first, ok1) = await verify(searched);
+        expect(ok1, isTrue, reason: '$first');
+        expect(first['searched']!['reused'], isNull);
+        final (second, ok2) = await verify(searched);
+        expect(ok2, isTrue, reason: '$second');
+        expect(second['searched']!['reused'], isNull);
+        final (third, ok3) = await verify(searched);
+        expect(ok3, isTrue, reason: '$third');
+        expect(third['searched']!['reused'], isTrue);
+      }();
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
     test('a failed proof is never reused', () async {
       // `0 + n = n` is no `rfl` (Nat's addition recurses on the right).
       final (first, ok1) = await verify(source(bProof: 'rfl'));

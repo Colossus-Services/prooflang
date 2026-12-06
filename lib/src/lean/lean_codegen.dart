@@ -110,7 +110,9 @@ final class LeanCodegen {
   /// --incremental`, since 0.67.0): each is written as an `axiom` of its
   /// statement, which Lean does not prove again and later declarations cite
   /// as before, and has no audit (its record is the earlier one). A mutual
-  /// theorem never is (a `mutual` block takes no axioms).
+  /// theorem is (since 0.70.0) only with its whole group, whose members
+  /// are then axioms outside any `mutual` block (which takes none); the
+  /// caller ([buildLean]) never stubs a group in part.
   final Set<ConstRef> stubbedTheorems;
 
   LeanCodegen({
@@ -202,13 +204,17 @@ final class _ModuleWriter {
       final d = decls[i];
       // A run of mutual declarations of one kind is one Lean `mutual … end`
       // block: inductive types, and (since 0.53.0) definitions or theorems.
+      // A stubbed mutual theorem group (since 0.70.0: `--incremental`
+      // stubs a group whole or not at all) is axioms, outside any block.
       bool sameGroup(IrDecl x, IrDecl y) =>
-          _mutualKind(x) != null && _mutualKind(x) == _mutualKind(y);
-      final opensMutual =
-          _mutualKind(d) != null && (i == 0 || !sameGroup(decls[i - 1], d));
+          _mutualKind(x) != null &&
+          _mutualKind(x) == _mutualKind(y) &&
+          !gen.stubbedTheorems.contains(x.ref);
+      final inBlock =
+          _mutualKind(d) != null && !gen.stubbedTheorems.contains(d.ref);
+      final opensMutual = inBlock && (i == 0 || !sameGroup(decls[i - 1], d));
       final closesMutual =
-          _mutualKind(d) != null &&
-          (i == decls.length - 1 || !sameGroup(d, decls[i + 1]));
+          inBlock && (i == decls.length - 1 || !sameGroup(d, decls[i + 1]));
       _line();
       if (opensMutual) {
         // A `mutual` block takes declarations only, not `set_option … in`:
@@ -241,7 +247,7 @@ final class _ModuleWriter {
     // With stubs, the end marker (only then: other modules' text, and so
     // their goldens and build keys, stay as they were).
     if (module.decls.any(
-      (d) => d is IrTheorem && !d.mutual && gen.stubbedTheorems.contains(d.ref),
+      (d) => d is IrTheorem && gen.stubbedTheorems.contains(d.ref),
     )) {
       _line();
       _line('#eval "$moduleEndMarker"');
@@ -571,9 +577,10 @@ final class _ModuleWriter {
         });
       case IrTheorem(:final context, :final statement):
         final o = obligations['thm:${d.ref.qualified}']!;
-        if (!d.mutual && gen.stubbedTheorems.contains(d.ref)) {
+        if (gen.stubbedTheorems.contains(d.ref)) {
           // Verified before, unchanged since: its statement alone, which
-          // the planner still indexes (later proofs cite it as before).
+          // the planner still indexes (later proofs cite it as before). A
+          // mutual one (since 0.70.0) is stubbed with its whole group.
           _region(span: d.span, declaration: full, () {
             final scope = _Scope();
             final binders = _binders(context, scope);

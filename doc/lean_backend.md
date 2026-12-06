@@ -265,8 +265,16 @@ earlier `--incremental` build verified it and its *key* is unchanged.
 - **Axioms:** a theorem citing it finds the stub among its `#print axioms`
   and is checked against the axioms the stub was verified with instead. A
   stub never hides `sorryAx` or an undeclared axiom.
+- **Mutual groups** (since 0.70.0) are reused whole or not at all. A
+  group's key covers every member's lines, so editing one member re-proves
+  the group. A reused group's members are axioms outside any `mutual`
+  block, which takes none.
+- **Search:** a `strategy search` theorem is proved once more after its
+  search first verifies it, because the next generation replays the found
+  script. That replay is text Lean has not compiled (a script may not
+  even parse back), and a verdict is kept only at the key of text Lean
+  compiled. From then on it is reused like any other theorem.
 - **What is never reused:**
-  - a mutual theorem, since a `mutual` block takes no axioms;
   - a theorem that failed or is open;
   - any theorem of a module that did not compile at all, or whose import
     failed.

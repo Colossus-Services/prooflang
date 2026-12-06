@@ -1,3 +1,18 @@
+## 0.70.0
+
+`verify --incremental` covers mutual theorems.
+
+- **Mutual groups:** a `mutual theorem` group is reused whole or not at
+  all. Its key covers every member's lines, so editing one member
+  re-proves the group. A reused group's members are written as axioms
+  outside any `mutual` block, which takes none. Before, mutual theorems
+  were always proved again.
+- **Search, unchanged:** a `strategy search` theorem is still proved once
+  more after its first verification, through the replay of the script
+  its search found. The replay is text Lean has not compiled, so reusing
+  the verdict there could report verified when a full build fails. Its
+  behavior is now documented and pinned by a test.
+
 ## 0.69.0
 
 The checker solves what Lean's elaborator solves for coercions and
