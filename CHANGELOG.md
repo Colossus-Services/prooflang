@@ -1,3 +1,37 @@
+## 0.72.0
+
+Coercions through a derived instance: `Mathlib.Logic.Equiv.Defs` imports
+172 theorems (167 before) and 26 definitions (25), each verified by Lean:
+1797 theorems across thirteen modules.
+
+- **Instance projections unfold:** a class projection at a reducible
+  instance built from a local instance binder is that binder's
+  projection, as Lean's `whnf` makes it. `⇑f`, Lean's `DFunLike.coe` at
+  `EquivLike.toFunLike x` for `[x : EquivLike F α β]`, imports as
+  `EquivLikeCoe(f)`. ProofLang leaves instances to Lean's search and its
+  checker searches none, so before, `EquivLike.toEquiv` (an `Equiv` built
+  from `⇑f` and `EquivLike.left_inv`'s proof about `EquivLike.coe f`) did
+  not check, and the five theorems about it were dropped with it.
+- **Only where nothing changes meaning:**
+  - The instance must be one search finds, not one built from the
+    arguments: `Equiv.ord_def`'s `compare a b` at the `Ord α` that `e`
+    builds would unfold to its right side, true by definition but with
+    the statement gone. It stays refused.
+  - The result must be on the same carriers, in every class argument
+    (`EquivLike F α β` for `DFunLike F α (fun _ => β)`): `toDual_sup`'s
+    `min` at `OrderDual α` is `max` at `α` by its instance, which
+    ProofLang would read as another statement, and likewise `SMul M αᵒᵈ`
+    from `SMul M α`.
+  - A concrete instance (`⇑e` of an `Equiv`) is not unfolded: Mathlib
+    states its theorems with the coercion, not `e.toFun`.
+  - Each definition unfolded is instantiated at the use's universe levels
+    (not left at its own parameters, which would leak into the
+    statement); a use with another number of levels is not unfolded.
+- **The exporter** marks instance-reducible definitions
+  (`"instanceReducible": true`: instances, and others such as `Nat.add`),
+  whose values it already exported. Not `implicit_reducible` ones, which
+  Lean does not unfold at instance transparency.
+
 ## 0.71.0
 
 Two more Mathlib modules in the round-trip suite, and the fixes measuring

@@ -2365,4 +2365,650 @@ void main() {
       });
     });
   });
+
+  group('instance projections unfold (0.72.0)', () {
+    // `EquivLike.toEquiv`'s shape, small: classes `C α` (field `get : α →
+    // α`) and `D α` (field `dget`), and the instance `D.toC : [D α] → C α
+    // := ⟨D.dget⟩`. `C.get` at `D.toC x` is `D.dget` at `x`, as Lean's
+    // `whnf` makes it.
+    Map<String, Object?> c(String n) => {'k': 'const', 'n': n, 'ls': []};
+    Map<String, Object?> app(Object f, List<Object> args) {
+      var e = f;
+      for (final a in args) {
+        e = {'k': 'app', 'f': e, 'a': a};
+      }
+      return e as Map<String, Object?>;
+    }
+
+    Map<String, Object?> bvar(int i) => {'k': 'bvar', 'i': i};
+    Map<String, Object?> pi(
+      String n,
+      Object t,
+      Object b, [
+      String bi = 'default',
+    ]) => {'k': 'pi', 'n': n, 'bi': bi, 't': t, 'b': b};
+    Map<String, Object?> lam(String n, Object t, Object b) => {
+      'k': 'lam',
+      'n': n,
+      'bi': 'default',
+      't': t,
+      'b': b,
+    };
+    const type = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    Map<String, Object?> constant(
+      String name,
+      Object type, {
+      Object? value,
+      bool instance = false,
+    }) => {
+      'name': name,
+      'kind': value == null ? 'inductive' : 'definition',
+      'module': 'X.Defs',
+      'levelParams': <String>[],
+      'type': type,
+      'value': ?value,
+      if (instance) 'instanceReducible': true,
+    };
+    // `{α : Type} → [self : K α] → α → α := fun α self => self.1`.
+    Map<String, Object?> projection(String name, String structure) => constant(
+      name,
+      pi(
+        'α',
+        type,
+        pi(
+          'self',
+          app(c(structure), [bvar(0)]),
+          pi('a', bvar(1), bvar(2)),
+          'instImplicit',
+        ),
+        'implicit',
+      ),
+      value: lam(
+        'α',
+        type,
+        lam('self', app(c(structure), [bvar(0)]), {
+          'k': 'proj',
+          's': structure,
+          'i': 0,
+          'e': bvar(0),
+        }),
+      ),
+    );
+    final constants = [
+      constant('X.C', pi('α', type, type)),
+      constant('X.D', pi('α', type, type)),
+      projection('X.C.get', 'X.C'),
+      projection('X.D.dget', 'X.D'),
+      // `D.toC : {α} → [inst : D α] → C α := fun α inst => ⟨D.dget⟩`.
+      constant(
+        'X.D.toC',
+        pi(
+          'α',
+          type,
+          pi(
+            'inst',
+            app(c('X.D'), [bvar(0)]),
+            app(c('X.C'), [bvar(1)]),
+            'instImplicit',
+          ),
+          'implicit',
+        ),
+        value: lam(
+          'α',
+          type,
+          lam(
+            'inst',
+            app(c('X.D'), [bvar(0)]),
+            app(c('X.C.mk'), [
+              bvar(1),
+              app(c('X.D.dget'), [bvar(1), bvar(0)]),
+            ]),
+          ),
+        ),
+        instance: true,
+      ),
+    ];
+    LeanExport export(Object theoremType, [List<Object> more = const []]) =>
+        LeanExport.fromJson({
+          'version': 1,
+          'module': 'X.Thms',
+          'declarations': [
+            {
+              'name': 'X.t',
+              'kind': 'theorem',
+              'levelParams': <String>[],
+              'type': theoremType,
+            },
+          ],
+          'constants': [...constants, ...more],
+        });
+    // `C.get α inst a = a`, under `α`, `x`, `a` (bvars 2, 1, 0).
+    Map<String, Object?> getEq(Object inst) => app(c('Eq'), [
+      bvar(2),
+      app(c('X.C.get'), [bvar(2), inst, bvar(0)]),
+      bvar(0),
+    ]);
+    Set<String> externsOf(ImportedModule r) => {
+      for (final e in r.externs) e.leanName,
+    };
+
+    test('at an instance derived from a local one, to its projection', () {
+      // ∀ (α : Type) [x : D α] (a : α), C.get (D.toC x) a = a
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'x',
+              app(c('X.D'), [bvar(0)]),
+              pi('a', bvar(1), getEq(app(c('X.D.toC'), [bvar(2), bvar(1)]))),
+              'instImplicit',
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      expect(externsOf(r), contains('X.D.dget'));
+      expect(externsOf(r), isNot(contains('X.C.get')));
+    });
+
+    test('not at a concrete instance', () {
+      // `instC : C α := fun α => ⟨fun a => a⟩`, a global instance: `C.get`
+      // stays (Mathlib states `⇑e`, not `e.toFun`).
+      // ∀ (α : Type) (a : α), C.get instC a = a
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'a',
+              bvar(0),
+              app(c('Eq'), [
+                bvar(1),
+                app(c('X.C.get'), [
+                  bvar(1),
+                  app(c('X.instC'), [bvar(1)]),
+                  bvar(0),
+                ]),
+                bvar(0),
+              ]),
+            ),
+          ),
+          [
+            constant(
+              'X.instC',
+              pi('α', type, app(c('X.C'), [bvar(0)]), 'implicit'),
+              value: lam(
+                'α',
+                type,
+                app(c('X.C.mk'), [bvar(0), lam('a', bvar(0), bvar(0))]),
+              ),
+              instance: true,
+            ),
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      expect(externsOf(r), contains('X.C.get'));
+    });
+
+    test('not across a type synonym', () {
+      // `toSyn : {α} → [D α] → C (Syn α) := fun α inst => ⟨D.dget⟩`, as
+      // `OrderDual`'s `Min` from a `Max α` (`toDual_sup`): `C.get` at `Syn
+      // α` would become `D.dget` at `α`, on another carrier.
+      final syn = app(c('X.Syn'), [bvar(2)]);
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'x',
+              app(c('X.D'), [bvar(0)]),
+              pi(
+                'a',
+                bvar(1),
+                app(c('Eq'), [
+                  syn,
+                  app(c('X.C.get'), [
+                    syn,
+                    app(c('X.toSyn'), [bvar(2), bvar(1)]),
+                    bvar(0),
+                  ]),
+                  bvar(0),
+                ]),
+              ),
+              'instImplicit',
+            ),
+          ),
+          [
+            constant(
+              'X.Syn',
+              pi('α', type, type),
+              value: lam('α', type, bvar(0)),
+            ),
+            constant(
+              'X.toSyn',
+              pi(
+                'α',
+                type,
+                pi(
+                  'inst',
+                  app(c('X.D'), [bvar(0)]),
+                  app(c('X.C'), [
+                    app(c('X.Syn'), [bvar(1)]),
+                  ]),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+              value: lam(
+                'α',
+                type,
+                lam(
+                  'inst',
+                  app(c('X.D'), [bvar(0)]),
+                  app(c('X.C.mk'), [
+                    app(c('X.Syn'), [bvar(1)]),
+                    app(c('X.D.dget'), [bvar(1), bvar(0)]),
+                  ]),
+                ),
+              ),
+              instance: true,
+            ),
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(externsOf(r), contains('X.C.get'));
+      expect(externsOf(r), isNot(contains('X.D.dget')));
+    });
+
+    test('not across a type synonym in a later class argument', () {
+      // `toSyn2 : {M α} → [D2 M α] → C2 M (Syn α) := ⟨D2.dget⟩`, as `SMul
+      // M αᵒᵈ` from `SMul M α`: `M` agrees, `Syn α` is not `α`.
+      Map<String, Object?> cls2(String n) =>
+          constant(n, pi('M', type, pi('α', type, type)));
+      // `{M α : Type} → [self : K M α] → α → α := fun M α self => self.1`.
+      Map<String, Object?> proj2(String name, String structure) => constant(
+        name,
+        pi(
+          'M',
+          type,
+          pi(
+            'α',
+            type,
+            pi(
+              'self',
+              app(c(structure), [bvar(1), bvar(0)]),
+              pi('a', bvar(1), bvar(2)),
+              'instImplicit',
+            ),
+            'implicit',
+          ),
+          'implicit',
+        ),
+        value: lam(
+          'M',
+          type,
+          lam(
+            'α',
+            type,
+            lam('self', app(c(structure), [bvar(1), bvar(0)]), {
+              'k': 'proj',
+              's': structure,
+              'i': 0,
+              'e': bvar(0),
+            }),
+          ),
+        ),
+      );
+      // Under M, α, x, a (bvars 3, 2, 1, 0).
+      final syn = app(c('X.Syn'), [bvar(2)]);
+      final r = LeanToIr(
+        export(
+          pi(
+            'M',
+            type,
+            pi(
+              'α',
+              type,
+              pi(
+                'x',
+                app(c('X.D2'), [bvar(1), bvar(0)]),
+                pi(
+                  'a',
+                  bvar(1),
+                  app(c('Eq'), [
+                    syn,
+                    app(c('X.C2.get'), [
+                      bvar(3),
+                      syn,
+                      app(c('X.toSyn2'), [bvar(3), bvar(2), bvar(1)]),
+                      bvar(0),
+                    ]),
+                    bvar(0),
+                  ]),
+                ),
+                'instImplicit',
+              ),
+            ),
+          ),
+          [
+            cls2('X.C2'),
+            cls2('X.D2'),
+            proj2('X.C2.get', 'X.C2'),
+            proj2('X.D2.dget', 'X.D2'),
+            constant(
+              'X.Syn',
+              pi('α', type, type),
+              value: lam('α', type, bvar(0)),
+            ),
+            constant(
+              'X.toSyn2',
+              pi(
+                'M',
+                type,
+                pi(
+                  'α',
+                  type,
+                  pi(
+                    'inst',
+                    app(c('X.D2'), [bvar(1), bvar(0)]),
+                    app(c('X.C2'), [
+                      bvar(2),
+                      app(c('X.Syn'), [bvar(1)]),
+                    ]),
+                    'instImplicit',
+                  ),
+                  'implicit',
+                ),
+                'implicit',
+              ),
+              value: lam(
+                'M',
+                type,
+                lam(
+                  'α',
+                  type,
+                  lam(
+                    'inst',
+                    app(c('X.D2'), [bvar(1), bvar(0)]),
+                    app(c('X.C2.mk'), [
+                      bvar(2),
+                      app(c('X.Syn'), [bvar(1)]),
+                      app(c('X.D2.dget'), [bvar(2), bvar(1), bvar(0)]),
+                    ]),
+                  ),
+                ),
+              ),
+              instance: true,
+            ),
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(externsOf(r), contains('X.C2.get'));
+      expect(externsOf(r), isNot(contains('X.D2.dget')));
+    });
+
+    test('at the use\'s universe levels, or not at all', () {
+      // `D.toC.{w}`'s field uses `D.dget.{w}`: the value is instantiated
+      // at the use's levels (`D.toC.{v}`, [leanSubstLevels]); a use with
+      // another number of levels than the definition's is not unfolded.
+      const w = {'k': 'param', 'n': 'w'};
+      final leaky = [
+        for (final k in constants)
+          if ((k as Map)['name'] == 'X.D.toC')
+            {
+              ...k,
+              'levelParams': ['w'],
+              'value': lam(
+                'α',
+                type,
+                lam(
+                  'inst',
+                  app(c('X.D'), [bvar(0)]),
+                  app(c('X.C.mk'), [
+                    bvar(1),
+                    app(
+                      {
+                        'k': 'const',
+                        'n': 'X.D.dget',
+                        'ls': [w],
+                      },
+                      [bvar(1), bvar(0)],
+                    ),
+                  ]),
+                ),
+              ),
+            }
+          else
+            k,
+      ];
+      ImportedModule at(List<Object> levels) => LeanToIr(
+        LeanExport.fromJson({
+          'version': 1,
+          'module': 'X.Thms',
+          'declarations': [
+            {
+              'name': 'X.t',
+              'kind': 'theorem',
+              'levelParams': ['v'],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'x',
+                  app(c('X.D'), [bvar(0)]),
+                  pi(
+                    'a',
+                    bvar(1),
+                    getEq(
+                      app(
+                        {'k': 'const', 'n': 'X.D.toC', 'ls': levels},
+                        [bvar(2), bvar(1)],
+                      ),
+                    ),
+                  ),
+                  'instImplicit',
+                ),
+              ),
+            },
+          ],
+          'constants': leaky,
+        }),
+        module: 'X',
+      ).convert();
+      final atV = at([
+        {'k': 'param', 'n': 'v'},
+      ]);
+      expect(externsOf(atV), contains('X.D.dget'));
+      expect(externsOf(atV), isNot(contains('X.C.get')));
+      final mismatched = at([]);
+      expect(externsOf(mismatched), contains('X.C.get'));
+      expect(externsOf(mismatched), isNot(contains('X.D.dget')));
+    });
+
+    test('not at an instance built from the arguments', () {
+      // `ofVal : {α} → [D α] → (v : α) → C α := fun α inst v => ⟨D.dget⟩`
+      // at the theorem's `a` (`Equiv.ord_def`'s shape): search finds no such
+      // instance, so it stays refused rather than unfolded away.
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'x',
+              app(c('X.D'), [bvar(0)]),
+              pi(
+                'a',
+                bvar(1),
+                getEq(app(c('X.ofVal'), [bvar(2), bvar(1), bvar(0)])),
+              ),
+              'instImplicit',
+            ),
+          ),
+          [
+            constant(
+              'X.ofVal',
+              pi(
+                'α',
+                type,
+                pi(
+                  'inst',
+                  app(c('X.D'), [bvar(0)]),
+                  pi('v', bvar(1), app(c('X.C'), [bvar(2)])),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+              value: lam(
+                'α',
+                type,
+                lam(
+                  'inst',
+                  app(c('X.D'), [bvar(0)]),
+                  lam(
+                    'v',
+                    bvar(1),
+                    app(c('X.C.mk'), [
+                      bvar(2),
+                      app(c('X.D.dget'), [bvar(2), bvar(1)]),
+                    ]),
+                  ),
+                ),
+              ),
+              instance: true,
+            ),
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.theorems, isEmpty);
+      expect('${r.problems}', contains('built from the arguments'));
+    });
+
+    test('not at an instance that is no instance or reducible', () {
+      // `D.toC` as a plain definition: Lean's instance transparency does
+      // not unfold it, so neither does the import.
+      final plain = [
+        for (final k in constants)
+          if ((k as Map)['name'] == 'X.D.toC')
+            {...k}..remove('instanceReducible')
+          else
+            k,
+      ];
+      final r = LeanToIr(
+        LeanExport.fromJson({
+          'version': 1,
+          'module': 'X.Thms',
+          'declarations': [
+            {
+              'name': 'X.t',
+              'kind': 'theorem',
+              'levelParams': <String>[],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'x',
+                  app(c('X.D'), [bvar(0)]),
+                  pi(
+                    'a',
+                    bvar(1),
+                    getEq(app(c('X.D.toC'), [bvar(2), bvar(1)])),
+                  ),
+                  'instImplicit',
+                ),
+              ),
+            },
+          ],
+          'constants': plain,
+        }),
+        module: 'X',
+      ).convert();
+      expect(externsOf(r), contains('X.C.get'));
+      expect(externsOf(r), isNot(contains('X.D.dget')));
+    });
+  });
+
+  group('Lean term operations (0.72.0)', () {
+    test('β-reduction substitutes and lifts', () {
+      // (fun x y => x) a b = a, with `a` a loose variable lifted back out.
+      const body = LeanBVar(1);
+      const f = LeanLam(
+        'x',
+        LeanBinderInfo.defaultInfo,
+        LeanSort(LeanLevelZero()),
+        LeanLam(
+          'y',
+          LeanBinderInfo.defaultInfo,
+          LeanSort(LeanLevelZero()),
+          body,
+        ),
+      );
+      final r = leanBeta(f, const [LeanBVar(5), LeanBVar(7)]);
+      expect(r, isA<LeanBVar>().having((v) => v.index, 'index', 5));
+      // Under a binder of the body, an argument's variable is lifted.
+      const g = LeanLam(
+        'x',
+        LeanBinderInfo.defaultInfo,
+        LeanSort(LeanLevelZero()),
+        LeanLam(
+          'z',
+          LeanBinderInfo.defaultInfo,
+          LeanSort(LeanLevelZero()),
+          LeanBVar(1),
+        ),
+      );
+      final inner = leanBeta(g, const [LeanBVar(3)]) as LeanLam;
+      expect(inner.body, isA<LeanBVar>().having((v) => v.index, 'index', 4));
+      // Surplus arguments are applied.
+      final applied = leanBeta(const LeanConst('f', []), const [LeanBVar(0)]);
+      expect(applied, isA<LeanApp>());
+    });
+
+    test('levels and terms compare structurally', () {
+      const u = LeanLevelParam('u');
+      const v = LeanLevelParam('v');
+      expect(leanSameLevel(u, u), isTrue);
+      expect(leanSameLevel(u, v), isFalse);
+      expect(leanSameLevel(u, const LeanLevelSucc(u)), isFalse);
+      expect(leanSameTerm(const LeanSort(u), const LeanSort(v)), isFalse);
+      expect(
+        leanSameTerm(const LeanConst('T', [u]), const LeanConst('T', [v])),
+        isFalse,
+      );
+      // A value at a use's levels: `u` becomes `v`, in constants and sorts.
+      final substituted = leanSubstLevels(
+        const LeanApp(LeanConst('T', [LeanLevelSucc(u)]), LeanSort(u)),
+        {'u': v},
+      );
+      expect(
+        leanSameTerm(
+          substituted,
+          const LeanApp(LeanConst('T', [LeanLevelSucc(v)]), LeanSort(v)),
+        ),
+        isTrue,
+      );
+    });
+
+    test('variables past the substituted ones move down', () {
+      // fun x => #2 at a: the body's #2 (outside the λ) is #1 after.
+      final r = leanInstantiate(const LeanBVar(2), const [LeanBVar(9)]);
+      expect(r, isA<LeanBVar>().having((v) => v.index, 'index', 1));
+    });
+  });
 }
