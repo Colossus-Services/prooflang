@@ -313,7 +313,9 @@ Instead:
 `prooflang import-lean <Module> (--decl <name>... | --all) [-o file] [--module Name]`.
 `--all` imports every theorem and definition the module itself declares.
 The exporter skips generated declarations (equation lemmas, `match_`
-auxiliaries, functional-induction principles, instances, notation).
+auxiliaries, functional-induction principles, instances, notation; since
+0.73.0 `noConfusion`, `ctorIdx` and derived congruence lemmas, since 0.76.0
+the derived eliminators `casesOn`, `recOn`, `below`, `brecOn`).
 
 Since 0.4.0:
 - Definitions are exported with their bodies (`--values`).

@@ -981,6 +981,95 @@ void main() {
       expect(outcome.source, contains('le{PreorderToLE{x}}(a, b)'));
     });
 
+    test('a bare `Not` is `λ p: Prop ↦ ¬p`, and checks (0.76.0)', () {
+      // ∀ (P : (Prop → Prop) → Prop), P Not → P Not
+      final pNot = app(bvar(0), [c('Not')]);
+      final r = LeanToIr(
+        export(
+          pi(
+            'P',
+            pi('f', pi('a', prop, prop), prop),
+            pi('h', pNot, app(bvar(1), [c('Not')])),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('P((λ p: Prop ↦ ¬p))'));
+    });
+
+    test('an operator applied past its operands applies its result '
+        '(0.76.0)', () {
+      // ∀ (f g : Nat → Nat) (n : Nat), @Function.comp Nat Nat Nat f g n = f
+      // (g n): `(f ∘ g)(n)`.
+      final comp = app(c('Function.comp', [one, one, one]), [
+        c('Nat'),
+        c('Nat'),
+        c('Nat'),
+        bvar(2),
+        bvar(1),
+        bvar(0),
+      ]);
+      final r = LeanToIr(
+        export(
+          pi(
+            'f',
+            pi('a', c('Nat'), c('Nat')),
+            pi(
+              'g',
+              pi('a', c('Nat'), c('Nat')),
+              pi(
+                'n',
+                c('Nat'),
+                app(c('Eq', [one]), [
+                  c('Nat'),
+                  comp,
+                  app(bvar(2), [
+                    app(bvar(1), [bvar(0)]),
+                  ]),
+                ]),
+              ),
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('(f ∘ g)(n) = f(g(n))'));
+    });
+
+    test('another operator applied past its operands stays refused '
+        '(0.76.0)', () {
+      // ∀ (s : Nat → Prop) (i : Nat), (SDiff.sdiff … s s) i: a pointwise
+      // `\` at a function type has no ProofLang reading.
+      final r = LeanToIr(
+        export(
+          pi(
+            's',
+            pi('a', c('Nat'), prop),
+            pi(
+              'i',
+              c('Nat'),
+              app(c('SDiff.sdiff', [one]), [
+                pi('a', c('Nat'), prop),
+                c('X.inst'),
+                bvar(1),
+                bvar(1),
+                bvar(0),
+              ]),
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.theorems, isEmpty);
+      expect('${r.problems}', contains('applied to 5 arguments (expected 4)'));
+    });
+
     test('a partial operator states its instance too (0.75.0)', () {
       // ∀ (α : Type) (x y : LE α) (P : (α → α → Prop) → Prop),
       //   P (@LE.le α x): `LE.ext`'s `x.le`, the relation itself, is

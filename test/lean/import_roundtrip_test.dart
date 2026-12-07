@@ -69,8 +69,9 @@ void main() {
     // (`h: Surjective(f)` to `b`, so `surjInv` and what uses it), and
     // `Bijective` meets `∧`; Lean's generated `congr_simp` and `hcongr_N`
     // lemmas are skipped. 206 since 0.75.0: an instance search may miss is
-    // stated (`invFun{⟨a⟩}`, `apply_invFun_apply`).
-    'Mathlib.Logic.Function.Basic': (theorems: 206, definitions: 9),
+    // stated (`invFun{⟨a⟩}`, `apply_invFun_apply`). 210 since 0.76.0: a
+    // bare `Not` is `λ p ↦ ¬p` (`Function.not_injective` and siblings).
+    'Mathlib.Logic.Function.Basic': (theorems: 210, definitions: 9),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -151,8 +152,9 @@ void main() {
     // and 25 since 0.73.0: Lean's generated `Equiv.cast.congr_simp`,
     // `DFunLike.coe.hcongr_6`, `noConfusion` and `ctorIdx` are skipped.
     // 178 since 0.75.0: an instance built from the arguments is stated
-    // (`Equiv.le_def`'s `le{…}(a, b)`, `Equiv.ord_def`).
-    'Mathlib.Logic.Equiv.Defs': (theorems: 178, definitions: 25),
+    // (`Equiv.le_def`'s `le{…}(a, b)`, `Equiv.ord_def`). 179 since 0.76.0:
+    // a composition applied further, `(f ∘ g)(x)` (`Equiv.arrowCongr_apply`).
+    'Mathlib.Logic.Equiv.Defs': (theorems: 179, definitions: 25),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability
@@ -171,8 +173,9 @@ void main() {
     // theorem's own parameters (`rfl`'s `α`). Not: what needs universe
     // levels to agree (`DecidablePred`'s `Sort (max 1 u)`, and what uses
     // it), an instance two may provide (`BEq`), eliminators. 232 since
-    // 0.75.0: an instance search may miss is stated (`f{i}`).
-    'Mathlib.Basic.Logic.Basic': (theorems: 232, definitions: 5),
+    // 0.75.0: an instance search may miss is stated (`f{i}`). 233 since
+    // 0.76.0: a bare `Not` is `λ p ↦ ¬p` (`xor_true`).
+    'Mathlib.Basic.Logic.Basic': (theorems: 233, definitions: 5),
   };
 
   group('round trip', skip: skip, () {
@@ -197,6 +200,20 @@ void main() {
           ),
         );
         expect(importOut, contains('(self-check: meanings match)'));
+        // Lean's generated declarations are skipped, not reported as not
+        // imported (since 0.73.0 `noConfusion`, since 0.76.0 the derived
+        // eliminators `casesOn`, `recOn`, `below`, `brecOn`).
+        expect(
+          importOut,
+          isNot(
+            matches(
+              RegExp(
+                r'not imported: \S+\.(casesOn|recOn|brecOn|binductionOn|'
+                r'below|ibelow|noConfusion|noConfusionType|ctorIdx):',
+              ),
+            ),
+          ),
+        );
 
         final (verifyCode, verifyOut) = await run(['verify', tmp.path]);
         expect(verifyCode, 0, reason: verifyOut);

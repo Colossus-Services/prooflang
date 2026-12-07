@@ -173,6 +173,22 @@ def isGenerated (n : Name) : Bool :=
         (s.startsWith "hcongr_" && (s.drop 7).all Char.isDigit && s.length > 7)
     | _ => true
 
+/-- Since ProofLang 0.76.0: whether [n] is an eliminator Lean derives from
+an inductive type (`Equiv.casesOn`, `Relation.ReflGen.recOn`) or its
+structural-recursion machinery (`below`, `brecOn`), each reported as not
+imported before (an eliminator's motive is not inferred). Only under an
+inductive type: an author's `Multiset.recOn` (`Multiset` is a definition)
+is kept, as `--all` must import or report it. -/
+def isDerivedEliminator (env : Environment) (n : Name) : Bool :=
+  match n with
+  | .str p s =>
+    (s == "casesOn" || s == "recOn" || s == "brecOn" ||
+        s == "binductionOn" || s == "below" || s == "ibelow") &&
+      (match env.find? p with
+       | some (.inductInfo _) => true
+       | _ => false)
+  | _ => false
+
 /-- Whether [c] is a metaprogramming object (notation, macros, parsers:
 `Nat.term_!` has type `Lean.ParserDescr`), not mathematics. -/
 def isMeta (c : ConstantInfo) : Bool :=
@@ -186,7 +202,8 @@ def moduleDecls (env : Environment) (m : Name) : Array Name := Id.run do
   let some idx := env.getModuleIdx? m | return #[]
   let mut out : Array Name := #[]
   for (n, c) in env.constants.map₁.toList do
-    if env.getModuleIdxFor? n != some idx || isGenerated n then continue
+    if env.getModuleIdxFor? n != some idx || isGenerated n ||
+        isDerivedEliminator env n then continue
     if c.isUnsafe || isMeta c then continue
     match c with
     | .thmInfo _ | .defnInfo _ => out := out.push n

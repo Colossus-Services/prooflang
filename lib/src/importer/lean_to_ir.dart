@@ -1624,6 +1624,19 @@ final class LeanToIr {
           IrBinary(op, shiftLooseBVars(arg(arity - 2), 1), IrBVar(0, y)),
         );
       }
+      // A composition applied past its operands (since 0.76.0: `(f ∘ g)
+      // x`, `Equiv.arrowCongr_apply`): the composition, then applied to
+      // the rest, as `(f ∘ g)(x)` reads back. Only `∘`, whose result is a
+      // function in ProofLang too; another operator at a function type
+      // (`Pi.sdiff_apply`'s `(x \ y) i`, a pointwise `\`) has no ProofLang
+      // reading, so it stays refused below, with its reason.
+      if (op == IrBinaryOp.compose && args.length > arity) {
+        IrTerm t = IrBinary(op, arg(arity - 2), arg(arity - 1));
+        for (var i = arity; i < args.length; i++) {
+          t = IrApp(t, arg(i));
+        }
+        return t;
+      }
       return need(arity, () => IrBinary(op, arg(arity - 2), arg(arity - 1)));
     }
 
@@ -1684,6 +1697,15 @@ final class LeanToIr {
         return bin(IrBinaryOp.or, 2);
       case 'Iff':
         return bin(IrBinaryOp.iff, 2);
+      // Unapplied (since 0.76.0: `xor True = Not`, `¬Injective` as
+      // `Not ∘ Injective`): η-expanded, `λ p: Prop ↦ ¬p`, as a partial
+      // connective is ([bin]).
+      case 'Not' when args.isEmpty:
+        final p = s.child('p', IrSort.prop).innermost;
+        return IrLam(
+          IrBinder(p, IrSort.prop),
+          IrUnary(IrUnaryOp.not, IrBVar(0, p)),
+        );
       case 'Not':
         return need(1, () => IrUnary(IrUnaryOp.not, arg(0)));
       case 'True':
