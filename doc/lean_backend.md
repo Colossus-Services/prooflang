@@ -39,6 +39,7 @@ Probe result: see §8.
 | `extern class C(α) → Type = L` | the type check of any extern; binders of type `C(α)` become `[inst : L α]` |
 | `a ≡ b (mod n)`, `n!` | `a ≡ b [MOD n]` (`Nat.ModEq`), `n !` (`Nat.factorial`) |
 | `p.1`, `p.2` | `p.1`, `p.2` (`Prod.fst`/`Prod.snd`) |
+| `f{i}(a, b)`, `le{i}(a, b)`, `max{i}` (since 0.75.0) | `@f _ i a b`, `@LE.le α i a b`, `@Max.max α i`: every argument by position (`language_spec.md` §5.3) |
 | `let x := v: e` | `e` with `v` substituted (no Lean `let`) |
 | `calc:` | a Lean `calc`, each link `:= by` its own plan |
 | `theorem t(a ∈ ℕ): P` | `theorem t (a : ℕ) : P := <proof>` |
@@ -354,6 +355,16 @@ The steps:
      (`OrderDual`), a concrete one (`⇑e` of an `Equiv` stays the coercion,
      as Mathlib states it). Each definition unfolded is instantiated at the
      use's universe levels.
+   - **Stated instances** (since 0.75.0; refused before). An instance
+     argument is a hole, left to Lean's search, unless search may find
+     another: one built from the arguments (`Subtype.semilatticeSup
+     Psup`), one of two binders in scope that may provide it (`LE.ext`'s
+     `x` and `y`), or a classical one (outside `open Classical`). That one
+     is stated, `f{i}` (`language_spec.md` §5.3), with every instance
+     argument before it: an extern's or a definition's by its parameter,
+     `≤`, `<`, `max` and `min` as `le{i}(a, b)`, `lt`, `max`, `min`. Still
+     refused: one after an explicit parameter (braces fill the leading
+     ones), and the other operators' (they have no form at an instance).
    - **Universes** (since 0.5.0). Levels convert to `Type(u)` and
      `Sort(max(u, v))`. Lean infers each universe-polymorphic use, so no
      explicit instantiation is printed. A non-concrete `imax` is

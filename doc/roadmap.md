@@ -281,12 +281,25 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   as written (`toDual_sup`): `Mathlib.Order.Lattice` imports 111.
 - 1810 theorems across thirteen modules.
 
+**Done in 0.75.0:**
+- **Explicit instances,** `f{i}(a, b)` (`language_spec.md` §5.3): an
+  instance argument stated instead of found by search, also for `≤`,
+  `<`, `max` and `min` (`le{i}(a, b)`). The importer states an instance
+  search may miss (built from the arguments, one of two in scope, or
+  classical) instead of refusing the declaration.
+- `Mathlib.Order.Basic` imports 233 theorems, `Mathlib.Logic.Equiv.Defs`
+  178, `Mathlib.Order.Lattice` 119, `Mathlib.Basic.Logic.Basic` 232 and
+  `Mathlib.Logic.Function.Basic` 206: 1849 theorems across thirteen
+  modules.
+
 **Remaining:**
 - a projection of a constructor to reduce (`PLift.down (PLift.up x)`),
   implicit λs against a `∀` (`Iff.eq`)
-- an instance passed explicitly (`Preorder.toLE_injective`'s
-  `@Preorder.toLE α`) or built from the arguments (`Equiv.ord_def`,
-  `Subtype.coe_sup`): no ProofLang spelling yet
+- an instance to state after an explicit parameter (`DecidableLE (α)
+  [LE α]`'s, `Function.Injective.linearOrder`): braces fill the leading
+  ones only
+- an instance passed where the explicit form does not re-elaborate
+  (`Preorder.toLE_injective` and its two siblings, `Subtype.decidableLE`)
 - `imax` levels that do not reduce; structure projections (no module of
   the suite has needed them)
 - a theorem whose universe level its use loses (`ULift.down_up`, so
@@ -294,7 +307,6 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   suite's refusals, measured in 0.73.0)
 - a definition of a Π type with implicit or instance binders
   (`Set.decidableSetOf`): `(x: T) →` has no implicit form
-- an instance two instances in scope may provide (`BEq`)
 - fidelity levels 1 and 4
 
 The importer is built in this order:

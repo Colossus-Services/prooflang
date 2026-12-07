@@ -23,6 +23,8 @@ String sx(Expr e) => switch (e) {
   UnaryExpr(:final op, :final operand) => '(${op.symbol} ${sx(operand)})',
   CallExpr(:final callee, :final args) =>
     '(call ${sx(callee)}${args.map((a) => ' ${sx(a)}').join()})',
+  InstanceArgsExpr(:final target, :final instances) =>
+    '(inst ${sx(target)}${instances.map((i) => ' ${sx(i)}').join()})',
   IndexExpr(:final target, :final index) => '(idx ${sx(target)} ${sx(index)})',
   FieldAccessExpr(:final target, :final field) =>
     '(. ${sx(target)} ${field.name})',
@@ -86,6 +88,37 @@ List<String> codes(String text) =>
     parseString(text).diagnostics.map((d) => d.code.id).toList();
 
 void main() {
+  group('explicit instances (0.75.0)', () {
+    test('braces after an expression are its instances, applied or not', () {
+      expect(expr('max{i}(a, b)'), '(call (inst max i) a b)');
+      expect(expr('max{i}'), '(inst max i)');
+      expect(expr('f{i, j}(x)'), '(call (inst f i j) x)');
+      // An instance is any expression, a call or another `f{i}` too.
+      expect(
+        expr('le{T.toLE{x}}(a, b)'),
+        '(call (inst le (inst (. T toLE) x)) a b)',
+      );
+      // Postfix: tighter than any operator.
+      expect(expr('max{i}(a, b) + 1'), '(+ (call (inst max i) a b) 1)');
+    });
+
+    test('a set literal is unchanged where nothing precedes it', () {
+      expect(expr('{a, b}'), '(set a b)');
+      expect(expr('f({a})'), '(call f (set a))');
+    });
+
+    test('empty braces are an error', () {
+      expect(parseExpressionString('max{}(a, b)').diagnostics, isNotEmpty);
+    });
+
+    test('the printer writes them with no space, and they read back', () {
+      final source = 'theorem t: le{x}(a, b) ∧ max{SupToMax(P)}(a, b) = a\n';
+      final printed = const AstPrinter().printModule(module(source));
+      expect(printed, contains('le{x}(a, b) ∧ max{SupToMax(P)}(a, b) = a'));
+      expect(module(printed), module(source));
+    });
+  });
+
   group('precedence and associativity', () {
     final cases = {
       'a + b * c': '(+ a (* b c))',

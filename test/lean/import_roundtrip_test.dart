@@ -68,8 +68,9 @@ void main() {
     // 0.73.0: a hypothesis whose type unfolds to a function's is applied
     // (`h: Surjective(f)` to `b`, so `surjInv` and what uses it), and
     // `Bijective` meets `∧`; Lean's generated `congr_simp` and `hcongr_N`
-    // lemmas are skipped.
-    'Mathlib.Logic.Function.Basic': (theorems: 205, definitions: 9),
+    // lemmas are skipped. 206 since 0.75.0: an instance search may miss is
+    // stated (`invFun{⟨a⟩}`, `apply_invFun_apply`).
+    'Mathlib.Logic.Function.Basic': (theorems: 206, definitions: 9),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -85,8 +86,11 @@ void main() {
     // instance entry, as it reads back. 199 since 0.61.0, as Function.Basic.
     // Not (since 0.63.0, with the reason): an extern at one of two instance
     // binders (`Preorder.toLE_injective_iff`'s `@Preorder.toLE α a₁`).
-    // 213 and 2 definitions since 0.71.0, as Logic.Basic.
-    'Mathlib.Order.Basic': (theorems: 213, definitions: 2),
+    // 213 and 2 definitions since 0.71.0, as Logic.Basic. 233 since 0.75.0:
+    // an instance search may miss is stated, `le{x}(a, b)`, `toLE{a₁}`
+    // (`LE.ext`, `Preorder.toLE_injective_iff`), and a theorem named `le`
+    // (`LT.lt.le`) is `lt_le`, no longer shadowing `le{x}`.
+    'Mathlib.Order.Basic': (theorems: 233, definitions: 2),
     // Since 0.60.0 (0.59.0 imported 13 of its theorems): an instance of a
     // class outside the prelude (`SemilatticeSup α`) is an `extern class`,
     // so `max` (Mathlib's `⊔`) finds it by Lean's search; a theorem named
@@ -96,8 +100,10 @@ void main() {
     // since 0.65.0, as Function.Basic. 103 since 0.69.0, as Function.Basic.
     // 107 since 0.71.0, as Logic.Basic. 111 since 0.74.0: a coercion's
     // result family solved by approximation is the other side as written
-    // (`toDual_sup`'s `⇑toDual (a ⊔ b) : αᵒᵈ`), not unfolded first.
-    'Mathlib.Order.Lattice': (theorems: 111, definitions: 0),
+    // (`toDual_sup`'s `⇑toDual (a ⊔ b) : αᵒᵈ`), not unfolded first. 119
+    // since 0.75.0: `max{i}(a, b)` at an instance built from the arguments
+    // (`Function.update_sup`) or one of two (the `ext` lemmas).
+    'Mathlib.Order.Lattice': (theorems: 119, definitions: 0),
     // Since 0.61.0 (0.60.0 wrote nothing: one set builder had no ProofLang
     // spelling, which stopped the whole import): `{x: T | P}` prints, a
     // declaration that cannot be printed is dropped on its own, `p.1`
@@ -144,7 +150,9 @@ void main() {
     // so `EquivLike.toEquiv` checks, and the five theorems about it. 170
     // and 25 since 0.73.0: Lean's generated `Equiv.cast.congr_simp`,
     // `DFunLike.coe.hcongr_6`, `noConfusion` and `ctorIdx` are skipped.
-    'Mathlib.Logic.Equiv.Defs': (theorems: 170, definitions: 25),
+    // 178 since 0.75.0: an instance built from the arguments is stated
+    // (`Equiv.le_def`'s `le{…}(a, b)`, `Equiv.ord_def`).
+    'Mathlib.Logic.Equiv.Defs': (theorems: 178, definitions: 25),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability
@@ -162,8 +170,9 @@ void main() {
     // 's `p` in `h : p w`); an implicit fixed by a value's type at a
     // theorem's own parameters (`rfl`'s `α`). Not: what needs universe
     // levels to agree (`DecidablePred`'s `Sort (max 1 u)`, and what uses
-    // it), an instance two may provide (`BEq`), eliminators.
-    'Mathlib.Basic.Logic.Basic': (theorems: 230, definitions: 5),
+    // it), an instance two may provide (`BEq`), eliminators. 232 since
+    // 0.75.0: an instance search may miss is stated (`f{i}`).
+    'Mathlib.Basic.Logic.Basic': (theorems: 232, definitions: 5),
   };
 
   group('round trip', skip: skip, () {

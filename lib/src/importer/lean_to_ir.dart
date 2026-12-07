@@ -419,8 +419,10 @@ final class LeanToIr {
       // A theorem named like a prelude constant (`Monotone.max`) would
       // shadow it in its own statement (`max(f(x), g(x))` would then be
       // the theorem): it keeps its namespace, `Monotone_max` (since
-      // 0.60.0).
-      if (parts.length > 1 && Prelude.provides(base)) {
+      // 0.60.0). So does one named like an operator's form at an instance
+      // (`LT.lt.le` would shadow `le{x}(a, b)`; since 0.75.0).
+      if (parts.length > 1 &&
+          (Prelude.provides(base) || Prelude.instanceForms.containsKey(base))) {
         base = '${parts[parts.length - 2]}_$base';
       }
     }
@@ -452,8 +454,26 @@ final class LeanToIr {
     'DecidableEq',
   };
 
-  /// The prelude order classes: what may provide `≤`, `<`.
-  static const _orderClasses = {'Preorder', 'PartialOrder', 'LinearOrder'};
+  /// The prelude order classes: what may provide `≤`, `<`. `LE` and `LT`
+  /// since 0.75.0, when they joined the prelude (as externs before, any
+  /// class outside the prelude counted).
+  static const _orderClasses = {
+    'LE',
+    'LT',
+    'Preorder',
+    'PartialOrder',
+    'LinearOrder',
+  };
+
+  /// What may provide `≤` (and `≥`): [_orderClasses] but `LT`.
+  static const _leProviders = {'LE', 'Preorder', 'PartialOrder', 'LinearOrder'};
+
+  /// What may provide `<` (and `>`): [_orderClasses] but `LE`.
+  static const _ltProviders = {'LT', 'Preorder', 'PartialOrder', 'LinearOrder'};
+
+  /// The prelude classes that may provide `max` and `min` (Mathlib's `⊔`
+  /// and `⊓`), since 0.75.0, when `Max` and `Min` joined the prelude.
+  static const _latticeClasses = {'Max', 'Min', 'LinearOrder'};
 
   /// The prelude additive classes: what may provide `+`, `-`, `0`.
   static const _additiveClasses = {
@@ -572,7 +592,9 @@ final class LeanToIr {
   ///   it takes more than the carrier (a mixin, `OrderBot α [LE α]`, which
   ///   provides no operator of its own).
   ///
-  /// For [_app]'s operators.
+  /// For [_app]'s operators. Where the operator has a form at an explicit
+  /// instance (`≤`, `<`, `max`, `min`), it is that form instead, since
+  /// 0.75.0 ([_atStatedInstance]).
   void _refuseOperatorInstance(
     String lean,
     LeanExpr instance,
@@ -580,8 +602,31 @@ final class LeanToIr {
     _Scope s, {
     Set<String>? providers,
   }) {
+    final missed = _operatorInstanceMissed(
+      lean,
+      instance,
+      carrier,
+      s,
+      providers: providers,
+    );
+    if (missed != null) {
+      throw _Unsupported('$missed: which one is not stated in ProofLang');
+    }
+  }
+
+  /// Why search may not find [instance], the instance argument of the
+  /// operator [lean] at [carrier], or null when it finds it: the checks
+  /// of [_refuseOperatorInstance], which refuses on them, and
+  /// [_atStatedInstance], which states the instance instead.
+  String? _operatorInstanceMissed(
+    String lean,
+    LeanExpr instance,
+    IrTerm carrier,
+    _Scope s, {
+    Set<String>? providers,
+  }) {
     if (_builtFromArguments(instance, s)) {
-      throw _Unsupported('$lean at an instance built from the arguments');
+      return '$lean at an instance built from the arguments';
     }
     final used = <int>{};
     void collect(LeanExpr x, int depth) {
@@ -621,12 +666,52 @@ final class LeanToIr {
                 (providers?.contains(prelude.leanName) ??
                     !_operatorFreeClasses.contains(prelude.leanName));
       if (mayProvide) {
-        throw _Unsupported(
-          '$lean where two instances may provide it (${s.nameOf(k)} and '
-          'the one used): which one is not stated in ProofLang',
-        );
+        return '$lean where two instances may provide it (${s.nameOf(k)} '
+            'and the one used)';
       }
     }
+    return null;
+  }
+
+  /// The order and lattice operators with a form at an explicit instance
+  /// ([Prelude.instanceForms]), by Lean name, with the prelude classes
+  /// that may provide each. For [_atStatedInstance].
+  static final Map<String, (StdEntry, Set<String>)> _instanceFormsByLean = {
+    for (final e in Prelude.instanceForms.values)
+      e.leanName: (
+        e,
+        switch (e.leanName) {
+          'Max.max' => const {'Max', 'LinearOrder'},
+          'Min.min' => const {'Min', 'LinearOrder'},
+          'LT.lt' => _ltProviders,
+          _ => _leProviders,
+        },
+      ),
+  };
+
+  /// `@LE.le α i a b` (and `LT.lt`, `Max.max`, `Min.min`) at an instance
+  /// [i] search may miss ([_operatorInstanceMissed]), as the operator's
+  /// form at that instance (since 0.75.0; refused before): `le{i}(a, b)`,
+  /// the same arguments. Partially applied too, `@LE.le α i` (`LE.ext`'s
+  /// `x.le`), which is `le{i}`. Null where search finds it (the operator,
+  /// as before), [head] has no such form, or it is applied past its four
+  /// (`Pi.sup_apply`'s `(f ⊔ g) i`: an extern, as before).
+  IrTerm? _atStatedInstance(String head, List<LeanExpr> args, _Scope s) {
+    final (form, providers) = _instanceFormsByLean[head] ?? (null, null);
+    if (form == null || args.length < 2 || args.length > 4) return null;
+    final carrier = _term(args[0], s);
+    final missed = _operatorInstanceMissed(
+      head,
+      args[1],
+      carrier,
+      s,
+      providers: providers,
+    );
+    if (missed == null) return null;
+    return mkApps(IrConst(form.ref), [
+      carrier,
+      for (final a in args.skip(1)) _term(a, s),
+    ]);
   }
 
   /// Whether the extern [ref] is a class whose instances are proofs (its
@@ -1486,10 +1571,8 @@ final class LeanToIr {
           arg(0),
           s,
           providers: switch (op) {
-            IrBinaryOp.le ||
-            IrBinaryOp.lt ||
-            IrBinaryOp.ge ||
-            IrBinaryOp.gt => _orderClasses,
+            IrBinaryOp.le || IrBinaryOp.ge => _leProviders,
+            IrBinaryOp.lt || IrBinaryOp.gt => _ltProviders,
             IrBinaryOp.add || IrBinaryOp.sub => _additiveClasses,
             IrBinaryOp.mul ||
             IrBinaryOp.div ||
@@ -1611,10 +1694,11 @@ final class LeanToIr {
         return bin(IrBinaryOp.eq, 3);
       case 'Ne':
         return bin(IrBinaryOp.ne, 3);
+      // At an instance search may miss, `le{i}(a, b)` (since 0.75.0).
       case 'LE.le':
-        return bin(IrBinaryOp.le, 4);
+        return _atStatedInstance(head.name, args, s) ?? bin(IrBinaryOp.le, 4);
       case 'LT.lt':
-        return bin(IrBinaryOp.lt, 4);
+        return _atStatedInstance(head.name, args, s) ?? bin(IrBinaryOp.lt, 4);
       case 'GE.ge':
         return bin(IrBinaryOp.ge, 4);
       case 'GT.gt':
@@ -1779,6 +1863,10 @@ final class LeanToIr {
     final std = _stdByLean[head.name];
     final definition = _definitionByLean[head.name];
     if (known == null && std == null && definition == null) {
+      // `max{i}(a, b)` at an instance search may miss (since 0.75.0).
+      if (_atStatedInstance(head.name, args, s) case final stated?) {
+        return stated;
+      }
       final aligned = _stdWithImplicits(head, args, s);
       if (aligned != null) return aligned;
     }
@@ -1807,16 +1895,18 @@ final class LeanToIr {
     // to infer: the Lean term's concrete instance (`instPreorderNat`) is
     // not part of the statement's meaning.
     final instances = _instancePositions(ref);
+    // An imported definition's instance too (since 0.65.0): its generated
+    // Lean leaves it to instance search as an extern's (`propEquivPUnit`'s
+    // `@equivPUnit p (uniqueProp h)`). One search may miss is stated
+    // (since 0.75.0; refused before): `invFun{⟨a⟩}`.
+    final stated = known == null && std == null
+        ? _statedInstances(head.name, ref, explicit, s)
+        : const <int>{};
     for (var i = 0; i < explicit.length; i++) {
       final isInstance = i < instances.length && instances[i];
-      // An imported definition's instance too (since 0.65.0): its
-      // generated Lean leaves it to instance search as an extern's
-      // (`propEquivPUnit`'s `@equivPUnit p (uniqueProp h)`).
-      if (isInstance && known == null && std == null) {
-        _refuseExternInstance(head.name, explicit, i, s);
-      }
-      if (isInstance) _refuseClassicalInstance(head.name, explicit[i]);
-      fn = IrApp(fn, isInstance ? const IrHole() : _term(explicit[i], s));
+      final hole = isInstance && !stated.contains(i);
+      if (hole) _refuseClassicalInstance(head.name, explicit[i]);
+      fn = IrApp(fn, hole ? const IrHole() : _term(explicit[i], s));
     }
     return fn;
   }
@@ -1844,7 +1934,8 @@ final class LeanToIr {
   /// the arguments ([_builtFromArguments]): `Equiv.ord_def`'s `compare a
   /// b`, at the `Ord α` that `e` builds, would unfold to its right side
   /// (`compare (e a) (e b)`), true by definition but with Mathlib's
-  /// statement gone; it stays refused ([_refuseExternInstance]). For
+  /// statement gone; the instance is stated instead (`compare{…}(a, b)`,
+  /// since 0.75.0; refused before: [_statedInstances]). For
   /// [_app], before a head becomes an extern; the operators (`a + b`, at
   /// `instHAdd x`) never get here.
   LeanExpr? _instanceProjectionUnfolded(
@@ -1989,10 +2080,11 @@ final class LeanToIr {
     }
   }
 
-  /// Refuses the extern [lean]'s application to [args] when its instance
-  /// argument [i] (left to instance search in ProofLang, a hole) may not be
-  /// the one search finds (since 0.63.0, as for operators since 0.57.0,
-  /// [_refuseOperatorInstance]):
+  /// Why the extern [lean]'s instance argument [i], at its application to
+  /// [args], may not be the one instance search finds, or null when it is
+  /// (since 0.63.0, as for operators since 0.57.0,
+  /// [_refuseOperatorInstance]; a refusal until 0.75.0, since then the
+  /// instance is stated, [_statedInstances]):
   /// - built from the arguments;
   /// - or not the only instance binder in scope that may provide its class
   ///   at its class's arguments (`Preorder.toLE_injective_iff`'s
@@ -2007,13 +2099,20 @@ final class LeanToIr {
   /// is a proposition (`Nonempty α`, `Fact p`) means the same whichever, so
   /// only the first check applies to it (since 0.71.0). The class's arguments are read where they are the extern's
   /// earlier parameters (`[self : DFunLike F α β]`); where one is another
-  /// term, only the first check applies. For [_app].
-  void _refuseExternInstance(
+  /// term, only the first check applies.
+  ///
+  /// A classical instance (`Classical.propDecidable p`) is one search does
+  /// not find either ([_refuseClassicalInstance]). For [_statedInstances].
+  String? _externInstanceMissed(
     String lean,
     List<LeanExpr> args,
     int i,
     _Scope s,
   ) {
+    final classical = _leanConstantNames(args[i])
+        .where((n) => n.startsWith('Classical.'))
+        .firstOrNull;
+    if (classical != null) return '$lean at a classical instance ($classical)';
     final c = export.constants[lean];
     LeanExpr? binderType;
     var t = c?.type;
@@ -2021,26 +2120,26 @@ final class LeanToIr {
       if (k == i) binderType = t.type;
       t = t.body;
     }
-    if (binderType == null) return;
+    if (binderType == null) return null;
     final (classHead, classArgs) = _leanSpine(binderType);
     if (classHead is! LeanConst ||
         _subsingletonClasses.contains(classHead.name)) {
-      return;
+      return null;
     }
     // Search builds no instance from the arguments, whatever its class: a
     // proposition's too (since 0.71.0, when `Nonempty` binders first read
     // back as instances: `apply_invFun_apply`'s `@invFun _ _ ⟨a⟩ f`).
     if (_builtFromArguments(args[i], s)) {
-      throw _Unsupported('$lean at an instance built from the arguments');
+      return '$lean at an instance built from the arguments';
     }
-    if (_isPropClassNamed(classHead.name)) return;
+    if (_isPropClassNamed(classHead.name)) return null;
     // The class's arguments, each the extern's parameter `index` places
     // before the instance, at this application.
     final carriers = <IrTerm>[];
     for (final a in classArgs) {
-      if (a is! LeanBVar) return;
+      if (a is! LeanBVar) return null;
       final j = i - 1 - a.index;
-      if (j < 0) return;
+      if (j < 0) return null;
       carriers.add(_term(args[j], s));
     }
     // The binders the instance argument itself uses (it is one of them).
@@ -2063,6 +2162,7 @@ final class LeanToIr {
     collect(args[i], 0);
     final family = [
       _orderClasses,
+      _latticeClasses,
       _additiveClasses,
       _multiplicativeClasses,
     ].where((f) => f.contains(classHead.name)).firstOrNull;
@@ -2083,22 +2183,76 @@ final class LeanToIr {
               ? family?.contains(prelude.leanName) ?? false
               : !_isPropClass(head.ref));
       if (mayProvide) {
-        throw _Unsupported(
-          '$lean where two instances may provide it (${s.nameOf(k)} and '
-          'the one used): which one is not stated in ProofLang',
-        );
+        return '$lean where two instances may provide it (${s.nameOf(k)} '
+            'and the one used)';
       }
     }
+    return null;
+  }
+
+  /// Which instance arguments of [lean]'s application to [args] (at [ref]:
+  /// an extern or an imported definition) are stated, `f{i}`, rather than
+  /// left to search as holes (since 0.75.0, `doc/language_spec.md` §5.3):
+  /// each one search may miss ([_externInstanceMissed]), and every
+  /// instance argument before it, since the braces fill the leading
+  /// instance parameters in order (one search finds, stated, is the Lean
+  /// term itself, so means the same).
+  ///
+  /// Refused, with the reason, where braces cannot state it: after an
+  /// explicit parameter (an instance parameter after the explicit ones, as
+  /// `DecidableLE (α) [LE α]`'s). For [_app].
+  Set<int> _statedInstances(
+    String lean,
+    ConstRef ref,
+    List<LeanExpr> args,
+    _Scope s,
+  ) {
+    final infos = _binderInfos(ref);
+    var last = -1;
+    String? reason;
+    for (var i = 0; i < args.length && i < infos.length; i++) {
+      if (infos[i] != BinderInfo.instance) continue;
+      final missed = _externInstanceMissed(lean, args, i, s);
+      if (missed != null) {
+        last = i;
+        reason = missed;
+      }
+    }
+    if (last < 0) return const {};
+    if (infos.take(last).contains(BinderInfo.explicit)) {
+      throw _Unsupported(
+        '$reason, at an instance parameter after an explicit one: braces '
+        'state only the leading ones',
+      );
+    }
+    return {
+      for (var i = 0; i <= last; i++)
+        if (infos[i] == BinderInfo.instance) i,
+    };
+  }
+
+  /// How each leading parameter of [ref] (an extern or an imported
+  /// definition) is given: explicit, implicit or instance. For
+  /// [_statedInstances].
+  List<BinderInfo> _binderInfos(ConstRef ref) {
+    final params =
+        _definitionParams[ref] ??
+        _externs.where((e) => e.ref == ref).firstOrNull?.params ??
+        const <IrContextEntry>[];
+    return [
+      for (final p in params)
+        p.kind == ContextKind.instance ? BinderInfo.instance : p.binder.info,
+    ];
   }
 
   /// The Lean name of the extern [ref] of this import, if it is one. For
-  /// [_refuseExternInstance].
+  /// [_externInstanceMissed].
   String? _leanNameOfExtern(ConstRef ref) =>
       _externs.where((e) => e.ref == ref).firstOrNull?.leanName;
 
   /// Whether the Lean constant [name] is a class whose instances are
   /// proofs (its type ends in `Prop`: `Nonempty`, `Fact`). For
-  /// [_refuseExternInstance].
+  /// [_externInstanceMissed].
   bool _isPropClassNamed(String name) {
     var t = export.constants[name]?.type;
     while (t is LeanPi) {
@@ -2110,9 +2264,16 @@ final class LeanToIr {
   /// Lean name → std entry, for the entries *with* implicit parameters
   /// (`Finset.prod {β α} [CommMonoid β] s f` is `∏`), which need their
   /// arguments aligned ([_stdWithImplicits]).
+  ///
+  /// Not the operators' explicit-instance forms ([Prelude.instanceForms],
+  /// `Max.max` too): an operator is its prelude entry at the instance
+  /// search finds, and its form at an explicit one only where search would
+  /// not find it ([_atStatedInstance]).
   static final Map<String, StdEntry> _stdWithImplicitsByLean = {
     for (final e in Prelude.entries)
-      if (e.type is IrPi && (e.type as IrPi).binder.info != BinderInfo.explicit)
+      if (e.type is IrPi &&
+          (e.type as IrPi).binder.info != BinderInfo.explicit &&
+          !Prelude.instanceForms.containsValue(e))
         _leanCoreName(e.leanName): e,
   };
 

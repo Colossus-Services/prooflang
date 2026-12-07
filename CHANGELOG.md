@@ -1,3 +1,51 @@
+## 0.75.0
+
+Explicit instances: 1849 theorems across thirteen modules (1810), each
+verified by Lean.
+
+- **`f{i}(a, b)`, an instance stated** (`language_spec.md` §5.3): the
+  braces fill the callee's leading instance parameters, in order, instead
+  of instance search; `f{i}` alone is the function at that instance
+  (`Monotone(max{i})`). In Lean, `@f _ i a b`. A `{` never followed an
+  expression before, so no source changes meaning.
+- **Operators at an instance:** `le{i}(a, b)`, `lt{i}(a, b)`,
+  `max{i}(a, b)` and `min{i}(a, b)` are `≤`, `<`, `max` and `min` at
+  instance `i`. The prelude gains their classes `LE`, `LT`, `Max` and
+  `Min` (externs in imports before). `le` and `lt` take braces only.
+- **Meaning:** a stated instance is part of the term, so `le{i}(a, b)`
+  and `a ≤ b` hash differently. The braces are allowed on a constant
+  whose parameters are its Lean constant's: an extern, a definition, or
+  one of the four operator forms; a local or another prelude function is
+  `PL2017`, more instances than instance parameters `PL3003`.
+- **The importer states an instance** search may miss instead of
+  refusing the declaration: one built from the arguments
+  (`Equiv.le_def`, `Subtype.coe_sup`, `Function.update_sup`), one of two
+  binders that may provide it (`LE.ext`'s `x` and `y`, the `ext` lemmas
+  of the order and lattice classes, `Preorder.toLE_injective_iff`), or a
+  classical one. Every instance argument before it is stated too.
+  `Mathlib.Order.Basic` imports 233 theorems (213),
+  `Mathlib.Logic.Equiv.Defs` 178 (170), `Mathlib.Order.Lattice` 119
+  (111), `Mathlib.Basic.Logic.Basic` 232 (230) and
+  `Mathlib.Logic.Function.Basic` 206 (205).
+- **Names:** an imported theorem named like an operator form (`LT.lt.le`)
+  keeps its namespace, `lt_le`, as one named like a prelude constant
+  does, so it does not shadow `le{x}`. An `extern … = Max.max` keeps its
+  own identity, not the form's (`Pi.sup_apply`'s over-applied `Max.max`).
+- **Still refused:** an instance after an explicit parameter
+  (`DecidableLE (α) [LE α]`, `Function.Injective.linearOrder`), which
+  braces cannot reach, and the other operators' (`≥`, `>`, `+`, `∈`).
+- **Review fixes:**
+  - offline verification links a theorem that states an instance by
+    source, not as a different statement: Lean's statement carries every
+    instance, so it cannot tell `le{x}(a, a)` from `a ≤ a`;
+  - an imported declaration named `max` (or `le`, `lt`, `min`) comes
+    before the operator form with braces too, as without;
+  - an `LT` binder no longer counts as a provider of `≤` (nor `LE` of
+    `<`);
+  - a `LinearOrder` binder counts as a provider of an extern's `Max` or
+    `Min`;
+  - tests: an instance-family λ stated and read back.
+
 ## 0.74.0
 
 Pair projections as functions, and order duals: 1810 theorems across

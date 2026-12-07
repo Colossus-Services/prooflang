@@ -478,9 +478,16 @@ final class _ModuleElaborator {
   /// `extern NatPrime(p ∈ ℕ) → Prop = Nat.Prime` and the prelude's `Prime`
   /// give equal hashes to equal statements (as two externs naming one Lean
   /// constant already do).
+  ///
+  /// Not the operators' forms at an explicit instance
+  /// ([Prelude.instanceForms], since 0.75.0): `extern MaxMax(…) = Max.max`
+  /// stays an extern, as the importer hashes it (it maps only `max{i}(a,
+  /// b)` to the form; `Pi.sup_apply`'s over-applied `Max.max` is an
+  /// extern).
   static String? _stdIdentityOfExtern(IrDecl decl, IrTerm type) {
     if (decl is! IrExtern) return null;
     for (final e in Prelude.entries) {
+      if (Prelude.instanceForms.containsValue(e)) continue;
       if (e.leanName == decl.leanName && e.type == type) {
         return 'std:${e.ref.name}';
       }
@@ -4127,6 +4134,8 @@ final class _ModuleElaborator {
       case CallExpr(:final callee, :final args):
         final fn = _elabCallee(callee);
         return _elabCall(fn, args, s, expected: expected);
+      case InstanceArgsExpr():
+        return _elabInstanceArgs(e);
       case FieldAccessExpr():
         final qualified = _resolveQualified(e);
         if (qualified != null) {
@@ -4310,9 +4319,98 @@ final class _ModuleElaborator {
   }
 
   _Typed _elabCallee(Expr callee) => switch (callee) {
-    NameExpr() || FieldAccessExpr() => _elabCore(callee, null),
+    NameExpr() ||
+    FieldAccessExpr() ||
+    InstanceArgsExpr() => _elabCore(callee, null),
     _ => _elab(callee),
   };
+
+  /// `f{i₁, …}` (since 0.75.0, `doc/language_spec.md` §5.3): the constant
+  /// `f` with its leading instance parameters given, in order, by the
+  /// instances (each checked against its parameter's type); its implicit
+  /// ones are metavariables, as at any use. The rest of its leading
+  /// implicit and instance parameters are then filled as at any use
+  /// ([_instantiateImplicits]).
+  ///
+  /// The callee must be a constant whose parameters are Lean's, since the
+  /// Lean generated passes every argument by position (`@f _ i a b`): one
+  /// of this module or an imported one (an extern imported from Lean, or a
+  /// definition), or an operator's form at an instance
+  /// ([Prelude.instanceForms]: `le`, `lt`, `max`, `min`). Not a local (it
+  /// has no instance parameters to give), nor another prelude constant,
+  /// whose parameters need not be its Lean constant's.
+  _Typed _elabInstanceArgs(InstanceArgsExpr e) {
+    final target = e.target;
+    // An operator's name means its form at an instance, unless a local, a
+    // declaration of this module or one an import exports takes it: the
+    // order of [_resolveName], where these come before the prelude.
+    final form =
+        target is NameExpr &&
+            _lookupLocal(target.name) == null &&
+            !_own.containsKey(target.name) &&
+            target.name != _currentName &&
+            module.imports.every((m) => env.exportsOf(m)[target.name] == null)
+        ? Prelude.instanceForms[target.name]
+        : null;
+    final qualified = target is FieldAccessExpr
+        ? _resolveQualified(target)
+        : null;
+    final _Resolved resolved;
+    if (form != null) {
+      resolved = _ResolvedConst(form.ref, flexibleLevels(form.type));
+    } else if (target is NameExpr) {
+      resolved = _resolveName(target.name, target.span);
+    } else if (qualified != null) {
+      resolved = qualified;
+    } else {
+      _fail(
+        SemanticCodes.unsupportedConstruct,
+        target.span,
+        "'${target.span.text}' takes no explicit instance: braces follow "
+        'the name of a constant (`max{i}(a, b)`)',
+      );
+    }
+    final (ref, type) = switch (resolved) {
+      _ResolvedConst(:final ref, :final type) ||
+      _ResolvedSelf(:final ref, :final type)
+          when !ref.isStd ||
+              Prelude.instanceForms.containsValue(Prelude.byRef(ref)) =>
+        (ref, type),
+      _ => _fail(
+        SemanticCodes.unsupportedConstruct,
+        target.span,
+        "'${target.span.text}' takes no explicit instance: only a "
+        "constant declared in ProofLang or imported from Lean does, and the "
+        "operators' forms `le`, `lt`, `max` and `min`",
+      ),
+    };
+    IrTerm term = IrConst(ref, span: target.span);
+    var rest = _unifier.whnf(_meta.instantiate(type));
+    var given = 0;
+    while (given < e.instances.length &&
+        rest is IrPi &&
+        rest.binder.info != BinderInfo.explicit) {
+      final IrTerm arg;
+      if (rest.binder.info == BinderInfo.implicit) {
+        arg = _meta.fresh(MVarOrigin.general, rest.binder.type);
+      } else {
+        arg = _elab(e.instances[given], expected: rest.binder.type).term;
+        given++;
+      }
+      term = IrApp(term, arg, span: e.span);
+      rest = _unifier.whnf(_meta.instantiate(instantiate(rest.body, arg)));
+    }
+    if (given < e.instances.length) {
+      _fail(
+        TypeCodes.tooManyArguments,
+        e.instances[given].span,
+        "too many instances: '${target.span.text}' has $given instance "
+        'parameter(s) before its explicit ones, given '
+        '${e.instances.length}',
+      );
+    }
+    return _instantiateImplicits((term: term, type: rest));
+  }
 
   /// [fn] applied to [args]. With [expected], the type the call must have,
   /// propagated first where an argument alone would solve an implicit
