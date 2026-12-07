@@ -271,10 +271,13 @@ final class ImportPrinter {
   /// application to implicit arguments only (printed as its head).
   Expr? _ascribed(Expr call, IrTerm head, List<IrTerm> args, _Scope scope) {
     if (head is! IrConst) return null;
-    final type = scope.declaredType(head.ref);
-    if (type == null || !hasUndeterminedImplicit(type, args.length)) {
-      return null;
-    }
+    final declared = scope.declaredType(head.ref);
+    if (declared == null) return null;
+    // A stated instance (`f{i}`, since 0.75.0) fixes the implicits its
+    // type mentions, as an explicit argument does: `PreorderToLE{x}`'s
+    // `α`, from `x: Preorder(α)`.
+    final type = _statedAsExplicit(declared, args);
+    if (!hasUndeterminedImplicit(type, args.length)) return null;
     var t = type;
     for (final a in args) {
       // A result family at its argument (`β(a')` at `β := λ _ ↦ γ → δ`)
@@ -299,6 +302,21 @@ final class ImportPrinter {
     }
   }
 
+  /// [type] with the instance binders [args] give a value (not a hole)
+  /// made explicit: what fixes the implicits for [hasUndeterminedImplicit]
+  /// when the instances are stated. For [_ascribed].
+  static IrTerm _statedAsExplicit(IrTerm type, List<IrTerm> args) {
+    if (args.isEmpty || type is! IrPi) return type;
+    final binder = type.binder;
+    final body = _statedAsExplicit(type.body, args.sublist(1));
+    final stated = binder.info == BinderInfo.instance && args.first is! IrHole;
+    return IrPi(
+      stated ? IrBinder(binder.name, binder.type) : binder,
+      body,
+      span: type.span,
+    );
+  }
+
   /// Whether [t] holds a hole (`_`). For [_ascribed].
   static bool _mentionsHole(IrTerm t) {
     var found = false;
@@ -320,7 +338,9 @@ final class ImportPrinter {
       case IrBVar(:final index):
         return NameExpr(_s, scope.nameOf(index));
       case IrConst(:final ref):
-        return NameExpr(_s, ref.name);
+        // An operator's form at an instance is spelled by the operator's
+        // name (`le`, `max`), which reads back as it with braces.
+        return NameExpr(_s, _instanceFormNames[ref] ?? ref.name);
       case IrSort(:final level):
         return switch (level.concrete) {
           0 => NameExpr(_s, 'Prop'),
@@ -352,11 +372,19 @@ final class ImportPrinter {
           for (var i = 0; i < args.length; i++)
             if (i >= mask.length || !mask[i]) args[i],
         ];
+        // Instances given, not left to search (since 0.75.0): `f{i}`.
+        final stated = head is IrConst
+            ? _statedInstances(head.ref, args, scope)
+            : const <IrTerm>[];
+        final callee = stated.isEmpty
+            ? _expr(head, scope)
+            : InstanceArgsExpr(_s, _expr(head, scope), [
+                for (final i in stated) _expr(i, scope),
+              ]);
         if (shown.isEmpty) {
           // Only implicit arguments (`OrderDual.toDual {α}`): ascribed too
           // when nothing else would fix them ([_ascribed]).
-          final bare = _expr(head, scope);
-          return _ascribed(bare, head, args, scope) ?? bare;
+          return _ascribed(callee, head, args, scope) ?? callee;
         }
         // Textbook notation for the prelude's congruence and factorial
         // (they elaborate back to these very constants).
@@ -383,7 +411,7 @@ final class ImportPrinter {
             );
           }
         }
-        final call = CallExpr(_s, _expr(head, scope), [
+        final call = CallExpr(_s, callee, [
           for (final a in shown) _expr(a, scope),
         ]);
         return _ascribed(call, head, args, scope) ?? call;
@@ -463,6 +491,50 @@ final class ImportPrinter {
     return head is IrConst &&
         head.ref.isStd &&
         Prelude.byRef(head.ref)?.kind == StdKind.type;
+  }
+
+  /// [Prelude.instanceForms]' constants → their ProofLang names (`LE.le`
+  /// → `le`). For [_expr]'s constants.
+  static final Map<ConstRef, String> _instanceFormNames = {
+    for (final MapEntry(key: name, value: e) in Prelude.instanceForms.entries)
+      e.ref: name,
+  };
+
+  /// The instance arguments of [ref]'s application to [args] that are
+  /// given, not holes (since 0.75.0), printed as `f{i₁, …}`: those of its
+  /// leading instance parameters, which the braces fill in order
+  /// (`doc/language_spec.md` §5.3). Empty when every instance is a hole.
+  ///
+  /// Throws [UnprintableIrError] where braces cannot say it: a given
+  /// instance after an explicit parameter, or after a hole (the braces
+  /// would fill that one first). For [_expr]'s applications.
+  static List<IrTerm> _statedInstances(
+    ConstRef ref,
+    List<IrTerm> args,
+    _Scope scope,
+  ) {
+    var type = scope.declaredType(ref) ?? Prelude.byRef(ref)?.type;
+    final stated = <IrTerm>[];
+    var leading = true;
+    var holeBefore = false;
+    for (final a in args) {
+      if (type is! IrPi) break;
+      final info = type.binder.info;
+      if (info == BinderInfo.explicit) leading = false;
+      if (info == BinderInfo.instance) {
+        if (a is IrHole) {
+          holeBefore = true;
+        } else if (!leading || holeBefore) {
+          throw UnprintableIrError(
+            'an instance of ${ref.name} given where braces cannot state it',
+          );
+        } else {
+          stated.add(a);
+        }
+      }
+      type = type.body;
+    }
+    return stated;
   }
 
   /// A level as the elaborator reads it back: `u`, `n`, `l + n`,

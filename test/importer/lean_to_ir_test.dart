@@ -916,10 +916,12 @@ void main() {
       expect(outcome.source, isNot(contains('λ x: α')));
     });
 
-    test('an operator two instances may provide is refused (0.57.0)', () {
+    test('an operator two instances may provide states its instance '
+        '(0.75.0; refused since 0.57.0)', () {
       // ∀ (α : Type) [x y : Preorder α] (a b : α),
       //   @LE.le α (@Preorder.toLE α x) a b: `a ≤ b` would mean whichever
-      // instance search picks, not ProofLang-stated.
+      // instance search picks, so the instance is stated, and so is `x`
+      // in it (`Preorder.toLE`'s own instance, which `y` may provide too).
       final r = LeanToIr(
         export(
           pi(
@@ -939,7 +941,7 @@ void main() {
                     bvar(3),
                     app(c('LE.le', [one]), [
                       bvar(4),
-                      app(c('Preorder.toLE', [one]), [bvar(4), bvar(3)]),
+                      app(c('Preorder.toLE'), [bvar(4), bvar(3)]),
                       bvar(1),
                       bvar(0),
                     ]),
@@ -950,11 +952,69 @@ void main() {
               'instImplicit',
             ),
           ),
+          [
+            // Preorder.toLE : {α : Type} → [self : Preorder α] → LE α
+            {
+              'name': 'Preorder.toLE',
+              'kind': 'definition',
+              'module': 'Mathlib.Order.Defs.PartialOrder',
+              'levelParams': <String>[],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'self',
+                  app(c('Preorder', [one]), [bvar(0)]),
+                  app(c('LE', [one]), [bvar(1)]),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
         ),
         module: 'X',
       ).convert();
-      expect(r.theorems, isEmpty);
-      expect('${r.problems}', contains('two instances may provide it'));
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('le{PreorderToLE{x}}(a, b)'));
+    });
+
+    test('a partial operator states its instance too (0.75.0)', () {
+      // ∀ (α : Type) (x y : LE α) (P : (α → α → Prop) → Prop),
+      //   P (@LE.le α x): `LE.ext`'s `x.le`, the relation itself, is
+      // `le{x}`.
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'x',
+              app(c('LE', [one]), [bvar(0)]),
+              pi(
+                'y',
+                app(c('LE', [one]), [bvar(1)]),
+                pi(
+                  'P',
+                  pi('r', pi('a', bvar(2), pi('b', bvar(3), prop)), prop),
+                  app(bvar(0), [
+                    app(c('LE.le', [one]), [bvar(3), bvar(2)]),
+                  ]),
+                ),
+                'instImplicit',
+              ),
+              'instImplicit',
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('P(le{x})'));
     });
 
     test('an explicit binder of a class is an instance (0.57.0)', () {
@@ -1273,9 +1333,20 @@ void main() {
         expect(r.theorems.single.ref.name, 'Mono_max');
       });
 
-      test('`max` at an instance built from the arguments is refused', () {
+      test('so does one named like an operator\'s instance form (0.75.0)', () {
+        // `LT.lt.le : True`: as `le` it would shadow `le{x}(a, b)`.
+        final r = LeanToIr(
+          exportOf('LT.lt.le', c('True'), const []),
+          module: 'X',
+        ).convert();
+        expect(r.theorems.single.ref.name, 'lt_le');
+      });
+
+      test('`max` at an instance built from the arguments states it '
+          '(0.75.0; refused before)', () {
         // ∀ (α : Type) (f : Nat → Max α) (a : α), @Max.max α (f 0) a a = a:
-        // `max(a, a)` would mean the instance Lean's search finds, not `f 0`.
+        // `max(a, a)` would mean the instance Lean's search finds, not `f 0`,
+        // so it is `max{f(0)}(a, a)`.
         final r = LeanToIr(
           exportOf(
             'X.t',
@@ -1307,28 +1378,42 @@ void main() {
           ),
           module: 'X',
         ).convert();
-        expect(r.theorems, isEmpty);
-        expect('${r.problems}', contains('Max.max at an instance built from'));
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('max{f(0)}(a, a) = a'));
+        // The prelude's class, no extern.
+        expect(outcome.source, isNot(contains('extern')));
       });
 
       // ∀ (α : Type) (a : α), @X.pickC α inst a = a, with `inst` a classical
       // instance (`Classical.dec…`, which Lean's search does not find
-      // outside `open Classical`) itself, or inside a λ (as a
-      // `DecidablePred` is written).
-      for (final (form, instance) in [
-        ('itself', app(c('Classical.decC'), [bvar(1)])),
+      // outside `open Classical`) itself, or inside another instance:
+      // stated (since 0.75.0; refused since 0.65.0), so Lean is given it.
+      // `Classical.decC : (α : Type) → X.C α`; `X.wrap : {α : Type} → Nat
+      // → X.C α` at `Classical.someNat : Nat`.
+      final decC = constant(
+        'Classical.decC',
+        pi('α', type, app(c('X.C'), [bvar(0)])),
+      );
+      final wrap = constant(
+        'X.wrap',
+        pi('α', type, pi('n', c('Nat'), app(c('X.C'), [bvar(1)])), 'implicit'),
+      );
+      final someNat = constant('Classical.someNat', c('Nat'));
+      for (final (form, instance, printed) in [
         (
-          'inside a λ',
-          {
-            'k': 'lam',
-            'n': 'n',
-            'bi': 'default',
-            't': c('Nat'),
-            'b': app(c('Classical.decC'), [bvar(2)]),
-          },
+          'itself',
+          app(c('Classical.decC'), [bvar(1)]),
+          'XPickC{ClassicalDecC(α)}(a) = a',
+        ),
+        (
+          'inside another term',
+          app(c('X.wrap'), [bvar(1), c('Classical.someNat')]),
+          'XPickC{(XWrap(ClassicalSomeNat): XC(α))}(a) = a',
         ),
       ]) {
-        test('a classical instance is refused, $form (0.65.0)', () {
+        test('a classical instance is stated, $form (0.75.0)', () {
           final pickC = constant(
             'X.pickC',
             pi(
@@ -1359,24 +1444,24 @@ void main() {
                   ]),
                 ),
               ),
-              [classC, pickC],
+              [classC, pickC, decC, wrap, someNat],
             ),
             module: 'X',
           ).convert();
-          expect(r.theorems, isEmpty);
-          expect(
-            '${r.problems}',
-            contains('X.pickC at a classical instance (Classical.decC)'),
-          );
+          expect(r.problems, isEmpty);
+          final outcome = importAndCheck(r);
+          expect(outcome.mismatches, isEmpty, reason: outcome.source);
+          expect(outcome.source, contains(printed));
         });
       }
 
       test('an imported definition at an instance built from the arguments '
-          'is refused (0.65.0)', () {
+          'states it (0.75.0; refused since 0.65.0)', () {
         // def X.pick {α : Type} [X.C α] (a : α) : α := a, and
         // ∀ (α : Type) (f : Nat → X.C α) (a : α), @X.pick α (f 0) a = a:
-        // its generated Lean leaves the instance to search, as an extern's
-        // (`propEquivPUnit`'s `@equivPUnit p (uniqueProp h)`).
+        // its generated Lean leaves an instance to search, as an extern's
+        // (`propEquivPUnit`'s `@equivPUnit p (uniqueProp h)`), so this one
+        // is stated, `pick{f(0)}(a)`.
         final pickType = pi(
           'α',
           type,
@@ -1452,8 +1537,10 @@ void main() {
           module: 'X',
         ).convert();
         expect(r.definitions.map((d) => d.ref.name), ['pick']);
-        expect(r.theorems, isEmpty);
-        expect('${r.problems}', contains('X.pick at an instance built from'));
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('pick{f(0)}(a) = a'));
       });
 
       test('a decidability instance built from the arguments is fine', () {
@@ -1708,10 +1795,12 @@ void main() {
         expect(outcome.source, contains('(XCoe(e, m, n): ℕ)'));
       });
 
-      test('an extern at one of two instance binders is refused (0.63.0)', () {
+      test('an extern at one of two instance binders states it (0.75.0; '
+          'refused since 0.63.0)', () {
         // X.toLE : {α : Type} → [self : Preorder α] → X.L α.
         // ∀ (α : Type) [a₁ a₂ : Preorder α], @X.toLE α a₁ = @X.toLE α a₂:
-        // as ProofLang, both sides would be `toLE` at the instance found.
+        // as ProofLang without braces, both sides would be `toLE` at the
+        // instance found (`Preorder.toLE_injective_iff`'s shape).
         final toLE = constant(
           'X.toLE',
           pi(
@@ -1751,8 +1840,10 @@ void main() {
           ),
           module: 'X',
         ).convert();
-        expect(r.theorems, isEmpty);
-        expect('${r.problems}', contains('two instances may provide it'));
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('XToLE{a₁} = XToLE{a₂}'));
       });
 
       // `X.mono : {α : Type} → [Preorder α] → (α → α) → Prop`, used in
@@ -1801,16 +1892,21 @@ void main() {
         expect(r.theorems, hasLength(1), reason: '${r.problems}');
       });
 
-      test('an extern beside the same family\'s class is refused', () {
+      test('an extern beside the same family\'s class states it (0.75.0; '
+          'refused before)', () {
         // A `LinearOrder` may provide the `Preorder` too.
         final r = LeanToIr(
           exportOf(monoTheorem('LinearOrder'), [mono]),
           module: 'X',
         ).convert();
-        expect('${r.problems}', contains('two instances may provide it'));
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('XMono{p}(f)'));
       });
 
-      test('two instances of a class with several arguments are refused', () {
+      test('two instances of a class with several arguments state theirs '
+          '(0.75.0; refused before)', () {
         // X.coe : {F α : Type} → [X.FunLike F α] → F → α.
         // ∀ (F α : Type) [i₁ i₂ : X.FunLike F α] (e : F),
         //   @X.coe F α i₁ e = @X.coe F α i₂ e
@@ -1870,8 +1966,10 @@ void main() {
           ),
           module: 'X',
         ).convert();
-        expect(r.theorems, isEmpty);
-        expect('${r.problems}', contains('two instances may provide it'));
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('XCoe{i₁}(e) = XCoe{i₂}(e)'));
       });
 
       test('an instance of a Prop class is never refused', () {
@@ -2107,7 +2205,8 @@ void main() {
         expect(outcome.mismatches, isEmpty, reason: outcome.source);
       });
 
-      test('a Prop class instance built from the arguments is refused', () {
+      test('a Prop class instance built from the arguments is stated '
+          '(0.75.0; refused before)', () {
         // As `apply_invFun_apply`'s `@invFun _ _ ⟨a⟩`: search builds no
         // `X.N α` from `a`. ∀ (α : Type) (a : α), X.pick α (X.N.mk a) a = a
         final propClass = constant('X.N', pi('α', type, prop));
@@ -2152,8 +2251,10 @@ void main() {
           ),
           module: 'X',
         ).convert();
-        expect(r.theorems, isEmpty);
-        expect('${r.problems}', contains('built from the arguments'));
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('XPick{XNMk(a)}(a) = a'));
       });
 
       test('a pair type is `×`, its projections `p.1` and `p.2`', () {
@@ -2843,7 +2944,8 @@ void main() {
     test('not at an instance built from the arguments', () {
       // `ofVal : {α} → [D α] → (v : α) → C α := fun α inst v => ⟨D.dget⟩`
       // at the theorem's `a` (`Equiv.ord_def`'s shape): search finds no such
-      // instance, so it stays refused rather than unfolded away.
+      // instance, so it is not unfolded away; since 0.75.0 it is stated
+      // (refused before).
       final r = LeanToIr(
         export(
           pi(
@@ -2896,8 +2998,12 @@ void main() {
         ),
         module: 'X',
       ).convert();
-      expect(r.theorems, isEmpty);
-      expect('${r.problems}', contains('built from the arguments'));
+      expect(r.problems, isEmpty);
+      expect(r.externs.map((e) => e.leanName), contains('X.C.get'));
+      expect(r.externs.map((e) => e.leanName), isNot(contains('X.D.dget')));
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('XCGet{XOfVal(a)}'));
     });
 
     test('not at an instance that is no instance or reducible', () {

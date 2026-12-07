@@ -430,7 +430,7 @@ Pratt parser (`lib/src/syntax/precedence.dart`).
 | 95 | unary `-` | prefix |
 | 100 | `^` | right |
 | 105 | `∘` | right |
-| 110 | call `f(x)`, index `a[i]`, field `a.x`, projection `p.1`, factorial `n!` | postfix |
+| 110 | call `f(x)`, explicit instance `f{i}`, index `a[i]`, field `a.x`, projection `p.1`, factorial `n!` | postfix |
 
 Consequences worth stating:
 
@@ -464,7 +464,7 @@ lambda   ::= 'λ' binder (',' binder)* '↦' expr
 ifExpr   ::= 'if' expr 'then' expr 'else' expr
 matchExpr::= 'match' expr (',' expr)* ':' NEWLINE INDENT (expr '↦' expr NEWLINE)+ DEDENT
 
-postfix  ::= atom ( '(' args? ')' | '[' expr ']' | '.' IDENT | '.' NAT | '!' )*
+postfix  ::= atom ( '(' args? ')' | '{' args '}' | '[' expr ']' | '.' IDENT | '.' NAT | '!' )*
 args     ::= expr (',' expr)*
 atom     ::= IDENT | NAT | DECIMAL | STRING | DURATION | 'true' | 'false'
            | '(' expr ')'                         -- grouping
@@ -511,6 +511,49 @@ How the parser decides ambiguous forms:
 - **The wildcard `_`.** In a `match` arm, `_` matches anything and binds
   nothing (`node(_, v, _) ↦ v`). A binder named `_` is never in scope, so
   `_` can never be referred to.
+- **Braces after an expression** are explicit instances (§5.3), never a set:
+  a set is never applied by juxtaposition, so `f{a}` had no other reading.
+
+### 5.3 Explicit instances
+
+An instance argument is normally found by Lean's instance search, and
+ProofLang does not write it. `f{i}` states it: `f` at the instance `i`.
+
+```
+-- Which of two orders: `x` and `y` both provide `≤` on α.
+theorem le_ext(α: Type, x: LE(α), y: LE(α)):
+    given:
+        h: ∀ a, b ∈ α: le{x}(a, b) ↔ le{y}(a, b)
+    prove: x = y
+
+-- An instance search would not build, from an argument `f: ℕ → Max(α)`.
+max{f(0)}(a, a) = a
+```
+
+- **Which parameters.** The braces fill the instance parameters (`[i: C(α)]`)
+  among the callee's leading implicit and instance ones, in order:
+  `f{i₁, i₂}` gives the first two. The implicit parameters are still
+  inferred. Giving more instances than the callee has is `PL3003`.
+- **Applied or not.** `f{i}(a, b)` is the call; `f{i}` alone is the
+  function at that instance, which can be passed on (`Monotone(max{i})`).
+- **Operators.** An operator has no place for braces: `a ≤{i} b` would read
+  `{i}` as a set. The order and lattice operators have names that take one:
+  `le{i}(a, b)` is `a ≤ b`, `lt{i}(a, b)` is `a < b`, `max{i}(a, b)` and
+  `min{i}(a, b)` (Mathlib's `⊔` and `⊓`) at instance `i` (of `LE(α)`,
+  `LT(α)`, `Max(α)`, `Min(α)`). `le` and `lt` take braces only; without
+  them, write `a ≤ b`.
+- **Lean.** `f{i}(a, b)` is `@f _ i a b`, every argument given by position.
+  So the callee's parameters must be Lean's: an `extern` imported from Lean
+  or written to match its constant, a ProofLang definition, or one of the
+  four prelude names above. Another prelude function, or a local, is
+  `PL2017`.
+- **Meaning.** An explicit instance is part of the term: `le{i}(a, b)` and
+  `a ≤ b` have different semantic hashes, even where search would find `i`.
+  Write it where search finds another instance or none: an instance built
+  from the arguments (`Subtype.semilatticeSup(Psup)`), or one of two that
+  both provide the operator (`LE.ext`'s `x` and `y`).
+- **Spacing.** `f {i}` is the same as `f{i}`; the canonical printer writes
+  no space.
 
 ## 6. Proof declarations
 

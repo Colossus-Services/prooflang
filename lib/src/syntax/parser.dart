@@ -1893,6 +1893,22 @@ final class Parser {
         _inCongruenceRight = outer;
         _expect(TokenKind.rParen, 'after the arguments');
         e = CallExpr(_spanFrom(start), e, args);
+      } else if (_accept(TokenKind.lBrace)) {
+        // `f{i}`: explicit instance arguments (since 0.75.0). A `{` never
+        // followed an expression before (a set is not applied by
+        // juxtaposition), so no earlier reading changes.
+        final outer = _inCongruenceRight;
+        _inCongruenceRight = false;
+        final instances = _parseExprList(TokenKind.rBrace);
+        _inCongruenceRight = outer;
+        if (instances.isEmpty) {
+          _fail(
+            ParseCodes.expectedExpression,
+            "expected an instance between '{' and '}', found ${_found()}",
+          );
+        }
+        _expect(TokenKind.rBrace, 'after the instances');
+        e = InstanceArgsExpr(_spanFrom(start), e, instances);
       } else if (_accept(TokenKind.bang)) {
         e = FactorialExpr(_spanFrom(start), e);
       } else if (_accept(TokenKind.lBracket)) {

@@ -180,6 +180,24 @@ final class CallExpr extends Expr {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitCall(this);
 }
 
+/// `f{i₁, i₂}` — [target] at the explicit instance arguments [instances]
+/// (since 0.75.0), which fill its leading instance parameters in order
+/// instead of instance search (`doc/language_spec.md` §5.3). Applied,
+/// `max{i}(a, b)`, it is the callee of a [CallExpr].
+final class InstanceArgsExpr extends Expr {
+  final Expr target;
+  final List<Expr> instances;
+
+  InstanceArgsExpr(super.span, this.target, List<Expr> instances)
+    : instances = _frozen(instances);
+
+  @override
+  Map<String, Object?> get fields => {'target': target, 'instances': instances};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitInstanceArgs(this);
+}
+
 /// `a[i]`.
 final class IndexExpr extends Expr {
   final Expr target;

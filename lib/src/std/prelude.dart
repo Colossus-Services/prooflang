@@ -829,6 +829,58 @@ abstract final class Prelude {
     kind: StdKind.type,
   );
 
+  /// The order and lattice operators' classes (since 0.75.0): what an
+  /// explicit instance of `≤`, `<`, `max` or `min` is
+  /// ([instanceForms]). Lean's own, `LE.{u} (α : Type u)`.
+  static final List<StdEntry> operatorClasses = [
+    for (final c in const ['LE', 'LT', 'Max', 'Min'])
+      _class(c, 'Mathlib.Order.Basic'),
+  ];
+
+  /// The ProofLang name of an operator → its form at an explicit instance
+  /// (since 0.75.0, `doc/language_spec.md` §5.3): Lean's class field with
+  /// its own binders, `LE.le {α : Type u} [self : LE α] (a b : α) : Prop`,
+  /// so `le{i}(a, b)` is `@LE.le _ i a b` by position. Reached only with
+  /// braces (no alias: `le(a, b)` is no second spelling of `a ≤ b`, and
+  /// `max(a, b)` stays the prelude's [max] at the instance search finds).
+  static final Map<String, StdEntry> instanceForms = {
+    for (final (name, cls, relation) in const [
+      ('le', 'LE', true),
+      ('lt', 'LT', true),
+      ('max', 'Max', false),
+      ('min', 'Min', false),
+    ])
+      name: StdEntry(
+        ref: ConstRef.std('$cls.${name.toLowerCase()}'),
+        aliases: const [],
+        type: _classFieldType(cls, relation: relation),
+        leanName: '$cls.$name',
+        kind: StdKind.function,
+        leanImports: const ['Mathlib.Order.Basic'],
+      ),
+  };
+
+  /// `{α: Type(u)} → [self: cls(α)] → α → α → R`, `R` `Prop` for a
+  /// [relation], else `α`: a binary operator's class field. For
+  /// [instanceForms].
+  static IrTerm _classFieldType(String cls, {required bool relation}) => IrPi(
+    const IrBinder('α', _typeU, info: BinderInfo.implicit),
+    IrPi(
+      IrBinder(
+        'self',
+        IrApp(IrConst(ConstRef.std(cls)), const IrBVar(0, 'α')),
+        info: BinderInfo.instance,
+      ),
+      IrPi(
+        const IrBinder('a', IrBVar(1, 'α')),
+        IrPi(
+          const IrBinder('b', IrBVar(2, 'α')),
+          relation ? IrSort.prop : const IrBVar(3, 'α'),
+        ),
+      ),
+    ),
+  );
+
   static final List<StdEntry> entries = List.unmodifiable([
     nat,
     int_,
@@ -932,6 +984,8 @@ abstract final class Prelude {
       ('LinearOrder', 'Mathlib.Order.Basic'),
     ])
       _class(c, import),
+    ...operatorClasses,
+    ...instanceForms.values,
   ]);
 
   /// `List(α)` at the bound variable [index]: a constructor's types below.

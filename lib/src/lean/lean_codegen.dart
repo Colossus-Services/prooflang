@@ -2007,7 +2007,9 @@ final class _ModuleWriter {
   /// late.
   bool _needsExplicitForm(IrTerm t, {bool appliedFurther = false}) {
     final (head, args) = appSpine(t);
-    if (head is! IrConst || args.isEmpty || head.ref.isStd) return false;
+    if (head is! IrConst || args.isEmpty) return false;
+    if (_givesInstance(head.ref, args)) return true;
+    if (head.ref.isStd) return false;
     if (_explicitArgs(head.ref, args).isNotEmpty) return false;
     var type = gen.typeOf(head.ref);
     var instanceHole = false;
@@ -2025,6 +2027,21 @@ final class _ModuleWriter {
       type = type.body;
     }
     return !instanceHole || family || appliedFurther;
+  }
+
+  /// Whether [args], applied to [ref], give an instance parameter a value
+  /// (since 0.75.0: `f{i}`, `doc/language_spec.md` §5.3), not a hole for
+  /// instance search: Lean takes it only in the `@f _ i a b` form, every
+  /// argument by position (the elaborator allows `f{i}` only where the
+  /// parameters are the Lean constant's). For [_needsExplicitForm].
+  bool _givesInstance(ConstRef ref, List<IrTerm> args) {
+    var type = gen.typeOf(ref);
+    for (final a in args) {
+      if (type is! IrPi) return false;
+      if (type.binder.info == BinderInfo.instance && a is! IrHole) return true;
+      type = type.body;
+    }
+    return false;
   }
 
   /// How many parameters [ref]'s type declares (its leading Πs), or null
