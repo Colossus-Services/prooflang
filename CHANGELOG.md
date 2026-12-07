@@ -23,6 +23,21 @@ each verified by Lean.
 - **Lean output:** a local of a type with implicit binders, applied to
   every argument as the IR has it, is `@motive a b h`; a λ keeps its
   binder kind (`fun {α : Type} => …`).
+- **Review fixes:**
+  - the introduced λ's variable is inaccessible, as Lean's: `n + 1`
+    against `{n: ℕ} → ℕ` keeps the outer `n`;
+  - no λ is introduced for a local whose own type (unfolded) already has
+    the implicit binder, nor kept when the term under it leaves a
+    metavariable unsolved (rolled back);
+  - a bare hypothesis keeps its implicit binders (no `h(?x)`);
+  - a written λ gets the implicit λ too, as Lean's `fun a => a` does;
+  - the Lean output knows `have`, `intro` and `suppose` binders' types
+    (`@h …`), and an inductive's parameters in its constructors;
+  - the import printer hides a local's instance arguments too, and
+    reports an implicit one no explicit argument follows instead of
+    dropping it.
+  Not yet: `obtain`, `cases` and induction-hypothesis binders of such a
+  type in a structured proof.
 
 ## 0.78.0
 

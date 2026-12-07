@@ -1070,6 +1070,26 @@ void main() {
       expect('${r.problems}', contains('applied to 5 arguments (expected 4)'));
     });
 
+    test('a local applied to implicit arguments only is reported, not '
+        'misread (0.79.0)', () {
+      // ∀ (f : {n : Nat} → Nat), f 3 = f 3: `f` alone would read back as
+      // `f(?n)`, the `3` lost; no ProofLang spelling gives it.
+      final f3 = app(bvar(0), [
+        {'k': 'nat', 'v': '3'},
+      ]);
+      final r = LeanToIr(
+        export(
+          pi(
+            'f',
+            pi('n', c('Nat'), c('Nat'), 'implicit'),
+            app(c('Eq', [one]), [c('Nat'), f3, f3]),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(() => importAndCheck(r), throwsA(isA<UnprintableIrError>()));
+    });
+
     test('a partial operator states its instance too (0.75.0)', () {
       // ∀ (α : Type) (x y : LE α) (P : (α → α → Prop) → Prop),
       //   P (@LE.le α x): `LE.ext`'s `x.le`, the relation itself, is

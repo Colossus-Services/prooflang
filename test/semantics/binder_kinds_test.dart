@@ -170,6 +170,38 @@ definition pick2 → {α: Type} → (a: α) → α: pick
       expect(lean, contains('fun {α : Type} =>'));
     });
 
+    test('the introduced λ captures no name of the term', () {
+      // `n + 1` against `{n: ℕ} → ℕ` is the outer `n` plus one: the λ's
+      // variable is inaccessible, as Lean's.
+      final c = compileOne('definition k(n: ℕ) → ({n: ℕ} → ℕ): n + 1\n');
+      // (The type's own `{n}` shadows the parameter: a warning, rightly.)
+      expect(c.diagnostics.where((d) => d.isError), isEmpty);
+      final k = declNamed(c, 'M', 'k') as IrDefinition;
+      final lam = k.value as IrLam;
+      // The body mentions the parameter (BVar 1 under the λ), not BVar 0.
+      expect(hasLooseBVar(lam.body, 0), isFalse);
+      expect(hasLooseBVar(lam.body, 1), isTrue);
+    });
+
+    test('a hypothesis of the very implicit type is given as it is', () {
+      // `h: ∀ {x}: P(x)` where `∀ {x}: P(x)` is expected, and through a
+      // definition of that type: no λ, which `h` alone would not fit.
+      expectClean(
+        compileOne('''
+definition Foo(α: Type, P: α → Prop) → Prop: ∀ {x: α}: P(x)
+definition a(α: Type, P: α → Prop, h: ∀ {x: α}: P(x)) → (∀ {x: α}: P(x)): h
+definition b(α: Type, P: α → Prop, h: Foo(α, P)) → (∀ {x: α}: P(x)): h
+'''),
+      );
+    });
+
+    test('a written λ takes the explicit binders after the implicit', () {
+      // Lean's `fun a => a` against `{α : Type} → α → α`.
+      expectClean(
+        compileOne('definition id2 → ({α: Type} → (a: α) → α): λ a ↦ a\n'),
+      );
+    });
+
     test('against an implicit ∀, a term is read under its binder', () {
       // `propext` as `∀ {a, b: Prop}: (a ↔ b) → a = b`: `Iff.eq`.
       expectClean(

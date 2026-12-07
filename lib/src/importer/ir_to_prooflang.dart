@@ -411,6 +411,23 @@ final class ImportPrinter {
           IrBVar(:final index) => _implicitMask(scope.typeOf(index)),
           _ => const <bool>[],
         };
+        // A local's hidden argument is filled by the elaborator only before
+        // an explicit one (`h(a)`; a bare `h` keeps its `⦃x⦄`): one with no
+        // explicit argument after it cannot be written.
+        if (head is IrBVar) {
+          var lastShown = -1;
+          for (var i = 0; i < args.length; i++) {
+            if (i >= mask.length || !mask[i]) lastShown = i;
+          }
+          for (var i = lastShown + 1; i < args.length && i < mask.length; i++) {
+            if (mask[i]) {
+              throw UnprintableIrError(
+                'a local applied to an implicit argument no explicit one '
+                'follows',
+              );
+            }
+          }
+        }
         final shown = [
           for (var i = 0; i < args.length; i++)
             if (i >= mask.length || !mask[i]) args[i],
@@ -558,19 +575,17 @@ final class ImportPrinter {
   }
 
   /// For each binder of [type] read as a function (`∀`, Π, `→`, since
-  /// 0.79.0 applicable alike), whether it is implicit or strict implicit:
-  /// an argument the elaborator fills, as Lean does, before an explicit
-  /// one. For [_expr]'s applications of a local.
+  /// 0.79.0 applicable alike), whether it is implicit, strict implicit or
+  /// an instance: an argument the elaborator fills, as Lean does, before
+  /// an explicit one (an instance as a hole). For [_expr]'s applications
+  /// of a local.
   static List<bool> _implicitMask(IrTerm type) {
     final mask = <bool>[];
     var t = type;
     while (true) {
       final f = t is IrPi ? t : propositionAsFunction(t);
       if (f is! IrPi) return mask;
-      mask.add(
-        f.binder.info == BinderInfo.implicit ||
-            f.binder.info == BinderInfo.strictImplicit,
-      );
+      mask.add(f.binder.info != BinderInfo.explicit);
       t = f.body;
     }
   }

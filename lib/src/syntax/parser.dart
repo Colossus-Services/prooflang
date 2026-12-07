@@ -2139,8 +2139,6 @@ final class Parser {
     return _peek(i).kind == TokenKind.colon;
   }
 
-  /// `{}`, `{a, b}`, `{x ∈ S | P}` / `{x | P}` / `{x: T | P}`, or the image
-  /// `{f(x) | x ∈ S}`.
   /// After `{` (and, [ascii], `{{`) or `⦃`: `x, y: α}` (`}}`, `⦄`) `→ β`,
   /// an implicit or ([strict]) strict-implicit Π type (since 0.79.0), as
   /// `(x: α) → β` is an explicit one; Lean's `{x : α} → β`. Null (the
@@ -2178,6 +2176,9 @@ final class Parser {
     return DependentTypeExpr(_spanFrom(start), DependentKind.pi, binder, body);
   }
 
+  /// `{}`, `{a, b}`, `{x ∈ S | P}` / `{x | P}` / `{x: T | P}`, or the image
+  /// `{f(x) | x ∈ S}`; since 0.79.0 also an implicit Π type, `{x: α} → β`
+  /// or `{{x: α}} → β` ([_tryImplicitPi]).
   Expr _parseBraces() {
     final open = _advance(); // '{'
     final start = open.span.start;

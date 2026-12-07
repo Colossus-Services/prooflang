@@ -695,9 +695,9 @@ final class _ModuleWriter {
           ].join(' ');
           _line('inductive $name$binders$typeText where');
           for (final c in constructors) {
-            final inner = _Scope([
-              for (var i = 0; i < scope.length; i++) scope.nameAt(i),
-            ]);
+            // The parameters' scope, with what it knows of their types
+            // (an implicit-typed `motive` applied in a field: `@motive …`).
+            final inner = scope.copy();
             final fields = _binders(c.fields, inner);
             final result = c.result == null ? applied : _term(c.result!, inner);
             _line('  | ${LeanNames.component(c.name)}$fields : $result');
@@ -1382,7 +1382,9 @@ final class _ModuleWriter {
               final statement = _term(h.statement, inner);
               // The claim's own proof sees the earlier steps, not itself.
               final before = inner;
-              inner = inner.child(h.name);
+              // Its type known (since 0.79.0): `h: ∀ {x}: …` applied in a
+              // later step is `@h x …`.
+              inner = inner.child(h.name, type: h.statement);
               final name = inner.last;
               _claimRegion(h.span, leanName, 'claim ${h.name}', () {
                 _line('${pad}have $name : $statement := by');
@@ -1398,7 +1400,7 @@ final class _ModuleWriter {
             case IntroPlan(:final entries):
               final names = <String>[];
               for (final e in entries) {
-                inner = inner.child(e.binder.name);
+                inner = inner.child(e.binder.name, type: e.binder.type);
                 names.add(inner.last);
               }
               _line('${pad}intro ${names.join(' ')}');
@@ -1427,7 +1429,7 @@ final class _ModuleWriter {
             case UsePlan(:final witness):
               _line('${pad}refine ⟨${_term(witness, inner)}, ?_⟩');
             case SupposePlan(:final entry):
-              inner = inner.child(entry.binder.name);
+              inner = inner.child(entry.binder.name, type: entry.binder.type);
               // `h : ¬G` exactly, as ProofLang and the native proof state it:
               // Batteries' `by_contra h` gives `h : q` on a goal `¬q`.
               _line(
@@ -2420,6 +2422,10 @@ final class _Scope {
 
   /// Pushes a structure field, whose Lean name must stay exactly as declared.
   void pushExact(String name) => _names.add(LeanNames.component(name));
+
+  /// A copy to push onto without changing this scope: names and what is
+  /// known of their types.
+  _Scope copy() => _Scope([..._names], {..._implicitTyped});
 
   /// A new scope with one more binder (for terms; does not mutate this one).
   _Scope child(String name, {IrTerm? type}) {
