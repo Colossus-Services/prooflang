@@ -148,9 +148,11 @@ final class Environment {
   final Map<ConstRef, IrTerm> _unfoldingsCache = {};
 
   /// What transparent extern [ref] unfolds to, as `λ params, value` (since
-  /// 0.65.0; the elaborator's unifier unfolds it); null for any other
-  /// constant.
+  /// 0.65.0; the elaborator's unifier unfolds it), or a prelude entry's
+  /// Lean definition (`StdEntry.unfolding`, since 0.73.0: `Surjective`,
+  /// `Bijective`); null for any other constant.
   IrTerm? unfolding(ConstRef ref) {
+    if (ref.isStd) return Prelude.byRef(ref)?.unfolding;
     if (_unfoldingsCache[ref] case final cached?) return cached;
     final e = extern(ref);
     final value = e?.value;

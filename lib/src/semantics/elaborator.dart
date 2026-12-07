@@ -4247,6 +4247,16 @@ final class _ModuleElaborator {
   IrSort _sortOf(IrTerm type) {
     final t = _unifier.whnf(_meta.instantiate(type));
     if (t is IrSort) return IrSort(t.level.succ());
+    // A local type (`α: Type(u)`, since 0.73.0): its own type, not `Type`.
+    // `(a: α) → Decidable(…)` is then at `Sort(max(u + 1, 1))`, as Lean
+    // has `DecidableRel`'s, not at `Type`.
+    if (t is IrFVar) {
+      final local = _localType(t.id);
+      final sort = local == null
+          ? null
+          : _unifier.whnf(_meta.instantiate(local));
+      if (sort is IrSort) return sort;
+    }
     if (t is IrConst) {
       final info = env[t.ref];
       final ty = info == null ? null : _unifier.whnf(info.type);
@@ -4335,6 +4345,19 @@ final class _ModuleElaborator {
         final function = IrPi(IrBinder('x', _meta.fresh()), _meta.fresh());
         if (_unifier.unify(type, function)) {
           type = _unifier.whnf(_meta.instantiate(type));
+        }
+      }
+      // A type that unfolds to a function's (since 0.73.0): a hypothesis
+      // `h: Surjective(f)` (`∀ b, ∃ a, f(a) = b`) applied to `y`, or `H:
+      // DecidableRel(r)` to two arguments, as Lean's elaborator unfolds it.
+      // Its own leading implicit and instance binders are then inserted
+      // before the argument is bound, as Lean's `h b` inserts `?y` for an
+      // unfolded `{y} → …`.
+      if (type is! IrPi) {
+        if (_unifier.whnfUnfolded(type) case final IrPi function) {
+          final t = _instantiateImplicits((term: term, type: function));
+          term = t.term;
+          type = _unifier.whnf(_meta.instantiate(t.type));
         }
       }
       if (type is! IrPi) {

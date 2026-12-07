@@ -212,7 +212,10 @@ final class IrValidator {
       case IrApp(:final fn, :final arg):
         final ft = _infer(fn);
         if (ft == null) return null;
-        final pi = _unifier.whnf(ft);
+        // Unfolded where it is no Π, as the elaborator applies it (since
+        // 0.73.0: `h: Surjective(f)` applied to `y`).
+        var pi = _unifier.whnf(ft);
+        if (pi is! IrPi) pi = _unifier.whnfUnfolded(ft);
         if (pi is! IrPi) {
           _problem('applying a non-function of type ${_printer.term(ft)}');
           return null;

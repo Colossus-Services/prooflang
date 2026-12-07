@@ -256,12 +256,33 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - With it, `EquivLike.toEquiv` checks: `Mathlib.Logic.Equiv.Defs` imports
   172 theorems and 26 definitions, 1797 theorems across thirteen modules.
 
+**Done in 0.73.0:**
+- **Unfolding where a shape is needed:** a hypothesis whose type unfolds
+  to a function's is applied (`h: Surjective(f)` to `b`, `H:
+  DecidableRel(r)`); the prelude's `Surjective` and `Bijective` unfold to
+  Lean's definitions; an extern's unfolding inlines the reducible
+  definitions it meets (`DecidableLE` → `DecidableRel` → `(a b) →
+  Decidable (a ≤ b)`).
+- **Universe levels:** a Π over a local type is at that type's universe,
+  and sort levels compare up to `max` operand order (the `DecidablePred`
+  mismatch of 0.71.0).
+- **Lean's generated declarations** (`noConfusion`, `ctorIdx`,
+  `congr_simp`, `hcongr_N`) are skipped.
+- `Mathlib.Logic.Function.Basic` imports 205 theorems and 9 definitions:
+  1798 theorems across thirteen modules.
+- **Measured before choosing it:** of the 62 declarations of the suite
+  that did not re-elaborate, universe levels explained 3 or 4, so level
+  tracking stays below; unfolding at use was the largest fixable group.
+
 **Remaining:**
+- an instance passed explicitly (`Preorder.toLE_injective`'s
+  `@Preorder.toLE α`) or built from the arguments (`Equiv.ord_def`,
+  `Subtype.coe_sup`): no ProofLang spelling yet
 - `imax` levels that do not reduce; structure projections (no module of
   the suite has needed them)
 - a theorem whose universe level its use loses (`ULift.down_up`, so
-  `Equiv.ulift`): ProofLang constants carry no levels; nor levels to agree
-  (`DecidablePred`'s `Sort (max 1 u)`, which the checker computes as `Type`)
+  `Equiv.ulift`): ProofLang constants carry no levels (3 or 4 of the
+  suite's refusals, measured in 0.73.0)
 - a definition of a Π type with implicit or instance binders
   (`Set.decidableSetOf`): `(x: T) →` has no implicit form
 - an instance two instances in scope may provide (`BEq`)
