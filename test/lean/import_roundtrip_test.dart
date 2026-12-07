@@ -94,8 +94,10 @@ void main() {
     // at any universe. Not: `max`/`min` at an instance built from the
     // arguments (`Subtype.semilatticeSup`). 97 since 0.61.0 (pairs). 99
     // since 0.65.0, as Function.Basic. 103 since 0.69.0, as Function.Basic.
-    // 107 since 0.71.0, as Logic.Basic.
-    'Mathlib.Order.Lattice': (theorems: 107, definitions: 0),
+    // 107 since 0.71.0, as Logic.Basic. 111 since 0.74.0: a coercion's
+    // result family solved by approximation is the other side as written
+    // (`toDual_sup`'s `⇑toDual (a ⊔ b) : αᵒᵈ`), not unfolded first.
+    'Mathlib.Order.Lattice': (theorems: 111, definitions: 0),
     // Since 0.61.0 (0.60.0 wrote nothing: one set builder had no ProofLang
     // spelling, which stopped the whole import): `{x: T | P}` prints, a
     // declaration that cannot be printed is dropped on its own, `p.1`
@@ -106,8 +108,9 @@ void main() {
     // `OrderDual`, now a transparent extern (`unfolds to α`).
     'Mathlib.Order.Monotone.Basic': (theorems: 139, definitions: 0),
     // Since 0.61.0: Lean's `Prod α β` is ProofLang's `α × β`. 41 since
-    // 0.63.0, as Function.Basic.
-    'Mathlib.Data.Prod.Basic': (theorems: 41, definitions: 1),
+    // 0.63.0, as Function.Basic. 49 since 0.74.0: an unapplied `Prod.fst`
+    // (`Injective Prod.fst`, `Prod.fst ∘ f`) is `λ p ↦ p.1`, not an extern.
+    'Mathlib.Data.Prod.Basic': (theorems: 49, definitions: 1),
     // Since 0.64.0 (0.63.0 imported 9 of its theorems): a Lean name with
     // a part that is no ProofLang identifier is quoted (`extern BoolTrue →
     // Bool = "Bool.true"`).

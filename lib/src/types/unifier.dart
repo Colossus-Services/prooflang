@@ -347,7 +347,11 @@ final class Unifier {
     if (_pattern(y, locals: true) case (final m, final vars)) {
       if (_assignPattern(m, vars, x) case final ok?) return ok;
     }
-    if (_unfoldAndRetry(x, y)) return true;
+    // Not against a metavariable applied to arguments (since 0.74.0): its
+    // approximation below takes the other side as written, as Lean's does.
+    // Unfolding first solved `?β (e x)` against `OrderDual(α)` as `λ _ ↦
+    // α` (`toDual_sup`'s `⇑toDual (a ⊔ b)`), another family than Lean's.
+    if (!_isFlex(x) && !_isFlex(y) && _unfoldAndRetry(x, y)) return true;
     meta.rollback(mark);
     // Membership in a set builder is its predicate (since 0.71.0): `a ∈ {x
     // | P}` is `P[a]` in Lean by unfolding (`Set.mem_setOf_eq` is `rfl`), as
@@ -362,6 +366,13 @@ final class Unifier {
     }
     // A last resort (since 0.69.0): Lean's constant approximation.
     return _constantApproximation(x, y) || _constantApproximation(y, x);
+  }
+
+  /// Whether [t] is an unassigned metavariable applied to arguments (`?β
+  /// (e x)`): what [_constantApproximation] solves. For [_unify].
+  bool _isFlex(IrTerm t) {
+    final (head, args) = appSpine(t);
+    return args.isNotEmpty && head is IrMVar && !meta.isAssigned(head.id);
   }
 
   /// `P[a]` when [t] is `a ∈ {x: T | P}` (a set builder with no bound,

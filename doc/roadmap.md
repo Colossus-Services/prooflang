@@ -274,7 +274,16 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   that did not re-elaborate, universe levels explained 3 or 4, so level
   tracking stays below; unfolding at use was the largest fixable group.
 
+**Done in 0.74.0:**
+- `Prod.fst`/`Prod.snd` unapplied import as `λ p ↦ p.1`/`p.2`:
+  `Mathlib.Data.Prod.Basic` imports 49 theorems.
+- A coercion's result family solved by approximation keeps the other side
+  as written (`toDual_sup`): `Mathlib.Order.Lattice` imports 111.
+- 1810 theorems across thirteen modules.
+
 **Remaining:**
+- a projection of a constructor to reduce (`PLift.down (PLift.up x)`),
+  implicit λs against a `∀` (`Iff.eq`)
 - an instance passed explicitly (`Preorder.toLE_injective`'s
   `@Preorder.toLE α`) or built from the arguments (`Equiv.ord_def`,
   `Subtype.coe_sup`): no ProofLang spelling yet
