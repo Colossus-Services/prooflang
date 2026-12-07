@@ -1,3 +1,37 @@
+## 0.78.0
+
+Re-elaboration fixes: 1871 theorems across thirteen modules (1868), each
+verified by Lean.
+
+- **A constant used as a function of its instance** (`Function.Injective
+  (@Preorder.toLE α)`) imports as `λ i: Preorder(α) ↦ PreorderToLE{i}`,
+  equal by η. Before, the instance was a hole, so `PreorderToLE` read
+  back as a value of `LE(α)`, not a function. `Mathlib.Order.Basic`
+  imports 237 theorems (234): `Preorder.toLE_injective`,
+  `PartialOrder.toPreorder_injective`,
+  `LinearOrder.toPartialOrder_injective`.
+- **The checker unfolds non-recursive definitions** where a comparison
+  fails or a function type is needed, as Lean's elaborator does
+  (`type_system.md` §4): `Order.Preimage(f, s)(x, y)` is `s(f(x), f(y))`,
+  so `Order.Preimage.decidable` imports (3 definitions, 2 before). A
+  recursive or mutual definition never unfolds.
+- **`¬p` meets `p → False`,** Lean's definition of `Not`:
+  `Classical.choice_of_byContradiction'` imports
+  (`Mathlib.Basic.Logic.Basic`, 6 definitions).
+- **Review fixes:**
+  - definitions do not unfold where the checker stands in for instance
+    search (a `Membership` instance's collection type), as Lean's search
+    sees through no `def`;
+  - a definition whose body holds a hole (an instance left to Lean) does
+    not unfold, since a hole would match anything;
+  - the λ over an instance parameter is at the use's universe levels, and
+    a parameter type that does not convert keeps the hole (and the
+    externs it added are removed) instead of refusing the declaration;
+  - the unifier's docs say what unfolds, and where Lean checks it.
+- **Not yet:** `DecidableEq(α)` unfolding (the prelude has no `Decidable`);
+  an operator unfolded through its instance (`Subtype.decidableLE`); `\`
+  on functions; `∈` on `Option`.
+
 ## 0.77.0
 
 Binder kinds: 1868 theorems across thirteen modules (1855), each verified

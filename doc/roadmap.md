@@ -313,7 +313,20 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   refusing them.
 - 1868 theorems across thirteen modules.
 
+**Done in 0.78.0:**
+- A constant used as a function of its instance (`@Preorder.toLE α`)
+  imports as `λ i: Preorder(α) ↦ PreorderToLE{i}`; the checker unfolds
+  non-recursive definitions (`Order.Preimage`) and meets `¬p` with `p →
+  False`.
+- 1871 theorems across thirteen modules.
+
 **Remaining:**
+- `DecidableEq(α)` to unfold to `(a, b: α) → Decidable(a = b)`
+  (`Function.Injective.decidableEq`, `decidableEq_of_subsingleton`): the
+  prelude has no `Decidable` to unfold to
+- an operator unfolded through its instance (`≤` on a subtype:
+  `Subtype.decidableLE`/`LT`); `\` on functions (`Pi.sdiff_def`); `∈` on
+  `Option`
 - an implicit binder in a Π type of data (`(f : ∀ {i}, α i → β i)`,
   `Relation.ReflTransGen.trans_induction_on`): `{x: α} → β` is no type
   form yet
@@ -324,8 +337,6 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - an instance to state after an explicit parameter (`DecidableLE (α)
   [LE α]`'s, `Function.Injective.linearOrder`): braces fill the leading
   ones only
-- an instance passed where the explicit form does not re-elaborate
-  (`Preorder.toLE_injective` and its two siblings, `Subtype.decidableLE`)
 - `imax` levels that do not reduce; structure projections (no module of
   the suite has needed them)
 - a theorem whose universe level its use loses (`ULift.down_up`, so

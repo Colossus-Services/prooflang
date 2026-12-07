@@ -881,8 +881,9 @@ final class LeanToIr {
   }
 
   /// Undoes the externs created since [_externs] had [length] entries: a
-  /// conversion that failed adds none. For [_definition] and (since
-  /// 0.73.0, which lets an unfolding add an inductive type) [_unfolding].
+  /// conversion that failed adds none. For [_definition], (since 0.73.0,
+  /// which lets an unfolding add an inductive type) [_unfolding] and
+  /// (since 0.78.0) [_instanceFunction].
   void _removeExternsFrom(int length) {
     for (final e in _externs.sublist(length)) {
       _externByLean.remove(e.leanName);
@@ -1946,7 +1947,62 @@ final class LeanToIr {
       if (hole) _refuseClassicalInstance(head.name, explicit[i]);
       fn = IrApp(fn, hole ? const IrHole() : _term(explicit[i], s));
     }
+    if (known == null &&
+        std == null &&
+        instances.length > explicit.length &&
+        instances[explicit.length]) {
+      return _instanceFunction(head, args, fn, s) ?? fn;
+    }
     return fn;
+  }
+
+  /// [head] applied to [args] (as IR, [fn]) up to an instance parameter,
+  /// which a term of Lean's takes only when the constant is used as a
+  /// function of its instance (`Function.Injective (@Preorder.toLE α)`): η-
+  /// expanded over it, `λ i: Preorder(α) ↦ PreorderToLE{i}`, the instance
+  /// stated (since 0.78.0; before, a hole left `PreorderToLE` a value of
+  /// `LE(α)`, and the statement did not re-elaborate). Equal to Lean's by
+  /// η, which the hash and the checker have. Null when the parameter's
+  /// type is not known or does not convert (the application then keeps
+  /// its hole, as before 0.78.0). For [_app]'s externs and definitions.
+  IrTerm? _instanceFunction(
+    LeanConst head,
+    List<LeanExpr> args,
+    IrTerm fn,
+    _Scope s,
+  ) {
+    final c = export.constants[head.name];
+    // At the use's universe levels (`@C.{u_1} α`): the constant's own
+    // (`u`) are no level of the declaration's.
+    if (c == null || c.levelParams.length != head.levels.length) return null;
+    // The instance parameter's type, at [args]: the Lean constant's Π
+    // binder after them.
+    LeanExpr? t = leanSubstLevels(c.type, {
+      for (var i = 0; i < c.levelParams.length; i++)
+        c.levelParams[i]: head.levels[i],
+    });
+    for (var i = 0; i < args.length; i++) {
+      if (t is! LeanPi) return null;
+      t = t.body;
+    }
+    if (t is! LeanPi) return null;
+    // Under the binders of [args]: those, in order (`x₁ := args[0]`).
+    final binderType = leanInstantiate(t.type, args);
+    final externsBefore = _externs.length;
+    final IrTerm domain;
+    try {
+      domain = _term(binderType, s);
+    } on _Unsupported {
+      // What the failed conversion added goes with it.
+      _removeExternsFrom(externsBefore);
+      return null;
+    }
+    final inner = s.child('i', domain, instance: true);
+    final i = inner.innermost;
+    return IrLam(
+      IrBinder(i, domain, info: BinderInfo.instance),
+      IrApp(shiftLooseBVars(fn, 1), IrBVar(0, i)),
+    );
   }
 
   /// The class projection [head] (`DFunLike.coe`) applied to [args], with

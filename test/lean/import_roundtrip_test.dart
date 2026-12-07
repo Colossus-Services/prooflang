@@ -95,7 +95,11 @@ void main() {
     // (`LT.lt.le`) is `lt_le`, no longer shadowing `le{x}`.
     // 234 since 0.77.0: implicit `∀` binders and implicit class
     // parameters.
-    'Mathlib.Order.Basic': (theorems: 234, definitions: 2),
+    // 237 and 3 since 0.78.0: a constant used as a function of its
+    // instance is `λ i ↦ PreorderToLE{i}` (`Preorder.toLE_injective` and
+    // siblings), and a definition unfolds in the checker
+    // (`Order.Preimage.decidable`).
+    'Mathlib.Order.Basic': (theorems: 237, definitions: 3),
     // Since 0.60.0 (0.59.0 imported 13 of its theorems): an instance of a
     // class outside the prelude (`SemilatticeSup α`) is an `extern class`,
     // so `max` (Mathlib's `⊔`) finds it by Lean's search; a theorem named
@@ -186,7 +190,9 @@ void main() {
     // it), an instance two may provide (`BEq`), eliminators. 232 since
     // 0.75.0: an instance search may miss is stated (`f{i}`). 233 since
     // 0.76.0: a bare `Not` is `λ p ↦ ¬p` (`xor_true`).
-    'Mathlib.Basic.Logic.Basic': (theorems: 233, definitions: 5),
+    // 6 definitions since 0.78.0: `¬p` meets `p → False`
+    // (`Classical.choice_of_byContradiction'`).
+    'Mathlib.Basic.Logic.Basic': (theorems: 233, definitions: 6),
   };
 
   group('round trip', skip: skip, () {
