@@ -1,0 +1,108 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'package:prooflang/prooflang.dart';
+import 'package:test/test.dart';
+
+import 'support.dart';
+
+/// What the checker reads as Lean does since 0.73.0: a hypothesis whose
+/// type unfolds to a function's is applied (`h: Surjective(f)` to `y`), a
+/// prelude entry with Lean's definition unfolds (`Surjective`,
+/// `Bijective`), a Π over a local type is at that type's universe, and
+/// sort levels compare up to the order of their `max` operands.
+void main() {
+  group('a hypothesis whose type unfolds to a function', () {
+    test('Surjective, applied', () {
+      // `h(y)`: Lean's `h y`, of `∀ b, ∃ a, f a = b`.
+      final c = compileOne(
+        'definition w(α: Type, β: Type, f: α → β, h: Surjective(f), y: β) → '
+        '(∃ x: α: f(x) = y): h(y)\n',
+      );
+      expectClean(c);
+    });
+
+    test('a transparent extern, applied', () {
+      // `DecidableRel(r)`, as imported: `(a b) → Decidable(r(a, b))`.
+      final c = compileOne(
+        'extern Decidable(p: Prop) → Type = Decidable\n'
+        '\n'
+        'extern class DecidableRel({α: Sort(u)}, r: α → α → Prop) → '
+        'Sort(max(1, u)) = DecidableRel unfolds to (a: α) → (b: α) → '
+        'Decidable(r(a, b))\n'
+        '\n'
+        'definition d({α: Type}, r: α → α → Prop, H: DecidableRel(r), a: α) '
+        '→ Decidable(r(a, a)): H(a, a)\n',
+      );
+      expectClean(c);
+    });
+
+    test('an opaque one still is no function', () {
+      // `Injective` has no unfolding (Lean's binds strictly implicitly).
+      final c = compileOne(
+        'definition d(α: Type, β: Type, f: α → β, h: Injective(f), x: α) → '
+        'Prop: h(x)\n',
+      );
+      expect(errorCodes(c), contains(TypeCodes.notAFunction.id));
+    });
+  });
+
+  test('Bijective is Injective ∧ Surjective', () {
+    // `And.right hf` (`leftInverse_surjInv`'s shape): `?a ∧ ?b` against
+    // `Bijective(f)` unifies through the unfolding.
+    final c = compileOne(
+      'extern AndRight({a: Prop}, {b: Prop}, h: a ∧ b) → b = And.right\n'
+      '\n'
+      'definition s(α: Type, β: Type, f: α → β, hf: Bijective(f)) → '
+      'Surjective(f): AndRight(hf)\n',
+    );
+    expectClean(c);
+  });
+
+  group('universes', () {
+    test('a Π over a local type is at its universe', () {
+      // `(a: α) → Decidable(…)` with `α: Type(u)`: `Sort(max(1, u + 1))`,
+      // the sort the extern declares, not `Type`.
+      final c = compileOne(
+        'extern class LE(α: Type(u)) → Type(u) = LE\n'
+        '\n'
+        'extern Decidable(p: Prop) → Type = Decidable\n'
+        '\n'
+        'extern class DecidableLE(α: Type(u), a: LE(α)) → '
+        'Sort(max(1, u + 1)) = DecidableLE unfolds to (a\': α) → (b: α) → '
+        'Decidable(a\' ≤ b)\n',
+      );
+      expectClean(c);
+    });
+
+    test('max operands in any order', () {
+      // Computed binder by binder as `max(max(1, v), u)`, declared as
+      // `max(max(1, u), v)`.
+      final c = compileOne(
+        'extern Decidable(p: Prop) → Type = Decidable\n'
+        '\n'
+        'extern class DecidableRel({α: Sort(u)}, {β: Sort(v)}, '
+        'r: α → β → Prop) → Sort(max(max(1, u), v)) = DecidableRel '
+        'unfolds to (a: α) → (b: β) → Decidable(r(a, b))\n',
+      );
+      expectClean(c);
+    });
+
+    test('levels fold and compare as max is associative and commutative', () {
+      const u = LevelParam('u');
+      const v = LevelParam('v');
+      final m = IrLevel.max(IrLevel.one, u.succ());
+      expect(IrLevel.max(m, u.succ()), m);
+      expect(
+        IrLevel.equivalent(
+          IrLevel.max(IrLevel.max(IrLevel.one, v), u),
+          IrLevel.max(IrLevel.max(IrLevel.one, u), v),
+        ),
+        isTrue,
+      );
+      expect(IrLevel.equivalent(u, v), isFalse);
+      expect(IrLevel.equivalent(IrLevel.max(u, v), u), isFalse);
+    });
+  });
+}

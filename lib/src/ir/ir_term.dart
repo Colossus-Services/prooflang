@@ -37,13 +37,36 @@ sealed class IrLevel {
   static const IrLevel zero = LevelNat(0);
   static const IrLevel one = LevelNat(1);
 
-  /// The larger of two levels, folding concrete ones.
+  /// The larger of two levels, folding concrete ones, and since 0.73.0 a
+  /// side already among the other's `max` operands: `max(max(1, u+1),
+  /// u+1)` is `max(1, u+1)` (a Π over `α: Type(u)` into `Sort(max(1,
+  /// u+1))`, `DecidableRel`'s, met as the extern's declared sort).
   static IrLevel max(IrLevel a, IrLevel b) {
     final ca = a.concrete, cb = b.concrete;
     if (ca != null && cb != null) return LevelNat(ca > cb ? ca : cb);
     if (a == b) return a;
+    if (_maxOperands(a).contains(b)) return a;
+    if (_maxOperands(b).contains(a)) return b;
     return LevelMax(a, b);
   }
+
+  /// Whether [a] and [b] are the same level up to the order and grouping of
+  /// their `max` operands (since 0.73.0): `max(max(1, v), u)` is `max(max(1,
+  /// u), v)`, a Π's sort computed binder by binder against the one Lean
+  /// declares (`DecidableRel`'s). `max` is associative and commutative, so
+  /// this is equality. For the unifier's sorts.
+  static bool equivalent(IrLevel a, IrLevel b) {
+    if (a == b) return true;
+    final x = _maxOperands(a), y = _maxOperands(b);
+    return x.length == y.length && x.containsAll(y);
+  }
+
+  /// [l]'s operands as a nested `max` (itself when it is none). For [max]
+  /// and [equivalent].
+  static Set<IrLevel> _maxOperands(IrLevel l) => switch (l) {
+    LevelMax(:final a, :final b) => {..._maxOperands(a), ..._maxOperands(b)},
+    _ => {l},
+  };
 
   IrLevel succ() {
     final c = concrete;

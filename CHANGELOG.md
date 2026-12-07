@@ -1,3 +1,40 @@
+## 0.73.0
+
+Hypotheses whose type unfolds, universe levels of Π types, and Lean's
+generated declarations skipped: `Mathlib.Logic.Function.Basic` imports 205
+theorems (201 before) and 9 definitions (8), each verified by Lean.
+
+- **Unfolding where a shape is needed:** a hypothesis whose type unfolds
+  to a function's is applied, as Lean's elaborator unfolds it:
+  `h: Surjective(f)` applied to `b` (`surjInv`, and the four theorems
+  about it), `H: DecidableRel(r)` to two arguments. Before, the checker
+  unfolded only where two types did not unify.
+- **Prelude definitions:** `Surjective` and `Bijective` unfold to Lean's
+  definitions (`∀ b, ∃ a, f a = b`; `Injective f ∧ Surjective f`).
+  `Injective` stays opaque: Lean's binds strictly implicitly (`∀ ⦃a₁
+  a₂⦄`), which ProofLang cannot write.
+- **Unfoldings through abbreviations:** an imported extern's unfolding
+  inlines a reducible definition it meets rather than refusing it
+  (`DecidableLE` → `DecidableRel (· ≤ ·)` → `(a b) → Decidable (a ≤ b)`),
+  and may add an inductive type (`Decidable`) as an extern. The exporter
+  exports what a small reducible definition's value mentions.
+- **Universe levels:** a Π over a local type is at that type's universe
+  (`(a: α) → Decidable(…)` with `α: Type(u)` is `Sort(max(1, u + 1))`,
+  not `Type`), and sort levels compare up to the order of their `max`
+  operands. This was the `DecidablePred` mismatch noted in 0.71.0.
+- **Generated declarations skipped:** `noConfusion`, `noConfusionType`,
+  `ctorIdx`, and the congruence lemmas `congr_simp` and `hcongr_N`, which
+  no author writes. They were refused or, a few, imported:
+  `Mathlib.Data.Bool.Basic` imports 63 theorems (64),
+  `Mathlib.Order.Defs.LinearOrder` 2 definitions (3), and
+  `Mathlib.Logic.Equiv.Defs` 170 theorems and 25 definitions (172 and 26).
+- **Still refused:** `Subtype.decidableLE` and `decidableLT`, which need
+  the subtype's `≤` instance unfolded (the checker searches no instance);
+  `Preorder.toLE_injective` and its siblings, which pass an instance
+  explicitly; `DecidableEq` met by a λ; `Order.Preimage.decidable` in a
+  bulk import (it imports alone).
+- 1798 theorems across thirteen modules.
+
 ## 0.72.0
 
 Coercions through a derived instance: `Mathlib.Logic.Equiv.Defs` imports

@@ -290,6 +290,11 @@ Notes:
       once comparing the terms as they are has failed, and only when that
       attempt solved nothing. A hypothesis of type `RightInverse(g, f)` then
       passes where `LeftInverse(f, g)` is expected.
+    - Since 0.73.0 it also unfolds a value's type where the value is applied
+      and that type is no function type: `H: DecidableRel(r)` applies to
+      two arguments, as Lean's elaborator unfolds it. The prelude's
+      `Surjective` and `Bijective` unfold the same way, to Lean's
+      definitions, so `h: Surjective(f)` applies to a `b: β`.
     - The generated Lean checks the claim with `rfl`, so a wrong body fails
       the module, like a wrong type does.
     - The body is not part of the extern's identity: its semantic hash

@@ -2944,6 +2944,108 @@ void main() {
     });
   });
 
+  group('unfoldings through abbreviations (0.73.0)', () {
+    Map<String, Object?> c(String n) => {'k': 'const', 'n': n, 'ls': []};
+    Map<String, Object?> app(Object f, List<Object> args) {
+      var e = f;
+      for (final a in args) {
+        e = {'k': 'app', 'f': e, 'a': a};
+      }
+      return e as Map<String, Object?>;
+    }
+
+    Map<String, Object?> bvar(int i) => {'k': 'bvar', 'i': i};
+    Map<String, Object?> pi(String n, Object t, Object b) => {
+      'k': 'pi',
+      'n': n,
+      'bi': 'default',
+      't': t,
+      'b': b,
+    };
+    Map<String, Object?> lam(String n, Object t, Object b) => {
+      'k': 'lam',
+      'n': n,
+      'bi': 'default',
+      't': t,
+      'b': b,
+    };
+    const type = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    Map<String, Object?> constant(
+      String name,
+      String kind,
+      Object type, {
+      Object? value,
+    }) => {
+      'name': name,
+      'kind': kind,
+      'module': 'X.Defs',
+      'levelParams': <String>[],
+      'type': type,
+      'value': ?value,
+      if (value != null) 'reducible': true,
+    };
+
+    test('an abbreviation an unfolding meets is inlined', () {
+      // `Outer α := Inner α`, `Inner α := α → Box α` (abbrevs), `Box` an
+      // inductive. A theorem about `Outer`: its extern unfolds to `α → Box
+      // α`, with `Inner` inlined (no extern) and `Box` added.
+      final r = LeanToIr(
+        LeanExport.fromJson({
+          'version': 1,
+          'module': 'X.Thms',
+          'declarations': [
+            {
+              'name': 'X.t',
+              'kind': 'theorem',
+              'levelParams': <String>[],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'h',
+                  app(c('X.Outer'), [bvar(0)]),
+                  app(c('X.Outer'), [bvar(1)]),
+                ),
+              ),
+            },
+          ],
+          'constants': [
+            constant('X.Box', 'inductive', pi('α', type, type)),
+            constant(
+              'X.Inner',
+              'definition',
+              pi('α', type, type),
+              value: lam(
+                'α',
+                type,
+                pi('_', bvar(0), app(c('X.Box'), [bvar(1)])),
+              ),
+            ),
+            constant(
+              'X.Outer',
+              'definition',
+              pi('α', type, type),
+              value: lam('α', type, app(c('X.Inner'), [bvar(0)])),
+            ),
+          ],
+        }),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final names = {for (final e in r.externs) e.leanName};
+      expect(names, containsAll(['X.Outer', 'X.Box']));
+      expect(names, isNot(contains('X.Inner')));
+      final outer = r.externs.firstWhere((e) => e.leanName == 'X.Outer');
+      expect(outer.value, isA<IrPi>());
+    });
+  });
+
   group('Lean term operations (0.72.0)', () {
     test('β-reduction substitutes and lifts', () {
       // (fun x y => x) a b = a, with `a` a loose variable lifted back out.

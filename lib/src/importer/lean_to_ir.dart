@@ -915,6 +915,37 @@ final class LeanToIr {
     }
   }
 
+  /// While an extern's unfolding is converted ([_unfolding]), [head]
+  /// applied to [args] with [head] inlined, or null: when [head] is a
+  /// reducible definition (`@[reducible]`, an `abbrev`) the import does not
+  /// otherwise have, its value at the use's universe levels, β-reduced
+  /// (since 0.73.0). `DecidableLE α`'s value is `DecidableRel (· ≤ ·)`,
+  /// whose own is `(a b : α) → Decidable (a ≤ b)`: so `DecidableLE`
+  /// unfolds to a function type, which a hypothesis of it applied needs
+  /// (`h(a, b)`), without the import gaining a `DecidableRel` extern.
+  /// Lean's `whnfR` unfolds exactly these. For [_app].
+  LeanExpr? _reducibleInlined(LeanConst head, List<LeanExpr> args) {
+    if (!_convertingUnfolding || _externByLean.containsKey(head.name)) {
+      return null;
+    }
+    if (knownConstants.containsKey(head.name) ||
+        _stdByLean.containsKey(head.name) ||
+        _definitionByLean.containsKey(head.name)) {
+      return null;
+    }
+    final c = export.constants[head.name];
+    final value = c?.value;
+    if (c == null || !c.reducible || value == null) return null;
+    if (c.levelParams.length != head.levels.length) return null;
+    return leanBeta(
+      leanSubstLevels(value, {
+        for (var i = 0; i < c.levelParams.length; i++)
+          c.levelParams[i]: head.levels[i],
+      }),
+      args,
+    );
+  }
+
   /// The names of the constants [e] mentions. For [convert]'s choice of an
   /// `abbrev`'s form, [_usesCompilationMachinery] and
   /// [_refuseClassicalInstance].
@@ -1029,11 +1060,18 @@ final class LeanToIr {
   ConstRef _extern(String lean, {LeanDecl? decl}) {
     final existing = _externByLean[lean];
     if (existing != null) return existing;
-    // An unfolding mentions only what the import already has ([_unfolding]).
-    if (_convertingUnfolding) {
+    final c = decl ?? export.constants[lean];
+    // An unfolding adds no definition the import does not otherwise have
+    // ([_unfolding]): a reducible one it meets is inlined there
+    // ([_reducibleInlined]), any other refuses it. Since 0.73.0 it may add
+    // an inductive type (`Decidable`, in `DecidableRel r`'s `(a b) →
+    // Decidable (r a b)`): an opaque extern, with no unfolding of its own
+    // to convert in turn. Not a constructor or anything else: `Unique.mk`'s
+    // signature, for one, did not read back, a warning for an extern no
+    // declaration needed.
+    if (_convertingUnfolding && (c == null || c.kind != 'inductive')) {
       throw _Unsupported('$lean is not otherwise imported');
     }
-    final c = decl ?? export.constants[lean];
     if (c == null) throw _Unsupported('no type exported for $lean');
     // `extern … = Lean.Name` spells the Lean name in ProofLang, since 0.64.0
     // quoted when a part is no ProofLang identifier (`= "Bool.true"`). A
@@ -1674,6 +1712,9 @@ final class LeanToIr {
     }
     if (_instanceProjectionUnfolded(head, args, s) case final unfolded?) {
       return _term(unfolded, s);
+    }
+    if (_reducibleInlined(head, args) case final inlined?) {
+      return _term(inlined, s);
     }
     final known = knownConstants[head.name];
     final std = _stdByLean[head.name];

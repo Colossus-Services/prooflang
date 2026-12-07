@@ -160,7 +160,14 @@ def isGenerated (n : Name) : Bool :=
         -- Functional induction/cases principles Lean derives from a
         -- definition (`f.induct`, `f.induct_unfolding`, `f.fun_cases`).
         s == "induct" || s == "induct_unfolding" || s == "fun_cases" ||
-        s == "mutual_induct"
+        s == "mutual_induct" ||
+        -- Since ProofLang 0.73.0: a structure's or inductive's derived
+        -- `noConfusion` machinery and constructor index, and the
+        -- congruence lemmas `simp` derives (`Function.update.congr_simp`,
+        -- `hcongr_6`). None is written by an author; each was reported as
+        -- not imported.
+        s == "noConfusion" || s == "noConfusionType" || s == "ctorIdx" ||
+        s == "congr_simp" || s.startsWith "hcongr_"
     | _ => true
 
 /-- Whether [c] is a metaprogramming object (notation, macros, parsers:
@@ -216,7 +223,19 @@ def main (args : List String) : IO UInt32 := do
       let n := work.back!
       work := work.pop
       if let some c := env.find? n then
-        for m in c.type.getUsedConstants do
+        -- With `--values`, a small reducible definition's value too (since
+        -- ProofLang 0.73.0): the importer inlines such an abbreviation
+        -- where an unfolding meets it (`DecidableLE`'s `DecidableRel`), so
+        -- what its value mentions must be exported as well.
+        let valueConstants : Array Name :=
+          match c with
+          | .defnInfo d =>
+            if withValues && getReducibilityStatusCore env n == .reducible &&
+                (exprToJson d.value).compress.length ≤ maxConstantValueSize then
+              d.value.getUsedConstants
+            else #[]
+          | _ => #[]
+        for m in c.type.getUsedConstants ++ valueConstants do
           if !used.contains m then
             used := used.insert m
             work := work.push m

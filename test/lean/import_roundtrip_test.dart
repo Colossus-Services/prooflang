@@ -64,8 +64,12 @@ void main() {
     // `Function.extend`, whose `dite` takes a classical instance.
     // 186 since 0.69.0: the checker backtracks, has η, and solves a
     // coercion's result family at a value (constant approximation). 201
-    // since 0.71.0, as Logic.Basic, and 8 definitions.
-    'Mathlib.Logic.Function.Basic': (theorems: 201, definitions: 8),
+    // since 0.71.0, as Logic.Basic, and 8 definitions. 205 and 9 since
+    // 0.73.0: a hypothesis whose type unfolds to a function's is applied
+    // (`h: Surjective(f)` to `b`, so `surjInv` and what uses it), and
+    // `Bijective` meets `∧`; Lean's generated `congr_simp` and `hcongr_N`
+    // lemmas are skipped.
+    'Mathlib.Logic.Function.Basic': (theorems: 205, definitions: 9),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -107,11 +111,15 @@ void main() {
     // Since 0.64.0 (0.63.0 imported 9 of its theorems): a Lean name with
     // a part that is no ProofLang identifier is quoted (`extern BoolTrue →
     // Bool = "Bool.true"`).
-    'Mathlib.Data.Bool.Basic': (theorems: 64, definitions: 3),
+    // 63 since 0.73.0: Lean's generated `Decidable.decide.hcongr_2` is
+    // skipped, as every generated congruence lemma.
+    'Mathlib.Data.Bool.Basic': (theorems: 63, definitions: 3),
     // Since 0.64.0: linear orders' definitions (`min`, `max`, `compare`).
     // Not: their eliminators (`casesOn`), nor an order two instances may
     // provide.
-    'Mathlib.Order.Defs.LinearOrder': (theorems: 73, definitions: 3),
+    // 2 definitions since 0.73.0: Lean's generated `LinOrd.noConfusion`,
+    // `noConfusionType` and `ctorIdx` are skipped.
+    'Mathlib.Order.Defs.LinearOrder': (theorems: 73, definitions: 2),
     // Since 0.65.0 (0.64.0 imported 56 of its theorems, and verified none
     // of them): `Function.RightInverse` and `LeftInverse` unfold (`symm`
     // passes `right_inv` as `left_inv`), `Equiv.Perm` (an `abbrev`) stays
@@ -130,8 +138,10 @@ void main() {
     // 0.71.0, as Logic.Basic. 172 and 26 since 0.72.0: a class projection
     // at an instance derived from a local one unfolds to that one's
     // projection (`⇑f`, at `EquivLike.toFunLike x`, is `EquivLike.coe f`),
-    // so `EquivLike.toEquiv` checks, and the five theorems about it.
-    'Mathlib.Logic.Equiv.Defs': (theorems: 172, definitions: 26),
+    // so `EquivLike.toEquiv` checks, and the five theorems about it. 170
+    // and 25 since 0.73.0: Lean's generated `Equiv.cast.congr_simp`,
+    // `DFunLike.coe.hcongr_6`, `noConfusion` and `ctorIdx` are skipped.
+    'Mathlib.Logic.Equiv.Defs': (theorems: 170, definitions: 25),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability

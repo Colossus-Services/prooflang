@@ -43,6 +43,16 @@ final class StdEntry {
   /// `doc/lean_backend.md` §7). Empty for Lean-core entries.
   final List<String> leanImports;
 
+  /// Lean's definition of this entry, closed as `λ params, body` (since
+  /// 0.73.0), as a transparent extern's unfolding (`Environment.unfolding`):
+  /// what the checker unfolds a hypothesis's type to where it needs a
+  /// shape (`h: Surjective(f)` applied, `hf: Bijective(f)` taken apart),
+  /// or two types that do not unify as they are. Null: opaque, as most
+  /// entries are. Lean unfolds whatever this does, and the backend's
+  /// `leanName` is the very constant, so the checker accepts nothing Lean
+  /// rejects.
+  final IrTerm? unfolding;
+
   const StdEntry({
     required this.ref,
     required this.aliases,
@@ -51,6 +61,7 @@ final class StdEntry {
     required this.kind,
     this.numericRank,
     this.leanImports = const [],
+    this.unfolding,
   });
 
   /// The Lean *constant* behind [leanName]: the number types are written
@@ -478,8 +489,10 @@ abstract final class Prelude {
   static StdEntry _functionProperty(
     String name,
     String lean,
-    List<String> imports,
-  ) => StdEntry(
+    List<String> imports, {
+    IrTerm? unfolding,
+  }) => StdEntry(
+    unfolding: unfolding,
     ref: ConstRef.std(name),
     aliases: [name],
     type: IrPi(
@@ -495,6 +508,60 @@ abstract final class Prelude {
     leanName: lean,
     kind: StdKind.function,
     leanImports: imports,
+  );
+
+  /// `λ {α β} (f: α → β) ↦ body`, [_functionProperty]'s binders around a
+  /// definition's [body] (under them: `f` is BVar 0, `β` 1, `α` 2). For
+  /// [_surjectiveUnfolding] and [_bijectiveUnfolding].
+  static IrTerm _functionPropertyLambda(IrTerm body) => IrLam(
+    const IrBinder('α', _type, info: _implicitType),
+    IrLam(
+      const IrBinder('β', _type, info: _implicitType),
+      IrLam(
+        const IrBinder(
+          'f',
+          IrPi(IrBinder('_', IrBVar(1, 'α')), IrBVar(1, 'β')),
+        ),
+        body,
+      ),
+    ),
+  );
+
+  /// Lean's `Function.Surjective f := ∀ b, ∃ a, f a = b` (since 0.73.0).
+  static final IrTerm _surjectiveUnfolding = _functionPropertyLambda(
+    const IrQuant(
+      IrQuantKind.forall,
+      IrBinder('b', IrBVar(1, 'β')),
+      null,
+      IrQuant(
+        IrQuantKind.exists,
+        IrBinder('a', IrBVar(3, 'α')),
+        null,
+        IrBinary(
+          IrBinaryOp.eq,
+          IrApp(IrBVar(2, 'f'), IrBVar(0, 'a')),
+          IrBVar(1, 'b'),
+        ),
+      ),
+    ),
+  );
+
+  /// Lean's `Function.Bijective f := Injective f ∧ Surjective f` (since
+  /// 0.73.0).
+  static final IrTerm _bijectiveUnfolding = _functionPropertyLambda(
+    IrBinary(
+      IrBinaryOp.and,
+      _app(const IrConst(ConstRef.std('Injective')), const [
+        IrBVar(2, 'α'),
+        IrBVar(1, 'β'),
+        IrBVar(0, 'f'),
+      ]),
+      _app(const IrConst(ConstRef.std('Surjective')), const [
+        IrBVar(2, 'α'),
+        IrBVar(1, 'β'),
+        IrBVar(0, 'f'),
+      ]),
+    ),
   );
 
   /// `{α : Type} → (α → α → α) → Prop`: an algebraic law of an operation.
@@ -550,11 +617,18 @@ abstract final class Prelude {
       kind: StdKind.function,
       leanImports: const ['Mathlib.Data.Nat.Choose.Basic'],
     ),
+    // Opaque: Lean's `∀ ⦃a₁ a₂⦄, f a₁ = f a₂ → a₁ = a₂` binds strictly
+    // implicitly, which ProofLang has no spelling for.
     _functionProperty('Injective', 'Function.Injective', const []),
-    _functionProperty('Surjective', 'Function.Surjective', const []),
+    _functionProperty(
+      'Surjective',
+      'Function.Surjective',
+      const [],
+      unfolding: _surjectiveUnfolding,
+    ),
     _functionProperty('Bijective', 'Function.Bijective', const [
       'Mathlib.Logic.Function.Defs',
-    ]),
+    ], unfolding: _bijectiveUnfolding),
     _operationLaw('Associative', 'Std.Associative'),
     _operationLaw('Commutative', 'Std.Commutative'),
     // Continuous : {X Y} [TopologicalSpace X] [TopologicalSpace Y] →

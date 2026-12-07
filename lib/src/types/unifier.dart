@@ -256,6 +256,31 @@ final class Unifier {
     }
   }
 
+  /// [term]'s weak-head normal form with the transparent externs at its
+  /// head unfolded (at most [_maxUnfoldings] times), and an unbounded `∀`
+  /// read as the Π it is (since 0.73.0): the shape of a type where one is
+  /// needed, not compared. `h : Surjective(f)` applied to `y` is `h : ∀ b,
+  /// ∃ a, f(a) = b` applied, as in Lean, whose elaborator unfolds the type
+  /// of a function it applies (`whnf`). Lean unfolds whatever this does.
+  ///
+  /// The elaborator calls it only where [whnf] gave no such shape, so a
+  /// type that has one is never unfolded.
+  IrTerm whnfUnfolded(IrTerm term) {
+    var t = whnf(term);
+    for (var n = 0; n < _maxUnfoldings && _unfoldableHead(t) != null; n++) {
+      t = whnf(_unfold(t));
+    }
+    if (t case IrQuant(
+      kind: IrQuantKind.forall,
+      bound: null,
+      :final binder,
+      :final body,
+    )) {
+      return IrPi(binder, body, span: t.span);
+    }
+    return t;
+  }
+
   /// Makes [a] and [b] equal by assigning metavariables, or returns false.
   /// Since 0.69.0 a failure leaves no assignment: each failed attempt is
   /// rolled back before the next way is tried, and the last way assigns
@@ -405,7 +430,7 @@ final class Unifier {
   bool _structural(IrTerm x, IrTerm y) {
     switch ((x, y)) {
       case (IrSort(level: final l1), IrSort(level: final l2)):
-        return l1 == l2 || _levelsMayUnify(l1, l2);
+        return IrLevel.equivalent(l1, l2) || _levelsMayUnify(l1, l2);
       case (final IrApp a, final IrApp b):
         return unify(a.fn, b.fn) && unify(a.arg, b.arg);
       case (final IrPi a, final IrPi b):
