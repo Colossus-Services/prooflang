@@ -589,9 +589,41 @@ abstract final class Prelude {
     'Fintype',
     'Mathlib.Data.Fintype.Defs',
   );
-  static final StdEntry decidableEq = _class(
-    'DecidableEq',
-    'Mathlib.Order.Basic',
+
+  /// `Decidable(p: Prop) → Type` (since 0.80.0): Lean's class of decision
+  /// procedures, what [decidableEq] unfolds to. An `extern class` in
+  /// imports before.
+  static final StdEntry decidable = StdEntry(
+    ref: const ConstRef.std('Decidable'),
+    aliases: const ['Decidable'],
+    type: const IrPi(IrBinder('p', IrSort.prop), _type),
+    leanName: 'Decidable',
+    kind: StdKind.typeClass,
+  );
+
+  /// `DecidableEq(α)`, unfolding (since 0.80.0) to Lean's definition, `(a,
+  /// b: α) → Decidable(a = b)`: a decision procedure written as one
+  /// (`Function.Injective.decidableEq`'s `λ a b ↦ …`) meets it.
+  static final StdEntry decidableEq = StdEntry(
+    ref: const ConstRef.std('DecidableEq'),
+    aliases: const ['DecidableEq'],
+    type: _classType,
+    leanName: 'DecidableEq',
+    kind: StdKind.typeClass,
+    leanImports: const ['Mathlib.Order.Basic'],
+    unfolding: IrLam(
+      const IrBinder('α', _typeU),
+      IrPi(
+        const IrBinder('a', IrBVar(0, 'α')),
+        IrPi(
+          const IrBinder('b', IrBVar(1, 'α')),
+          IrApp(
+            decidable.term,
+            const IrBinary(IrBinaryOp.eq, IrBVar(1, 'a'), IrBVar(0, 'b')),
+          ),
+        ),
+      ),
+    ),
   );
 
   /// `Matrix(m, n, α)`: m × n matrices over α, indexed by the types m, n.
@@ -904,6 +936,7 @@ abstract final class Prelude {
     fst,
     snd,
     fintype,
+    decidable,
     decidableEq,
     matrix,
     ...moreLibrary,

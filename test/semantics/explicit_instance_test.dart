@@ -165,6 +165,74 @@ theorem t(α: Type, i: C(α), a: α): twice{i}(a) = a
       );
     });
 
+    group('after a call (0.80.0)', () {
+      const trailing = '''
+extern class C(α: Type) → Type = X.C from X
+extern D(α: Type, inst: C(α)) → Prop = X.D from X
+extern E(α: Type, inst: C(α), x: α) → Prop = X.E from X
+''';
+
+      test('braces after the arguments fill the instance after them', () {
+        final lean = leanOf(
+          '${trailing}theorem t(α: Type, i: C(α), j: C(α)): D(α){i} → D(α){j}\n',
+        );
+        expect(lean, contains('@X.D α i → @X.D α j'));
+      });
+
+      test('and the call goes on after them', () {
+        final lean = leanOf(
+          '${trailing}theorem t(α: Type, i: C(α), a: α): E(α){i}(a)\n',
+        );
+        expect(lean, contains('@X.E α i a'));
+      });
+
+      test('without braces the trailing instance is searched, as before', () {
+        final lean = leanOf('${trailing}theorem t(α: Type, i: C(α)): D(α)\n');
+        expect(lean, isNot(contains('@X.D')));
+      });
+
+      test('the expected type reaches the call\'s arguments', () {
+        // `intro(a, h){i}` where `∃ x ∈ α: x = a` is expected: `?p` from
+        // the expected type (`λ x ↦ x = a`), not from `h: a = a` alone
+        // (`λ x ↦ x = x`), as without braces.
+        expectClean(
+          compileOne('''
+$trailing
+extern intro({α: Type}, {p: α → Prop}, w: α, h: p(w), inst: C(α)) → (∃ x ∈ α: p(x)) = X.intro from X
+definition d(α: Type, i: C(α), a: α, h: a = a) → (∃ x ∈ α: x = a): intro(a, h){i}
+'''),
+        );
+      });
+
+      test('an operator\'s name takes braces before its arguments only', () {
+        final c = compileOne(
+          'theorem t(α: Type, i: LE(α), a: α): le(a, a){i}\n',
+        );
+        expect(errorCodes(c), contains('PL2017'));
+        expect(
+          c.diagnostics.map((d) => d.message).join(),
+          contains('an operator takes it before them'),
+        );
+      });
+
+      test('too many, or after an operator\'s call, is an error', () {
+        expect(
+          errorCodes(
+            compileOne('${trailing}theorem t(α: Type, i: C(α)): D(α){i, i}\n'),
+          ),
+          contains('PL3003'),
+        );
+        expect(
+          errorCodes(
+            compileOne(
+              'theorem t(α: Type, i: Max(α), a: α): max(a, a){i} = a\n',
+            ),
+          ),
+          contains('PL2017'),
+        );
+      });
+    });
+
     test('a prelude function that is no instance form takes none', () {
       expect(
         errorCodes(

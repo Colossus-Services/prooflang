@@ -73,7 +73,9 @@ void main() {
     // bare `Not` is `λ p ↦ ¬p` (`Function.not_injective` and siblings).
     // 211 since 0.79.0: an implicit Π type, `{a: α} → …`
     // (`Function.pred_update`).
-    'Mathlib.Logic.Function.Basic': (theorems: 211, definitions: 9),
+    // 14 definitions since 0.80.0: `DecidableEq(α)` unfolds to a decision
+    // procedure (`Function.Injective.decidableEq` and others).
+    'Mathlib.Logic.Function.Basic': (theorems: 211, definitions: 14),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -102,7 +104,11 @@ void main() {
     // instance is `λ i ↦ PreorderToLE{i}` (`Preorder.toLE_injective` and
     // siblings), and a definition unfolds in the checker
     // (`Order.Preimage.decidable`).
-    'Mathlib.Order.Basic': (theorems: 237, definitions: 3),
+    // 238 since 0.80.0: an instance after an explicit parameter, stated
+    // after the call (`compare_of_injective_eq_compareOfLessAndEq`;
+    // `Function.Injective.linearOrder`, no longer refused, is an extern:
+    // its body does not convert).
+    'Mathlib.Order.Basic': (theorems: 238, definitions: 3),
     // Since 0.60.0 (0.59.0 imported 13 of its theorems): an instance of a
     // class outside the prelude (`SemilatticeSup α`) is an `extern class`,
     // so `max` (Mathlib's `⊔`) finds it by Lean's search; a theorem named
@@ -174,7 +180,9 @@ void main() {
     // 184 and 26 since 0.77.0: `∀ {a, b}:` premises (`Equiv.forall₂_congr`
     // and siblings), and `Quotient`'s explicit `(s: Setoid(α))` and
     // implicit `{ra: Setoid(α)}` (`Quotient.congr`, `congr_mk`).
-    'Mathlib.Logic.Equiv.Defs': (theorems: 184, definitions: 26),
+    // 27 definitions since 0.80.0: the prelude's `Decidable` and
+    // `DecidableEq`'s unfolding.
+    'Mathlib.Logic.Equiv.Defs': (theorems: 184, definitions: 27),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability
@@ -201,7 +209,10 @@ void main() {
     // (`Classical.choice_of_byContradiction'`).
     // 7 definitions since 0.79.0: implicit λs against `∀ {a, b}:`
     // (`Iff.eq`, `propext`).
-    'Mathlib.Basic.Logic.Basic': (theorems: 233, definitions: 7),
+    // 234 and 9 since 0.80.0: an instance stated after the call
+    // (`lawful_beq_subsingleton`), and `DecidableEq`'s unfolding
+    // (`decidableEq_of_subsingleton`).
+    'Mathlib.Basic.Logic.Basic': (theorems: 234, definitions: 9),
   };
 
   group('round trip', skip: skip, () {

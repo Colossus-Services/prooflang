@@ -432,6 +432,14 @@ final class ImportPrinter {
           for (var i = 0; i < args.length; i++)
             if (i >= mask.length || !mask[i]) args[i],
         ];
+        // An instance given after an explicit argument (since 0.80.0):
+        // `DecidableLE(α){i}`, each group of arguments and of instances in
+        // order.
+        if (head is IrConst) {
+          if (_segmented(head, args, scope) case final segmented?) {
+            return _ascribed(segmented, head, args, scope) ?? segmented;
+          }
+        }
         // Instances given, not left to search (since 0.75.0): `f{i}`.
         final stated = head is IrConst
             ? _statedInstances(head.ref, args, scope)
@@ -632,6 +640,93 @@ final class ImportPrinter {
       type = type.body;
     }
     return stated;
+  }
+
+  /// [head] applied to [args] written in groups (since 0.80.0), when one
+  /// of its given instances (not a hole) comes after an explicit argument:
+  /// `f{i}(a, b){j}(c)` — the explicit arguments as calls, each run of
+  /// given instances as braces after what precedes it; implicit arguments
+  /// unwritten (inferred), trailing holes dropped (search finds them).
+  /// Null when every given instance is a leading one (`f{i}(a)`, printed
+  /// as before).
+  ///
+  /// Throws [UnprintableIrError] where braces cannot say it: a hole before
+  /// a given instance of the same run (the braces would fill it first).
+  /// For [_expr]'s applications.
+  Expr? _segmented(IrConst head, List<IrTerm> args, _Scope scope) {
+    var type = scope.declaredType(head.ref) ?? Prelude.byRef(head.ref)?.type;
+    final infos = <BinderInfo>[];
+    for (var i = 0; i < args.length; i++) {
+      if (type is! IrPi) break;
+      infos.add(type.binder.info);
+      type = type.body;
+    }
+    BinderInfo infoAt(int i) =>
+        i < infos.length ? infos[i] : BinderInfo.explicit;
+    var explicitSeen = false;
+    var trailing = false;
+    for (var i = 0; i < args.length; i++) {
+      final info = infoAt(i);
+      if (info == BinderInfo.explicit) explicitSeen = true;
+      if (info == BinderInfo.instance && args[i] is! IrHole && explicitSeen) {
+        trailing = true;
+      }
+    }
+    if (!trailing) return null;
+    Expr current = _expr(head, scope);
+    final call = <Expr>[];
+    final braces = <Expr>[];
+    var holeInRun = false;
+    void flushCall() {
+      if (call.isEmpty) return;
+      current = CallExpr(_s, current, [...call]);
+      call.clear();
+    }
+
+    void flushBraces() {
+      if (braces.isEmpty) return;
+      current = InstanceArgsExpr(_s, current, [...braces]);
+      braces.clear();
+    }
+
+    for (var i = 0; i < args.length; i++) {
+      switch (infoAt(i)) {
+        case BinderInfo.explicit:
+          flushBraces();
+          holeInRun = false;
+          call.add(_expr(args[i], scope));
+        case BinderInfo.instance:
+          if (args[i] is IrHole) {
+            holeInRun = true;
+          } else {
+            if (holeInRun) {
+              throw UnprintableIrError(
+                'an instance of ${head.ref.name} given after a hole in the '
+                'same run',
+              );
+            }
+            flushCall();
+            braces.add(_expr(args[i], scope));
+          }
+        case BinderInfo.implicit:
+          break;
+        // Filled by the elaborator only before an explicit argument: one
+        // with none after it would be lost (`f(a){i}` keeps its `⦃x⦄`).
+        case BinderInfo.strictImplicit:
+          final explicitAfter = [
+            for (var j = i + 1; j < args.length; j++) infoAt(j),
+          ].contains(BinderInfo.explicit);
+          if (!explicitAfter) {
+            throw UnprintableIrError(
+              '${head.ref.name} applied to a strict-implicit argument no '
+              'explicit one follows',
+            );
+          }
+      }
+    }
+    flushCall();
+    flushBraces();
+    return current;
   }
 
   /// A level as the elaborator reads it back: `u`, `n`, `l + n`,

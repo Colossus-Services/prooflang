@@ -2288,13 +2288,12 @@ final class LeanToIr {
   /// an extern or an imported definition) are stated, `f{i}`, rather than
   /// left to search as holes (since 0.75.0, `doc/language_spec.md` §5.3):
   /// each one search may miss ([_externInstanceMissed]), and every
-  /// instance argument before it, since the braces fill the leading
-  /// instance parameters in order (one search finds, stated, is the Lean
-  /// term itself, so means the same).
-  ///
-  /// Refused, with the reason, where braces cannot state it: after an
-  /// explicit parameter (an instance parameter after the explicit ones, as
-  /// `DecidableLE (α) [LE α]`'s). For [_app].
+  /// instance argument before it in its run (the parameters between two
+  /// explicit ones), since braces fill a run's instance parameters in
+  /// order (one search finds, stated, is the Lean term itself, so means
+  /// the same). A run after an explicit parameter too (since 0.80.0;
+  /// refused before): `DecidableLE(α){i}`, braces after the call. Another
+  /// run's instances stay holes. For [_app].
   Set<int> _statedInstances(
     String lean,
     ConstRef ref,
@@ -2302,27 +2301,16 @@ final class LeanToIr {
     _Scope s,
   ) {
     final infos = _binderInfos(ref);
-    var last = -1;
-    String? reason;
+    final stated = <int>{};
     for (var i = 0; i < args.length && i < infos.length; i++) {
       if (infos[i] != BinderInfo.instance) continue;
-      final missed = _externInstanceMissed(lean, args, i, s);
-      if (missed != null) {
-        last = i;
-        reason = missed;
+      if (_externInstanceMissed(lean, args, i, s) == null) continue;
+      // This one, and the instances before it in its run.
+      for (var j = i; j >= 0 && infos[j] != BinderInfo.explicit; j--) {
+        if (infos[j] == BinderInfo.instance) stated.add(j);
       }
     }
-    if (last < 0) return const {};
-    if (infos.take(last).contains(BinderInfo.explicit)) {
-      throw _Unsupported(
-        '$reason, at an instance parameter after an explicit one: braces '
-        'state only the leading ones',
-      );
-    }
-    return {
-      for (var i = 0; i <= last; i++)
-        if (infos[i] == BinderInfo.instance) i,
-    };
+    return stated;
   }
 
   /// How each leading parameter of [ref] (an extern or an imported

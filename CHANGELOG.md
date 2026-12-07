@@ -1,3 +1,37 @@
+## 0.80.0
+
+Instances after a call, and `DecidableEq`: 1878 theorems across thirteen
+modules (1876), each verified by Lean.
+
+- **`f(a){i}`** (`language_spec.md` §5.3): braces after a call fill the
+  instance parameters that follow its arguments, as `f{i}` fills the
+  leading ones; the call may go on, `f(a){i}(b)`. Lean's `DecidableLE
+  (α) [LE α]` at a stated instance is `DecidableLE(α){i}`. Without
+  braces those instances are found by search, as before.
+- **The importer states an instance wherever it is:** after an explicit
+  parameter it was refused (since 0.75.0), now it is written after the
+  call, the groups in order (`f{i}(a){j}(b)`):
+  `compare_of_injective_eq_compareOfLessAndEq` (`Mathlib.Order.Basic`
+  238, from 237), `lawful_beq_subsingleton` (`Mathlib.Basic.Logic.Basic`
+  234, from 233). `Function.Injective.linearOrder` is no longer refused,
+  but stays an extern (its body does not convert).
+- **A prelude `Decidable`,** `Decidable(p: Prop) → Type` (an `extern
+  class` in imports before), and `DecidableEq(α)` unfolding to Lean's
+  definition, `(a, b: α) → Decidable(a = b)`:
+  `Function.Injective.decidableEq` and `decidableEq_of_subsingleton`
+  import; `Mathlib.Logic.Function.Basic` has 14 definitions (9),
+  `Mathlib.Logic.Equiv.Defs` 27 (26), `Mathlib.Basic.Logic.Basic` 9 (7).
+- **Review fixes:**
+  - the expected type reaches `f(a){i}`'s arguments, past the braces'
+    instances, as it reaches a call without braces;
+  - `le(a, b){i}` says an operator takes its instance before its
+    arguments (`PL2017`), not that `le` is unknown;
+  - the importer states only the instances a missed one's run needs:
+    another run's stay holes (`f(x){b}`, not `f{a}(x){b}`);
+  - a strict-implicit argument no explicit one follows is reported
+    unprintable, not dropped;
+  - the refusal count is measured: 24 across the suite.
+
 ## 0.79.0
 
 Binder kinds completed: 1876 theorems across thirteen modules (1871),
