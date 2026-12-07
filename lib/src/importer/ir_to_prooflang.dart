@@ -708,8 +708,20 @@ final class ImportPrinter {
             flushCall();
             braces.add(_expr(args[i], scope));
           }
-        case BinderInfo.implicit || BinderInfo.strictImplicit:
+        case BinderInfo.implicit:
           break;
+        // Filled by the elaborator only before an explicit argument: one
+        // with none after it would be lost (`f(a){i}` keeps its `⦃x⦄`).
+        case BinderInfo.strictImplicit:
+          final explicitAfter = [
+            for (var j = i + 1; j < args.length; j++) infoAt(j),
+          ].contains(BinderInfo.explicit);
+          if (!explicitAfter) {
+            throw UnprintableIrError(
+              '${head.ref.name} applied to a strict-implicit argument no '
+              'explicit one follows',
+            );
+          }
       }
     }
     flushCall();

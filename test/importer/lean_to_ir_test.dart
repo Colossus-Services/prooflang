@@ -2430,6 +2430,67 @@ void main() {
         expect(outcome.source, contains('h: XD(α){x}): XD(α){y}'));
       });
 
+      test('only the run of a missed instance is stated (0.80.0)', () {
+        // X.f : {α : Type} → [X.C α] → (x : α) → [X.D α] → Prop, and
+        // ∀ (α : Type) [c : X.C α] (g : α → X.D α) (x : α), X.f α c x (g x):
+        // `g x`, built from the arguments, is stated after the call; `c`,
+        // which search finds (no other binder provides one), stays a hole:
+        // `XF(x){g(x)}`.
+        final classC = constant('X.C', pi('α', type, type));
+        final classD = constant('X.D', pi('α', type, type));
+        final f = constant(
+          'X.f',
+          pi(
+            'α',
+            type,
+            pi(
+              'c',
+              app(c('X.C'), [bvar(0)]),
+              pi(
+                'x',
+                bvar(1),
+                pi('d', app(c('X.D'), [bvar(2)]), prop, 'instImplicit'),
+              ),
+              'instImplicit',
+            ),
+            'implicit',
+          ),
+        );
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'c',
+                app(c('X.C'), [bvar(0)]),
+                pi(
+                  'g',
+                  pi('a', bvar(1), app(c('X.D'), [bvar(2)])),
+                  pi(
+                    'x',
+                    bvar(2),
+                    app(c('X.f'), [
+                      bvar(3),
+                      bvar(2),
+                      bvar(0),
+                      app(bvar(1), [bvar(0)]),
+                    ]),
+                  ),
+                ),
+                'instImplicit',
+              ),
+            ),
+            [classC, classD, f],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('XF(x){g(x)}'));
+      });
+
       test('an instance of a Prop class is never refused', () {
         // X.pick : {α : Type} → [X.N α] → α → α, `X.N : Type → Prop`
         // (`Nonempty`). ∀ (α : Type) [n₁ n₂ : X.N α] (a : α),

@@ -191,6 +191,30 @@ extern E(α: Type, inst: C(α), x: α) → Prop = X.E from X
         expect(lean, isNot(contains('@X.D')));
       });
 
+      test('the expected type reaches the call\'s arguments', () {
+        // `intro(a, h){i}` where `∃ x ∈ α: x = a` is expected: `?p` from
+        // the expected type (`λ x ↦ x = a`), not from `h: a = a` alone
+        // (`λ x ↦ x = x`), as without braces.
+        expectClean(
+          compileOne('''
+$trailing
+extern intro({α: Type}, {p: α → Prop}, w: α, h: p(w), inst: C(α)) → (∃ x ∈ α: p(x)) = X.intro from X
+definition d(α: Type, i: C(α), a: α, h: a = a) → (∃ x ∈ α: x = a): intro(a, h){i}
+'''),
+        );
+      });
+
+      test('an operator\'s name takes braces before its arguments only', () {
+        final c = compileOne(
+          'theorem t(α: Type, i: LE(α), a: α): le(a, a){i}\n',
+        );
+        expect(errorCodes(c), contains('PL2017'));
+        expect(
+          c.diagnostics.map((d) => d.message).join(),
+          contains('an operator takes it before them'),
+        );
+      });
+
       test('too many, or after an operator\'s call, is an error', () {
         expect(
           errorCodes(

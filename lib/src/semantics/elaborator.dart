@@ -4239,7 +4239,7 @@ final class _ModuleElaborator {
         final fn = _elabCallee(callee);
         return _elabCall(fn, args, s, expected: expected);
       case InstanceArgsExpr():
-        return _elabInstanceArgs(e);
+        return _elabInstanceArgs(e, expected: expected);
       case FieldAccessExpr():
         final qualified = _resolveQualified(e);
         if (qualified != null) {
@@ -4473,7 +4473,11 @@ final class _ModuleElaborator {
   /// After a call (since 0.80.0), `f(a){i}`: the call, its trailing
   /// instance parameters left open, then the instances fill those after
   /// its arguments, in order (Lean's `DecidableLE (α) [LE α]`).
-  _Typed _elabInstanceArgs(InstanceArgsExpr e) {
+  ///
+  /// With [expected], a call's arguments are elaborated after it is
+  /// propagated past the braces' instances ([_propagateExpectedType]), as
+  /// for a call without braces.
+  _Typed _elabInstanceArgs(InstanceArgsExpr e, {IrTerm? expected}) {
     final target = e.target;
     if (target case CallExpr(:final callee, :final args)
         when callee is NameExpr ||
@@ -4481,6 +4485,22 @@ final class _ModuleElaborator {
             callee is InstanceArgsExpr) {
       // The constant itself (no operator form: those take no instance
       // after their arguments), or one already at instances, `f{i}(a){j}`.
+      // `le(a, b){i}`: an operator's name takes braces before its
+      // arguments only (`le{i}(a, b)`), unless a local or declaration
+      // takes the name.
+      if (callee case NameExpr(:final name)
+          when Prelude.instanceForms.containsKey(name) &&
+              _lookupLocal(name) == null &&
+              !_own.containsKey(name) &&
+              module.imports.every((m) => env.exportsOf(m)[name] == null)) {
+        _fail(
+          SemanticCodes.unsupportedConstruct,
+          target.span,
+          "'${target.span.text}' takes no instance after its arguments: "
+          'an operator takes it before them',
+          hints: ['write `$name{i}(…)`'],
+        );
+      }
       final _Typed fn;
       if (callee is InstanceArgsExpr) {
         fn = _elabInstanceArgs(callee);
@@ -4491,7 +4511,13 @@ final class _ModuleElaborator {
           type: type,
         ));
       }
-      final call = _elabCall(fn, args, target.span, fillTrailing: false);
+      final call = _elabCall(
+        fn,
+        args,
+        target.span,
+        expected: expected,
+        fillTrailing: false,
+      );
       return _giveInstances(call, e, target.span.text);
     }
     final (ref, type) = _instanceCallee(target, forms: true);
@@ -4613,7 +4639,12 @@ final class _ModuleElaborator {
       term = t.term;
       type = _unifier.whnf(_meta.instantiate(t.type));
       if (i == 0 && expected != null) {
-        _propagateExpectedType(type, args.length, expected);
+        _propagateExpectedType(
+          type,
+          args.length,
+          expected,
+          pastTrailing: !fillTrailing,
+        );
       }
       // A type not known yet (an unassigned metavariable, or one applied:
       // `default`'s `?α`, a coercion's `?β f`) applied to an argument is a
@@ -4699,13 +4730,27 @@ final class _ModuleElaborator {
   /// mentions none of them (it is known before they are). A failed
   /// unification assigns nothing, so the arguments then decide, as before.
   /// Used by [_elabCall], before its first argument.
-  void _propagateExpectedType(IrTerm type, int count, IrTerm expected) {
+  ///
+  /// With [pastTrailing] (since 0.80.0: `f(w, h){i}`, whose braces give the
+  /// trailing instances), the result is the type after those instance and
+  /// implicit parameters too, when it mentions none of them.
+  void _propagateExpectedType(
+    IrTerm type,
+    int count,
+    IrTerm expected, {
+    bool pastTrailing = false,
+  }) {
     var rest = type;
     var flexible = false;
     for (var k = 0; k < count; k++) {
       if (rest is! IrPi || rest.binder.info != BinderInfo.explicit) return;
       flexible = flexible || _appliesMVar(_meta.instantiate(rest.binder.type));
       rest = rest.body;
+    }
+    if (pastTrailing) {
+      while (rest is IrPi && rest.binder.info != BinderInfo.explicit) {
+        rest = rest.body;
+      }
     }
     // The result type, seen from outside the [count] binders: it must not
     // mention them (a dependent result is only known from the arguments).
