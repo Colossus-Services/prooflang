@@ -170,7 +170,14 @@ def isGenerated (n : Name) : Bool :=
         -- Exactly `hcongr_<digits>`, as for `eq_<digits>`: an author's
         -- `Foo.hcongr_left` is kept.
         s == "congr_simp" ||
-        (s.startsWith "hcongr_" && (s.drop 7).all Char.isDigit && s.length > 7)
+        (s.startsWith "hcongr_" && (s.drop 7).all Char.isDigit && s.length > 7) ||
+        -- Since ProofLang 0.76.0: the eliminators Lean derives from an
+        -- inductive type (`Equiv.casesOn`, `Relation.ReflGen.recOn`) and
+        -- its structural-recursion machinery (`below`, `brecOn`): names
+        -- Lean reserves for them, each reported as not imported (an
+        -- eliminator's motive is not inferred).
+        s == "casesOn" || s == "recOn" || s == "brecOn" ||
+        s == "binductionOn" || s == "below" || s == "ibelow"
     | _ => true
 
 /-- Whether [c] is a metaprogramming object (notation, macros, parsers:

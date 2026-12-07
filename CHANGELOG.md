@@ -1,3 +1,26 @@
+## 0.76.0
+
+Importer clean-ups: 1855 theorems across thirteen modules (1849), each
+verified by Lean.
+
+- **Lean's derived eliminators skipped:** `casesOn`, `recOn`, `below`,
+  `brecOn` (and `binductionOn`, `ibelow`), which Lean generates for every
+  inductive type, are no longer exported, as `noConfusion` since 0.73.0.
+  They were 22 of the suite's 97 refusal reports. The round trip now
+  checks that no generated declaration is reported.
+- **A bare `Not`** (`xor True = Not`, `¬Injective` as `Not ∘ Injective`)
+  imports as `λ p: Prop ↦ ¬p`, as a partial connective does:
+  `Mathlib.Logic.Function.Basic` imports 210 theorems (206:
+  `Function.not_injective`, `not_surjective`, `not_bijective`,
+  `not_involutive`), `Mathlib.Basic.Logic.Basic` 233 (232: `xor_true`).
+- **An operator applied past its operands** applies its result:
+  `(f ∘ g)(x)` (`Equiv.arrowCongr_apply`), so
+  `Mathlib.Logic.Equiv.Defs` imports 179 (178).
+- **Not yet:** `Quotient`'s explicit `(s : Setoid α)` reads back as an
+  instance parameter (a class's binder is one in ProofLang); writing an
+  explicit one needs binder syntax, planned with implicit binders in Π
+  types for 0.77.0.
+
 ## 0.75.0
 
 Explicit instances: 1849 theorems across thirteen modules (1810), each
