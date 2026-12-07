@@ -39,6 +39,7 @@ Probe result: see §8.
 | `extern class C(α) → Type = L` | the type check of any extern; binders of type `C(α)` become `[inst : L α]` |
 | `a ≡ b (mod n)`, `n!` | `a ≡ b [MOD n]` (`Nat.ModEq`), `n !` (`Nat.factorial`) |
 | `p.1`, `p.2` | `p.1`, `p.2` (`Prod.fst`/`Prod.snd`) |
+| `∀ {x: α}: P`, `∀ ⦃x: α⦄: P`, a parameter `(s: Setoid(α))` (since 0.77.0) | `∀ {x : α}, P`, `∀ ⦃x : α⦄, P`, `(s : Setoid α)` (explicit, though a class) |
 | `f{i}(a, b)`, `le{i}(a, b)`, `max{i}` (since 0.75.0) | `@f _ i a b`, `@LE.le α i a b`, `@Max.max α i`: every argument by position (`language_spec.md` §5.3) |
 | `let x := v: e` | `e` with `v` substituted (no Lean `let`) |
 | `calc:` | a Lean `calc`, each link `:= by` its own plan |

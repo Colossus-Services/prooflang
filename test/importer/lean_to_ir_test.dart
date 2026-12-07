@@ -1419,7 +1419,8 @@ void main() {
       expect(outcome.source, contains('(hx: q(x)) → Prop'));
     });
 
-    test('an eliminator, or a premise with implicit binders, is refused', () {
+    test('an eliminator is refused; a premise with implicit binders is '
+        'not (0.77.0)', () {
       // X.casesOn {motive : Prop} (t : True) : motive — an eliminator.
       final elim = LeanToIr(
         export(pi('h', c('X.casesOn'), c('True')), [
@@ -1438,22 +1439,36 @@ void main() {
         elim.problems.map((p) => p.message).join(),
         contains('is an eliminator'),
       );
-      // ∀ (h : ∀ {p : Prop}, p → p), True
+      // ∀ (h : ∀ {p : Prop}, p → p) (k : ∀ ⦃q : Prop⦄, q → q), True: since
+      // 0.77.0 written `∀ {p: Prop}:` and `∀ ⦃q: Prop⦄:`, and in Lean
+      // `∀ {p : Prop}, …`, so the citation meets the same type (refused
+      // since 0.52.0).
       final implicit = LeanToIr(
         export(
           pi(
             'h',
             pi('p', prop, pi('hp', bvar(0), bvar(1)), 'implicit'),
-            c('True'),
+            pi(
+              'k',
+              pi('q', prop, pi('hq', bvar(0), bvar(1)), 'strictImplicit'),
+              c('True'),
+            ),
           ),
         ),
         module: 'X',
       ).convert();
-      expect(implicit.theorems, isEmpty);
-      expect(
-        implicit.problems.map((p) => p.message).join(),
-        contains('a premise with implicit binders'),
-      );
+      expect(implicit.problems, isEmpty);
+      final outcome = importAndCheck(implicit);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('h: (∀ {p: Prop}: p → p)'));
+      expect(outcome.source, contains('k: (∀ ⦃q: Prop⦄: q → q)'));
+      // A Π of data with an implicit binder has no ProofLang spelling:
+      // reported, not printed explicit (∀ (f : ∀ {n : Nat}, Nat), True).
+      final data = LeanToIr(
+        export(pi('f', pi('n', c('Nat'), c('Nat'), 'implicit'), c('True'))),
+        module: 'X',
+      ).convert();
+      expect(() => importAndCheck(data), throwsA(isA<UnprintableIrError>()));
     });
 
     group('lattice imports (0.60.0)', () {

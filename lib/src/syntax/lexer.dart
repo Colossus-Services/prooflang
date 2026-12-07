@@ -120,12 +120,24 @@ const Map<int, TokenKind> _unicodeOperators = {
   0x2218: TokenKind.compose, // ∘
   0x2223: TokenKind.divides, // ∣
   0x21A6: TokenKind.mapsTo, // ↦
+  0x2983: TokenKind.lStrictBrace, // ⦃
+  0x2984: TokenKind.rStrictBrace, // ⦄
 };
 
 /// Kinds that open and close brackets; inside brackets line breaks are not
 /// significant.
-const _openers = {TokenKind.lParen, TokenKind.lBracket, TokenKind.lBrace};
-const _closers = {TokenKind.rParen, TokenKind.rBracket, TokenKind.rBrace};
+const _openers = {
+  TokenKind.lParen,
+  TokenKind.lBracket,
+  TokenKind.lBrace,
+  TokenKind.lStrictBrace,
+};
+const _closers = {
+  TokenKind.rParen,
+  TokenKind.rBracket,
+  TokenKind.rBrace,
+  TokenKind.rStrictBrace,
+};
 
 /// Kinds after which a line break continues the logical line (language spec
 /// §3.2, "Continuation").

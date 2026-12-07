@@ -121,8 +121,12 @@ final class IrPrinter {
         if (!hasLooseBVar(body, 0)) {
           return '${_p(binder.type, names, 21)} → ${_p(body, inner, 20)}';
         }
-        final open = binder.info == BinderInfo.instance ? '[' : '(';
-        final close = binder.info == BinderInfo.instance ? ']' : ')';
+        final (open, close) = switch (binder.info) {
+          BinderInfo.instance => ('[', ']'),
+          BinderInfo.implicit => ('{', '}'),
+          BinderInfo.strictImplicit => ('⦃', '⦄'),
+          BinderInfo.explicit => ('(', ')'),
+        };
         return '$open${binder.name}: ${_p(binder.type, names, 0)}$close → '
             '${_p(body, inner, 20)}';
       case IrSigma(:final binder, :final body):
@@ -151,7 +155,14 @@ final class IrPrinter {
         final domain = bound == null
             ? ': ${_p(binder.type, names, 0)}'
             : ' ∈ ${_p(bound, names, 61)}';
-        return '${kind.symbol} ${binder.name}$domain: '
+        // The binder kind (since 0.77.0 part of the meaning): `∀ {x: α}:`,
+        // `∀ ⦃x: α⦄:`, so two statements differing only in it read apart.
+        final bracketed = switch (binder.info) {
+          BinderInfo.implicit => '{${binder.name}$domain}',
+          BinderInfo.strictImplicit => '⦃${binder.name}$domain⦄',
+          _ => '${binder.name}$domain',
+        };
+        return '${kind.symbol} $bracketed: '
             '${_p(body, [...names, binder.name], 0)}';
       case IrBinary(:final op, :final left, :final right):
         final p = _power(t);

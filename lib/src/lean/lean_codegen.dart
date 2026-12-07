@@ -2021,7 +2021,8 @@ final class _ModuleWriter {
         if (info != BinderInfo.instance) return false;
         instanceHole = true;
       }
-      if (info == BinderInfo.implicit && type.binder.type is IrPi) {
+      if ((info == BinderInfo.implicit || info == BinderInfo.strictImplicit) &&
+          type.binder.type is IrPi) {
         family = true;
       }
       type = type.body;
@@ -2260,6 +2261,14 @@ final class _ModuleWriter {
         final x = inner.last;
         final b = _term(body, inner);
         return switch ((kind, boundText)) {
+          // Lean's binder information (since 0.77.0): `∀ {x : α}, P`,
+          // `∀ ⦃x : α⦄, P`, as the statement was elaborated (a premise
+          // `exact @L …` passes must have its very type).
+          (IrQuantKind.forall, null) when binder.info == BinderInfo.implicit =>
+            '∀ {$x : $type}, $b',
+          (IrQuantKind.forall, null)
+              when binder.info == BinderInfo.strictImplicit =>
+            '∀ ⦃$x : $type⦄, $b',
           (IrQuantKind.forall, null) => '∀ $x : $type, $b',
           (IrQuantKind.forall, final set?) => '∀ $x ∈ $set, $b',
           (IrQuantKind.exists, null) => '∃ $x : $type, $b',

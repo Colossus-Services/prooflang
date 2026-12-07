@@ -484,9 +484,19 @@ final class Binder extends AstNode {
   /// The relation of a [BinderKind.relation] binder, else null.
   final BinaryOperator? relation;
 
-  /// `{α: Type}` in a parameter list: an implicit parameter, which callers
-  /// never pass (it is inferred, as in Lean). Always [BinderKind.typed].
+  /// `{α: Type}` in a parameter list, or (since 0.77.0) `∀ {x: α}:`: an
+  /// implicit binder, which callers never pass (it is inferred, as in
+  /// Lean). Always [BinderKind.typed].
   final bool implicit;
+
+  /// `∀ ⦃x: α⦄:` (since 0.77.0): a strict-implicit binder, Lean's `⦃x :
+  /// α⦄`. Only with [implicit].
+  final bool strict;
+
+  /// `(s: Setoid(α))` in a parameter list (since 0.77.0): passed by the
+  /// caller even where its type is a class (without the parentheses, an
+  /// instance). Always [BinderKind.typed], never [implicit].
+  final bool explicit;
 
   Binder(
     super.span,
@@ -495,10 +505,14 @@ final class Binder extends AstNode {
     this.domain, {
     this.relation,
     this.implicit = false,
+    this.strict = false,
+    this.explicit = false,
   }) : names = _frozen(names),
        assert((kind == BinderKind.untyped) == (domain == null)),
        assert((kind == BinderKind.relation) == (relation != null)),
-       assert(!implicit || kind == BinderKind.typed);
+       assert(!implicit || kind == BinderKind.typed),
+       assert(!strict || implicit),
+       assert(!explicit || (kind == BinderKind.typed && !implicit));
 
   /// The relations a binder may use (`∀ x > 0`), as Lean's binder
   /// predicates allow; `=` is excluded, as in Lean.
@@ -522,6 +536,8 @@ final class Binder extends AstNode {
     'relation': ?relation,
     // Likewise only present when set.
     if (implicit) 'implicit': true,
+    if (strict) 'strict': true,
+    if (explicit) 'explicit': true,
   };
 
   @override

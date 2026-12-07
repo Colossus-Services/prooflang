@@ -765,17 +765,10 @@ final class LeanToIr {
     while (type is LeanPi && _binderName(type.name) == type.name) {
       final pi = type;
       // A premise with implicit binders of its own (`head : ∀ {a c}, r a c
-      // → …`) has no ProofLang spelling (a `∀` binder is explicit), and the
-      // citation `@L … head` would then meet Lean's implicit lambdas: not
-      // imported (since 0.52.0, when inductive predicates' eliminators,
-      // which take such premises, first printed).
-      for (var t = pi.type; t is LeanPi; t = t.body) {
-        if (!t.info.isExplicit && t.info != LeanBinderInfo.instImplicit) {
-          throw _Unsupported(
-            '${d.name} has a premise with implicit binders (${pi.name})',
-          );
-        }
-      }
+      // → …`) keeps them (since 0.77.0; refused since 0.52.0): a `∀` writes
+      // them, `∀ {a, c: α}:`, and the generated Lean, so the citation `@L …
+      // head` meets the same type. A Π of data's (`∀ {i}, α i → β i`) has
+      // no ProofLang spelling: the printer reports it ([IrPi]'s binder).
       final domain = _term(pi.type, scope);
       // An explicit binder of a class (`(x : Preorder α)`) is an instance
       // too, as ProofLang's elaborator reads `x: Preorder(α)` back (since
@@ -806,7 +799,14 @@ final class LeanToIr {
           IrBinder(
             name,
             domain,
-            info: implicit ? BinderInfo.implicit : BinderInfo.explicit,
+            // Strict implicit kept (since 0.77.0): a ProofLang statement
+            // `∀ ⦃a: α⦄:` is Lean's `∀ ⦃a : α⦄`, read back here as a
+            // parameter, and its hash has that binder kind.
+            info: !implicit
+                ? BinderInfo.explicit
+                : pi.info == LeanBinderInfo.strictImplicit
+                ? BinderInfo.strictImplicit
+                : BinderInfo.implicit,
           ),
           kind,
         ),
@@ -1254,16 +1254,9 @@ final class LeanToIr {
     var type = c.type;
     while (type is LeanPi) {
       final pi = type;
-      // A premise with implicit binders of its own (`le : ∀ ⦃x y⦄, …`): its
-      // ProofLang `∀` is explicit, and Lean's implicit lambdas then meet it
-      // (since 0.57.0, as for a theorem's since 0.52.0).
-      for (var t = pi.type; t is LeanPi; t = t.body) {
-        if (!t.info.isExplicit && t.info != LeanBinderInfo.instImplicit) {
-          throw _Unsupported(
-            '$lean has a premise with implicit binders (${pi.name})',
-          );
-        }
-      }
+      // A premise with implicit binders of its own (`le : ∀ ⦃x y⦄, …`)
+      // keeps them (since 0.77.0; refused since 0.57.0), as a theorem's
+      // does ([_theorem]).
       final domain = _term(pi.type, scope);
       final isProp = _isProp(domain, scope);
       final name = scope.push(
@@ -1450,7 +1443,9 @@ final class LeanToIr {
         // Not an instance binder (since 0.71.0): `[Nonempty α] → P` as `Nonempty
         // α → P` would give what `P` uses no instance in Lean (`invFun_comp`'s
         // `invFun`); it stays `∀ inst: Nonempty(α): P`, an instance binder.
-        if (info != LeanBinderInfo.instImplicit &&
+        // Nor an implicit one (since 0.77.0): `∀ {h : P}, Q` keeps its
+        // binder information, which an implication has not.
+        if (info.isExplicit &&
             !hasLooseBVar(b, 0) &&
             _isProp(t, s) &&
             _isProp(shiftLooseBVars(b, -1), s)) {
@@ -1462,20 +1457,41 @@ final class LeanToIr {
           // ProofLang binder is an instance again, which the operators under
           // it (`max` for `⊔`) find by Lean's search (since 0.60.0).
           if (info == LeanBinderInfo.instImplicit) _markClassExtern(t);
+          // `∀ {a b}, …`, `∀ ⦃x y⦄, …` keep their binder information
+          // (since 0.77.0; such a premise was refused before): ProofLang
+          // writes them `∀ {a, b: α}:`, `∀ ⦃x, y: α⦄:`.
           return IrQuant(
             IrQuantKind.forall,
             IrBinder(
               inner.innermost,
               t,
-              info: info == LeanBinderInfo.instImplicit
-                  ? BinderInfo.instance
-                  : BinderInfo.explicit,
+              info: switch (info) {
+                LeanBinderInfo.instImplicit => BinderInfo.instance,
+                LeanBinderInfo.implicit => BinderInfo.implicit,
+                LeanBinderInfo.strictImplicit => BinderInfo.strictImplicit,
+                LeanBinderInfo.defaultInfo => BinderInfo.explicit,
+              },
             ),
             null,
             b,
           );
         }
-        return IrPi(IrBinder(inner.innermost, t), b);
+        // A Π of data keeps an implicit binder's information too (since
+        // 0.77.0), which ProofLang cannot write (`{x: α} → β` is no type
+        // form): the printer reports it, rather than an explicit Π that
+        // would check here and fail in Lean.
+        return IrPi(
+          IrBinder(
+            inner.innermost,
+            t,
+            info: switch (info) {
+              LeanBinderInfo.implicit => BinderInfo.implicit,
+              LeanBinderInfo.strictImplicit => BinderInfo.strictImplicit,
+              _ => BinderInfo.explicit,
+            },
+          ),
+          b,
+        );
       case LeanLet(:final name, :final type, :final value, :final body):
         // Zeta: the body with the value substituted — exactly how ProofLang
         // elaborates `let`, so the hashes agree.

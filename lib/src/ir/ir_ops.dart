@@ -259,7 +259,7 @@ bool hasUndeterminedImplicit(IrTerm type, int n, {bool resultFixes = false}) {
   while (changed) {
     changed = false;
     for (var i = 0; i < binders.length; i++) {
-      if (determined.contains(i) || binders[i].info != BinderInfo.implicit) {
+      if (determined.contains(i) || !_isImplicit(binders[i].info)) {
         continue;
       }
       // Fixed by an explicit argument's type, or a fixed implicit's (or
@@ -274,12 +274,17 @@ bool hasUndeterminedImplicit(IrTerm type, int n, {bool resultFixes = false}) {
     }
   }
   for (var i = 0; i < binders.length; i++) {
-    if (binders[i].info == BinderInfo.implicit && !determined.contains(i)) {
+    if (_isImplicit(binders[i].info) && !determined.contains(i)) {
       return true;
     }
   }
   return false;
 }
+
+/// Whether [info] is filled by unification: implicit, or (since 0.77.0)
+/// strict implicit. For [hasUndeterminedImplicit].
+bool _isImplicit(BinderInfo info) =>
+    info == BinderInfo.implicit || info == BinderInfo.strictImplicit;
 
 /// Whether [term] mentions the loose bound variable [index] other than as
 /// a function applied to arguments (since 0.71.0). Used by

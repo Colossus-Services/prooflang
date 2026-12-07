@@ -406,6 +406,30 @@ binder ::= IDENT (',' IDENT)* (('∈' | ':') expr)?
   which one it is. This is a deliberate, documented ambiguity: it matches how
   mathematicians write "let a ∈ S".
 
+**Binder kinds** (since 0.75.0 in parameter lists `{α: Type}`, since 0.77.0
+in `∀` and for explicit parameters):
+
+```
+paramBinder  ::= binder | '{' IDENT (',' IDENT)* (':' | '∈') expr '}'
+               | '(' IDENT (',' IDENT)* ':' expr ')'
+forallBinder ::= binder | '{' IDENT (',' IDENT)* ':' expr '}'
+               | ('⦃' | '{{') IDENT (',' IDENT)* ':' expr ('⦄' | '}}')
+```
+
+- **Implicit,** `{x: T}`: inferred at each use, never passed. In a
+  parameter list since 0.75.0; in a `∀` (Lean's `∀ {x : T}, P`) since
+  0.77.0: `h: ∀ {a, b: α}: p(a, b) ↔ q(a, b)`.
+- **Strict implicit,** `⦃x: T⦄` (ASCII `{{x: T}}`), in a `∀`: Lean's
+  `∀ ⦃x : T⦄, P`, inferred only once an explicit argument after it is
+  given. `Psup: ∀ ⦃x, y: α⦄: P(x) → P(y) → P(max(x, y))`.
+- **Explicit,** `(s: T)` in a parameter list: passed, even where `T` is a
+  class. Without parentheses a binder of a class type is an instance,
+  found by search (`[s : C α]` in Lean); with them it is Lean's `(s : C α)`
+  (`Quotient({α: Sort(u)}, (s: Setoid(α)))`, used as `Quotient(r)`).
+- The kind is part of the meaning (`∀ {x: α}: P` and `∀ x: α: P` hash
+  differently), as Lean's binder information is part of a statement as
+  elaborated. Lean's kernel ignores it: the two are the same proposition.
+
 ## 5. Expressions
 
 ### 5.1 Precedence and associativity

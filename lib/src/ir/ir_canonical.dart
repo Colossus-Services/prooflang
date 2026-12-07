@@ -32,7 +32,13 @@ abstract final class Canonical {
   static IrTerm closeTelescope(List<IrContextEntry> entries, IrTerm body) {
     var result = body;
     for (final entry in entries.reversed) {
-      if (entry.kind == ContextKind.hypothesis && !hasLooseBVar(result, 0)) {
+      // Only an explicit hypothesis is an implication: an implicit one
+      // (`{h: P}`, or Lean's `∀ {h : P}, Q` read back as a parameter) keeps
+      // its binder kind, as `∀ {h: P}: Q` written in the statement does
+      // (since 0.77.0, when binder kinds became part of the meaning).
+      if (entry.kind == ContextKind.hypothesis &&
+          entry.binder.info == BinderInfo.explicit &&
+          !hasLooseBVar(result, 0)) {
         result = IrBinary(
           IrBinaryOp.implies,
           entry.binder.type,
