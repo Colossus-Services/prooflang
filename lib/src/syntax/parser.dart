@@ -1587,9 +1587,15 @@ final class Parser {
   Binder _parseBracedForallBinder() {
     final start = _current.span.start;
     final unicode = _accept(TokenKind.lStrictBrace);
-    if (!unicode) _advance(); // '{'
+    final first = unicode ? null : _advance(); // '{'
     // `{{` in binder position is the strict form; a set never starts here.
-    final ascii = !unicode && _accept(TokenKind.lBrace);
+    // The two braces adjacent, as one ASCII token would be (`{ {x: α} }`
+    // is no spelling of `⦃x: α⦄`).
+    final ascii =
+        first != null &&
+        _at(TokenKind.lBrace) &&
+        _current.span.start == first.span.end;
+    if (ascii) _advance();
     final strict = unicode || ascii;
     final names = [_expectIdentifier('in the implicit binder')];
     while (_accept(TokenKind.comma)) {
@@ -1603,8 +1609,17 @@ final class Parser {
     if (unicode) {
       _expect(TokenKind.rStrictBrace, "to close the '⦃' binder");
     } else {
-      _expect(TokenKind.rBrace, 'to close the implicit binder');
-      if (ascii) _expect(TokenKind.rBrace, "to close the '{{' binder");
+      final close = _expect(TokenKind.rBrace, 'to close the implicit binder');
+      if (ascii) {
+        // `}}` adjacent too, as `{{`.
+        if (!_at(TokenKind.rBrace) || _current.span.start != close.span.end) {
+          _fail(
+            ParseCodes.invalidBinder,
+            "expected '}}' to close the '{{' binder, found ${_found()}",
+          );
+        }
+        _advance();
+      }
     }
     return Binder(
       _spanFrom(start),
@@ -1619,7 +1634,8 @@ final class Parser {
   /// `(s: Setoid(α))` in a parameter list (since 0.77.0): an explicit
   /// parameter, passed by the caller even where its type is a class (a
   /// binder of a class type is otherwise an instance). Lean's `(s : Setoid
-  /// α)`. A `(` never began a parameter before.
+  /// α)`. A `(` never began a parameter before. Used by
+  /// [_parseOptionalParams], at a `(` where a parameter starts.
   Binder _parseExplicitBinder() {
     final start = _advance().span.start; // '('
     final names = [_expectIdentifier('in the explicit parameter')];

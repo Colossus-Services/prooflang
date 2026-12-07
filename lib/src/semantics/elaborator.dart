@@ -4409,7 +4409,9 @@ final class _ModuleElaborator {
         rest is IrPi &&
         rest.binder.info != BinderInfo.explicit) {
       final IrTerm arg;
-      if (rest.binder.info == BinderInfo.implicit) {
+      // Only an instance parameter takes a given instance; an implicit
+      // one, strict too (since 0.77.0), is a metavariable.
+      if (rest.binder.info != BinderInfo.instance) {
         arg = _meta.fresh(MVarOrigin.general, rest.binder.type);
       } else {
         arg = _elab(e.instances[given], expected: rest.binder.type).term;

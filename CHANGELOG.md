@@ -19,6 +19,18 @@ by Lean.
   (167), `Mathlib.Logic.Equiv.Defs` 184 and 26 definitions (179 and 25,
   with `Quotient.congr`), `Mathlib.Order.Lattice` 121 (119),
   `Mathlib.Order.Basic` 234 (233), `Mathlib.Data.Bool.Basic` 64 (63).
+- **Review fixes:**
+  - offline verification reads a strict-implicit binder back as one, and
+    an implicit hypothesis parameter (`{h: P}`) keeps its kind in the
+    meaning, as `∀ {h: P}:` does, instead of becoming `P → Q`;
+  - native compilation gives `∀ {x}:` and `∀ ⦃x⦄:` their binder kinds,
+    as the generated Lean does (kernel digests include them);
+  - a strict-implicit parameter is never given an instance by `f{i}`, and
+    counts as implicit wherever implicit ones do;
+  - diagnostics print `∀ {x: α}:` and `∀ ⦃x: α⦄:`;
+  - `{{` and `}}` must be written adjacent;
+  - tests: offline verification of both binder kinds, native binder
+    kinds.
 - **Still refused:** an implicit binder in a Π type of data (`(f : ∀ {i},
   α i → β i)`), which has no ProofLang type form yet: reported as
   unprintable rather than printed explicit; `Quot.congrRight` and

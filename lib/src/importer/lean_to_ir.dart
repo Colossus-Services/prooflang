@@ -799,7 +799,14 @@ final class LeanToIr {
           IrBinder(
             name,
             domain,
-            info: implicit ? BinderInfo.implicit : BinderInfo.explicit,
+            // Strict implicit kept (since 0.77.0): a ProofLang statement
+            // `∀ ⦃a: α⦄:` is Lean's `∀ ⦃a : α⦄`, read back here as a
+            // parameter, and its hash has that binder kind.
+            info: !implicit
+                ? BinderInfo.explicit
+                : pi.info == LeanBinderInfo.strictImplicit
+                ? BinderInfo.strictImplicit
+                : BinderInfo.implicit,
           ),
           kind,
         ),

@@ -2021,7 +2021,8 @@ final class _ModuleWriter {
         if (info != BinderInfo.instance) return false;
         instanceHole = true;
       }
-      if (info == BinderInfo.implicit && type.binder.type is IrPi) {
+      if ((info == BinderInfo.implicit || info == BinderInfo.strictImplicit) &&
+          type.binder.type is IrPi) {
         family = true;
       }
       type = type.body;

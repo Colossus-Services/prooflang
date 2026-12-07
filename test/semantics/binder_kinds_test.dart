@@ -49,6 +49,35 @@ theorem t(α: Type, p: α → Prop, h: ∀ ⦃a: α⦄: p(a) → p(a)): true
       }
     });
 
+    test('the ASCII braces must be adjacent', () {
+      for (final spaced in ['∀ { {a: ℕ}}: a = a', '∀ {{a: ℕ} }: a = a']) {
+        expect(
+          parseString('module M\ntheorem t: $spaced\n').diagnostics,
+          isNotEmpty,
+          reason: spaced,
+        );
+      }
+    });
+
+    test('an implicit hypothesis parameter keeps its kind in the meaning', () {
+      // `{h: P}` as a parameter and `∀ {h: P}:` in the statement are the
+      // same (and not `P → Q`, which an explicit one is).
+      final asParameter = hashOf('theorem t(p: Prop, {h: p}): true\n', 't');
+      expect(asParameter, hashOf('theorem t(p: Prop): ∀ {h: p}: true\n', 't'));
+      expect(
+        asParameter,
+        isNot(hashOf('theorem t(p: Prop, h: p): true\n', 't')),
+      );
+    });
+
+    test('diagnostics show the binder kind', () {
+      final t = declNamed(compileOne(strict), 'M', 't') as IrTheorem;
+      expect(
+        const IrPrinter().term(t.context.last.binder.type, ['α', 'p']),
+        startsWith('∀ ⦃a: α⦄:'),
+      );
+    });
+
     test('a nested set literal still lexes and parses as sets', () {
       final r = parseExpressionString('{{1}, {2}}');
       expect(r.diagnostics, isEmpty);

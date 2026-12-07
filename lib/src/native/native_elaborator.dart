@@ -2710,10 +2710,16 @@ final class NativeElaborator {
         :final body,
       ):
         final ty = _binderType(binder);
+        // `∀ {x: α}:` / `∀ ⦃x: α⦄:` keep their binder kind (since 0.77.0),
+        // as the generated Lean states them: digests include it. An
+        // instance-kind `∀` is printed explicit in Lean, so stays so here.
         return Pi(
           KName.parse(binder.name),
           ty,
           _under([ty], () => go(body, 1)),
+          binder.info == irt.BinderInfo.instance
+              ? BinderInfo.defaultInfo
+              : _binderInfo(binder.info.name),
         );
       case IrQuant(
         kind: IrQuantKind.exists,
@@ -2947,10 +2953,11 @@ final class NativeElaborator {
   }
 
   /// The kernel binder info of an IR binder (by its IR name: `implicit`,
-  /// `instance`, `explicit`), as Lean's: digests include it. For the λ and
-  /// Π cases of [_t].
+  /// `strictImplicit`, `instance`, `explicit`), as Lean's: digests include
+  /// it. For the λ, Π and (since 0.77.0) `∀` cases of [_t].
   static BinderInfo _binderInfo(String irInfo) => switch (irInfo) {
     'implicit' => BinderInfo.implicit,
+    'strictImplicit' => BinderInfo.strictImplicit,
     'instance' => BinderInfo.instImplicit,
     _ => BinderInfo.defaultInfo,
   };
