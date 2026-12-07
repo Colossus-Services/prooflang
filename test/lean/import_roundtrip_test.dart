@@ -71,7 +71,9 @@ void main() {
     // lemmas are skipped. 206 since 0.75.0: an instance search may miss is
     // stated (`invFun{⟨a⟩}`, `apply_invFun_apply`). 210 since 0.76.0: a
     // bare `Not` is `λ p ↦ ¬p` (`Function.not_injective` and siblings).
-    'Mathlib.Logic.Function.Basic': (theorems: 210, definitions: 9),
+    // 211 since 0.79.0: an implicit Π type, `{a: α} → …`
+    // (`Function.pred_update`).
+    'Mathlib.Logic.Function.Basic': (theorems: 211, definitions: 9),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -79,7 +81,8 @@ void main() {
     // 167 since 0.60.0, as Function.Basic.
     // 171 since 0.77.0: a premise with implicit binders, `∀ {a}:`
     // (`Relation.TransGen.head_induction_on`, `Acc.of_downward_closed`).
-    'Mathlib.Logic.Relation': (theorems: 171, definitions: 6),
+    // 173 since 0.79.0: implicit Π types (both `trans_induction_on`).
+    'Mathlib.Logic.Relation': (theorems: 173, definitions: 6),
     // Since 0.57.0 (0.56.0 imported 33 of its theorems): the prelude's
     // classes at any universe (`LinearOrder(β)`, `β: Type(u)`), instance
     // arguments after the explicit ones, η-expansion binders named apart.
@@ -114,7 +117,9 @@ void main() {
     // (`Function.update_sup`) or one of two (the `ext` lemmas).
     // 121 since 0.77.0: a premise `∀ ⦃x, y: α⦄:` (`Subtype.coe_sup`,
     // `coe_inf`).
-    'Mathlib.Order.Lattice': (theorems: 121, definitions: 0),
+    // 123 since 0.79.0: a hypothesis `Psup: ∀ ⦃x, y⦄: …` applied,
+    // `Psup(hx, hy)` (`Subtype.mk_sup_mk`, `mk_inf_mk`).
+    'Mathlib.Order.Lattice': (theorems: 123, definitions: 0),
     // Since 0.61.0 (0.60.0 wrote nothing: one set builder had no ProofLang
     // spelling, which stopped the whole import): `{x: T | P}` prints, a
     // declaration that cannot be printed is dropped on its own, `p.1`
@@ -176,7 +181,9 @@ void main() {
     // instance's type); `(e: T) →` keeps its left side parenthesized, not
     // read back as a Π binder. Not: a definition of a Π type with implicit
     // or instance binders (`Set.decidableSetOf`), eliminators.
-    'Mathlib.Data.Set.Basic': (theorems: 298, definitions: 2),
+    // 3 definitions since 0.79.0: an implicit Π type
+    // (`Set.decidableSetOf`).
+    'Mathlib.Data.Set.Basic': (theorems: 298, definitions: 3),
     // Mathlib's `Logic.Basic`, at `Mathlib.Basic.Logic.Basic` in this
     // version. Since 0.71.0 (0.70.0 imported 211 of its theorems, and
     // verified none: `hidden {α} {a : α} : α`'s extern check left `a` to
@@ -192,7 +199,9 @@ void main() {
     // 0.76.0: a bare `Not` is `λ p ↦ ¬p` (`xor_true`).
     // 6 definitions since 0.78.0: `¬p` meets `p → False`
     // (`Classical.choice_of_byContradiction'`).
-    'Mathlib.Basic.Logic.Basic': (theorems: 233, definitions: 6),
+    // 7 definitions since 0.79.0: implicit λs against `∀ {a, b}:`
+    // (`Iff.eq`, `propext`).
+    'Mathlib.Basic.Logic.Basic': (theorems: 233, definitions: 7),
   };
 
   group('round trip', skip: skip, () {

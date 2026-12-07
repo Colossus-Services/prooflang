@@ -320,6 +320,13 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   False`.
 - 1871 theorems across thirteen modules.
 
+**Done in 0.79.0:**
+- **Binder kinds completed:** implicit Π types (`{x: α} → β`, `⦃x: α⦄ →
+  β`); a hypothesis of a `∀` or `→` type applies as a function; an
+  expected implicit `∀ {a}:` introduces its λ, as in Lean.
+- 1876 theorems across thirteen modules (36 refusals before it, 29
+  after).
+
 **Remaining:**
 - `DecidableEq(α)` to unfold to `(a, b: α) → Decidable(a = b)`
   (`Function.Injective.decidableEq`, `decidableEq_of_subsingleton`): the
@@ -327,13 +334,9 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - an operator unfolded through its instance (`≤` on a subtype:
   `Subtype.decidableLE`/`LT`); `\` on functions (`Pi.sdiff_def`); `∈` on
   `Option`
-- an implicit binder in a Π type of data (`(f : ∀ {i}, α i → β i)`,
-  `Relation.ReflTransGen.trans_induction_on`): `{x: α} → β` is no type
-  form yet
 - a coercion of a concrete equivalence to reduce (`⇑(Equiv.refl α) a`
   as `a`: `Quot.congrRight`, `Quotient.congrRight`)
-- a projection of a constructor to reduce (`PLift.down (PLift.up x)`),
-  implicit λs against a `∀` (`Iff.eq`)
+- a projection of a constructor to reduce (`PLift.down (PLift.up x)`)
 - an instance to state after an explicit parameter (`DecidableLE (α)
   [LE α]`'s, `Function.Injective.linearOrder`): braces fill the leading
   ones only

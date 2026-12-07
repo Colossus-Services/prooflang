@@ -695,9 +695,9 @@ final class _ModuleWriter {
           ].join(' ');
           _line('inductive $name$binders$typeText where');
           for (final c in constructors) {
-            final inner = _Scope([
-              for (var i = 0; i < scope.length; i++) scope.nameAt(i),
-            ]);
+            // The parameters' scope, with what it knows of their types
+            // (an implicit-typed `motive` applied in a field: `@motive …`).
+            final inner = scope.copy();
             final fields = _binders(c.fields, inner);
             final result = c.result == null ? applied : _term(c.result!, inner);
             _line('  | ${LeanNames.component(c.name)}$fields : $result');
@@ -715,6 +715,7 @@ final class _ModuleWriter {
     for (final e in entries) {
       final type = _term(e.binder.type, scope);
       final n = scope.push(e.binder.name);
+      scope.noteType(n, e.binder.type);
       parts.add(switch (e) {
         IrContextEntry(kind: ContextKind.instance) => '[$n : $type]',
         IrContextEntry(binder: IrBinder(info: BinderInfo.implicit)) =>
@@ -1381,7 +1382,9 @@ final class _ModuleWriter {
               final statement = _term(h.statement, inner);
               // The claim's own proof sees the earlier steps, not itself.
               final before = inner;
-              inner = inner.child(h.name);
+              // Its type known (since 0.79.0): `h: ∀ {x}: …` applied in a
+              // later step is `@h x …`.
+              inner = inner.child(h.name, type: h.statement);
               final name = inner.last;
               _claimRegion(h.span, leanName, 'claim ${h.name}', () {
                 _line('${pad}have $name : $statement := by');
@@ -1397,7 +1400,7 @@ final class _ModuleWriter {
             case IntroPlan(:final entries):
               final names = <String>[];
               for (final e in entries) {
-                inner = inner.child(e.binder.name);
+                inner = inner.child(e.binder.name, type: e.binder.type);
                 names.add(inner.last);
               }
               _line('${pad}intro ${names.join(' ')}');
@@ -1426,7 +1429,7 @@ final class _ModuleWriter {
             case UsePlan(:final witness):
               _line('${pad}refine ⟨${_term(witness, inner)}, ?_⟩');
             case SupposePlan(:final entry):
-              inner = inner.child(entry.binder.name);
+              inner = inner.child(entry.binder.name, type: entry.binder.type);
               // `h : ¬G` exactly, as ProofLang and the native proof state it:
               // Batteries' `by_contra h` gives `h : q` on a goal `¬q`.
               _line(
@@ -2191,6 +2194,12 @@ final class _ModuleWriter {
           return '@${_const((head as IrConst).ref, s)} '
               '${args.map((a) => _arg(a, s)).join(' ')}';
         }
+        // A local whose type has an implicit binder (since 0.79.0: `motive:
+        // {a} → {b} → R(a, b) → Prop`): the IR gives every argument, so
+        // `@motive a b h`, as Lean reads `@` on a local too.
+        if (head case IrBVar(:final index) when s.implicitTypedBVar(index)) {
+          return '@${s.bvar(index)} ${args.map((a) => _arg(a, s)).join(' ')}';
+        }
         final shown = head is IrConst ? _explicitArgs(head.ref, args) : args;
         final h = _arg(head, s);
         final call = shown.isEmpty
@@ -2209,16 +2218,32 @@ final class _ModuleWriter {
           inner = inner.childBinder(
             body.binder.name,
             referenced: hasLooseBVar(body.body, 0),
+            type: body.binder.type,
           );
-          parts.add('(${inner.last} : $type)');
+          // Its binder kind (since 0.79.0): an implicit λ the elaborator
+          // introduced (`fun {α : Type} => …`, against `{α : Type} → …`)
+          // written explicit would take the next argument instead.
+          parts.add(switch (body.binder.info) {
+            BinderInfo.implicit => '{${inner.last} : $type}',
+            BinderInfo.strictImplicit => '⦃${inner.last} : $type⦄',
+            _ => '(${inner.last} : $type)',
+          });
           body = body.body;
         }
         return 'fun ${parts.join(' ')} => ${_term(body, inner)}';
       case IrPi(:final binder, :final body):
         final type = _term(binder.type, s);
-        final inner = s.child(binder.name);
+        final inner = s.child(binder.name, type: binder.type);
         if (binder.info == BinderInfo.instance) {
           return '[${inner.last} : $type] → ${_term(body, inner)}';
+        }
+        // Lean's binder information (since 0.79.0), even when the body does
+        // not mention the binder: `{x : α} → β`, `⦃x : α⦄ → β`.
+        if (binder.info == BinderInfo.implicit) {
+          return '{${inner.last} : $type} → ${_term(body, inner)}';
+        }
+        if (binder.info == BinderInfo.strictImplicit) {
+          return '⦃${inner.last} : $type⦄ → ${_term(body, inner)}';
         }
         if (!hasLooseBVar(body, 0)) {
           return '${_operand(binder.type, s)} → ${_operand(body, inner)}';
@@ -2257,7 +2282,7 @@ final class _ModuleWriter {
       case IrQuant(:final kind, :final binder, :final bound, :final body):
         final boundText = bound == null ? null : _operand(bound, s);
         final type = _term(binder.type, s);
-        final inner = s.child(binder.name);
+        final inner = s.child(binder.name, type: binder.type);
         final x = inner.last;
         final b = _term(body, inner);
         return switch ((kind, boundText)) {
@@ -2335,7 +2360,35 @@ final class _ModuleWriter {
 final class _Scope {
   final List<String> _names;
 
-  _Scope([List<String>? names]) : _names = names ?? [];
+  /// The Lean names of the binders whose type is a function with an
+  /// implicit binder (`motive: {a} → {b} → R(a, b) → Prop`, since 0.79.0):
+  /// the IR applies them to every argument, implicit ones too, so an
+  /// application is written `@motive a b h` ([LeanCodegen._term]). Names
+  /// are unique in a scope, so a name identifies its binder.
+  final Set<String> _implicitTyped;
+
+  _Scope([List<String>? names, Set<String>? implicitTyped])
+    : _names = names ?? [],
+      _implicitTyped = implicitTyped ?? {};
+
+  /// Whether bound variable [index] has a type with an implicit binder.
+  bool implicitTypedBVar(int index) => _implicitTyped.contains(bvar(index));
+
+  /// Records that the binder just pushed, [name] as printed, has [type]:
+  /// marks it when that is a function with an implicit binder.
+  void noteType(String name, IrTerm type) {
+    var t = type;
+    while (true) {
+      final f = t is IrPi ? t : propositionAsFunction(t);
+      if (f is! IrPi) return;
+      if (f.binder.info == BinderInfo.implicit ||
+          f.binder.info == BinderInfo.strictImplicit) {
+        _implicitTyped.add(name);
+        return;
+      }
+      t = f.body;
+    }
+  }
 
   int get length => _names.length;
 
@@ -2370,18 +2423,23 @@ final class _Scope {
   /// Pushes a structure field, whose Lean name must stay exactly as declared.
   void pushExact(String name) => _names.add(LeanNames.component(name));
 
+  /// A copy to push onto without changing this scope: names and what is
+  /// known of their types.
+  _Scope copy() => _Scope([..._names], {..._implicitTyped});
+
   /// A new scope with one more binder (for terms; does not mutate this one).
-  _Scope child(String name) {
-    final c = _Scope([..._names]);
-    c.push(name);
+  _Scope child(String name, {IrTerm? type}) {
+    final c = _Scope([..._names], {..._implicitTyped});
+    final n = c.push(name);
+    if (type != null) c.noteType(n, type);
     return c;
   }
 
   /// Like [child], but a ProofLang wildcard `_` that nothing references
   /// stays a Lean `_` (an unused pattern variable or λ binder) instead of
   /// becoming a fresh name, which Lean would flag as unused.
-  _Scope childBinder(String name, {required bool referenced}) {
-    if (name != '_' || referenced) return child(name);
-    return _Scope([..._names, '_']);
+  _Scope childBinder(String name, {required bool referenced, IrTerm? type}) {
+    if (name != '_' || referenced) return child(name, type: type);
+    return _Scope([..._names, '_'], {..._implicitTyped});
   }
 }

@@ -1,3 +1,44 @@
+## 0.79.0
+
+Binder kinds completed: 1876 theorems across thirteen modules (1871),
+each verified by Lean.
+
+- **Implicit Π types** (`language_spec.md` §4.1): `{x: α} → β` and
+  `⦃x: α⦄ → β` (ASCII `{{x: α}} → β`) are Lean's `{x : α} → β` and `⦃x :
+  α⦄ → β`, the binder kind in the meaning and the generated Lean. The
+  importer printed such a type as unprintable since 0.77.0:
+  `Function.pred_update` (`Mathlib.Logic.Function.Basic` 211, from 210),
+  both `trans_induction_on` (`Mathlib.Logic.Relation` 173, from 171),
+  `Set.decidableSetOf` (`Mathlib.Data.Set.Basic` 3 definitions, from 2).
+- **Hypotheses apply** as the functions they are, under propositions as
+  types: `h: ∀ x: α: P(x)` applied to `a` is `P(a)`, `k: p → q` applied to
+  `hp` is `q`, and `Psup: ∀ ⦃x, y⦄: P(x) → …` applied to `hx` fills `x`,
+  `y` (`Subtype.mk_sup_mk`, `mk_inf_mk`: `Mathlib.Order.Lattice` 123, from
+  121). Before, only a hypothesis whose type unfolded to a `∀` applied.
+- **Implicit λs:** against an expected `∀ {a, b: Prop}: …` a term is read
+  under the binders, as Lean introduces them (`Iff.eq`'s `propext`:
+  `Mathlib.Basic.Logic.Basic` 7 definitions, from 6); a bare local of
+  such a type gets its implicit arguments, as a constant does. An
+  implication meets a non-dependent Π.
+- **Lean output:** a local of a type with implicit binders, applied to
+  every argument as the IR has it, is `@motive a b h`; a λ keeps its
+  binder kind (`fun {α : Type} => …`).
+- **Review fixes:**
+  - the introduced λ's variable is inaccessible, as Lean's: `n + 1`
+    against `{n: ℕ} → ℕ` keeps the outer `n`;
+  - no λ is introduced for a local whose own type (unfolded) already has
+    the implicit binder, nor kept when the term under it leaves a
+    metavariable unsolved (rolled back);
+  - a bare hypothesis keeps its implicit binders (no `h(?x)`);
+  - a written λ gets the implicit λ too, as Lean's `fun a => a` does;
+  - the Lean output knows `have`, `intro` and `suppose` binders' types
+    (`@h …`), and an inductive's parameters in its constructors;
+  - the import printer hides a local's instance arguments too, and
+    reports an implicit one no explicit argument follows instead of
+    dropping it.
+  Not yet: `obtain`, `cases` and induction-hypothesis binders of such a
+  type in a structured proof.
+
 ## 0.78.0
 
 Re-elaboration fixes: 1871 theorems across thirteen modules (1868), each

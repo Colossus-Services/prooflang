@@ -3964,8 +3964,98 @@ final class _ModuleElaborator {
   /// Elaborates [e], checking it against [expected] (with numeric coercion)
   /// when given.
   _Typed _elab(Expr e, {IrTerm? expected}) {
+    if (expected != null) {
+      if (_implicitLambda(e, expected) case final t?) return t;
+    }
     final t = _elabCore(e, expected);
     return expected == null ? t : _coerceTo(t, expected, e);
+  }
+
+  /// [e] against an [expected] type whose leading binder is implicit
+  /// (`∀ {a, b: Prop}: (a ↔ b) → a = b`, or `{x: α} → β`; not `⦃x⦄`):
+  /// under a λ over that binder, [e] against the rest, as Lean's
+  /// elaborator introduces implicit λs (since 0.79.0: `Iff.eq`'s value,
+  /// `propext`, is `λ {a} {b} ↦ propext`, equal to it by η). A written λ
+  /// too (its binders are explicit: Lean's `fun a => a` against `{α} →
+  /// α → α`). Used by [_elab].
+  ///
+  /// Null — [e] then meets [expected] directly — when the expected type
+  /// has no such binder; when [e] is a local whose own type (unfolded)
+  /// starts with one, which needs no λ (`h: ∀ {x}: P(x)` given as `h`, or
+  /// `h: Foo` with `Foo` such a `∀`); or when the term under the λ leaves
+  /// a metavariable unsolved, which a later step could solve with the λ's
+  /// variable outside it (the attempt is rolled back).
+  ///
+  /// The λ's variable is no name the term can use: Lean's is inaccessible,
+  /// so `n` in `λ {n} ↦ n + 1` against `{n: ℕ} → ℕ` stays the outer `n`.
+  _Typed? _implicitLambda(Expr e, IrTerm expected) {
+    final x = _unifier.whnf(_meta.instantiate(expected));
+    final IrBinder binder;
+    final IrTerm body;
+    switch (x) {
+      case IrPi(binder: final b, body: final rest) ||
+              IrQuant(
+                kind: IrQuantKind.forall,
+                binder: final b,
+                bound: null,
+                body: final rest,
+              )
+          // Not a strict-implicit one: Lean introduces no λ for `⦃x⦄`.
+          when b.info == BinderInfo.implicit:
+        binder = b;
+        body = rest;
+      default:
+        return null;
+    }
+    if (e case NameExpr(:final name)) {
+      final local = _lookupLocal(name);
+      if (local != null && _leadsWithImplicit(local.type)) return null;
+    }
+    final mark = _meta.assignmentCount;
+    final result = _scoped(() {
+      // `_`: never in scope, so no name of the term resolves to it.
+      final local = _push('_', binder.type, ContextKind.variable)
+        ..implicit = true;
+      final inner = _elab(e, expected: instantiate(body, local.fvar));
+      final term = _meta.instantiate(inner.term);
+      if (_hasUnsolvedMVar(term)) return null;
+      return (
+        term: IrLam(
+          IrBinder(binder.name, binder.type, info: binder.info),
+          _abstractOne(term, local.fvar.id),
+          span: e.span,
+        ),
+        type: x,
+      );
+    });
+    if (result == null) _meta.rollback(mark);
+    return result;
+  }
+
+  /// Whether [type], unfolded where it needs to be, starts with an
+  /// implicit binder (`∀ {x}:` or `{x} →`). For [_implicitLambda].
+  bool _leadsWithImplicit(IrTerm type) {
+    var t = _unifier.whnf(_meta.instantiate(type));
+    if (t is! IrPi && t is! IrQuant) t = _unifier.whnfUnfolded(t);
+    return switch (t) {
+      IrPi(:final binder) ||
+      IrQuant(
+        kind: IrQuantKind.forall,
+        bound: null,
+        :final binder,
+      ) => binder.info == BinderInfo.implicit,
+      _ => false,
+    };
+  }
+
+  /// Whether [t] holds a metavariable not yet assigned. For
+  /// [_implicitLambda].
+  bool _hasUnsolvedMVar(IrTerm t) {
+    var found = false;
+    visitTerm(t, (x, _) {
+      if (x is IrMVar && !_meta.isAssigned(x.id)) found = true;
+    });
+    return found;
   }
 
   _Typed _coerceTo(_Typed t, IrTerm expected, Expr source) {
@@ -4250,7 +4340,17 @@ final class _ModuleElaborator {
           var level = b.sort.level;
           for (final l in locals.reversed) {
             final sort = _sortOf(l.type);
-            final ib = IrBinder(l.name, l.type);
+            // `{x: α} → β`, `⦃x: α⦄ → β` (since 0.79.0): Lean's binder
+            // information, as a `∀`'s.
+            final ib = IrBinder(
+              l.name,
+              l.type,
+              info: l.strict
+                  ? BinderInfo.strictImplicit
+                  : l.implicit
+                  ? BinderInfo.implicit
+                  : BinderInfo.explicit,
+            );
             final closed = _abstractOne(result, l.fvar.id);
             result = kind == DependentKind.pi
                 ? IrPi(ib, closed, span: s)
@@ -4321,9 +4421,17 @@ final class _ModuleElaborator {
   /// A strict-implicit one (`⦃x⦄`, since 0.77.0) only when [beforeArgument]
   /// (an explicit argument follows: `h(a)`), as Lean inserts it; a bare
   /// `h` keeps it.
+  ///
+  /// With [beforeArgument], a proposition is read as the function it is
+  /// (since 0.79.0, [propositionAsFunction]): `h: ∀ ⦃x, y⦄: P(x) →
+  /// …` applied to `hx` fills `x` and `y`, then takes `hx`, as in Lean. A
+  /// bare `h` stays the proposition.
   _Typed _instantiateImplicits(_Typed t, {bool beforeArgument = false}) {
+    IrTerm asFunction(IrTerm type) =>
+        beforeArgument ? propositionAsFunction(type) ?? type : type;
+
     var term = t.term;
-    var type = _unifier.whnf(_meta.instantiate(t.type));
+    var type = asFunction(_unifier.whnf(_meta.instantiate(t.type)));
     while (type is IrPi &&
         type.binder.info != BinderInfo.explicit &&
         (beforeArgument || type.binder.info != BinderInfo.strictImplicit)) {
@@ -4335,7 +4443,7 @@ final class _ModuleElaborator {
           ? _meta.fresh(MVarOrigin.general, type.binder.type)
           : const IrHole();
       term = IrApp(term, arg, span: term.span);
-      type = _unifier.whnf(instantiate(type.body, arg));
+      type = asFunction(_unifier.whnf(instantiate(type.body, arg)));
     }
     return (term: term, type: type);
   }

@@ -403,9 +403,31 @@ final class ImportPrinter {
         return BoolLiteral(_s, value);
       case IrApp():
         final (head, args) = appSpine(t);
-        final mask = head is IrConst
-            ? scope.hiddenParameters(head.ref)
-            : const <bool>[];
+        final mask = switch (head) {
+          IrConst(:final ref) => scope.hiddenParameters(ref),
+          // A local of a `∀` or Π type led by implicit binders (since
+          // 0.79.0: `Psup: ∀ ⦃x, y⦄: P(x) → …` applied to `x y hx hy`):
+          // those arguments are filled by the elaborator, so not written.
+          IrBVar(:final index) => _implicitMask(scope.typeOf(index)),
+          _ => const <bool>[],
+        };
+        // A local's hidden argument is filled by the elaborator only before
+        // an explicit one (`h(a)`; a bare `h` keeps its `⦃x⦄`): one with no
+        // explicit argument after it cannot be written.
+        if (head is IrBVar) {
+          var lastShown = -1;
+          for (var i = 0; i < args.length; i++) {
+            if (i >= mask.length || !mask[i]) lastShown = i;
+          }
+          for (var i = lastShown + 1; i < args.length && i < mask.length; i++) {
+            if (mask[i]) {
+              throw UnprintableIrError(
+                'a local applied to an implicit argument no explicit one '
+                'follows',
+              );
+            }
+          }
+        }
         final shown = [
           for (var i = 0; i < args.length; i++)
             if (i >= mask.length || !mask[i]) args[i],
@@ -486,14 +508,26 @@ final class ImportPrinter {
           b = _binder(binder.name, binder.type, inner);
         }
         return SetBuilderExpr(_s, b, _expr(predicate, inner));
-      // An implicit Π binder (since 0.77.0 kept by the importer): no
-      // ProofLang type form writes it (`{x: α} → β` is not one).
-      case IrPi(:final binder)
+      // An implicit Π binder (kept by the importer since 0.77.0; printed
+      // since 0.79.0): `{x: α} → β`, `⦃x: α⦄ → β`, whether or not the body
+      // mentions it.
+      case IrPi(:final binder, :final body)
           when binder.info == BinderInfo.implicit ||
               binder.info == BinderInfo.strictImplicit:
-        throw UnprintableIrError(
-          'an implicit Π binder ({${binder.name}: …} → …) has no ProofLang '
-          'spelling',
+        final domain = _expr(binder.type, scope);
+        final inner = scope.copy()..push(binder.name, binder.type);
+        return DependentTypeExpr(
+          _s,
+          DependentKind.pi,
+          Binder(
+            _s,
+            [_id(binder.name)],
+            BinderKind.typed,
+            domain,
+            implicit: true,
+            strict: binder.info == BinderInfo.strictImplicit,
+          ),
+          _expr(body, inner),
         );
       case IrPi(:final binder, :final body):
         // `P → T` with `P` a proposition reads back as an implication, and
@@ -538,6 +572,22 @@ final class ImportPrinter {
     return head is IrConst &&
         head.ref.isStd &&
         Prelude.byRef(head.ref)?.kind == StdKind.type;
+  }
+
+  /// For each binder of [type] read as a function (`∀`, Π, `→`, since
+  /// 0.79.0 applicable alike), whether it is implicit, strict implicit or
+  /// an instance: an argument the elaborator fills, as Lean does, before
+  /// an explicit one (an instance as a hole). For [_expr]'s applications
+  /// of a local.
+  static List<bool> _implicitMask(IrTerm type) {
+    final mask = <bool>[];
+    var t = type;
+    while (true) {
+      final f = t is IrPi ? t : propositionAsFunction(t);
+      if (f is! IrPi) return mask;
+      mask.add(f.binder.info != BinderInfo.explicit);
+      t = f.body;
+    }
   }
 
   /// [Prelude.instanceForms]' constants → their ProofLang names (`LE.le`

@@ -422,6 +422,14 @@ forallBinder ::= binder | '{' IDENT (',' IDENT)* ':' expr '}'
 - **Strict implicit,** `⦃x: T⦄` (ASCII `{{x: T}}`), in a `∀`: Lean's
   `∀ ⦃x : T⦄, P`, inferred only once an explicit argument after it is
   given. `Psup: ∀ ⦃x, y: α⦄: P(x) → P(y) → P(max(x, y))`.
+- **In a Π type** (since 0.79.0): `{x: T} → B` and `⦃x: T⦄ → B` (ASCII
+  `{{x: T}} → B`), as `(x: T) → B` is an explicit one: Lean's `{x : T} →
+  B`, a function taking `x` implicitly (`f: {i: ι} → α(i) → β(i)`).
+- **Applied:** a hypothesis of a `∀` (or `→`) type is a function, as in
+  Lean (since 0.79.0): `Psup(hx, hy)` fills `x` and `y` and takes `hx`,
+  `hy`. Against an expected type with an implicit binder, `∀ {a: α}: P`,
+  a term other than a λ is read under it, as Lean introduces the binder
+  (`propext` as `∀ {a, b: Prop}: (a ↔ b) → a = b`).
 - **Explicit,** `(s: T)` in a parameter list: passed, even where `T` is a
   class. Without parentheses a binder of a class type is an instance,
   found by search (`[s : C α]` in Lean); with them it is Lean's `(s : C α)`
@@ -495,6 +503,8 @@ atom     ::= IDENT | NAT | DECIMAL | STRING | DURATION | 'true' | 'false'
            | '(' expr (',' expr)+ ')'             -- tuple
            | '(' expr ':' expr ')'                -- type ascription
            | '(' IDENT (',' IDENT)* ':' expr ')' ('→' | '×') expr  -- dependent Π / Σ
+           | '{' IDENT (',' IDENT)* ':' expr '}' '→' expr          -- implicit Π
+           | ('⦃' | '{{') IDENT (',' IDENT)* ':' expr ('⦄' | '}}') '→' expr  -- strict-implicit Π
            | '{' (expr (',' expr)*)? '}'          -- finite set
            | '{' binder '|' expr '}'              -- set builder
            | '|' expr '|'                         -- absolute value / norm

@@ -112,6 +112,107 @@ theorem t(α: Type, p: α → Prop, h: ∀ ⦃a: α⦄: p(a) → p(a)): true
     });
   });
 
+  group('implicit Π types (0.79.0)', () {
+    const source = '''
+theorem t(ι: Type, α: ι → Type, f: {i: ι} → α(i) → α(i), g: ⦃i: ι⦄ → α(i) → α(i)): true
+''';
+
+    test('parse, print and read back, {{}} too', () {
+      for (final text in [
+        source,
+        source.replaceAll('⦃', '{{').replaceAll('⦄', '}}'),
+      ]) {
+        final parsed = parseString('module M\n$text');
+        expect(parsed.diagnostics, isEmpty, reason: text);
+        final printed = const AstPrinter().printModule(parsed.module);
+        expect(printed, contains('f: {i: ι} → α(i) → α(i)'));
+        expect(printed, contains('g: ⦃i: ι⦄ → α(i) → α(i)'));
+        expect(parseString(printed).module, parsed.module);
+      }
+    });
+
+    test('a set is still a set: `{x: T | P}`, `{a, b}`', () {
+      expect(
+        parseExpressionString('{x: ℕ | x > 0}').expr,
+        isA<SetBuilderExpr>(),
+      );
+      expect(parseExpressionString('{a, b}').expr, isA<SetLiteralExpr>());
+    });
+
+    test('the binder kind is in the IR, and Lean is given it', () {
+      final t = declNamed(compileOne(source), 'M', 't') as IrTheorem;
+      expect(
+        (t.context[2].binder.type as IrPi).binder.info,
+        BinderInfo.implicit,
+      );
+      expect(
+        (t.context[3].binder.type as IrPi).binder.info,
+        BinderInfo.strictImplicit,
+      );
+      final lean = leanOf(source);
+      expect(lean, contains('{i : ι} → α i → α i'));
+      expect(lean, contains('⦃i : ι⦄ → α i → α i'));
+    });
+
+    test('a local with implicit binders is applied as @f in Lean', () {
+      // The IR gives `motive` its implicit `a`, `b` too: `@motive a b h`.
+      final lean = leanOf('''
+theorem t(α: Type, R: α → α → Prop, motive: {a: α} → {b: α} → (x: R(a, b)) → Prop, a: α, b: α, h: R(a, b)): motive(h) → motive(h)
+''');
+      expect(lean, contains('@motive a b h → @motive a b h'));
+    });
+
+    test('an introduced implicit λ is fun {…} in Lean', () {
+      final lean = leanOf('''
+definition pick({α: Type}, a: α) → α: a
+definition pick2 → {α: Type} → (a: α) → α: pick
+''');
+      expect(lean, contains('fun {α : Type} =>'));
+    });
+
+    test('the introduced λ captures no name of the term', () {
+      // `n + 1` against `{n: ℕ} → ℕ` is the outer `n` plus one: the λ's
+      // variable is inaccessible, as Lean's.
+      final c = compileOne('definition k(n: ℕ) → ({n: ℕ} → ℕ): n + 1\n');
+      // (The type's own `{n}` shadows the parameter: a warning, rightly.)
+      expect(c.diagnostics.where((d) => d.isError), isEmpty);
+      final k = declNamed(c, 'M', 'k') as IrDefinition;
+      final lam = k.value as IrLam;
+      // The body mentions the parameter (BVar 1 under the λ), not BVar 0.
+      expect(hasLooseBVar(lam.body, 0), isFalse);
+      expect(hasLooseBVar(lam.body, 1), isTrue);
+    });
+
+    test('a hypothesis of the very implicit type is given as it is', () {
+      // `h: ∀ {x}: P(x)` where `∀ {x}: P(x)` is expected, and through a
+      // definition of that type: no λ, which `h` alone would not fit.
+      expectClean(
+        compileOne('''
+definition Foo(α: Type, P: α → Prop) → Prop: ∀ {x: α}: P(x)
+definition a(α: Type, P: α → Prop, h: ∀ {x: α}: P(x)) → (∀ {x: α}: P(x)): h
+definition b(α: Type, P: α → Prop, h: Foo(α, P)) → (∀ {x: α}: P(x)): h
+'''),
+      );
+    });
+
+    test('a written λ takes the explicit binders after the implicit', () {
+      // Lean's `fun a => a` against `{α : Type} → α → α`.
+      expectClean(
+        compileOne('definition id2 → ({α: Type} → (a: α) → α): λ a ↦ a\n'),
+      );
+    });
+
+    test('against an implicit ∀, a term is read under its binder', () {
+      // `propext` as `∀ {a, b: Prop}: (a ↔ b) → a = b`: `Iff.eq`.
+      expectClean(
+        compileOne('''
+extern propext({a: Prop}, {b: Prop}, h: a ↔ b) → (a = b) = propext from Init.Core
+definition eq_of_iff → (∀ {a, b: Prop}: (a ↔ b) → a = b): propext
+'''),
+      );
+    });
+  });
+
   group('explicit parameters of a class type', () {
     const quotient = '''
 extern class Setoid(α: Type) → Type = Setoid from Init.Core

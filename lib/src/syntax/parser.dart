@@ -2040,6 +2040,16 @@ final class Parser {
         return _parseParenthesized();
       case TokenKind.lBrace:
         return _parseBraces();
+      // `⦃x: α⦄ → β` (since 0.79.0): a strict-implicit Π, the only
+      // expression `⦃` starts.
+      case TokenKind.lStrictBrace:
+        final open = _advance();
+        final pi = _tryImplicitPi(open.span.start, strict: true, ascii: false);
+        if (pi != null) return pi;
+        _fail(
+          ParseCodes.invalidBinder,
+          "expected '⦃x: α⦄ → β', found ${_found()}",
+        );
       case TokenKind.bar:
         _advance();
         final operand = _parseExpr();
@@ -2129,16 +2139,81 @@ final class Parser {
     return _peek(i).kind == TokenKind.colon;
   }
 
+  /// After `{` (and, [ascii], `{{`) or `⦃`: `x, y: α}` (`}}`, `⦄`) `→ β`,
+  /// an implicit or ([strict]) strict-implicit Π type (since 0.79.0), as
+  /// `(x: α) → β` is an explicit one; Lean's `{x : α} → β`. Null (the
+  /// caller resets) when the tokens are not that: a set builder's binder,
+  /// or no `→` after the closing brace. Used by [_parseBraces] and, for
+  /// `⦃`, by [_parseAtom].
+  Expr? _tryImplicitPi(int start, {required bool strict, required bool ascii}) {
+    if (!_looksLikeBinder()) return null;
+    final names = [_expectIdentifier('in the implicit binder')];
+    while (_accept(TokenKind.comma)) {
+      names.add(_expectIdentifier('in the implicit binder'));
+    }
+    if (!_accept(TokenKind.colon)) return null;
+    final type = _parseExpr();
+    final close = strict && !ascii ? TokenKind.rStrictBrace : TokenKind.rBrace;
+    if (!_at(close)) return null;
+    final first = _advance();
+    if (ascii) {
+      if (!_at(TokenKind.rBrace) || _current.span.start != first.span.end) {
+        return null;
+      }
+      _advance();
+    }
+    if (!_at(TokenKind.implies)) return null;
+    _advance();
+    final binder = Binder(
+      _spanFrom(start),
+      names,
+      BinderKind.typed,
+      type,
+      implicit: true,
+      strict: strict,
+    );
+    final body = _parseExpr(BinaryOperator.implies.bindingPower);
+    return DependentTypeExpr(_spanFrom(start), DependentKind.pi, binder, body);
+  }
+
   /// `{}`, `{a, b}`, `{x ∈ S | P}` / `{x | P}` / `{x: T | P}`, or the image
-  /// `{f(x) | x ∈ S}`.
+  /// `{f(x) | x ∈ S}`; since 0.79.0 also an implicit Π type, `{x: α} → β`
+  /// or `{{x: α}} → β` ([_tryImplicitPi]).
   Expr _parseBraces() {
-    final start = _advance().span.start; // '{'
+    final open = _advance(); // '{'
+    final start = open.span.start;
     if (_accept(TokenKind.rBrace)) {
       return SetLiteralExpr(_spanFrom(start), const []);
+    }
+    // `{{x: α}} → β` (since 0.79.0): the ASCII strict-implicit Π, the two
+    // braces adjacent as in a `∀` binder. A set of a set builder needs a
+    // `|`, so `{{x: α}}` read nothing before.
+    if (_at(TokenKind.lBrace) && _current.span.start == open.span.end) {
+      final mark = _mark();
+      _advance();
+      try {
+        final pi = _tryImplicitPi(start, strict: true, ascii: true);
+        if (pi != null) return pi;
+      } on _ParseError {
+        // Not this form; read on as a set.
+      }
+      _reset(mark);
     }
     final looksLikeBuilder =
         _looksLikeBinder() ||
         (_at(TokenKind.identifier) && _peek().kind == TokenKind.bar);
+    if (looksLikeBuilder) {
+      // `{x: α} → β` (since 0.79.0): an implicit Π. A set builder's binder
+      // is followed by `|`, never by `}` then `→`.
+      final mark = _mark();
+      try {
+        final pi = _tryImplicitPi(start, strict: false, ascii: false);
+        if (pi != null) return pi;
+      } on _ParseError {
+        // Not this form; read on as a builder or a set.
+      }
+      _reset(mark);
+    }
     if (looksLikeBuilder) {
       final mark = _mark();
       try {

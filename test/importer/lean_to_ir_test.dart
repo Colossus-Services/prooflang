@@ -1070,6 +1070,26 @@ void main() {
       expect('${r.problems}', contains('applied to 5 arguments (expected 4)'));
     });
 
+    test('a local applied to implicit arguments only is reported, not '
+        'misread (0.79.0)', () {
+      // ∀ (f : {n : Nat} → Nat), f 3 = f 3: `f` alone would read back as
+      // `f(?n)`, the `3` lost; no ProofLang spelling gives it.
+      final f3 = app(bvar(0), [
+        {'k': 'nat', 'v': '3'},
+      ]);
+      final r = LeanToIr(
+        export(
+          pi(
+            'f',
+            pi('n', c('Nat'), c('Nat'), 'implicit'),
+            app(c('Eq', [one]), [c('Nat'), f3, f3]),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(() => importAndCheck(r), throwsA(isA<UnprintableIrError>()));
+    });
+
     test('a partial operator states its instance too (0.75.0)', () {
       // ∀ (α : Type) (x y : LE α) (P : (α → α → Prop) → Prop),
       //   P (@LE.le α x): `LE.ext`'s `x.le`, the relation itself, is
@@ -1462,13 +1482,15 @@ void main() {
       expect(outcome.mismatches, isEmpty, reason: outcome.source);
       expect(outcome.source, contains('h: (∀ {p: Prop}: p → p)'));
       expect(outcome.source, contains('k: (∀ ⦃q: Prop⦄: q → q)'));
-      // A Π of data with an implicit binder has no ProofLang spelling:
-      // reported, not printed explicit (∀ (f : ∀ {n : Nat}, Nat), True).
+      // A Π of data with an implicit binder (∀ (f : ∀ {n : Nat}, Nat),
+      // True): `{n: ℕ} → ℕ` since 0.79.0 (unprintable since 0.77.0).
       final data = LeanToIr(
         export(pi('f', pi('n', c('Nat'), c('Nat'), 'implicit'), c('True'))),
         module: 'X',
       ).convert();
-      expect(() => importAndCheck(data), throwsA(isA<UnprintableIrError>()));
+      final dataOutcome = importAndCheck(data);
+      expect(dataOutcome.mismatches, isEmpty, reason: dataOutcome.source);
+      expect(dataOutcome.source, contains('f: {n: ℕ} → ℕ'));
     });
 
     group('lattice imports (0.60.0)', () {
