@@ -4341,13 +4341,15 @@ final class _ModuleElaborator {
   /// whose parameters need not be its Lean constant's.
   _Typed _elabInstanceArgs(InstanceArgsExpr e) {
     final target = e.target;
-    // An operator's name means its form at an instance, unless a local or
-    // a declaration of this module takes it.
+    // An operator's name means its form at an instance, unless a local, a
+    // declaration of this module or one an import exports takes it: the
+    // order of [_resolveName], where these come before the prelude.
     final form =
         target is NameExpr &&
             _lookupLocal(target.name) == null &&
             !_own.containsKey(target.name) &&
-            target.name != _currentName
+            target.name != _currentName &&
+            module.imports.every((m) => env.exportsOf(m)[target.name] == null)
         ? Prelude.instanceForms[target.name]
         : null;
     final qualified = target is FieldAccessExpr

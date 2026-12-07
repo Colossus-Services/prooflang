@@ -31,6 +31,7 @@ import '../kernel/kernel_check.dart';
 import '../native/native_elaborator.dart';
 import '../native/native_externs.dart';
 import '../native/native_linking.dart';
+import '../std/prelude.dart';
 
 /// The outcome of `verify --offline`: one record per obligation, and notes
 /// about the certificate as a whole.
@@ -325,7 +326,13 @@ OfflineVerification verifyOffline({
     switch (a.obligation.origin) {
       case TheoremOrigin(:final theorem):
         final r = linker.link(decl, hashes[theorem]);
-        if (r == _Link.mismatch) {
+        // A stated instance (`le{x}(a, b)`, since 0.75.0) cannot be told
+        // from one search finds in Lean's statement, where every instance
+        // is a term: converted back, `a ≤ b` at the only `x` in scope is
+        // `a ≤ b`. Not a failure, then, but no link by hash either: by
+        // source, as a statement that does not convert back.
+        final stated = _statesInstance(theorems[theorem], typeOf);
+        if (r == _Link.mismatch && !stated) {
           final ours = theorems[theorem];
           records.add(
             record(
@@ -342,7 +349,13 @@ OfflineVerification verifyOffline({
           continue;
         }
         link = r == _Link.hash ? StatementLink.hash : StatementLink.source;
-        if (r != _Link.hash) weak = 'the statement could not be converted back';
+        if (r == _Link.mismatch) {
+          weak =
+              'the statement states an instance (`f{i}`), which Lean\'s '
+              'statement does not tell from one search finds';
+        } else if (r != _Link.hash) {
+          weak = 'the statement could not be converted back';
+        }
       case InstanceLawOrigin(:final instance, :final law):
         // The law's theorem (`NatAddMonoid.associative`) states the law at
         // the instance's fields: linked as a theorem whose statement is
@@ -871,6 +884,41 @@ final class _MeaningChecker {
 }
 
 const manifestFileName = manifestFile;
+
+/// Whether the theorem [t] states an instance (since 0.75.0, `f{i}`): an
+/// operator's form at an instance ([Prelude.instanceForms]), or an
+/// application giving an instance parameter of its head (typed by
+/// [typeOf]) a value rather than a hole. Its statement then does not link
+/// by hash ([verifyOffline]'s theorems).
+bool _statesInstance(IrTheorem? t, IrTerm? Function(ConstRef ref) typeOf) {
+  if (t == null) return false;
+  var found = false;
+  void visit(IrTerm term) => ir.visitTerm(term, (x, _) {
+    if (found) return;
+    if (x is IrConst &&
+        Prelude.instanceForms.containsValue(Prelude.byRef(x.ref))) {
+      found = true;
+      return;
+    }
+    if (x is! IrApp) return;
+    final (head, args) = ir.appSpine(x);
+    if (head is! IrConst) return;
+    var type = typeOf(head.ref);
+    for (final a in args) {
+      if (type is! IrPi) return;
+      if (type.binder.info == BinderInfo.instance && a is! IrHole) {
+        found = true;
+        return;
+      }
+      type = type.body;
+    }
+  });
+  for (final c in t.context) {
+    visit(c.binder.type);
+  }
+  visit(t.statement);
+  return found;
+}
 
 String _declarationOf(AuditTarget a) => switch (a.obligation.origin) {
   TheoremOrigin(:final theorem) => theorem.qualified,

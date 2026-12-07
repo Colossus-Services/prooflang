@@ -93,6 +93,26 @@ theorem t(α: Type, i: Max(α), j: Min(α), k: LT(α), f: (α → α → α) →
       expect(hash, isNot(startsWith('std:')));
     });
 
+    test('an imported declaration named like the operator comes first', () {
+      // As `max(x, y)` resolves to A's `max`, so does `max{i}(x, y)`.
+      final c = compileSources({
+        'proj/A.prooflang': '''
+module A
+extern class C(α: Type) → Type = X.C from X
+extern max({α: Type}, inst: C(α), a: α, b: α) → α = X.max from X
+''',
+        'proj/B.prooflang': '''
+module B
+import A
+theorem t(α: Type, i: C(α), x: α): max{i}(x, x) = x
+''',
+      });
+      expectClean(c);
+      final t = declNamed(c, 'B', 't') as IrTheorem;
+      final (head, _) = appSpine((t.statement as IrBinary).left);
+      expect((head as IrConst).ref, const ConstRef('A', 'max'));
+    });
+
     test('a local named like the operator is no instance form', () {
       expect(
         errorCodes(

@@ -552,6 +552,9 @@ max{f(0)}(a, a) = a
   Write it where search finds another instance or none: an instance built
   from the arguments (`Subtype.semilatticeSup(Psup)`), or one of two that
   both provide the operator (`LE.ext`'s `x` and `y`).
+- **After a name only.** The grammar reads braces after any postfix
+  expression, but only a constant's name (`max`, `A.f`) takes them:
+  `max(a, b){i}` parses and is `PL2017`.
 - **Spacing.** `f {i}` is the same as `f{i}`; the canonical printer writes
   no space.
 

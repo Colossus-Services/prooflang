@@ -1017,6 +1017,122 @@ void main() {
       expect(outcome.source, contains('P(le{x})'));
     });
 
+    test('an `LT` binder provides no `≤` (0.75.0)', () {
+      // ∀ (α : Type) [p : Preorder α] [t : LT α] (a : α),
+      //   @LE.le α (@Preorder.toLE α p) a a: only `p` provides `≤`, so it
+      // is `a ≤ a`, not stated.
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'p',
+              app(c('Preorder', [one]), [bvar(0)]),
+              pi(
+                't',
+                app(c('LT', [one]), [bvar(1)]),
+                pi(
+                  'a',
+                  bvar(2),
+                  app(c('LE.le', [one]), [
+                    bvar(3),
+                    app(c('Preorder.toLE'), [bvar(3), bvar(2)]),
+                    bvar(0),
+                    bvar(0),
+                  ]),
+                ),
+                'instImplicit',
+              ),
+              'instImplicit',
+            ),
+          ),
+          [
+            {
+              'name': 'Preorder.toLE',
+              'kind': 'definition',
+              'module': 'Mathlib.Order.Defs.PartialOrder',
+              'levelParams': <String>[],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'self',
+                  app(c('Preorder', [one]), [bvar(0)]),
+                  app(c('LE', [one]), [bvar(1)]),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('a ≤ a'));
+      expect(outcome.source, isNot(contains('le{')));
+    });
+
+    test('a `LinearOrder` may provide an extern\'s `Max` (0.75.0)', () {
+      // X.f : {α : Type} → [Max α] → α → α. ∀ (α : Type) [m : Max α]
+      //   [l : LinearOrder α] (a : α), @X.f α m a = a: `l` provides a
+      // `Max` too, so `m` is stated.
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'm',
+              app(c('Max', [one]), [bvar(0)]),
+              pi(
+                'l',
+                app(c('LinearOrder', [one]), [bvar(1)]),
+                pi(
+                  'a',
+                  bvar(2),
+                  app(c('Eq', [one]), [
+                    bvar(3),
+                    app(c('X.f'), [bvar(3), bvar(2), bvar(0)]),
+                    bvar(0),
+                  ]),
+                ),
+                'instImplicit',
+              ),
+              'instImplicit',
+            ),
+          ),
+          [
+            {
+              'name': 'X.f',
+              'kind': 'definition',
+              'module': 'X.Defs',
+              'levelParams': <String>[],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'inst',
+                  app(c('Max', [one]), [bvar(0)]),
+                  pi('a', bvar(1), bvar(2)),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('XF{m}(a) = a'));
+    });
+
     test('an explicit binder of a class is an instance (0.57.0)', () {
       // ∀ (α : Type) (x : Preorder α) (a : α), @LE.le α (… x) a a: Lean
       // takes `x` as a local instance (the generated Lean's `(inst : Group
@@ -1454,6 +1570,64 @@ void main() {
           expect(outcome.source, contains(printed));
         });
       }
+
+      test('a classical instance inside a λ is stated, and reads back '
+          '(0.75.0)', () {
+        // X.pickF : {α : Type} → [inst : (n : Nat) → X.C α] → α → α (a
+        // family of instances, as a `DecidablePred`), at
+        // `fun n => Classical.decC α`: `XPickF{(λ n ∈ ℕ ↦ …)}`.
+        final pickF = constant(
+          'X.pickF',
+          pi(
+            'α',
+            type,
+            pi(
+              'inst',
+              pi('n', c('Nat'), app(c('X.C'), [bvar(1)])),
+              pi('a', bvar(1), bvar(2)),
+              'instImplicit',
+            ),
+            'implicit',
+          ),
+        );
+        final r = LeanToIr(
+          exportOf(
+            'X.t',
+            pi(
+              'α',
+              type,
+              pi(
+                'a',
+                bvar(0),
+                app(c('Eq', [one]), [
+                  bvar(1),
+                  app(c('X.pickF'), [
+                    bvar(1),
+                    {
+                      'k': 'lam',
+                      'n': 'n',
+                      'bi': 'default',
+                      't': c('Nat'),
+                      'b': app(c('Classical.decC'), [bvar(2)]),
+                    },
+                    bvar(0),
+                  ]),
+                  bvar(0),
+                ]),
+              ),
+            ),
+            [classC, pickF, decC],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(
+          outcome.source,
+          contains('XPickF{(λ n ∈ ℕ ↦ ClassicalDecC(α))}(a) = a'),
+        );
+      });
 
       test('an imported definition at an instance built from the arguments '
           'states it (0.75.0; refused since 0.65.0)', () {

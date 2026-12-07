@@ -33,7 +33,18 @@ verified by Lean.
   own identity, not the form's (`Pi.sup_apply`'s over-applied `Max.max`).
 - **Still refused:** an instance after an explicit parameter
   (`DecidableLE (α) [LE α]`, `Function.Injective.linearOrder`), which
-  braces cannot reach, and the other operators' (`+`, `∈`).
+  braces cannot reach, and the other operators' (`≥`, `>`, `+`, `∈`).
+- **Review fixes:**
+  - offline verification links a theorem that states an instance by
+    source, not as a different statement: Lean's statement carries every
+    instance, so it cannot tell `le{x}(a, a)` from `a ≤ a`;
+  - an imported declaration named `max` (or `le`, `lt`, `min`) comes
+    before the operator form with braces too, as without;
+  - an `LT` binder no longer counts as a provider of `≤` (nor `LE` of
+    `<`);
+  - a `LinearOrder` binder counts as a provider of an extern's `Max` or
+    `Min`;
+  - tests: an instance-family λ stated and read back.
 
 ## 0.74.0
 

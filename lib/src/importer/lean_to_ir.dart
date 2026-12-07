@@ -465,6 +465,16 @@ final class LeanToIr {
     'LinearOrder',
   };
 
+  /// What may provide `≤` (and `≥`): [_orderClasses] but `LT`.
+  static const _leProviders = {'LE', 'Preorder', 'PartialOrder', 'LinearOrder'};
+
+  /// What may provide `<` (and `>`): [_orderClasses] but `LE`.
+  static const _ltProviders = {'LT', 'Preorder', 'PartialOrder', 'LinearOrder'};
+
+  /// The prelude classes that may provide `max` and `min` (Mathlib's `⊔`
+  /// and `⊓`), since 0.75.0, when `Max` and `Min` joined the prelude.
+  static const _latticeClasses = {'Max', 'Min', 'LinearOrder'};
+
   /// The prelude additive classes: what may provide `+`, `-`, `0`.
   static const _additiveClasses = {
     'AddMonoid',
@@ -673,7 +683,8 @@ final class LeanToIr {
         switch (e.leanName) {
           'Max.max' => const {'Max', 'LinearOrder'},
           'Min.min' => const {'Min', 'LinearOrder'},
-          _ => _orderClasses,
+          'LT.lt' => _ltProviders,
+          _ => _leProviders,
         },
       ),
   };
@@ -1560,10 +1571,8 @@ final class LeanToIr {
           arg(0),
           s,
           providers: switch (op) {
-            IrBinaryOp.le ||
-            IrBinaryOp.lt ||
-            IrBinaryOp.ge ||
-            IrBinaryOp.gt => _orderClasses,
+            IrBinaryOp.le || IrBinaryOp.ge => _leProviders,
+            IrBinaryOp.lt || IrBinaryOp.gt => _ltProviders,
             IrBinaryOp.add || IrBinaryOp.sub => _additiveClasses,
             IrBinaryOp.mul ||
             IrBinaryOp.div ||
@@ -2153,6 +2162,7 @@ final class LeanToIr {
     collect(args[i], 0);
     final family = [
       _orderClasses,
+      _latticeClasses,
       _additiveClasses,
       _multiplicativeClasses,
     ].where((f) => f.contains(classHead.name)).firstOrNull;
