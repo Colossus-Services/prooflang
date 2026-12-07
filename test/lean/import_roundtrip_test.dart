@@ -182,7 +182,10 @@ void main() {
     // implicit `{ra: Setoid(α)}` (`Quotient.congr`, `congr_mk`).
     // 27 definitions since 0.80.0: the prelude's `Decidable` and
     // `DecidableEq`'s unfolding.
-    'Mathlib.Logic.Equiv.Defs': (theorems: 184, definitions: 27),
+    // 186 and 28 since 0.81.0: an argument at a type synonym is ascribed
+    // with it (`Equiv.permCongr_refl`'s `(EquivRefl(α'): EquivPerm(α'))`,
+    // `permCongr_trans`, `permUnique`).
+    'Mathlib.Logic.Equiv.Defs': (theorems: 186, definitions: 28),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability

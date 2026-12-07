@@ -393,6 +393,59 @@ void main() {
     );
   });
 
+  test('an argument at a type synonym is ascribed with it (0.81.0)', () {
+    // abbrev Foo.Same (α : Sort u_1) : Sort u_1 := α; axiom Foo.pick
+    // {α : Sort u_1} (a : α) : α; theorem ∀ n : Nat, @Foo.pick (Foo.Same
+    // Nat) n = n. Re-elaborated, `FooPick(n)` would solve `α` from `n`'s
+    // type, `ℕ`; ascribed, `(n: FooSame(ℕ))`, it is Lean's `Foo.Same Nat`
+    // (`Equiv.permCongr_refl`'s `EquivPerm(α')`).
+    final same = decl(
+      'Foo.Same',
+      'definition',
+      pi('α', sort('u_1'), sort('u_1')),
+      value: lam('α', sort('u_1'), bvar(0)),
+      levels: const ['u_1'],
+      reducible: true,
+    );
+    final pick = decl(
+      'Foo.pick',
+      'axiom',
+      pi('α', sort('u_1'), pi('a', bvar(0), bvar(1)), 'implicit'),
+      levels: const ['u_1'],
+    );
+    final one = {
+      'k': 'succ',
+      'l': {'k': 'zero'},
+    };
+    final sameNat = app(c('Foo.Same'), [c('Nat')]);
+    final t = decl(
+      'Foo.t',
+      'theorem',
+      pi(
+        'n',
+        c('Nat'),
+        app(
+          {
+            'k': 'const',
+            'n': 'Eq',
+            'ls': [one],
+          },
+          [
+            sameNat,
+            app(c('Foo.pick'), [sameNat, bvar(0)]),
+            bvar(0),
+          ],
+        ),
+      ),
+      levels: const [],
+    );
+    final m = convert([t], [same, pick]);
+    expect(m.problems, isEmpty);
+    final outcome = importAndCheck(m);
+    expect(outcome.mismatches, isEmpty, reason: outcome.source);
+    expect(outcome.source, contains('FooPick((n: FooSame(ℕ)))'));
+  });
+
   group('universe levels', () {
     // Foo.U.{r, s} (α : Sort s) : Sort (max s r), as `ULift`;
     // Foo.up.{r, s} {α : Sort s} (a : α) : Foo.U.{r, s} α, as `ULift.up`.
