@@ -2385,6 +2385,51 @@ void main() {
         expect(outcome.source, contains('XCoe{i₁}(e) = XCoe{i₂}(e)'));
       });
 
+      test('an instance after an explicit parameter is stated after the '
+          'call (0.80.0; refused before)', () {
+        // X.D : (α : Type) → [X.C α] → Prop, as `DecidableLE (α) [LE α]`.
+        // ∀ (α : Type) [x y : X.C α], X.D α x → X.D α y:
+        // `h: XD(α){x}` to `XD(α){y}`.
+        final classC = constant('X.C', pi('α', type, type));
+        final d = constant(
+          'X.D',
+          pi(
+            'α',
+            type,
+            pi('inst', app(c('X.C'), [bvar(0)]), prop, 'instImplicit'),
+          ),
+        );
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'x',
+                app(c('X.C'), [bvar(0)]),
+                pi(
+                  'y',
+                  app(c('X.C'), [bvar(1)]),
+                  pi(
+                    'h',
+                    app(c('X.D'), [bvar(2), bvar(1)]),
+                    app(c('X.D'), [bvar(3), bvar(1)]),
+                  ),
+                  'instImplicit',
+                ),
+                'instImplicit',
+              ),
+            ),
+            [classC, d],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('h: XD(α){x}): XD(α){y}'));
+      });
+
       test('an instance of a Prop class is never refused', () {
         // X.pick : {α : Type} → [X.N α] → α → α, `X.N : Type → Prop`
         // (`Nonempty`). ∀ (α : Type) [n₁ n₂ : X.N α] (a : α),

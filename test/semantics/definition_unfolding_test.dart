@@ -68,6 +68,16 @@ theorem t(α: Type, inst: Membership(α, (α → Prop) → Prop), s: Coll(α), a
     expect(errorCodes(c), isNotEmpty);
   });
 
+  test('DecidableEq(α) is a decision procedure for = (0.80.0)', () {
+    // Lean's `DecidableEq α := (a b : α) → Decidable (a = b)`:
+    // `Function.Injective.decidableEq`'s `λ a b ↦ …` meets it.
+    expectClean(
+      compileOne('''
+definition d(α: Type, f: (a: α) → (b: α) → Decidable(a = b)) → DecidableEq(α): f
+'''),
+    );
+  });
+
   test('¬p meets p → False, both ways', () {
     // `h: (∀ x: α: False) → False` given where `¬(∀ x: α: False)` is
     // expected (`Classical.choice_of_byContradiction'`), and the converse:

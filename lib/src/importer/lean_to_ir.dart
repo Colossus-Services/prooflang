@@ -2290,11 +2290,9 @@ final class LeanToIr {
   /// each one search may miss ([_externInstanceMissed]), and every
   /// instance argument before it, since the braces fill the leading
   /// instance parameters in order (one search finds, stated, is the Lean
-  /// term itself, so means the same).
-  ///
-  /// Refused, with the reason, where braces cannot state it: after an
-  /// explicit parameter (an instance parameter after the explicit ones, as
-  /// `DecidableLE (α) [LE α]`'s). For [_app].
+  /// term itself, so means the same). After an explicit parameter too
+  /// (since 0.80.0; refused before): `DecidableLE(α){i}`, braces after the
+  /// call. For [_app].
   Set<int> _statedInstances(
     String lean,
     ConstRef ref,
@@ -2303,22 +2301,11 @@ final class LeanToIr {
   ) {
     final infos = _binderInfos(ref);
     var last = -1;
-    String? reason;
     for (var i = 0; i < args.length && i < infos.length; i++) {
       if (infos[i] != BinderInfo.instance) continue;
-      final missed = _externInstanceMissed(lean, args, i, s);
-      if (missed != null) {
-        last = i;
-        reason = missed;
-      }
+      if (_externInstanceMissed(lean, args, i, s) != null) last = i;
     }
     if (last < 0) return const {};
-    if (infos.take(last).contains(BinderInfo.explicit)) {
-      throw _Unsupported(
-        '$reason, at an instance parameter after an explicit one: braces '
-        'state only the leading ones',
-      );
-    }
     return {
       for (var i = 0; i <= last; i++)
         if (infos[i] == BinderInfo.instance) i,

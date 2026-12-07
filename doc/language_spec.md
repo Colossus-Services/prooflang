@@ -586,9 +586,16 @@ max{f(0)}(a, a) = a
   Write it where search finds another instance or none: an instance built
   from the arguments (`Subtype.semilatticeSup(Psup)`), or one of two that
   both provide the operator (`LE.ext`'s `x` and `y`).
-- **After a name only.** The grammar reads braces after any postfix
-  expression, but only a constant's name (`max`, `A.f`) takes them:
-  `max(a, b){i}` parses and is `PL2017`.
+- **After a call** (since 0.80.0): `f(a){i}` fills the instance
+  parameters that come right after the arguments, in order, as `f{i}`
+  fills the leading ones: Lean's `DecidableLE (α) [LE α]` is
+  `DecidableLE(α){i}`. The call may go on, `f(a){i}(b)`. Without braces
+  those trailing instances are found by search, as before.
+- **After a name or a call only.** The grammar reads braces after any
+  postfix expression, but only a constant's name (`max`, `A.f`) or a call
+  of one takes them: `(f ∘ g){i}` parses and is `PL2017`, and so is an
+  operator's call, `max(a, b){i}` (the prelude's `max` takes no braces;
+  its form at an instance is `max{i}(a, b)`).
 - **Spacing.** `f {i}` is the same as `f{i}`; the canonical printer writes
   no space.
 

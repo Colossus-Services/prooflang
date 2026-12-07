@@ -327,19 +327,21 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - 1876 theorems across thirteen modules (36 refusals before it, 29
   after).
 
+**Done in 0.80.0:**
+- **Instances after a call,** `f(a){i}`: the instance parameters after
+  the arguments, stated (`DecidableLE(α){i}`); the importer refuses no
+  instance by its position any more.
+- **A prelude `Decidable`,** so `DecidableEq(α)` unfolds to `(a, b: α) →
+  Decidable(a = b)`.
+- 1878 theorems across thirteen modules (24 refusals left).
+
 **Remaining:**
-- `DecidableEq(α)` to unfold to `(a, b: α) → Decidable(a = b)`
-  (`Function.Injective.decidableEq`, `decidableEq_of_subsingleton`): the
-  prelude has no `Decidable` to unfold to
 - an operator unfolded through its instance (`≤` on a subtype:
   `Subtype.decidableLE`/`LT`); `\` on functions (`Pi.sdiff_def`); `∈` on
   `Option`
 - a coercion of a concrete equivalence to reduce (`⇑(Equiv.refl α) a`
   as `a`: `Quot.congrRight`, `Quotient.congrRight`)
 - a projection of a constructor to reduce (`PLift.down (PLift.up x)`)
-- an instance to state after an explicit parameter (`DecidableLE (α)
-  [LE α]`'s, `Function.Injective.linearOrder`): braces fill the leading
-  ones only
 - `imax` levels that do not reduce; structure projections (no module of
   the suite has needed them)
 - a theorem whose universe level its use loses (`ULift.down_up`, so
