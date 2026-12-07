@@ -1,3 +1,27 @@
+## 0.78.0
+
+Re-elaboration fixes: 1871 theorems across thirteen modules (1868), each
+verified by Lean.
+
+- **A constant used as a function of its instance** (`Function.Injective
+  (@Preorder.toLE α)`) imports as `λ i: Preorder(α) ↦ PreorderToLE{i}`,
+  equal by η. Before, the instance was a hole, so `PreorderToLE` read
+  back as a value of `LE(α)`, not a function. `Mathlib.Order.Basic`
+  imports 237 theorems (234): `Preorder.toLE_injective`,
+  `PartialOrder.toPreorder_injective`,
+  `LinearOrder.toPartialOrder_injective`.
+- **The checker unfolds non-recursive definitions** where a comparison
+  fails or a function type is needed, as Lean's elaborator does
+  (`type_system.md` §4): `Order.Preimage(f, s)(x, y)` is `s(f(x), f(y))`,
+  so `Order.Preimage.decidable` imports (3 definitions, 2 before). A
+  recursive or mutual definition never unfolds.
+- **`¬p` meets `p → False`,** Lean's definition of `Not`:
+  `Classical.choice_of_byContradiction'` imports
+  (`Mathlib.Basic.Logic.Basic`, 6 definitions).
+- **Not yet:** `DecidableEq(α)` unfolding (the prelude has no `Decidable`);
+  an operator unfolded through its instance (`Subtype.decidableLE`); `\`
+  on functions; `∈` on `Option`.
+
 ## 0.77.0
 
 Binder kinds: 1868 theorems across thirteen modules (1855), each verified

@@ -367,6 +367,15 @@ final class Unifier {
       if (_unify(xMember ?? x, yMember ?? y)) return true;
       meta.rollback(mark);
     }
+    // `¬p` is `p → False` (since 0.78.0), Lean's definition of `Not`, as a
+    // hypothesis of either type meets the other (`NonemptyElim(H)`, a
+    // `(∀ x: α: False) → False`, where `¬(∀ x: α: False)` is expected).
+    final xArrow = _negationAs(x, y);
+    final yArrow = xArrow == null ? _negationAs(y, x) : null;
+    if (xArrow != null || yArrow != null) {
+      if (_unify(xArrow ?? x, yArrow ?? y)) return true;
+      meta.rollback(mark);
+    }
     // A last resort (since 0.69.0): Lean's constant approximation.
     if (_constantApproximation(x, y) || _constantApproximation(y, x)) {
       return true;
@@ -377,6 +386,26 @@ final class Unifier {
     if (flex && _unfoldAndRetry(x, y)) return true;
     meta.rollback(mark);
     return false;
+  }
+
+  /// [negation] (`¬p`) as the arrow `p → False` in [other]'s form — an
+  /// implication, or a non-dependent Π (a hypothesis's type, `(h: p) →
+  /// False`) — when [other] is such an arrow into `False`; null otherwise.
+  /// For [_unify]'s `Not` fallback (since 0.78.0).
+  static IrTerm? _negationAs(IrTerm negation, IrTerm other) {
+    if (negation case IrUnary(op: IrUnaryOp.not, :final operand)) {
+      const falsity = IrBoolProp(false);
+      return switch (other) {
+        IrBinary(op: IrBinaryOp.implies, right: IrBoolProp(value: false)) =>
+          IrBinary(IrBinaryOp.implies, operand, falsity),
+        IrPi(:final binder, body: IrBoolProp(value: false)) => IrPi(
+          IrBinder(binder.name, operand),
+          falsity,
+        ),
+        _ => null,
+      };
+    }
+    return null;
   }
 
   /// Whether [t] is an unassigned metavariable applied to arguments (`?β

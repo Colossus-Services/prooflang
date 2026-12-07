@@ -1946,7 +1946,46 @@ final class LeanToIr {
       if (hole) _refuseClassicalInstance(head.name, explicit[i]);
       fn = IrApp(fn, hole ? const IrHole() : _term(explicit[i], s));
     }
+    if (known == null &&
+        std == null &&
+        instances.length > explicit.length &&
+        instances[explicit.length]) {
+      return _instanceFunction(head, args, fn, s) ?? fn;
+    }
     return fn;
+  }
+
+  /// [head] applied to [args] (as IR, [fn]) up to an instance parameter,
+  /// which a term of Lean's takes only when the constant is used as a
+  /// function of its instance (`Function.Injective (@Preorder.toLE α)`): η-
+  /// expanded over it, `λ i: Preorder(α) ↦ PreorderToLE{i}`, the instance
+  /// stated (since 0.78.0; before, a hole left `PreorderToLE` a value of
+  /// `LE(α)`, and the statement did not re-elaborate). Equal to Lean's by
+  /// η, which the hash and the checker have. Null when the parameter's
+  /// type is not known. For [_app]'s externs and definitions.
+  IrTerm? _instanceFunction(
+    LeanConst head,
+    List<LeanExpr> args,
+    IrTerm fn,
+    _Scope s,
+  ) {
+    // The instance parameter's type, at [args]: the Lean constant's Π
+    // binder after them.
+    var t = export.constants[head.name]?.type;
+    for (var i = 0; i < args.length; i++) {
+      if (t is! LeanPi) return null;
+      t = t.body;
+    }
+    if (t is! LeanPi) return null;
+    // Under the binders of [args]: those, in order (`x₁ := args[0]`).
+    final binderType = leanInstantiate(t.type, args);
+    final domain = _term(binderType, s);
+    final inner = s.child('i', domain, instance: true);
+    final i = inner.innermost;
+    return IrLam(
+      IrBinder(i, domain, info: BinderInfo.instance),
+      IrApp(shiftLooseBVars(fn, 1), IrBVar(0, i)),
+    );
   }
 
   /// The class projection [head] (`DFunLike.coe`) applied to [args], with

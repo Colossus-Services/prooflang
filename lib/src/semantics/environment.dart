@@ -141,24 +141,33 @@ final class Environment {
     return d is IrExtern ? d : null;
   }
 
-  /// Transparent externs' unfoldings, closed (`λ params, value`), by
-  /// constant: [unfolding] builds each once, as the unifier asks for it at
-  /// every failed attempt. An extern's declaration never changes once
-  /// added, so entries never go stale.
+  /// Transparent externs' and (since 0.78.0) non-recursive definitions'
+  /// unfoldings, closed (`λ params, value`), by constant: [unfolding]
+  /// builds each once, as the unifier asks for it at every failed attempt.
+  /// A declaration never changes once added, so entries never go stale.
   final Map<ConstRef, IrTerm> _unfoldingsCache = {};
 
   /// What transparent extern [ref] unfolds to, as `λ params, value` (since
   /// 0.65.0; the elaborator's unifier unfolds it), or a prelude entry's
   /// Lean definition (`StdEntry.unfolding`, since 0.73.0: `Surjective`,
-  /// `Bijective`); null for any other constant.
+  /// `Bijective`), or (since 0.78.0) a non-recursive definition's body, as
+  /// Lean's elaborator unfolds a definition (`Order.Preimage(f, s)(x, y)`
+  /// is `s(f(x), f(y))`); null for any other constant.
   IrTerm? unfolding(ConstRef ref) {
     if (ref.isStd) return Prelude.byRef(ref)?.unfolding;
     if (_unfoldingsCache[ref] case final cached?) return cached;
-    final e = extern(ref);
-    final value = e?.value;
-    if (e == null || value == null) return null;
+    final d = _consts[ref]?.decl;
+    // A recursive definition (or a mutual one) unfolds to itself: never.
+    final (params, value) = switch (d) {
+      IrExtern(:final params, value: final value?) => (params, value),
+      IrDefinition(:final params, :final value)
+          when !d.recursive && d.mutualGroup == null =>
+        (params, value),
+      _ => (null, null),
+    };
+    if (params == null || value == null) return null;
     var closed = value;
-    for (final p in e.params.reversed) {
+    for (final p in params.reversed) {
       final info = p.kind == ContextKind.instance
           ? BinderInfo.instance
           : p.binder.info;

@@ -2161,6 +2161,56 @@ void main() {
         ),
       );
 
+      test('an extern used as a function of its instance is a λ over it '
+          '(0.78.0)', () {
+        // X.toLE : {α : Type} → [self : Preorder α] → X.L α, and
+        // ∀ (α : Type) (P : (Preorder α → X.L α) → Prop), P (@X.toLE α):
+        // `P(λ i: Preorder(α) ↦ XToLE{i})` (`Preorder.toLE_injective`).
+        final toLE = constant(
+          'X.toLE',
+          pi(
+            'α',
+            type,
+            pi(
+              'self',
+              app(c('Preorder', [one]), [bvar(0)]),
+              app(c('X.L'), [bvar(1)]),
+              'instImplicit',
+            ),
+            'implicit',
+          ),
+        );
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'α',
+              type,
+              pi(
+                'P',
+                pi(
+                  'f',
+                  pi(
+                    'i',
+                    app(c('Preorder', [one]), [bvar(0)]),
+                    app(c('X.L'), [bvar(1)]),
+                  ),
+                  prop,
+                ),
+                app(bvar(0), [
+                  app(c('X.toLE'), [bvar(1)]),
+                ]),
+              ),
+            ),
+            [toLE, constant('X.L', pi('α', type, type))],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('XToLE{i}'));
+      });
+
       test('an extern beside another family\'s class is fine (0.63.0)', () {
         final r = LeanToIr(
           exportOf(monoTheorem('AddGroup'), [mono]),

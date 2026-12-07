@@ -97,8 +97,10 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   closes. Metavariables are always instantiated *before* abstraction.
   Otherwise a metavariable solved with a type that mentions a local, such as
   `1 : ?m` with `?m := G`, would let that local leak out of its binder.
-- **Weak-head normalization is β only.** Definitions are never unfolded, which
-  is what keeps the checker an under-approximation of Lean.
+- **Weak-head normalization is β only.** Definitions are never unfolded by
+  it, which is what keeps the checker an under-approximation of Lean; the
+  fallbacks below unfold, only where a comparison failed or a function type
+  is needed.
 - **Fallbacks after a failed comparison** (since 0.65.0). Since 0.69.0 each
   starts from the state before the failed attempt: its assignments are
   rolled back, as Lean's unifier backtracks (before, the fallbacks ran
@@ -108,7 +110,9 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     parameter's type.
   - A *transparent extern* (`extern … unfolds to body`, language spec §4)
     at the head of either term is unfolded, and the comparison is tried
-    again.
+    again. Since 0.78.0 also a non-recursive `definition` (its body), as
+    Lean's elaborator unfolds one at default transparency; a recursive or
+    mutual one never.
   - (Since 0.69.0) *Constant approximation*: a metavariable applied to
     values that are no pattern, as in `?β (e x)` against `α` (a
     coercion's result family, which only Lean's instance search fixes),
@@ -118,6 +122,8 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     `Decidable(p(a))` meets `Decidable(a ∈ {x | p(x)})`; `a ∉ {x: T | P}`
     is `¬P` at `a`. Not a bounded
     builder (`{x ∈ S | P}`, possibly a Finset's filter).
+  - (Since 0.78.0) *Negation*: `¬p` is `p → False` (Lean's `Not`), so a
+    hypothesis `h: p → False` meets `¬p`, and the converse.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   last is a guess Lean may not make; it is tried only where unification
