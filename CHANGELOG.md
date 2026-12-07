@@ -1,3 +1,24 @@
+## 0.74.0
+
+Pair projections as functions, and order duals: 1810 theorems across
+thirteen modules (1798), each verified by Lean.
+
+- **`Prod.fst` and `Prod.snd` unapplied** (`Injective Prod.fst`,
+  `Prod.fst ∘ Prod.map f g`) import as `λ p: α × β ↦ p.1`, as a known
+  structure's projection given only its parameters does. Before, they
+  were externs, a second spelling of `p.1` that did not read back, and
+  every theorem using one was dropped: `Mathlib.Data.Prod.Basic` imports
+  49 theorems (41).
+- **A coercion's result family** solved by approximation is the other
+  side as written, not unfolded first: `toDual_sup`'s `⇑toDual (a ⊔ b) :
+  αᵒᵈ` has the family `λ _ ↦ OrderDual(α)`, Lean's, where unfolding
+  `OrderDual(α)` first gave `λ _ ↦ α`. `Mathlib.Order.Lattice` imports 111
+  theorems (107): `toDual_sup`, `toDual_inf` and the `max`/`min` pair.
+- **Still refused**, both needing more than a fix:
+  `Equiv.psigmaEquivSigmaPLift_apply` (a projection of a constructor,
+  `PLift.down (PLift.up x)`, to reduce) and `Iff.eq` (implicit λs to
+  introduce against a `∀`).
+
 ## 0.73.0
 
 Hypotheses whose type unfolds, universe levels of Π types, and Lean's

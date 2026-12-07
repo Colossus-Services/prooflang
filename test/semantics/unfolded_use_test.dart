@@ -80,6 +80,33 @@ void main() {
     expectClean(c);
   });
 
+  test('a family approximated is the other side as written (0.74.0)', () {
+    // `toDual_sup`'s `(⇑toDual (a ⊔ b) : αᵒᵈ)`: `?β (f a)` against
+    // `Dual(α)`, which unfolds to `α`. Lean's family is `λ _ ↦ Dual(α)`;
+    // unfolding first gave `λ _ ↦ α`.
+    final c = compileOne(
+      'extern Dual(α: Type) → Type = OrderDual unfolds to α\n'
+      '\n'
+      'extern Apply({F: Type}, {α: Type}, {β: α → Type}, e: F, a: α) → '
+      'β(a) = DFunLike.coe\n'
+      '\n'
+      'theorem t(α: Type, F: Type, e: F, f: α → α, a: α): '
+      '(Apply(e, f(a)): Dual(α)) = (Apply(e, f(a)): Dual(α))\n',
+    );
+    expectClean(c);
+    final t = declNamed(c, 'M', 't') as IrTheorem;
+    IrTerm? family;
+    visitTerm(t.statement, (x, _) {
+      final (head, args) = appSpine(x);
+      if (head is IrConst && head.ref.name == 'Apply' && args.length > 2) {
+        family ??= args[2];
+      }
+    });
+    final lam = family as IrLam;
+    final (bodyHead, _) = appSpine(lam.body);
+    expect(bodyHead, isA<IrConst>().having((h) => h.ref.name, 'name', 'Dual'));
+  });
+
   group('universes', () {
     test('a Π over a local type is at its universe', () {
       // `(a: α) → Decidable(…)` with `α: Type(u)`: `Sort(max(1, u + 1))`,

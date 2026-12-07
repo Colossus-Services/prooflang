@@ -248,4 +248,36 @@ void main() {
       expect(u.unify(lam, g), isFalse);
     });
   });
+
+  test('a flex term the approximation cannot solve still unfolds the other '
+      'side (0.74.0)', () {
+    // `(b: ℕ) → (x: α) → ?m x  =?=  (b: ℕ) → (x: α) → K(b)`, `K` unfolding
+    // to `ℕ` (dropping its argument): `K(b)` is no pattern's value (`b` is
+    // outside it) and not closed, so only unfolding solves `?m := λ x ↦ ℕ`.
+    const nat = IrConst(ConstRef('M', 'N'));
+    const k = IrConst(ConstRef('M', 'K'));
+    final meta = MetaContext();
+    final u = Unifier(
+      meta,
+      unfoldingOf: (ref) =>
+          ref == k.ref ? const IrLam(IrBinder('b', nat), nat) : null,
+    );
+    final m = meta.fresh(
+      MVarOrigin.general,
+      const IrPi(IrBinder('x', alpha), IrSort.type),
+    );
+    final flexSide = IrPi(
+      const IrBinder('b', nat),
+      IrPi(const IrBinder('x', alpha), IrApp(m, const IrBVar(0, 'x'))),
+    );
+    const rigidSide = IrPi(
+      IrBinder('b', nat),
+      IrPi(IrBinder('x', alpha), IrApp(k, IrBVar(1, 'b'))),
+    );
+    expect(u.unify(flexSide, rigidSide), isTrue);
+    expect(
+      meta.instantiate(m),
+      isA<IrLam>().having((l) => l.body, 'body', nat),
+    );
+  });
 }

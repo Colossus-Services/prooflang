@@ -3112,6 +3112,158 @@ void main() {
     });
   });
 
+  test('an unapplied Prod.fst is λ p ↦ p.1 (0.74.0)', () {
+    // ∀ (α β : Type), @Prod.fst α β = @Prod.fst α β
+    Map<String, Object?> c(String n) => {'k': 'const', 'n': n, 'ls': []};
+    Map<String, Object?> app(Object f, List<Object> args) {
+      var e = f;
+      for (final a in args) {
+        e = {'k': 'app', 'f': e, 'a': a};
+      }
+      return e as Map<String, Object?>;
+    }
+
+    Map<String, Object?> bvar(int i) => {'k': 'bvar', 'i': i};
+    Map<String, Object?> pi(
+      String n,
+      Object t,
+      Object b, [
+      String bi = 'default',
+    ]) => {'k': 'pi', 'n': n, 'bi': bi, 't': t, 'b': b};
+    const type = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    final fst = app(c('Prod.fst'), [bvar(1), bvar(0)]);
+    final r = LeanToIr(
+      LeanExport.fromJson({
+        'version': 1,
+        'module': 'X.Thms',
+        'declarations': [
+          {
+            'name': 'X.t',
+            'kind': 'theorem',
+            'levelParams': <String>[],
+            'type': pi(
+              'α',
+              type,
+              pi(
+                'β',
+                type,
+                app(c('Eq'), [
+                  pi('_', app(c('Prod'), [bvar(1), bvar(0)]), bvar(2)),
+                  fst,
+                  fst,
+                ]),
+              ),
+            ),
+          },
+        ],
+        'constants': [
+          {
+            'name': 'Prod',
+            'kind': 'inductive',
+            'module': 'Init.Prelude',
+            'levelParams': <String>[],
+            'type': pi('α', type, pi('β', type, type)),
+          },
+          {
+            'name': 'Prod.fst',
+            'kind': 'definition',
+            'module': 'Init.Prelude',
+            'levelParams': <String>[],
+            // {α β : Type} → (self : Prod α β) → α
+            'type': pi(
+              'α',
+              type,
+              pi(
+                'β',
+                type,
+                pi('self', app(c('Prod'), [bvar(1), bvar(0)]), bvar(2)),
+                'implicit',
+              ),
+              'implicit',
+            ),
+          },
+        ],
+      }),
+      module: 'X',
+    ).convert();
+    expect(r.problems, isEmpty);
+    expect({
+      for (final e in r.externs) e.leanName,
+    }, isNot(contains('Prod.fst')));
+    final eq = r.theorems.single.statement as IrBinary;
+    // `λ self: α × β ↦ self.1`: the prelude's `fst` at the λ's own binder.
+    final lam = eq.left as IrLam;
+    expect(lam.binder.type, isA<IrBinary>());
+    final (head, args) = appSpine(lam.body);
+    expect(head, isA<IrConst>().having((h) => h.ref, 'ref', Prelude.fst.ref));
+    expect(args.last, isA<IrBVar>().having((v) => v.index, 'index', 0));
+
+    // A known structure's projection given its parameters alone: `λ self
+    // ↦ self.x`, the field access.
+    final known = LeanToIr(
+      LeanExport.fromJson({
+        'version': 1,
+        'module': 'X.Thms',
+        'declarations': [
+          {
+            'name': 'X.u',
+            'kind': 'theorem',
+            'levelParams': <String>[],
+            'type': pi(
+              'α',
+              type,
+              app(c('Eq'), [
+                pi('_', app(c('X.S'), [bvar(0)]), bvar(1)),
+                app(c('X.S.x'), [bvar(0)]),
+                app(c('X.S.x'), [bvar(0)]),
+              ]),
+            ),
+          },
+        ],
+        'constants': [
+          {
+            'name': 'X.S',
+            'kind': 'inductive',
+            'module': 'X.Defs',
+            'levelParams': <String>[],
+            'type': pi('α', type, type),
+          },
+          {
+            'name': 'X.S.x',
+            'kind': 'definition',
+            'module': 'X.Defs',
+            'levelParams': <String>[],
+            // {α : Type} → (self : X.S α) → α
+            'type': pi(
+              'α',
+              type,
+              pi('self', app(c('X.S'), [bvar(0)]), bvar(1)),
+              'implicit',
+            ),
+          },
+        ],
+      }),
+      module: 'X',
+      knownProjections: const {'X.S.x': (ConstRef('P', 'S'), 'x', 1)},
+      knownHash: (_) => 'hash-of-S',
+    ).convert();
+    expect(known.problems, isEmpty);
+    final knownEq = known.theorems.single.statement as IrBinary;
+    final knownLam = knownEq.left as IrLam;
+    expect(
+      knownLam.body,
+      isA<IrProj>()
+          .having((p) => p.field, 'field', 'x')
+          .having((p) => p.target, 'target', isA<IrBVar>()),
+    );
+  });
+
   group('Lean term operations (0.72.0)', () {
     test('β-reduction substitutes and lifts', () {
       // (fun x y => x) a b = a, with `a` a loose variable lifted back out.

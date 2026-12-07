@@ -935,6 +935,30 @@ final class LeanToIr {
     }
   }
 
+  /// `fun (self : S) => head args self`: the projection [head] given its
+  /// structure's parameters [args] alone, η-expanded over the structure
+  /// value, its binder typed from [head]'s exported type at [args] (`α × β`
+  /// for `@Prod.fst α β`). Null when that type is not exported or has no
+  /// binder left. For [_app] (since 0.74.0).
+  LeanExpr? _projectionEtaExpanded(LeanConst head, List<LeanExpr> args) {
+    var type = export.constants[head.name]?.type;
+    for (final a in args) {
+      if (type is! LeanPi) return null;
+      type = leanInstantiate(type.body, [a]);
+    }
+    if (type is! LeanPi) return null;
+    LeanExpr applied = head;
+    for (final a in args) {
+      applied = LeanApp(applied, leanLift(a, 1));
+    }
+    return LeanLam(
+      type.name,
+      LeanBinderInfo.defaultInfo,
+      type.type,
+      LeanApp(applied, const LeanBVar(0)),
+    );
+  }
+
   /// While an extern's unfolding is converted ([_unfolding]), [head]
   /// applied to [args] with [head] inlined, or null: when [head] is a
   /// reducible definition (`@[reducible]`, an `abbrev`) the import does not
@@ -1705,6 +1729,21 @@ final class LeanToIr {
       // other Mathlib versions): the set builder.
       case 'Set.ofPred' || 'setOf':
         return predicateBinder((binder, body) => IrSetOf(binder, null, body));
+    }
+    // A known structure's projection given its parameters alone (`@Prod.fst
+    // α β`, as `Injective Prod.fst`'s): η-expanded to `λ p ↦ p.1` (since
+    // 0.74.0), which converts as the applied case below. As an extern it
+    // was a second spelling of the field access, and did not read back.
+    // The pair's `Prod.fst`/`Prod.snd` too (the prelude's `p.1`/`p.2`,
+    // matched with their implicit arguments only applied).
+    final projectionParams = switch (head.name) {
+      'Prod.fst' || 'Prod.snd' => 2,
+      _ => knownProjections[head.name]?.$3,
+    };
+    if (projectionParams != null && args.length == projectionParams) {
+      if (_projectionEtaExpanded(head, args) case final lambda?) {
+        return _term(lambda, s);
+      }
     }
     // A known structure's projection function, applied to its structure:
     // the field access, then any further arguments (a function-valued
