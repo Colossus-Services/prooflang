@@ -31,9 +31,10 @@ definition Plain(f: ℕ → ℕ) → Prop: ∀ a: ℕ: f(a) = f(a)
     expectClean(c);
     final elaborator = NativeElaborator(null, env);
     BinderInfo infoOf(String name) {
-      final d = moduleNamed(c, 'M').decls.whereType<IrDefinition>().singleWhere(
-        (d) => d.ref.name == name,
-      );
+      final d = moduleNamed(
+        c,
+        'M',
+      ).decls.whereType<IrDefinition>().singleWhere((d) => d.ref.name == name);
       final (_, value) = elaborator.definition(
         d,
         KName.parse(LeanNames.declaration(d.ref)),
