@@ -881,8 +881,9 @@ final class LeanToIr {
   }
 
   /// Undoes the externs created since [_externs] had [length] entries: a
-  /// conversion that failed adds none. For [_definition] and (since
-  /// 0.73.0, which lets an unfolding add an inductive type) [_unfolding].
+  /// conversion that failed adds none. For [_definition], (since 0.73.0,
+  /// which lets an unfolding add an inductive type) [_unfolding] and
+  /// (since 0.78.0) [_instanceFunction].
   void _removeExternsFrom(int length) {
     for (final e in _externs.sublist(length)) {
       _externByLean.remove(e.leanName);
@@ -1962,16 +1963,24 @@ final class LeanToIr {
   /// stated (since 0.78.0; before, a hole left `PreorderToLE` a value of
   /// `LE(α)`, and the statement did not re-elaborate). Equal to Lean's by
   /// η, which the hash and the checker have. Null when the parameter's
-  /// type is not known. For [_app]'s externs and definitions.
+  /// type is not known or does not convert (the application then keeps
+  /// its hole, as before 0.78.0). For [_app]'s externs and definitions.
   IrTerm? _instanceFunction(
     LeanConst head,
     List<LeanExpr> args,
     IrTerm fn,
     _Scope s,
   ) {
+    final c = export.constants[head.name];
+    // At the use's universe levels (`@C.{u_1} α`): the constant's own
+    // (`u`) are no level of the declaration's.
+    if (c == null || c.levelParams.length != head.levels.length) return null;
     // The instance parameter's type, at [args]: the Lean constant's Π
     // binder after them.
-    var t = export.constants[head.name]?.type;
+    LeanExpr? t = leanSubstLevels(c.type, {
+      for (var i = 0; i < c.levelParams.length; i++)
+        c.levelParams[i]: head.levels[i],
+    });
     for (var i = 0; i < args.length; i++) {
       if (t is! LeanPi) return null;
       t = t.body;
@@ -1979,7 +1988,15 @@ final class LeanToIr {
     if (t is! LeanPi) return null;
     // Under the binders of [args]: those, in order (`x₁ := args[0]`).
     final binderType = leanInstantiate(t.type, args);
-    final domain = _term(binderType, s);
+    final externsBefore = _externs.length;
+    final IrTerm domain;
+    try {
+      domain = _term(binderType, s);
+    } on _Unsupported {
+      // What the failed conversion added goes with it.
+      _removeExternsFrom(externsBefore);
+      return null;
+    }
     final inner = s.child('i', domain, instance: true);
     final i = inner.innermost;
     return IrLam(

@@ -3,6 +3,7 @@
 // Please refer to the LICENSE and AUTHORS files for details.
 
 import '../ir/ir_decl.dart';
+import '../ir/ir_ops.dart';
 import '../ir/ir_term.dart';
 import '../source/source_file.dart';
 import '../std/prelude.dart';
@@ -150,22 +151,50 @@ final class Environment {
   /// What transparent extern [ref] unfolds to, as `λ params, value` (since
   /// 0.65.0; the elaborator's unifier unfolds it), or a prelude entry's
   /// Lean definition (`StdEntry.unfolding`, since 0.73.0: `Surjective`,
-  /// `Bijective`), or (since 0.78.0) a non-recursive definition's body, as
-  /// Lean's elaborator unfolds a definition (`Order.Preimage(f, s)(x, y)`
-  /// is `s(f(x), f(y))`); null for any other constant.
+  /// `Bijective`); null for any other constant. What Lean unfolds at
+  /// reducible transparency, instance search too.
   IrTerm? unfolding(ConstRef ref) {
     if (ref.isStd) return Prelude.byRef(ref)?.unfolding;
-    if (_unfoldingsCache[ref] case final cached?) return cached;
+    final e = extern(ref);
+    final value = e?.value;
+    if (e == null || value == null) return null;
+    return _closed(ref, e.params, value);
+  }
+
+  /// What the non-recursive definition [ref] unfolds to, as `λ params,
+  /// value` (since 0.78.0), as Lean's elaborator unfolds a `def` at default
+  /// transparency (`Order.Preimage(f, s)(x, y)` is `s(f(x), f(y))`); null
+  /// for any other constant. Not what instance search sees: the unifier
+  /// leaves these out there ([Unifier.unifyReducible]).
+  ///
+  /// Never a recursive or mutual definition (it unfolds to itself), nor one
+  /// whose value holds a hole (`_`: an instance left to Lean, a type left
+  /// to infer), which would match anything once unfolded.
+  IrTerm? definitionUnfolding(ConstRef ref) {
     final d = _consts[ref]?.decl;
-    // A recursive definition (or a mutual one) unfolds to itself: never.
-    final (params, value) = switch (d) {
-      IrExtern(:final params, value: final value?) => (params, value),
-      IrDefinition(:final params, :final value)
-          when !d.recursive && d.mutualGroup == null =>
-        (params, value),
-      _ => (null, null),
-    };
-    if (params == null || value == null) return null;
+    if (d is! IrDefinition || d.recursive || d.mutual) return null;
+    if (_holesCache[ref] ??= _hasHole(d.value)) return null;
+    return _closed(ref, d.params, d.value);
+  }
+
+  /// Whether each definition's value holds a hole, by constant, for
+  /// [definitionUnfolding]: computed once, as the unifier asks at every
+  /// failed attempt.
+  final Map<ConstRef, bool> _holesCache = {};
+
+  /// Whether [t] holds an `IrHole`. For [definitionUnfolding].
+  static bool _hasHole(IrTerm t) {
+    var found = false;
+    visitTerm(t, (x, _) {
+      if (x is IrHole) found = true;
+    });
+    return found;
+  }
+
+  /// [value] closed over [params] (`λ params, value`), cached by [ref] in
+  /// [_unfoldingsCache]. For [unfolding] and [definitionUnfolding].
+  IrTerm _closed(ConstRef ref, List<IrContextEntry> params, IrTerm value) {
+    if (_unfoldingsCache[ref] case final cached?) return cached;
     var closed = value;
     for (final p in params.reversed) {
       final info = p.kind == ContextKind.instance

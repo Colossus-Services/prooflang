@@ -407,11 +407,13 @@ final class _ModuleElaborator {
 
   void _begin(String name) {
     _meta = MetaContext();
-    // Transparent externs unfold where structural unification fails, and
+    // Transparent externs unfold where structural unification fails (and
+    // since 0.78.0 non-recursive definitions, not in instance search), and
     // a pattern over locals types its λ binders by the locals' types.
     _unifier = Unifier(
       _meta,
       unfoldingOf: env.unfolding,
+      definitionUnfoldingOf: env.definitionUnfolding,
       localType: _localType,
     );
     _locals.clear();
@@ -3634,8 +3636,10 @@ final class _ModuleElaborator {
           extern.leanName != 'Membership') {
         continue;
       }
-      // A failed unification assigns nothing (since 0.69.0).
-      if (_unifier.unify(args[1], type)) return args[0];
+      // A failed unification assigns nothing (since 0.69.0). As instance
+      // search: through no definition (since 0.78.0), as Lean finds no
+      // `Membership α (Coll α)` for a `def Coll α := Set α`.
+      if (_unifier.unifyReducible(args[1], type)) return args[0];
     }
     return null;
   }

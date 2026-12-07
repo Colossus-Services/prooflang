@@ -18,6 +18,16 @@ verified by Lean.
 - **`¬p` meets `p → False`,** Lean's definition of `Not`:
   `Classical.choice_of_byContradiction'` imports
   (`Mathlib.Basic.Logic.Basic`, 6 definitions).
+- **Review fixes:**
+  - definitions do not unfold where the checker stands in for instance
+    search (a `Membership` instance's collection type), as Lean's search
+    sees through no `def`;
+  - a definition whose body holds a hole (an instance left to Lean) does
+    not unfold, since a hole would match anything;
+  - the λ over an instance parameter is at the use's universe levels, and
+    a parameter type that does not convert keeps the hole (and the
+    externs it added are removed) instead of refusing the declaration;
+  - the unifier's docs say what unfolds, and where Lean checks it.
 - **Not yet:** `DecidableEq(α)` unfolding (the prelude has no `Decidable`);
   an operator unfolded through its instance (`Subtype.decidableLE`); `\`
   on functions; `∈` on `Option`.

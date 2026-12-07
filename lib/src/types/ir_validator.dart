@@ -27,10 +27,16 @@ final class IrValidator {
   /// it does; none: nothing unfolds.
   final IrTerm? Function(ConstRef ref)? unfoldingOf;
 
+  /// Non-recursive definitions' unfoldings (`Environment.
+  /// definitionUnfolding`, since 0.78.0), as the elaborator's unifier
+  /// has them; none: no definition unfolds.
+  final IrTerm? Function(ConstRef ref)? definitionUnfoldingOf;
+
   IrValidator({
     required this.typeOf,
     required this.structureOf,
     this.unfoldingOf,
+    this.definitionUnfoldingOf,
   });
 
   final List<String> _problems = [];
@@ -41,6 +47,7 @@ final class IrValidator {
   late final Unifier _unifier = Unifier(
     MetaContext(),
     unfoldingOf: unfoldingOf,
+    definitionUnfoldingOf: definitionUnfoldingOf,
   );
 
   static const _printer = IrPrinter();

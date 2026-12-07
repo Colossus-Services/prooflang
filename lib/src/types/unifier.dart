@@ -156,27 +156,67 @@ bool _atLeastOne(IrLevel l) => switch (l) {
 /// normalization (β-reduction only: definitions are never unfolded, which
 /// is what keeps the Dart checker an *under*-approximation of Lean's).
 ///
-/// The one exception (since 0.65.0) is a *transparent extern* (`extern …
-/// unfolds to body`): when two terms do not unify as they are, one headed
-/// by such a constant is unfolded and they are tried again, as Lean's
-/// unifier unfolds the constant (`Function.RightInverse g f` against
-/// `LeftInverse f g`). The Lean backend checks each such unfolding
-/// (`rfl`), and Lean unfolds whatever this does, so the checker still
-/// accepts nothing Lean rejects.
+/// The exceptions: a *transparent extern* (`extern … unfolds to body`,
+/// since 0.65.0) and a non-recursive `definition` (since 0.78.0). When two
+/// terms do not unify as they are, one headed by such a constant is
+/// unfolded and they are tried again, as Lean's unifier unfolds the
+/// constant (`Function.RightInverse g f` against `LeftInverse f g`). The
+/// Lean backend checks each extern's unfolding (`rfl`); a definition's is
+/// its Lean `def`'s own body, which needs no check. Lean's elaborator
+/// unfolds whatever this does, so the checker still accepts nothing Lean
+/// rejects — except where it stands in for instance search, which unfolds
+/// no `def`: [unifyReducible] leaves definitions out there.
 final class Unifier {
   final MetaContext meta;
 
   /// A transparent extern's unfolding, closed as `λ params, body` (null:
   /// the constant does not unfold). Supplied by the elaborator from the
-  /// environment; none for the IR validator, which unfolds nothing.
+  /// environment, and by the IR validator from the same.
   final IrTerm? Function(ConstRef ref)? unfoldingOf;
+
+  /// A non-recursive definition's unfolding (since 0.78.0), closed as
+  /// [unfoldingOf]'s are: unfolded as Lean's elaborator unfolds a `def` at
+  /// default transparency, but not by [unifyReducible] (instance search,
+  /// which sees through reducible constants only). Supplied by the
+  /// elaborator; null unfolds no definition.
+  final IrTerm? Function(ConstRef ref)? definitionUnfoldingOf;
 
   /// A local (free) variable's type, by id: what a pattern's λ binder over
   /// it is typed as ([_assignPattern], since 0.65.0). Supplied by the
   /// elaborator; without it, such a binder is a hole.
   final IrTerm? Function(int id)? localType;
 
-  Unifier(this.meta, {this.unfoldingOf, this.localType});
+  Unifier(
+    this.meta, {
+    this.unfoldingOf,
+    this.definitionUnfoldingOf,
+    this.localType,
+  });
+
+  /// Set by [unifyReducible] for its call: definitions do not unfold.
+  bool _reducibleOnly = false;
+
+  /// [unify] where the checker stands in for Lean's instance search (a
+  /// `Membership` instance's collection type against `∈`'s): only what
+  /// unfolds at reducible transparency, transparent externs, not
+  /// definitions ([definitionUnfoldingOf]), as Lean finds no instance
+  /// through a plain `def`.
+  bool unifyReducible(IrTerm a, IrTerm b) {
+    final outer = _reducibleOnly;
+    _reducibleOnly = true;
+    try {
+      return unify(a, b);
+    } finally {
+      _reducibleOnly = outer;
+    }
+  }
+
+  /// The unfolding of [ref] here: a transparent extern's, or a
+  /// definition's unless [_reducibleOnly]. For [_unfoldableHead] and
+  /// [_unfold].
+  IrTerm? _unfoldingOf(ConstRef ref) =>
+      unfoldingOf?.call(ref) ??
+      (_reducibleOnly ? null : definitionUnfoldingOf?.call(ref));
 
   /// The most unfoldings one [unify] call makes, across its recursion: a
   /// transparent extern's body mentions only earlier declarations, so
@@ -256,8 +296,9 @@ final class Unifier {
     }
   }
 
-  /// [term]'s weak-head normal form with the transparent externs at its
-  /// head unfolded (at most [_maxUnfoldings] times), and, when one was, an
+  /// [term]'s weak-head normal form with the transparent externs (and,
+  /// since 0.78.0, unfoldable definitions: `r: Rel(α)` applied) at its head
+  /// unfolded (at most [_maxUnfoldings] times), and, when one was, an
   /// unbounded `∀` it unfolds to read as the Π it is (since 0.73.0): the
   /// shape of a type where one is needed, not compared. `h : Surjective(f)`
   /// applied to `y` is `h : ∀ b, ∃ a, f(a) = b` applied, as in Lean, whose
@@ -295,7 +336,10 @@ final class Unifier {
   /// assignments, and callers abandoned the declaration.
   bool unify(IrTerm a, IrTerm b) {
     // The outermost call sets the unfolding budget its recursion shares.
-    if (unfoldingOf == null || _unfoldingsLeft != null) return _unify(a, b);
+    if ((unfoldingOf == null && definitionUnfoldingOf == null) ||
+        _unfoldingsLeft != null) {
+      return _unify(a, b);
+    }
     _unfoldingsLeft = _maxUnfoldings;
     try {
       return _unify(a, b);
@@ -534,8 +578,9 @@ final class Unifier {
     }
   }
 
-  /// The transparent extern heading [t] (`c args…`, [unfoldingOf] gives
-  /// its unfolding), or null. For [_unfoldAndRetry].
+  /// The transparent extern or (since 0.78.0) unfoldable definition
+  /// heading [t] (`c args…`, [_unfoldingOf] gives its unfolding), or null.
+  /// For [_unfoldAndRetry].
   ///
   /// Only a fully applied one (as many arguments as its unfolding has
   /// λs): the spine's partial applications (`RightInverse α`, reached by
@@ -546,7 +591,7 @@ final class Unifier {
   ConstRef? _unfoldableHead(IrTerm t) {
     final (head, args) = appSpine(t);
     if (head is! IrConst) return null;
-    final unfolding = unfoldingOf?.call(head.ref);
+    final unfolding = _unfoldingOf(head.ref);
     if (unfolding == null) return null;
     var arity = 0;
     for (var u = unfolding; u is IrLam; u = u.body) {
@@ -555,7 +600,8 @@ final class Unifier {
     return args.length >= arity ? head.ref : null;
   }
 
-  /// [t] (headed by a transparent extern) with its head replaced by the
+  /// [t] (headed by a transparent extern or an unfoldable definition, as
+  /// [_unfoldableHead] found it) with its head replaced by the
   /// unfolding, at flexible levels as a constant's type is at a use
   /// ([flexibleLevels]); [whnf] then β-reduces it. For [_unfoldAndRetry].
   ///
@@ -565,7 +611,7 @@ final class Unifier {
   /// importer unfolding has had a sort where that happens.
   IrTerm _unfold(IrTerm t) {
     final (head, args) = appSpine(t);
-    var unfolded = flexibleLevels(unfoldingOf!((head as IrConst).ref)!);
+    var unfolded = flexibleLevels(_unfoldingOf((head as IrConst).ref)!);
     for (final a in args) {
       unfolded = IrApp(unfolded, a, span: t.span);
     }

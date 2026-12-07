@@ -39,17 +39,41 @@ definition count(n ∈ ℕ) → ℕ:
   test('a non-recursive one unfolds to λ params ↦ body', () {
     final c = compileOne('definition Twice(n ∈ ℕ) → ℕ: n + n\n');
     expectClean(c);
-    expect(c.environment.unfolding(const ConstRef('M', 'Twice')), isA<IrLam>());
+    final env = c.environment;
+    expect(env.definitionUnfolding(const ConstRef('M', 'Twice')), isA<IrLam>());
+    // Not as a transparent extern's: instance search sees no definition.
+    expect(env.unfolding(const ConstRef('M', 'Twice')), isNull);
+  });
+
+  test('a definition whose body holds a hole does not unfold', () {
+    // `pick(x)`'s instance is left to Lean (a hole), which would match
+    // anything once the definition unfolded.
+    final c = compileOne('''
+extern class C(α: Type) → Type = X.C from X
+extern pick({α: Type}, inst: C(α), x: α) → α = X.pick from X
+definition P(α: Type, i: C(α), x: α) → α: pick(x)
+''');
+    expectClean(c);
+    expect(c.environment.definitionUnfolding(const ConstRef('M', 'P')), isNull);
+  });
+
+  test('instance search does not see through a definition', () {
+    // `def Coll α := Set α`: Lean finds no `Membership α (Coll α)` from a
+    // `Membership α (Set α)` instance, so neither does `∈` here.
+    final c = compileOne('''
+extern class Membership(α: Type, γ: Type) → Type = Membership from Init.Prelude
+definition Coll(α: Type) → Type: (α → Prop) → Prop
+theorem t(α: Type, inst: Membership(α, (α → Prop) → Prop), s: Coll(α), a: α): a ∈ s
+''');
+    expect(errorCodes(c), isNotEmpty);
   });
 
   test('¬p meets p → False, both ways', () {
     // `h: (∀ x: α: False) → False` given where `¬(∀ x: α: False)` is
-    // expected (`Classical.choice_of_byContradiction'`), and the converse.
+    // expected (`Classical.choice_of_byContradiction'`), and the converse:
+    // term bodies the checker elaborates.
     expectClean(
       compileOne('''
-definition id_prop(p: Prop, q: p) → p: q
-theorem t(α: Type, h: (∀ x ∈ α: false) → false): ¬(∀ x ∈ α: false)
-proof t: by: exact h
 definition u(α: Type, h: ¬(∀ x ∈ α: false)) → ((∀ x ∈ α: false) → false): h
 definition v(α: Type, h: (∀ x ∈ α: false) → false) → ¬(∀ x ∈ α: false): h
 '''),

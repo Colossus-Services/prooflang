@@ -73,6 +73,7 @@ void main() {
           typeOf: (ref) => env[ref]?.type,
           structureOf: env.structure,
           unfoldingOf: env.unfolding,
+          definitionUnfoldingOf: env.definitionUnfolding,
         );
         for (final m in c.elaboration.modules) {
           expect(validator.validateModule(m), isEmpty, reason: m.name);

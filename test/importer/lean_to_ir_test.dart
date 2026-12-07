@@ -2161,6 +2161,69 @@ void main() {
         ),
       );
 
+      test('its instance parameter is at the use\'s universe levels '
+          '(0.78.0)', () {
+        // X.C.{u} (β : Sort (u+1)) : Type, X.toL.{u} : [self : X.C.{u}
+        // (Sort u)] → Nat, used as `@X.toL.{u_1}` in a theorem at `u_1`:
+        // the λ's binder is `XC(Sort(u_1))`, not the constant's own `u`.
+        Map<String, Object?> param(String n) => {'k': 'param', 'n': n};
+        Map<String, Object?> sort(Object l) => {'k': 'sort', 'l': l};
+        final r = LeanToIr(
+          LeanExport.fromJson({
+            'version': 1,
+            'module': 'X.Thms',
+            'declarations': [
+              {
+                'name': 'X.t',
+                'kind': 'theorem',
+                'levelParams': ['u_1'],
+                'type': pi(
+                  'P',
+                  pi(
+                    'f',
+                    pi(
+                      'i',
+                      app(c('X.C', [param('u_1')]), [sort(param('u_1'))]),
+                      c('Nat'),
+                    ),
+                    prop,
+                  ),
+                  app(bvar(0), [
+                    c('X.toL', [param('u_1')]),
+                  ]),
+                ),
+              },
+            ],
+            'constants': [
+              {
+                'name': 'X.C',
+                'kind': 'definition',
+                'module': 'X.Defs',
+                'levelParams': ['u'],
+                'type': pi('β', sort({'k': 'succ', 'l': param('u')}), type),
+              },
+              {
+                'name': 'X.toL',
+                'kind': 'definition',
+                'module': 'X.Defs',
+                'levelParams': ['u'],
+                'type': pi(
+                  'self',
+                  app(c('X.C', [param('u')]), [sort(param('u'))]),
+                  c('Nat'),
+                  'instImplicit',
+                ),
+              },
+            ],
+          }),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('λ i: XC(Sort(u_1)) ↦ XToL{i}'));
+      });
+
       test('an extern used as a function of its instance is a λ over it '
           '(0.78.0)', () {
         // X.toLE : {α : Type} → [self : Preorder α] → X.L α, and
