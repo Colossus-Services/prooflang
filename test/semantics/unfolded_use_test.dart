@@ -34,14 +34,38 @@ void main() {
       }
     });
 
-    test('a hypothesis stated as a ∀ is no function', () {
-      // Only what unfolds to a `∀` is applied: `h: ∀ x: P(x)` stays as it
-      // was, a proposition to use by its rules, not a function.
+    test('a hypothesis stated as a ∀ or → applies too (since 0.79.0)', () {
+      // Propositions as types, as Lean has them: `h: ∀ x: P(x)` applied to
+      // `a` is `P(a)`, `k: p → q` to `hp` is `q` (no function until
+      // 0.78.0, unless its type unfolded to one).
       final c = compileOne(
         'definition d(α: Type, P: α → Prop, h: ∀ x: α: P(x), a: α) → P(a): '
-        'h(a)\n',
+        'h(a)\n'
+        'definition e(p: Prop, q: Prop, k: p → q, hp: p) → q: k(hp)\n'
+        'definition f(α: Type, P: α → Prop, h: ∀ ⦃x: α⦄: P(x) → P(x), '
+        'a: α, ha: P(a)) → P(a): h(ha)\n',
       );
-      expect(errorCodes(c), contains(TypeCodes.notAFunction.id));
+      expectClean(c);
+      // And the IR validator applies them as the elaborator does.
+      final env = c.environment;
+      final validator = IrValidator(
+        typeOf: (ref) => env[ref]?.type,
+        structureOf: env.structure,
+        unfoldingOf: env.unfolding,
+        definitionUnfoldingOf: env.definitionUnfolding,
+      );
+      for (final m in c.elaboration.modules) {
+        expect(validator.validateModule(m), isEmpty, reason: m.name);
+      }
+    });
+
+    test('a bare ∀ hypothesis stays a proposition', () {
+      // Not applied: `h` alone is `∀ ⦃x: α⦄: …`, its strict binder kept.
+      final c = compileOne(
+        'definition g(α: Type, P: α → Prop, h: ∀ ⦃x: α⦄: P(x) → P(x)) → '
+        '(∀ ⦃x: α⦄: P(x) → P(x)): h\n',
+      );
+      expectClean(c);
     });
 
     test('a transparent extern, applied', () {

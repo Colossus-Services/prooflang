@@ -360,6 +360,44 @@ Set<ConstRef> referencedConstants(IrTerm term) {
   return refs;
 }
 
+/// A proposition as the function type it is, under propositions as types
+/// (since 0.79.0), where it is applied: `∀ x: α: P` is `(x: α) → P` (its
+/// binder kind kept: `∀ ⦃x⦄:` applies as Lean's `⦃x⦄ →`), `∀ x ∈ S: P` is
+/// `(x: α) → x ∈ S → P` (Lean's binder predicate), and `p → q` is `(h: p)
+/// → q`. Null for anything else. Lean applies each: `Psup(hx, hy)` with
+/// `Psup: ∀ ⦃x, y⦄: P(x) → P(y) → …`. Used by the elaborator's calls, the
+/// unifier (an implication against a Π), the IR validator's applications
+/// and the import printer (a local's implicit arguments).
+IrTerm? propositionAsFunction(IrTerm t) => switch (t) {
+  IrQuant(kind: IrQuantKind.forall, :final binder, bound: null, :final body) =>
+    IrPi(binder, body, span: t.span),
+  IrQuant(
+    kind: IrQuantKind.forall,
+    :final binder,
+    bound: final bound?,
+    :final body,
+  ) =>
+    IrPi(
+      binder,
+      IrBinary(
+        IrBinaryOp.implies,
+        IrBinary(
+          IrBinaryOp.mem,
+          const IrBVar(0, 'x'),
+          shiftLooseBVars(bound, 1),
+        ),
+        body,
+      ),
+      span: t.span,
+    ),
+  IrBinary(op: IrBinaryOp.implies, :final left, :final right) => IrPi(
+    IrBinder('h', left),
+    shiftLooseBVars(right, 1),
+    span: t.span,
+  ),
+  _ => null,
+};
+
 /// Splits an application spine `f a b c` into `f` and `[a, b, c]`.
 (IrTerm head, List<IrTerm> args) appSpine(IrTerm term) {
   final args = <IrTerm>[];

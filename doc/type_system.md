@@ -47,7 +47,7 @@ T ::= Sort u | Type u | Prop                    -- universes (Prop = Sort 0)
 | Subtypes | yes | — |
 | Coercions | ℕ → ℤ → ℚ → ℝ → ℂ, inserted as `↑`. Since 0.5.0, also user coercions (`coercion f`), applied explicitly as `f(x)` and chained into the tower | — |
 | Inductive types | used (ℕ, lists, from std). Since 0.4.0, also `inductive` declarations, with constructor patterns in `match`; positivity and termination are checked by Lean. Since 0.5.0, indexed families (`→ ℕ → Type`, constructor result types) and `mutual inductive` groups | mutually recursive definitions |
-| Propositions as types | yes. Hypotheses are binders of `Prop` type | — |
+| Propositions as types | yes. Hypotheses are binders of `Prop` type; since 0.79.0 one of a `∀` or `→` type applies as the function it is (`h(a)`), and a term meets an expected implicit `∀ {a}:` under an introduced λ, as in Lean | — |
 | Structures | yes, as Lean `structure`s whose laws are `Prop` fields. A `class` is a structure found by instance search | — |
 
 ## 4. Inference

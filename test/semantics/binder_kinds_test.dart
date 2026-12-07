@@ -112,6 +112,75 @@ theorem t(α: Type, p: α → Prop, h: ∀ ⦃a: α⦄: p(a) → p(a)): true
     });
   });
 
+  group('implicit Π types (0.79.0)', () {
+    const source = '''
+theorem t(ι: Type, α: ι → Type, f: {i: ι} → α(i) → α(i), g: ⦃i: ι⦄ → α(i) → α(i)): true
+''';
+
+    test('parse, print and read back, {{}} too', () {
+      for (final text in [
+        source,
+        source.replaceAll('⦃', '{{').replaceAll('⦄', '}}'),
+      ]) {
+        final parsed = parseString('module M\n$text');
+        expect(parsed.diagnostics, isEmpty, reason: text);
+        final printed = const AstPrinter().printModule(parsed.module);
+        expect(printed, contains('f: {i: ι} → α(i) → α(i)'));
+        expect(printed, contains('g: ⦃i: ι⦄ → α(i) → α(i)'));
+        expect(parseString(printed).module, parsed.module);
+      }
+    });
+
+    test('a set is still a set: `{x: T | P}`, `{a, b}`', () {
+      expect(
+        parseExpressionString('{x: ℕ | x > 0}').expr,
+        isA<SetBuilderExpr>(),
+      );
+      expect(parseExpressionString('{a, b}').expr, isA<SetLiteralExpr>());
+    });
+
+    test('the binder kind is in the IR, and Lean is given it', () {
+      final t = declNamed(compileOne(source), 'M', 't') as IrTheorem;
+      expect(
+        (t.context[2].binder.type as IrPi).binder.info,
+        BinderInfo.implicit,
+      );
+      expect(
+        (t.context[3].binder.type as IrPi).binder.info,
+        BinderInfo.strictImplicit,
+      );
+      final lean = leanOf(source);
+      expect(lean, contains('{i : ι} → α i → α i'));
+      expect(lean, contains('⦃i : ι⦄ → α i → α i'));
+    });
+
+    test('a local with implicit binders is applied as @f in Lean', () {
+      // The IR gives `motive` its implicit `a`, `b` too: `@motive a b h`.
+      final lean = leanOf('''
+theorem t(α: Type, R: α → α → Prop, motive: {a: α} → {b: α} → (x: R(a, b)) → Prop, a: α, b: α, h: R(a, b)): motive(h) → motive(h)
+''');
+      expect(lean, contains('@motive a b h → @motive a b h'));
+    });
+
+    test('an introduced implicit λ is fun {…} in Lean', () {
+      final lean = leanOf('''
+definition pick({α: Type}, a: α) → α: a
+definition pick2 → {α: Type} → (a: α) → α: pick
+''');
+      expect(lean, contains('fun {α : Type} =>'));
+    });
+
+    test('against an implicit ∀, a term is read under its binder', () {
+      // `propext` as `∀ {a, b: Prop}: (a ↔ b) → a = b`: `Iff.eq`.
+      expectClean(
+        compileOne('''
+extern propext({a: Prop}, {b: Prop}, h: a ↔ b) → (a = b) = propext from Init.Core
+definition eq_of_iff → (∀ {a, b: Prop}: (a ↔ b) → a = b): propext
+'''),
+      );
+    });
+  });
+
   group('explicit parameters of a class type', () {
     const quotient = '''
 extern class Setoid(α: Type) → Type = Setoid from Init.Core

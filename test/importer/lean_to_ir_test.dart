@@ -1462,13 +1462,15 @@ void main() {
       expect(outcome.mismatches, isEmpty, reason: outcome.source);
       expect(outcome.source, contains('h: (∀ {p: Prop}: p → p)'));
       expect(outcome.source, contains('k: (∀ ⦃q: Prop⦄: q → q)'));
-      // A Π of data with an implicit binder has no ProofLang spelling:
-      // reported, not printed explicit (∀ (f : ∀ {n : Nat}, Nat), True).
+      // A Π of data with an implicit binder (∀ (f : ∀ {n : Nat}, Nat),
+      // True): `{n: ℕ} → ℕ` since 0.79.0 (unprintable since 0.77.0).
       final data = LeanToIr(
         export(pi('f', pi('n', c('Nat'), c('Nat'), 'implicit'), c('True'))),
         module: 'X',
       ).convert();
-      expect(() => importAndCheck(data), throwsA(isA<UnprintableIrError>()));
+      final dataOutcome = importAndCheck(data);
+      expect(dataOutcome.mismatches, isEmpty, reason: dataOutcome.source);
+      expect(dataOutcome.source, contains('f: {n: ℕ} → ℕ'));
     });
 
     group('lattice imports (0.60.0)', () {

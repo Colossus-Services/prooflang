@@ -521,7 +521,10 @@ final class AstPrinter {
         return '(${_expr(expr, 0, tail: false, indent: indent)}: ${printExpr(type)})';
       case DependentTypeExpr(:final kind, :final binder, :final body):
         final power = _power(e);
-        return '(${_binder(binder)}) ${kind.symbol} '
+        // An implicit binder brings its own braces (`{x: α} → β`, `⦃x: α⦄
+        // → β`, since 0.79.0); an explicit one is parenthesized.
+        final b = binder.implicit ? _binder(binder) : '(${_binder(binder)})';
+        return '$b ${kind.symbol} '
             '${_expr(body, power, tail: tail, indent: indent)}';
       case ErrorExpr():
         return '<error>';

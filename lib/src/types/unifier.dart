@@ -420,6 +420,16 @@ final class Unifier {
       if (_unify(xArrow ?? x, yArrow ?? y)) return true;
       meta.rollback(mark);
     }
+    // An implication is a non-dependent Π (since 0.79.0), as Lean has one
+    // `→`: `propext`'s `(?a ↔ ?b) → ?a = ?b` (a Π) meets `(a ↔ b) → a = b`
+    // (an implication, `Iff.eq`'s).
+    if ((x is IrBinary && x.op == IrBinaryOp.implies && y is IrPi) ||
+        (y is IrBinary && y.op == IrBinaryOp.implies && x is IrPi)) {
+      final xPi = x is IrPi ? x : propositionAsFunction(x)!;
+      final yPi = y is IrPi ? y : propositionAsFunction(y)!;
+      if (_unify(xPi, yPi)) return true;
+      meta.rollback(mark);
+    }
     // A last resort (since 0.69.0): Lean's constant approximation.
     if (_constantApproximation(x, y) || _constantApproximation(y, x)) {
       return true;

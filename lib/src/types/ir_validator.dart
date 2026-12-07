@@ -222,6 +222,9 @@ final class IrValidator {
         // Unfolded where it is no Π, as the elaborator applies it (since
         // 0.73.0: `h: Surjective(f)` applied to `y`).
         var pi = _unifier.whnf(ft);
+        // A proposition applied (since 0.79.0: `h: ∀ x: α: P(x)` to `a`,
+        // `h: p → q` to `hp`), as the elaborator reads it.
+        if (pi is! IrPi) pi = propositionAsFunction(pi) ?? pi;
         if (pi is! IrPi) pi = _unifier.whnfUnfolded(ft);
         if (pi is! IrPi) {
           _problem('applying a non-function of type ${_printer.term(ft)}');
