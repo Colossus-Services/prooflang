@@ -167,7 +167,10 @@ def isGenerated (n : Name) : Bool :=
         -- `hcongr_6`). None is written by an author; each was reported as
         -- not imported.
         s == "noConfusion" || s == "noConfusionType" || s == "ctorIdx" ||
-        s == "congr_simp" || s.startsWith "hcongr_"
+        -- Exactly `hcongr_<digits>`, as for `eq_<digits>`: an author's
+        -- `Foo.hcongr_left` is kept.
+        s == "congr_simp" ||
+        (s.startsWith "hcongr_" && (s.drop 7).all Char.isDigit && s.length > 7)
     | _ => true
 
 /-- Whether [c] is a metaprogramming object (notation, macros, parsers:

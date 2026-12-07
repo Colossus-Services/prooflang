@@ -8,7 +8,8 @@ theorems (201 before) and 9 definitions (8), each verified by Lean.
   to a function's is applied, as Lean's elaborator unfolds it:
   `h: Surjective(f)` applied to `b` (`surjInv`, and the four theorems
   about it), `H: DecidableRel(r)` to two arguments. Before, the checker
-  unfolded only where two types did not unify.
+  unfolded only where two types did not unify. A hypothesis stated as a
+  `∀` is still no function; the IR validator applies as the checker does.
 - **Prelude definitions:** `Surjective` and `Bijective` unfold to Lean's
   definitions (`∀ b, ∃ a, f a = b`; `Injective f ∧ Surjective f`).
   `Injective` stays opaque: Lean's binds strictly implicitly (`∀ ⦃a₁
@@ -23,8 +24,8 @@ theorems (201 before) and 9 definitions (8), each verified by Lean.
   not `Type`), and sort levels compare up to the order of their `max`
   operands. This was the `DecidablePred` mismatch noted in 0.71.0.
 - **Generated declarations skipped:** `noConfusion`, `noConfusionType`,
-  `ctorIdx`, and the congruence lemmas `congr_simp` and `hcongr_N`, which
-  no author writes. They were refused or, a few, imported:
+  `ctorIdx`, and the congruence lemmas `congr_simp` and `hcongr_<digits>`
+  (an author's `hcongr_left` is kept), which no author writes. They were refused or, a few, imported:
   `Mathlib.Data.Bool.Basic` imports 63 theorems (64),
   `Mathlib.Order.Defs.LinearOrder` 2 definitions (3), and
   `Mathlib.Logic.Equiv.Defs` 170 theorems and 25 definitions (172 and 26).

@@ -3044,6 +3044,72 @@ void main() {
       final outer = r.externs.firstWhere((e) => e.leanName == 'X.Outer');
       expect(outer.value, isA<IrPi>());
     });
+
+    test('an unfolding not given adds no extern', () {
+      // `Outer α := α → Pair (Box α) (Foo α)`, with `Foo` a definition
+      // (not reducible) the import has nowhere else: `Pair` and `Box` are
+      // added while converting, then `Foo` refuses the unfolding, and they
+      // go with it.
+      final r = LeanToIr(
+        LeanExport.fromJson({
+          'version': 1,
+          'module': 'X.Thms',
+          'declarations': [
+            {
+              'name': 'X.t',
+              'kind': 'theorem',
+              'levelParams': <String>[],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'h',
+                  app(c('X.Outer'), [bvar(0)]),
+                  app(c('X.Outer'), [bvar(1)]),
+                ),
+              ),
+            },
+          ],
+          'constants': [
+            constant('X.Box', 'inductive', pi('α', type, type)),
+            constant('X.Pair', 'inductive', pi('a', type, pi('b', type, type))),
+            {
+              'name': 'X.Foo',
+              'kind': 'definition',
+              'module': 'X.Defs',
+              'levelParams': <String>[],
+              'type': pi('α', type, type),
+              'value': lam('α', type, bvar(0)),
+            },
+            constant(
+              'X.Outer',
+              'definition',
+              pi('α', type, type),
+              value: lam(
+                'α',
+                type,
+                pi(
+                  '_',
+                  bvar(0),
+                  app(c('X.Pair'), [
+                    app(c('X.Box'), [bvar(1)]),
+                    app(c('X.Foo'), [bvar(1)]),
+                  ]),
+                ),
+              ),
+            ),
+          ],
+        }),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final names = {for (final e in r.externs) e.leanName};
+      expect(names, contains('X.Outer'));
+      expect(names, isNot(contains('X.Box')));
+      expect(names, isNot(contains('X.Pair')));
+      final outer = r.externs.firstWhere((e) => e.leanName == 'X.Outer');
+      expect(outer.value, isNull);
+    });
   });
 
   group('Lean term operations (0.72.0)', () {

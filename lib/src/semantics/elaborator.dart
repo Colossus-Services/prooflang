@@ -4350,9 +4350,14 @@ final class _ModuleElaborator {
       // A type that unfolds to a function's (since 0.73.0): a hypothesis
       // `h: Surjective(f)` (`∀ b, ∃ a, f(a) = b`) applied to `y`, or `H:
       // DecidableRel(r)` to two arguments, as Lean's elaborator unfolds it.
+      // Its own leading implicit and instance binders are then inserted
+      // before the argument is bound, as Lean's `h b` inserts `?y` for an
+      // unfolded `{y} → …`.
       if (type is! IrPi) {
         if (_unifier.whnfUnfolded(type) case final IrPi function) {
-          type = function;
+          final t = _instantiateImplicits((term: term, type: function));
+          term = t.term;
+          type = _unifier.whnf(_meta.instantiate(t.type));
         }
       }
       if (type is! IrPi) {

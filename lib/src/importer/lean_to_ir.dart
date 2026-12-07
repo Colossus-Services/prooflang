@@ -790,13 +790,21 @@ final class LeanToIr {
         value: _term(body, scope),
       );
     } on _Unsupported {
-      for (final e in _externs.sublist(externsBefore)) {
-        _externByLean.remove(e.leanName);
-        _hashes.remove(e.ref);
-      }
-      _externs.removeRange(externsBefore, _externs.length);
+      _removeExternsFrom(externsBefore);
       return null;
     }
+  }
+
+  /// Undoes the externs created since [_externs] had [length] entries: a
+  /// conversion that failed adds none. For [_definition] and (since
+  /// 0.73.0, which lets an unfolding add an inductive type) [_unfolding].
+  void _removeExternsFrom(int length) {
+    for (final e in _externs.sublist(length)) {
+      _externByLean.remove(e.leanName);
+      _hashes.remove(e.ref);
+      _classExterns.remove(e.ref);
+    }
+    _externs.removeRange(length, _externs.length);
   }
 
   /// [externs] (in creation order) reordered so each comes after every
@@ -891,25 +899,37 @@ final class LeanToIr {
       body = body.body;
     }
     final classesBefore = {..._classExterns};
+    // An unfolding may add inductive types as externs ([_extern], since
+    // 0.73.0); one not given adds none.
+    final externsBefore = _externs.length;
+    IrTerm? refused() {
+      _removeExternsFrom(externsBefore);
+      _classExterns.retainAll(classesBefore);
+      return null;
+    }
+
     _convertingUnfolding = true;
     try {
       final converted = _term(body, scope);
-      // Converting it marked a class: the declarations' binders would read
-      // otherwise than they were converted. Not given.
-      if (_classExterns.length != classesBefore.length) {
-        _classExterns.retainAll(classesBefore);
-        return null;
+      // Converting it marked a class among the externs already there: the
+      // declarations' binders would read otherwise than they were
+      // converted. Not given. (An extern it added may be one from the
+      // start, [_extern]: no declaration read it otherwise.)
+      final added = {for (final e in _externs.skip(externsBefore)) e.ref};
+      if (_classExterns
+          .difference(classesBefore)
+          .any((r) => !added.contains(r))) {
+        return refused();
       }
       // An imported definition is declared after every extern: an
       // unfolding mentioning one could not be read. Not given.
       final definitions = _definitionByLean.values.toSet();
       if (referencedConstants(converted).any(definitions.contains)) {
-        return null;
+        return refused();
       }
       return converted;
     } on _Unsupported {
-      _classExterns.retainAll(classesBefore);
-      return null;
+      return refused();
     } finally {
       _convertingUnfolding = false;
     }

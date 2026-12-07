@@ -21,6 +21,26 @@ void main() {
         '(∃ x: α: f(x) = y): h(y)\n',
       );
       expectClean(c);
+      // The IR validator applies it as the elaborator does.
+      final env = c.environment;
+      final validator = IrValidator(
+        typeOf: (ref) => env[ref]?.type,
+        structureOf: env.structure,
+        unfoldingOf: env.unfolding,
+      );
+      for (final m in c.elaboration.modules) {
+        expect(validator.validateModule(m), isEmpty, reason: m.name);
+      }
+    });
+
+    test('a hypothesis stated as a ∀ is no function', () {
+      // Only what unfolds to a `∀` is applied: `h: ∀ x: P(x)` stays as it
+      // was, a proposition to use by its rules, not a function.
+      final c = compileOne(
+        'definition d(α: Type, P: α → Prop, h: ∀ x: α: P(x), a: α) → P(a): '
+        'h(a)\n',
+      );
+      expect(errorCodes(c), contains(TypeCodes.notAFunction.id));
     });
 
     test('a transparent extern, applied', () {
