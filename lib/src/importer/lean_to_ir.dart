@@ -1624,11 +1624,13 @@ final class LeanToIr {
           IrBinary(op, shiftLooseBVars(arg(arity - 2), 1), IrBVar(0, y)),
         );
       }
-      // Applied past its operands (since 0.76.0): a composition or a
-      // pointwise operation whose result is a function, applied further
-      // (`(f ∘ g) x`, `Pi.sdiff_apply`'s `(x \ y) i`): the operator, then
-      // applied to the rest, as `(f ∘ g)(x)` reads back.
-      if (args.length > arity) {
+      // A composition applied past its operands (since 0.76.0: `(f ∘ g)
+      // x`, `Equiv.arrowCongr_apply`): the composition, then applied to
+      // the rest, as `(f ∘ g)(x)` reads back. Only `∘`, whose result is a
+      // function in ProofLang too; another operator at a function type
+      // (`Pi.sdiff_apply`'s `(x \ y) i`, a pointwise `\`) has no ProofLang
+      // reading, so it stays refused below, with its reason.
+      if (op == IrBinaryOp.compose && args.length > arity) {
         IrTerm t = IrBinary(op, arg(arity - 2), arg(arity - 1));
         for (var i = arity; i < args.length; i++) {
           t = IrApp(t, arg(i));

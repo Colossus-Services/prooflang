@@ -16,6 +16,11 @@ verified by Lean.
 - **An operator applied past its operands** applies its result:
   `(f ∘ g)(x)` (`Equiv.arrowCongr_apply`), so
   `Mathlib.Logic.Equiv.Defs` imports 179 (178).
+- **Review fixes:** only a composition applied past its operands applies
+  its result (a pointwise `\` at a function type stays refused, with its
+  reason); the derived eliminators are skipped only under an inductive
+  type (an author's `Multiset.recOn` is kept); the round trip checks
+  every skipped name; the roadmap counts what remains (69 refusals).
 - **Not yet:** `Quotient`'s explicit `(s : Setoid α)` reads back as an
   instance parameter (a class's binder is one in ProofLang); writing an
   explicit one needs binder syntax, planned with implicit binders in Π

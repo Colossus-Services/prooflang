@@ -297,11 +297,12 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   skipped as generated; a bare `Not` is `λ p ↦ ¬p`; an operator applied
   past its operands applies its result (`(f ∘ g)(x)`).
 - 1855 theorems across thirteen modules.
-- **Measured for the next versions** (97 refusals across the suite):
-  premises with implicit binders (23), re-elaboration failures (32, of
-  which 8 are `Quotient`'s explicit `Setoid` parameter read back as an
-  instance, and about 6 decidability instances), eliminators used in a
-  statement (7).
+- **Measured for the next versions:** 97 refusals before 0.76.0, 69
+  after it (22 were the derived eliminators, now skipped, and 6 now
+  import). Of those 69: re-elaboration failures (32, of which 8 are
+  `Quotient`'s explicit `Setoid` parameter read back as an instance, and
+  about 6 decidability instances), premises with implicit binders (24),
+  eliminators used in a statement (7), and 6 single cases.
 
 **Remaining:**
 - implicit and strict-implicit binders in a Π type (`∀ ⦃x y⦄, P x → …`),

@@ -208,8 +208,8 @@ void main() {
           isNot(
             matches(
               RegExp(
-                r'not imported: \S+\.(casesOn|recOn|brecOn|below|'
-                r'noConfusion|ctorIdx):',
+                r'not imported: \S+\.(casesOn|recOn|brecOn|binductionOn|'
+                r'below|ibelow|noConfusion|noConfusionType|ctorIdx):',
               ),
             ),
           ),

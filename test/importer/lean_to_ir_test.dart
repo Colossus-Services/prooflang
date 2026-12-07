@@ -1042,6 +1042,34 @@ void main() {
       expect(outcome.source, contains('(f ∘ g)(n) = f(g(n))'));
     });
 
+    test('another operator applied past its operands stays refused '
+        '(0.76.0)', () {
+      // ∀ (s : Nat → Prop) (i : Nat), (SDiff.sdiff … s s) i: a pointwise
+      // `\` at a function type has no ProofLang reading.
+      final r = LeanToIr(
+        export(
+          pi(
+            's',
+            pi('a', c('Nat'), prop),
+            pi(
+              'i',
+              c('Nat'),
+              app(c('SDiff.sdiff', [one]), [
+                pi('a', c('Nat'), prop),
+                c('X.inst'),
+                bvar(1),
+                bvar(1),
+                bvar(0),
+              ]),
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.theorems, isEmpty);
+      expect('${r.problems}', contains('applied to 5 arguments (expected 4)'));
+    });
+
     test('a partial operator states its instance too (0.75.0)', () {
       // ∀ (α : Type) (x y : LE α) (P : (α → α → Prop) → Prop),
       //   P (@LE.le α x): `LE.ext`'s `x.le`, the relation itself, is
