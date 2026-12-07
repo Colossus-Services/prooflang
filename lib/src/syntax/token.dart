@@ -97,6 +97,11 @@ enum TokenKind {
   rBracket,
   lBrace,
   rBrace,
+
+  /// `⦃` and `⦄`: a strict-implicit `∀` binder (since 0.77.0; ASCII `{{`
+  /// and `}}`, read as such by the parser in binder position only).
+  lStrictBrace,
+  rStrictBrace,
   comma,
   colon,
   dot,
@@ -171,6 +176,8 @@ const Map<TokenKind, String> canonicalSpelling = {
   TokenKind.rBracket: ']',
   TokenKind.lBrace: '{',
   TokenKind.rBrace: '}',
+  TokenKind.lStrictBrace: '⦃',
+  TokenKind.rStrictBrace: '⦄',
   TokenKind.comma: ',',
   TokenKind.colon: ':',
   TokenKind.dot: '.',

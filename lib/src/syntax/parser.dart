@@ -1544,6 +1544,8 @@ final class Parser {
         params.add(
           _at(TokenKind.lBrace)
               ? _parseImplicitBinder()
+              : _at(TokenKind.lParen)
+              ? _parseExplicitBinder()
               : _parseBinder(allowUntyped: true),
         );
       } while (_accept(TokenKind.comma));
@@ -1575,6 +1577,67 @@ final class Parser {
       BinderKind.typed,
       domain,
       implicit: true,
+    );
+  }
+
+  /// `{x, y: α}` or `⦃x, y: α⦄` (ASCII `{{x, y: α}}`) after `∀` (since
+  /// 0.77.0): an implicit or strict-implicit binder group, Lean's `∀ {x y
+  /// : α}` / `∀ ⦃x y : α⦄`. Typed always: an implicit binder's type is
+  /// written, as in a parameter list. Used by the quantifier loop.
+  Binder _parseBracedForallBinder() {
+    final start = _current.span.start;
+    final unicode = _accept(TokenKind.lStrictBrace);
+    if (!unicode) _advance(); // '{'
+    // `{{` in binder position is the strict form; a set never starts here.
+    final ascii = !unicode && _accept(TokenKind.lBrace);
+    final strict = unicode || ascii;
+    final names = [_expectIdentifier('in the implicit binder')];
+    while (_accept(TokenKind.comma)) {
+      names.add(_expectIdentifier('in the implicit binder'));
+    }
+    _expectColon(
+      'after the implicit binder names',
+      hints: ['write `∀ {x: α}: P` or `∀ ⦃x: α⦄: P`'],
+    );
+    final domain = _parseExpr();
+    if (unicode) {
+      _expect(TokenKind.rStrictBrace, "to close the '⦃' binder");
+    } else {
+      _expect(TokenKind.rBrace, 'to close the implicit binder');
+      if (ascii) _expect(TokenKind.rBrace, "to close the '{{' binder");
+    }
+    return Binder(
+      _spanFrom(start),
+      names,
+      BinderKind.typed,
+      domain,
+      implicit: true,
+      strict: strict,
+    );
+  }
+
+  /// `(s: Setoid(α))` in a parameter list (since 0.77.0): an explicit
+  /// parameter, passed by the caller even where its type is a class (a
+  /// binder of a class type is otherwise an instance). Lean's `(s : Setoid
+  /// α)`. A `(` never began a parameter before.
+  Binder _parseExplicitBinder() {
+    final start = _advance().span.start; // '('
+    final names = [_expectIdentifier('in the explicit parameter')];
+    while (_accept(TokenKind.comma)) {
+      names.add(_expectIdentifier('in the explicit parameter'));
+    }
+    _expectColon(
+      'after the explicit parameter names',
+      hints: ['write `(s: Setoid(α))`'],
+    );
+    final domain = _parseExpr();
+    _expect(TokenKind.rParen, 'to close the explicit parameter');
+    return Binder(
+      _spanFrom(start),
+      names,
+      BinderKind.typed,
+      domain,
+      explicit: true,
     );
   }
 
@@ -2115,6 +2178,15 @@ final class Parser {
     };
     final binders = <Binder>[];
     while (true) {
+      // `∀ {x: α}:` and `∀ ⦃x: α⦄:` (since 0.77.0): implicit binders. A
+      // `{` never began a binder before.
+      if (quantifier == Quantifier.forall &&
+          (_at(TokenKind.lBrace) || _at(TokenKind.lStrictBrace))) {
+        binders.add(_parseBracedForallBinder());
+        if (_accept(TokenKind.comma)) continue;
+        _expectColon('before the quantifier body');
+        break;
+      }
       final binderStart = _current.span.start;
       final names = [_expectIdentifier('after ${quantifier.symbol}')];
       while (_at(TokenKind.comma) && _peek().kind == TokenKind.identifier) {

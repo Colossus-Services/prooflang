@@ -94,7 +94,11 @@ final class ImportPrinter {
     // Externs' and (since 0.69.0) definitions' types: a definition used
     // bare (`Bijective(symm)`, `plift`) has implicit parameters nothing
     // else fixes, as a coercion's.
-    return () => _Scope(hidden, (ref) => types[ref]);
+    final classes = {
+      for (final e in m.externs)
+        if (e.isClass) e.ref,
+    };
+    return () => _Scope(hidden, (ref) => types[ref], classes.contains);
   }
 
   /// The ProofLang source of [m], headed by [comment] lines.
@@ -227,6 +231,10 @@ final class ImportPrinter {
 
   /// A telescope as parameters, pushing each onto [scope] (a telescope's
   /// later entries see the earlier ones).
+  ///
+  /// A non-instance entry whose type is a class (an extern's explicit
+  /// `(s : Setoid α)`, since 0.77.0) is printed explicit, `(s:
+  /// Setoid(α))`: bare, it would read back as an instance.
   List<Binder> _params(List<IrContextEntry> entries, _Scope scope) => [
     for (final e in entries)
       _binder(
@@ -234,22 +242,52 @@ final class ImportPrinter {
         e.binder.type,
         scope,
         implicit: e.binder.info == BinderInfo.implicit,
+        explicit:
+            e.kind != ContextKind.instance &&
+            e.binder.info == BinderInfo.explicit &&
+            _isClassType(e.binder.type, scope),
       ),
   ];
 
+  /// Whether [type] is a class (applied), or a family of one (`(i: ι) →
+  /// C(α(i))`), as the elaborator reads a binder of it as an instance: a
+  /// prelude class or an `extern class` of the module. For [_params].
+  static bool _isClassType(IrTerm type, _Scope scope) {
+    var t = type;
+    while (true) {
+      if (t is IrPi) {
+        t = t.body;
+      } else if (t case IrQuant(kind: IrQuantKind.forall, bound: null)) {
+        t = t.body;
+      } else if (t case IrBinary(op: IrBinaryOp.implies, :final right)) {
+        t = right;
+      } else {
+        break;
+      }
+    }
+    final (head, _) = appSpine(t);
+    return head is IrConst &&
+        (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
+            scope.isClass(head.ref));
+  }
+
   /// One binder, pushed onto [scope]: `n ∈ ℕ` for number types, `x: T`
-  /// otherwise, `{α: T}` if [implicit]. The type is printed in the scope
-  /// *before* the push.
+  /// otherwise, `{α: T}` if [implicit], `(s: T)` if [explicit] (since
+  /// 0.77.0). The type is printed in the scope *before* the push.
   Binder _binder(
     String name,
     IrTerm type,
     _Scope scope, {
     bool implicit = false,
+    bool explicit = false,
   }) {
     final domain = _expr(type, scope);
     scope.push(name, type);
     if (implicit) {
       return Binder(_s, [_id(name)], BinderKind.typed, domain, implicit: true);
+    }
+    if (explicit) {
+      return Binder(_s, [_id(name)], BinderKind.typed, domain, explicit: true);
     }
     final kind = _isNumberType(type) ? BinderKind.membership : BinderKind.typed;
     return Binder(_s, [_id(name)], kind, domain);
@@ -448,6 +486,15 @@ final class ImportPrinter {
           b = _binder(binder.name, binder.type, inner);
         }
         return SetBuilderExpr(_s, b, _expr(predicate, inner));
+      // An implicit Π binder (since 0.77.0 kept by the importer): no
+      // ProofLang type form writes it (`{x: α} → β` is not one).
+      case IrPi(:final binder)
+          when binder.info == BinderInfo.implicit ||
+              binder.info == BinderInfo.strictImplicit:
+        throw UnprintableIrError(
+          'an implicit Π binder ({${binder.name}: …} → …) has no ProofLang '
+          'spelling',
+        );
       case IrPi(:final binder, :final body):
         // `P → T` with `P` a proposition reads back as an implication, and
         // the IR's implications are `IrBinary` (the importer makes an `IrPi`
@@ -578,6 +625,23 @@ final class ImportPrinter {
       IrQuantKind.existsUnique => Quantifier.existsUnique,
     };
     final inner = scope.copy()..push(q.binder.name, q.binder.type);
+    // `∀ {x: α}:` / `∀ ⦃x: α⦄:` (since 0.77.0): Lean's binder information,
+    // typed always, and never a binder predicate (`∀ x > 0` is explicit).
+    final info = q.binder.info;
+    if (q.kind == IrQuantKind.forall &&
+        q.bound == null &&
+        (info == BinderInfo.implicit || info == BinderInfo.strictImplicit)) {
+      return QuantifierExpr(_s, quantifier, [
+        Binder(
+          _s,
+          [_id(q.binder.name)],
+          BinderKind.typed,
+          _expr(q.binder.type, scope),
+          implicit: true,
+          strict: info == BinderInfo.strictImplicit,
+        ),
+      ], _expr(q.body, inner));
+    }
     // A condition on the bound variable, folded into the body by `→` (∀)
     // or `∧` (∃), can move into the binder.
     final join = q.kind == IrQuantKind.forall
@@ -706,9 +770,14 @@ final class _Scope {
   /// [ImportPrinter._ascribed]; null for any other constant.
   final IrTerm? Function(ConstRef ref) declaredType;
 
+  /// Whether [ref] is an `extern class` of the module (since 0.77.0), for
+  /// [ImportPrinter._isClassType].
+  final bool Function(ConstRef ref) isClass;
+
   _Scope(
     this.hiddenParameters,
-    this.declaredType, [
+    this.declaredType,
+    this.isClass, [
     List<String>? names,
     List<IrTerm>? types,
   ]) : _names = names ?? [],
@@ -720,7 +789,7 @@ final class _Scope {
   }
 
   _Scope copy() =>
-      _Scope(hiddenParameters, declaredType, [..._names], [..._types]);
+      _Scope(hiddenParameters, declaredType, isClass, [..._names], [..._types]);
 
   String nameOf(int index) => _names[_names.length - 1 - index];
 

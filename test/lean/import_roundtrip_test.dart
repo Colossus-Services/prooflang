@@ -77,7 +77,9 @@ void main() {
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
     // (`casesOn`, `recOn`) or takes a premise with implicit binders.
     // 167 since 0.60.0, as Function.Basic.
-    'Mathlib.Logic.Relation': (theorems: 167, definitions: 6),
+    // 171 since 0.77.0: a premise with implicit binders, `∀ {a}:`
+    // (`Relation.TransGen.head_induction_on`, `Acc.of_downward_closed`).
+    'Mathlib.Logic.Relation': (theorems: 171, definitions: 6),
     // Since 0.57.0 (0.56.0 imported 33 of its theorems): the prelude's
     // classes at any universe (`LinearOrder(β)`, `β: Type(u)`), instance
     // arguments after the explicit ones, η-expansion binders named apart.
@@ -91,7 +93,9 @@ void main() {
     // an instance search may miss is stated, `le{x}(a, b)`, `toLE{a₁}`
     // (`LE.ext`, `Preorder.toLE_injective_iff`), and a theorem named `le`
     // (`LT.lt.le`) is `lt_le`, no longer shadowing `le{x}`.
-    'Mathlib.Order.Basic': (theorems: 233, definitions: 2),
+    // 234 since 0.77.0: implicit `∀` binders and implicit class
+    // parameters.
+    'Mathlib.Order.Basic': (theorems: 234, definitions: 2),
     // Since 0.60.0 (0.59.0 imported 13 of its theorems): an instance of a
     // class outside the prelude (`SemilatticeSup α`) is an `extern class`,
     // so `max` (Mathlib's `⊔`) finds it by Lean's search; a theorem named
@@ -104,7 +108,9 @@ void main() {
     // (`toDual_sup`'s `⇑toDual (a ⊔ b) : αᵒᵈ`), not unfolded first. 119
     // since 0.75.0: `max{i}(a, b)` at an instance built from the arguments
     // (`Function.update_sup`) or one of two (the `ext` lemmas).
-    'Mathlib.Order.Lattice': (theorems: 119, definitions: 0),
+    // 121 since 0.77.0: a premise `∀ ⦃x, y: α⦄:` (`Subtype.coe_sup`,
+    // `coe_inf`).
+    'Mathlib.Order.Lattice': (theorems: 121, definitions: 0),
     // Since 0.61.0 (0.60.0 wrote nothing: one set builder had no ProofLang
     // spelling, which stopped the whole import): `{x: T | P}` prints, a
     // declaration that cannot be printed is dropped on its own, `p.1`
@@ -123,7 +129,9 @@ void main() {
     // Bool = "Bool.true"`).
     // 63 since 0.73.0: Lean's generated `Decidable.decide.hcongr_2` is
     // skipped, as every generated congruence lemma.
-    'Mathlib.Data.Bool.Basic': (theorems: 63, definitions: 3),
+    // 64 since 0.77.0: implicit `∀` binders and implicit class
+    // parameters.
+    'Mathlib.Data.Bool.Basic': (theorems: 64, definitions: 3),
     // Since 0.64.0: linear orders' definitions (`min`, `max`, `compare`).
     // Not: their eliminators (`casesOn`), nor an order two instances may
     // provide.
@@ -154,7 +162,10 @@ void main() {
     // 178 since 0.75.0: an instance built from the arguments is stated
     // (`Equiv.le_def`'s `le{…}(a, b)`, `Equiv.ord_def`). 179 since 0.76.0:
     // a composition applied further, `(f ∘ g)(x)` (`Equiv.arrowCongr_apply`).
-    'Mathlib.Logic.Equiv.Defs': (theorems: 179, definitions: 25),
+    // 184 and 26 since 0.77.0: `∀ {a, b}:` premises (`Equiv.forall₂_congr`
+    // and siblings), and `Quotient`'s explicit `(s: Setoid(α))` and
+    // implicit `{ra: Setoid(α)}` (`Quotient.congr`, `congr_mk`).
+    'Mathlib.Logic.Equiv.Defs': (theorems: 184, definitions: 26),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability

@@ -1,0 +1,129 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'package:prooflang/prooflang.dart';
+import 'package:test/test.dart';
+
+import 'support.dart';
+
+/// Binder kinds (since 0.77.0, `doc/language_spec.md` §4.1): implicit and
+/// strict-implicit `∀` binders, Lean's `∀ {x : α}` and `∀ ⦃x : α⦄`, and
+/// explicit parameters of a class type, Lean's `(s : Setoid α)`.
+void main() {
+  /// The Lean generated for loose module `M` of [source], which must
+  /// compile cleanly.
+  String leanOf(String source) {
+    final c = compileOne(source);
+    expectClean(c);
+    final env = c.environment;
+    final codegen = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    );
+    final m = moduleNamed(c, 'M');
+    return codegen.generate(m, sourcePath: c.graph['M']!.parsed.file.uri).text;
+  }
+
+  group('implicit ∀ binders', () {
+    const implicit = '''
+theorem t(α: Type, p: α → α → Prop, h: ∀ {a, b: α}: p(a, b) → p(b, a)): true
+''';
+    const strict = '''
+theorem t(α: Type, p: α → Prop, h: ∀ ⦃a: α⦄: p(a) → p(a)): true
+''';
+
+    test('parse, print and read back, ⦃⦄ and its ASCII {{}} alike', () {
+      for (final (source, printed) in [
+        (implicit, 'h: (∀ {a, b: α}: p(a, b) → p(b, a))'),
+        (strict, 'h: (∀ ⦃a: α⦄: p(a) → p(a))'),
+        (strict.replaceAll('⦃', '{{').replaceAll('⦄', '}}'), '⦃a: α⦄'),
+      ]) {
+        final parsed = parseString('module M\n$source');
+        expect(parsed.diagnostics, isEmpty, reason: source);
+        final text = const AstPrinter().printModule(parsed.module);
+        expect(text, contains(printed));
+        expect(parseString(text).module, parsed.module);
+      }
+    });
+
+    test('a nested set literal still lexes and parses as sets', () {
+      final r = parseExpressionString('{{1}, {2}}');
+      expect(r.diagnostics, isEmpty);
+      expect(r.expr, isA<SetLiteralExpr>());
+    });
+
+    test('the binder kind is in the IR and the meaning', () {
+      final t = declNamed(compileOne(implicit), 'M', 't') as IrTheorem;
+      final h = t.context.last.binder.type as IrQuant;
+      expect(h.binder.info, BinderInfo.implicit);
+      final s = declNamed(compileOne(strict), 'M', 't') as IrTheorem;
+      expect(
+        (s.context.last.binder.type as IrQuant).binder.info,
+        BinderInfo.strictImplicit,
+      );
+      expect(
+        hashOf(implicit, 't'),
+        isNot(hashOf(implicit.replaceAll('{a, b: α}', 'a, b: α'), 't')),
+      );
+    });
+
+    test('Lean is given the binder information', () {
+      expect(leanOf(implicit), contains('∀ {a : α}, ∀ {b : α}, p a b → p b a'));
+      expect(leanOf(strict), contains('∀ ⦃a : α⦄, p a → p a'));
+    });
+
+    test('`∃ {x}` is no binder', () {
+      expect(
+        parseString('module M\ntheorem t: ∃ {x: ℕ}: x = x\n').diagnostics,
+        isNotEmpty,
+      );
+    });
+  });
+
+  group('explicit parameters of a class type', () {
+    const quotient = '''
+extern class Setoid(α: Type) → Type = Setoid from Init.Core
+extern Quotient({α: Type}, (s: Setoid(α))) → Type = Quotient from Init.Core
+theorem t(α: Type, r: Setoid(α), x: Quotient(r)): x = x
+''';
+
+    test('is a variable the caller passes, not an instance', () {
+      final c = compileOne(quotient);
+      expectClean(c);
+      final q = declNamed(c, 'M', 'Quotient') as IrExtern;
+      expect(q.params.last.kind, ContextKind.variable);
+      expect(leanOf(quotient), contains('(x : Quotient r)'));
+    });
+
+    test('an implicit one is implicit, not an instance', () {
+      // Lean's `Quotient.congr {ra : Setoid α}`: filled by unification.
+      final c = compileOne('''
+$quotient
+extern congr({α: Type}, {ra: Setoid(α)}, x: Quotient(ra)) → Quotient(ra) = Quotient.congr from X
+''');
+      expectClean(c);
+      final e = declNamed(c, 'M', 'congr') as IrExtern;
+      expect(e.params[1].kind, ContextKind.variable);
+      expect(e.params[1].binder.info, BinderInfo.implicit);
+    });
+
+    test('without the parentheses it is an instance, as before', () {
+      final c = compileOne(
+        quotient.replaceFirst('(s: Setoid(α))', 's: Setoid(α)'),
+      );
+      // `Quotient(r)` then passes an instance explicitly: an error.
+      expect(errorCodes(c), isNotEmpty);
+    });
+
+    test('prints with its parentheses and reads back', () {
+      final parsed = parseString('module M\n$quotient');
+      expect(parsed.diagnostics, isEmpty);
+      final text = const AstPrinter().printModule(parsed.module);
+      expect(text, contains('Quotient({α: Type}, (s: Setoid(α)))'));
+      expect(parseString(text).module, parsed.module);
+    });
+  });
+}

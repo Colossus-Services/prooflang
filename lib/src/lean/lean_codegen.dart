@@ -2260,6 +2260,14 @@ final class _ModuleWriter {
         final x = inner.last;
         final b = _term(body, inner);
         return switch ((kind, boundText)) {
+          // Lean's binder information (since 0.77.0): `∀ {x : α}, P`,
+          // `∀ ⦃x : α⦄, P`, as the statement was elaborated (a premise
+          // `exact @L …` passes must have its very type).
+          (IrQuantKind.forall, null) when binder.info == BinderInfo.implicit =>
+            '∀ {$x : $type}, $b',
+          (IrQuantKind.forall, null)
+              when binder.info == BinderInfo.strictImplicit =>
+            '∀ ⦃$x : $type⦄, $b',
           (IrQuantKind.forall, null) => '∀ $x : $type, $b',
           (IrQuantKind.forall, final set?) => '∀ $x ∈ $set, $b',
           (IrQuantKind.exists, null) => '∃ $x : $type, $b',

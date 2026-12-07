@@ -299,8 +299,17 @@ final class AstPrinter {
   /// in them are parenthesised.
   String _binder(Binder b, {String indent = ''}) {
     final names = b.names.map((n) => n.name).join(', ');
+    // Strict implicit in its Unicode form (`⦃x: α⦄`, since 0.77.0), the
+    // canonical spelling; `{{x: α}}` reads back the same.
+    if (b.strict) {
+      return '⦃$names: ${_expr(b.domain!, 0, tail: true, indent: indent)}⦄';
+    }
     if (b.implicit) {
       return '{$names: ${_expr(b.domain!, 0, tail: true, indent: indent)}}';
+    }
+    // `(s: Setoid(α))` (since 0.77.0): explicit despite a class type.
+    if (b.explicit) {
+      return '($names: ${_expr(b.domain!, 0, tail: true, indent: indent)})';
     }
     return switch (b.kind) {
       BinderKind.membership =>

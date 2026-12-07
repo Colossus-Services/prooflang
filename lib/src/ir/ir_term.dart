@@ -185,6 +185,11 @@ enum BinderInfo {
 
   /// `[Group G]` — found by typeclass search (in Lean).
   instance,
+
+  /// `⦃x : α⦄` — inferred once an explicit argument after it is given
+  /// (since 0.77.0, `∀ ⦃x: α⦄:`). Stored by name (`ir_spec.md`), so
+  /// appending it changes no existing hash or serialization.
+  strictImplicit,
 }
 
 /// A binder: display name, type and how its argument is passed. The name is

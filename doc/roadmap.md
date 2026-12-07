@@ -304,10 +304,21 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   about 6 decidability instances), premises with implicit binders (24),
   eliminators used in a statement (7), and 6 single cases.
 
+**Done in 0.77.0:**
+- **Binder kinds** (`language_spec.md` §4.1): `∀ {x: α}:` and `∀ ⦃x:
+  α⦄:` (ASCII `{{x: α}}`), Lean's implicit and strict-implicit `∀`; a
+  parameter `(s: Setoid(α))`, explicit though its type is a class; an
+  implicit parameter of a class type, `{ra: Setoid(α)}`, implicit, not an
+  instance. The importer keeps premises with implicit binders instead of
+  refusing them.
+- 1868 theorems across thirteen modules.
+
 **Remaining:**
-- implicit and strict-implicit binders in a Π type (`∀ ⦃x y⦄, P x → …`),
-  and an explicit parameter of a class type (`Quotient (s : Setoid α)`):
-  planned for 0.77.0
+- an implicit binder in a Π type of data (`(f : ∀ {i}, α i → β i)`,
+  `Relation.ReflTransGen.trans_induction_on`): `{x: α} → β` is no type
+  form yet
+- a coercion of a concrete equivalence to reduce (`⇑(Equiv.refl α) a`
+  as `a`: `Quot.congrRight`, `Quotient.congrRight`)
 - a projection of a constructor to reduce (`PLift.down (PLift.up x)`),
   implicit λs against a `∀` (`Iff.eq`)
 - an instance to state after an explicit parameter (`DecidableLE (α)

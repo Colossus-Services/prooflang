@@ -173,7 +173,12 @@ final class _Local {
 
   /// A declaration parameter written `{α: Type}`, or an auto-bound type
   /// variable: its telescope binder is implicit, so callers never pass it.
+  /// Since 0.77.0 also a `∀ {x: α}:` binder.
   bool implicit = false;
+
+  /// A `∀ ⦃x: α⦄:` binder (since 0.77.0), with [implicit]: its IR binder is
+  /// strict implicit.
+  bool strict = false;
 
   /// An `induction` variable inside its cases (since 0.31.0): it stays in
   /// the context, so entries keep their positions, but no name resolves to
@@ -3497,13 +3502,18 @@ final class _ModuleElaborator {
       case BinderKind.typed:
         final (:term, :sort) = _elabType(b.domain!);
         // A class first: a class of propositions (`Fact(p)`, `Nonempty(α)`)
-        // is an instance too (since 0.71.0; it was a hypothesis).
-        final kind = _isClassApp(term)
+        // is an instance too (since 0.71.0; it was a hypothesis). Not when
+        // written explicit, `(s: Setoid(α))`, nor implicit, `{ra:
+        // Setoid(α)}` (Lean's `{ra : Setoid α}`, filled by unification, not
+        // search: `Quotient.congr`'s; since 0.77.0).
+        final kind = _isClassApp(term) && !b.explicit && !b.implicit
             ? ContextKind.instance
             : (sort.isProp ? ContextKind.hypothesis : ContextKind.variable);
         for (final n in b.names) {
           pushed.add(
-            _push(n.name, term, kind, span: n.span)..implicit = b.implicit,
+            _push(n.name, term, kind, span: n.span)
+              ..implicit = b.implicit
+              ..strict = b.strict,
           );
         }
       case BinderKind.untyped:
@@ -4303,13 +4313,21 @@ final class _ModuleElaborator {
 
   /// Applies leading implicit (`{α}`) and instance (`[inst]`) arguments of
   /// [t], as Lean does when a constant is used.
-  _Typed _instantiateImplicits(_Typed t) {
+  ///
+  /// A strict-implicit one (`⦃x⦄`, since 0.77.0) only when [beforeArgument]
+  /// (an explicit argument follows: `h(a)`), as Lean inserts it; a bare
+  /// `h` keeps it.
+  _Typed _instantiateImplicits(_Typed t, {bool beforeArgument = false}) {
     var term = t.term;
     var type = _unifier.whnf(_meta.instantiate(t.type));
-    while (type is IrPi && type.binder.info != BinderInfo.explicit) {
+    while (type is IrPi &&
+        type.binder.info != BinderInfo.explicit &&
+        (beforeArgument || type.binder.info != BinderInfo.strictImplicit)) {
       // An implicit argument's metavariable knows its type (since 0.69.0,
       // for the unifier's constant approximation).
-      final arg = type.binder.info == BinderInfo.implicit
+      final arg =
+          type.binder.info == BinderInfo.implicit ||
+              type.binder.info == BinderInfo.strictImplicit
           ? _meta.fresh(MVarOrigin.general, type.binder.type)
           : const IrHole();
       term = IrApp(term, arg, span: term.span);
@@ -4424,7 +4442,10 @@ final class _ModuleElaborator {
     var term = fn.term;
     var type = fn.type;
     for (var i = 0; i < args.length; i++) {
-      final t = _instantiateImplicits((term: term, type: type));
+      final t = _instantiateImplicits((
+        term: term,
+        type: type,
+      ), beforeArgument: true);
       term = t.term;
       type = _unifier.whnf(_meta.instantiate(t.type));
       if (i == 0 && expected != null) {
@@ -4453,7 +4474,10 @@ final class _ModuleElaborator {
       // unfolded `{y} → …`.
       if (type is! IrPi) {
         if (_unifier.whnfUnfolded(type) case final IrPi function) {
-          final t = _instantiateImplicits((term: term, type: function));
+          final t = _instantiateImplicits((
+            term: term,
+            type: function,
+          ), beforeArgument: true);
           term = t.term;
           type = _unifier.whnf(_meta.instantiate(t.type));
         }
@@ -4480,11 +4504,13 @@ final class _ModuleElaborator {
     // Implicit and instance arguments after the explicit ones (since 0.57.0:
     // `DecidableLE(α)`, `DecidableLE (α) [LE α]`) are filled, as Lean fills
     // them: an implicit by unification (a metavariable), an instance by
-    // Lean's instance search (a hole).
+    // Lean's instance search (a hole). Not a strict-implicit one (`⦃x⦄`,
+    // since 0.77.0): no explicit argument follows it.
     var rest = _unifier.whnf(_meta.instantiate(type));
     while (args.isNotEmpty &&
         rest is IrPi &&
-        rest.binder.info != BinderInfo.explicit) {
+        rest.binder.info != BinderInfo.explicit &&
+        rest.binder.info != BinderInfo.strictImplicit) {
       final arg = rest.binder.info == BinderInfo.implicit
           ? _meta.fresh(MVarOrigin.general, rest.binder.type)
           : const IrHole();
@@ -4980,8 +5006,14 @@ final class _ModuleElaborator {
         IrBinder(
           l.name,
           l.type,
+          // `∀ {x: α}:`, `∀ ⦃x: α⦄:` (since 0.77.0): Lean's binder
+          // information, part of the meaning.
           info: l.kind == ContextKind.instance
               ? BinderInfo.instance
+              : l.strict
+              ? BinderInfo.strictImplicit
+              : l.implicit
+              ? BinderInfo.implicit
               : BinderInfo.explicit,
         ),
         l.bound,

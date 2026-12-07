@@ -1,3 +1,29 @@
+## 0.77.0
+
+Binder kinds: 1868 theorems across thirteen modules (1855), each verified
+by Lean.
+
+- **Implicit `∀` binders** (`language_spec.md` §4.1): `∀ {a, b: α}: P`
+  and `∀ ⦃x, y: α⦄: P` (ASCII `{{x, y: α}}`) are Lean's `∀ {a b : α}, P`
+  and `∀ ⦃x y : α⦄, P`. The binder kind is part of the meaning and of the
+  generated Lean. A strict-implicit binder is filled only when an
+  explicit argument follows it, as in Lean.
+- **Explicit parameters of a class type:** `(s: Setoid(α))` in a
+  parameter list is passed by the caller (Lean's `(s : Setoid α)`);
+  without the parentheses a class-typed parameter is an instance, as
+  before. An implicit one, `{ra: Setoid(α)}`, is implicit (filled by
+  unification), no longer an instance.
+- **The importer keeps premises with implicit binders** (refused since
+  0.52.0): the generated Lean states them as Lean does, so the citation
+  meets the same type. `Mathlib.Logic.Relation` imports 171 theorems
+  (167), `Mathlib.Logic.Equiv.Defs` 184 and 26 definitions (179 and 25,
+  with `Quotient.congr`), `Mathlib.Order.Lattice` 121 (119),
+  `Mathlib.Order.Basic` 234 (233), `Mathlib.Data.Bool.Basic` 64 (63).
+- **Still refused:** an implicit binder in a Π type of data (`(f : ∀ {i},
+  α i → β i)`), which has no ProofLang type form yet: reported as
+  unprintable rather than printed explicit; `Quot.congrRight` and
+  `Quotient.congrRight`, which need `⇑(Equiv.refl α) a` reduced to `a`.
+
 ## 0.76.0
 
 Importer clean-ups: 1855 theorems across thirteen modules (1849), each
