@@ -100,7 +100,8 @@ final class ImportPrinter {
     };
     final synonyms = {
       for (final e in m.externs)
-        if (e.value != null) e.ref,
+        if (e.value != null && e.type is IrSort && !(e.type as IrSort).isProp)
+          e.ref,
     };
     return () => _Scope(
       hidden,
@@ -598,7 +599,13 @@ final class ImportPrinter {
   /// elaborator solves that implicit from the argument's own type, the
   /// synonym unfolded (`Equiv(α', α')`), where Lean's instance gives it
   /// as written. `(EquivRefl(α'): EquivPerm(α'))` gives it back. For
-  /// [_expr]'s applications.
+  /// [_expr]'s applications and [_segmented]'s.
+  ///
+  /// Only where the parameter's type is the implicit itself (`(a: α)`, not
+  /// `List(α)`), the implicit is `{α}` or `⦃α⦄`, and the head a constant of
+  /// known type; elsewhere the argument is bare, as before. A synonym
+  /// value with no ProofLang spelling leaves it bare too (the self-check
+  /// judges it, as before 0.81.0).
   Expr _argument(IrTerm head, List<IrTerm> args, int i, _Scope scope) {
     final printed = _expr(args[i], scope);
     if (head is! IrConst) return printed;
@@ -613,11 +620,19 @@ final class ImportPrinter {
     // The parameter's type is exactly an earlier, implicit parameter.
     if (type.binder.type case IrBVar(:final index)) {
       final k = i - 1 - index;
-      if (k < 0 || infos[k] != BinderInfo.implicit) return printed;
+      if (k < 0 ||
+          (infos[k] != BinderInfo.implicit &&
+              infos[k] != BinderInfo.strictImplicit)) {
+        return printed;
+      }
       final value = args[k];
       if (appSpine(value).$1 case IrConst(:final ref)
           when scope.isSynonym(ref)) {
-        return AscriptionExpr(_s, printed, _expr(value, scope));
+        try {
+          return AscriptionExpr(_s, printed, _expr(value, scope));
+        } on UnprintableIrError {
+          return printed;
+        }
       }
     }
     return printed;
@@ -735,7 +750,7 @@ final class ImportPrinter {
         case BinderInfo.explicit:
           flushBraces();
           holeInRun = false;
-          call.add(_expr(args[i], scope));
+          call.add(_argument(head, args, i, scope));
         case BinderInfo.instance:
           if (args[i] is IrHole) {
             holeInRun = true;
@@ -960,9 +975,10 @@ final class _Scope {
   /// [ImportPrinter._isClassType].
   final bool Function(ConstRef ref) isClass;
 
-  /// Whether [ref] is a transparent extern of the module (`extern … unfolds
-  /// to …`, a type synonym such as `EquivPerm`; since 0.81.0), for
-  /// [ImportPrinter._argument].
+  /// Whether [ref] is a type synonym of the module (since 0.81.0): a
+  /// transparent extern (`extern … unfolds to …`) whose result is a type,
+  /// not a proposition (`EquivPerm`, not `Function.RightInverse`, whose
+  /// proofs need no ascription). For [ImportPrinter._argument].
   final bool Function(ConstRef ref) isSynonym;
 
   _Scope(

@@ -12,6 +12,11 @@ Type synonyms in imported arguments: 1880 theorems across thirteen modules
   `Equiv.permCongr_refl` and `permCongr_trans` import
   (`Mathlib.Logic.Equiv.Defs` 186 theorems, from 184), and
   `Equiv.permUnique` (28 definitions, from 27).
+- **Review fixes:** the ascription is made on the `f(a){i}` path too, at
+  a strict-implicit `⦃α⦄` too, and only at a synonym of a type (a proof
+  at a proposition synonym, `Function.RightInverse`, stays bare); a
+  synonym with no ProofLang spelling leaves the argument bare rather than
+  refusing the declaration; tests.
 - **Measured, not done:** the plan's reductions of concrete structures,
   a coercion through a concrete instance (`⇑(Equiv.refl α) a` as `a`,
   `Quot.congrRight`) and a projection of a constructor (`PLift.down

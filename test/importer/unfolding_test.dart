@@ -446,6 +446,132 @@ void main() {
     expect(outcome.source, contains('FooPick((n: FooSame(ℕ)))'));
   });
 
+  test('…on the f(a){i} path too, and not at a proposition', () {
+    // abbrev Foo.Same (α : Sort u_1) := α; class Foo.C (α : Sort u_1);
+    // axiom Foo.pickI {α : Sort u_1} (a : α) [Foo.C α] : α;
+    // abbrev Foo.P (p : Prop) : Prop := p.
+    final same = decl(
+      'Foo.Same',
+      'definition',
+      pi('α', sort('u_1'), sort('u_1')),
+      value: lam('α', sort('u_1'), bvar(0)),
+      levels: const ['u_1'],
+      reducible: true,
+    );
+    final classC = decl(
+      'Foo.C',
+      'axiom',
+      pi('α', sort('u_1'), sort('u_1')),
+      levels: const ['u_1'],
+    );
+    final pickI = decl(
+      'Foo.pickI',
+      'axiom',
+      pi(
+        'α',
+        sort('u_1'),
+        pi(
+          'a',
+          bvar(0),
+          pi('inst', app(c('Foo.C'), [bvar(1)]), bvar(2), 'instImplicit'),
+        ),
+        'implicit',
+      ),
+      levels: const ['u_1'],
+    );
+    final propSyn = decl(
+      'Foo.P',
+      'definition',
+      pi('p', prop, prop),
+      value: lam('p', prop, bvar(0)),
+      levels: const [],
+      reducible: true,
+    );
+    final use = decl(
+      'Foo.use',
+      'axiom',
+      pi('α', sort('u_1'), pi('a', bvar(0), bvar(1)), 'implicit'),
+      levels: const ['u_1'],
+    );
+    final one = {
+      'k': 'succ',
+      'l': {'k': 'zero'},
+    };
+    final sameNat = app(c('Foo.Same'), [c('Nat')]);
+    // axiom Foo.inst (m : Nat) : Foo.C (Foo.Same Nat), and
+    // ∀ (n : Nat), @Foo.pickI (Foo.Same Nat) n (Foo.inst n) = n: the
+    // instance, built from `n`, stated after the call.
+    final inst = decl(
+      'Foo.inst',
+      'axiom',
+      pi('m', c('Nat'), app(c('Foo.C'), [sameNat])),
+      levels: const [],
+    );
+    final t = decl(
+      'Foo.t',
+      'theorem',
+      pi(
+        'n',
+        c('Nat'),
+        app(
+          {
+            'k': 'const',
+            'n': 'Eq',
+            'ls': [one],
+          },
+          [
+            sameNat,
+            app(c('Foo.pickI'), [
+              sameNat,
+              bvar(0),
+              app(c('Foo.inst'), [bvar(0)]),
+            ]),
+            bvar(0),
+          ],
+        ),
+      ),
+      levels: const [],
+    );
+    // ∀ (q : Prop) (h : Foo.P q), @Foo.use (Foo.P q) h = h: a proof needs
+    // no ascription.
+    final u = decl(
+      'Foo.u',
+      'theorem',
+      pi(
+        'q',
+        prop,
+        pi(
+          'h',
+          app(c('Foo.P'), [bvar(0)]),
+          app(
+            {
+              'k': 'const',
+              'n': 'Eq',
+              'ls': [
+                {'k': 'zero'},
+              ],
+            },
+            [
+              app(c('Foo.P'), [bvar(1)]),
+              app(c('Foo.use'), [
+                app(c('Foo.P'), [bvar(1)]),
+                bvar(0),
+              ]),
+              bvar(0),
+            ],
+          ),
+        ),
+      ),
+      levels: const [],
+    );
+    final m = convert([t, u], [same, classC, pickI, propSyn, use, inst]);
+    expect(m.problems, isEmpty);
+    final outcome = importAndCheck(m);
+    expect(outcome.mismatches, isEmpty, reason: outcome.source);
+    expect(outcome.source, contains('FooPickI((n: FooSame(ℕ))){FooInst(n)}'));
+    expect(outcome.source, contains('FooUse(h)'));
+  });
+
   group('universe levels', () {
     // Foo.U.{r, s} (α : Sort s) : Sort (max s r), as `ULift`;
     // Foo.up.{r, s} {α : Sort s} (a : α) : Foo.U.{r, s} α, as `ULift.up`.
