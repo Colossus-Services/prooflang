@@ -347,11 +347,14 @@ final class Unifier {
     if (_pattern(y, locals: true) case (final m, final vars)) {
       if (_assignPattern(m, vars, x) case final ok?) return ok;
     }
-    // Not against a metavariable applied to arguments (since 0.74.0): its
-    // approximation below takes the other side as written, as Lean's does.
-    // Unfolding first solved `?β (e x)` against `OrderDual(α)` as `λ _ ↦
-    // α` (`toDual_sup`'s `⇑toDual (a ⊔ b)`), another family than Lean's.
-    if (!_isFlex(x) && !_isFlex(y) && _unfoldAndRetry(x, y)) return true;
+    // Not yet against a metavariable applied to arguments (since 0.74.0):
+    // its approximation below takes the other side as written, as Lean's
+    // does. Unfolding first solved `?β (e x)` against `OrderDual(α)` as `λ
+    // _ ↦ α` (`toDual_sup`'s `⇑toDual (a ⊔ b)`), another family than
+    // Lean's. Where the approximation does not apply, unfolding is still
+    // tried, last.
+    final flex = _isFlex(x) || _isFlex(y);
+    if (!flex && _unfoldAndRetry(x, y)) return true;
     meta.rollback(mark);
     // Membership in a set builder is its predicate (since 0.71.0): `a ∈ {x
     // | P}` is `P[a]` in Lean by unfolding (`Set.mem_setOf_eq` is `rfl`), as
@@ -365,7 +368,15 @@ final class Unifier {
       meta.rollback(mark);
     }
     // A last resort (since 0.69.0): Lean's constant approximation.
-    return _constantApproximation(x, y) || _constantApproximation(y, x);
+    if (_constantApproximation(x, y) || _constantApproximation(y, x)) {
+      return true;
+    }
+    // Against a flex term the approximation could not solve (the other
+    // side has bound variables outside its pattern: `?φ x` against `K(b)`,
+    // `K` unfolding to `ℕ`), unfolding, as before 0.74.0.
+    if (flex && _unfoldAndRetry(x, y)) return true;
+    meta.rollback(mark);
+    return false;
   }
 
   /// Whether [t] is an unassigned metavariable applied to arguments (`?β

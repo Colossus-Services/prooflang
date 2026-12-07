@@ -3197,7 +3197,71 @@ void main() {
       for (final e in r.externs) e.leanName,
     }, isNot(contains('Prod.fst')));
     final eq = r.theorems.single.statement as IrBinary;
-    expect(eq.left, isA<IrLam>());
+    // `λ self: α × β ↦ self.1`: the prelude's `fst` at the λ's own binder.
+    final lam = eq.left as IrLam;
+    expect(lam.binder.type, isA<IrBinary>());
+    final (head, args) = appSpine(lam.body);
+    expect(head, isA<IrConst>().having((h) => h.ref, 'ref', Prelude.fst.ref));
+    expect(args.last, isA<IrBVar>().having((v) => v.index, 'index', 0));
+
+    // A known structure's projection given its parameters alone: `λ self
+    // ↦ self.x`, the field access.
+    final known = LeanToIr(
+      LeanExport.fromJson({
+        'version': 1,
+        'module': 'X.Thms',
+        'declarations': [
+          {
+            'name': 'X.u',
+            'kind': 'theorem',
+            'levelParams': <String>[],
+            'type': pi(
+              'α',
+              type,
+              app(c('Eq'), [
+                pi('_', app(c('X.S'), [bvar(0)]), bvar(1)),
+                app(c('X.S.x'), [bvar(0)]),
+                app(c('X.S.x'), [bvar(0)]),
+              ]),
+            ),
+          },
+        ],
+        'constants': [
+          {
+            'name': 'X.S',
+            'kind': 'inductive',
+            'module': 'X.Defs',
+            'levelParams': <String>[],
+            'type': pi('α', type, type),
+          },
+          {
+            'name': 'X.S.x',
+            'kind': 'definition',
+            'module': 'X.Defs',
+            'levelParams': <String>[],
+            // {α : Type} → (self : X.S α) → α
+            'type': pi(
+              'α',
+              type,
+              pi('self', app(c('X.S'), [bvar(0)]), bvar(1)),
+              'implicit',
+            ),
+          },
+        ],
+      }),
+      module: 'X',
+      knownProjections: const {'X.S.x': (ConstRef('P', 'S'), 'x', 1)},
+      knownHash: (_) => 'hash-of-S',
+    ).convert();
+    expect(known.problems, isEmpty);
+    final knownEq = known.theorems.single.statement as IrBinary;
+    final knownLam = knownEq.left as IrLam;
+    expect(
+      knownLam.body,
+      isA<IrProj>()
+          .having((p) => p.field, 'field', 'x')
+          .having((p) => p.target, 'target', isA<IrBVar>()),
+    );
   });
 
   group('Lean term operations (0.72.0)', () {
