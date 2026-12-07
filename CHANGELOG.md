@@ -1,3 +1,29 @@
+## 0.81.0
+
+Type synonyms in imported arguments: 1880 theorems across thirteen modules
+(1878), each verified by Lean.
+
+- **An argument at a type synonym is ascribed with it:** where a
+  parameter's type is an implicit parameter whose value is a transparent
+  extern (`EquivPerm(α')`), the import prints the argument ascribed,
+  `(EquivRefl(α'): EquivPerm(α'))`. Re-elaborated bare, the implicit was
+  solved from the argument's own type, the synonym unfolded
+  (`Equiv(α', α')`), where Lean's instance gives it as written.
+  `Equiv.permCongr_refl` and `permCongr_trans` import
+  (`Mathlib.Logic.Equiv.Defs` 186 theorems, from 184), and
+  `Equiv.permUnique` (28 definitions, from 27).
+- **Review fixes:** the ascription is made on the `f(a){i}` path too, at
+  a strict-implicit `⦃α⦄` too, and only at a synonym of a type (a proof
+  at a proposition synonym, `Function.RightInverse`, stays bare); a
+  synonym with no ProofLang spelling leaves the argument bare rather than
+  refusing the declaration; tests.
+- **Measured, not done:** the plan's reductions of concrete structures,
+  a coercion through a concrete instance (`⇑(Equiv.refl α) a` as `a`,
+  `Quot.congrRight`) and a projection of a constructor (`PLift.down
+  (PLift.up x)`, `Equiv.psigmaEquivSigmaPLift_apply`), need structure
+  values and instance reduction the checker does not have; diagnosing
+  the group found the synonym cause above instead.
+
 ## 0.80.0
 
 Instances after a call, and `DecidableEq`: 1878 theorems across thirteen

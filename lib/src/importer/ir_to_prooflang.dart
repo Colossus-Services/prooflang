@@ -98,7 +98,17 @@ final class ImportPrinter {
       for (final e in m.externs)
         if (e.isClass) e.ref,
     };
-    return () => _Scope(hidden, (ref) => types[ref], classes.contains);
+    final synonyms = {
+      for (final e in m.externs)
+        if (e.value != null && e.type is IrSort && !(e.type as IrSort).isProp)
+          e.ref,
+    };
+    return () => _Scope(
+      hidden,
+      (ref) => types[ref],
+      classes.contains,
+      synonyms.contains,
+    );
   }
 
   /// The ProofLang source of [m], headed by [comment] lines.
@@ -480,7 +490,8 @@ final class ImportPrinter {
           }
         }
         final call = CallExpr(_s, callee, [
-          for (final a in shown) _expr(a, scope),
+          for (var i = 0; i < args.length; i++)
+            if (i >= mask.length || !mask[i]) _argument(head, args, i, scope),
         ]);
         return _ascribed(call, head, args, scope) ?? call;
       case IrBinary(:final op, :final left, :final right):
@@ -580,6 +591,51 @@ final class ImportPrinter {
     return head is IrConst &&
         head.ref.isStd &&
         Prelude.byRef(head.ref)?.kind == StdKind.type;
+  }
+
+  /// Argument [i] of [head]'s application to [args], ascribed (since
+  /// 0.81.0) when its parameter's type is an implicit parameter whose
+  /// value is a type synonym, a transparent extern (`EquivPerm(α')`): the
+  /// elaborator solves that implicit from the argument's own type, the
+  /// synonym unfolded (`Equiv(α', α')`), where Lean's instance gives it
+  /// as written. `(EquivRefl(α'): EquivPerm(α'))` gives it back. For
+  /// [_expr]'s applications and [_segmented]'s.
+  ///
+  /// Only where the parameter's type is the implicit itself (`(a: α)`, not
+  /// `List(α)`), the implicit is `{α}` or `⦃α⦄`, and the head a constant of
+  /// known type; elsewhere the argument is bare, as before. A synonym
+  /// value with no ProofLang spelling leaves it bare too (the self-check
+  /// judges it, as before 0.81.0).
+  Expr _argument(IrTerm head, List<IrTerm> args, int i, _Scope scope) {
+    final printed = _expr(args[i], scope);
+    if (head is! IrConst) return printed;
+    var type = scope.declaredType(head.ref) ?? Prelude.byRef(head.ref)?.type;
+    final infos = <BinderInfo>[];
+    for (var k = 0; k < i; k++) {
+      if (type is! IrPi) return printed;
+      infos.add(type.binder.info);
+      type = type.body;
+    }
+    if (type is! IrPi) return printed;
+    // The parameter's type is exactly an earlier, implicit parameter.
+    if (type.binder.type case IrBVar(:final index)) {
+      final k = i - 1 - index;
+      if (k < 0 ||
+          (infos[k] != BinderInfo.implicit &&
+              infos[k] != BinderInfo.strictImplicit)) {
+        return printed;
+      }
+      final value = args[k];
+      if (appSpine(value).$1 case IrConst(:final ref)
+          when scope.isSynonym(ref)) {
+        try {
+          return AscriptionExpr(_s, printed, _expr(value, scope));
+        } on UnprintableIrError {
+          return printed;
+        }
+      }
+    }
+    return printed;
   }
 
   /// For each binder of [type] read as a function (`∀`, Π, `→`, since
@@ -694,7 +750,7 @@ final class ImportPrinter {
         case BinderInfo.explicit:
           flushBraces();
           holeInRun = false;
-          call.add(_expr(args[i], scope));
+          call.add(_argument(head, args, i, scope));
         case BinderInfo.instance:
           if (args[i] is IrHole) {
             holeInRun = true;
@@ -919,10 +975,17 @@ final class _Scope {
   /// [ImportPrinter._isClassType].
   final bool Function(ConstRef ref) isClass;
 
+  /// Whether [ref] is a type synonym of the module (since 0.81.0): a
+  /// transparent extern (`extern … unfolds to …`) whose result is a type,
+  /// not a proposition (`EquivPerm`, not `Function.RightInverse`, whose
+  /// proofs need no ascription). For [ImportPrinter._argument].
+  final bool Function(ConstRef ref) isSynonym;
+
   _Scope(
     this.hiddenParameters,
     this.declaredType,
-    this.isClass, [
+    this.isClass,
+    this.isSynonym, [
     List<String>? names,
     List<IrTerm>? types,
   ]) : _names = names ?? [],
@@ -933,8 +996,14 @@ final class _Scope {
     _types.add(type);
   }
 
-  _Scope copy() =>
-      _Scope(hiddenParameters, declaredType, isClass, [..._names], [..._types]);
+  _Scope copy() => _Scope(
+    hiddenParameters,
+    declaredType,
+    isClass,
+    isSynonym,
+    [..._names],
+    [..._types],
+  );
 
   String nameOf(int index) => _names[_names.length - 1 - index];
 

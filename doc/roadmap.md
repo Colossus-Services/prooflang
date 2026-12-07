@@ -335,6 +335,18 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   Decidable(a = b)`.
 - 1878 theorems across thirteen modules (24 refusals left).
 
+**Done in 0.81.0:**
+- An argument at a type synonym is ascribed with it (`(EquivRefl(α'):
+  EquivPerm(α'))`), so an implicit solved from its type is Lean's, not
+  the synonym unfolded.
+- 1880 theorems across thirteen modules (21 refusals left).
+- **Measured, not done:** the reductions of concrete structures the plan
+  named for this version: a coercion through a concrete instance
+  (`⇑(Equiv.refl α) a` as `a`: `Quot.congrRight`, and the two that
+  depend on it in bulk) and a projection of a constructor (`PLift.down
+  (PLift.up x)`: `Equiv.psigmaEquivSigmaPLift_apply`). The checker has no
+  structure values or instance reduction to do them with.
+
 **Remaining:**
 - an operator unfolded through its instance (`≤` on a subtype:
   `Subtype.decidableLE`/`LT`); `\` on functions (`Pi.sdiff_def`); `∈` on
