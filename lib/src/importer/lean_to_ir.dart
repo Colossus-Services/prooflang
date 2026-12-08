@@ -252,7 +252,16 @@ final class LeanToIr {
     this.knownParentProjections = const {},
     this.knownImplicitArguments = const {},
     this.keepImplicitTheoremBinders = false,
+    this.opaqueDefinitions = const {},
   });
+
+  /// Lean definitions to import as externs (their signatures only), not as
+  /// definitions (since 0.82.0): those whose converted body the self-check
+  /// rejected in a bulk import (`checkDroppingMismatches`), kept as a body
+  /// that does not convert is. `Function.update`, whose body converts since
+  /// eliminators do (`Eq.ndrec`) but whose instance search, at a local
+  /// family `DecidableEq(α)`, the checker does not do.
+  final Set<String> opaqueDefinitions;
 
   final List<IrExtern> _externs = [];
   final Map<String, ConstRef> _externByLean = {};
@@ -314,8 +323,10 @@ final class LeanToIr {
         // has no instance then).
         // Unless its type mentions an imported definition: every extern is
         // declared before every definition, so it stays one (in order).
+        // So is one the self-check rejected ([opaqueDefinitions]), on the
+        // same condition.
         final asExtern =
-            d.reducible &&
+            (d.reducible || opaqueDefinitions.contains(d.name)) &&
             !_leanConstantNames(d.type).any(_definitionByLean.containsKey);
         final def = asExtern ? null : _definition(d);
         if (def != null) {
@@ -1210,17 +1221,12 @@ final class LeanToIr {
     if (!lean.split('.').every(isLeanNamePart)) {
       throw _Unsupported('$lean has no ProofLang spelling');
     }
-    // An eliminator (`casesOn`, `recOn`, `below`, …: an implicit `motive`)
-    // stated as an extern does not elaborate in the generated Lean, whose
-    // elaborator infers no motive there (since 0.52.0 its type prints; it
-    // did not before): what uses one is not imported.
-    for (var t = c.type; t is LeanPi; t = t.body) {
-      if (t.name == 'motive' && !t.info.isExplicit) {
-        throw _Unsupported(
-          '$lean is an eliminator (its motive is not inferred)',
-        );
-      }
-    }
+    // An eliminator (`Eq.rec`, `Option.rec`: an implicit `motive`) imports
+    // since 0.82.0: its uses state the motive by name (`EqRec{motive :=
+    // m}`), which neither checker infers, and the generated Lean gives it
+    // with every argument (`@Eq.rec α a m …`); `motiveParameter`. It was
+    // refused before (since 0.52.0 its type printed, but no use
+    // elaborated).
     // A ProofLang constant carries no universe levels: Lean infers each of
     // its levels, from the sorts ProofLang prints (its parameters' `{α:
     // Type(s)}`, its type's `LinOrd → Type(u + 1)`) or from where it is
@@ -1269,6 +1275,24 @@ final class LeanToIr {
       type = pi.body;
     }
     final result = _term(type, scope);
+    // An implicit `motive` the uses can state only when it is a family
+    // heading the result ([motiveParameter]: the printer's `{motive := m}`,
+    // the generator's `@` form). Another (`Nat.below`'s, whose result is a
+    // sort, or a `{motive : Prop}`) no checker infers and none states: what
+    // uses it is not imported, as every eliminator was before 0.82.0.
+    if (params.any(
+      (p) => p.binder.name == 'motive' && p.binder.info != BinderInfo.explicit,
+    )) {
+      var pi = result;
+      for (final p in params.reversed) {
+        pi = IrPi(p.binder, pi);
+      }
+      if (motiveParameter(pi) == null) {
+        throw _Unsupported(
+          '$lean is an eliminator whose motive cannot be stated',
+        );
+      }
+    }
     final ref = ConstRef(module, _declName(lean, keepNamespace: true));
     final ext = IrExtern(
       ref,

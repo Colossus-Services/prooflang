@@ -2013,6 +2013,14 @@ final class _ModuleWriter {
     if (head is! IrConst || args.isEmpty) return false;
     if (_givesInstance(head.ref, args)) return true;
     if (head.ref.isStd) return false;
+    // An eliminator applied to its motive (since 0.82.0): Lean's elaborator
+    // would infer the motive only as `elab_as_elim` against a known
+    // expected type, so it is given, with every argument by position, as
+    // the IR has them (`@Eq.rec α a (fun b h => C b) c b h`).
+    if (gen.typeOf(head.ref) case final type?
+        when (motiveParameter(type) ?? args.length) < args.length) {
+      return true;
+    }
     if (_explicitArgs(head.ref, args).isNotEmpty) return false;
     var type = gen.typeOf(head.ref);
     var instanceHole = false;

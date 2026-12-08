@@ -184,15 +184,32 @@ final class CallExpr extends Expr {
 /// (since 0.75.0), which fill its leading instance parameters in order
 /// instead of instance search (`doc/language_spec.md` §5.3). Applied,
 /// `max{i}(a, b)`, it is the callee of a [CallExpr].
+///
+/// Since 0.82.0 the braces may also give implicit parameters by name,
+/// after the instances: `EqRec{motive := λ b, h ↦ C(b)}(c, h)` ([named]),
+/// for an implicit argument unification cannot infer (an eliminator's
+/// motive).
 final class InstanceArgsExpr extends Expr {
   final Expr target;
   final List<Expr> instances;
+  final List<NamedArgument> named;
 
-  InstanceArgsExpr(super.span, this.target, List<Expr> instances)
-    : instances = _frozen(instances);
+  InstanceArgsExpr(
+    super.span,
+    this.target,
+    List<Expr> instances, {
+    List<NamedArgument> named = const [],
+  }) : instances = _frozen(instances),
+       named = _frozen(named);
 
+  /// [named] only when there is one, so the dumps (and goldens) of the
+  /// forms before 0.82.0 are unchanged.
   @override
-  Map<String, Object?> get fields => {'target': target, 'instances': instances};
+  Map<String, Object?> get fields => {
+    'target': target,
+    'instances': instances,
+    if (named.isNotEmpty) 'named': named,
+  };
 
   @override
   R accept<R>(AstVisitor<R> visitor) => visitor.visitInstanceArgs(this);

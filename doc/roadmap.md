@@ -347,13 +347,27 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   (PLift.up x)`: `Equiv.psigmaEquivSigmaPLift_apply`). The checker has no
   structure values or instance reduction to do them with.
 
+**Done in 0.82.0:**
+- **Implicit arguments by name,** `f{motive := m}` (`language_spec.md`
+  §5.3), so eliminators import (`Eq.rec`, `Eq.ndrec`, `Eq.recOn`,
+  `Option.rec`: all seven uses in the suite), written in Lean with every
+  argument.
+- A definition the bulk import's self-check rejects is imported again as
+  an extern, as one whose body does not convert is (`Function.update`;
+  `Quot.congrRight`, `LinearOrder.toLattice`, `Subtype.decidableLE`/`LT`,
+  externs now, not refused; `Quotient.congrRight` a checked definition).
+- 1887 theorems across thirteen modules (9 refusals left, measured).
+
 **Remaining:**
-- an operator unfolded through its instance (`≤` on a subtype:
-  `Subtype.decidableLE`/`LT`); `\` on functions (`Pi.sdiff_def`); `∈` on
-  `Option`
-- a coercion of a concrete equivalence to reduce (`⇑(Equiv.refl α) a`
-  as `a`: `Quot.congrRight`, `Quotient.congrRight`)
-- a projection of a constructor to reduce (`PLift.down (PLift.up x)`)
+- the bodies of the definitions above as checked definitions: an
+  operator unfolded through its instance (`≤` on a subtype), a coercion of
+  a concrete equivalence to reduce (`⇑(Equiv.refl α) a` as `a`), instance
+  search at a local family (`Function.update`'s `DecidableEq(α)`)
+- `\` on functions (`Pi.sdiff_def`, `Pi.sdiff_apply`); `Quot.congrLeft`;
+  `Relation.SymmGen.decidableRel`; `Function.injective_of_isPartialInv_right`;
+  `Equiv.piUnique_symm_apply`
+- a projection of a constructor to reduce (`PLift.down (PLift.up x)`:
+  `Equiv.psigmaEquivSigmaPLift_apply`)
 - `imax` levels that do not reduce; structure projections (no module of
   the suite has needed them)
 - a theorem whose universe level its use loses (`ULift.down_up`, so

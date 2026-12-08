@@ -461,9 +461,9 @@ final class AstPrinter {
         return '${_expr(callee, postfixPower, tail: false, indent: indent)}'
             '(${args.map(_list).join(', ')})';
       // No space before the braces (`max{i}`), the canonical spelling.
-      case InstanceArgsExpr(:final target, :final instances):
+      case InstanceArgsExpr(:final target, :final instances, :final named):
         return '${_expr(target, postfixPower, tail: false, indent: indent)}'
-            '{${instances.map(_list).join(', ')}}';
+            '{${[...instances.map(_list), for (final n in named) '${n.name.name} := ${_list(n.value)}'].join(', ')}}';
       case IndexExpr(:final target, :final index):
         return '${_expr(target, postfixPower, tail: false, indent: indent)}'
             '[${printExpr(index)}]';

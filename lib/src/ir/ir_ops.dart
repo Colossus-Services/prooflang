@@ -360,6 +360,43 @@ Set<ConstRef> referencedConstants(IrTerm term) {
   return refs;
 }
 
+/// The position of [type]'s motive (since 0.82.0): the implicit parameter
+/// named `motive`, a family, whose variable heads its result type, as an
+/// eliminator's does (`Eq.rec : {α} → {a} → {motive : (b : α) → a = b →
+/// Sort u} → motive a rfl → {b} → (t : a = b) → motive b t`, position 2).
+/// Null when there is none.
+///
+/// The name is Lean's for every eliminator (its recursors, `casesOn`,
+/// `recOn`, `Eq.ndrec`), and it is what tells one apart: a family heading
+/// the result alone does not, since `Function.update`'s `β` (`… → β a`) is
+/// fixed by its argument `f : (a : α) → β a`, and is left to inference.
+///
+/// Neither ProofLang's checker nor Lean's elaborator (outside an
+/// `elab_as_elim` use against a known expected type) infers it: the
+/// unification problem `?motive b t =?= T` has no unique solution. So the
+/// import printer states it by name (`EqRec{motive := m}`) and the Lean
+/// generator writes such a constant's every argument (`@Eq.rec α a m …`).
+int? motiveParameter(IrTerm type) {
+  final binders = <IrBinder>[];
+  var t = type;
+  while (t is IrPi) {
+    binders.add(t.binder);
+    t = t.body;
+  }
+  if (appSpine(t).$1 case IrBVar(:final index)) {
+    final position = binders.length - 1 - index;
+    if (position < 0) return null;
+    final b = binders[position];
+    if (b.name == 'motive' &&
+        b.type is IrPi &&
+        (b.info == BinderInfo.implicit ||
+            b.info == BinderInfo.strictImplicit)) {
+      return position;
+    }
+  }
+  return null;
+}
+
 /// A proposition as the function type it is, under propositions as types
 /// (since 0.79.0), where it is applied: `∀ x: α: P` is `(x: α) → P` (its
 /// binder kind kept: `∀ ⦃x⦄:` applies as Lean's `⦃x⦄ →`), `∀ x ∈ S: P` is
