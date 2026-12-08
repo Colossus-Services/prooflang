@@ -2,6 +2,8 @@
 // This code is governed by the Apache License, Version 2.0.
 // Please refer to the LICENSE and AUTHORS files for details.
 
+import 'dart:collection';
+
 import '../ast/ast.dart';
 import '../ast/ast_printer.dart';
 import '../ir/ir_decl.dart';
@@ -111,12 +113,87 @@ final class ImportPrinter {
     );
   }
 
+  /// [m]'s externs and definitions in the order [print] declares them
+  /// (since 0.84.0): the definitions in their own order, each extern as
+  /// early as the module's declarations it mentions allow. Before, every
+  /// extern came first, so none could mention an imported definition (a
+  /// rejected definition kept as an extern, `Relation.SymmGen.decidableRel :
+  /// DecidableRel (SymmGen r)`). No extern goes inside a mutual group,
+  /// whose members are declared together.
+  static List<IrDecl> declarationOrder(ImportedModule m) {
+    final own = {
+      for (final e in m.externs) e.ref,
+      for (final d in m.definitions) d.ref,
+    };
+    // The module's own declarations each extern mentions.
+    Set<ConstRef> needs(IrExtern e) => {
+      for (final p in e.params) ...referencedConstants(p.binder.type),
+      ...referencedConstants(e.type),
+      if (e.value case final v?) ...referencedConstants(v),
+    }.where((r) => r != e.ref && own.contains(r)).toSet();
+
+    // Kahn's algorithm, linear in the mentions: each extern's count of
+    // needs not declared yet, and the externs waiting on each declaration.
+    final unmet = <IrExtern, int>{};
+    final waiting = <ConstRef, List<IrExtern>>{};
+    final ready = ListQueue<IrExtern>();
+    for (final e in m.externs) {
+      final n = needs(e);
+      unmet[e] = n.length;
+      for (final r in n) {
+        (waiting[r] ??= []).add(e);
+      }
+      // In the module's order, those needing nothing.
+      if (n.isEmpty) ready.add(e);
+    }
+
+    final order = <IrDecl>[];
+    final declaredExterns = <IrExtern>{};
+    void declare(IrDecl d) {
+      order.add(d);
+      for (final w in waiting[d.ref] ?? const <IrExtern>[]) {
+        final left = unmet[w]! - 1;
+        unmet[w] = left;
+        if (left == 0) ready.add(w);
+      }
+    }
+
+    // The externs whose needs are all declared, as they become so.
+    void declareReady() {
+      while (ready.isNotEmpty) {
+        final e = ready.removeFirst();
+        declaredExterns.add(e);
+        declare(e);
+      }
+    }
+
+    declareReady();
+    final defs = m.definitions;
+    for (var i = 0; i < defs.length; i++) {
+      declare(defs[i]);
+      final group = defs[i].mutualGroup;
+      final groupContinues =
+          group != null &&
+          i + 1 < defs.length &&
+          defs[i + 1].mutualGroup == group;
+      if (!groupContinues) declareReady();
+    }
+    // An extern mentioning what is never declared: last, in the module's
+    // order, as the checker will then report.
+    order.addAll(m.externs.where((e) => !declaredExterns.contains(e)));
+    return order;
+  }
+
   /// The ProofLang source of [m], headed by [comment] lines.
   String print(ImportedModule m, {List<String> comment = const []}) {
     final scope = _scopes(m);
     final decls = <Declaration>[
-      for (final e in m.externs) _extern(e, scope()),
-      for (final d in m.definitions) _definition(d, scope()),
+      for (final d in declarationOrder(m))
+        switch (d) {
+          IrExtern() => _extern(d, scope()),
+          IrDefinition() => _definition(d, scope()),
+          _ => throw StateError('not an extern or a definition: ${d.ref}'),
+        },
       for (final t in m.theorems) ...[_theorem(t, scope()), _proof(t)],
     ];
     final ast = AstModule(

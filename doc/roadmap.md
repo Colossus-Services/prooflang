@@ -365,13 +365,26 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   pointwise one at a function type (`Pi.sdiff_def`, `Pi.sdiff_apply`).
 - 1890 theorems across thirteen modules (6 refusals left).
 
+**Done in 0.84.0:**
+- Externs and definitions are printed in dependency order, so a
+  definition the self-check rejects is an extern even when its type
+  mentions another imported definition (`Relation.SymmGen.decidableRel`,
+  `Quot.congrLeft`).
+- 1890 theorems across thirteen modules (4 refusals left: `Nat.factorial`,
+  by design; `Equiv.setSubtypeComm_apply`, structure projections; and the
+  two below).
+- **Measured, not done:** `Equiv.piUnique_symm_apply` (a bare
+  `uniqueElim` whose implicit family only the instance holes would fix)
+  and `Equiv.psigmaEquivSigmaPLift_apply` (a projection of a constructor,
+  in Remaining).
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of
   a concrete equivalence to reduce (`⇑(Equiv.refl α) a` as `a`), instance
   search at a local family (`Function.update`'s `DecidableEq(α)`)
-- `Quot.congrLeft`; `Relation.SymmGen.decidableRel`;
-  `Equiv.piUnique_symm_apply`
+- `Equiv.piUnique_symm_apply`: the implicit family of a constant used
+  bare, at a type fixed by instances left to Lean
 - a projection of a constructor to reduce (`PLift.down (PLift.up x)`:
   `Equiv.psigmaEquivSigmaPLift_apply`)
 - `imax` levels that do not reduce; structure projections (no module of
