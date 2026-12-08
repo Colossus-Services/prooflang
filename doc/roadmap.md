@@ -358,13 +358,19 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   externs now, not refused; `Quotient.congrRight` a checked definition).
 - 1887 theorems across thirteen modules (9 refusals left, measured).
 
+**Done in 0.83.0:**
+- `∈` at Lean's global `Membership` instances, `Option`, `List`, `Array`
+  (`Function.injective_of_isPartialInv_right`).
+- `\` at any type with an `SDiff` instance: one in scope, or Lean's
+  pointwise one at a function type (`Pi.sdiff_def`, `Pi.sdiff_apply`).
+- 1890 theorems across thirteen modules (6 refusals left).
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of
   a concrete equivalence to reduce (`⇑(Equiv.refl α) a` as `a`), instance
   search at a local family (`Function.update`'s `DecidableEq(α)`)
-- `\` on functions (`Pi.sdiff_def`, `Pi.sdiff_apply`); `Quot.congrLeft`;
-  `Relation.SymmGen.decidableRel`; `Function.injective_of_isPartialInv_right`;
+- `Quot.congrLeft`; `Relation.SymmGen.decidableRel`;
   `Equiv.piUnique_symm_apply`
 - a projection of a constructor to reduce (`PLift.down (PLift.up x)`:
   `Equiv.psigmaEquivSigmaPLift_apply`)

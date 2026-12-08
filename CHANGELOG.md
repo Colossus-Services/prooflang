@@ -1,3 +1,34 @@
+## 0.83.0
+
+Lean's own instances: 1890 theorems across thirteen modules (1887),
+each verified by Lean.
+
+- **`∈` at Lean's collections** (`language_spec.md`, other collections):
+  `∈` and bounded binders work on `Option(α)`, `List(α)` and `Array(α)`
+  with no `Membership` instance in scope, as Lean finds its global ones
+  (`Option.instMembership`, …). `b ∈ g(x)` at `g: β → Option(α)`:
+  `Function.injective_of_isPartialInv_right`
+  (`Mathlib.Logic.Function.Basic` 217 theorems, from 216).
+- **`\` at an `SDiff` instance:** `a \ b` works at a type with an `SDiff`
+  instance in scope, or a family of them, and pointwise at a function
+  type whose codomain has one (Lean's `Pi.instSDiff`). The importer reads
+  `(x \ y) i` as `(x \ y)(i)`, as it reads `(f ∘ g) x`: `Pi.sdiff_def`
+  and `Pi.sdiff_apply` (`Mathlib.Order.Basic` 240 theorems, from 238).
+  A type with no instance is still `PL3010`.
+- 6 of the suite's refusals are left (9 before).
+- **Review fixes:**
+  - **Lean's collections take `∈` and `∉` alone:** `∪ ∩ ⊆ \` on an
+    `Option`, `List` or `Array` stay `PL3010`, as Lean has no such
+    instances.
+  - **A pointwise `\` needs an instance at every point:** an `SDiff`
+    instance at one fibre (`SDiff(π(c))`) is no `∀ i, SDiff(π(i))`, which
+    `Pi.instSDiff` needs; a codomain of sets or Finsets has one.
+  - **A set's `\` applied to an element stays refused:** `(s \ t) a`,
+    legal in Lean (`Set α` is `α → Prop`), is reported with its reason,
+    not printed as ProofLang that does not check.
+  - The README's version.
+- Tests.
+
 ## 0.82.0
 
 Eliminators: 1887 theorems across thirteen modules (1880), each verified

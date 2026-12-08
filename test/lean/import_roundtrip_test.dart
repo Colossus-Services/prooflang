@@ -79,7 +79,9 @@ void main() {
     // …}`: `LeftInverse.eq_rec_eq`, `eq_rec_on_eq`, `eq_rec_inj`,
     // `eq_rec_on_bijective`, `Option.rec_update`); `Function.update`, whose
     // body now converts but does not check, stays an extern.
-    'Mathlib.Logic.Function.Basic': (theorems: 216, definitions: 14),
+    // 217 since 0.83.0: `∈` at Lean's `Option` instance
+    // (`injective_of_isPartialInv_right`).
+    'Mathlib.Logic.Function.Basic': (theorems: 217, definitions: 14),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -112,7 +114,9 @@ void main() {
     // after the call (`compare_of_injective_eq_compareOfLessAndEq`;
     // `Function.Injective.linearOrder`, no longer refused, is an extern:
     // its body does not convert).
-    'Mathlib.Order.Basic': (theorems: 238, definitions: 3),
+    // 240 since 0.83.0: a pointwise `\` at a function type, with Lean's
+    // `Pi.instSDiff` (`Pi.sdiff_def`, `Pi.sdiff_apply`).
+    'Mathlib.Order.Basic': (theorems: 240, definitions: 3),
     // Since 0.60.0 (0.59.0 imported 13 of its theorems): an instance of a
     // class outside the prelude (`SemilatticeSup α`) is an `extern class`,
     // so `max` (Mathlib's `⊔`) finds it by Lean's search; a theorem named
