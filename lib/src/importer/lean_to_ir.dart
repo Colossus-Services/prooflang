@@ -1667,11 +1667,16 @@ final class LeanToIr {
       }
       // A composition applied past its operands (since 0.76.0: `(f ∘ g)
       // x`, `Equiv.arrowCongr_apply`): the composition, then applied to
-      // the rest, as `(f ∘ g)(x)` reads back. Only `∘`, whose result is a
-      // function in ProofLang too; another operator at a function type
-      // (`Pi.sdiff_apply`'s `(x \ y) i`, a pointwise `\`) has no ProofLang
-      // reading, so it stays refused below, with its reason.
-      if (op == IrBinaryOp.compose && args.length > arity) {
+      // the rest, as `(f ∘ g)(x)` reads back. A pointwise `\` too (since
+      // 0.83.0: `Pi.sdiff_apply`'s `(x \ y) i`), which ProofLang reads at
+      // a function type with Lean's `Pi.instSDiff`. Another operator at a
+      // function type has no ProofLang reading, so it stays refused below,
+      // with its reason.
+      // Only at a function carrier: a set's `\` applied to an element
+      // (`(s \ t) a`, `Set α` being `α → Prop`) has no ProofLang reading.
+      if ((op == IrBinaryOp.compose ||
+              (op == IrBinaryOp.setMinus && arg(0) is IrPi)) &&
+          args.length > arity) {
         IrTerm t = IrBinary(op, arg(arity - 2), arg(arity - 1));
         for (var i = arity; i < args.length; i++) {
           t = IrApp(t, arg(i));

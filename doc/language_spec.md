@@ -532,6 +532,11 @@ How the parser decides ambiguous forms:
   (Mathlib's `Finset.filter`). `∏ x ∈ S: f(x)` and `∑ x ∈ S: f(x)` need S to
   be a `Finset` (`PL3010` otherwise) and map to `Finset.prod` and
   `Finset.sum`. Set literals `{a, b}` are always `Set`s.
+- **Other collections.** `∈` and bounded binders also work on a type with
+  a `Membership` instance in scope, and on Lean's `Option(α)`, `List(α)`
+  and `Array(α)`, whose global instances Lean finds itself. `\` also works on a type with an `SDiff` instance in
+  scope, and pointwise on a function type whose codomain has one (Lean's
+  `Pi.instSDiff`): `(x \ y)(i) = x(i) \ y(i)`.
 - **`|`.** In prefix position, `|` opens an absolute value. In infix position it closes
   one or separates a set builder. Since `|` is never a binary operator, the reading
   is unambiguous: `{x ∈ S | |x| > 1}` parses as intended.

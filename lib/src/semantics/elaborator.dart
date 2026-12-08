@@ -3537,7 +3537,7 @@ final class _ModuleElaborator {
         final bound = _elab(b.domain!);
         final op = _relationOp(b.relation!);
         final type = switch (op) {
-          IrBinaryOp.notMem => _requireSet(bound, b.domain!),
+          IrBinaryOp.notMem => _requireSet(bound, b.domain!, membership: true),
           _ => bound.type,
         };
         for (final n in b.names) {
@@ -3579,7 +3579,8 @@ final class _ModuleElaborator {
     if (_collection(dt) case (:final element, :final finite)) {
       return (type: element, bound: d.term, finite: finite);
     }
-    if (_membershipElement(dt) case final element?) {
+    if (_membershipElement(dt) ?? _globalMembershipElement(dt)
+        case final element?) {
       return (type: element, bound: d.term, finite: false);
     }
     _fail(
@@ -3642,6 +3643,80 @@ final class _ModuleElaborator {
       if (_unifier.unifyReducible(args[1], type)) return args[0];
     }
     return null;
+  }
+
+  /// The Lean collections with a global `Membership α (C α)` instance
+  /// (`Option.instMembership`, `List.instMembership`,
+  /// `Array.instMembership`), by Lean name. For [_globalMembershipElement].
+  static const _globalMembershipCollections = {'Option', 'List', 'Array'};
+
+  /// `α` if [type] is `C(α)` for a `C` that is one of Lean's
+  /// [_globalMembershipCollections] (since 0.83.0: `b ∈ g(x)` at `g: β →
+  /// Option(α)`, `Function.injective_of_isPartialInv_right`): an extern of
+  /// that Lean name, or the prelude's `List`. Lean finds the global
+  /// instance by instance search; no local one is needed. Only past
+  /// [_membershipElement]'s local instances, which Lean tries first. For
+  /// `∈` and `∉` alone ([_membershipDomain], and [_requireSet] with
+  /// `membership`): Lean has no `∪ ∩ ⊆ \` on these collections.
+  IrTerm? _globalMembershipElement(IrTerm type) {
+    final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(type)));
+    if (head is! IrConst || args.length != 1) return null;
+    final leanName =
+        env.extern(head.ref)?.leanName ?? Prelude.byRef(head.ref)?.leanName;
+    if (!_globalMembershipCollections.contains(leanName)) return null;
+    return args.single;
+  }
+
+  /// Whether Lean's instance search finds `SDiff(type)`, so `a \ b` at
+  /// [type] means what Lean's does (since 0.83.0: `Pi.sdiff_def`, `x \ y`
+  /// at `(i: ι) → π(i)`). An instance in scope at [type], or a family of
+  /// them (`[∀ i, SDiff (π i)]`) at an instance of its argument; at a
+  /// function type, Lean's pointwise `Pi.instSDiff`, an instance at the
+  /// codomain. Decides only: the assignments it makes are undone. A set's
+  /// or a Finset's `\` is [_requireSet]'s. Used by [_elabBinary].
+  bool _hasSDiffInstance(IrTerm type) {
+    final mark = _meta.assignmentCount;
+    final found = _findSDiffInstance(type, depth: 0);
+    _meta.rollback(mark);
+    return found;
+  }
+
+  /// [_hasSDiffInstance]'s search, through at most a few nested function
+  /// types (a bound, as instance search has).
+  bool _findSDiffInstance(IrTerm type, {required int depth}) {
+    final t = _unifier.whnf(_meta.instantiate(type));
+    // A type not known yet would unify with any instance's.
+    if (appSpine(t).$1 is IrMVar) return false;
+    // A set's or a Finset's, Lean's `Set.instSDiff`/`Finset.instSDiff`
+    // (a codomain's: `ι → Set(α)`).
+    if (_setElement(t) != null) return true;
+    for (final l in _locals.reversed) {
+      if (l.kind != ContextKind.instance) continue;
+      // A family's binders become fresh metavariables, solved by unifying
+      // its class argument with [t].
+      var instance = _unifier.whnf(_meta.instantiate(l.type));
+      while (instance is IrPi) {
+        instance = _unifier.whnf(instantiate(instance.body, _meta.fresh()));
+      }
+      final (head, args) = appSpine(instance);
+      if (head is! IrConst || args.length != 1) continue;
+      final extern = env.extern(head.ref);
+      if (extern == null || !extern.isClass || extern.leanName != 'SDiff') {
+        continue;
+      }
+      if (_unifier.unifyReducible(args.single, t)) return true;
+    }
+    // `Pi.instSDiff` needs `∀ i, SDiff (π i)`: the codomain at a fresh
+    // variable, as Lean's search introduces `i`, which only an instance
+    // for every `i` (a family) matches. A metavariable would match an
+    // instance at one fibre (`SDiff(π(c))`), which Lean does not take.
+    if (t is IrPi && depth < 4) {
+      return _findSDiffInstance(
+        instantiate(t.body, IrFVar(_nextFVarId++, t.binder.name)),
+        depth: depth + 1,
+      );
+    }
+    return false;
   }
 
   /// The prelude constant [name], as notation elaborates it.
@@ -4861,20 +4936,25 @@ final class _ModuleElaborator {
   /// Membership `x ∈ S` as a proposition.
   IrTerm _elabMembership(Expr element, Expr set, SourceSpan span) {
     final s = _elab(set);
-    final element_ = _requireSet(s, set);
+    final element_ = _requireSet(s, set, membership: true);
     final x = _elab(element, expected: element_);
     return IrBinary(IrBinaryOp.mem, x.term, s.term, span: span);
   }
 
-  /// The element type of [s], which must be a set.
-  IrTerm _requireSet(_Typed s, Expr source) {
+  /// The element type of [s], which must be a set. [membership] (`∈`, `∉`)
+  /// also accepts Lean's collections with a global `Membership` instance
+  /// ([_globalMembershipElement]), which have no other set operator.
+  IrTerm _requireSet(_Typed s, Expr source, {bool membership = false}) {
     var ty = _unifier.whnf(_meta.instantiate(s.type));
     if (ty is IrMVar) {
       final element = _meta.fresh();
       _unifier.unify(ty, _setOf(element));
       return element;
     }
-    final element = _setElement(ty) ?? _membershipElement(ty);
+    final element =
+        _setElement(ty) ??
+        _membershipElement(ty) ??
+        (membership ? _globalMembershipElement(ty) : null);
     if (element != null) return element;
     _fail(
       TypeCodes.notASet,
@@ -5149,7 +5229,15 @@ final class _ModuleElaborator {
           BinaryOperator.inter ||
           BinaryOperator.setMinus:
         final l = _elab(e.left);
-        _requireSet(l, e.left);
+        // `\` at a type with an `SDiff` instance that is no set (since
+        // 0.83.0: functions, pointwise); a set's otherwise, as before.
+        final leftType = _unifier.whnf(_meta.instantiate(l.type));
+        if (!(e.op == BinaryOperator.setMinus &&
+            leftType is! IrMVar &&
+            _setElement(leftType) == null &&
+            _hasSDiffInstance(leftType))) {
+          _requireSet(l, e.left);
+        }
         // Both operands and the result share the left's collection type.
         final collectionType = _meta.instantiate(l.type);
         final r = _elab(e.right, expected: collectionType);

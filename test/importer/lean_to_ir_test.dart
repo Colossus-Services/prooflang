@@ -1042,10 +1042,75 @@ void main() {
       expect(outcome.source, contains('(f ∘ g)(n) = f(g(n))'));
     });
 
+    test('a pointwise \\ applied past its operands applies its result '
+        '(0.83.0)', () {
+      // ∀ (β : Type) [inst : SDiff β] (x y : Nat → β) (i : Nat),
+      // (x \ y) i = x i \ y i (`Pi.sdiff_apply`): `(x \ y)(i)`, at Lean's
+      // pointwise instance, which the checker finds from `inst`.
+      const zero = {'k': 'zero'};
+      // Under `β` and `inst`, then the arrow's own `a`.
+      final natToBeta = pi('a', c('Nat'), bvar(2));
+      final r = LeanToIr(
+        export(
+          pi(
+            'β',
+            type,
+            pi(
+              'inst',
+              app(c('SDiff', [zero]), [bvar(0)]),
+              pi(
+                'x',
+                natToBeta,
+                pi(
+                  'y',
+                  pi('a', c('Nat'), bvar(3)),
+                  pi(
+                    'i',
+                    c('Nat'),
+                    app(c('Eq', [one]), [
+                      bvar(4),
+                      app(c('SDiff.sdiff', [zero]), [
+                        pi('a', c('Nat'), bvar(5)),
+                        c('X.piInst'),
+                        bvar(2),
+                        bvar(1),
+                        bvar(0),
+                      ]),
+                      app(c('SDiff.sdiff', [zero]), [
+                        bvar(4),
+                        bvar(3),
+                        app(bvar(2), [bvar(0)]),
+                        app(bvar(1), [bvar(0)]),
+                      ]),
+                    ]),
+                  ),
+                ),
+              ),
+              'instImplicit',
+            ),
+          ),
+          [
+            {
+              'name': 'SDiff',
+              'kind': 'inductive',
+              'module': 'Init.Core',
+              'levelParams': ['u'],
+              'type': pi('α', type, type),
+            },
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('(x \\ y)(i) = x(i) \\ y(i)'));
+    });
+
     test('another operator applied past its operands stays refused '
         '(0.76.0)', () {
-      // ∀ (s : Nat → Prop) (i : Nat), (SDiff.sdiff … s s) i: a pointwise
-      // `\` at a function type has no ProofLang reading.
+      // ∀ (s : Nat → Prop) (i : Nat), (Union.union … s s) i: a pointwise
+      // `∪` at a function type has no ProofLang reading.
       final r = LeanToIr(
         export(
           pi(
@@ -1054,8 +1119,41 @@ void main() {
             pi(
               'i',
               c('Nat'),
-              app(c('SDiff.sdiff', [one]), [
+              app(c('Union.union', [one]), [
                 pi('a', c('Nat'), prop),
+                c('X.inst'),
+                bvar(1),
+                bvar(1),
+                bvar(0),
+              ]),
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.theorems, isEmpty);
+      expect('${r.problems}', contains('applied to 5 arguments (expected 4)'));
+    });
+
+    test("a set's \\ applied to an element stays refused (0.83.0)", () {
+      // ∀ (s : Set Nat) (a : Nat), (s \ s) a: `Set α` is `α → Prop` in
+      // Lean, but `(s \ s)(a)` has no ProofLang reading.
+      final setNat = app(
+        c('Set', [
+          const {'k': 'zero'},
+        ]),
+        [c('Nat')],
+      );
+      final r = LeanToIr(
+        export(
+          pi(
+            's',
+            setNat,
+            pi(
+              'a',
+              c('Nat'),
+              app(c('SDiff.sdiff', [one]), [
+                setNat,
                 c('X.inst'),
                 bvar(1),
                 bvar(1),
