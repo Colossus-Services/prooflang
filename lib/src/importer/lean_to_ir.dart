@@ -321,13 +321,19 @@ final class LeanToIr {
         // 0.65.0): instance search sees through it, which the `def` a
         // ProofLang definition generates would hide (`DFunLike (Perm α) …`
         // has no instance then).
-        // Unless its type mentions an imported definition: every extern is
-        // declared before every definition, so it stays one (in order).
-        // So is one the self-check rejected ([opaqueDefinitions]), on the
-        // same condition.
+        // Unless its type mentions an imported definition: it stays one,
+        // its body checked. That was required until 0.84.0 (every extern
+        // was declared first); it is kept since a definition that checks
+        // is worth more than an extern, and making these abbrevs externs
+        // is a separate change, unmeasured on the suite.
+        // So is one the self-check rejected ([opaqueDefinitions]), whatever
+        // its type mentions (since 0.84.0: `Relation.SymmGen.decidableRel :
+        // DecidableRel (SymmGen r)`): the printer declares each extern after
+        // the definitions it mentions ([ImportPrinter.declarationOrder]).
         final asExtern =
-            (d.reducible || opaqueDefinitions.contains(d.name)) &&
-            !_leanConstantNames(d.type).any(_definitionByLean.containsKey);
+            opaqueDefinitions.contains(d.name) ||
+            (d.reducible &&
+                !_leanConstantNames(d.type).any(_definitionByLean.containsKey));
         final def = asExtern ? null : _definition(d);
         if (def != null) {
           definitions.add(def);
@@ -1018,8 +1024,12 @@ final class LeanToIr {
           .any((r) => !added.contains(r))) {
         return refused();
       }
-      // An imported definition is declared after every extern: an
-      // unfolding mentioning one could not be read. Not given.
+      // An unfolding mentioning an imported definition: not given. Until
+      // 0.84.0 every extern was declared first, so it could not be read;
+      // [ImportPrinter.declarationOrder] would now declare the extern
+      // after it, but a definition mentioning this extern would make a
+      // cycle that order cannot break, and lifting the rule is unmeasured
+      // on the suite. Kept, so the extern stays opaque, as before.
       final definitions = _definitionByLean.values.toSet();
       if (referencedConstants(converted).any(definitions.contains)) {
         return refused();

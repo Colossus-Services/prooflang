@@ -167,18 +167,21 @@ ImportOutcome checkDroppingMismatches(
   // Mismatched definitions become externs, once each (the set only
   // grows, so this ends), before anything is dropped.
   // Only those whose mismatch is their own: one mentioning another
-  // mismatched definition may check once that one is an extern, so the
-  // next round decides it.
+  // mismatched definition (in its body, its parameters or its type) may
+  // check once that one is an extern, so the next round decides it.
   if (bulk && reconvert != null) {
     final mismatched = {
       for (final d in current.definitions)
         if (outcome.mismatches.contains(d.ref.name)) d.ref,
     };
+    bool mentionsAnotherMismatched(IrDefinition d) => {
+      for (final p in d.params) ...referencedConstants(p.binder.type),
+      ...referencedConstants(d.type),
+      ...referencedConstants(d.value),
+    }.any((r) => r != d.ref && mismatched.contains(r));
     final definitions = {
       for (final d in current.definitions)
-        if (mismatched.contains(d.ref) &&
-            !referencedConstants(d.value)
-                .any((r) => r != d.ref && mismatched.contains(r)))
+        if (mismatched.contains(d.ref) && !mentionsAnotherMismatched(d))
           ?current.origins[d.ref],
     }.difference(opaque);
     if (definitions.isNotEmpty) {

@@ -1,3 +1,32 @@
+## 0.84.0
+
+Declaration order: 1890 theorems across thirteen modules, each verified
+by Lean; 4 of the suite's refusals left (6).
+
+- **Externs and definitions in dependency order:** an imported module
+  declares each extern as early as the definitions it mentions allow
+  (`ImportPrinter.declarationOrder`), not every extern first; none goes
+  inside a mutual group.
+- **A rejected definition is an extern, whatever its type mentions:** the
+  0.82.0 fallback (a definition the self-check rejects is imported again
+  as an extern) now also applies to one whose type mentions another
+  imported definition, declared after it: `Relation.SymmGen.decidableRel
+  : DecidableRel (SymmGen r)` and `Quot.congrLeft`, refused before. A
+  reducible definition whose type mentions one still stays a definition.
+- Left, measured: `Equiv.piUnique_symm_apply` (a bare `uniqueElim` whose
+  implicit family the checker cannot fix: its other side's type depends
+  on instances left to Lean) and `Equiv.psigmaEquivSigmaPLift_apply` (a
+  projection of a constructor).
+- **Review fixes:**
+  - **Only a definition's own mismatch makes it an extern, at its type
+    too:** one whose parameters or type (not only its body) mention
+    another mismatched definition is decided in the next round, so it
+    keeps its checked body if it checks once that one is an extern.
+  - **The order is linear:** each extern's needs are computed once
+    (Kahn's algorithm), not again after every definition.
+  - Comments the new order made stale; the roadmap's count.
+- Tests.
+
 ## 0.83.0
 
 Lean's own instances: 1890 theorems across thirteen modules (1887),

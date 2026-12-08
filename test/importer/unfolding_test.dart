@@ -382,7 +382,8 @@ void main() {
 
   test('an abbrev whose type mentions an imported definition stays one', () {
     // def Foo.T : Type := Nat ; abbrev Foo.Same (x : Foo.T) : Foo.T := x:
-    // as an extern, it would come before the definition `T` it mentions.
+    // an abbrev whose type mentions a definition stays a checked
+    // definition (unless the self-check rejects it: the next test).
     final type1 = {
       'k': 'sort',
       'l': {
@@ -407,6 +408,103 @@ void main() {
     );
     expect(m.definitions.map((d) => d.ref.name), ['T', 'Same']);
     expect(importAndCheck(m).mismatches, isEmpty);
+  });
+
+  test('a rejected definition whose type mentions another is an extern, '
+      'declared after it (0.84.0)', () {
+    // As above, `Foo.Same` rejected by the self-check (as
+    // `Relation.SymmGen.decidableRel : DecidableRel (SymmGen r)` was):
+    // an extern now, printed after the definition `T` its type mentions.
+    final type1 = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    final m = LeanToIr(
+      exportOf(
+        [
+          decl('Foo.T', 'definition', type1, value: c('Nat'), levels: const []),
+          decl(
+            'Foo.Same',
+            'definition',
+            pi('x', c('Foo.T'), c('Foo.T')),
+            value: lam('x', c('Foo.T'), bvar(0)),
+            levels: const [],
+          ),
+          trivial,
+        ],
+        [decl('Nat', 'inductive', type1, levels: const [])],
+      ),
+      module: 'Imported',
+      opaqueDefinitions: const {'Foo.Same'},
+    ).convert();
+    expect(m.definitions.map((d) => d.ref.name), ['T']);
+    expect(m.externs.map((e) => e.leanName), contains('Foo.Same'));
+    expect(
+      ImportPrinter.declarationOrder(m).map((d) => d.ref.name),
+      containsAllInOrder(['T', 'FooSame']),
+    );
+    final outcome = importAndCheck(m);
+    expect(outcome.mismatches, isEmpty, reason: outcome.source);
+    expect(outcome.diagnostics.where((d) => d.isError), isEmpty);
+  });
+
+  test('a mismatch from a definition its type mentions is decided in the '
+      'next round (0.84.0)', () {
+    final type1 = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    final export = exportOf(
+      [
+        decl('Foo.T', 'definition', type1, value: c('Nat'), levels: const []),
+        decl(
+          'Foo.Same',
+          'definition',
+          pi('x', c('Foo.T'), c('Foo.T')),
+          // At `Nat`, `T` unfolded: only the type mentions `T`.
+          value: lam('x', c('Nat'), bvar(0)),
+          levels: const [],
+        ),
+        trivial,
+      ],
+      [decl('Nat', 'inductive', type1, levels: const [])],
+    );
+    // `T` rejected; `Same` only while `T` is a definition (its type's
+    // meaning moves with `T`'s): once `T` is an extern, `Same` checks.
+    ImportOutcome rejecting(ImportedModule m) {
+      final o = importAndCheck(m);
+      final names = {for (final d in m.definitions) d.ref.name};
+      return ImportOutcome(
+        o.source,
+        o.imported,
+        [
+          ...o.mismatches,
+          if (names.contains('T')) ...['T', 'Same'],
+        ],
+        o.diagnostics,
+        o.compilation,
+      );
+    }
+
+    final kept = checkDroppingMismatches(
+      LeanToIr(export, module: 'Imported').convert(),
+      rejecting,
+      bulk: true,
+      reconvert: (opaque) => LeanToIr(
+        export,
+        module: 'Imported',
+        opaqueDefinitions: opaque,
+      ).convert(),
+    );
+    expect(kept.mismatches, isEmpty);
+    expect(kept.imported.definitions.map((d) => d.ref.name), ['Same']);
+    expect(kept.imported.externs.map((e) => e.leanName), contains('Foo.T'));
   });
 
   test('an irreducible definition gets no unfolding', () {
