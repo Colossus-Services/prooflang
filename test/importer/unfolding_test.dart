@@ -196,6 +196,56 @@ void main() {
   IrExtern externOf(ImportedModule m, String lean) =>
       m.externs.singleWhere((e) => e.leanName == lean);
 
+  test('a definition the self-check rejects is imported as an extern '
+      '(0.82.0)', () {
+    final export = exportOf(
+      [packed, trivial],
+      [leftInverse, rightInverse, pack],
+    );
+    // A check that rejects `packed` as a definition (as it did
+    // `Function.update`'s body, once eliminators converted).
+    ImportOutcome rejectingPacked(ImportedModule m) {
+      final o = importAndCheck(m);
+      return ImportOutcome(
+        o.source,
+        o.imported,
+        [
+          ...o.mismatches,
+          for (final d in m.definitions)
+            if (d.ref.name == 'packed') 'packed',
+        ],
+        o.diagnostics,
+        o.compilation,
+      );
+    }
+
+    final kept = checkDroppingMismatches(
+      LeanToIr(export, module: 'Imported').convert(),
+      rejectingPacked,
+      bulk: true,
+      reconvert: (opaque) => LeanToIr(
+        export,
+        module: 'Imported',
+        opaqueDefinitions: opaque,
+      ).convert(),
+    );
+    expect(kept.mismatches, isEmpty);
+    expect(kept.imported.definitions, isEmpty);
+    expect(
+      kept.imported.externs.map((e) => e.leanName),
+      contains('Foo.packed'),
+    );
+    expect('${kept.imported.problems}', isNot(contains('Foo.packed')));
+    // Without a way to convert again, it is dropped and reported, as before.
+    final dropped = checkDroppingMismatches(
+      LeanToIr(export, module: 'Imported').convert(),
+      rejectingPacked,
+      bulk: true,
+    );
+    expect(dropped.imported.definitions, isEmpty);
+    expect('${dropped.imported.problems}', contains('Foo.packed'));
+  });
+
   test('a mentioned definition becomes a transparent extern', () {
     final m = convert([packed, trivial], [leftInverse, rightInverse, pack]);
     expect(m.problems, isEmpty);

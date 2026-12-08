@@ -427,6 +427,11 @@ final class FindCommand extends SourceCommand {
         LeanToIr(export, module: 'Imported').convert(),
         importAndCheck,
         bulk: true,
+        reconvert: (opaque) => LeanToIr(
+          export,
+          module: 'Imported',
+          opaqueDefinitions: opaque,
+        ).convert(),
       );
       if (!outcome.ok) {
         err.writeln('prooflang: nothing of $lean could be imported to search');

@@ -4585,21 +4585,47 @@ final class _ModuleElaborator {
   /// left as at any use ([_instantiateImplicits]). `PL3003` when more are
   /// given than there are before its next explicit parameter. [text] is
   /// the callee as written, for that message. For [_elabInstanceArgs].
+  ///
+  /// Since 0.82.0 [e] may also give implicit (or instance) parameters by
+  /// name, `EqRec{motive := m}`: the walk goes on past the instances to
+  /// each named one, the parameters before it filled as at any use (an
+  /// implicit a metavariable, an instance left to search). A name that is
+  /// no such parameter before the next explicit one is `PL2017`, as is a
+  /// name given twice.
   _Typed _giveInstances(_Typed fn, InstanceArgsExpr e, String text) {
     var term = fn.term;
     var rest = _unifier.whnf(_meta.instantiate(fn.type));
     var given = 0;
-    while (given < e.instances.length &&
+    // The named arguments not placed yet, by parameter name.
+    final pending = <String, NamedArgument>{};
+    for (final n in e.named) {
+      if (pending.containsKey(n.name.name)) {
+        _fail(
+          SemanticCodes.unsupportedConstruct,
+          n.span,
+          "'${n.name.name}' is given twice in '$text{…}'",
+        );
+      }
+      pending[n.name.name] = n;
+    }
+    while ((given < e.instances.length || pending.isNotEmpty) &&
         rest is IrPi &&
         rest.binder.info != BinderInfo.explicit) {
       final IrTerm arg;
-      // Only an instance parameter takes a given instance; an implicit
-      // one, strict too (since 0.77.0), is a metavariable.
-      if (rest.binder.info != BinderInfo.instance) {
+      final named = pending.remove(rest.binder.name);
+      if (named != null) {
+        arg = _elab(named.value, expected: rest.binder.type).term;
+      } else if (rest.binder.info != BinderInfo.instance) {
+        // Only an instance parameter takes a given instance; an implicit
+        // one, strict too (since 0.77.0), is a metavariable.
         arg = _meta.fresh(MVarOrigin.general, rest.binder.type);
-      } else {
+      } else if (given < e.instances.length) {
         arg = _elab(e.instances[given], expected: rest.binder.type).term;
         given++;
+      } else {
+        // Past the given instances, on the way to a named parameter: this
+        // one is left to instance search, as at any use.
+        arg = const IrHole();
       }
       term = IrApp(term, arg, span: e.span);
       rest = _unifier.whnf(_meta.instantiate(instantiate(rest.body, arg)));
@@ -4610,6 +4636,15 @@ final class _ModuleElaborator {
         e.instances[given].span,
         "too many instances: '$text' has $given instance parameter(s) "
         'before its next explicit one, given ${e.instances.length}',
+      );
+    }
+    if (pending.isNotEmpty) {
+      final n = pending.values.first;
+      _fail(
+        SemanticCodes.unsupportedConstruct,
+        n.span,
+        "'$text' has no implicit parameter named '${n.name.name}' before "
+        'its next explicit one',
       );
     }
     return _instantiateImplicits((term: term, type: rest));

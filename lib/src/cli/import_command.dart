@@ -9,10 +9,12 @@ import 'package:args/command_runner.dart';
 import '../diagnostics/diagnostic.dart';
 import '../diagnostics/diagnostic_renderer.dart';
 import '../importer/ir_to_prooflang.dart';
+import '../importer/lean_export.dart';
 import '../importer/lean_exporter_runner.dart';
 import '../importer/lean_to_ir.dart';
 import '../ir/ir_canonical.dart';
 import '../ir/ir_decl.dart';
+import '../ir/ir_ops.dart';
 import '../ir/ir_term.dart';
 import '../lean/lean_project.dart';
 import '../lean/toolchain.dart';
@@ -111,10 +113,19 @@ String _qualifiedName(ConstRef ref) => ref.qualified;
 /// their dependents, reported among the problems), until a round drops
 /// nothing more: what `import-lean --all` writes, and `find --lean`
 /// searches. One round when not [bulk]. May throw [UnprintableIrError].
+///
+/// With [reconvert] (since 0.82.0), a bulk import's definitions whose
+/// printed form does not mean what was imported are first imported again
+/// as externs (`LeanToIr.opaqueDefinitions`, here [opaque] so far), as a
+/// definition whose body does not convert is, and everything is checked
+/// again: what mentions them keeps them, as before eliminators converted
+/// `Function.update`'s body.
 ImportOutcome checkDroppingMismatches(
   ImportedModule imported,
   ImportOutcome Function(ImportedModule) check, {
   required bool bulk,
+  ImportedModule Function(Set<String> opaque)? reconvert,
+  Set<String> opaque = const {},
 }) {
   var current = imported;
   // An extern whose unfolding has no ProofLang spelling, or does not read
@@ -152,6 +163,34 @@ ImportOutcome checkDroppingMismatches(
     if (identical(reduced, current)) break;
     current = reduced;
     outcome = check(current);
+  }
+  // Mismatched definitions become externs, once each (the set only
+  // grows, so this ends), before anything is dropped.
+  // Only those whose mismatch is their own: one mentioning another
+  // mismatched definition may check once that one is an extern, so the
+  // next round decides it.
+  if (bulk && reconvert != null) {
+    final mismatched = {
+      for (final d in current.definitions)
+        if (outcome.mismatches.contains(d.ref.name)) d.ref,
+    };
+    final definitions = {
+      for (final d in current.definitions)
+        if (mismatched.contains(d.ref) &&
+            !referencedConstants(d.value)
+                .any((r) => r != d.ref && mismatched.contains(r)))
+          ?current.origins[d.ref],
+    }.difference(opaque);
+    if (definitions.isNotEmpty) {
+      final more = {...opaque, ...definitions};
+      return checkDroppingMismatches(
+        reconvert(more),
+        check,
+        bulk: bulk,
+        reconvert: reconvert,
+        opaque: more,
+      );
+    }
   }
   // A round that removes nothing stops the loop (the mismatch is then
   // reported as before).
@@ -242,8 +281,9 @@ final class ImportLeanCommand extends Command<bool> {
     }
 
     ImportedModule imported;
+    final LeanExport export;
     try {
-      final export = await runLeanExporter(
+      export = await runLeanExporter(
         workspace: workspace,
         module: rest.single,
         declarations: decls,
@@ -273,7 +313,16 @@ final class ImportLeanCommand extends Command<bool> {
       // A bulk import keeps what checks: the declarations whose printed form
       // does not mean what was imported (and their dependents) are dropped
       // and reported, and the rest is checked again.
-      outcome = checkDroppingMismatches(imported, check, bulk: all);
+      outcome = checkDroppingMismatches(
+        imported,
+        check,
+        bulk: all,
+        reconvert: (opaque) => LeanToIr(
+          export,
+          module: module,
+          opaqueDefinitions: opaque,
+        ).convert(),
+      );
       imported = outcome.imported;
     } on UnprintableIrError catch (e) {
       // The converter reports what it cannot express; this is the backstop

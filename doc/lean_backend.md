@@ -42,6 +42,7 @@ Probe result: see §8.
 | `∀ {x: α}: P`, `∀ ⦃x: α⦄: P`, a parameter `(s: Setoid(α))` (since 0.77.0) | `∀ {x : α}, P`, `∀ ⦃x : α⦄, P`, `(s : Setoid α)` (explicit, though a class) |
 | `{x: α} → β`, `⦃x: α⦄ → β`; a local of such a type applied, `motive(h)` (since 0.79.0) | `{x : α} → β`, `⦃x : α⦄ → β`; `@motive a b h`, every argument given; an implicit λ `fun {x : α} => …` |
 | `f{i}(a, b)`, `le{i}(a, b)`, `max{i}` (since 0.75.0) | `@f _ i a b`, `@LE.le α i a b`, `@Max.max α i`: every argument by position (`language_spec.md` §5.3) |
+| an eliminator's motive by name, `EqNdrec{motive := C}(x, h)` (since 0.82.0) | `@Eq.ndrec α a C x b h`: a constant whose parameter `motive` heads its result is written with every argument, as the IR has them |
 | `let x := v: e` | `e` with `v` substituted (no Lean `let`) |
 | `calc:` | a Lean `calc`, each link `:= by` its own plan |
 | `theorem t(a ∈ ℕ): P` | `theorem t (a : ℕ) : P := <proof>` |

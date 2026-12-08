@@ -75,7 +75,11 @@ void main() {
     // (`Function.pred_update`).
     // 14 definitions since 0.80.0: `DecidableEq(α)` unfolds to a decision
     // procedure (`Function.Injective.decidableEq` and others).
-    'Mathlib.Logic.Function.Basic': (theorems: 211, definitions: 14),
+    // 216 since 0.82.0: eliminators, their motive stated (`EqRec{motive :=
+    // …}`: `LeftInverse.eq_rec_eq`, `eq_rec_on_eq`, `eq_rec_inj`,
+    // `eq_rec_on_bijective`, `Option.rec_update`); `Function.update`, whose
+    // body now converts but does not check, stays an extern.
+    'Mathlib.Logic.Function.Basic': (theorems: 216, definitions: 14),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -185,7 +189,9 @@ void main() {
     // 186 and 28 since 0.81.0: an argument at a type synonym is ascribed
     // with it (`Equiv.permCongr_refl`'s `(EquivRefl(α'): EquivPerm(α'))`,
     // `permCongr_trans`, `permUnique`).
-    'Mathlib.Logic.Equiv.Defs': (theorems: 186, definitions: 28),
+    // 29 definitions since 0.82.0: `Quotient.congrRight`, once
+    // `Quot.congrRight`, whose body does not check, is an extern.
+    'Mathlib.Logic.Equiv.Defs': (theorems: 186, definitions: 29),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability
@@ -194,7 +200,8 @@ void main() {
     // or instance binders (`Set.decidableSetOf`), eliminators.
     // 3 definitions since 0.79.0: an implicit Π type
     // (`Set.decidableSetOf`).
-    'Mathlib.Data.Set.Basic': (theorems: 298, definitions: 3),
+    // 299 since 0.82.0: an eliminator, its motive stated (`set_coe_cast`).
+    'Mathlib.Data.Set.Basic': (theorems: 299, definitions: 3),
     // Mathlib's `Logic.Basic`, at `Mathlib.Basic.Logic.Basic` in this
     // version. Since 0.71.0 (0.70.0 imported 211 of its theorems, and
     // verified none: `hidden {α} {a : α} : α`'s extern check left `a` to
@@ -215,7 +222,9 @@ void main() {
     // 234 and 9 since 0.80.0: an instance stated after the call
     // (`lawful_beq_subsingleton`), and `DecidableEq`'s unfolding
     // (`decidableEq_of_subsingleton`).
-    'Mathlib.Basic.Logic.Basic': (theorems: 234, definitions: 9),
+    // 235 since 0.82.0: an eliminator, its motive stated
+    // (`rec_heq_of_heq`).
+    'Mathlib.Basic.Logic.Basic': (theorems: 235, definitions: 9),
   };
 
   group('round trip', skip: skip, () {

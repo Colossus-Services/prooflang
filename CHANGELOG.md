@@ -1,3 +1,53 @@
+## 0.82.0
+
+Eliminators: 1887 theorems across thirteen modules (1880), each verified
+by Lean.
+
+- **Implicit arguments by name,** `f{name := value}`
+  (`language_spec.md` §5.3): after the instances, the braces give an
+  implicit parameter by name, for an argument no unification infers.
+  `EqNdrec{motive := C}(x, h)`: an eliminator's motive. The rest are
+  filled as at any use; an unknown or repeated name is `PL2017`. The IR
+  has every implicit argument anyway, so the hash is unchanged.
+- **Eliminators import:** `Eq.rec`, `Eq.ndrec`, `Eq.recOn` and
+  `Option.rec`, refused since 0.52.0 (no checker infers a motive), now
+  import with their motive stated, and in Lean an eliminator (a parameter
+  named `motive` heading the result, `motiveParameter`) is written with
+  every argument, `@Eq.ndrec α a C x b h`. All seven uses in the suite
+  import: `Function.LeftInverse.eq_rec_eq`, `eq_rec_on_eq`, `eq_rec_inj`,
+  `eq_rec_on_bijective`, `Option.rec_update` (`Mathlib.Logic.Function.Basic`
+  216 theorems, from 211), `set_coe_cast` (`Mathlib.Data.Set.Basic` 299,
+  from 298) and `rec_heq_of_heq` (`Mathlib.Basic.Logic.Basic` 235, from
+  234).
+- **A definition the self-check rejects is an extern:** a bulk import
+  first imports such a definition again as an extern (its signature
+  only), as one whose body does not convert is, and checks again, rather
+  than dropping it with everything that mentions it.
+  `Function.update`'s body converts now (`Eq.ndrec`) but does not check
+  (instance search at a local `DecidableEq(α)`); it stays an extern, as
+  before. The same takes five definitions off the refusal list: four as
+  externs, not checked definitions (`Quot.congrRight`,
+  `LinearOrder.toLattice`, `Subtype.decidableLE` and
+  `Subtype.decidableLT`), and `Quotient.congrRight` as a checked
+  definition, once `Quot.congrRight` is an extern
+  (`Mathlib.Logic.Equiv.Defs` 29 definitions, from 28). 9 of the suite's refusals are left (21
+  before), one of them `Nat.factorial`, which the prelude provides.
+- **Review fixes:**
+  - **Eliminators whose motive can't be stated are still refused:** a
+    constant with an implicit `motive` that is no family heading its
+    result (`Nat.below`, a `{motive : Prop}`) can't be stated, so what
+    uses it is still refused, with that reason.
+  - **An eliminator that doesn't reach its motive is unprintable:** one
+    used bare or applied short of its motive is reported as unprintable,
+    not left to a failed self-check.
+  - **A rejected definition stays a definition if its type mentions
+    another:** one whose type mentions another imported definition stays
+    a definition (every extern is declared first).
+  - **Only a definition's own mismatch turns it into an extern:** a
+    definition whose mismatch comes from another mismatched definition is
+    decided in the next round, not turned into an extern with it.
+  - Tests.
+
 ## 0.81.0
 
 Type synonyms in imported arguments: 1880 theorems across thirteen modules

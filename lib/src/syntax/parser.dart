@@ -1726,6 +1726,38 @@ final class Parser {
     return e;
   }
 
+  /// The entries of `f{…}` up to its `}`: the instances, then (since
+  /// 0.82.0) implicit arguments by name, `motive := m`. A name is followed
+  /// by `:=`, which no expression starts with, so one token of lookahead
+  /// tells them apart. An instance after a named argument is an error: the
+  /// instances fill parameters in order, the names say which.
+  (List<Expr>, List<NamedArgument>) _parseInstanceArgs() {
+    final instances = <Expr>[];
+    final named = <NamedArgument>[];
+    if (_at(TokenKind.rBrace)) return (instances, named);
+    do {
+      if (_at(TokenKind.identifier) && _peek().kind == TokenKind.assign) {
+        final argStart = _current.span.start;
+        final name = _expectIdentifier('before :=');
+        _advance();
+        final value = _parseExpr();
+        named.add(NamedArgument(_spanFrom(argStart), name, value));
+      } else {
+        final instance = _parseExpr();
+        if (named.isNotEmpty) {
+          _error(
+            ParseCodes.unexpectedToken,
+            instance.span,
+            'an instance follows the named arguments: give the instances '
+            'first, `f{i, x := v}`',
+          );
+        }
+        instances.add(instance);
+      }
+    } while (_accept(TokenKind.comma));
+    return (instances, named);
+  }
+
   List<Expr> _parseExprList(TokenKind closer) {
     final items = <Expr>[];
     if (_at(closer)) return items;
@@ -1978,16 +2010,16 @@ final class Parser {
         // juxtaposition), so no earlier reading changes.
         final outer = _inCongruenceRight;
         _inCongruenceRight = false;
-        final instances = _parseExprList(TokenKind.rBrace);
+        final (instances, named) = _parseInstanceArgs();
         _inCongruenceRight = outer;
-        if (instances.isEmpty) {
+        if (instances.isEmpty && named.isEmpty) {
           _fail(
             ParseCodes.expectedExpression,
             "expected an instance between '{' and '}', found ${_found()}",
           );
         }
         _expect(TokenKind.rBrace, 'after the instances');
-        e = InstanceArgsExpr(_spanFrom(start), e, instances);
+        e = InstanceArgsExpr(_spanFrom(start), e, instances, named: named);
       } else if (_accept(TokenKind.bang)) {
         e = FactorialExpr(_spanFrom(start), e);
       } else if (_accept(TokenKind.lBracket)) {

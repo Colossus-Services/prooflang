@@ -496,8 +496,10 @@ lambda   ::= 'λ' binder (',' binder)* '↦' expr
 ifExpr   ::= 'if' expr 'then' expr 'else' expr
 matchExpr::= 'match' expr (',' expr)* ':' NEWLINE INDENT (expr '↦' expr NEWLINE)+ DEDENT
 
-postfix  ::= atom ( '(' args? ')' | '{' args '}' | '[' expr ']' | '.' IDENT | '.' NAT | '!' )*
+postfix  ::= atom ( '(' args? ')' | '{' instArgs '}' | '[' expr ']' | '.' IDENT | '.' NAT | '!' )*
 args     ::= expr (',' expr)*
+instArgs ::= args (',' named)* | named (',' named)*          -- §5.3
+named    ::= IDENT ':=' expr                                  -- since 0.82.0
 atom     ::= IDENT | NAT | DECIMAL | STRING | DURATION | 'true' | 'false'
            | '(' expr ')'                         -- grouping
            | '(' expr (',' expr)+ ')'             -- tuple
@@ -598,6 +600,30 @@ max{f(0)}(a, a) = a
   its form at an instance is `max{i}(a, b)`).
 - **Spacing.** `f {i}` is the same as `f{i}`; the canonical printer writes
   no space.
+- **Implicit arguments by name** (since 0.82.0): after the instances, the
+  braces may give implicit parameters by name, `name := value`, for an
+  argument no unification infers. An eliminator's motive is the case:
+
+  ```
+  extern EqNdrec({α: Sort(u)}, {a: α}, {motive: α → Sort(v)}, m: motive(a),
+      {b: α}, h: a = b) → motive(b) = Eq.ndrec from Init.Prelude
+
+  theorem t(α: Type, C: α → Type, a: α, b: α, h: a = b, x: C(a)):
+      EqNdrec{motive := C}(x, h) = EqNdrec{motive := C}(x, h)
+  ```
+
+  The parameters before a named one are filled as at any use (an implicit
+  inferred, an instance by search, or by the braces' instances, which come
+  first: `f{i, motive := m}`). A name that is no implicit or instance
+  parameter before the callee's next explicit one, or a name given twice,
+  is `PL2017`; an instance after a named argument is a parse error. The
+  callee is a constant whose parameters are Lean's, as for instances.
+  Unlike a given instance, a named implicit is no part of the meaning: the
+  IR has every implicit argument, inferred or given, so the hash is the
+  same. In Lean, a constant whose parameter named `motive` heads its
+  result type (an eliminator) is written with every argument by position,
+  `@Eq.ndrec α a C x b h`, since Lean's elaborator, too, infers no motive
+  there.
 
 ## 6. Proof declarations
 

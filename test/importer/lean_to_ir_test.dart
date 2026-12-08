@@ -1439,10 +1439,51 @@ void main() {
       expect(outcome.source, contains('(hx: q(x)) → Prop'));
     });
 
-    test('an eliminator is refused; a premise with implicit binders is '
-        'not (0.77.0)', () {
-      // X.casesOn {motive : Prop} (t : True) : motive — an eliminator.
+    test('an eliminator imports, its motive stated (0.82.0); a premise '
+        'with implicit binders too (0.77.0)', () {
+      // X.elim {motive : Nat → Type} (n : Nat) : motive n — an
+      // eliminator; ∀ (p : Nat → Type) (n : Nat), @X.elim p n = @X.elim p
+      // n. Refused since 0.52.0: no checker infers the motive.
+      final use = app(c('X.elim'), [bvar(1), bvar(0)]);
       final elim = LeanToIr(
+        export(
+          pi(
+            'p',
+            pi('x', c('Nat'), type),
+            pi(
+              'n',
+              c('Nat'),
+              app(c('Eq', [one]), [
+                app(bvar(1), [bvar(0)]),
+                use,
+                use,
+              ]),
+            ),
+          ),
+          [
+            {
+              'name': 'X.elim',
+              'kind': 'definition',
+              'module': 'X.Defs',
+              'levelParams': <String>[],
+              'type': pi(
+                'motive',
+                pi('x', c('Nat'), type),
+                pi('n', c('Nat'), app(bvar(1), [bvar(0)])),
+                'implicit',
+              ),
+            },
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(elim.problems, isEmpty);
+      final elimOutcome = importAndCheck(elim);
+      expect(elimOutcome.mismatches, isEmpty, reason: elimOutcome.source);
+      expect(elimOutcome.source, contains('XElim{motive := p}(n)'));
+      // A motive that heads no result as a family (`X.casesOn {motive :
+      // Prop} : motive`) cannot be stated: still refused.
+      final unstated = LeanToIr(
         export(pi('h', c('X.casesOn'), c('True')), [
           {
             'name': 'X.casesOn',
@@ -1454,10 +1495,43 @@ void main() {
         ]),
         module: 'X',
       ).convert();
-      expect(elim.theorems, isEmpty);
+      expect(unstated.theorems, isEmpty);
       expect(
-        elim.problems.map((p) => p.message).join(),
-        contains('is an eliminator'),
+        unstated.problems.map((p) => p.message).join(),
+        contains('motive cannot be stated'),
+      );
+      // An eliminator applied short of its motive has no spelling.
+      final short = LeanToIr(
+        export(
+          pi(
+            'f',
+            pi('m', pi('x', c('Nat'), type), pi('n', c('Nat'), type)),
+            app(c('Eq', [one]), [
+              pi('m', pi('x', c('Nat'), type), pi('n', c('Nat'), type)),
+              bvar(0),
+              c('X.elim'),
+            ]),
+          ),
+          [
+            {
+              'name': 'X.elim',
+              'kind': 'definition',
+              'module': 'X.Defs',
+              'levelParams': <String>[],
+              'type': pi(
+                'motive',
+                pi('x', c('Nat'), type),
+                pi('n', c('Nat'), app(bvar(1), [bvar(0)])),
+                'implicit',
+              ),
+            },
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(
+        const ImportPrinter().unprintable(short).values.join(),
+        contains('without its motive'),
       );
       // ∀ (h : ∀ {p : Prop}, p → p) (k : ∀ ⦃q : Prop⦄, q → q), True: since
       // 0.77.0 written `∀ {p: Prop}:` and `∀ ⦃q: Prop⦄:`, and in Lean

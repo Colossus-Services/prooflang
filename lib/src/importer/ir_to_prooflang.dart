@@ -386,9 +386,15 @@ final class ImportPrinter {
       case IrBVar(:final index):
         return NameExpr(_s, scope.nameOf(index));
       case IrConst(:final ref):
-        // An operator's form at an instance is spelled by the operator's
-        // name (`le`, `max`), which reads back as it with braces.
-        return NameExpr(_s, _instanceFormNames[ref] ?? ref.name);
+        // Bare, an eliminator states no motive (since 0.82.0), which no
+        // checker would infer: unprintable. Applied, it is a callee
+        // ([_callee]), whose application states it ([_motive]).
+        if (_motiveOf(ref, scope) != null) {
+          throw UnprintableIrError(
+            '${ref.name}, an eliminator, used without its motive',
+          );
+        }
+        return _callee(t, scope);
       case IrSort(:final level):
         return switch (level.concrete) {
           0 => NameExpr(_s, 'Prop'),
@@ -454,11 +460,17 @@ final class ImportPrinter {
         final stated = head is IrConst
             ? _statedInstances(head.ref, args, scope)
             : const <IrTerm>[];
-        final callee = stated.isEmpty
-            ? _expr(head, scope)
-            : InstanceArgsExpr(_s, _expr(head, scope), [
-                for (final i in stated) _expr(i, scope),
-              ]);
+        // An eliminator's motive, which no unification infers, by name
+        // (since 0.82.0): `EqRec{motive := λ b, h ↦ C(b)}(c, h)`.
+        final motive = head is IrConst ? _motive(head.ref, args, scope) : null;
+        final callee = stated.isEmpty && motive == null
+            ? _callee(head, scope)
+            : InstanceArgsExpr(
+                _s,
+                _callee(head, scope),
+                [for (final i in stated) _expr(i, scope)],
+                named: [?motive],
+              );
         if (shown.isEmpty) {
           // Only implicit arguments (`OrderDual.toDual {α}`): ascribed too
           // when nothing else would fix them ([_ascribed]).
@@ -698,6 +710,40 @@ final class ImportPrinter {
     return stated;
   }
 
+  /// The motive [ref]'s application to [args] gives (since 0.82.0), as the
+  /// named argument `motive := m` (`EqRec{motive := m}`), when [ref] is an
+  /// eliminator ([motiveParameter]) applied that far. Null otherwise. For
+  /// [_expr]'s applications; [_segmented] refuses one.
+  ///
+  /// Throws [UnprintableIrError] when the application does not reach the
+  /// motive (`@Eq.rec α a`): no braces could state it, and no checker
+  /// infers it.
+  NamedArgument? _motive(ConstRef ref, List<IrTerm> args, _Scope scope) {
+    final position = _motiveOf(ref, scope);
+    if (position == null) return null;
+    if (position >= args.length) {
+      throw UnprintableIrError(
+        '${ref.name}, an eliminator, applied short of its motive',
+      );
+    }
+    return NamedArgument(_s, _id('motive'), _expr(args[position], scope));
+  }
+
+  /// [ref]'s motive position ([motiveParameter]), or null when it is no
+  /// eliminator. For [_motive] and [_expr]'s bare constants.
+  static int? _motiveOf(ConstRef ref, _Scope scope) {
+    final type = scope.declaredType(ref) ?? Prelude.byRef(ref)?.type;
+    return type == null ? null : motiveParameter(type);
+  }
+
+  /// [head], the head of an application, as its callee: a constant by its
+  /// name (an operator's form at an instance by the operator's, `le`,
+  /// `max`, which reads back as it with braces), unchecked for a motive
+  /// (its application states it, [_motive]); anything else as itself.
+  Expr _callee(IrTerm head, _Scope scope) => head is IrConst
+      ? NameExpr(_s, _instanceFormNames[head.ref] ?? head.ref.name)
+      : _expr(head, scope);
+
   /// [head] applied to [args] written in groups (since 0.80.0), when one
   /// of its given instances (not a hole) comes after an explicit argument:
   /// `f{i}(a, b){j}(c)` — the explicit arguments as calls, each run of
@@ -729,7 +775,14 @@ final class ImportPrinter {
       }
     }
     if (!trailing) return null;
-    Expr current = _expr(head, scope);
+    // Groups state no motive; no eliminator of the suite takes an instance
+    // after its arguments.
+    if (_motive(head.ref, args, scope) != null) {
+      throw UnprintableIrError(
+        '${head.ref.name}: a motive with an instance after the arguments',
+      );
+    }
+    Expr current = _callee(head, scope);
     final call = <Expr>[];
     final braces = <Expr>[];
     var holeInRun = false;
