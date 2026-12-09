@@ -1,3 +1,40 @@
+## 0.87.0
+
+A larger suite: 2063 theorems across seventeen modules (1892 across
+thirteen), each verified by Lean; 3 of the suite's refusals left,
+`Nat.factorial` by design.
+
+- **Four more Mathlib modules in the round-trip suite:**
+  `Mathlib.Data.Option.Basic` (44 theorems), `Data.Sum.Basic` (52),
+  `Logic.Function.Iterate` (40) and `Data.Sigma.Basic` (35, and 4
+  definitions).
+- **`∈` at an `Option` is an equation** (`type_system.md` §4): `a ∈ x`
+  meets `x = OptionSome(a)`, Lean's definition of that membership, where
+  the other side is such an equation. The unifier tells `Option.some` by
+  its Lean name (`Environment.leanName`). This covers
+  `Option.pmap_bind`, `pbind_eq_none` and the two `join` theorems.
+- **A bounded quantifier meets its unbounded form:** `∀ a ∈ x: p(a)`
+  meets `∀ a: α: a ∈ x → p(a)` (`∃` with `∧`), as the semantic hash
+  already read it (`Option.mem_pmem`).
+- Left, measured: `Function.Iterate.rec_zero`, where `f^[0] a` is `a`
+  only by `Nat.iterate`'s recursion. Two modules were measured but not
+  added: `Mathlib.Logic.Equiv.Set` (33 theorems imported, 68 refused) and
+  `Data.Set.Image` (152 imported, 162 refused). They are the next
+  coverage targets (`roadmap.md`).
+- **Review fixes:**
+  - **Not at an open collection:** `a ∈ ?s` is not read as `?s = some a`.
+    That would assign `?s` the equation's side whatever its type, so an
+    Option's equation could pass where a set's membership is expected.
+  - **Offline linking:** a Lean projection that some project extern
+    declares without the clause links by no projection, since that
+    extern's statements hash unreduced.
+  - `Option.some`'s root alias `some` is recognized too.
+  - The elaborator's global-membership check uses the same Lean-name
+    lookup as the unifier.
+  - The known limit is documented: a local `Membership` instance on
+    `Option` is not told apart.
+- Tests.
+
 ## 0.86.0
 
 Named implicits: 1892 theorems across thirteen modules (1891), each

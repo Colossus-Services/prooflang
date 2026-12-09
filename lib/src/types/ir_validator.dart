@@ -36,12 +36,18 @@ final class IrValidator {
   /// as the elaborator's unifier has them; none: no projection reduces.
   final ProjectionLookup? projectionOf;
 
+  /// Constants' Lean names (`Environment.leanName`, since 0.87.0), as the
+  /// elaborator's unifier has them; none: no fallback that stands for a
+  /// Lean definition applies.
+  final String? Function(ConstRef ref)? leanNameOf;
+
   IrValidator({
     required this.typeOf,
     required this.structureOf,
     this.unfoldingOf,
     this.definitionUnfoldingOf,
     this.projectionOf,
+    this.leanNameOf,
   });
 
   final List<String> _problems = [];
@@ -54,6 +60,7 @@ final class IrValidator {
     unfoldingOf: unfoldingOf,
     definitionUnfoldingOf: definitionUnfoldingOf,
     projectionOf: projectionOf,
+    leanNameOf: leanNameOf,
   );
 
   static const _printer = IrPrinter();

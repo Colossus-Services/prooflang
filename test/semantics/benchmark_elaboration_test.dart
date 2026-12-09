@@ -75,6 +75,7 @@ void main() {
           unfoldingOf: env.unfolding,
           definitionUnfoldingOf: env.definitionUnfolding,
           projectionOf: env.projection,
+          leanNameOf: env.leanName,
         );
         for (final m in c.elaboration.modules) {
           expect(validator.validateModule(m), isEmpty, reason: m.name);

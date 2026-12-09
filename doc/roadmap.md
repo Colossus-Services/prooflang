@@ -399,6 +399,23 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - 1892 theorems across thirteen modules. Two refusals are left:
   `Nat.factorial`, by design, and `Equiv.setSubtypeComm_apply`.
 
+**Done in 0.87.0:**
+- Four more modules in the round-trip suite: `Mathlib.Data.Option.Basic`
+  (44 theorems), `Data.Sum.Basic` (52), `Logic.Function.Iterate` (40 of
+  41) and `Data.Sigma.Basic` (35, and 4 definitions).
+- `∈` at an `Option` is `x = some a` to the checker, as Lean defines it.
+  A bounded quantifier also meets its unbounded form. That covers the
+  five `Option` theorems refused at first.
+- 2063 theorems across seventeen modules. Three refusals are left:
+  `Nat.factorial`, by design; `Equiv.setSubtypeComm_apply`; and
+  `Function.Iterate.rec_zero`, where `f^[0] a` is `a` only by unfolding
+  `Nat.iterate`'s recursion.
+- **Measured, not in the suite:** `Mathlib.Logic.Equiv.Set` imports 33
+  theorems and refuses 68. `Mathlib.Data.Set.Image` imports 152 and
+  refuses 162. Nearly all of those refusals are self-check mismatches,
+  each of which needs a look of its own. These two modules are the next
+  coverage targets.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of
@@ -406,6 +423,9 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   search at a local family (`Function.update`'s `DecidableEq(α)`)
 - a kernel projection of a proof of `∃` (`h.1`, at a membership in a set
   builder: `Equiv.setSubtypeComm_apply`)
+- a recursive definition unfolded at a literal (`Nat.iterate f 0 a` as
+  `a`: `Function.Iterate.rec_zero`)
+- the refusals of `Mathlib.Logic.Equiv.Set` and `Data.Set.Image`
 - `imax` levels that do not reduce
 - a theorem whose universe level its use loses (`ULift.down_up`, so
   `Equiv.ulift`): ProofLang constants carry no levels (3 or 4 of the

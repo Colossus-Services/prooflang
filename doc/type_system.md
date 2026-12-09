@@ -116,6 +116,12 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     projects field N of Ctor`) applied to its constructor, which reduces
     to the field (`PLiftDown(PLiftUp(x))` is `x`), as Lean's projections
     do at any transparency, instance search included.
+  - (Since 0.87.0) *A bounded quantifier* `∀ a ∈ S: P` meets its
+    unbounded form `∀ a: T: a ∈ S → P` (`∃` likewise, with `∧`), as the
+    binder notation is defined and the semantic hash reads it.
+  - (Since 0.87.0) *Membership in an `Option`* `a ∈ x` meets `x =
+    OptionSome(a)`, Lean's definition of that instance, where the other
+    side is such an equation (its `Option.some` told by its Lean name).
   - (Since 0.69.0) *Constant approximation*: a metavariable applied to
     values that are no pattern, as in `?β (e x)` against `α` (a
     coercion's result family, which only Lean's instance search fixes),

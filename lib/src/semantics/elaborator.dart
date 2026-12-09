@@ -421,6 +421,8 @@ final class _ModuleElaborator {
       localType: _localType,
       // A projection at its constructor reduces (since 0.85.0).
       projectionOf: env.projection,
+      // Lean's definitions the unifier stands for (since 0.87.0).
+      leanNameOf: env.leanName,
     );
     _locals.clear();
     _localTypesCache.clear();
@@ -3728,8 +3730,8 @@ final class _ModuleElaborator {
   IrTerm? _globalMembershipElement(IrTerm type) {
     final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(type)));
     if (head is! IrConst || args.length != 1) return null;
-    final leanName =
-        env.extern(head.ref)?.leanName ?? Prelude.byRef(head.ref)?.leanName;
+    // The one lookup the unifier's `Option` fallback uses too.
+    final leanName = env.leanName(head.ref);
     if (!_globalMembershipCollections.contains(leanName)) return null;
     return args.single;
   }
