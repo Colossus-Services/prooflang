@@ -61,7 +61,30 @@ final class IrValidator {
     definitionUnfoldingOf: definitionUnfoldingOf,
     projectionOf: projectionOf,
     leanNameOf: leanNameOf,
+    typeOfTerm: _shallowType,
   );
+
+  /// [term]'s type when it is cheap to tell, without reporting anything
+  /// ([_infer] reports what it cannot type): a free variable's, a
+  /// constant's, or an application of one (its function's Π at the
+  /// argument); null otherwise. The unifier's `typeOfTerm` (since 0.91.0),
+  /// as the elaborator's `_shallowType` is its own, so a `Set`'s `∪`, `∩`,
+  /// `\` read alike on both sides.
+  IrTerm? _shallowType(IrTerm term) {
+    switch (term) {
+      case IrFVar(:final id):
+        return _fvarTypes[id];
+      case IrConst(:final ref):
+        return typeOf(ref);
+      case IrApp(:final fn, :final arg):
+        final f = _shallowType(fn);
+        if (f == null) return null;
+        final pi = _unifier.whnf(f);
+        return pi is IrPi ? instantiate(pi.body, arg) : null;
+      default:
+        return null;
+    }
+  }
 
   static const _printer = IrPrinter();
 

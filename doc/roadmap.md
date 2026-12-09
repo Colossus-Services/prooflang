@@ -440,7 +440,8 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - **Left in `Logic.Equiv.Set`, measured (27):**
   - `∈` at an instance built from the arguments (4).
   - `x ∈ t \ s` (sdiff): the unifier cannot tell a `Set`'s from a
-    `Finset`'s, whose membership is no definitional `∧` (1).
+    `Finset`'s, whose membership is no definitional `∧` (1; done in
+    0.91.0).
   - `SetEquivOfEq`'s proof argument, a `∀` against a Π over pattern
     metavariables (4); a subtype's predicate solved as a constant λ (2);
     `Injective(f)` against its unfolding under `Nonempty(α) →` (1); an
@@ -462,6 +463,13 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   (`Subtype.coe_image_of_subset`, `preimage_val_subset_preimage_val_iff`),
   `Quotient.mk'`'s range (`Set.range_quotient_mk'`), and an instance at a
   subtype of a range (`Set.rangeSplitting_strictMono`).
+
+**Done in 0.91.0:**
+- Membership in `∪`, `∩` and `\` of sets is its predicate, read where the
+  left operand is shown to be a `Set` (the unifier is told cheap types,
+  `typeOfTerm`). `Logic.Equiv.Set`: 69 theorems (its `x ∈ t \ s`
+  refusal).
+- 2441 theorems across nineteen modules.
 
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an

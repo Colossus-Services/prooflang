@@ -147,6 +147,16 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     type argument) and Lean's global instance (its
     instance argument left to search); a local instance on `Set` is not
     told apart, as for `Option`.
+    Since 0.91.0 also `∪`, `∩` and `\` of sets: `a ∈ s ∪ t` is `a ∈ s ∨ a
+    ∈ t`, `a ∈ s ∩ t` is `a ∈ s ∧ a ∈ t`, `a ∈ s \ t` is `a ∈ s ∧ ¬a ∈ t`
+    (`Set.union`, `inter` and `diff`'s definitions). The same operators
+    also stand for a `Finset`'s (whose membership in them is no
+    definitional `∨`/`∧`) and pointwise ones, and the unifier keeps no
+    types: the elaborator tells it an operand's type where that is cheap
+    to tell (a local's, a constant's, an application of one), and the
+    operation is read only when its left operand is so shown to be a
+    `Set`, or is a set builder or another such operation. Under a binder,
+    where no such type is known, it is not read.
   - (Since 0.78.0) *Negation*: `¬p` is `p → False` (Lean's `Not`), so a
     hypothesis `h: p → False` meets `¬p`, and the converse.
 

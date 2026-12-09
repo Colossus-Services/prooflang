@@ -429,6 +429,8 @@ final class _ModuleElaborator {
       projectionOf: env.projection,
       // Lean's definitions the unifier stands for (since 0.87.0).
       leanNameOf: env.leanName,
+      // A `Set`'s `∪`, `∩`, `\` told by its operand's type (since 0.91.0).
+      typeOfTerm: _shallowType,
     );
     _locals.clear();
     _localTypesCache.clear();
@@ -3989,7 +3991,8 @@ final class _ModuleElaborator {
   /// The type of [t] when it is cheap to tell: a local's, a constant's (at
   /// flexible levels, as at a use), a sort's, or an application of one of
   /// these (its function's Π at the argument); null otherwise. For
-  /// [_solveByAssignmentTypes].
+  /// [_solveByAssignmentTypes], and (since 0.91.0) the unifier's
+  /// `typeOfTerm`, which tells a `Set`'s `∪`, `∩`, `\` by it.
   IrTerm? _shallowType(IrTerm t) {
     switch (t) {
       case IrFVar(:final id):
