@@ -471,6 +471,24 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   refusal).
 - 2441 theorems across nineteen modules.
 
+**Done in 0.92.0:**
+- Stated instances are elaborated when Lean synthesizes them (once their
+  class's first argument is known), and a constant pattern solution is
+  typed by its metavariable. `Logic.Equiv.Set`: 77 theorems;
+  `Data.Set.Image`: 309.
+- 2450 theorems across nineteen modules.
+- **Left in `Logic.Equiv.Set`, measured (17 theorems):**
+  - `Equiv.Set.union'` (a definition, and what uses it): its canonical
+    form equals Lean's, so a constant it mentions hashes differently on
+    the two sides; not traced yet.
+  - The definition `ofLeftInverse` and its three lemmas: each imports
+    alone, so only the bulk import refuses them, through a dependency.
+  - As in 0.89.0: `SetEquivOfEq`'s proof argument (4), a subtype's
+    predicate solved as a constant λ (`insert_symm_apply_inl`, `_inr`),
+    `∈` at an instance built from the arguments (4), and
+    `sigmaPreimageEquiv`'s symmetric lemmas and `self_comp_ofInjective_symm`
+    (3).
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of

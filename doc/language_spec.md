@@ -632,6 +632,15 @@ max{f(0)}(a, a) = a
   among the callee's leading implicit and instance ones, in order:
   `f{i₁, i₂}` gives the first two. The implicit parameters are still
   inferred. Giving more instances than the callee has is `PL3003`.
+- **When an instance is read** (since 0.92.0). As Lean synthesizes an
+  instance once its class's inputs are known, a given instance is
+  elaborated once its class's first argument is (`D(F, α)`'s `F`), before
+  the next argument, and otherwise after the call's arguments. Which side
+  fixes an implicit argument both determine can change the term: in
+  `Monotone{SubtypePreorder(p)}(f)` the function `f` fixes `α` as
+  `SetElem(s)`, as Lean has it, not the instance's `Subtype(p)`. The
+  first argument stands for the inputs (ProofLang records no
+  `outParam`): a class whose first parameter is an output waits for it.
 - **Applied or not.** `f{i}(a, b)` is the call; `f{i}` alone is the
   function at that instance, which can be passed on (`Monotone(max{i})`).
 - **Operators.** An operator has no place for braces: `a ≤{i} b` would read

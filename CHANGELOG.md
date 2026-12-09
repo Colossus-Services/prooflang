@@ -1,3 +1,37 @@
+## 0.92.0
+
+Terms as Lean elaborates them: 2450 theorems across nineteen modules
+(2441), each verified by Lean.
+
+- **Stated instances are read when Lean would synthesize them**
+  (`language_spec.md` §5.3): once their class's first argument (its
+  inputs) is known, before the next argument, else after the call's
+  arguments; before, at once. In `Monotone{SubtypePreorder(p)}(f)` the
+  instance fixed `α` as `Subtype(p)`, where Lean's term has `f`'s domain,
+  `SetElem(s)`: same meaning, another hash, and the self-check refused it
+  (`Equiv.image_monotone` and its siblings). Postponing every instance
+  was measured first: it lost `Equiv.sigmaPreimageEquiv_apply`, whose
+  `DFunLike` instance fixes the coercion's domain before its argument
+  does, as Lean's `outParam`s are.
+- **A constant pattern solution is typed by its metavariable**
+  (`type_system.md` §4): `?β self` against `α` is `λ _: SetElem(univ) ↦
+  α`, the coercion's domain, as Lean's instance gives it, not the local's
+  `Subtype(…)` (`Equiv.Set.univ_apply`).
+- `Logic.Equiv.Set`: 77 theorems (69). `Data.Set.Image`: 309 (308).
+- Left, measured (`roadmap.md`).
+- **Review fixes:**
+  - **In the call's own scope:** only a call gives its own postponed
+    instances, so one is never elaborated under the binders of a λ that
+    is its argument (`useC{x}(λ x: ℕ ↦ idN(x))` read the λ's `x`).
+  - A failed call drops the instances it postponed, so a structured
+    proof's next step is not refused for them.
+  - An instance whose metavariable the next argument's type mentions is
+    given before that argument, which would otherwise solve it with its
+    own instance in place of the stated one.
+  - A constant pattern solution takes its metavariable's binder types
+    only when they are solved.
+- Tests.
+
 ## 0.91.0
 
 Set algebra under `∈`: 2441 theorems across nineteen modules (2440), each
