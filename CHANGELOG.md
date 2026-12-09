@@ -1,3 +1,26 @@
+## 0.92.0
+
+Terms as Lean elaborates them: 2450 theorems across nineteen modules
+(2441), each verified by Lean.
+
+- **Stated instances are read when Lean would synthesize them**
+  (`language_spec.md` §5.3): once their class's first argument (its
+  inputs) is known, before the next argument, else after the call's
+  arguments; before, at once. In `Monotone{SubtypePreorder(p)}(f)` the
+  instance fixed `α` as `Subtype(p)`, where Lean's term has `f`'s domain,
+  `SetElem(s)`: same meaning, another hash, and the self-check refused it
+  (`Equiv.image_monotone` and its siblings). Postponing every instance
+  was measured first: it lost `Equiv.sigmaPreimageEquiv_apply`, whose
+  `DFunLike` instance fixes the coercion's domain before its argument
+  does, as Lean's `outParam`s are.
+- **A constant pattern solution is typed by its metavariable**
+  (`type_system.md` §4): `?β self` against `α` is `λ _: SetElem(univ) ↦
+  α`, the coercion's domain, as Lean's instance gives it, not the local's
+  `Subtype(…)` (`Equiv.Set.univ_apply`).
+- `Logic.Equiv.Set`: 77 theorems (69). `Data.Set.Image`: 309 (308).
+- Left, measured (`roadmap.md`).
+- Tests.
+
 ## 0.91.0
 
 Set algebra under `∈`: 2441 theorems across nineteen modules (2440), each

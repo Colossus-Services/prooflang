@@ -437,6 +437,7 @@ final class _ModuleElaborator {
     _selfRef = null;
     _selfType = null;
     _usedSelf = false;
+    _postponedInstances.clear();
     _elaboratingExtern = false;
     _deferredReported = false;
     _currentName = name;
@@ -4419,11 +4420,19 @@ final class _ModuleElaborator {
         final level = _level(args.single);
         final sortLevel = name == 'Type' ? level.succ() : level;
         return (term: IrSort(sortLevel), type: IrSort(sortLevel.succ()));
+      // The instances a call's callee or its trailing braces give are
+      // elaborated after its arguments (since 0.92.0, [_flushInstances]).
       case CallExpr(:final callee, :final args):
+        final mark = _postponedInstances.length;
         final fn = _elabCallee(callee);
-        return _elabCall(fn, args, s, expected: expected);
+        final call = _elabCall(fn, args, s, expected: expected);
+        _flushInstances(mark);
+        return call;
       case InstanceArgsExpr():
-        return _elabInstanceArgs(e, expected: expected);
+        final mark = _postponedInstances.length;
+        final given = _elabInstanceArgs(e, expected: expected);
+        _flushInstances(mark);
+        return given;
       case FieldAccessExpr():
         final qualified = _resolveQualified(e);
         if (qualified != null) {
@@ -4632,12 +4641,81 @@ final class _ModuleElaborator {
     return (term: term, type: type);
   }
 
+  /// A call's callee. One at instances (`f{i}`) is elaborated here, not
+  /// through [_elabCore], whose `f{i}` case elaborates the postponed
+  /// instances at once: those of a callee wait for the call's arguments
+  /// ([_flushInstances]).
   _Typed _elabCallee(Expr callee) => switch (callee) {
-    NameExpr() ||
-    FieldAccessExpr() ||
-    InstanceArgsExpr() => _elabCore(callee, null),
+    NameExpr() || FieldAccessExpr() => _elabCore(callee, null),
+    InstanceArgsExpr() => _elabInstanceArgs(callee),
     _ => _elab(callee),
   };
+
+  /// The instances `f{i}` gave, not elaborated yet, each with its
+  /// parameter's type and the metavariable standing for it in the call
+  /// (since 0.92.0). [_giveInstances] adds them; [_flushInstances]
+  /// elaborates those of a call once its arguments are, as Lean's
+  /// elaborator synthesizes instance arguments last: an instance's type
+  /// would otherwise fix the call's implicit arguments before the
+  /// arguments do (`Monotone{SubtypePreorder(p)}(f)` fixed `α` as
+  /// `Subtype(p)`, where Lean has `f`'s domain, `SetElem(s)`). Cleared by
+  /// [_begin], as a failed declaration may leave some.
+  final List<({Expr instance, IrTerm type, IrMVar slot})> _postponedInstances =
+      [];
+
+  /// Elaborates the postponed instances from [mark] on (those given since
+  /// the call that took [mark] began), each at its parameter's type, and
+  /// solves its metavariable by it; `PL3001` when it is not of that type,
+  /// as when it was elaborated in place. For [_elabCore]'s calls.
+  void _flushInstances(int mark) {
+    while (_postponedInstances.length > mark) {
+      _givePostponed(_postponedInstances.removeAt(mark));
+    }
+  }
+
+  /// Elaborates every postponed instance that is ready ([_isReady]), as
+  /// Lean synthesizes an instance as soon as its inputs are known: before
+  /// and after each argument of a call ([_elabCall]). `DFunLikeCoe{i}(e,
+  /// x)`'s instance is then given once `e` fixes its `F`, before `x`, so
+  /// the coercion's domain is the instance's (`SetElem(s)`), not `x`'s
+  /// type unfolded; `Monotone{SubtypePreorder(p)}(f)`'s waits for `f`.
+  void _flushReadyInstances() {
+    for (var i = 0; i < _postponedInstances.length;) {
+      if (_isReady(_postponedInstances[i].type)) {
+        _givePostponed(_postponedInstances.removeAt(i));
+      } else {
+        i++;
+      }
+    }
+  }
+
+  /// Whether a postponed instance of [type] (`C(a, …)`) is ready: its
+  /// class's first argument has no unsolved metavariable. Lean synthesizes
+  /// once the class's inputs are known, its output parameters (`outParam`,
+  /// which ProofLang does not record) excepted; outputs conventionally
+  /// come after the inputs (`DFunLike(F, α, β)`'s `α`, `β`), so the first
+  /// argument stands for the inputs. An approximation: a class whose first
+  /// parameter is an output (`Membership(α, γ)`'s `α`) waits for it, as
+  /// every stated instance did before 0.92.0 its call. For
+  /// [_flushReadyInstances].
+  bool _isReady(IrTerm type) {
+    final (_, args) = appSpine(_unifier.whnf(_meta.instantiate(type)));
+    return args.isNotEmpty && !containsMVar(_meta.instantiate(args.first));
+  }
+
+  /// [p]'s instance elaborated at its parameter's type, its metavariable
+  /// solved by it. For [_flushInstances] and [_flushReadyInstances].
+  void _givePostponed(({Expr instance, IrTerm type, IrMVar slot}) p) {
+    final given = _elab(p.instance, expected: _meta.instantiate(p.type));
+    if (!_unifier.unify(p.slot, given.term)) {
+      _fail(
+        TypeCodes.typeMismatch,
+        p.instance.span,
+        "instance '${p.instance.span.text}' does not fit its parameter, "
+        '${_pp(p.type)}',
+      );
+    }
+  }
 
   /// `f{i₁, …}` (since 0.75.0, `doc/language_spec.md` §5.3): the constant
   /// `f` with its leading instance parameters given, in order, by the
@@ -4804,7 +4882,15 @@ final class _ModuleElaborator {
         // one, strict too (since 0.77.0), is a metavariable.
         arg = _meta.fresh(MVarOrigin.general, rest.binder.type);
       } else if (given < e.instances.length) {
-        arg = _elab(e.instances[given], expected: rest.binder.type).term;
+        // Postponed (since 0.92.0): a metavariable now, the instance
+        // elaborated once the call's arguments are ([_flushInstances]).
+        final slot = _meta.fresh(MVarOrigin.general, rest.binder.type);
+        _postponedInstances.add((
+          instance: e.instances[given],
+          type: rest.binder.type,
+          slot: slot,
+        ));
+        arg = slot;
         given++;
       } else {
         // Past the given instances, on the way to a named parameter: this
@@ -4911,9 +4997,13 @@ final class _ModuleElaborator {
           'too many arguments: expected $i, given ${args.length}',
         );
       }
+      // Stated instances whose inputs are known are given before the
+      // argument and after it (since 0.92.0), as Lean synthesizes them.
+      _flushReadyInstances();
       final arg = _elab(args[i], expected: type.binder.type);
       term = IrApp(term, arg.term, span: span);
       type = instantiate(type.body, arg.term);
+      _flushReadyInstances();
     }
     // Implicit and instance arguments after the explicit ones (since 0.57.0:
     // `DecidableLE(α)`, `DecidableLE (α) [LE α]`) are filled, as Lean fills

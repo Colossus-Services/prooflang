@@ -107,7 +107,12 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   only when the attempt had solved nothing). They apply in this order:
   - A metavariable applied to distinct parameters, as in `?β x` against
     `α`, is solved as Lean solves it: `?β := λ x: T ↦ α`, with `T` the
-    parameter's type.
+    parameter's type. Since 0.92.0 a solution that does not mention its
+    parameters (a coercion's result family, `λ _ ↦ α`) takes `T` from the
+    metavariable's own type instead, as the constant approximation does:
+    Lean's family comes from the instance's type, whose binder is the
+    coercion's domain (`SetElem(s)`), not the parameter's type
+    (`Subtype(…)`, its unfolding).
   - A *transparent extern* (`extern … unfolds to body`, language spec §4)
     at the head of either term is unfolded, and the comparison is tried
     again. Since 0.78.0 also a non-recursive `definition` (its body), as

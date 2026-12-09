@@ -257,7 +257,12 @@ void main() {
     // and mismatches each needing its own look (`roadmap.md`).
     // 69 since 0.91.0: `∪`, `∩`, `\` of sets are their predicates
     // (`sumDiffSubset_symm_apply_of_notMem`'s `x ∈ t \ s`).
-    'Mathlib.Logic.Equiv.Set': (theorems: 69, definitions: 8),
+    // 77 since 0.92.0: stated instances are given once their class's
+    // inputs are known, not before the call's arguments
+    // (`Equiv.image_monotone`'s `Monotone{SubtypePreorder(p)}(f)`), and a
+    // constant family solved by a pattern is typed by its metavariable
+    // (`Equiv.Set.univ_apply`'s coercion family at `SetElem(univ)`).
+    'Mathlib.Logic.Equiv.Set': (theorems: 77, definitions: 8),
     // Since 0.90.0 (0.88.0 imported 152 of its theorems): as Equiv.Set
     // (`setImage`, membership in set operations), and a constant a prelude
     // entry stands for, declared as an extern where it is applied short
@@ -265,7 +270,8 @@ void main() {
     // identity, as the elaborator gives it. Not (4): a subtype's coercion
     // ascribed at `Subtype` where Lean has `Set.Elem`, `Quotient.mk'`'s
     // range, an instance at a subtype of a range.
-    'Mathlib.Data.Set.Image': (theorems: 308, definitions: 0),
+    // 309 since 0.92.0, as Equiv.Set.
+    'Mathlib.Data.Set.Image': (theorems: 309, definitions: 0),
   };
 
   group('round trip', skip: skip, () {

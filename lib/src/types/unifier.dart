@@ -1148,6 +1148,31 @@ final class Unifier {
         }
       }
     }
+    // A constant solution (`?β self` against `α`, the body mentioning no
+    // pattern variable: a coercion's result family) is typed by the
+    // metavariable's own Π (since 0.92.0), as [_constantApproximation]'s
+    // is: Lean's family comes from the instance's type (`EquivLike.toFunLike
+    // : FunLike (α ≃ β) α (fun _ => β)`, its binder the coercion's domain,
+    // `SetElem(s)`), not from the local's type (`Subtype(…)`, its
+    // unfolding).
+    if (!hasLooseBVars(body)) {
+      final binders = <IrBinder>[];
+      var type = meta.typeOf(mvar.id);
+      for (var i = 0; i < n; i++) {
+        final pi = type == null ? null : whnf(meta.instantiate(type));
+        if (pi is! IrPi) break;
+        binders.add(IrBinder('x', pi.binder.type));
+        type = pi.body;
+      }
+      if (binders.length == n) {
+        IrTerm lam = body;
+        for (final b in binders.reversed) {
+          lam = IrLam(b, lam);
+        }
+        meta.assign(mvar.id, lam);
+        return true;
+      }
+    }
     IrTerm lam = body;
     for (var j = n - 1; j >= 0; j--) {
       // A bound variable's type is its binder's ([_binderTypes]); a local
