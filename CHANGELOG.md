@@ -20,9 +20,11 @@ verified by Lean.
   - **`a ∉ s` meets `¬a ∈ s`**, Lean's notation for it: a hypothesis
     `a ∈ s ∧ a ∉ t` (as Mathlib's `Set.mem_diff` states it) was refused
     where `a ∈ s \ t` is expected.
-  - **Not against a flex term:** a membership is not read as its
-    predicate where the other side is a metavariable applied (`?β (e
-    a)`), whose approximation keeps the membership as written, as Lean's.
+  - **Against a flex term, after its approximation:** a membership (and
+    `∉`) is read as its predicate where the other side is a metavariable
+    applied (`?β (e a)`) only once Lean's constant approximation, which
+    keeps the membership as written, did not solve it, as unfolding is
+    tried then; before it against any other term.
   - An operation is a `Set`'s also when its right operand shows it, or
     its left is a set literal, a coercion to `Set(T)`, or a bound
     variable of type `Set(T)`.

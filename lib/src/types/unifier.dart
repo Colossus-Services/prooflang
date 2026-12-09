@@ -443,18 +443,40 @@ final class Unifier {
     // refunded when neither membership is one it reduces, so a reading
     // that found nothing leaves the later fallbacks their budget. Not after
     // a failed retry, whose own unfoldings bound the search.
-    // Not against a flex term (since 0.91.0): its approximation below must
-    // take the membership as written, as Lean's does, not its unfolding
-    // (`?β (e a)` against `a ∈ s ∪ t` is `λ _ ↦ a ∈ s ∪ t`).
-    final budget = _unfoldingsLeft;
-    final xMember = flex ? null : _memberOfBuilder(x);
-    final yMember = flex || xMember != null ? null : _memberOfBuilder(y);
-    if (xMember != null || yMember != null) {
-      if (_unify(xMember ?? x, yMember ?? y)) return true;
-      meta.rollback(mark);
-    } else {
-      _unfoldingsLeft = budget;
+    // Against a flex term (since 0.91.0) only after the approximation
+    // below, which must take the membership as written, as Lean's does
+    // (`?β (e a)` against `a ∈ s ∪ t` is `λ _ ↦ a ∈ s ∪ t`); before it
+    // against any other.
+    bool viaMembership() {
+      final budget = _unfoldingsLeft;
+      final xMember = _memberOfBuilder(x);
+      final yMember = xMember == null ? _memberOfBuilder(y) : null;
+      if (xMember != null || yMember != null) {
+        if (_unify(xMember ?? x, yMember ?? y)) return true;
+        meta.rollback(mark);
+      } else {
+        _unfoldingsLeft = budget;
+      }
+      return false;
     }
+
+    // `a ∉ s` is `¬a ∈ s` (since 0.91.0), Lean's notation for it: a
+    // statement's `∉` meets the negated membership another side has (`a ∈
+    // s \ t` read as `a ∈ s ∧ ¬a ∈ t`, against `h: a ∈ s ∧ a ∉ t`). Ordered
+    // against a flex term as [viaMembership] is.
+    bool viaNotMem() {
+      IrTerm? negated(IrTerm t) => t is IrBinary && t.op == IrBinaryOp.notMem
+          ? IrUnary(IrUnaryOp.not, IrBinary(IrBinaryOp.mem, t.left, t.right))
+          : null;
+      final xNegated = negated(x);
+      final yNegated = xNegated == null ? negated(y) : null;
+      if (xNegated == null && yNegated == null) return false;
+      if (_unify(xNegated ?? x, yNegated ?? y)) return true;
+      meta.rollback(mark);
+      return false;
+    }
+
+    if (!flex && viaMembership()) return true;
     // A bounded quantifier is its unbounded form (since 0.87.0), as the
     // binder notation is defined and the semantic hash reads it
     // (`Canonical`): `∀ a ∈ x: p(a)` meets `∀ a: α: a ∈ x → p(a)`
@@ -476,30 +498,7 @@ final class Unifier {
       if (_unify(xOption ?? x, yOption ?? y)) return true;
       meta.rollback(mark);
     }
-    // `a ∉ s` is `¬a ∈ s` (since 0.91.0), Lean's notation for it: a
-    // statement's `∉` meets the negated membership another side has (`a ∈
-    // s \ t` read as `a ∈ s ∧ ¬a ∈ t`, against `h: a ∈ s ∧ a ∉ t`).
-    if (x case IrBinary(op: IrBinaryOp.notMem, :final left, :final right)) {
-      if (_unify(
-        IrUnary(IrUnaryOp.not, IrBinary(IrBinaryOp.mem, left, right)),
-        y,
-      )) {
-        return true;
-      }
-      meta.rollback(mark);
-    } else if (y case IrBinary(
-      op: IrBinaryOp.notMem,
-      :final left,
-      :final right,
-    )) {
-      if (_unify(
-        x,
-        IrUnary(IrUnaryOp.not, IrBinary(IrBinaryOp.mem, left, right)),
-      )) {
-        return true;
-      }
-      meta.rollback(mark);
-    }
+    if (!flex && viaNotMem()) return true;
     // `¬p` is `p → False` (since 0.78.0), Lean's definition of `Not`, as a
     // hypothesis of either type meets the other (`NonemptyElim(H)`, a
     // `(∀ x: α: False) → False`, where `¬(∀ x: α: False)` is expected).
@@ -527,6 +526,9 @@ final class Unifier {
     // side has bound variables outside its pattern: `?φ x` against `K(b)`,
     // `K` unfolding to `ℕ`), unfolding, as before 0.74.0.
     if (flex && _unfoldAndRetry(x, y)) return true;
+    meta.rollback(mark);
+    // Likewise the membership readings (since 0.91.0), as before it.
+    if (flex && (viaMembership() || viaNotMem())) return true;
     meta.rollback(mark);
     return false;
   }
