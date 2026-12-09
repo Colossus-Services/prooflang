@@ -4,7 +4,7 @@ description: >-
   ProofLang: a formal mathematics language compiled to Lean 4 and Mathlib,
   with its own kernel that checks proof certificates and proves much of it
   without Lean.
-version: 0.88.0
+version: 0.89.0
 publish_to: none
 
 environment:

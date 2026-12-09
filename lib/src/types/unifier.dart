@@ -603,18 +603,92 @@ final class Unifier {
   /// | P}`, possibly a Finset's filter) is not reduced.
   ///
   /// `a ∉ {x: T | P}` likewise is `¬P[a]`.
+  ///
+  /// Since 0.89.0 the collection is read with what unfolds at its head
+  /// unfolded ([_headUnfolded]: transparent externs, and definitions
+  /// outside instance search — `SetRange(f)` is `{x | ∃ y: f(y) = x}`, so
+  /// `f(a) ∈ SetRange(f)` is `∃ y: f(y) = f(a)`), and a `Set` class
+  /// operation is its defining predicate ([_memberOfSetOperation]), as
+  /// Lean unfolds both at default transparency.
   IrTerm? _memberOfBuilder(IrTerm t) {
     if (t case IrBinary(
       op: final op && (IrBinaryOp.mem || IrBinaryOp.notMem),
       :final left,
       :final right,
     )) {
-      if (whnf(right) case IrSetOf(bound: null, :final predicate)) {
-        final p = instantiate(predicate, left);
-        return op == IrBinaryOp.mem ? p : IrUnary(IrUnaryOp.not, p);
-      }
+      final collection = _headUnfolded(right);
+      final p = switch (collection) {
+        IrSetOf(bound: null, :final predicate) => instantiate(predicate, left),
+        _ => _memberOfSetOperation(left, collection),
+      };
+      if (p == null) return null;
+      return op == IrBinaryOp.mem ? p : IrUnary(IrUnaryOp.not, p);
     }
     return null;
+  }
+
+  /// [t]'s weak-head normal form with what heads it unfolded, as
+  /// [whnfUnfolded] does, but each unfolding spent from the budget of the
+  /// [unify] call in progress ([_unfoldingsLeft]): a recursive extern
+  /// whose arm unfolds to a membership in itself (`k + 1 ↦ {x | x ∈ F(k +
+  /// 1)}`) would otherwise unfold, and be unified again, without end.
+  /// Outside [unify] (no budget), [whnf] alone. For [_memberOfBuilder] and
+  /// [_memberOfSetOperation] (since 0.89.0).
+  IrTerm _headUnfolded(IrTerm t) {
+    var x = whnf(t);
+    while ((_unfoldingsLeft ?? 0) > 0 && _unfoldableHead(x) != null) {
+      _unfoldingsLeft = _unfoldingsLeft! - 1;
+      x = whnf(_unfold(x));
+    }
+    return x;
+  }
+
+  /// `Set`'s std reference, for [_memberOfSetOperation]'s type test.
+  static const _set = ConstRef.std('Set');
+
+  /// What [element] `∈` [collection] is by definition when [collection] is
+  /// one of Lean's class operations at `Set` (since 0.89.0), told by its
+  /// Lean name ([leanNameOf]); null otherwise:
+  /// - `insert a s` (`Insert.insert`): `x = a ∨ x ∈ s`, as `Set.insert`
+  ///   is `{b | b = a ∨ b ∈ s}`;
+  /// - `{a}` (`Singleton.singleton`): `x = a`;
+  /// - `sᶜ` (`Compl.compl`): `¬x ∈ s`.
+  ///
+  /// The operation is at `Set` when its type argument is `Set(T)` (read
+  /// as the collection is, [_headUnfolded]), and at Lean's global instance
+  /// when its instance argument is a hole (left to Lean's search, which
+  /// finds it): a stated instance is not read. As for `Option`
+  /// ([_optionMembershipAs]), a local instance on `Set` is not told apart
+  /// from the global one. Each operation by either Lean name: its own, or
+  /// the root one Lean exports it as (`insert`, as `some` for
+  /// `Option.some`). For [_memberOfBuilder].
+  IrTerm? _memberOfSetOperation(IrTerm element, IrTerm collection) {
+    final (head, args) = appSpine(collection);
+    if (head is! IrConst) return null;
+    bool atSet(int type, int instance) {
+      if (args[instance] is! IrHole) return false;
+      final (h, _) = appSpine(_headUnfolded(args[type]));
+      return h is IrConst && h.ref == _set;
+    }
+
+    IrTerm eq(IrTerm a) => IrBinary(IrBinaryOp.eq, element, a);
+    IrTerm mem(IrTerm s) => IrBinary(IrBinaryOp.mem, element, s);
+    return switch ((leanNameOf?.call(head.ref), args.length)) {
+      // {α} {γ} [Insert α γ] (a: α) (s: γ)
+      ('Insert.insert' || 'insert', 5) when atSet(1, 2) => IrBinary(
+        IrBinaryOp.or,
+        eq(args[3]),
+        mem(args[4]),
+      ),
+      // {α} {β} [Singleton α β] (a: α)
+      ('Singleton.singleton' || 'singleton', 4) when atSet(1, 2) => eq(args[3]),
+      // {α} [Compl α] (s: α)
+      ('Compl.compl' || 'compl', 3) when atSet(0, 1) => IrUnary(
+        IrUnaryOp.not,
+        mem(args[2]),
+      ),
+      _ => null,
+    };
   }
 
   /// [flex], an unassigned metavariable applied to arguments that are no

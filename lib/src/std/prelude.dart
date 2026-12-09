@@ -271,6 +271,11 @@ abstract final class Prelude {
   /// s(3): f's type sees α as BVar 1 and, inside its binder, β as BVar 1;
   /// s's type sees α as BVar 2; the result sees β as BVar 2. Lean's
   /// `Finset.image` also takes `DecidableEq β`, inferred at each use.
+  ///
+  /// Since 0.89.0 its [name] (`setImage`, `finsetImage`) is also its
+  /// spelling as a function, `setImage(f, s)`: what an import prints for
+  /// Lean's `Set.image f s` with `f` no λ (`Equiv.image`'s `⇑e '' s`),
+  /// which before had no ProofLang spelling that read back.
   static StdEntry _image(
     String name,
     StdEntry former,
@@ -280,7 +285,7 @@ abstract final class Prelude {
     IrTerm of(IrTerm element) => IrApp(former.term, element);
     return StdEntry(
       ref: ConstRef.std(name),
-      aliases: const [],
+      aliases: [name],
       type: IrPi(
         const IrBinder('α', _typeU, info: BinderInfo.implicit),
         IrPi(

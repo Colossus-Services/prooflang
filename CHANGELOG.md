@@ -1,3 +1,34 @@
+## 0.89.0
+
+Equivalences of sets: 2132 theorems across eighteen modules (2064 across
+seventeen), each verified by Lean.
+
+- **`Mathlib.Logic.Equiv.Set` in the round-trip suite:** 68 theorems and
+  8 definitions (0.88.0 imported 33 of its theorems).
+- **`setImage(f, s)` and `finsetImage(f, s)` are functions**
+  (`language_spec.md`, images): the constants behind `{f(x) | x ∈ S}`, so
+  an import's `Set.image f s` with `f` no λ (`⇑e '' s`) reads back. 26 of
+  the module's theorems.
+- **Membership in Lean's set operations** (`type_system.md` §4): the
+  collection under `∈` is read with what unfolds at its head unfolded
+  (transparent externs, and definitions outside instance search: `f(a) ∈
+  SetRange(f)` is `∃ y: f(y) = f(a)`), and `insert`, singletons and
+  complements at `Set` are their definitions (`a ∈ insert b s` is `a = b
+  ∨ a ∈ s`), told by their Lean names, at Lean's global instance. 9 more.
+- Left, measured (`roadmap.md`): 27 of the module's theorems.
+- **Review fixes:**
+  - **No unbounded unfolding:** the collection's unfoldings are spent from
+    the unification's budget. A recursive extern whose arm unfolds to a
+    membership in itself overflowed the stack.
+  - The operations' root names (`insert`, `singleton`, `compl`) are
+    recognized too, and the type argument is read as the collection is.
+  - Docs: definitions unfold under `∈` too.
+- CI: the no-Lean job's limit is 40 minutes (25). Its tests took 24.5
+  minutes on the runners, twice, and were cancelled at the limit after
+  every test had passed; the same native tests take as long as before
+  locally (`native_tactics_test`: 291 s, against 293 s at 0.88.0).
+- Tests.
+
 ## 0.88.0
 
 Recursive externs: 2064 theorems across seventeen modules (2063), each
