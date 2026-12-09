@@ -366,10 +366,24 @@ final class _ModuleWriter {
         case IrLaw(:final params, :final statement):
           yield* tele(params);
           yield statement;
-        case IrExtern(:final params, :final type, :final value):
+        case IrExtern(
+          :final params,
+          :final type,
+          :final value,
+          :final projection,
+        ):
           yield* tele(params);
           yield type;
           if (value != null) yield value;
+          // Its projection's `rfl` check is over the constructor's
+          // parameters (since 0.85.0), which may be another module's
+          // extern: their universes and imports are this module's too.
+          if (projection != null) {
+            if (gen.externOf(projection.constructor) case final ctor?) {
+              yield* tele(ctor.params);
+              yield IrConst(projection.constructor);
+            }
+          }
         case IrStructure(:final params, :final parents, :final fields):
           yield* tele(params);
           yield* parents;

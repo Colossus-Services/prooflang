@@ -372,6 +372,22 @@ final class _Writer {
     return identical(body, t.body) ? t : IrLam(t.binder, body, span: t.span);
   }
 
+  /// Writes the application of [fn] to [arg] (tag, function, argument),
+  /// the function's own applications likewise: the rest of a spine whose
+  /// outermost application [term] checked for a projection redex already
+  /// (a partial application of a projection is never one: it lacks the
+  /// structure value, or the outermost application would have reduced).
+  /// The encoding is [term]'s for an application, unchanged.
+  void _spine(IrTerm fn, IrTerm arg) {
+    tag(_Tag.app);
+    if (fn is IrApp) {
+      _spine(fn.fn, fn.arg);
+    } else {
+      term(fn);
+    }
+    term(arg);
+  }
+
   void term(IrTerm t) {
     switch (t) {
       case IrSort(level: final l):
@@ -392,9 +408,11 @@ final class _Writer {
       case IrApp(:final fn, :final arg):
         // A projection at its constructor is its field (since 0.85.0): no
         // tag of its own, so the redex and its field hash alike.
-        // The head is found first, with no list built, so an application
-        // headed by anything but a projection extern (nearly all) costs a
-        // walk down its spine and one lookup.
+        // Checked once per spine, at its outermost application: the head is
+        // found with no list built, so an application headed by anything
+        // but a projection extern (nearly all) costs one walk down its
+        // spine and one lookup; [_spine] writes the inner applications
+        // without checking again.
         if (projectionOf case final lookup?) {
           var head = fn;
           while (head is IrApp) {
@@ -407,9 +425,7 @@ final class _Writer {
             }
           }
         }
-        tag(_Tag.app);
-        term(fn);
-        term(arg);
+        _spine(fn, arg);
       case IrLam():
         // η-reduced (since 0.69.0): `λ i ↦ β(i)` is `β`, as Lean's
         // definitional equality has it, and as an elaboration may solve it

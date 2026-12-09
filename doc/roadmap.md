@@ -390,13 +390,20 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   importer would have to unfold set-builder membership to find the `∃`'s
   arguments.
 
+**Done in 0.86.0:**
+- An import states by name the implicit arguments nothing else fixes
+  (`uniqueElim{ι := α, α := β}`), where no ascription can be printed
+  because the constant's type at its arguments holds an instance left to
+  Lean (`Equiv.piUnique_symm_apply`). Every theorem of
+  `Mathlib.Logic.Equiv.Defs` imports.
+- 1892 theorems across thirteen modules. Two refusals are left:
+  `Nat.factorial`, by design, and `Equiv.setSubtypeComm_apply`.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of
   a concrete equivalence to reduce (`⇑(Equiv.refl α) a` as `a`), instance
   search at a local family (`Function.update`'s `DecidableEq(α)`)
-- `Equiv.piUnique_symm_apply`: the implicit family of a constant used
-  bare, at a type fixed by instances left to Lean
 - a kernel projection of a proof of `∃` (`h.1`, at a membership in a set
   builder: `Equiv.setSubtypeComm_apply`)
 - `imax` levels that do not reduce

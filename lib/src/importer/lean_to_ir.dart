@@ -267,7 +267,13 @@ final class LeanToIr {
     this.knownLeanProjections = const {},
   });
 
-  /// [lean]'s projection: the exporter's mark, else [knownLeanProjections].
+  /// [lean]'s projection: the exporter's mark, else [knownLeanProjections]
+  /// (offline verification's, whose certificate constants carry none).
+  /// One source for both its users: [_extern], which records the
+  /// projection externs the hasher looks up ([_projectionExterns]), and
+  /// [_projection], which states the clause; read apart, they could
+  /// disagree, and a hash would reduce a redex the printed module does
+  /// not.
   ({String constructor, int params, int field})? _leanProjection(String lean) =>
       export.constants[lean]?.projection ?? knownLeanProjections[lean];
 
@@ -280,6 +286,12 @@ final class LeanToIr {
   final Set<String> opaqueDefinitions;
 
   final List<IrExtern> _externs = [];
+
+  /// [_externs] by reference (since 0.85.0), kept with it ([_extern] adds,
+  /// [_removeExternsFrom] removes): the hasher's projection lookups
+  /// ([_projectionInfo]) find an extern at every application headed by a
+  /// projection function, too often to scan the list.
+  final Map<ConstRef, IrExtern> _externByRef = {};
   final Map<String, ConstRef> _externByLean = {};
   final Map<ConstRef, String> _hashes = {};
   final Set<String> _usedNames = {};
@@ -300,7 +312,7 @@ final class LeanToIr {
   /// externs of Lean projection functions are searched for.
   ProjectionInfo? _projectionInfo(ConstRef ref) {
     if (!_projectionExterns.contains(ref)) return null;
-    final e = _externs.where((x) => x.ref == ref).firstOrNull;
+    final e = _externByRef[ref];
     final p = e == null ? null : _projection(e);
     if (e == null || p == null) return null;
     return (
@@ -954,6 +966,7 @@ final class LeanToIr {
       _hashes.remove(e.ref);
       _classExterns.remove(e.ref);
       _projectionExterns.remove(e.ref);
+      _externByRef.remove(e.ref);
     }
     _externs.removeRange(length, _externs.length);
   }
@@ -1034,8 +1047,8 @@ final class LeanToIr {
     if (p == null) return null;
     final ctorRef = _externByLean[p.constructor];
     if (ctorRef == null) return null;
-    final ctor = _externs.firstWhere((x) => x.ref == ctorRef);
-    if (e.params.length != p.params + 1) return null;
+    final ctor = _externByRef[ctorRef];
+    if (ctor == null || e.params.length != p.params + 1) return null;
     if (ctor.params.length <= p.params + p.field) return null;
     return IrExternProjection(ctorRef, p.field);
   }
@@ -1384,6 +1397,7 @@ final class LeanToIr {
       leanModule: c.module,
     );
     _externs.add(ext);
+    _externByRef[ref] = ext;
     _externByLean[lean] = ref;
     if (_leanProjection(lean) != null) _projectionExterns.add(ref);
     _hashes[ref] = _hasher.hashDecl(ext);

@@ -1,3 +1,32 @@
+## 0.86.0
+
+Named implicits: 1892 theorems across thirteen modules (1891), each
+verified by Lean; 2 of the suite's refusals left (3), `Nat.factorial` by
+design.
+
+- **Implicits nothing fixes are stated by name:** a constant applied to
+  implicit and instance arguments only, whose implicit arguments no
+  explicit one fixes, is ascribed its type (since 0.63.0). Where that type
+  holds an instance left to Lean, so no ascription can be printed, the
+  import now gives the implicits by name instead (`uniqueElim{ι := α, α
+  := β}`). Before, it printed the bare constant, which left them to the
+  expected type, and that type itself depended on instances left to Lean.
+  `Equiv.piUnique_symm_apply` imports, so every theorem of
+  `Mathlib.Logic.Equiv.Defs` does (188, from 187).
+- **Review fixes (to 0.85.0's projection externs):**
+  - **A constructor from another module brings its universes and
+    imports:** the projection's `rfl` check binds the constructor's
+    parameters, so a `universe` it uses that the module did not otherwise
+    declare made the generated Lean fail.
+  - **Hashing stays linear:** a spine is checked for a projection once, at
+    its outermost application, and the importer finds an extern by its
+    reference in a map, not by scanning every extern.
+  - Two project externs of one Lean projection that disagree link by
+    neither in offline verification, as for polymorphic externs.
+  - An extern with both clauses reduces as a projection even when applied
+    short of its unfolding.
+- Tests.
+
 ## 0.85.0
 
 Projections: 1891 theorems across thirteen modules (1890), each verified

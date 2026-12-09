@@ -138,4 +138,39 @@ proof exists_infinite_primes:
       });
     }
   });
+
+  test('implicits nothing fixes are named where no type can be ascribed '
+      '(0.86.0)', () {
+    // `Elim`'s family `α` is fixed by no explicit argument it is applied
+    // to, and its type there, `α(Dflt)`, holds `Dflt`'s instance, left to
+    // Lean: no ascription can be printed, so the bare `Elim` read back
+    // fixes nothing (`Equiv.piUnique_symm_apply`'s `uniqueElim`).
+    const src = '''
+extern class Inh(α: Sort(u)) → Sort(max(1, u)) = Inhabited
+
+extern Dflt({α: Sort(u)}, self: Inh(α)) → α = Inhabited.default
+
+extern Elim({ι: Sort(u)}, {α: ι → Sort(v)}, a: Inh(ι), x: α((Dflt: ι)), i: ι) → α(i) = Elim
+
+theorem t(ι: Sort(u), inst: Inh(ι), β: ι → Sort(v)): Elim{ι := ι, α := β} = Elim{ι := ι, α := β}
+''';
+    final c = compileOne(src);
+    expectClean(c);
+    final m = moduleNamed(c, 'M');
+    final t = m.decls.whereType<IrTheorem>().single;
+    final printed = const ImportPrinter().print(
+      ImportedModule(
+        module: 'M',
+        externs: m.decls.whereType<IrExtern>().toList(),
+        theorems: [t.withProof(const IrTacticProof('rfl'))],
+        hashes: m.hashes,
+        problems: const [],
+        origins: const {},
+      ),
+    );
+    expect(printed, contains('Elim{ι := ι, α := β} = Elim{ι := ι, α := β}'));
+    final again = compileSources({'proj/M.prooflang': printed});
+    expectClean(again);
+    expect(moduleNamed(again, 'M').hashes[t.ref], m.hashes[t.ref]);
+  });
 }

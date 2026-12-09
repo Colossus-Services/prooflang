@@ -627,7 +627,10 @@ final class Unifier {
     for (var u = unfolding; u is IrLam; u = u.body) {
       arity++;
     }
-    return args.length >= arity ? head.ref : null;
+    if (args.length >= arity) return head.ref;
+    // Applied short of its unfolding, an extern stating both clauses may
+    // still reduce as a projection ([_unfold] then reduces it so).
+    return _projectionReduct(t) == null ? null : head.ref;
   }
 
   /// [t]'s field when [t] is a projection extern applied to its
@@ -651,9 +654,11 @@ final class Unifier {
   IrTerm _unfold(IrTerm t) {
     final (head, args) = appSpine(t);
     final unfolding = _unfoldingOf((head as IrConst).ref);
-    // A projection at its constructor (since 0.85.0): no unfolding, the
-    // field itself (its terms are the statement's, at its own levels).
-    if (unfolding == null) return _projectionReduct(t)!;
+    // A projection at its constructor (since 0.85.0): the field itself
+    // (its terms are the statement's, at its own levels), before any
+    // unfolding, which may be applied short ([_unfoldableHead]).
+    final reduct = _projectionReduct(t);
+    if (reduct != null || unfolding == null) return reduct!;
     var unfolded = flexibleLevels(unfolding);
     for (final a in args) {
       unfolded = IrApp(unfolded, a, span: t.span);
