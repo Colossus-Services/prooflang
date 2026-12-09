@@ -238,9 +238,12 @@ final class Unifier {
       unfoldingOf?.call(ref) ??
       (_reducibleOnly ? null : definitionUnfoldingOf?.call(ref));
 
-  /// The most unfoldings one [unify] call makes, across its recursion: a
-  /// transparent extern's body mentions only earlier declarations, so
-  /// unfolding terminates anyway; the bound keeps a long chain cheap.
+  /// The most unfoldings one [unify] call makes, across its recursion. A
+  /// non-recursive unfolding mentions only earlier declarations, so it
+  /// terminates anyway, and the bound keeps a long chain cheap. A
+  /// recursive extern's (since 0.88.0) unfolds only where its match
+  /// reduces, but an arm need not shrink its argument (`k + 1 ↦ F(k + 1)`
+  /// passes Lean's check): this bound is then what stops it.
   static const _maxUnfoldings = 32;
 
   /// Unfoldings left in the outermost [unify] call in progress (null when
@@ -713,6 +716,19 @@ final class Unifier {
     }
   }
 
+  /// The reduct [_unfoldableHead] last found for a recursive extern, with
+  /// the very term it was found for (since 0.88.0): [_unfold], which
+  /// follows on that term, reuses it instead of reducing the match again.
+  /// Overwritten by every [_unfoldableHead] call, so it never outlives an
+  /// assignment made in between; a term it was not found for misses it.
+  ({IrTerm term, IrTerm reduct})? _recursiveReductResolved;
+
+  /// Whether each constant's unfolding mentions the constant itself, by
+  /// constant: a recursive transparent extern's (`extern … unfolds to
+  /// match n: …`, since 0.88.0). Computed once per unifier, as
+  /// [_unfoldableHead] asks at every failed attempt.
+  final Map<ConstRef, bool> _recursiveUnfoldingsCache = {};
+
   /// The transparent extern or (since 0.78.0) unfoldable definition
   /// heading [t] (`c args…`, [_unfoldingOf] gives its unfolding), or null.
   /// For [_unfoldAndRetry].
@@ -727,6 +743,7 @@ final class Unifier {
   /// Since 0.85.0 also a projection extern applied to its constructor
   /// ([_projectionReduct]), which [_unfold] reduces.
   ConstRef? _unfoldableHead(IrTerm t) {
+    _recursiveReductResolved = null;
     final (head, args) = appSpine(t);
     if (head is! IrConst) return null;
     final unfolding = _unfoldingOf(head.ref);
@@ -737,10 +754,43 @@ final class Unifier {
     for (var u = unfolding; u is IrLam; u = u.body) {
       arity++;
     }
-    if (args.length >= arity) return head.ref;
+    // A recursive unfolding (since 0.88.0) only where its match reduces:
+    // unfolded at a variable, it would unfold again in its own arms. The
+    // reduct is kept for [_unfold], which follows on this very term.
+    if (args.length >= arity) {
+      if (!_isRecursiveUnfolding(head.ref, unfolding)) return head.ref;
+      final reduct = _recursiveReduct(unfolding, args);
+      if (reduct != null) {
+        _recursiveReductResolved = (term: t, reduct: reduct);
+        return head.ref;
+      }
+    }
     // Applied short of its unfolding, an extern stating both clauses may
     // still reduce as a projection ([_unfold] then reduces it so).
     return _projectionReduct(t) == null ? null : head.ref;
+  }
+
+  /// Whether [unfolding], [ref]'s, mentions [ref] (a recursive extern's,
+  /// whose body is a `match`). For [_unfoldableHead] and [_unfold].
+  bool _isRecursiveUnfolding(ConstRef ref, IrTerm unfolding) =>
+      _recursiveUnfoldingsCache[ref] ??= referencedConstants(unfolding)
+          .contains(ref);
+
+  /// A recursive [unfolding] applied to [args], its match reduced at
+  /// them by [matchReduct] (and any further arguments applied to the
+  /// arm's body), or null when the match does not reduce: what Lean's
+  /// unifier unfolds a structurally recursive definition to at a numeral
+  /// or a successor (`Nat.iterate f 0 a` to `a`). The elaborator lets
+  /// only a `match` mention its extern ([Unifier] docs), and the Lean
+  /// backend checks each arm (`split <;> rfl`). For [_unfoldableHead] and
+  /// [_unfold].
+  IrTerm? _recursiveReduct(IrTerm unfolding, List<IrTerm> args) {
+    final (body, rest) = appSpine(
+      whnf(mkApps(flexibleLevels(unfolding), args)),
+    );
+    if (body is! IrMatch) return null;
+    final reduct = matchReduct(body, isNat: _isNat, whnf: whnf);
+    return reduct == null ? null : mkApps(reduct, rest);
   }
 
   /// [t]'s field when [t] is a projection extern applied to its
@@ -769,6 +819,13 @@ final class Unifier {
     // unfolding, which may be applied short ([_unfoldableHead]).
     final reduct = _projectionReduct(t);
     if (reduct != null || unfolding == null) return reduct!;
+    // A recursive unfolding (since 0.88.0): its match reduced, the arm
+    // [_unfoldableHead] found.
+    if (_isRecursiveUnfolding(head.ref, unfolding)) {
+      final found = _recursiveReductResolved;
+      if (found != null && identical(found.term, t)) return found.reduct;
+      return _recursiveReduct(unfolding, args)!;
+    }
     var unfolded = flexibleLevels(unfolding);
     for (final a in args) {
       unfolded = IrApp(unfolded, a, span: t.span);

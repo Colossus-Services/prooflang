@@ -982,15 +982,21 @@ final class LeanToIr {
   /// is otherwise kept. For [convert].
   static List<IrExtern> _declarationOrder(List<IrExtern> externs) {
     final byRef = {for (final e in externs) e.ref: e};
-    Set<ConstRef> mentions(IrExtern e) => {
-      for (final p in e.params) ...referencedConstants(p.binder.type),
-      ...referencedConstants(e.type),
-      if (e.value != null) ...referencedConstants(e.value!),
-      // A projection after its constructor (since 0.85.0), which its
-      // clause names. No cycle: a constructor's type mentions its
-      // structure, never a projection of it.
-      ?e.projection?.constructor,
-    }..removeWhere((r) => !byRef.containsKey(r));
+    Set<ConstRef> mentions(IrExtern e) =>
+        {
+          for (final p in e.params) ...referencedConstants(p.binder.type),
+          ...referencedConstants(e.type),
+          if (e.value != null) ...referencedConstants(e.value!),
+          // A projection after its constructor (since 0.85.0), which its
+          // clause names. No cycle: a constructor's type mentions its
+          // structure, never a projection of it.
+          ?e.projection?.constructor,
+        }..removeWhere(
+          // Itself, in a recursive unfolding (since 0.88.0, a `match`'s
+          // arms), which is no cycle to break: the checker unfolds it only
+          // where the match reduces.
+          (r) => !byRef.containsKey(r) || (r == e.ref && e.value is IrMatch),
+        );
     // Whether [from] reaches [target] through the externs' mentions.
     bool reaches(ConstRef from, ConstRef target) {
       final seen = <ConstRef>{};
@@ -1070,10 +1076,15 @@ final class LeanToIr {
   /// Called by [convert] after every declaration is converted.
   IrTerm? _unfolding(IrExtern e) {
     final c = export.constants[e.leanName];
-    final value = c?.value;
-    if (c == null || value == null || c.kind != 'definition') return null;
+    if (c == null || c.kind != 'definition' || c.irreducible) return null;
+    // A structurally recursive definition (since 0.88.0): its equations as
+    // a `match`, whatever its compiled value.
+    if (c.equations case final equations?) {
+      return _equationsUnfolding(e, equations);
+    }
+    final value = c.value;
+    if (value == null) return null;
     // Lean does not unfold an irreducible definition (`rfl` fails on it).
-    if (c.irreducible) return null;
     if (_usesCompilationMachinery(value, e.leanName)) return null;
     final scope = _Scope();
     var body = value;
@@ -1086,6 +1097,118 @@ final class LeanToIr {
       );
       body = body.body;
     }
+    return _convertedUnfolding(() => _term(body, scope));
+  }
+
+  /// A structurally recursive extern's unfolding (since 0.88.0): a `match`
+  /// on the parameters at [equations]' discriminants, one arm per Lean
+  /// equation lemma (`Nat.iterate`'s `0 ↦ x`, `k + 1 ↦ NatIterate(op, k,
+  /// op(x))`), converted under the extern's parameters as [_unfolding]'s
+  /// body is. Each arm's pattern variables are typed by its body's λ
+  /// binders (its patterns' are the same). Null when an equation is not
+  /// over all the parameters, or does not convert. Lean checks the arms
+  /// (`lean_codegen.dart`'s `split <;> rfl`). For [_unfolding].
+  IrTerm? _equationsUnfolding(IrExtern e, LeanEquations equations) {
+    final n = e.params.length;
+    if (equations.discriminants.any((i) => i >= n)) return null;
+    // [x] past the parameters' and [vars] more λs, or null.
+    LeanExpr? peel(LeanExpr x, int vars) {
+      for (var i = 0; i < n + vars; i++) {
+        if (x is! LeanLam) return null;
+        x = x.body;
+      }
+      return x;
+    }
+
+    return _convertedUnfolding(() {
+      final arms = <IrMatchArm>[];
+      for (final arm in equations.arms) {
+        final scope = _Scope();
+        var body = arm.body;
+        // The parameters under the extern's own names (not the Lean λs'),
+        // which the printer writes: an arm variable is then named apart
+        // from them, and never captures one (`a` against a parameter `a`).
+        for (final p in e.params) {
+          if (body is! LeanLam) throw const _Unsupported('equation arity');
+          scope.push(
+            p.binder.name,
+            p.binder.type,
+            instance: p.kind == ContextKind.instance,
+          );
+          body = body.body;
+        }
+        final vars = <IrBinder>[];
+        for (var i = 0; i < arm.vars; i++) {
+          if (body is! LeanLam) throw const _Unsupported('equation arity');
+          final type = _term(body.type, scope);
+          vars.add(IrBinder(scope.push(body.name, type), type));
+          body = body.body;
+        }
+        if (arm.patterns.length != equations.discriminants.length) {
+          throw const _Unsupported('equation patterns');
+        }
+        final patterns = [
+          for (final p in arm.patterns)
+            _term(
+              peel(p, arm.vars) ?? (throw const _Unsupported('pattern')),
+              scope,
+            ),
+        ];
+        // Only patterns the checker reduces (`matchReduct`: a variable, a
+        // numeral, `p + c` at ℕ). A constructor pattern's arms (`List`'s
+        // `cons`) would never unfold, yet add a `split <;> rfl` check.
+        bool isNat(IrTerm t) => t is IrConst && t.ref == Prelude.nat.ref;
+        bool reducible(IrTerm p) => switch (p) {
+          IrBVar(:final index) => index < arm.vars,
+          IrNatLit(:final type) => isNat(type),
+          IrBinary(
+            op: IrBinaryOp.add,
+            :final left,
+            right: IrNatLit(:final type),
+          ) =>
+            isNat(type) && reducible(left),
+          _ => false,
+        };
+        if (!patterns.every(reducible)) {
+          throw const _Unsupported('equation pattern');
+        }
+        // The arm's variables must be its patterns' own, first met in
+        // their binder order: the elaborator binds a pattern's names as it
+        // meets them. An equation with more binders (a hypothesis, as an
+        // overlapping pattern's has) has no such arm.
+        final met = <int>[];
+        for (final p in patterns) {
+          visitTerm(p, (t, d) {
+            if (t is IrBVar && t.index >= d && t.index - d < arm.vars) {
+              final v = arm.vars - 1 - (t.index - d);
+              if (!met.contains(v)) met.add(v);
+            }
+          });
+        }
+        for (var i = 0; i < arm.vars; i++) {
+          if (met.length != arm.vars || met[i] != i) {
+            throw const _Unsupported('equation variables');
+          }
+        }
+        arms.add(IrMatchArm(vars, patterns, _term(body, scope)));
+      }
+      return IrMatch(
+        [
+          for (final i in equations.discriminants)
+            IrBVar(n - 1 - i, e.params[i].binder.name),
+        ],
+        arms,
+        e.type,
+      );
+    });
+  }
+
+  /// [convert] (an extern's unfolding, [_unfolding]'s or
+  /// [_equationsUnfolding]'s) run with [_convertingUnfolding] set, or null
+  /// when it is not given: it does not convert, marks a class among the
+  /// externs already there, or mentions an imported definition. What it
+  /// added to the externs is then removed.
+  IrTerm? _convertedUnfolding(IrTerm Function() convert) {
     final classesBefore = {..._classExterns};
     // An unfolding may add inductive types as externs ([_extern], since
     // 0.73.0); one not given adds none.
@@ -1098,7 +1221,7 @@ final class LeanToIr {
 
     _convertingUnfolding = true;
     try {
-      final converted = _term(body, scope);
+      final converted = convert();
       // Converting it marked a class among the externs already there: the
       // declarations' binders would read otherwise than they were
       // converted. Not given. (An extern it added may be one from the

@@ -667,10 +667,16 @@ final class _ModuleWriter {
           // Lean confirms the constant is definitionally that term.
           // Parenthesized: `=` binds tighter than a connective at the
           // unfolding's top (`a ∧ ¬b ∨ b ∧ ¬a`).
+          // A recursive one (since 0.88.0, a `match` mentioning the extern)
+          // is no definitional equation at a variable (a structurally
+          // recursive `def` unfolds only at a constructor): Lean checks
+          // each arm, the match split at its patterns, by `rfl` — the
+          // equations the checker reduces by.
           if (value != null) {
+            final recursive = referencedConstants(value).contains(d.ref);
             _line('example$binders :');
             _line('    ($applied : $typeText) = (${_term(value, scope)}) :=');
-            _line('  rfl');
+            _line(recursive ? '  by split <;> rfl' : '  rfl');
           }
           // Its projection (since 0.85.0), which the checker reduced by.
           if (projection != null) {
@@ -2199,7 +2205,12 @@ final class _ModuleWriter {
       (_isAtomic(t) || t is IrApp) ? _term(t, s) : '(${_term(t, s)})';
 
   String _const(ConstRef ref, _Scope s) {
-    if (ref == _current) return LeanNames.component(ref.name);
+    // The declaration being generated, recursively: its Lean name, except
+    // an extern's (whose recursive unfolding, since 0.88.0, mentions it),
+    // which has no declaration of its own but the Lean constant.
+    if (ref == _current && gen.externOf(ref) == null) {
+      return LeanNames.component(ref.name);
+    }
     final String leanName;
     if (Prelude.byRef(ref) case final std?) {
       leanName = std.leanName;

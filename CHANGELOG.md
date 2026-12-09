@@ -1,3 +1,41 @@
+## 0.88.0
+
+Recursive externs: 2064 theorems across seventeen modules (2063), each
+verified by Lean; every theorem of `Logic.Function.Iterate`.
+
+- **Recursive externs** (`language_spec.md` §4): `extern … unfolds to
+  match n: 0 ↦ a; k + 1 ↦ NatIterate(op, k, op(a))`, a `match` whose arms
+  mention the extern, states a structurally recursive Lean definition's
+  equations. The checker unfolds it only where the match reduces at the
+  arguments (`matchReduct`: variables, numerals and `p + c` at ℕ), so
+  `NatIterate(f, 0, x)` is `x` and a variable count stays as it is. The
+  generated Lean checks every arm, `by split <;> rfl`. A self-reference
+  outside a `match` is `PL3008`, with an extern's reason.
+- **The importer writes them:** the exporter sends a structurally
+  recursive definition's equation lemmas as `match` arms (`equations`:
+  `Nat.iterate.eq_1`, `eq_2`, generated in `MetaM`, so it now loads the
+  environment extensions), and `import-lean` gives its extern that body.
+  `Function.Iterate.rec_zero`, whose statement holds only once `f^[0] a`
+  unfolds to `a`, imports and verifies, online and offline.
+- Two refusals are left in the suite: `Nat.factorial`, by design, and
+  `Equiv.setSubtypeComm_apply`.
+- **Review fixes:**
+  - **No capture:** an imported arm's variables are named apart from the
+    extern's own parameter names, not Lean's λ names. Before, a variable
+    could print as a parameter's name (`a + 1 ↦ H(a, a)`), and the
+    unfolding was lost to the self-check.
+  - Only arms the checker reduces are imported (variables, numerals,
+    `p + c` at ℕ). An arm with a constructor pattern, or a variable its
+    patterns do not bind, leaves the extern opaque, as before.
+  - The extern in a matched value (`match F(n):`) is refused, so only an
+    arm can recurse; an arm that does not shrink is bounded by the
+    unifier's unfolding budget (documented).
+  - A self-reference in an extern's signature keeps its former message.
+  - The exporter loads the environment extensions only with `--values`,
+    and reports an equation it could not generate on stderr.
+  - The unifier reuses the reduct it found when it unfolds.
+- Tests.
+
 ## 0.87.0
 
 A larger suite: 2063 theorems across seventeen modules (1892 across

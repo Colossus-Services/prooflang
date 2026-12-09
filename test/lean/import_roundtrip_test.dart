@@ -243,7 +243,10 @@ void main() {
     'Mathlib.Data.Sum.Basic': (theorems: 52, definitions: 0),
     // Since 0.87.0: 40 of its 41 theorems. Not `Function.Iterate.rec_zero`:
     // `f^[0] a` is `a` only by unfolding `Nat.iterate`'s recursion.
-    'Mathlib.Logic.Function.Iterate': (theorems: 40, definitions: 0),
+    // 41 since 0.88.0, every theorem of the module: a structurally
+    // recursive definition is an extern unfolding to its equations
+    // (`NatIterate … unfolds to match n: 0 ↦ a'; k + 1 ↦ …`).
+    'Mathlib.Logic.Function.Iterate': (theorems: 41, definitions: 0),
     // Since 0.87.0: every theorem and definition of the module.
     'Mathlib.Data.Sigma.Basic': (theorems: 35, definitions: 4),
   };

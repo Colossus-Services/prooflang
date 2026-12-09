@@ -115,7 +115,11 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     mutual one never. Since 0.85.0 also a *projection extern* (`extern …
     projects field N of Ctor`) applied to its constructor, which reduces
     to the field (`PLiftDown(PLiftUp(x))` is `x`), as Lean's projections
-    do at any transparency, instance search included.
+    do at any transparency, instance search included. Since 0.88.0 also a
+    *recursive extern* (`unfolds to match n: …` mentioning itself), but
+    only where its match reduces at the arguments (`NatIterate(f, 0, x)`
+    is `x`; at a variable `n` it does not unfold), as Lean's unifier
+    unfolds a structurally recursive definition at a constructor.
   - (Since 0.87.0) *A bounded quantifier* `∀ a ∈ S: P` meets its
     unbounded form `∀ a: T: a ∈ S → P` (`∃` likewise, with `∧`), as the
     binder notation is defined and the semantic hash reads it.

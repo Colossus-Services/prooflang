@@ -360,6 +360,14 @@ The steps:
      (`OrderDual`), a concrete one (`⇑e` of an `Equiv` stays the coercion,
      as Mathlib states it). Each definition unfolded is instantiated at the
      use's universe levels.
+   - **Recursive unfoldings** (since 0.88.0). The exporter sends a
+     structurally recursive definition's equation lemmas (`Nat.iterate.eq_1`,
+     `eq_2`, generated in `MetaM`) as `match` arms: the *discriminants* are
+     the parameters some equation does not take as a plain variable, and
+     each arm's patterns and body come closed over the parameters and the
+     arm's own variables (`"equations"`). Its extern then unfolds to that
+     `match` (`language_spec.md` §4, recursive externs); its compiled
+     `brecOn` value would not convert.
    - **Stated instances** (since 0.75.0; refused before). An instance
      argument is a hole, left to Lean's search, unless search may find
      another: one built from the arguments (`Subtype.semilatticeSup
