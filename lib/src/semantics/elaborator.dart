@@ -241,6 +241,12 @@ final class _ModuleElaborator {
   ConstRef? _selfRef;
   IrTerm? _selfType;
   bool _usedSelf = false;
+
+  /// Whether an extern's unfolding is being elaborated (since 0.88.0):
+  /// a reference to itself outside a `match` unfolding is then refused
+  /// with an extern's reason ([_resolveName]). Set by [_elabExtern] while
+  /// it elaborates the unfolding, reset by [_begin].
+  bool _elaboratingExtern = false;
   bool _deferredReported = false;
   String? _currentName;
 
@@ -429,6 +435,7 @@ final class _ModuleElaborator {
     _selfRef = null;
     _selfType = null;
     _usedSelf = false;
+    _elaboratingExtern = false;
     _deferredReported = false;
     _currentName = name;
   }
@@ -548,14 +555,42 @@ final class _ModuleElaborator {
   /// (`lean_codegen.dart` emits the check).
   ///
   /// Its unfolding (`unfolds to body`, since 0.65.0) is elaborated at the
-  /// declared type, as a definition's body is; it cannot mention the
-  /// extern itself (it is not registered yet), so unfolding terminates.
+  /// declared type, as a definition's body is. It may mention the extern
+  /// itself only as a `match` (since 0.88.0: `unfolds to match n: 0 ↦ a;
+  /// k + 1 ↦ NatIterate(op, k, op(a))`, a structurally recursive Lean
+  /// definition's equations), which the unifier unfolds only where the
+  /// match reduces; anywhere else the name is refused, as a definition
+  /// without a declared type's is, and in the matched values too (`match
+  /// F(n):` would unfold to itself before any arm). An arm that does not
+  /// shrink its argument (`k + 1 ↦ F(k + 1)`) is no error: Lean's check
+  /// holds for it, and the unifier's unfolding budget bounds it.
   IrExtern _elabExtern(ExternDecl d, ConstRef ref) {
     final params = _pushParams(d.params, signature: [d.type]);
     final type = _elabType(d.type).term;
+    if (d.unfolding is MatchExpr) {
+      _selfRef = ref;
+      _selfType = closePi(
+        _telescope(params),
+        _abstractAll(type, [for (final l in params) l.fvar.id]),
+      );
+    }
+    // Only the unfolding's self-references get an extern's reason: one in
+    // the signature is refused as before (no `match` would help there).
+    _elaboratingExtern = true;
     final unfolding = d.unfolding == null
         ? null
         : _elab(d.unfolding!, expected: type).term;
+    _elaboratingExtern = false;
+    _selfRef = null;
+    if (unfolding is IrMatch &&
+        unfolding.scrutinees.any((s) => referencedConstants(s).contains(ref))) {
+      _fail(
+        TypeCodes.recursionNeedsType,
+        d.unfolding!.span,
+        "'${d.name.name}' refers to itself in a matched value: only its "
+        "match's arms may, so that unfolding it decides an arm first",
+      );
+    }
     _defaultLiterals();
     final ids = [for (final l in params) l.fvar.id];
     return IrExtern(
@@ -4015,6 +4050,16 @@ final class _ModuleElaborator {
       if (_selfRef != null) {
         _usedSelf = true;
         return _ResolvedSelf(_selfRef!, _selfType!);
+      }
+      // An extern's (since 0.88.0): only a `match` unfolding may recurse.
+      if (_elaboratingExtern) {
+        _fail(
+          TypeCodes.recursionNeedsType,
+          span,
+          "'$name' refers to itself: an extern's unfolding may mention it "
+          'only as a `match`, whose arms the checker unfolds where it reduces',
+          hints: ['write `unfolds to match n: 0 ↦ …; k + 1 ↦ …`'],
+        );
       }
       _fail(
         TypeCodes.recursionNeedsType,

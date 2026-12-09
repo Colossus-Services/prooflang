@@ -416,6 +416,17 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   each of which needs a look of its own. These two modules are the next
   coverage targets.
 
+**Done in 0.88.0:**
+- Recursive externs, `extern … unfolds to match n: …` with arms that
+  mention the extern. The checker unfolds one only where its match
+  reduces (`NatIterate(f, 0, x)` is `x`), and Lean checks each arm with
+  `split <;> rfl`. The exporter sends a structurally recursive
+  definition's equation lemmas, from which `import-lean` writes the body.
+- `Function.Iterate.rec_zero` imports: every theorem of
+  `Logic.Function.Iterate` (41).
+- 2064 theorems across seventeen modules. Two refusals are left:
+  `Nat.factorial`, by design, and `Equiv.setSubtypeComm_apply`.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of
@@ -423,8 +434,9 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   search at a local family (`Function.update`'s `DecidableEq(α)`)
 - a kernel projection of a proof of `∃` (`h.1`, at a membership in a set
   builder: `Equiv.setSubtypeComm_apply`)
-- a recursive definition unfolded at a literal (`Nat.iterate f 0 a` as
-  `a`: `Function.Iterate.rec_zero`)
+- a recursive extern's arms with constructor patterns (only ℕ's reduce),
+  and recursive ProofLang definitions unfolded at a constructor as
+  recursive externs are
 - the refusals of `Mathlib.Logic.Equiv.Set` and `Data.Set.Image`
 - `imax` levels that do not reduce
 - a theorem whose universe level its use loses (`ULift.down_up`, so

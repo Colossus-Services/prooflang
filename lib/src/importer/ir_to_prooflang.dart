@@ -724,9 +724,38 @@ final class ImportPrinter {
           Binder(_s, [_id(binder.name)], BinderKind.typed, domain),
           _expr(body, inner),
         );
+      // A recursive extern's unfolding (since 0.88.0): `match n:` with an
+      // arm per Lean equation (`0 ↦ x`, `k + 1 ↦ …`).
+      case IrMatch(:final scrutinees, :final arms):
+        return MatchExpr(
+          _s,
+          [for (final x in scrutinees) _expr(x, scope)],
+          [for (final arm in arms) _matchArm(arm, scope)],
+        );
       default:
         throw UnprintableIrError('no ProofLang spelling for ${t.runtimeType}');
     }
+  }
+
+  /// One arm of an [IrMatch] for [_expr]: its variables in scope under
+  /// their own names (which the importer keeps apart from the extern's
+  /// parameters, `LeanToIr._equationsUnfolding`), bound where its patterns
+  /// mention them, as
+  /// the elaborator binds a pattern's names; several patterns as a tuple,
+  /// one per matched value. The variables must appear in the patterns in
+  /// their own order for the arm to read back so, which the self-check
+  /// confirms (an importer arm's do: Lean's equation binders).
+  MatchArm _matchArm(IrMatchArm arm, _Scope scope) {
+    final inner = scope.copy();
+    for (final v in arm.vars) {
+      inner.push(v.name, v.type);
+    }
+    final patterns = [for (final p in arm.patterns) _expr(p, inner)];
+    return MatchArm(
+      _s,
+      patterns.length == 1 ? patterns.single : TupleExpr(_s, patterns),
+      _expr(arm.body, inner),
+    );
   }
 
   /// Whether [t] is plainly a type, not a proposition, without typing it:

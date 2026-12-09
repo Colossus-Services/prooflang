@@ -301,6 +301,34 @@ Notes:
       the module, like a wrong type does.
     - The body is not part of the extern's identity: its semantic hash
       leaves it out.
+  - **Recursive externs** (since 0.88.0) are transparent externs whose
+    body is a `match` that mentions the extern itself. They state a
+    structurally recursive Lean definition's equations:
+
+    ```
+    extern NatIterate({α: Sort(u)}, op: α → α, n ∈ ℕ, a: α) → α = Nat.iterate unfolds to match n:
+        0 ↦ a
+        k + 1 ↦ NatIterate(op, k, op(a))
+    ```
+
+    - Only a `match` body's arms may mention the extern, not its matched
+      values. Anywhere else the name is `PL3008`, as for a definition
+      without a declared result type. An arm that does not shrink its
+      argument is accepted (Lean's check holds for it); the checker's
+      unfolding budget stops it.
+    - The type checker unfolds the extern only where the match reduces:
+      every arm up to the chosen one is decided by the arguments.
+      `NatIterate(f, 0, x)` is `x`, `NatIterate(f, 2, x)` is `f(f(x))`,
+      and `NatIterate(f, n + 1, x)` is `NatIterate(f, n, f(x))`. At a
+      variable `n` the extern stays as it is, so unfolding terminates.
+    - The patterns it reduces are those at ℕ: variables, numerals and
+      `p + c`. Arms with constructor patterns do not reduce yet.
+    - The generated Lean checks every arm (`by split <;> rfl`): at a
+      variable the equation is no definitional one, but each arm is at
+      its pattern. A wrong arm fails the module.
+    - `import-lean` writes such a body for a structurally recursive Lean
+      definition, from its equation lemmas (`Nat.iterate.eq_1`, `eq_2`),
+      when every arm is one the checker reduces.
   - **Projection externs** (since 0.85.0) state that the Lean constant is
     a structure's projection function: `extern PLiftDown({α: Sort(u)},
     self: PLift(α)) → α = PLift.down projects field 1 of PLiftUp`.

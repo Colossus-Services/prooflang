@@ -495,6 +495,104 @@ IrTerm? projectionReduct(
   return reduct;
 }
 
+/// The body of the first arm of [m] whose patterns match its scrutinees
+/// (since 0.88.0), its pattern variables instantiated; null when that arm
+/// cannot be decided: a scrutinee neither a numeral nor `t + c` where an
+/// earlier or this arm's pattern needs one (`k + 1` against a variable
+/// `n`), or a pattern other than a variable, a numeral or `p + c` at ℕ
+/// (constructor patterns are not reduced yet). Lean's ι-reduction of the
+/// match at those patterns, which its unifier performs too.
+///
+/// [isNat] tells ℕ's type (literal patterns of another type do not reduce
+/// here); [whnf], if given, reads each scrutinee first. Used by the
+/// unifier to unfold a recursive transparent extern (`Nat.iterate f 0 a`
+/// as `a`) only where its match reduces.
+IrTerm? matchReduct(
+  IrMatch m, {
+  required bool Function(IrTerm type) isNat,
+  IrTerm Function(IrTerm)? whnf,
+}) {
+  IrTerm read(IrTerm t) => whnf == null ? t : whnf(t);
+
+  // A scrutinee as `base + offset`, base null for a numeral.
+  (IrTerm?, BigInt) decompose(IrTerm s) {
+    final x = read(s);
+    if (x case IrNatLit(:final value, :final type) when isNat(type)) {
+      return (null, value);
+    }
+    if (x case IrBinary(op: IrBinaryOp.add, :final left, :final right)) {
+      if (read(right) case IrNatLit(:final value, :final type)
+          when isNat(type)) {
+        final (base, offset) = decompose(left);
+        return (base, offset + value);
+      }
+    }
+    return (x, BigInt.zero);
+  }
+
+  arms:
+  for (final arm in m.arms) {
+    final n = arm.vars.length;
+    final bound = List<IrTerm?>.filled(n, null);
+    // True: matches; false: does not; null: undecided (stuck).
+    bool? matches(IrTerm pattern, IrTerm scrutinee) {
+      switch (pattern) {
+        case IrBVar(:final index) when index < n:
+          bound[n - 1 - index] = scrutinee;
+          return true;
+        case IrNatLit(:final value, :final type) when isNat(type):
+          final (base, offset) = decompose(scrutinee);
+          if (base == null) return offset == value;
+          // `t + 2` is never 1, but may be 2.
+          return offset > value ? false : null;
+        case IrBinary(
+              op: IrBinaryOp.add,
+              :final left,
+              right: IrNatLit(value: final c, :final type),
+            )
+            when isNat(type):
+          final (base, offset) = decompose(scrutinee);
+          if (offset < c) return base == null ? false : null;
+          final rest = offset - c;
+          final IrTerm remainder = base == null
+              ? IrNatLit(rest, type)
+              : rest == BigInt.zero
+              ? base
+              : IrBinary(IrBinaryOp.add, base, IrNatLit(rest, type));
+          return matches(left, remainder);
+        default:
+          return null;
+      }
+    }
+
+    for (var i = 0; i < arm.patterns.length; i++) {
+      final r = matches(arm.patterns[i], m.scrutinees[i]);
+      if (r == null) return null;
+      if (!r) continue arms;
+    }
+    if (bound.contains(null)) return null;
+    return _instantiateArm(arm.body, bound.cast<IrTerm>());
+  }
+  return null;
+}
+
+/// [body] (a match arm's, under its [values].length pattern variables,
+/// the last one BVar 0) with every pattern variable replaced by its value
+/// (outermost first) at once: a value with loose bound variables (one
+/// matched under a binder) keeps pointing at its binders, which replacing
+/// them one at a time with [instantiate] would not. For [matchReduct].
+IrTerm _instantiateArm(IrTerm body, List<IrTerm> values) {
+  final n = values.length;
+  return transformTerm(body, (t, d) {
+    if (t is IrBVar && t.index >= d) {
+      final k = t.index - d;
+      if (k < n) return shiftLooseBVars(values[n - 1 - k], d);
+      return IrBVar(t.index - n, t.name, span: t.span);
+    }
+    return null;
+  });
+}
+
 /// Builds `head a₁ … aₙ`.
 IrTerm mkApps(IrTerm head, Iterable<IrTerm> args) {
   var t = head;

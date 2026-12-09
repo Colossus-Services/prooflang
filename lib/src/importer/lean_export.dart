@@ -498,6 +498,12 @@ final class LeanDecl {
   /// projections included.
   final ({String constructor, int params, int field})? projection;
 
+  /// A structurally recursive definition's equation lemmas as the arms of
+  /// a `match` over its parameters (since 0.88.0, `Nat.iterate`), which
+  /// the importer gives its extern as a recursive unfolding. Null for any
+  /// other constant, and without `--values`.
+  final LeanEquations? equations;
+
   LeanDecl({
     required this.name,
     required this.kind,
@@ -510,12 +516,30 @@ final class LeanDecl {
     this.irreducible = false,
     this.instanceReducible = false,
     this.projection,
+    this.equations,
   }) : levelParams = List.unmodifiable(levelParams);
 
   static LeanDecl fromJson(Map<String, Object?> j) {
     final r = j['range'] as Map?;
     final p = j['projection'] as Map?;
+    final eqs = j['equations'] as Map?;
     return LeanDecl(
+      equations: eqs == null
+          ? null
+          : LeanEquations(
+              [for (final d in eqs['discriminants'] as List) d as int],
+              [
+                for (final a in (eqs['arms'] as List).cast<Map>())
+                  (
+                    vars: a['vars'] as int,
+                    patterns: [
+                      for (final p in a['patterns'] as List)
+                        LeanExpr.fromJson(p),
+                    ],
+                    body: LeanExpr.fromJson(a['body']),
+                  ),
+              ],
+            ),
       name: j['name'] as String,
       kind: j['kind'] as String,
       levelParams: [for (final l in j['levelParams'] as List) l as String],
@@ -542,6 +566,24 @@ final class LeanDecl {
             ),
     );
   }
+}
+
+/// A structurally recursive definition's equations as `match` arms (since
+/// 0.88.0; `ProofLangExport.lean`'s `equationArms`). [discriminants] are
+/// the parameters' positions (from 0) the match is on, ascending. Each
+/// arm's patterns (one per discriminant) and body are closed, `λ params
+/// vars, e`: the definition's parameters, then the arm's [vars] pattern
+/// variables.
+@immutable
+final class LeanEquations {
+  final List<int> discriminants;
+  final List<({int vars, List<LeanExpr> patterns, LeanExpr body})> arms;
+
+  LeanEquations(
+    List<int> discriminants,
+    List<({int vars, List<LeanExpr> patterns, LeanExpr body})> arms,
+  ) : discriminants = List.unmodifiable(discriminants),
+      arms = List.unmodifiable(arms);
 }
 
 /// One exporter run: the requested declarations and every constant their
