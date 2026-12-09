@@ -1,3 +1,30 @@
+## 0.90.0
+
+Images of sets: 2440 theorems across nineteen modules (2132 across
+eighteen), each verified by Lean.
+
+- **`Mathlib.Data.Set.Image` in the round-trip suite:** 308 of its 312
+  theorems (0.88.0 imported 152).
+- **One identity for an extern a prelude entry stands for**
+  (`Prelude.identityOfExtern`): the importer now hashes an extern it
+  declares for such a constant at the entry's type (`Set.image` applied
+  short, `SetImage(f)`) as the entry, as the elaborator already read the
+  printed extern. Before, the two hashes differed, and the self-check
+  refused every theorem mentioning `Set.image f` unapplied
+  (`Set.image_injective`, `image_comp_eq`, `monotone_image`: 18 of the
+  module's).
+- Left, measured (`roadmap.md`): 4 of the module's theorems.
+- **Review fixes:**
+  - `closePi` is in the IR layer (`ir_ops.dart`), shared by the
+    elaborator and the importer, so both close an extern's type alike.
+  - Reading a membership's collections refunds the unfoldings it spent
+    when it reduces neither, leaving the later fallbacks their budget.
+  - Known limit, restated: membership in a `Set` operation reads Lean's
+    global instance, so a local `Insert`/`Singleton`/`Compl` instance on
+    `Set` is not told apart (the generated Lean then rejects the
+    statement); no suite module declares one.
+- Tests.
+
 ## 0.89.0
 
 Equivalences of sets: 2132 theorems across eighteen modules (2064 across

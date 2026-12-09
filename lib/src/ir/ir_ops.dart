@@ -2,6 +2,7 @@
 // This code is governed by the Apache License, Version 2.0.
 // Please refer to the LICENSE and AUTHORS files for details.
 
+import 'ir_decl.dart';
 import 'ir_term.dart';
 
 /// Callback for [transformTerm]: return a replacement for [term] found under
@@ -591,6 +592,21 @@ IrTerm _instantiateArm(IrTerm body, List<IrTerm> values) {
     }
     return null;
   });
+}
+
+/// `(x₁ : T₁) → … → body` from a telescope (instance entries become
+/// instance-implicit binders). In the IR layer (since 0.90.0; in the
+/// environment before) so the elaborator and the importer close an
+/// extern's type alike, which `Prelude.identityOfExtern` compares.
+IrTerm closePi(List<IrContextEntry> entries, IrTerm body) {
+  var result = body;
+  for (final e in entries.reversed) {
+    final info = e.kind == ContextKind.instance
+        ? BinderInfo.instance
+        : e.binder.info;
+    result = IrPi(IrBinder(e.binder.name, e.binder.type, info: info), result);
+  }
+  return result;
 }
 
 /// Builds `head a₁ … aₙ`.

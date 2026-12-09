@@ -430,11 +430,18 @@ final class Unifier {
     // a decidability instance's type meets it (`Decidable (p a)` against
     // `Decidable (a ∈ {x | p x})`). A fallback, not [whnf]: a term built
     // from a normal form keeps the membership a statement wrote.
+    // Reading the collections may spend unfoldings ([_headUnfolded]):
+    // refunded when neither membership is one it reduces, so a reading
+    // that found nothing leaves the later fallbacks their budget. Not after
+    // a failed retry, whose own unfoldings bound the search.
+    final budget = _unfoldingsLeft;
     final xMember = _memberOfBuilder(x);
     final yMember = xMember == null ? _memberOfBuilder(y) : null;
     if (xMember != null || yMember != null) {
       if (_unify(xMember ?? x, yMember ?? y)) return true;
       meta.rollback(mark);
+    } else {
+      _unfoldingsLeft = budget;
     }
     // A bounded quantifier is its unbounded form (since 0.87.0), as the
     // binder notation is defined and the semantic hash reads it

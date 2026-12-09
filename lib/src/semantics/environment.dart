@@ -234,16 +234,3 @@ final class Environment {
       ? 'std:${ref.name}'
       : (hashes[ref] ?? 'unhashed:${ref.qualified}');
 }
-
-/// `(x₁ : T₁) → … → body` from a telescope (instance entries become
-/// instance-implicit binders).
-IrTerm closePi(List<IrContextEntry> entries, IrTerm body) {
-  var result = body;
-  for (final e in entries.reversed) {
-    final info = e.kind == ContextKind.instance
-        ? BinderInfo.instance
-        : e.binder.info;
-    result = IrPi(IrBinder(e.binder.name, e.binder.type, info: info), result);
-  }
-  return result;
-}

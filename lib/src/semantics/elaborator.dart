@@ -506,16 +506,8 @@ final class _ModuleElaborator {
   /// stays an extern, as the importer hashes it (it maps only `max{i}(a,
   /// b)` to the form; `Pi.sup_apply`'s over-applied `Max.max` is an
   /// extern).
-  static String? _stdIdentityOfExtern(IrDecl decl, IrTerm type) {
-    if (decl is! IrExtern) return null;
-    for (final e in Prelude.entries) {
-      if (Prelude.instanceForms.containsValue(e)) continue;
-      if (e.leanName == decl.leanName && e.type == type) {
-        return 'std:${e.ref.name}';
-      }
-    }
-    return null;
-  }
+  static String? _stdIdentityOfExtern(IrDecl decl, IrTerm type) =>
+      decl is IrExtern ? Prelude.identityOfExtern(decl.leanName, type) : null;
 
   // =====================================================================
   // Diagnostics helpers

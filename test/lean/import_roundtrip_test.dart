@@ -256,6 +256,14 @@ void main() {
     // `∈`). Not (27): an instance built from the arguments at `∈` (4),
     // and mismatches each needing its own look (`roadmap.md`).
     'Mathlib.Logic.Equiv.Set': (theorems: 68, definitions: 8),
+    // Since 0.90.0 (0.88.0 imported 152 of its theorems): as Equiv.Set
+    // (`setImage`, membership in set operations), and a constant a prelude
+    // entry stands for, declared as an extern where it is applied short
+    // (`Set.image f`, so `Injective(SetImage(f))`), has the entry's
+    // identity, as the elaborator gives it. Not (4): a subtype's coercion
+    // ascribed at `Subtype` where Lean has `Set.Elem`, `Quotient.mk'`'s
+    // range, an instance at a subtype of a range.
+    'Mathlib.Data.Set.Image': (theorems: 308, definitions: 0),
   };
 
   group('round trip', skip: skip, () {
