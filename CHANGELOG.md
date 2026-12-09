@@ -19,6 +19,17 @@ Terms as Lean elaborates them: 2450 theorems across nineteen modules
   `Subtype(…)` (`Equiv.Set.univ_apply`).
 - `Logic.Equiv.Set`: 77 theorems (69). `Data.Set.Image`: 309 (308).
 - Left, measured (`roadmap.md`).
+- **Review fixes:**
+  - **In the call's own scope:** only a call gives its own postponed
+    instances, so one is never elaborated under the binders of a λ that
+    is its argument (`useC{x}(λ x: ℕ ↦ idN(x))` read the λ's `x`).
+  - A failed call drops the instances it postponed, so a structured
+    proof's next step is not refused for them.
+  - An instance whose metavariable the next argument's type mentions is
+    given before that argument, which would otherwise solve it with its
+    own instance in place of the stated one.
+  - A constant pattern solution takes its metavariable's binder types
+    only when they are solved.
 - Tests.
 
 ## 0.91.0

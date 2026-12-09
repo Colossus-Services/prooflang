@@ -1160,7 +1160,12 @@ final class Unifier {
       var type = meta.typeOf(mvar.id);
       for (var i = 0; i < n; i++) {
         final pi = type == null ? null : whnf(meta.instantiate(type));
-        if (pi is! IrPi) break;
+        // Only a solved binder type: an open one (`?β : ?α → Type`, from
+        // an implicit not solved yet) would leave the solution, and so
+        // the term, undetermined where the local's type determines it.
+        if (pi is! IrPi || containsMVar(meta.instantiate(pi.binder.type))) {
+          break;
+        }
         binders.add(IrBinder('x', pi.binder.type));
         type = pi.body;
       }

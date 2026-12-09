@@ -29,7 +29,8 @@ extern coe({F: Type}, {α: Type}, i: D(F, α), e: F, x: α) → ℕ = coe
   /// Theorem `t`'s statement as the IR printer writes it.
   String statementOf(String theorem) {
     final c = compileOne('$declarations\n$theorem');
-    expectClean(c);
+    // Errors only: a test shadows a name on purpose (PL2014, a warning).
+    expect(c.hasErrors, isFalse, reason: '${c.diagnostics}');
     final t = declNamed(c, 'M', 't') as IrTheorem;
     return const IrPrinter().term(t.statement);
   }
@@ -50,6 +51,19 @@ extern coe({F: Type}, {α: Type}, i: D(F, α), e: F, x: α) → ℕ = coe
         'theorem t(i: D(ℕ, Wrap(ℕ)), e ∈ ℕ, x ∈ ℕ): coe{i}(e, x) = 0\n',
       ),
       contains('coe(ℕ, Wrap(ℕ)'),
+    );
+  });
+
+  test("an inner call never gives an outer call's instance", () {
+    // `x` is the instance, and also the λ's own binder: the instance must
+    // be read in the call's scope, not under the λ (where `idN(x)` is a
+    // call of its own).
+    expect(
+      statementOf(
+        'extern idN(n ∈ ℕ) → ℕ = idN\n\n'
+        'theorem t(x: C(ℕ)): useC{x}(λ x: ℕ ↦ idN(x))\n',
+      ),
+      contains('useC(ℕ'),
     );
   });
 
