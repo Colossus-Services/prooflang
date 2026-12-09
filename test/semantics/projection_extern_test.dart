@@ -171,6 +171,35 @@ theorem t(n ∈ ℕ): n = n
     });
   });
 
+  test("another module's constructor brings its universes", () {
+    // `WrapUp` at `v` in `A`; the check in `B` binds `{α : Sort v}`, so
+    // `B` must declare `v`.
+    final c = compileSources({
+      'proj/A.prooflang':
+          'module A\n'
+          'extern Wrap(α: Sort(w)) → Type(w) = PLift\n\n'
+          'extern WrapUp({α: Sort(v)}, down: α) → Wrap(α) = PLift.up\n',
+      'proj/B.prooflang':
+          'module B\nimport A\n'
+          'extern WrapDown({α: Sort(u)}, self: Wrap(α)) → α = PLift.down '
+          'projects field 1 of WrapUp\n',
+    });
+    expectClean(c);
+    final env = c.environment;
+    final lean = LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'B'), sourcePath: 'B.prooflang').text;
+    expect(lean, contains('example {α : Sort v} (down : α) :'));
+    expect(
+      RegExp(r'universe [^\n]*\bv\b').hasMatch(lean),
+      isTrue,
+      reason: lean,
+    );
+  });
+
   test('the generated Lean checks the projection with rfl', () {
     final c = compileOne(plift);
     expectClean(c);

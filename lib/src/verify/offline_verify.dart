@@ -246,16 +246,26 @@ OfflineVerification verifyOffline({
       for (final d in m.decls)
         if (d is IrExtern) d.ref: d,
   };
+  // Two externs of one Lean constant that disagree link by neither (as
+  // the polymorphic externs above): which one a certificate means is not
+  // known.
+  final conflicting = <String>{};
   for (final e in externsByRef.values) {
     final p = e.projection;
     final ctor = p == null ? null : externsByRef[p.constructor];
     if (p == null || ctor == null) continue;
-    linker.leanProjections[e.leanName] = (
+    final projection = (
       constructor: ctor.leanName,
       params: e.params.length - 1,
       field: p.field,
     );
+    final earlier = linker.leanProjections[e.leanName];
+    if (earlier != null && earlier != projection) {
+      conflicting.add(e.leanName);
+    }
+    linker.leanProjections[e.leanName] = projection;
   }
+  conflicting.forEach(linker.leanProjections.remove);
   final axiomsCache = <KName, Set<String>>{};
   final pins = libraryPins ?? loadLibraryPins();
   if (pins == null) {

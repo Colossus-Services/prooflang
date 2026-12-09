@@ -197,7 +197,10 @@ void main() {
     // `Quot.congrRight`, whose body does not check, is an extern.
     // 187 since 0.85.0: a projection at its constructor reduces
     // (`PLift.down (PLift.up x)`, `psigmaEquivSigmaPLift_apply`).
-    'Mathlib.Logic.Equiv.Defs': (theorems: 187, definitions: 29),
+    // 188 since 0.86.0, every theorem of the module: implicits nothing
+    // fixes are named where no type can be ascribed
+    // (`piUnique_symm_apply`'s `uniqueElim{ι := α, α := β}`).
+    'Mathlib.Logic.Equiv.Defs': (theorems: 188, definitions: 29),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability

@@ -434,6 +434,50 @@ final class ImportPrinter {
     }
   }
 
+  /// The implicit arguments [args] gives [ref], by name (`uniqueElim{ι :=
+  /// α, α := β}`, since 0.86.0), when [ref] is applied to implicit and
+  /// instance arguments only and some implicit one is fixed by nothing
+  /// (as [_ascribed] tells), for [_expr] to state where [_ascribed] could
+  /// not: its type at [args] holds a hole (an instance left to Lean,
+  /// `default`'s at `uniqueElim`'s `α(default)`). Unification would then
+  /// solve them from the expected type, which may itself depend on
+  /// instances left to Lean (`⇑(piUnique β).symm`): nothing fixes them,
+  /// and the statement read back means something else. Each implicit
+  /// (not instance) parameter with a value is named; empty when none is,
+  /// none is needed, two parameters share a name, or a value has no
+  /// ProofLang spelling (the bare constant, as before; the self-check
+  /// judges it).
+  List<NamedArgument> _namedImplicits(
+    ConstRef ref,
+    List<IrTerm> args,
+    _Scope scope,
+  ) {
+    final declared = scope.declaredType(ref);
+    if (declared == null) return const [];
+    final type = _statedAsExplicit(declared, args);
+    if (!hasUndeterminedImplicit(type, args.length)) return const [];
+    final named = <NamedArgument>[];
+    final names = <String>{};
+    var t = declared;
+    for (final a in args) {
+      if (t is! IrPi) return const [];
+      final b = t.binder;
+      // A name given twice could not tell its parameters apart.
+      if (!names.add(b.name)) return const [];
+      if (b.info != BinderInfo.explicit &&
+          b.info != BinderInfo.instance &&
+          a is! IrHole) {
+        try {
+          named.add(NamedArgument(_s, _id(b.name), _expr(a, scope)));
+        } on UnprintableIrError {
+          return const [];
+        }
+      }
+      t = t.body;
+    }
+    return named;
+  }
+
   /// [type] with the instance binders [args] give a value (not a hole)
   /// made explicit: what fixes the implicits for [hasUndeterminedImplicit]
   /// when the instances are stated. For [_ascribed].
@@ -557,8 +601,21 @@ final class ImportPrinter {
               );
         if (shown.isEmpty) {
           // Only implicit arguments (`OrderDual.toDual {α}`): ascribed too
-          // when nothing else would fix them ([_ascribed]).
-          return _ascribed(callee, head, args, scope) ?? callee;
+          // when nothing else would fix them ([_ascribed]), else (since
+          // 0.86.0) given by name where no type can be ascribed.
+          if (_ascribed(callee, head, args, scope) case final a?) return a;
+          if (head is IrConst && stated.isEmpty && motive == null) {
+            final named = _namedImplicits(head.ref, args, scope);
+            if (named.isNotEmpty) {
+              return InstanceArgsExpr(
+                _s,
+                _callee(head, scope),
+                const [],
+                named: named,
+              );
+            }
+          }
+          return callee;
         }
         // Textbook notation for the prelude's congruence and factorial
         // (they elaborate back to these very constants).
