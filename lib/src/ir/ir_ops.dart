@@ -446,6 +446,55 @@ IrTerm? propositionAsFunction(IrTerm t) => switch (t) {
   return (t, args.reversed.toList());
 }
 
+/// What a projection extern projects (`extern … projects field N of Ctor`,
+/// since 0.85.0): its structure's constructor, the structure's parameter
+/// count (the extern's parameters but its last, the structure value), and
+/// the field's index among the constructor's fields, from 0.
+typedef ProjectionInfo = ({ConstRef constructor, int params, int field});
+
+/// A constant's [ProjectionInfo], or null when it is no projection extern.
+/// Supplied from the environment (`Environment.projection`), or by the
+/// importer from Lean's projection functions.
+typedef ProjectionLookup = ProjectionInfo? Function(ConstRef ref);
+
+/// [t]'s field when [t] is a projection extern ([projectionOf]) applied to
+/// its structure's parameters and to its constructor (`PLiftDown(α,
+/// PLiftUp(α', x))` is `x`), the arguments after the structure value
+/// applied to it; null otherwise. Lean reduces it so at any transparency
+/// (a projection function is reducible, and the kernel's projection of a
+/// constructor is its field). The structure value is read through
+/// [whnf] when given (the unifier's, which resolves metavariables and
+/// β-reduces), as it is otherwise.
+///
+/// The constructor's own structure parameters (`α'`) are not compared with
+/// the projection's (`α`): the term is well typed, so they agree.
+///
+/// For the unifier (since 0.85.0, a reduction it tries once structural
+/// unification fails) and the semantic hash (which hashes the field in its
+/// place, as a Lean term may keep the redex where an elaboration solves
+/// the field: `PLiftUp`'s implicit type `β(PLiftDown(PLiftUp(a.1)))`
+/// against `β(a.1)`).
+IrTerm? projectionReduct(
+  IrTerm t,
+  ProjectionLookup projectionOf, {
+  IrTerm Function(IrTerm)? whnf,
+}) {
+  final (head, args) = appSpine(t);
+  if (head is! IrConst) return null;
+  final p = projectionOf(head.ref);
+  if (p == null || args.length <= p.params) return null;
+  final major = args[p.params];
+  final (ctor, ctorArgs) = appSpine(whnf == null ? major : whnf(major));
+  if (ctor is! IrConst || ctor.ref != p.constructor) return null;
+  final at = p.params + p.field;
+  if (at >= ctorArgs.length) return null;
+  var reduct = ctorArgs[at];
+  for (final a in args.skip(p.params + 1)) {
+    reduct = IrApp(reduct, a, span: t.span);
+  }
+  return reduct;
+}
+
 /// Builds `head a₁ … aₙ`.
 IrTerm mkApps(IrTerm head, Iterable<IrTerm> args) {
   var t = head;

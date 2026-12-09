@@ -94,9 +94,11 @@ and or not implies iff in notin subset union inter times compose divides
 **Soft keywords** (keywords only where the grammar expects them, ordinary
 identifiers elsewhere): `given prove strategy laws extends extern from class
 inductive mutual coercion have calc let mod termination_by decreasing prod
-sum unfolds to`.
+sum unfolds to projects field of`.
 - `unfolds to` (since 0.65.0) introduces a transparent extern's body (§4),
   only after an extern's Lean name or `from` module.
+- `projects field N of` (since 0.85.0) introduces a projection extern's
+  constructor (§4), in the same place, before any `unfolds to`.
 - `extern`, `class`, `inductive`, `mutual inductive` and `coercion` start a
   declaration only at the start of a top-level line, followed by a name;
   so do `mutual definition` and `mutual theorem` (since 0.53.0).
@@ -196,7 +198,7 @@ is Lean's business, and its own indentation is meaningful to Lean.
 declaration ::= definition | theorem | proof | structure | class | inductive
               | instance | law | axiom | extern | coercion
 
-extern     ::= 'extern' 'class'? IDENT params? '→' expr⁶¹ '=' leanName ('from' qualifiedName)? ('unfolds' 'to' expr)? NEWLINE
+extern     ::= 'extern' 'class'? IDENT params? '→' expr⁶¹ '=' leanName ('from' qualifiedName)? ('projects' 'field' NAT 'of' IDENT)? ('unfolds' 'to' expr)? NEWLINE
                -- expr⁶¹: parsed above the relations, so '=' ends the type
 leanName   ::= qualifiedName | STRING
                -- STRING (since 0.64.0): a dotted Lean name with a part that
@@ -299,6 +301,26 @@ Notes:
       the module, like a wrong type does.
     - The body is not part of the extern's identity: its semantic hash
       leaves it out.
+  - **Projection externs** (since 0.85.0) state that the Lean constant is
+    a structure's projection function: `extern PLiftDown({α: Sort(u)},
+    self: PLift(α)) → α = PLift.down projects field 1 of PLiftUp`.
+    - The extern's last parameter is the structure value, and the ones
+      before it are the structure's parameters. The constructor must be an
+      extern whose parameters are the structure's, then the fields. Fields
+      count from 1, as in `p.1`. A clause of any other shape, or one naming
+      a parameter or the extern itself, is `PL2020`. An unknown name is
+      `PL2006`, as anywhere.
+    - The type checker reduces the projection applied to its constructor
+      to the field, as Lean does: `PLiftDown(PLiftUp(x))` is `x`. It does
+      so only once comparing the terms as they are has failed, like an
+      unfolding. The semantic hash also reads the redex as its field.
+    - The generated Lean checks the claim with `rfl` over the constructor's
+      parameters, so a wrong field or constructor fails the module.
+    - The clause is not part of the extern's own semantic hash. A
+      dependent's hash does depend on it: a statement holding the redex
+      hashes as its field only with the clause.
+    - `import-lean` writes the clause for a Lean projection function whose
+      constructor the import already has.
 - **Implicit parameters.** `{α: Type}` in a parameter list is inferred at
   each use and never passed: `twice({α: Type}, f: α → α, x ∈ α)` is called
   as `twice(f, x)`. A **Greek letter** (`α`, `β₁`, `γ'`) that a signature uses

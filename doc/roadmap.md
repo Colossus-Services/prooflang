@@ -378,6 +378,18 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   and `Equiv.psigmaEquivSigmaPLift_apply` (a projection of a constructor,
   in Remaining).
 
+**Done in 0.85.0:**
+- Projection externs, `extern … projects field N of Ctor`. The checker
+  and the semantic hash reduce a projection applied to its constructor,
+  as Lean does (`PLift.down (PLift.up x)` is `x`), and Lean checks the
+  claim with `rfl`. `import-lean` writes the clause for Lean's projection
+  functions (`Equiv.psigmaEquivSigmaPLift_apply`).
+- 1891 theorems across thirteen modules (3 refusals left).
+- **Measured, not done:** `Equiv.setSubtypeComm_apply`. Its statement
+  holds a kernel projection `h.1` of a proof of `∃` inside a λ. The
+  importer would have to unfold set-builder membership to find the `∃`'s
+  arguments.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of
@@ -385,10 +397,9 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   search at a local family (`Function.update`'s `DecidableEq(α)`)
 - `Equiv.piUnique_symm_apply`: the implicit family of a constant used
   bare, at a type fixed by instances left to Lean
-- a projection of a constructor to reduce (`PLift.down (PLift.up x)`:
-  `Equiv.psigmaEquivSigmaPLift_apply`)
-- `imax` levels that do not reduce; structure projections (no module of
-  the suite has needed them)
+- a kernel projection of a proof of `∃` (`h.1`, at a membership in a set
+  builder: `Equiv.setSubtypeComm_apply`)
+- `imax` levels that do not reduce
 - a theorem whose universe level its use loses (`ULift.down_up`, so
   `Equiv.ulift`): ProofLang constants carry no levels (3 or 4 of the
   suite's refusals, measured in 0.73.0)

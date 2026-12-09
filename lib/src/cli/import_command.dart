@@ -71,6 +71,7 @@ ImportOutcome importAndCheck(
     entryPaths: [path],
   );
   final mismatches = <String>[];
+  final unfoldingHasher = _unfoldingHasher(c.environment.projection);
   final elaborated = c.elaboration.modules
       .where((m) => m.name == imported.module)
       .firstOrNull;
@@ -91,8 +92,8 @@ ImportOutcome importAndCheck(
           .firstOrNull
           ?.value;
       if (elaboratedValue == null ||
-          _unfoldingHasher.hashTerm(elaboratedValue) !=
-              _unfoldingHasher.hashTerm(value)) {
+          unfoldingHasher.hashTerm(elaboratedValue) !=
+              unfoldingHasher.hashTerm(value)) {
         mismatches.add(d.ref.name);
       }
     }
@@ -102,8 +103,12 @@ ImportOutcome importAndCheck(
 
 /// Compares an imported extern's unfolding with the one its printed form
 /// elaborates to, for [importAndCheck]: both mention the same module's
-/// constants, so a constant's qualified name identifies it.
-const _unfoldingHasher = SemanticHasher(_qualifiedName);
+/// constants, so a constant's qualified name identifies it. A projection
+/// at its constructor hashes as its field (since 0.85.0), by the printed
+/// module's projection externs ([projectionOf]), as the declarations'
+/// hashes do on both sides.
+SemanticHasher _unfoldingHasher(ProjectionLookup projectionOf) =>
+    SemanticHasher(_qualifiedName, projectionOf: projectionOf);
 
 /// A constant's identity for [_unfoldingHasher].
 String _qualifiedName(ConstRef ref) => ref.qualified;

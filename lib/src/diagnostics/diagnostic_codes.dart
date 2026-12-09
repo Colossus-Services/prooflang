@@ -246,6 +246,15 @@ abstract final class SemanticCodes {
     CompilerPhase.semantic,
     'name repeated in one step',
   );
+
+  /// An extern's `projects field N of Ctor` (since 0.85.0) that cannot be
+  /// a projection: `Ctor` is no extern, the extern has no structure
+  /// parameter, or the field is not among the constructor's.
+  static const invalidProjection = DiagnosticCode(
+    'PL2020',
+    CompilerPhase.semantic,
+    'invalid projection clause',
+  );
 }
 
 /// Codes emitted by the proof engine (PL4xxx).

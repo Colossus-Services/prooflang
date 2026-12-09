@@ -161,6 +161,21 @@ final class Environment {
     return _closed(ref, e.params, value);
   }
 
+  /// What projection extern [ref] projects (`projects field N of Ctor`,
+  /// since 0.85.0), with its structure's parameter count (the extern's
+  /// parameters but its last); null for any other constant. The
+  /// elaborator's unifier reduces it at its constructor.
+  ProjectionInfo? projection(ConstRef ref) {
+    final e = extern(ref);
+    final p = e?.projection;
+    if (e == null || p == null) return null;
+    return (
+      constructor: p.constructor,
+      params: e.params.length - 1,
+      field: p.field,
+    );
+  }
+
   /// What the non-recursive definition [ref] unfolds to, as `λ params,
   /// value` (since 0.78.0), as Lean's elaborator unfolds a `def` at default
   /// transparency (`Order.Preimage(f, s)(x, y)` is `s(f(x), f(y))`); null

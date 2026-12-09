@@ -492,6 +492,12 @@ final class LeanDecl {
   /// does not say a constant is an instance.
   final bool instanceReducible;
 
+  /// A structure's projection function (since 0.85.0, `PLift.down`): its
+  /// constructor's Lean name, the structure's parameter count, and the
+  /// field's index from 0. Null for any other constant, a class's
+  /// projections included.
+  final ({String constructor, int params, int field})? projection;
+
   LeanDecl({
     required this.name,
     required this.kind,
@@ -503,10 +509,12 @@ final class LeanDecl {
     this.reducible = false,
     this.irreducible = false,
     this.instanceReducible = false,
+    this.projection,
   }) : levelParams = List.unmodifiable(levelParams);
 
   static LeanDecl fromJson(Map<String, Object?> j) {
     final r = j['range'] as Map?;
+    final p = j['projection'] as Map?;
     return LeanDecl(
       name: j['name'] as String,
       kind: j['kind'] as String,
@@ -517,6 +525,13 @@ final class LeanDecl {
       reducible: j['reducible'] == true,
       irreducible: j['irreducible'] == true,
       instanceReducible: j['instanceReducible'] == true,
+      projection: p == null
+          ? null
+          : (
+              constructor: p['constructor'] as String,
+              params: p['params'] as int,
+              field: p['field'] as int,
+            ),
       range: r == null
           ? null
           : LeanRange(

@@ -339,6 +339,7 @@ final class BuildCommand extends _LeanCommand {
           ],
           typeOf: (r) => c.environment[r]?.type,
           identity: c.environment.identity,
+          projectionOf: c.environment.projection,
           dir: dir,
           trustElaboration: strict && argResults!['trust-elaboration'] as bool,
         );
@@ -622,14 +623,24 @@ final class ExplainCommand extends _LeanCommand {
         final (ctx, names) = printer.context(params);
         return '($ctx) : ${printer.term(type, names)}';
       }(),
-      IrExtern(:final params, :final type, :final leanName, :final value) =>
+      IrExtern(
+        :final params,
+        :final type,
+        :final leanName,
+        :final value,
+        :final projection,
+      ) =>
         () {
           final (ctx, names) = printer.context(params);
           final unfolding = value == null
               ? ''
               : ', unfolds to ${printer.term(value, names)}';
+          final projects = projection == null
+              ? ''
+              : ', projects field ${projection.field + 1} of '
+                    '${projection.constructor.name}';
           return '($ctx) : ${printer.term(type, names)}  = Lean $leanName'
-              '$unfolding';
+              '$projects$unfolding';
         }(),
       IrStructure(:final fields) => fields.map((f) => f.name).join(', '),
       IrInductive(:final constructors) =>

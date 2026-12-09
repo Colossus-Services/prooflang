@@ -168,6 +168,14 @@ final class ExternDecl extends Declaration {
   /// does; Lean checks the claim. Null for an opaque extern.
   final Expr? unfolding;
 
+  /// `… projects field N of Ctor` (since 0.85.0): the Lean constant is the
+  /// projection of the [projectedField]th field (from 1, as `p.1`) of the
+  /// structure built by the extern [projectedConstructor], so ProofLang's
+  /// checker reduces it at that constructor where Lean does; Lean checks
+  /// the claim. Both null for any other extern.
+  final int? projectedField;
+  final Identifier? projectedConstructor;
+
   ExternDecl(
     super.span,
     super.name, {
@@ -177,7 +185,10 @@ final class ExternDecl extends Declaration {
     this.leanModule,
     this.isClass = false,
     this.unfolding,
-  }) : params = params == null ? null : _frozen(params);
+    this.projectedField,
+    this.projectedConstructor,
+  }) : assert((projectedField == null) == (projectedConstructor == null)),
+       params = params == null ? null : _frozen(params);
 
   @override
   Map<String, Object?> get fields => {
@@ -189,6 +200,8 @@ final class ExternDecl extends Declaration {
     // Only present when set, so other externs' dumps are unchanged.
     if (isClass) 'class': true,
     'unfolding': ?unfolding,
+    'projectedField': ?projectedField,
+    'projectedConstructor': ?projectedConstructor,
   };
 
   @override
