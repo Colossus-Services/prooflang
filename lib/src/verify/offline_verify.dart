@@ -249,11 +249,17 @@ OfflineVerification verifyOffline({
   // Two externs of one Lean constant that disagree link by neither (as
   // the polymorphic externs above): which one a certificate means is not
   // known.
+  // An extern of the constant without the clause (or with a constructor
+  // not found) disagrees too: its statements hash unreduced.
   final conflicting = <String>{};
+  final withoutClause = <String>{};
   for (final e in externsByRef.values) {
     final p = e.projection;
     final ctor = p == null ? null : externsByRef[p.constructor];
-    if (p == null || ctor == null) continue;
+    if (p == null || ctor == null) {
+      withoutClause.add(e.leanName);
+      continue;
+    }
     final projection = (
       constructor: ctor.leanName,
       params: e.params.length - 1,
@@ -265,7 +271,9 @@ OfflineVerification verifyOffline({
     }
     linker.leanProjections[e.leanName] = projection;
   }
-  conflicting.forEach(linker.leanProjections.remove);
+  conflicting
+    ..addAll(withoutClause)
+    ..forEach(linker.leanProjections.remove);
   final axiomsCache = <KName, Set<String>>{};
   final pins = libraryPins ?? loadLibraryPins();
   if (pins == null) {

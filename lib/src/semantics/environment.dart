@@ -161,6 +161,12 @@ final class Environment {
     return _closed(ref, e.params, value);
   }
 
+  /// [ref]'s Lean name: an extern's, or a prelude entry's (since 0.87.0,
+  /// for the unifier's fallbacks that stand for a Lean definition); null
+  /// for a ProofLang declaration.
+  String? leanName(ConstRef ref) =>
+      extern(ref)?.leanName ?? Prelude.byRef(ref)?.leanName;
+
   /// What projection extern [ref] projects (`projects field N of Ctor`,
   /// since 0.85.0), with its structure's parameter count (the extern's
   /// parameters but its last); null for any other constant. The

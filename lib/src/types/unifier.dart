@@ -198,12 +198,19 @@ final class Unifier {
   /// ([_projectionReduct]), as Lean's does at any transparency.
   final ProjectionLookup? projectionOf;
 
+  /// A constant's Lean name (an extern's, or a prelude entry's), since
+  /// 0.87.0: the fallbacks that stand for one of Lean's definitions tell
+  /// its constants by it ([_optionMembershipAs]'s `Option.some`).
+  /// Supplied by the elaborator and the IR validator; null: none applies.
+  final String? Function(ConstRef ref)? leanNameOf;
+
   Unifier(
     this.meta, {
     this.unfoldingOf,
     this.definitionUnfoldingOf,
     this.localType,
     this.projectionOf,
+    this.leanNameOf,
   });
 
   /// Set by [unifyReducible] for its call: definitions do not unfold.
@@ -426,6 +433,27 @@ final class Unifier {
       if (_unify(xMember ?? x, yMember ?? y)) return true;
       meta.rollback(mark);
     }
+    // A bounded quantifier is its unbounded form (since 0.87.0), as the
+    // binder notation is defined and the semantic hash reads it
+    // (`Canonical`): `∀ a ∈ x: p(a)` meets `∀ a: α: a ∈ x → p(a)`
+    // (`Option.mem_pmem`'s hypothesis), `∃ a ∈ s: p(a)` meets `∃ a: α: a ∈
+    // s ∧ p(a)`. Only when the other side is unbounded: two bounded ones
+    // compare as they are.
+    final xUnbounded = _unboundedAgainst(x, y);
+    final yUnbounded = xUnbounded == null ? _unboundedAgainst(y, x) : null;
+    if (xUnbounded != null || yUnbounded != null) {
+      if (_unify(xUnbounded ?? x, yUnbounded ?? y)) return true;
+      meta.rollback(mark);
+    }
+    // Membership in an `Option` is an equation (since 0.87.0): Lean's
+    // instance is `a ∈ x ↔ x = some a` by definition, so `h: g(a) =
+    // OptionSome(b)` meets an expected `b ∈ g(a)` (`Option.pmap_bind`).
+    final xOption = _optionMembershipAs(x, y);
+    final yOption = xOption == null ? _optionMembershipAs(y, x) : null;
+    if (xOption != null || yOption != null) {
+      if (_unify(xOption ?? x, yOption ?? y)) return true;
+      meta.rollback(mark);
+    }
     // `¬p` is `p → False` (since 0.78.0), Lean's definition of `Not`, as a
     // hypothesis of either type meets the other (`NonemptyElim(H)`, a
     // `(∀ x: α: False) → False`, where `¬(∀ x: α: False)` is expected).
@@ -455,6 +483,88 @@ final class Unifier {
     if (flex && _unfoldAndRetry(x, y)) return true;
     meta.rollback(mark);
     return false;
+  }
+
+  /// [quant] (`∀ a ∈ S: P` or `∃ a ∈ S: P`) in its unbounded form (`∀ a:
+  /// T: a ∈ S → P`, `∃ a: T: a ∈ S ∧ P`, as `Canonical` rewrites it) when
+  /// [other] is the same quantifier unbounded; null otherwise. For
+  /// [_unify]'s fallback (since 0.87.0).
+  static IrTerm? _unboundedAgainst(IrTerm quant, IrTerm other) {
+    if (quant case IrQuant(
+      :final kind,
+      :final binder,
+      bound: final bound?,
+      :final body,
+    )) {
+      if (other case IrQuant(kind: final k, bound: null) when k == kind) {
+        final mem = IrBinary(
+          IrBinaryOp.mem,
+          IrBVar(0, binder.name),
+          shiftLooseBVars(bound, 1),
+        );
+        return IrQuant(
+          kind,
+          binder,
+          null,
+          IrBinary(
+            kind == IrQuantKind.forall ? IrBinaryOp.implies : IrBinaryOp.and,
+            mem,
+            body,
+          ),
+          span: quant.span,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// The Lean names of `Option`'s constructor: its own, and the root
+  /// alias Lean exports it as (`some`), either of which an extern may
+  /// write. For [_optionMembershipAs].
+  static const _optionSomeNames = {'Option.some', 'some'};
+
+  /// [member] (`a ∈ x`) as the equation `x = OptionSome(T, a)` when
+  /// [other] is an equation whose right side is Lean's `Option.some`
+  /// applied (`y = OptionSome(T, b)`, its `T` reused); null otherwise. For
+  /// [_unify]'s fallback (since 0.87.0): Lean's `Option` membership is that
+  /// equation by definition (`Option.mem_def` is `rfl`).
+  ///
+  /// The collection's type is not inferred (the unifier has no types):
+  /// the equation fixes it, since `x = OptionSome(T, a)` is well typed
+  /// only at `x: Option(T)`. So the collection must be no metavariable
+  /// (whose type it would not fix). [leanNameOf] tells `Option.some` apart
+  /// (by either of its Lean names, [_optionSomeNames]); without it, null.
+  ///
+  /// Known limit: the fallback reads `∈` as Lean's global `Option`
+  /// instance. Under a local `Membership` instance on `Option` (which the
+  /// elaborator tries first) `a ∈ x` means another thing, and this would
+  /// accept what Lean then rejects; no module of the suite declares one.
+  IrTerm? _optionMembershipAs(IrTerm member, IrTerm other) {
+    if (member case IrBinary(
+      op: IrBinaryOp.mem,
+      left: final element,
+      right: final collection,
+    )) {
+      // Not at an open collection (`a ∈ ?s`, `?s` of `Set(α)`): the
+      // equation would assign it the other side, of whatever type, and the
+      // unifier checks no types.
+      final (collectionHead, _) = appSpine(whnf(collection));
+      if (collectionHead is IrMVar) return null;
+      if (other case IrBinary(op: IrBinaryOp.eq, :final right)) {
+        final (head, args) = appSpine(whnf(right));
+        if (head is IrConst &&
+            args.length == 2 &&
+            _optionSomeNames.contains(leanNameOf?.call(head.ref))) {
+          return IrBinary(
+            IrBinaryOp.eq,
+            collection,
+            mkApps(head, [args[0], element]),
+            span: member.span,
+          );
+        }
+      }
+    }
+    return null;
   }
 
   /// [negation] (`¬p`) as the arrow `p → False` in [other]'s form — an

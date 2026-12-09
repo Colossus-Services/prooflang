@@ -234,6 +234,18 @@ void main() {
     // 235 since 0.82.0: an eliminator, its motive stated
     // (`rec_heq_of_heq`).
     'Mathlib.Basic.Logic.Basic': (theorems: 235, definitions: 9),
+    // Since 0.87.0 (0.86.0 imported 39 of its theorems): `∈` at an
+    // `Option` is `x = some a` (`Option.pmap_bind`, `pbind_eq_none`, the
+    // `join` ones), and a bounded quantifier its unbounded form
+    // (`Option.mem_pmem`). Every theorem of the module.
+    'Mathlib.Data.Option.Basic': (theorems: 44, definitions: 0),
+    // Since 0.87.0: every theorem of the module, as 0.86.0 imported it.
+    'Mathlib.Data.Sum.Basic': (theorems: 52, definitions: 0),
+    // Since 0.87.0: 40 of its 41 theorems. Not `Function.Iterate.rec_zero`:
+    // `f^[0] a` is `a` only by unfolding `Nat.iterate`'s recursion.
+    'Mathlib.Logic.Function.Iterate': (theorems: 40, definitions: 0),
+    // Since 0.87.0: every theorem and definition of the module.
+    'Mathlib.Data.Sigma.Basic': (theorems: 35, definitions: 4),
   };
 
   group('round trip', skip: skip, () {
