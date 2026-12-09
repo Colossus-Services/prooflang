@@ -249,6 +249,13 @@ void main() {
     'Mathlib.Logic.Function.Iterate': (theorems: 41, definitions: 0),
     // Since 0.87.0: every theorem and definition of the module.
     'Mathlib.Data.Sigma.Basic': (theorems: 35, definitions: 4),
+    // Since 0.89.0 (0.88.0 imported 33 of its theorems): `Set.image f s`
+    // with `f` no λ prints as `setImage(f, s)`, which now reads back, and
+    // membership in Lean's set operations is their predicate (`a ∈
+    // insert b s` meets `a = b ∨ a ∈ s`; `SetRange(f)` unfolded under
+    // `∈`). Not (27): an instance built from the arguments at `∈` (4),
+    // and mismatches each needing its own look (`roadmap.md`).
+    'Mathlib.Logic.Equiv.Set': (theorems: 68, definitions: 8),
   };
 
   group('round trip', skip: skip, () {

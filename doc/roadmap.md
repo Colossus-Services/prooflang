@@ -427,6 +427,28 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - 2064 theorems across seventeen modules. Two refusals are left:
   `Nat.factorial`, by design, and `Equiv.setSubtypeComm_apply`.
 
+**Done in 0.89.0:**
+- `Mathlib.Logic.Equiv.Set` in the round-trip suite: 68 theorems and 8
+  definitions (33 in 0.88.0).
+- `setImage(f, s)` and `finsetImage(f, s)` are functions, so an import's
+  image of a function that is no λ reads back (26 of the module's
+  refusals).
+- Membership in Lean's set operations is their predicate: `insert`,
+  singletons and complements at `Set`, and transparent externs unfolded
+  under `∈` (`SetRange`, `SetUniv`, `SetPreimage`). That covers 9 more.
+- 2132 theorems across eighteen modules.
+- **Left in `Logic.Equiv.Set`, measured (27):**
+  - `∈` at an instance built from the arguments (4).
+  - `x ∈ t \ s` (sdiff): the unifier cannot tell a `Set`'s from a
+    `Finset`'s, whose membership is no definitional `∧` (1).
+  - `SetEquivOfEq`'s proof argument, a `∀` against a Π over pattern
+    metavariables (4); a subtype's predicate solved as a constant λ (2);
+    `Injective(f)` against its unfolding under `Nonempty(α) →` (1); an
+    `Equiv` coercion applied through a family that is no function type (1).
+  - 14 whose hashes differ with no checker error (`Equiv.image_monotone`,
+    `Equiv.Set.univ_apply`, `ofLeftInverse` and its lemmas), each needing a
+    look of its own.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of
@@ -437,7 +459,8 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - a recursive extern's arms with constructor patterns (only ℕ's reduce),
   and recursive ProofLang definitions unfolded at a constructor as
   recursive externs are
-- the refusals of `Mathlib.Logic.Equiv.Set` and `Data.Set.Image`
+- the refusals left in `Mathlib.Logic.Equiv.Set` (Done in 0.89.0) and
+  `Data.Set.Image`
 - `imax` levels that do not reduce
 - a theorem whose universe level its use loses (`ULift.down_up`, so
   `Equiv.ulift`): ProofLang constants carry no levels (3 or 4 of the

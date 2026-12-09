@@ -135,6 +135,18 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     `Decidable(p(a))` meets `Decidable(a ∈ {x | p(x)})`; `a ∉ {x: T | P}`
     is `¬P` at `a`. Not a bounded
     builder (`{x ∈ S | P}`, possibly a Finset's filter).
+    Since 0.89.0 the collection is read with what unfolds at its head
+    unfolded, transparent externs and (outside instance search)
+    non-recursive definitions, within the unification's unfolding budget
+    (`f(a) ∈ SetRange(f)` is `∃ y: f(y) = f(a)`; with `definition
+    Evens: Set(ℕ) = {n | Even(n)}`, `a ∈ Evens` is `Even(a)`), and Lean's
+    class operations at `Set` are their definitions: `a ∈ insert b s`
+    (`Insert.insert`) is `a = b ∨ a ∈ s`, `a ∈ {b}` (`Singleton`) is `a =
+    b`, `a ∈ sᶜ` (`Compl`) is `¬a ∈ s`. Each is recognized by its Lean
+    name (or the root name Lean exports it as, `insert`), at `Set(T)` (its
+    type argument) and Lean's global instance (its
+    instance argument left to search); a local instance on `Set` is not
+    told apart, as for `Option`.
   - (Since 0.78.0) *Negation*: `¬p` is `p → False` (Lean's `Not`), so a
     hypothesis `h: p → False` meets `¬p`, and the converse.
 

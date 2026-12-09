@@ -582,6 +582,11 @@ How the parser decides ambiguous forms:
   (Mathlib's `Finset.filter`). `∏ x ∈ S: f(x)` and `∑ x ∈ S: f(x)` need S to
   be a `Finset` (`PL3010` otherwise) and map to `Finset.prod` and
   `Finset.sum`. Set literals `{a, b}` are always `Set`s.
+- **Images.** `{f(x) | x ∈ S}` is Mathlib's `Set.image` (or `Finset.image`
+  for a `Finset` S). Since 0.89.0 the same constants are also functions,
+  `setImage(f, s)` and `finsetImage(f, s)`, for an image of a function
+  that is no λ (`setImage(⇑e, s)`, as `import-lean` prints Lean's `⇑e ''
+  s`).
 - **Other collections.** `∈` and bounded binders also work on a type with
   a `Membership` instance in scope, and on Lean's `Option(α)`, `List(α)`
   and `Array(α)`, whose global instances Lean finds itself. `\` also works on a type with an `SDiff` instance in
