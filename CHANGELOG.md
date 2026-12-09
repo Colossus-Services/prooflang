@@ -23,6 +23,10 @@ seventeen), each verified by Lean.
   - The operations' root names (`insert`, `singleton`, `compl`) are
     recognized too, and the type argument is read as the collection is.
   - Docs: definitions unfold under `∈` too.
+- CI: the no-Lean job's limit is 40 minutes (25). Its tests took 24.5
+  minutes on the runners, twice, and were cancelled at the limit after
+  every test had passed; the same native tests take as long as before
+  locally (`native_tactics_test`: 291 s, against 293 s at 0.88.0).
 - Tests.
 
 ## 0.88.0
