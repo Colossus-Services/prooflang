@@ -489,6 +489,14 @@ Supporting language additions: `extern`, relation binders and `import lean`.
     `sigmaPreimageEquiv`'s symmetric lemmas and `self_comp_ofInjective_symm`
     (3).
 
+**Done in 0.93.0:**
+- `Mathlib.Data.Set.Function` in the round-trip suite: all 300 theorems
+  and its definition.
+- An operator applied short is η-expanded (`Membership.mem s`), and
+  `?p(t)` against `t ∈ s` is solved as Lean's first-order approximation
+  solves it. `Data.Set.Basic`: 4 definitions (`Set.Nonempty.some`).
+- 2750 theorems across twenty modules.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of

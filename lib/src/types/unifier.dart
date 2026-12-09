@@ -518,6 +518,13 @@ final class Unifier {
       if (_unify(xPi, yPi)) return true;
       meta.rollback(mark);
     }
+    // Lean's first-order approximation of a membership (since 0.93.0):
+    // `?p(t)` against `t ∈ s` is `?p := λ x ↦ x ∈ s`, as Lean's `t ∈ s` is
+    // `Membership.mem s t`, its element last.
+    if (_membershipApproximation(x, y) || _membershipApproximation(y, x)) {
+      return true;
+    }
+    meta.rollback(mark);
     // A last resort (since 0.69.0): Lean's constant approximation.
     if (_constantApproximation(x, y) || _constantApproximation(y, x)) {
       return true;
@@ -796,6 +803,50 @@ final class Unifier {
       ),
       _ => null,
     };
+  }
+
+  /// [flex], an unassigned metavariable applied to one argument `t`,
+  /// against [member], `t' ∈ s` with `t` and `t'` unifiable: `?p := λ x ↦
+  /// x ∈ s` (`x ∉ s` likewise), as Lean's unifier solves `?p t =?=
+  /// Membership.mem s t'` by first-order approximation (the application's
+  /// last argument against `t`, its function against `?p`). Its binder is
+  /// typed by the metavariable's own type, else a hole. False when the
+  /// shapes do not match, `s` mentions the metavariable, or `t` and `t'`
+  /// do not unify. For [_unify] (since 0.93.0: `Subtype.coind f h`'s
+  /// `?p (f a)` against `h`'s `f a ∈ p`), before the constant
+  /// approximation, which keeps the membership as written but cannot
+  /// abstract `f a`.
+  bool _membershipApproximation(IrTerm flex, IrTerm member) {
+    final (head, args) = appSpine(flex);
+    if (args.length != 1 || head is! IrMVar || meta.isAssigned(head.id)) {
+      return false;
+    }
+    if (member case IrBinary(
+      op: final op && (IrBinaryOp.mem || IrBinaryOp.notMem),
+      :final left,
+      :final right,
+    )) {
+      final s = meta.instantiate(right);
+      var occurs = false;
+      visitTerm(s, (t, _) {
+        if (t is IrMVar && t.id == head.id) occurs = true;
+      });
+      if (occurs || !unify(args.single, left)) return false;
+      final type = meta.typeOf(head.id);
+      final pi = type == null ? null : whnf(meta.instantiate(type));
+      final binderType = pi is IrPi && !containsMVar(pi.binder.type)
+          ? pi.binder.type
+          : const IrHole();
+      meta.assign(
+        head.id,
+        IrLam(
+          IrBinder('x', binderType),
+          IrBinary(op, const IrBVar(0, 'x'), shiftLooseBVars(s, 1)),
+        ),
+      );
+      return true;
+    }
+    return false;
   }
 
   /// [flex], an unassigned metavariable applied to arguments that are no

@@ -2,6 +2,7 @@
 // This code is governed by the Apache License, Version 2.0.
 // Please refer to the LICENSE and AUTHORS files for details.
 
+import 'package:prooflang/prooflang.dart';
 import 'package:test/test.dart';
 
 import 'support.dart';
@@ -141,6 +142,39 @@ theorem t(α: Type, a: α, s: Set(α), t: Set(α), h: $given, g: (m: $expected) 
         'g: (m: a ∈ s ∪ t) → ℕ): g(h) = 0\n',
       );
       expect(errorCodes(c), contains('PL3001'));
+    });
+  });
+
+  group('membership approximation (0.93.0)', () {
+    // Lean's `Subtype.coind`: its predicate `p` is implicit, fixed only by
+    // `h`'s type.
+    const coind = '''
+extern Subtype({α: Sort(u)}, p: α → Prop) → Sort(max(1, u)) = Subtype
+
+extern SubtypeCoind({α: Sort(u)}, {β: Sort(v)}, f: α → β, {p: β → Prop}, h: ∀ a: α: p(f(a)), a': α) → Subtype(p) = Subtype.coind
+''';
+
+    test('`?p(f(a))` against `f(a) ∈ s` is `λ x ↦ x ∈ s`', () {
+      final c = compileOne(
+        '$coind\n'
+        'theorem t(α: Type, β: Type, f: α → β, s: Set(β), '
+        'h: ∀ a: α: f(a) ∈ s, x: α): '
+        '(SubtypeCoind(f, h, x): Subtype(λ b: β ↦ b ∈ s)) = '
+        'SubtypeCoind(f, h, x)\n',
+      );
+      expectClean(c);
+      final t = declNamed(c, 'M', 't') as IrTheorem;
+      expect(const IrPrinter().term(t.statement), contains('↦ x ∈ s'));
+    });
+
+    test('not when the element does not match', () {
+      final c = compileOne(
+        '$coind\n'
+        'theorem t(α: Type, β: Type, f: α → β, g: α → β, s: Set(β), '
+        'h: ∀ a: α: g(a) ∈ s, x: α): '
+        'SubtypeCoind(f, h, x) = SubtypeCoind(f, h, x)\n',
+      );
+      expect(c.hasErrors, isTrue);
     });
   });
 
