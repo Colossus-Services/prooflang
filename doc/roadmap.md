@@ -449,6 +449,20 @@ Supporting language additions: `extern`, relation binders and `import lean`.
     `Equiv.Set.univ_apply`, `ofLeftInverse` and its lemmas), each needing a
     look of its own.
 
+**Done in 0.90.0:**
+- `Mathlib.Data.Set.Image` in the round-trip suite: 308 of its 312
+  theorems (152 in 0.88.0). 0.89.0's two changes cover most of them.
+- An extern the importer declares for a constant a prelude entry stands
+  for, at the entry's type (`Set.image` applied short), hashes as the
+  entry, as the elaborator reads it (`Prelude.identityOfExtern`, shared).
+  That covers the 18 theorems mentioning `Set.image f` unapplied.
+- 2440 theorems across nineteen modules.
+- **Left in `Data.Set.Image`, measured (4):** a subtype's coercion
+  ascribed at `Subtype` where Lean's type is `Set.Elem`
+  (`Subtype.coe_image_of_subset`, `preimage_val_subset_preimage_val_iff`),
+  `Quotient.mk'`'s range (`Set.range_quotient_mk'`), and an instance at a
+  subtype of a range (`Set.rangeSplitting_strictMono`).
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of
@@ -460,7 +474,7 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   and recursive ProofLang definitions unfolded at a constructor as
   recursive externs are
 - the refusals left in `Mathlib.Logic.Equiv.Set` (Done in 0.89.0) and
-  `Data.Set.Image`
+  `Data.Set.Image` (Done in 0.90.0)
 - `imax` levels that do not reduce
 - a theorem whose universe level its use loses (`ULift.down_up`, so
   `Equiv.ulift`): ProofLang constants carry no levels (3 or 4 of the

@@ -1114,4 +1114,24 @@ abstract final class Prelude {
   /// Whether [name] is provided by the prelude (as a constant or a sort).
   static bool provides(String name) =>
       _byAlias.containsKey(name) || sorts.containsKey(name);
+
+  /// The identity (`std:name`) of an extern naming the Lean constant
+  /// [leanName] at [type] (its parameters closed over its result, instance
+  /// entries as instance binders) when a prelude entry is that constant at
+  /// that type, else null: such an extern *is* the entry, so `extern
+  /// NatPrime(p ∈ ℕ) → Prop = Nat.Prime` and `Prime` hash alike. Not the
+  /// operators' forms at an explicit instance ([instanceForms]), which the
+  /// importer hashes as externs.
+  ///
+  /// Shared (since 0.90.0) by the elaborator, for every extern it reads,
+  /// and the importer, for an extern it creates for a constant a prelude
+  /// entry stands for (`Set.image` applied short, `SetImage(f)`), so the
+  /// self-check compares like with like.
+  static String? identityOfExtern(String leanName, IrTerm type) {
+    for (final e in entries) {
+      if (instanceForms.containsValue(e)) continue;
+      if (e.leanName == leanName && e.type == type) return 'std:${e.ref.name}';
+    }
+    return null;
+  }
 }

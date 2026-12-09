@@ -281,7 +281,9 @@ Notes:
   - The identity of an extern is the Lean constant, not its ProofLang name.
     An extern naming the same Lean constant, with the same type, as a
     standard-library entry *is* that entry: `extern NatPrime(p ∈ ℕ) → Prop =
-    Nat.Prime` hashes like the prelude's `Prime`.
+    Nat.Prime` hashes like the prelude's `Prime`. Since 0.90.0
+    `import-lean` hashes the externs it declares by the same rule
+    (`extern SetImage(…) = Set.image`, for an image applied short).
   - A function-typed result needs parentheses: `→ (ℕ → ℕ)`.
   - **Transparent externs** (since 0.65.0) state what the Lean constant
     unfolds to: `extern RightInverse(…, g: β → α, f: α → β) → Prop =

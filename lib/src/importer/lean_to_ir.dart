@@ -1523,7 +1523,13 @@ final class LeanToIr {
     _externByRef[ref] = ext;
     _externByLean[lean] = ref;
     if (_leanProjection(lean) != null) _projectionExterns.add(ref);
-    _hashes[ref] = _hasher.hashDecl(ext);
+    // A constant a prelude entry stands for, at its type (`Set.image`
+    // applied short: `SetImage(f)`), has the entry's identity, as the
+    // elaborator gives the printed extern (since 0.90.0; before, the two
+    // hashes differed and the self-check refused what used it).
+    _hashes[ref] =
+        Prelude.identityOfExtern(lean, closePi(params, result)) ??
+        _hasher.hashDecl(ext);
     // A class some declaration takes as an instance is one from the start,
     // so every declaration reads its binders alike (since 0.60.0).
     if (_instanceClassesResolved.contains(lean)) _classExterns.add(ref);
