@@ -90,6 +90,16 @@ The canonical form of a declaration is its IR after these steps:
 5. **η-reduction** (since 0.69.0): `λ x ↦ f(x)`, with `x` not in `f`, is `f`.
    Lean's definitional equality has η, and an elaboration may reach either
    form (`Sigma(β)`, or Lean's `Sigma(fun i => β i)`).
+6. **Projection reduction** (since 0.85.0): a projection extern (`extern …
+   projects field N of Ctor`) applied to its constructor is hashed as the
+   field. A Lean term may keep the redex where an elaboration solves the
+   field: `PLift.up`'s implicit type `β (PLift.down (PLift.up a.1))`
+   against `β(a.1)`. Only externs with that clause reduce. The clause is
+   left out of the extern's own hash, but a dependent statement holding
+   the redex hashes differently with and without it. No module before
+   0.85.0 could state the clause, so a module that does not use it hashes
+   as before and the prefix stays `pl2`. A module re-imported by 0.85.0
+   gains the clause, and its statements holding a redex hash anew.
 
 It is deliberately **not** normalized further. For example, `a + b` and `b + a`
 are *different* statements. Equality modulo proof is a theorem, not an

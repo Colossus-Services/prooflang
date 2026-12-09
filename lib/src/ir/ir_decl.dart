@@ -804,6 +804,16 @@ final class IrExtern extends IrDecl {
   /// identity: the semantic hash leaves it out.
   final IrTerm? value;
 
+  /// The structure field this extern projects (`extern … projects field N
+  /// of Ctor`, since 0.85.0), when the Lean constant is a structure's
+  /// projection function (`PLift.down`); null otherwise. ProofLang's
+  /// unifier reduces it at its constructor, as Lean's does (`PLiftDown(
+  /// PLiftUp(x))` is `x`), only once structural unification fails; the
+  /// Lean backend checks the claim (`rfl`). As [value], a checked fact
+  /// about the constant, not part of its identity: the semantic hash
+  /// leaves it out.
+  final IrExternProjection? projection;
+
   IrExtern(
     super.ref, {
     required List<IrContextEntry> params,
@@ -812,11 +822,14 @@ final class IrExtern extends IrDecl {
     this.leanModule,
     this.isClass = false,
     this.value,
+    this.projection,
     super.span,
   }) : params = List.unmodifiable(params);
 
   /// This extern without its [value] (opaque): what a bulk import keeps
   /// when the value does not read back (`ImportedModule.withoutUnfoldings`).
+  /// Its [projection] stays: a claim about the constant Lean itself makes,
+  /// whose reading back needs only the constructor's name.
   IrExtern get opaque => IrExtern(
     ref,
     params: params,
@@ -824,8 +837,54 @@ final class IrExtern extends IrDecl {
     leanName: leanName,
     leanModule: leanModule,
     isClass: isClass,
+    projection: projection,
     span: span,
   );
+
+  /// This extern, without its [projection] when that names a constructor
+  /// in [removed]; else itself. What a bulk import keeps when it drops the
+  /// constructor (`ImportedModule.without`): the clause is no dependency,
+  /// as an unfolding is not, and any term holding the redex mentions the
+  /// constructor, so it is dropped too.
+  IrExtern withoutProjectionAt(Set<ConstRef> removed) {
+    final p = projection;
+    if (p == null || !removed.contains(p.constructor)) return this;
+    return IrExtern(
+      ref,
+      params: params,
+      type: type,
+      leanName: leanName,
+      leanModule: leanModule,
+      isClass: isClass,
+      value: value,
+      span: span,
+    );
+  }
+}
+
+/// What a projection extern projects ([IrExtern.projection], since
+/// 0.85.0): the field at index [field] (from 0) of [constructor]'s fields,
+/// which are its parameters after the structure's. The structure's parameters are the extern's own but its
+/// last (the structure value, `self`), so the constructor's first
+/// `params.length - 1` parameters are the structure's.
+@immutable
+final class IrExternProjection {
+  /// The structure's constructor (an extern too: `PLiftUp`).
+  final ConstRef constructor;
+
+  /// The field's index among the constructor's fields, from 0.
+  final int field;
+
+  const IrExternProjection(this.constructor, this.field);
+
+  @override
+  bool operator ==(Object other) =>
+      other is IrExternProjection &&
+      other.constructor == constructor &&
+      other.field == field;
+
+  @override
+  int get hashCode => Object.hash(constructor, field);
 }
 
 /// A reusable proposition template.

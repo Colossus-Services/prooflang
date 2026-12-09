@@ -130,6 +130,8 @@ final class ImportPrinter {
       for (final p in e.params) ...referencedConstants(p.binder.type),
       ...referencedConstants(e.type),
       if (e.value case final v?) ...referencedConstants(v),
+      // Its projection clause's constructor (since 0.85.0).
+      ?e.projection?.constructor,
     }.where((r) => r != e.ref && own.contains(r)).toSet();
 
     // Kahn's algorithm, linear in the mentions: each extern's count of
@@ -267,6 +269,11 @@ final class ImportPrinter {
       leanModule: e.leanModule == null ? null : _qualified(e.leanModule!),
       isClass: e.isClass,
       unfolding: e.value == null ? null : _expr(e.value!, scope),
+      // `projects field N of Ctor` (since 0.85.0): fields count from 1.
+      projectedField: e.projection == null ? null : e.projection!.field + 1,
+      projectedConstructor: e.projection == null
+          ? null
+          : _id(e.projection!.constructor.name),
     );
   }
 

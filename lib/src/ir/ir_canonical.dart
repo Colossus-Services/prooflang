@@ -107,7 +107,14 @@ final class SemanticHasher {
 
   final ConstIdentity identity;
 
-  const SemanticHasher(this.identity);
+  /// Projection externs (since 0.85.0): a projection applied to its
+  /// constructor is hashed as its field ([projectionReduct]), as Lean's
+  /// definitional equality has it and as the η-reduction is. Only an
+  /// extern with a `projects` clause is one, and none existed before
+  /// 0.85.0, so no earlier hash changes: the [prefix] stays. Null: none is.
+  final ProjectionLookup? projectionOf;
+
+  const SemanticHasher(this.identity, {this.projectionOf});
 
   String hashTerm(IrTerm term) => _digest((w) => w.term(Canonical.term(term)));
 
@@ -176,7 +183,8 @@ final class SemanticHasher {
         // constant, like any other renaming. Its unfolding (`value`, since
         // 0.65.0) is left out: a fact about that constant, which Lean
         // checks, not a part of what it is (and a bulk import may drop it
-        // without changing any dependent's hash).
+        // without changing any dependent's hash). Its projection (since
+        // 0.85.0) likewise.
         w.tag(_Tag.declExtern);
         w.string(leanName);
         w.telescope(params);
@@ -204,6 +212,7 @@ final class SemanticHasher {
     final position = {for (final (i, d) in group.indexed) d.ref: i};
     final inner = SemanticHasher(
       (r) => position.containsKey(r) ? 'mutual:${position[r]}' : identity(r),
+      projectionOf: projectionOf,
     );
     final members = [for (final d in group) inner.hashDecl(d)].join('\n');
     return [
@@ -213,7 +222,7 @@ final class SemanticHasher {
   }
 
   String _digest(void Function(_Writer w) write) {
-    final w = _Writer(identity);
+    final w = _Writer(identity, projectionOf);
     write(w);
     return '$prefix${sha256.convert(w.bytes())}';
   }
@@ -275,9 +284,13 @@ abstract final class _Tag {
 /// reordering an enum never changes a hash).
 final class _Writer {
   final ConstIdentity identity;
+
+  /// [SemanticHasher.projectionOf]: an application it reduces is written
+  /// as its field ([term]).
+  final ProjectionLookup? projectionOf;
   final BytesBuilder _out = BytesBuilder(copy: false);
 
-  _Writer(this.identity);
+  _Writer(this.identity, this.projectionOf);
 
   List<int> bytes() => _out.takeBytes();
 
@@ -377,6 +390,23 @@ final class _Writer {
         tag(_Tag.constant);
         string(identity(ref));
       case IrApp(:final fn, :final arg):
+        // A projection at its constructor is its field (since 0.85.0): no
+        // tag of its own, so the redex and its field hash alike.
+        // The head is found first, with no list built, so an application
+        // headed by anything but a projection extern (nearly all) costs a
+        // walk down its spine and one lookup.
+        if (projectionOf case final lookup?) {
+          var head = fn;
+          while (head is IrApp) {
+            head = head.fn;
+          }
+          if (head is IrConst && lookup(head.ref) != null) {
+            if (projectionReduct(t, lookup) case final field?) {
+              term(field);
+              return;
+            }
+          }
+        }
         tag(_Tag.app);
         term(fn);
         term(arg);

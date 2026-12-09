@@ -335,6 +335,7 @@ abstract final class IrJson {
         :final leanName,
         :final leanModule,
         :final value,
+        :final projection,
       ) =>
         {
           'kind': 'extern',
@@ -346,6 +347,12 @@ abstract final class IrJson {
           // Only present when set (since 0.65.0), so opaque externs' JSON
           // is unchanged.
           if (value != null) 'value': term(value),
+          // Likewise only when set (since 0.85.0).
+          if (projection != null)
+            'projection': {
+              'constructor': ref(projection.constructor),
+              'field': projection.field,
+            },
         },
       IrTheorem(
         :final context,

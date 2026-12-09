@@ -112,7 +112,10 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     at the head of either term is unfolded, and the comparison is tried
     again. Since 0.78.0 also a non-recursive `definition` (its body), as
     Lean's elaborator unfolds one at default transparency; a recursive or
-    mutual one never.
+    mutual one never. Since 0.85.0 also a *projection extern* (`extern …
+    projects field N of Ctor`) applied to its constructor, which reduces
+    to the field (`PLiftDown(PLiftUp(x))` is `x`), as Lean's projections
+    do at any transparency, instance search included.
   - (Since 0.69.0) *Constant approximation*: a metavariable applied to
     values that are no pattern, as in `?β (e x)` against `α` (a
     coercion's result family, which only Lean's instance search fixes),

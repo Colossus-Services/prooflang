@@ -166,6 +166,10 @@ bool _atLeastOne(IrLevel l) => switch (l) {
 /// unfolds whatever this does, so the checker still accepts nothing Lean
 /// rejects — except where it stands in for instance search, which unfolds
 /// no `def`: [unifyReducible] leaves definitions out there.
+///
+/// Since 0.85.0, likewise a projection extern (`extern … projects field N
+/// of Ctor`) applied to its constructor reduces to the field, as Lean's
+/// projections do; the Lean backend checks the claim (`rfl`).
 final class Unifier {
   final MetaContext meta;
 
@@ -186,11 +190,20 @@ final class Unifier {
   /// elaborator; without it, such a binder is a hole.
   final IrTerm? Function(int id)? localType;
 
+  /// A projection extern's constructor, its structure's parameter count
+  /// and the field's index from 0 (`extern … projects field N of Ctor`,
+  /// since 0.85.0; null: the constant is no projection). Supplied by the
+  /// elaborator and the IR validator from the environment: such a
+  /// projection applied to its constructor reduces to the field
+  /// ([_projectionReduct]), as Lean's does at any transparency.
+  final ProjectionLookup? projectionOf;
+
   Unifier(
     this.meta, {
     this.unfoldingOf,
     this.definitionUnfoldingOf,
     this.localType,
+    this.projectionOf,
   });
 
   /// Set by [unifyReducible] for its call: definitions do not unfold.
@@ -336,7 +349,9 @@ final class Unifier {
   /// assignments, and callers abandoned the declaration.
   bool unify(IrTerm a, IrTerm b) {
     // The outermost call sets the unfolding budget its recursion shares.
-    if ((unfoldingOf == null && definitionUnfoldingOf == null) ||
+    if ((unfoldingOf == null &&
+            definitionUnfoldingOf == null &&
+            projectionOf == null) ||
         _unfoldingsLeft != null) {
       return _unify(a, b);
     }
@@ -598,16 +613,30 @@ final class Unifier {
   /// the budget once per spine level, and (before 0.69.0, when a failed
   /// attempt's assignments stayed) could stop the whole application from
   /// unfolding.
+  ///
+  /// Since 0.85.0 also a projection extern applied to its constructor
+  /// ([_projectionReduct]), which [_unfold] reduces.
   ConstRef? _unfoldableHead(IrTerm t) {
     final (head, args) = appSpine(t);
     if (head is! IrConst) return null;
     final unfolding = _unfoldingOf(head.ref);
-    if (unfolding == null) return null;
+    if (unfolding == null) {
+      return _projectionReduct(t) == null ? null : head.ref;
+    }
     var arity = 0;
     for (var u = unfolding; u is IrLam; u = u.body) {
       arity++;
     }
     return args.length >= arity ? head.ref : null;
+  }
+
+  /// [t]'s field when [t] is a projection extern applied to its
+  /// constructor ([projectionReduct], its structure value read through
+  /// [whnf]), else null. Instance search too reduces it, as Lean's does.
+  /// For [_unfoldableHead] and [_unfold].
+  IrTerm? _projectionReduct(IrTerm t) {
+    final lookup = projectionOf;
+    return lookup == null ? null : projectionReduct(t, lookup, whnf: whnf);
   }
 
   /// [t] (headed by a transparent extern or an unfoldable definition, as
@@ -621,7 +650,11 @@ final class Unifier {
   /// importer unfolding has had a sort where that happens.
   IrTerm _unfold(IrTerm t) {
     final (head, args) = appSpine(t);
-    var unfolded = flexibleLevels(_unfoldingOf((head as IrConst).ref)!);
+    final unfolding = _unfoldingOf((head as IrConst).ref);
+    // A projection at its constructor (since 0.85.0): no unfolding, the
+    // field itself (its terms are the statement's, at its own levels).
+    if (unfolding == null) return _projectionReduct(t)!;
+    var unfolded = flexibleLevels(unfolding);
     for (final a in args) {
       unfolded = IrApp(unfolded, a, span: t.span);
     }

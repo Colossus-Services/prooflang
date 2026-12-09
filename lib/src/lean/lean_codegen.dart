@@ -615,7 +615,13 @@ final class _ModuleWriter {
           _line('    ${_term(statement, scope)} := by');
           _proof(o, scope, context);
         });
-      case IrExtern(:final params, :final type, :final leanName, :final value):
+      case IrExtern(
+        :final params,
+        :final type,
+        :final leanName,
+        :final value,
+        :final projection,
+      ):
         // No Lean declaration is created: references print the Lean name.
         // This `example` makes Lean check the extern's claim — that the
         // constant applied to the parameters has the declared type — so a
@@ -651,6 +657,10 @@ final class _ModuleWriter {
             _line('example$binders :');
             _line('    ($applied : $typeText) = (${_term(value, scope)}) :=');
             _line('  rfl');
+          }
+          // Its projection (since 0.85.0), which the checker reduced by.
+          if (projection != null) {
+            _projectionCheck(leanName, params, projection);
           }
         });
       case IrAxiom(:final context, :final statement):
@@ -708,6 +718,42 @@ final class _ModuleWriter {
       case IrInstance():
         _instance(d, name, obligations);
     }
+  }
+
+  /// Lean's check of a projection extern's claim (`projects field N of
+  /// Ctor`, since 0.85.0), which ProofLang's checker reduced by: over the
+  /// constructor's parameters (the structure's, then the fields), the
+  /// projection at the structure's parameters applied to the constructor
+  /// is the field, by `rfl`. Every argument is written (`@`), so neither
+  /// side leaves Lean anything to infer. For the extern case of [_decl];
+  /// [projectionLeanName] and [params] are the projection extern's.
+  void _projectionCheck(
+    String projectionLeanName,
+    List<IrContextEntry> params,
+    IrExternProjection projection,
+  ) {
+    final ctor = gen.externOf(projection.constructor);
+    if (ctor == null) {
+      throw UnsupportedConstructError(
+        "a projection's constructor '${projection.constructor.qualified}' "
+        'is no extern',
+      );
+    }
+    final scope = _Scope();
+    final binders = _binders(ctor.params, scope);
+    final structureParams = params.length - 1;
+    final names = [
+      for (var i = 0; i < ctor.params.length; i++) scope.nameAt(i),
+    ];
+    final built = '(@${LeanNames.dotted(ctor.leanName)} ${names.join(' ')})';
+    final projected = [
+      '@${LeanNames.dotted(projectionLeanName)}',
+      ...names.take(structureParams),
+      built,
+    ].join(' ');
+    _line('example$binders :');
+    _line('    $projected = ${names[structureParams + projection.field]} :=');
+    _line('  rfl');
   }
 
   String _binders(List<IrContextEntry> entries, _Scope scope) {

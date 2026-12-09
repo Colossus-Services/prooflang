@@ -653,6 +653,29 @@ final class Parser {
       _advance();
       leanModule = _parseQualifiedName('as the Lean module');
     }
+    // `projects field N of Ctor` (since 0.85.0), soft keywords as `from`:
+    // `projects` starts the clause only when `field` follows it.
+    int? projectedField;
+    Identifier? projectedConstructor;
+    if (_atWord('projects') && _atWord('field', 1)) {
+      _advance(); // 'projects'
+      _advance(); // 'field'
+      final field = _expect(
+        TokenKind.nat,
+        'as the projected field',
+        hints: ['write `projects field 1 of Ctor` (fields count from 1)'],
+      );
+      projectedField = (field.value as BigInt).toInt();
+      if (!_atWord('of')) {
+        _fail(
+          ParseCodes.unexpectedToken,
+          "expected 'of' after the projected field",
+          hints: ['write `projects field $projectedField of Ctor`'],
+        );
+      }
+      _advance(); // 'of'
+      projectedConstructor = _expectIdentifier('as the projected constructor');
+    }
     Expr? unfolding;
     if (_atWord('unfolds') && _atWord('to', 1)) {
       _advance(); // 'unfolds'
@@ -669,6 +692,8 @@ final class Parser {
       leanModule: leanModule,
       isClass: isClass,
       unfolding: unfolding,
+      projectedField: projectedField,
+      projectedConstructor: projectedConstructor,
     );
   }
 

@@ -121,7 +121,21 @@ def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json 
       | .instanceReducible => [("instanceReducible", toJson true)]
       | _ => []
     | _ => []
-  Json.mkObj (base ++ value ++ module ++ range ++ reducibility)
+  -- A structure's projection function (since ProofLang 0.85.0, `PLift.down`):
+  -- its constructor, the structure's parameter count, and the field's index
+  -- (from 0), so the importer can say so (`projects field 1 of PLiftUp`)
+  -- and ProofLang's checker reduces it at its constructor, as Lean's does.
+  -- Not a class's: those reduce at instances, which the importer handles.
+  let projection : List (String × Json) :=
+    match env.getProjectionFnInfo? c.name with
+    | some p =>
+      if p.fromClass then []
+      else [("projection", Json.mkObj [
+        ("constructor", toJson p.ctorName.toString),
+        ("params", toJson p.numParams),
+        ("field", toJson p.i)])]
+    | none => []
+  Json.mkObj (base ++ value ++ module ++ range ++ reducibility ++ projection)
 
 /-- The largest value (in compressed JSON characters) exported for a
 constant the requested declarations mention: small definitions such as

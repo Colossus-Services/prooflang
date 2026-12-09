@@ -265,7 +265,11 @@ final class _ModuleElaborator {
 
   String get _moduleName => module.name;
 
-  late final SemanticHasher _hasher = SemanticHasher(env.identity);
+  late final SemanticHasher _hasher = SemanticHasher(
+    env.identity,
+    // A projection at its constructor hashes as its field (since 0.85.0).
+    projectionOf: env.projection,
+  );
 
   late final IrPrinter _printer = IrPrinter(implicitArity: env.implicitArity);
 
@@ -415,6 +419,8 @@ final class _ModuleElaborator {
       unfoldingOf: env.unfolding,
       definitionUnfoldingOf: env.definitionUnfolding,
       localType: _localType,
+      // A projection at its constructor reduces (since 0.85.0).
+      projectionOf: env.projection,
     );
     _locals.clear();
     _localTypesCache.clear();
@@ -560,8 +566,69 @@ final class _ModuleElaborator {
       value: unfolding == null
           ? null
           : _finish(_abstractAll(unfolding, ids), d.span),
+      projection: _externProjection(d, params.length),
       span: d.name.span,
     );
+  }
+
+  /// The projection an extern's `projects field N of Ctor` claims (since
+  /// 0.85.0), or null without the clause. For [_elabExtern], whose
+  /// [paramCount] parameters are the structure's then the structure value.
+  ///
+  /// Only its shape is checked here: `Ctor` is an extern, the extern has a
+  /// structure value to project (a last parameter), and the field is among
+  /// the constructor's fields (its parameters after the structure's, the
+  /// extern's first `paramCount - 1`). That `Ctor` builds the structure
+  /// and this is its field is Lean's to confirm (`lean_codegen.dart` emits
+  /// the `rfl` check), as an unfolding's claim is.
+  IrExternProjection? _externProjection(ExternDecl d, int paramCount) {
+    final ctor = d.projectedConstructor;
+    final field = d.projectedField;
+    if (ctor == null || field == null) return null;
+    // A constant, never one of the extern's own parameters, nor the
+    // extern itself (which [_resolveName] would take for a recursive
+    // reference): either is no constructor.
+    if (_lookupLocal(ctor.name) != null || ctor.name == d.name.name) {
+      _fail(
+        SemanticCodes.invalidProjection,
+        ctor.span,
+        "'${ctor.name}' is ${ctor.name == d.name.name ? 'this extern' : 'a parameter'}: "
+        "a projection's constructor must be another extern",
+      );
+    }
+    final resolved = _resolveName(ctor.name, ctor.span);
+    final ctorExtern = resolved is _ResolvedConst
+        ? env.extern(resolved.ref)
+        : null;
+    if (resolved is! _ResolvedConst || ctorExtern == null) {
+      _fail(
+        SemanticCodes.invalidProjection,
+        ctor.span,
+        "'${ctor.name}' is no extern: a projection's constructor must be "
+        'declared as one',
+        hints: ['declare it with `extern ${ctor.name}(…) → … = Lean.name`'],
+      );
+    }
+    if (paramCount == 0) {
+      _fail(
+        SemanticCodes.invalidProjection,
+        d.name.span,
+        "'${d.name.name}' has no parameter to project: its last parameter "
+        'is the structure value',
+      );
+    }
+    final structureParams = paramCount - 1;
+    final fields = ctorExtern.params.length - structureParams;
+    if (field < 1 || field > fields) {
+      _fail(
+        SemanticCodes.invalidProjection,
+        ctor.span,
+        "'${ctor.name}' has ${fields < 0 ? 0 : fields} field(s) after the "
+        "structure's $structureParams parameter(s): no field $field",
+        hints: ['fields count from 1'],
+      );
+    }
+    return IrExternProjection(resolved.ref, field - 1);
   }
 
   IrDefinition _elabDefinition(DefinitionDecl d, ConstRef ref) {

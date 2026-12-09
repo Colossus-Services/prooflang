@@ -1,3 +1,45 @@
+## 0.85.0
+
+Projections: 1891 theorems across thirteen modules (1890), each verified
+by Lean; 3 of the suite's refusals left (4).
+
+- **Projection externs** (`language_spec.md` §4): `extern PLiftDown(…) →
+  α = PLift.down projects field 1 of PLiftUp` states that the Lean
+  constant is a structure's projection function. The checker reduces it
+  applied to its constructor to the field, as Lean does (`PLiftDown(
+  PLiftUp(x))` is `x`), once comparing the terms as they are has failed.
+  The generated Lean checks the claim with `rfl`. The clause is left out
+  of the extern's own hash. A malformed clause is `PL2020`.
+- **The semantic hash reads such a redex as its field**
+  (`semantic_model.md` §5), since a Lean term may keep it where an
+  elaboration solves the field. Only externs with the clause reduce, so a
+  module without one hashes as before and the prefix stays `pl2`. A
+  dependent statement holding the redex hashes differently with and
+  without the clause.
+- **The importer writes the clause:** the exporter marks Lean's structure
+  projection functions (not a class's) with their constructor and field.
+  `import-lean` states the clause when the import has that constructor,
+  so `Equiv.psigmaEquivSigmaPLift_apply` imports
+  (`Mathlib.Logic.Equiv.Defs` 187 theorems, from 186).
+- Left, measured: `Equiv.setSubtypeComm_apply` (a kernel projection `h.1`
+  of a proof of `∃`, at a membership in a set builder) and
+  `Equiv.piUnique_symm_apply`.
+- **Review fixes:**
+  - **Offline verification reduces as the elaborator does:** a certified
+    statement holding a projection at its constructor is converted with
+    the project's projection externs, by Lean name (`LeanToIr.
+    knownLeanProjections`, as a certificate's constants carry no marks),
+    and the expected hashes reduce as the elaborator's do, so
+    `psigmaEquivSigmaPLift_apply` links by hash.
+  - **The clause is no dependency in a bulk import:** dropping a
+    constructor's extern keeps its projection's extern, without the
+    clause, as an unfolding is dropped.
+  - The self-check's unfolding comparison reduces projections too.
+  - Hashing looks up an application's head before building its spine.
+  - A clause naming a parameter or the extern itself is `PL2020`.
+  - The docs say a dependent's hash depends on the clause.
+- Tests.
+
 ## 0.84.0
 
 Declaration order: 1890 theorems across thirteen modules, each verified

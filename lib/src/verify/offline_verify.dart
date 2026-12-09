@@ -76,6 +76,7 @@ OfflineVerification verifyOffline({
   required String dir,
   bool trustElaboration = false,
   Map<String, String>? libraryPins,
+  ir.ProjectionLookup? projectionOf,
 }) {
   final notes = <String>[];
   final audits = [
@@ -171,7 +172,13 @@ OfflineVerification verifyOffline({
   // Constants are identified exactly as the elaborator identifies them
   // (its hash, or `unhashed:…` for constructors), so equal statements
   // hash equally.
-  final linker = _StatementLinker(cert, known, identity, typeOf);
+  final linker = _StatementLinker(
+    cert,
+    known,
+    identity,
+    typeOf,
+    projectionOf: projectionOf,
+  );
   // An extern of a polymorphic constant ProofLang knows (since 0.36.0,
   // [polymorphicExterns]: `extern Sup(S: Set(ℝ)) → ℝ = sSup`): the
   // certificate states `@SupSet.sSup ℝ Real.instSupSet S`, which converts
@@ -231,6 +238,24 @@ OfflineVerification verifyOffline({
         if (d is IrDefinition) LeanNames.declaration(d.ref): d.params.length,
   };
   linker.arityOf = (n) => definitions[n];
+  // The project's projection externs, by Lean name (since 0.85.0): the
+  // certificate's constants carry no projection marks, so the converter
+  // learns them here.
+  final externsByRef = {
+    for (final m in modules)
+      for (final d in m.decls)
+        if (d is IrExtern) d.ref: d,
+  };
+  for (final e in externsByRef.values) {
+    final p = e.projection;
+    final ctor = p == null ? null : externsByRef[p.constructor];
+    if (p == null || ctor == null) continue;
+    linker.leanProjections[e.leanName] = (
+      constructor: ctor.leanName,
+      params: e.params.length - 1,
+      field: p.field,
+    );
+  }
   final axiomsCache = <KName, Set<String>>{};
   final pins = libraryPins ?? loadLibraryPins();
   if (pins == null) {
@@ -361,13 +386,16 @@ OfflineVerification verifyOffline({
         // the instance's fields: linked as a theorem whose statement is
         // the obligation's (the hash of that sequent, as the elaborator
         // hashes a theorem).
-        final expected = SemanticHasher(identity).hashDecl(
-          IrTheorem(
-            ConstRef(instance.module, '${instance.name}.$law'),
-            context: a.obligation.context,
-            statement: a.obligation.goal,
-          ),
-        );
+        // As the elaborator hashes, a projection at its constructor as its
+        // field (since 0.85.0).
+        final expected = SemanticHasher(identity, projectionOf: projectionOf)
+            .hashDecl(
+              IrTheorem(
+                ConstRef(instance.module, '${instance.name}.$law'),
+                context: a.obligation.context,
+                statement: a.obligation.goal,
+              ),
+            );
         // Unlike a theorem's, a differing hash is not a hard failure: the
         // law at the instance's fields is ProofLang's own instantiation,
         // which Lean may write in another form (a field given through a
@@ -1023,7 +1051,32 @@ final class _StatementLinker {
   final String Function(ConstRef ref) identity;
   final IrTerm? Function(ConstRef ref) typeOf;
 
-  _StatementLinker(this.cert, this.known, this.identity, this.typeOf);
+  /// The project's projection externs (`Environment.projection`, since
+  /// 0.85.0), so the ProofLang side's expected hashes ([_hasher]) read a
+  /// projection at its constructor as its field, as the elaborator's do.
+  final ir.ProjectionLookup? projectionOf;
+
+  /// Those externs by Lean name, for the converter's side
+  /// ([LeanToIr.knownLeanProjections]): a certified statement holding one
+  /// at its constructor then hashes as its field too. Filled by
+  /// [verifyOffline].
+  final Map<String, ({String constructor, int params, int field})>
+  leanProjections = {};
+
+  _StatementLinker(
+    this.cert,
+    this.known,
+    this.identity,
+    this.typeOf, {
+    this.projectionOf,
+  });
+
+  /// The hasher of the ProofLang side's expected hashes, as the
+  /// elaborator's.
+  late final SemanticHasher _hasher = SemanticHasher(
+    identity,
+    projectionOf: projectionOf,
+  );
 
   /// The project structures' projection functions, for converting field
   /// accesses back ([LeanToIr.knownProjections]). Filled by
@@ -1077,6 +1130,7 @@ final class _StatementLinker {
         knownStructureFields: structureFields,
         knownParentProjections: parentProjections,
         knownImplicitArguments: implicitArguments,
+        knownLeanProjections: leanProjections,
         keepImplicitTheoremBinders: true,
       ).convert();
     } on Object {
@@ -1111,6 +1165,7 @@ final class _StatementLinker {
         knownStructureFields: structureFields,
         knownParentProjections: parentProjections,
         knownImplicitArguments: implicitArguments,
+        knownLeanProjections: leanProjections,
       ).convert();
     } on Object {
       return null;
@@ -1141,7 +1196,7 @@ final class _StatementLinker {
     );
     final imported = _convert(asTheorem, d);
     if (imported == null || imported.theorems.length != 1) return false;
-    final expected = SemanticHasher(identity).hashDecl(
+    final expected = _hasher.hashDecl(
       IrTheorem(ours.ref, context: ours.context, statement: ours.statement),
     );
     return imported.hashes[imported.theorems.single.ref] == expected;

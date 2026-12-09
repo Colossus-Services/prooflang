@@ -98,6 +98,8 @@ final class ImportedModule {
     // A dependent → the removed declaration it mentions, for its report.
     final dependsOn = <ConstRef, ConstRef>{};
     Set<ConstRef> mentions(IrDecl d) => switch (d) {
+      // Not its projection clause's constructor (since 0.85.0): like an
+      // unfolding, the clause is no dependency (below).
       IrExtern(:final params, :final type) => {
         for (final p in params) ...referencedConstants(p.binder.type),
         ...referencedConstants(type),
@@ -143,7 +145,7 @@ final class ImportedModule {
               final v? when referencedConstants(v).any(removed.contains) =>
                 e.opaque,
               _ => e,
-            },
+            }.withoutProjectionAt(removed),
       ],
       definitions: [
         for (final d in definitions)
@@ -239,6 +241,15 @@ final class LeanToIr {
   /// it off: an imported theorem takes every parameter explicitly.
   final bool keepImplicitTheoremBinders;
 
+  /// Projection functions by Lean name (since 0.85.0), beside the
+  /// exporter's marks (`LeanDecl.projection`), which a certificate's
+  /// constants lack: offline verification gives its project's projection
+  /// externs (`PLift.down` → `PLift.up`, field 0), so a certified statement
+  /// holding one at its constructor converts with the clause and hashes as
+  /// the elaborator hashed its ProofLang statement, as the field.
+  final Map<String, ({String constructor, int params, int field})>
+  knownLeanProjections;
+
   LeanToIr(
     this.export, {
     required this.module,
@@ -253,7 +264,12 @@ final class LeanToIr {
     this.knownImplicitArguments = const {},
     this.keepImplicitTheoremBinders = false,
     this.opaqueDefinitions = const {},
+    this.knownLeanProjections = const {},
   });
+
+  /// [lean]'s projection: the exporter's mark, else [knownLeanProjections].
+  ({String constructor, int params, int field})? _leanProjection(String lean) =>
+      export.constants[lean]?.projection ?? knownLeanProjections[lean];
 
   /// Lean definitions to import as externs (their signatures only), not as
   /// definitions (since 0.82.0): those whose converted body the self-check
@@ -272,7 +288,32 @@ final class LeanToIr {
     (ref) => ref.isStd
         ? 'std:${ref.name}'
         : _hashes[ref] ?? knownHash?.call(ref) ?? _hashes[ref]!,
+    // A projection at its constructor hashes as its field (since 0.85.0),
+    // as the elaborator's hash has it once the extern states its clause.
+    projectionOf: _projectionInfo,
   );
+
+  /// [ref]'s projection as the hasher reads it: what [_projection] would
+  /// state for its extern now. A term holding a projection's redex holds
+  /// its constructor, whose extern converting the term created, so the
+  /// clause [convert] finally states is the one hashed here. Only the
+  /// externs of Lean projection functions are searched for.
+  ProjectionInfo? _projectionInfo(ConstRef ref) {
+    if (!_projectionExterns.contains(ref)) return null;
+    final e = _externs.where((x) => x.ref == ref).firstOrNull;
+    final p = e == null ? null : _projection(e);
+    if (e == null || p == null) return null;
+    return (
+      constructor: p.constructor,
+      params: e.params.length - 1,
+      field: p.field,
+    );
+  }
+
+  /// The externs of Lean projection functions (`LeanDecl.projection`): the
+  /// only ones [_projectionInfo] looks up, so the hasher's lookup at every
+  /// other application is a set test.
+  final Set<ConstRef> _projectionExterns = {};
 
   /// Lean name → std entry, for the std constants that take no implicit
   /// arguments (those map one-to-one; others are imported as externs).
@@ -379,11 +420,16 @@ final class LeanToIr {
     final unfoldings = <ConstRef, IrTerm>{
       for (final e in List.of(_externs)) e.ref: ?_unfolding(e),
     };
+    final projections = <ConstRef, IrExternProjection>{
+      for (final e in _externs) e.ref: ?_projection(e),
+    };
     return ImportedModule(
       module: module,
       externs: _declarationOrder([
         for (final e in _externs)
-          _classExterns.contains(e.ref) || unfoldings.containsKey(e.ref)
+          _classExterns.contains(e.ref) ||
+                  unfoldings.containsKey(e.ref) ||
+                  projections.containsKey(e.ref)
               ? IrExtern(
                   e.ref,
                   params: e.params,
@@ -392,6 +438,7 @@ final class LeanToIr {
                   leanModule: e.leanModule,
                   isClass: _classExterns.contains(e.ref),
                   value: unfoldings[e.ref],
+                  projection: projections[e.ref],
                   span: e.span,
                 )
               : e,
@@ -906,6 +953,7 @@ final class LeanToIr {
       _externByLean.remove(e.leanName);
       _hashes.remove(e.ref);
       _classExterns.remove(e.ref);
+      _projectionExterns.remove(e.ref);
     }
     _externs.removeRange(length, _externs.length);
   }
@@ -925,6 +973,10 @@ final class LeanToIr {
       for (final p in e.params) ...referencedConstants(p.binder.type),
       ...referencedConstants(e.type),
       if (e.value != null) ...referencedConstants(e.value!),
+      // A projection after its constructor (since 0.85.0), which its
+      // clause names. No cycle: a constructor's type mentions its
+      // structure, never a projection of it.
+      ?e.projection?.constructor,
     }..removeWhere((r) => !byRef.containsKey(r));
     // Whether [from] reaches [target] through the externs' mentions.
     bool reaches(ConstRef from, ConstRef target) {
@@ -966,6 +1018,26 @@ final class LeanToIr {
       place(e.ref);
     }
     return ordered;
+  }
+
+  /// The projection extern [e] states (`projects field N of Ctor`, since
+  /// 0.85.0) when its Lean constant is a structure's projection function
+  /// (`PLift.down`) and the import has its constructor as an extern
+  /// already (`PLiftUp`, where a statement builds the structure: only
+  /// there does the reduction matter, so the import never grows for it).
+  /// Null otherwise, or when the extern's parameters are not the
+  /// structure's then the value (its implicit ones are Lean's, so they
+  /// are), or the constructor has no such field. Called by [convert] after
+  /// every declaration is converted.
+  IrExternProjection? _projection(IrExtern e) {
+    final p = _leanProjection(e.leanName);
+    if (p == null) return null;
+    final ctorRef = _externByLean[p.constructor];
+    if (ctorRef == null) return null;
+    final ctor = _externs.firstWhere((x) => x.ref == ctorRef);
+    if (e.params.length != p.params + 1) return null;
+    if (ctor.params.length <= p.params + p.field) return null;
+    return IrExternProjection(ctorRef, p.field);
   }
 
   /// Whether an extern's unfolding is being converted ([_unfolding]):
@@ -1313,6 +1385,7 @@ final class LeanToIr {
     );
     _externs.add(ext);
     _externByLean[lean] = ref;
+    if (_leanProjection(lean) != null) _projectionExterns.add(ref);
     _hashes[ref] = _hasher.hashDecl(ext);
     // A class some declaration takes as an instance is one from the start,
     // so every declaration reads its binders alike (since 0.60.0).

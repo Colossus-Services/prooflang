@@ -32,11 +32,16 @@ final class IrValidator {
   /// has them; none: no definition unfolds.
   final IrTerm? Function(ConstRef ref)? definitionUnfoldingOf;
 
+  /// Projection externs' fields (`Environment.projection`, since 0.85.0),
+  /// as the elaborator's unifier has them; none: no projection reduces.
+  final ProjectionLookup? projectionOf;
+
   IrValidator({
     required this.typeOf,
     required this.structureOf,
     this.unfoldingOf,
     this.definitionUnfoldingOf,
+    this.projectionOf,
   });
 
   final List<String> _problems = [];
@@ -48,6 +53,7 @@ final class IrValidator {
     MetaContext(),
     unfoldingOf: unfoldingOf,
     definitionUnfoldingOf: definitionUnfoldingOf,
+    projectionOf: projectionOf,
   );
 
   static const _printer = IrPrinter();
