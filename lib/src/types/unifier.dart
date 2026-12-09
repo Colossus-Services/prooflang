@@ -204,6 +204,14 @@ final class Unifier {
   /// Supplied by the elaborator and the IR validator; null: none applies.
   final String? Function(ConstRef ref)? leanNameOf;
 
+  /// A term's type where it is cheap to tell (a local's, a constant's, an
+  /// application of one: the elaborator's `_shallowType`), or null; since
+  /// 0.91.0. The unifier has no types of its own: this tells a `Set`'s
+  /// `∪`, `∩` and `\` from a `Finset`'s or a function's
+  /// ([_isSetValued]). Supplied by the elaborator and the IR validator;
+  /// null: no such operation is read.
+  final IrTerm? Function(IrTerm term)? typeOfTerm;
+
   Unifier(
     this.meta, {
     this.unfoldingOf,
@@ -211,6 +219,7 @@ final class Unifier {
     this.localType,
     this.projectionOf,
     this.leanNameOf,
+    this.typeOfTerm,
   });
 
   /// Set by [unifyReducible] for its call: definitions do not unfold.
@@ -434,15 +443,40 @@ final class Unifier {
     // refunded when neither membership is one it reduces, so a reading
     // that found nothing leaves the later fallbacks their budget. Not after
     // a failed retry, whose own unfoldings bound the search.
-    final budget = _unfoldingsLeft;
-    final xMember = _memberOfBuilder(x);
-    final yMember = xMember == null ? _memberOfBuilder(y) : null;
-    if (xMember != null || yMember != null) {
-      if (_unify(xMember ?? x, yMember ?? y)) return true;
-      meta.rollback(mark);
-    } else {
-      _unfoldingsLeft = budget;
+    // Against a flex term (since 0.91.0) only after the approximation
+    // below, which must take the membership as written, as Lean's does
+    // (`?β (e a)` against `a ∈ s ∪ t` is `λ _ ↦ a ∈ s ∪ t`); before it
+    // against any other.
+    bool viaMembership() {
+      final budget = _unfoldingsLeft;
+      final xMember = _memberOfBuilder(x);
+      final yMember = xMember == null ? _memberOfBuilder(y) : null;
+      if (xMember != null || yMember != null) {
+        if (_unify(xMember ?? x, yMember ?? y)) return true;
+        meta.rollback(mark);
+      } else {
+        _unfoldingsLeft = budget;
+      }
+      return false;
     }
+
+    // `a ∉ s` is `¬a ∈ s` (since 0.91.0), Lean's notation for it: a
+    // statement's `∉` meets the negated membership another side has (`a ∈
+    // s \ t` read as `a ∈ s ∧ ¬a ∈ t`, against `h: a ∈ s ∧ a ∉ t`). Ordered
+    // against a flex term as [viaMembership] is.
+    bool viaNotMem() {
+      IrTerm? negated(IrTerm t) => t is IrBinary && t.op == IrBinaryOp.notMem
+          ? IrUnary(IrUnaryOp.not, IrBinary(IrBinaryOp.mem, t.left, t.right))
+          : null;
+      final xNegated = negated(x);
+      final yNegated = xNegated == null ? negated(y) : null;
+      if (xNegated == null && yNegated == null) return false;
+      if (_unify(xNegated ?? x, yNegated ?? y)) return true;
+      meta.rollback(mark);
+      return false;
+    }
+
+    if (!flex && viaMembership()) return true;
     // A bounded quantifier is its unbounded form (since 0.87.0), as the
     // binder notation is defined and the semantic hash reads it
     // (`Canonical`): `∀ a ∈ x: p(a)` meets `∀ a: α: a ∈ x → p(a)`
@@ -464,6 +498,7 @@ final class Unifier {
       if (_unify(xOption ?? x, yOption ?? y)) return true;
       meta.rollback(mark);
     }
+    if (!flex && viaNotMem()) return true;
     // `¬p` is `p → False` (since 0.78.0), Lean's definition of `Not`, as a
     // hypothesis of either type meets the other (`NonemptyElim(H)`, a
     // `(∀ x: α: False) → False`, where `¬(∀ x: α: False)` is expected).
@@ -491,6 +526,9 @@ final class Unifier {
     // side has bound variables outside its pattern: `?φ x` against `K(b)`,
     // `K` unfolding to `ℕ`), unfolding, as before 0.74.0.
     if (flex && _unfoldAndRetry(x, y)) return true;
+    meta.rollback(mark);
+    // Likewise the membership readings (since 0.91.0), as before it.
+    if (flex && (viaMembership() || viaNotMem())) return true;
     meta.rollback(mark);
     return false;
   }
@@ -650,8 +688,50 @@ final class Unifier {
     return x;
   }
 
-  /// `Set`'s std reference, for [_memberOfSetOperation]'s type test.
+  /// `Set`'s std reference, for the type tests of [_memberOfSetOperation]
+  /// and [_isSetValued].
   static const _set = ConstRef.std('Set');
+
+  /// Whether [t] is shown to be a `Set` (since 0.91.0): a set builder
+  /// with no bound, a set literal (`{a, b}` is always a `Set`), a
+  /// coercion to `Set(T)`, a `∪`/`∩`/`\` either operand of which is one
+  /// (both operands have the operation's type), or a term whose type is
+  /// `Set(T)`: a bound variable's by its binder ([_binderTypes]), any
+  /// other's by [typeOfTerm]. False when that cannot be told (no
+  /// [typeOfTerm], a hole): the operation is then not read. For
+  /// [_memberOfSetOperation].
+  bool _isSetValued(IrTerm t) {
+    bool isSetType(IrTerm? type) {
+      if (type == null) return false;
+      final (head, _) = appSpine(whnf(meta.instantiate(type)));
+      return head is IrConst && head.ref == _set;
+    }
+
+    final x = whnf(t);
+    switch (x) {
+      case IrSetOf(bound: null) || IrSetLit():
+        return true;
+      case IrCoe(:final targetType):
+        return isSetType(targetType);
+      case IrBinary(
+        op: IrBinaryOp.union || IrBinaryOp.inter || IrBinaryOp.setMinus,
+        :final left,
+        :final right,
+      ):
+        return _isSetValued(left) || _isSetValued(right);
+      // A binder's type sits under the binders after it: shifted past
+      // them, as [_binderTypes] holds them (each under those before it).
+      case IrBVar(:final index) when index < _binderTypes.length:
+        return isSetType(
+          shiftLooseBVars(
+            _binderTypes[_binderTypes.length - 1 - index],
+            index + 1,
+          ),
+        );
+      default:
+        return isSetType(typeOfTerm?.call(meta.instantiate(x)));
+    }
+  }
 
   /// What [element] `∈` [collection] is by definition when [collection] is
   /// one of Lean's class operations at `Set` (since 0.89.0), told by its
@@ -670,6 +750,26 @@ final class Unifier {
   /// the root one Lean exports it as (`insert`, as `some` for
   /// `Option.some`). For [_memberOfBuilder].
   IrTerm? _memberOfSetOperation(IrTerm element, IrTerm collection) {
+    // `∪`, `∩` and `\` of sets (since 0.91.0), as `Set.union`, `inter`
+    // and `diff` are defined: `{a | a ∈ s ∨ a ∈ t}`, `{a | a ∈ s ∧ a ∈ t}`,
+    // `{a | a ∈ s ∧ a ∉ t}`. Only shown to be a `Set`'s ([_isSetValued]):
+    // a `Finset`'s membership in them is no definitional `∨`/`∧`.
+    if (collection
+        case IrBinary(
+          op: final op &&
+              (IrBinaryOp.union || IrBinaryOp.inter || IrBinaryOp.setMinus),
+          :final left,
+          :final right,
+        )
+        when _isSetValued(collection)) {
+      final inLeft = IrBinary(IrBinaryOp.mem, element, left);
+      final inRight = IrBinary(IrBinaryOp.mem, element, right);
+      return switch (op) {
+        IrBinaryOp.union => IrBinary(IrBinaryOp.or, inLeft, inRight),
+        IrBinaryOp.inter => IrBinary(IrBinaryOp.and, inLeft, inRight),
+        _ => IrBinary(IrBinaryOp.and, inLeft, IrUnary(IrUnaryOp.not, inRight)),
+      };
+    }
     final (head, args) = appSpine(collection);
     if (head is! IrConst) return null;
     bool atSet(int type, int instance) {

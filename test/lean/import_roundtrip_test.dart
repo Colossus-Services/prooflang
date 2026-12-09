@@ -255,7 +255,9 @@ void main() {
     // insert b s` meets `a = b ∨ a ∈ s`; `SetRange(f)` unfolded under
     // `∈`). Not (27): an instance built from the arguments at `∈` (4),
     // and mismatches each needing its own look (`roadmap.md`).
-    'Mathlib.Logic.Equiv.Set': (theorems: 68, definitions: 8),
+    // 69 since 0.91.0: `∪`, `∩`, `\` of sets are their predicates
+    // (`sumDiffSubset_symm_apply_of_notMem`'s `x ∈ t \ s`).
+    'Mathlib.Logic.Equiv.Set': (theorems: 69, definitions: 8),
     // Since 0.90.0 (0.88.0 imported 152 of its theorems): as Equiv.Set
     // (`setImage`, membership in set operations), and a constant a prelude
     // entry stands for, declared as an extern where it is applied short

@@ -82,6 +82,68 @@ theorem t(α: Type, a: α, b: α, s: Set(α), f: α → α, h: $given, g: (m: $e
     expect(errorCodes(c), contains('PL3001'));
   });
 
+  group('∪, ∩, \\ of sets (0.91.0)', () {
+    // At `t: Set(α)` too.
+    String at(String given, String expected) =>
+        '''
+theorem t(α: Type, a: α, s: Set(α), t: Set(α), h: $given, g: (m: $expected) → ℕ): g(h) = 0
+''';
+
+    test('a union is a disjunction', () {
+      expectClean(compileOne(at('a ∈ s ∨ a ∈ t', 'a ∈ s ∪ t')));
+    });
+
+    test('an intersection is a conjunction', () {
+      expectClean(compileOne(at('a ∈ s ∧ a ∈ t', 'a ∈ s ∩ t')));
+    });
+
+    test('a difference is membership and not', () {
+      expectClean(compileOne(at('a ∈ s ∧ ¬a ∈ t', 'a ∈ s \\ t')));
+    });
+
+    test('a difference meets `∉`, as Mathlib states it', () {
+      expectClean(compileOne(at('a ∈ s ∧ a ∉ t', 'a ∈ s \\ t')));
+    });
+
+    test('a set literal on the left is a Set', () {
+      expectClean(
+        compileOne(
+          'theorem t(a ∈ ℕ, t: Set(ℕ), h: a ∈ {1, 2} ∨ a ∈ t, '
+          'g: (m: a ∈ {1, 2} ∪ t) → ℕ): g(h) = 0\n',
+        ),
+      );
+    });
+
+    test('under a binder, by its type', () {
+      expectClean(
+        compileOne(
+          'theorem t(α: Type, a: α, t: Set(α), '
+          'h: ∀ s: Set(α): a ∈ s ∨ a ∈ t, '
+          'g: (m: ∀ s: Set(α): a ∈ s ∪ t) → ℕ): g(h) = 0\n',
+        ),
+      );
+    });
+
+    test('nested, through the left operand', () {
+      expectClean(compileOne(at('(a ∈ s ∨ a ∈ t) ∧ a ∈ s', 'a ∈ (s ∪ t) ∩ s')));
+    });
+
+    test('not the wrong connective', () {
+      expect(
+        errorCodes(compileOne(at('a ∈ s ∧ a ∈ t', 'a ∈ s ∪ t'))),
+        contains('PL3001'),
+      );
+    });
+
+    test("not a Finset's", () {
+      final c = compileOne(
+        'theorem t(a ∈ ℕ, s: Finset(ℕ), t: Finset(ℕ), h: a ∈ s ∨ a ∈ t, '
+        'g: (m: a ∈ s ∪ t) → ℕ): g(h) = 0\n',
+      );
+      expect(errorCodes(c), contains('PL3001'));
+    });
+  });
+
   test('∉ is the negated predicate', () {
     expectClean(
       compileOne(

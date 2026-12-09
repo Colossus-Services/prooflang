@@ -1,3 +1,35 @@
+## 0.91.0
+
+Set algebra under `∈`: 2441 theorems across nineteen modules (2440), each
+verified by Lean.
+
+- **`∪`, `∩` and `\` of sets are their predicates** (`type_system.md`
+  §4): `a ∈ s ∪ t` meets `a ∈ s ∨ a ∈ t`, `a ∈ s ∩ t` meets `a ∈ s ∧ a ∈
+  t`, and `a ∈ s \ t` meets `a ∈ s ∧ ¬a ∈ t`, as `Set.union`, `inter` and
+  `diff` are defined (each checked by Lean, `rfl`).
+- **The unifier is told an operand's type** (`typeOfTerm`): the same
+  operators stand for a `Finset`'s, whose membership in them is no
+  definitional `∨`/`∧`, and for pointwise ones, so an operation is read
+  only when its left operand is shown to be a `Set` (a local's, a
+  constant's or an application's type, the elaborator's `_shallowType`;
+  the IR validator's own likewise), or is a set builder or another such
+  operation.
+- `Logic.Equiv.Set`: 69 theorems
+  (`Equiv.Set.sumDiffSubset_symm_apply_of_notMem`).
+- **Review fixes:**
+  - **`a ∉ s` meets `¬a ∈ s`**, Lean's notation for it: a hypothesis
+    `a ∈ s ∧ a ∉ t` (as Mathlib's `Set.mem_diff` states it) was refused
+    where `a ∈ s \ t` is expected.
+  - **Against a flex term, after its approximation:** a membership (and
+    `∉`) is read as its predicate where the other side is a metavariable
+    applied (`?β (e a)`) only once Lean's constant approximation, which
+    keeps the membership as written, did not solve it, as unfolding is
+    tried then; before it against any other term.
+  - An operation is a `Set`'s also when its right operand shows it, or
+    its left is a set literal, a coercion to `Set(T)`, or a bound
+    variable of type `Set(T)`.
+- Tests.
+
 ## 0.90.0
 
 Images of sets: 2440 theorems across nineteen modules (2132 across
