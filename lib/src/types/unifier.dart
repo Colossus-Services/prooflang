@@ -807,7 +807,8 @@ final class Unifier {
 
   /// [flex], an unassigned metavariable applied to one argument `t`,
   /// against [member], `t' ∈ s` with `t` and `t'` unifiable: `?p := λ x ↦
-  /// x ∈ s` (`x ∉ s` likewise), as Lean's unifier solves `?p t =?=
+  /// x ∈ s` (not `∉`, which Lean's does not solve so), as Lean's unifier
+  /// solves `?p t =?=
   /// Membership.mem s t'` by first-order approximation (the application's
   /// last argument against `t`, its function against `?p`). Its binder is
   /// typed by the metavariable's own type, else a hole. False when the
@@ -821,17 +822,22 @@ final class Unifier {
     if (args.length != 1 || head is! IrMVar || meta.isAssigned(head.id)) {
       return false;
     }
-    if (member case IrBinary(
-      op: final op && (IrBinaryOp.mem || IrBinaryOp.notMem),
-      :final left,
-      :final right,
-    )) {
+    // `∈` only: Lean's `a ∉ s` is `Not (Membership.mem s a)`, whose
+    // first-order approximation against `?p t` has no solution.
+    if (member case IrBinary(op: IrBinaryOp.mem, :final left, :final right)) {
+      // A collection under a binder `?p` is not under (`g(a)`, `a` bound
+      // where `?p` was made) cannot be in its solution, as Lean's local
+      // context would not have it; [_constantApproximation] refuses alike.
+      if (hasLooseBVars(meta.instantiate(right))) return false;
+      if (!unify(args.single, left)) return false;
+      // The occurs check after the element is unified, which may solve a
+      // metavariable of the collection (as Lean checks the assignment).
       final s = meta.instantiate(right);
       var occurs = false;
       visitTerm(s, (t, _) {
         if (t is IrMVar && t.id == head.id) occurs = true;
       });
-      if (occurs || !unify(args.single, left)) return false;
+      if (occurs) return false;
       final type = meta.typeOf(head.id);
       final pi = type == null ? null : whnf(meta.instantiate(type));
       final binderType = pi is IrPi && !containsMVar(pi.binder.type)
@@ -841,7 +847,7 @@ final class Unifier {
         head.id,
         IrLam(
           IrBinder('x', binderType),
-          IrBinary(op, const IrBVar(0, 'x'), shiftLooseBVars(s, 1)),
+          IrBinary(IrBinaryOp.mem, const IrBVar(0, 'x'), shiftLooseBVars(s, 1)),
         ),
       );
       return true;

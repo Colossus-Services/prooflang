@@ -1274,16 +1274,32 @@ final class LeanToIr {
     );
   }
 
-  /// `fun x₁ … xₖ => head args x₁ … xₖ`: [head], an operator constant
-  /// applied to [args] short of its arity by [missing] arguments,
-  /// η-expanded, each binder typed from [head]'s exported type at the
-  /// arguments before it (`Membership.mem α γ i s`, a predicate, is `fun
-  /// (a : α) => Membership.mem α γ i s a`, which converts to `λ a ↦ a ∈
-  /// s`). Null when that type is not exported or has too few binders. For
-  /// [_app]'s operators (since 0.93.0), as [_projectionEtaExpanded] is for
-  /// projections.
-  LeanExpr? _etaExpanded(LeanConst head, List<LeanExpr> args, int missing) {
-    var type = export.constants[head.name]?.type;
+  /// `fun x₁ … xₖ => head args x₁ … xₖ`: [head], a constant [_app]
+  /// converts specially (an operator, `Set`, `Exists`, `Not`, …: every
+  /// `need` of it), applied to [args] short of its arity by [missing]
+  /// arguments, η-expanded, each binder typed from [head]'s exported type
+  /// at the use's universe levels and the arguments before it
+  /// (`Membership.mem α γ i s`, a predicate, is `fun (a : α) =>
+  /// Membership.mem α γ i s a`, which converts to `λ a ↦ a ∈ s`).
+  ///
+  /// Only over explicit binders: a missing implicit or instance argument
+  /// would become a λ binder that the conversion then drops (an operator
+  /// leaves its type and instance to search), so the λ would ignore it
+  /// where Lean's function uses it. Null then, or when the type is not
+  /// exported, its level parameters do not match the use's, or it has too
+  /// few binders. For [_app]'s `need` (since 0.93.0), as
+  /// [_projectionEtaExpanded] is for projections.
+  LeanExpr? _operatorEtaExpanded(
+    LeanConst head,
+    List<LeanExpr> args,
+    int missing,
+  ) {
+    final c = export.constants[head.name];
+    if (c == null || c.levelParams.length != head.levels.length) return null;
+    LeanExpr? type = leanSubstLevels(c.type, {
+      for (var i = 0; i < c.levelParams.length; i++)
+        c.levelParams[i]: head.levels[i],
+    });
     for (final a in args) {
       if (type is! LeanPi) return null;
       type = leanInstantiate(type.body, [a]);
@@ -1291,7 +1307,9 @@ final class LeanToIr {
     // The binders, each under those before it, as in the Π.
     final binders = <LeanPi>[];
     for (var i = 0; i < missing; i++) {
-      if (type is! LeanPi) return null;
+      if (type is! LeanPi || type.info != LeanBinderInfo.defaultInfo) {
+        return null;
+      }
       binders.add(type);
       type = type.body;
     }
@@ -1842,10 +1860,11 @@ final class LeanToIr {
     IrTerm arg(int i) => _term(args[i], s);
     IrTerm need(int arity, IrTerm Function() build) {
       // Applied short (since 0.93.0: `Membership.mem s` passed as the
-      // predicate `fun a => a ∈ s`): η-expanded over the missing
+      // predicate `fun a => a ∈ s`): η-expanded over the missing explicit
       // arguments, as Lean's term means, and converted so.
       if (args.length < arity) {
-        if (_etaExpanded(head, args, arity - args.length) case final e?) {
+        if (_operatorEtaExpanded(head, args, arity - args.length)
+            case final e?) {
           return _term(e, s);
         }
       }

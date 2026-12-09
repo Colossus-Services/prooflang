@@ -167,6 +167,27 @@ extern SubtypeCoind({α: Sort(u)}, {β: Sort(v)}, f: α → β, {p: β → Prop}
       expect(const IrPrinter().term(t.statement), contains('↦ x ∈ s'));
     });
 
+    test('not at `∉`, which Lean does not solve so', () {
+      final c = compileOne(
+        '$coind\n'
+        'theorem t(α: Type, β: Type, f: α → β, s: Set(β), '
+        'h: ∀ a: α: f(a) ∉ s, x: α): '
+        'SubtypeCoind(f, h, x) = SubtypeCoind(f, h, x)\n',
+      );
+      expect(c.hasErrors, isTrue);
+    });
+
+    test('not when the collection mentions a bound variable', () {
+      // `g(a)`: `a` is bound by `h`'s `∀`, not in `?p`'s context.
+      final c = compileOne(
+        '$coind\n'
+        'theorem t(α: Type, β: Type, f: α → β, g: α → Set(β), '
+        'h: ∀ a: α: f(a) ∈ g(a), x: α): '
+        'SubtypeCoind(f, h, x) = SubtypeCoind(f, h, x)\n',
+      );
+      expect(c.hasErrors, isTrue);
+    });
+
     test('not when the element does not match', () {
       final c = compileOne(
         '$coind\n'

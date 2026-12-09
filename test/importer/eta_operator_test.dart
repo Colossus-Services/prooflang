@@ -105,16 +105,38 @@ void main() {
     ),
   };
 
+  ImportedModule convert(Map<String, Object?> theorem) => LeanToIr(
+    LeanExport.fromJson({
+      'version': 1,
+      'module': 'Foo',
+      'declarations': [theorem],
+      'constants': [mem],
+    }),
+    module: 'Imported',
+  ).convert();
+
+  test('not short of its instance: the λ would ignore it', () {
+    // `@Membership.mem ℕ (Set ℕ) = @Membership.mem ℕ (Set ℕ)`: the
+    // instance missing too, which the operator's conversion drops.
+    final bare = app(leanConst('Membership.mem', [zero, zero]), [nat, setNat]);
+    final m = convert({
+      ...theorem,
+      'type': app(leanConst('Eq', [one]), [
+        pi(
+          'i',
+          app(leanConst('Membership', [zero, zero]), [nat, setNat]),
+          pi('s', setNat, pi('a', nat, prop)),
+        ),
+        bare,
+        bare,
+      ]),
+    });
+    expect(m.theorems, isEmpty);
+    expect(m.problems.join(), contains('Membership.mem applied to 2'));
+  });
+
   test('Membership.mem applied short is a predicate λ', () {
-    final m = LeanToIr(
-      LeanExport.fromJson({
-        'version': 1,
-        'module': 'Foo',
-        'declarations': [theorem],
-        'constants': [mem],
-      }),
-      module: 'Imported',
-    ).convert();
+    final m = convert(theorem);
     expect(m.theorems, hasLength(1), reason: '${m.problems}');
     expect(
       const IrPrinter().term(m.theorems.single.statement),

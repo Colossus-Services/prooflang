@@ -13,6 +13,17 @@ nineteen), each verified by Lean.
   `?p (f a) =?= Membership.mem s (f a)` (its element last). That covers
   `Subtype.coind_surjective` and `coind_bijective`, and `Data.Set.Basic`'s
   definition `Set.Nonempty.some` (`Classical.choose h`): 4 definitions.
+- **Review fixes:**
+  - **No escaping variable:** the approximation refuses a collection
+    that mentions a bound variable (`∀ a: f(a) ∈ g(a)`), which `?p`'s
+    solution cannot hold; the checker accepted what Lean rejects.
+  - **`∈` only:** Lean's `a ∉ s` is `Not (Membership.mem s a)`, which its
+    first-order approximation does not solve; the checker did.
+  - **Explicit arguments only, at the use's levels:** η-expansion over a
+    missing instance gave a λ that ignored it (the operator's conversion
+    leaves its instance to search), and binder types kept the
+    declaration's universe names; both are refused or substituted now.
+  - The occurs check runs after the element is unified.
 - Tests.
 
 ## 0.92.0
