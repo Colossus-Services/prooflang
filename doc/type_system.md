@@ -131,6 +131,12 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   - (Since 0.87.0) *Membership in an `Option`* `a ∈ x` meets `x =
     OptionSome(a)`, Lean's definition of that instance, where the other
     side is such an equation (its `Option.some` told by its Lean name).
+  - (Since 0.93.0) *Membership approximation*: a metavariable applied to
+    one value, `?p(t)`, against `t' ∈ s` (or `∉`) with `t` and `t'`
+    unifiable is `λ x ↦ x ∈ s`, as Lean's first-order approximation solves
+    `?p t =?= Membership.mem s t'` (the element is the application's last
+    argument). Tried before the constant approximation, which cannot
+    abstract `t` (`Subtype.coind f h`'s `?p (f a)` against `f a ∈ p`).
   - (Since 0.69.0) *Constant approximation*: a metavariable applied to
     values that are no pattern, as in `?β (e x)` against `α` (a
     coercion's result family, which only Lean's instance search fixes),

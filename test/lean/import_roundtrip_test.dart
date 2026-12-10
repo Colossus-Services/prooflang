@@ -210,7 +210,9 @@ void main() {
     // 3 definitions since 0.79.0: an implicit Π type
     // (`Set.decidableSetOf`).
     // 299 since 0.82.0: an eliminator, its motive stated (`set_coe_cast`).
-    'Mathlib.Data.Set.Basic': (theorems: 299, definitions: 3),
+    // 4 definitions since 0.93.0: `?p(x)` against `x ∈ s` is `λ x ↦ x ∈
+    // s` (`Set.Nonempty.some`'s `Classical.choose h`).
+    'Mathlib.Data.Set.Basic': (theorems: 299, definitions: 4),
     // Mathlib's `Logic.Basic`, at `Mathlib.Basic.Logic.Basic` in this
     // version. Since 0.71.0 (0.70.0 imported 211 of its theorems, and
     // verified none: `hidden {α} {a : α} : α`'s extern check left `a` to
@@ -272,6 +274,12 @@ void main() {
     // range, an instance at a subtype of a range.
     // 309 since 0.92.0, as Equiv.Set.
     'Mathlib.Data.Set.Image': (theorems: 309, definitions: 0),
+    // Since 0.93.0 (0.92.0 imported 298 of its theorems): every theorem
+    // of the module. An operator constant applied short is η-expanded
+    // (`Membership.mem s`, a predicate), and `?p(f(a))` against `f(a) ∈ s`
+    // is solved as Lean's first-order approximation solves it, `?p := λ x
+    // ↦ x ∈ s` (`Subtype.coind_surjective`, `coind_bijective`).
+    'Mathlib.Data.Set.Function': (theorems: 300, definitions: 1),
   };
 
   group('round trip', skip: skip, () {

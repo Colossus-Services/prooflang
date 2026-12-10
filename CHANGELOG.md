@@ -1,3 +1,31 @@
+## 0.93.0
+
+Functions on sets: 2750 theorems across twenty modules (2450 across
+nineteen), each verified by Lean.
+
+- **`Mathlib.Data.Set.Function` in the round-trip suite:** every theorem
+  (300) and its definition. 0.92.0's import already took 298 of them.
+- **An operator applied short is η-expanded:** Lean's `Membership.mem s`,
+  a predicate, is `λ a ↦ a ∈ s` (before, "Membership.mem applied to 4
+  arguments" refused it).
+- **Lean's first-order approximation of a membership** (`type_system.md`
+  §4): `?p(f(a))` against `f(a) ∈ s` is `?p := λ x ↦ x ∈ s`, as Lean solves
+  `?p (f a) =?= Membership.mem s (f a)` (its element last). That covers
+  `Subtype.coind_surjective` and `coind_bijective`, and `Data.Set.Basic`'s
+  definition `Set.Nonempty.some` (`Classical.choose h`): 4 definitions.
+- **Review fixes:**
+  - **No escaping variable:** the approximation refuses a collection
+    that mentions a bound variable (`∀ a: f(a) ∈ g(a)`), which `?p`'s
+    solution cannot hold; the checker accepted what Lean rejects.
+  - **`∈` only:** Lean's `a ∉ s` is `Not (Membership.mem s a)`, which its
+    first-order approximation does not solve; the checker did.
+  - **Explicit arguments only, at the use's levels:** η-expansion over a
+    missing instance gave a λ that ignored it (the operator's conversion
+    leaves its instance to search), and binder types kept the
+    declaration's universe names; both are refused or substituted now.
+  - The occurs check runs after the element is unified.
+- Tests.
+
 ## 0.92.0
 
 Terms as Lean elaborates them: 2450 theorems across nineteen modules
