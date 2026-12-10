@@ -7,9 +7,10 @@ import 'package:test/test.dart';
 import 'support.dart';
 
 /// An operator meets its form at a stated instance (since 0.101.0): `a ≤ b`
-/// leaves its instance to Lean's search, as a hole does, so it meets
-/// `le{i}(a, b)` whatever `i` is (`OrderIso`'s unfolding against
-/// `OrderIso.ofUnique`'s `le{PreorderToLE{p}}`).
+/// leaves its instance to Lean's search, so it meets `le{i}(a, b)` where
+/// search finds `i` (`OrderIso`'s unfolding against `OrderIso.ofUnique`'s
+/// `le{PreorderToLE{p}}`): a local instance's, while no other local may
+/// provide the operator (since 0.102.0).
 void main() {
   // A class with an `LE` projection, as an import declares Mathlib's.
   const preorder = '''
@@ -20,11 +21,12 @@ extern PreorderToLE({α: Type(u)}, self: Preorder(α)) → LE(α) = Preorder.toL
 extern PreorderToLT({α: Type(u)}, self: Preorder(α)) → LT(α) = Preorder.toLT
 ''';
 
-  /// `h: given` passed where `expected` is.
-  String passed(String given, String expected) =>
+  /// `h: given` passed where `expected` is, with the local instance `p`
+  /// and, after it, the locals [more] (`q: Preorder(α)`).
+  String passed(String given, String expected, {String more = ''}) =>
       '''
 $preorder
-theorem t(α: Type, p: Preorder(α), q: Preorder(α), a: α, b: α, h: $given, k: (m: $expected) → ℕ): k(h) = 0
+theorem t(α: Type, p: Preorder(α), ${more.isEmpty ? '' : '$more, '}a: α, b: α, h: $given, k: (m: $expected) → ℕ): k(h) = 0
 ''';
 
   test('a ≤ b meets le at a stated instance, both ways', () {
@@ -78,11 +80,116 @@ theorem t(α: Type, β: Type, p: Preorder(β), a: α, b: α, h: a ≤ b, k: (m: 
     expect(c.hasErrors, isTrue);
   });
 
+  group('min and max (0.102.0)', () {
+    // A class with `Min` and `Max` projections, as `Lattice`'s.
+    const lattice = '''
+extern class Lattice(α: Type(u)) → Type(u) = Lattice
+
+extern LatticeToMin({α: Type(u)}, self: Lattice(α)) → Min(α) = Lattice.toMin
+
+extern LatticeToMax({α: Type(u)}, self: Lattice(α)) → Max(α) = Lattice.toMax
+
+extern ConstMin({α: Type(u)}, self: Lattice(α)) → Min(α) = OrderDual.instMin
+
+extern class SizeOf(α: Sort(u)) → Sort(max(1, u)) = SizeOf
+''';
+
+    /// `h: given = c` passed where `expected = c` is (`min(a, b)` is no
+    /// proposition, so each side is an equation), with the local instance
+    /// `l` and, after it, the locals [more] (`l2: Lattice(α)`).
+    String passedAt(String given, String expected, {String more = ''}) =>
+        '''
+$lattice
+theorem t(α: Type, l: Lattice(α), ${more.isEmpty ? '' : '$more, '}a: α, b: α, c: α, h: $given = c, k: (m: $expected = c) → ℕ): k(h) = 0
+''';
+
+    test('min(a, b) meets min at a stated instance, both ways', () {
+      expectClean(
+        compileOne(passedAt('min(a, b)', 'min{LatticeToMin{l}}(a, b)')),
+      );
+      expectClean(
+        compileOne(passedAt('min{LatticeToMin{l}}(a, b)', 'min(a, b)')),
+      );
+    });
+
+    test('max likewise, not at min', () {
+      expectClean(
+        compileOne(passedAt('max(a, b)', 'max{LatticeToMax{l}}(a, b)')),
+      );
+      expect(
+        errorCodes(
+          compileOne(passedAt('max(a, b)', 'min{LatticeToMin{l}}(a, b)')),
+        ),
+        contains('PL3001'),
+      );
+    });
+
+    test('not at a constant instance', () {
+      expect(
+        errorCodes(compileOne(passedAt('min(a, b)', 'min{ConstMin{l}}(a, b)'))),
+        contains('PL3001'),
+      );
+    });
+
+    test('not while another local instance may provide it', () {
+      // Lean's `min a b` takes the most recent instance (`l2`'s, `o`'s),
+      // which is not `l`'s.
+      for (final more in ['l2: Lattice(α)', 'o: LinearOrder(α)']) {
+        expect(
+          errorCodes(
+            compileOne(
+              passedAt('min(a, b)', 'min{LatticeToMin{l}}(a, b)', more: more),
+            ),
+          ),
+          contains('PL3001'),
+          reason: more,
+        );
+      }
+    });
+
+    test('but beside an instance at another type, or of another class', () {
+      // `SizeOf` provides no operator (`InfHom.mk.sizeOf_spec`'s).
+      for (final more in [
+        'β: Type, l2: Lattice(β)',
+        'p: LE(α)',
+        's: SizeOf(α)',
+      ]) {
+        expectClean(
+          compileOne(
+            passedAt('min(a, b)', 'min{LatticeToMin{l}}(a, b)', more: more),
+          ),
+        );
+      }
+    });
+  });
+
+  test('not while another local instance may provide the operator', () {
+    for (final more in ['q: Preorder(α)', 'q: PartialOrder(α)']) {
+      expect(
+        errorCodes(
+          compileOne(passed('a ≤ b', 'le{PreorderToLE{p}}(a, b)', more: more)),
+        ),
+        contains('PL3001'),
+        reason: more,
+      );
+    }
+    // Not `≤`'s, `<`'s.
+    expectClean(
+      compileOne(
+        passed('a ≤ b', 'le{PreorderToLE{p}}(a, b)', more: 'q: LT(α)'),
+      ),
+    );
+  });
+
   test('two forms at other instances do not meet', () {
     expect(
       errorCodes(
         compileOne(
-          passed('le{PreorderToLE{p}}(a, b)', 'le{PreorderToLE{q}}(a, b)'),
+          passed(
+            'le{PreorderToLE{p}}(a, b)',
+            'le{PreorderToLE{q}}(a, b)',
+            more: 'q: Preorder(α)',
+          ),
         ),
       ),
       contains('PL3001'),

@@ -341,6 +341,14 @@ void main() {
     // implicits (`RelIso(r, s)`) is ascribed with it (`OrderIso.ofUnique`'s
     // 3). Not (1): `ofSurjective_symm_apply`.
     'Mathlib.Order.Hom.Basic': (theorems: 262, definitions: 17),
+    // Since 0.102.0, the 24th module: `min{i}(a, b)` and `max{i}(a, b)`
+    // meet the prelude's `min`, `max` at an instance search finds (the
+    // `mk.sizeOf_spec` lemmas of `InfHom`, `SupHom`, `LatticeHom`). Its
+    // definitions are all externs (their bodies build structures). Not
+    // (9): the `dual_symm_apply_toFun` lemmas (3: `OrderDual`'s instance
+    // swaps `min` and `max`), `LatticeHom.coe_comp_inf_hom`, `_sup_hom` and
+    // their primed forms (4), and `Pi.evalLatticeHom`'s 2.
+    'Mathlib.Order.Hom.Lattice': (theorems: 115, definitions: 0),
   };
 
   group('round trip', skip: skip, () {

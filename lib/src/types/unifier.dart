@@ -236,6 +236,19 @@ final class Unifier {
   /// null: no such operation is read.
   final IrTerm? Function(IrTerm term)? typeOfTerm;
 
+  /// Whether a local instance other than [root] that Lean's search may take
+  /// for [operatorClass] (Lean's `LE`, `LT`, `Min`, `Max`) at [carrier] is
+  /// in scope (`o: LinearOrder(α)` beside `l: Lattice(α)`, or a second
+  /// `Lattice(α)`), since 0.102.0: Lean's `min(a, b)`, `a ≤ b` then takes
+  /// whichever search finds first, which need not be [root]'s, so
+  /// [_operatorOfForm] reads no form at [root] as the operator. The unifier
+  /// sees no local context and no classes (its layer imports neither the
+  /// prelude nor the environment): supplied by the elaborator from its
+  /// locals. Null (the IR validator, which re-checks the IR the elaborator
+  /// accepted) asks nothing.
+  final bool Function(IrFVar root, IrTerm carrier, String operatorClass)?
+  competingInstance;
+
   Unifier(
     this.meta, {
     this.unfoldingOf,
@@ -244,6 +257,7 @@ final class Unifier {
     this.projectionOf,
     this.leanNameOf,
     this.typeOfTerm,
+    this.competingInstance,
   });
 
   /// Set by [unifyReducible] for its call: definitions do not unfold.
@@ -710,25 +724,65 @@ final class Unifier {
     ConstRef.std('LT.lt'): IrBinaryOp.lt,
   };
 
+  /// The prelude's function forms at an instance (`max{i}(a, b)`,
+  /// `min{i}(a, b)`: Lean's `Max.max`, `Min.min`), by the prelude function
+  /// each is written as without one (since 0.102.0). For
+  /// [_operatorOfForm].
+  static final _functionForms = {
+    ConstRef.std('Max.max'): ConstRef.std('max'),
+    ConstRef.std('Min.min'): ConstRef.std('min'),
+  };
+
+  /// The Lean class each form of [_operatorForms] and [_functionForms]
+  /// takes its instance of, as [competingInstance] is asked about it. For
+  /// [_operatorOfForm].
+  static final _formClasses = {
+    ConstRef.std('LE.le'): 'LE',
+    ConstRef.std('LT.lt'): 'LT',
+    ConstRef.std('Max.max'): 'Max',
+    ConstRef.std('Min.min'): 'Min',
+  };
+
   /// [form] (`le{i}(a, b)`: an operator's form applied to its type, its
   /// instance and both operands, [_operatorForms]) as the operator when
   /// [other] is it (`a ≤ b`; `b ≥ a`, Lean's `GE.ge b a`, which unfolds to
-  /// `LE.le a b`, as `b ≥ a`); null otherwise (since 0.101.0). The operator
-  /// leaves its instance to Lean's search, which the checker does not run;
-  /// the form is read as the operator only at an instance that search
-  /// finds from the context: a local instance, or a class's parent
-  /// projection of one (`Preorder.toLE p`, [_isLocalInstance]). Not at a
+  /// `LE.le a b`, as `b ≥ a`), since 0.101.0. Since 0.102.0 also a
+  /// function's form (`min{i}(a, b)`, `max{i}(a, b)`: [_functionForms]) as
+  /// the prelude function's application (`min(a, b)`, the same type and
+  /// operands) when [other] applies that function. Null otherwise.
+  ///
+  /// The operator (or function) leaves its instance to Lean's search,
+  /// which the checker does not run; the form is read as it only at an
+  /// instance search finds ([_searchFinds]): one projected from a local
+  /// instance, by a class's parent projections (`Preorder.toLE p`), while
+  /// no other local instance may provide the operator at its type. Not at a
   /// constant instance (`OrderDual`'s, which reverses the order). The
   /// form's type must be the operands' where it is known ([typeOfTerm]).
-  ///
-  /// Known limit: with two local instances of one class, Lean's search
-  /// takes the most recent, and the checker accepts either; no module of
-  /// the suite has two. For [_unify]'s fallback.
+  /// For [_unify]'s fallback.
   IrTerm? _operatorOfForm(IrTerm form, IrTerm other) {
-    if (other is! IrBinary) return null;
     final (head, args) = appSpine(form);
     // {α} [self] (a) (b)
     if (head is! IrConst || args.length != 4) return null;
+    // `min{i}(a, b)`, `max{i}(a, b)` (since 0.102.0): the prelude's `min`
+    // and `max` (`{α} → α → α → α`, their instance left to search), as
+    // `a ≤ b` is `≤`'s.
+    if (_functionForms[head.ref] case final function?) {
+      final (otherHead, otherArgs) = appSpine(other);
+      if (otherHead is! IrConst ||
+          otherHead.ref != function ||
+          otherArgs.length != 3 ||
+          !_searchFinds(args[1], args[0], _formClasses[head.ref]!)) {
+        return null;
+      }
+      final operandType = typeOfTerm?.call(meta.instantiate(args[2]));
+      if (operandType != null && !_unify(args[0], operandType)) return null;
+      return mkApps(IrConst(function, span: head.span), [
+        args[0],
+        args[2],
+        args[3],
+      ]);
+    }
+    if (other is! IrBinary) return null;
     final op = _operatorForms[head.ref];
     if (op == null) return null;
     final IrBinaryOp written;
@@ -743,7 +797,9 @@ final class Unifier {
       default:
         return null;
     }
-    if (!_isLocalInstance(args[1])) return null;
+    if (!_searchFinds(args[1], args[0], _formClasses[head.ref]!)) {
+      return null;
+    }
     final operandType = typeOfTerm?.call(meta.instantiate(args[2]));
     if (operandType != null && !_unify(args[0], operandType)) return null;
     return swapped
@@ -751,26 +807,45 @@ final class Unifier {
         : IrBinary(written, args[2], args[3], span: form.span);
   }
 
-  /// Whether [instance] is one Lean's search finds from the context: a
-  /// local (a variable, bound or free), or a class's parent projection of
-  /// one (`Preorder.toLE p`, `PartialOrder.toPreorder q`: an extern whose
-  /// Lean name's last part is `to` and a class name, its structure value
-  /// last), told by Lean name ([leanNameOf]). For [_operatorOfForm].
-  bool _isLocalInstance(IrTerm instance) {
+  /// Whether Lean's search for [operatorClass] at [carrier] finds
+  /// [instance] (since 0.102.0): it is a local instance's
+  /// ([_localInstanceRoot]), and no other local instance may provide
+  /// [operatorClass] at [carrier] ([competingInstance]; search takes the
+  /// most recent, which the checker does not track). For
+  /// [_operatorOfForm].
+  bool _searchFinds(IrTerm instance, IrTerm carrier, String operatorClass) {
+    final root = _localInstanceRoot(instance);
+    if (root == null) return false;
+    return !(competingInstance?.call(
+          root,
+          meta.instantiate(carrier),
+          operatorClass,
+        ) ??
+        false);
+  }
+
+  /// The local [instance] is projected from, or null when it is none: the
+  /// local itself, or one under a class's parent projections
+  /// (`Preorder.toLE p`, `PartialOrder.toPreorder q`: an extern whose Lean
+  /// name's last part is `to` and a class name, its structure value last),
+  /// told by Lean name ([leanNameOf]). A free variable only: one bound
+  /// inside the terms unified (an instance binder of a Π) has competitors
+  /// [competingInstance] cannot see. For [_searchFinds].
+  IrFVar? _localInstanceRoot(IrTerm instance) {
     var t = whnf(meta.instantiate(instance));
     while (true) {
-      if (t is IrBVar || t is IrFVar) return true;
+      if (t is IrFVar) return t;
       final (head, args) = appSpine(t);
-      if (head is! IrConst || args.isEmpty) return false;
+      if (head is! IrConst || args.isEmpty) return null;
       final lean = leanNameOf?.call(head.ref);
-      if (lean == null) return false;
-      if (!_parentProjectionName.hasMatch(lean.split('.').last)) return false;
+      if (lean == null) return null;
+      if (!_parentProjectionName.hasMatch(lean.split('.').last)) return null;
       t = whnf(args.last);
     }
   }
 
   /// The last part of a class's parent projection's Lean name (`toLE`,
-  /// `toPreorder`). For [_isLocalInstance].
+  /// `toPreorder`). For [_localInstanceRoot].
   static final _parentProjectionName = RegExp(r'^to[A-Z]');
 
   /// [negation] (`¬p`) as the arrow `p → False` in [other]'s form — an
