@@ -431,6 +431,9 @@ final class _ModuleElaborator {
       leanNameOf: env.leanName,
       // A `Set`'s `∪`, `∩`, `\` told by its operand's type (since 0.91.0).
       typeOfTerm: _shallowType,
+      // An operator's form meets the operator only at the instance search
+      // finds (since 0.102.0).
+      competingInstance: _competingInstance,
     );
     _locals.clear();
     _localTypesCache.clear();
@@ -3858,6 +3861,78 @@ final class _ModuleElaborator {
         (Prelude.byRef(head.ref)?.kind == StdKind.typeClass ||
             (env.structure(head.ref)?.isClass ?? false) ||
             (env.extern(head.ref)?.isClass ?? false));
+  }
+
+  /// The prelude classes that may provide each operator class's operation,
+  /// by Lean name (`≤` comes from an `LE`, a `Preorder`, …), as the
+  /// importer's `_leProviders`, `_ltProviders` and `instanceForms`
+  /// providers list them. For [_competingInstance].
+  static const _operatorProviders = {
+    'LE': {'LE', 'Preorder', 'PartialOrder', 'LinearOrder'},
+    'LT': {'LT', 'Preorder', 'PartialOrder', 'LinearOrder'},
+    'Min': {'Min', 'LinearOrder'},
+    'Max': {'Max', 'LinearOrder'},
+  };
+
+  /// Whether a local instance other than [root] may provide
+  /// [operatorClass] at [carrier]: the [Unifier]'s `competingInstance`
+  /// (since 0.102.0), so `min(a, b)` meets `min{LatticeToMin{l}}(a, b)` only
+  /// while `l` is the one instance search can take. A local of a class
+  /// applied to [carrier] alone (or to a term still unsolved) counts when
+  /// the class is a prelude one of [_operatorProviders], or one outside the
+  /// prelude whose instances are data (`Lattice(α)`: which of its ancestors
+  /// it extends is not tracked, so any may provide the operator; not a
+  /// class of propositions, `Nontrivial(α)`, nor one of
+  /// [_operatorFreeClasses], `SizeOf(α)`). This refuses more than Lean
+  /// would (a class unrelated to the operator), never less.
+  bool _competingInstance(IrFVar root, IrTerm carrier, String operatorClass) {
+    final providers = _operatorProviders[operatorClass] ?? const <String>{};
+    for (final local in _locals) {
+      if (local.fvar.id == root.id || !_isClassApp(local.type)) continue;
+      final (head, args) = appSpine(
+        _unifier.whnf(_meta.instantiate(local.type)),
+      );
+      if (head is! IrConst || args.length != 1) continue;
+      // A class at another type (`Lattice(β)` beside `Lattice(α)`) provides
+      // nothing at [carrier]; one at an unsolved type may.
+      final at = args.single;
+      if (at != carrier && !containsMVar(at)) continue;
+      final prelude = Prelude.byRef(head.ref);
+      if (prelude != null) {
+        if (providers.contains(prelude.leanName)) return true;
+        continue;
+      }
+      if (_operatorFreeClasses.contains(env.leanName(head.ref))) continue;
+      if (!_isPropositionClass(head.ref)) return true;
+    }
+    return false;
+  }
+
+  /// Lean classes outside the prelude whose instances provide no order or
+  /// lattice operator, by Lean name: beside an operator's instance they
+  /// compete with nothing. `SizeOf` is every structure's (its
+  /// `mk.sizeOf_spec` lemmas take `[SizeOf α]` beside `[Min α]`), `Inhabited`
+  /// and `Unique` provide a default element (`OrderIso.ofUnique` takes
+  /// `[Unique α]` beside `[Preorder α]`); the others mirror the importer's
+  /// operator-free classes. For [_competingInstance].
+  static const _operatorFreeClasses = {
+    'SizeOf',
+    'Inhabited',
+    'Unique',
+    'DecidableEq',
+    'TopologicalSpace',
+    'Fintype',
+  };
+
+  /// Whether the class [ref] outside the prelude is one of propositions
+  /// (its type ends in `Prop`: `Nontrivial`), whose instances provide no
+  /// operator. For [_competingInstance].
+  bool _isPropositionClass(ConstRef ref) {
+    var type = env.extern(ref)?.type;
+    while (type is IrPi) {
+      type = type.body;
+    }
+    return type == IrSort.prop;
   }
 
   /// Abstracts locals out of [term] — always after instantiating solved
