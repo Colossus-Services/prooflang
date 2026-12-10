@@ -2369,11 +2369,11 @@ final class _ModuleWriter {
         if (head case IrBVar(:final index) when s.implicitTypedBVar(index)) {
           return '@${s.bvar(index)} ${args.map((a) => _arg(a, s)).join(' ')}';
         }
-        final shown = head is IrConst ? _explicitArgs(head.ref, args) : args;
+        final shown = head is IrConst
+            ? _printedExplicitArgs(head.ref, args, s)
+            : [for (final a in args) _arg(a, s)];
         final h = _arg(head, s);
-        final call = shown.isEmpty
-            ? h
-            : '$h ${shown.map((a) => _arg(a, s)).join(' ')}';
+        final call = shown.isEmpty ? h : '$h ${shown.join(' ')}';
         if (_ascriptionOf(t) case final type?) {
           return '($call : ${_term(type, s)})';
         }
@@ -2518,6 +2518,115 @@ final class _ModuleWriter {
     return shown;
   }
 
+  /// The arguments [_explicitArgs] keeps of [ref]'s application to [args],
+  /// printed; each stated at its parameter's type (since 0.103.0) where
+  /// that type mentions an earlier implicit parameter and the type Lean
+  /// reads off the argument ([_leanTypeOf]) differs from it where a type
+  /// synonym is involved ([_differsBySynonym]): `InfHom.mk (show α → β
+  /// from (DFunLike.coe f : OrderDual α → OrderDual β)) …`, whose implicit
+  /// `α` the IR has, or a local `g : OrderDual α → OrderDual β` passed
+  /// there. Lean, which is given no implicit here, would solve it from the
+  /// argument's type (`OrderDual α`, and then look for `Min (OrderDual
+  /// α)`); `show` gives it the parameter's type at the IR's arguments, as
+  /// the ProofLang reprint's ascription does. Not an ascription: Lean's
+  /// `(e : T)` elaborates to `e` itself, whose type the application then
+  /// reads (checked against Mathlib's `InfHom.dual._proof_1`). Used by
+  /// [_term]'s applications.
+  List<String> _printedExplicitArgs(ConstRef ref, List<IrTerm> args, _Scope s) {
+    // [type] classifies the arguments as [_explicitArgs] does; [atArgs] is
+    // the type at the arguments before (null once it is no Π, even
+    // reduced).
+    var type = gen.typeOf(ref);
+    IrTerm? atArgs = type;
+    final infos = <BinderInfo>[];
+    final printed = <String>[];
+    for (final a in args) {
+      if (type is! IrPi) {
+        printed.add(_arg(a, s));
+        continue;
+      }
+      final binder = type.binder;
+      // A family at the arguments before is a Π once reduced.
+      if (atArgs != null && atArgs is! IrPi) atArgs = betaReduce(atArgs);
+      final at = atArgs is IrPi ? atArgs : null;
+      if (binder.info == BinderInfo.explicit) {
+        final parameter = at == null ? null : betaReduce(at.binder.type);
+        if (parameter != null &&
+            !_mentionsHole(parameter) &&
+            _mentionsImplicitBefore(binder.type, infos) &&
+            _differsBySynonym(parameter, _leanTypeOf(a, s))) {
+          printed.add('(show ${_term(parameter, s)} from ${_arg(a, s)})');
+        } else {
+          printed.add(_arg(a, s));
+        }
+      }
+      infos.add(binder.info);
+      atArgs = at == null ? null : instantiate(at.body, a);
+      type = type.body;
+    }
+    return printed;
+  }
+
+  /// The type Lean reads off the argument [a] (under [s]): its
+  /// ascription's, where [_term] writes one ([_ascriptionOf]), else a
+  /// local's or a constant's type at its arguments, β-reduced; null when
+  /// it is none of these or a type is not known. For
+  /// [_printedExplicitArgs].
+  IrTerm? _leanTypeOf(IrTerm a, _Scope s) {
+    if (_ascriptionOf(a) case final ascribed?) return ascribed;
+    final (head, args) = appSpine(a);
+    var type = switch (head) {
+      IrBVar(:final index) => s.typeOfBVar(index),
+      IrConst(:final ref) => gen.typeOf(ref),
+      _ => null,
+    };
+    for (final x in args) {
+      if (type == null) return null;
+      if (type is! IrPi) type = betaReduce(type);
+      if (type is! IrPi) return null;
+      type = instantiate(type.body, x);
+    }
+    return type == null ? null : betaReduce(type);
+  }
+
+  /// Whether [parameter] and [argument] (an argument's type as Lean reads
+  /// it; null: not known) differ where either mentions a type synonym (an
+  /// extern that unfolds to a type, `OrderDual`): what Lean, solving an
+  /// implicit from the argument's type, would solve otherwise than the
+  /// IR has it. A difference that involves no synonym is left to Lean as
+  /// before. For [_printedExplicitArgs].
+  bool _differsBySynonym(IrTerm parameter, IrTerm? argument) {
+    if (argument == null || _mentionsHole(argument)) return false;
+    bool mentionsSynonym(IrTerm t) {
+      var found = false;
+      visitTerm(t, (x, _) {
+        if (x is IrConst && gen.externOf(x.ref)?.value != null) found = true;
+      });
+      return found;
+    }
+
+    return (mentionsSynonym(parameter) || mentionsSynonym(argument)) &&
+        parameter != argument;
+  }
+
+  /// Whether [type] (a parameter's, under the [infos] of the parameters
+  /// before it, outermost first) mentions one of those that is implicit.
+  /// For [_printedExplicitArgs].
+  static bool _mentionsImplicitBefore(IrTerm type, List<BinderInfo> infos) {
+    var found = false;
+    visitTerm(type, (x, depth) {
+      if (x case IrBVar(:final index) when index >= depth) {
+        final k = infos.length - 1 - (index - depth);
+        if (k >= 0 &&
+            (infos[k] == BinderInfo.implicit ||
+                infos[k] == BinderInfo.strictImplicit)) {
+          found = true;
+        }
+      }
+    });
+    return found;
+  }
+
   static String _leanOp(IrBinaryOp op) => switch (op) {
     IrBinaryOp.setMinus => '\\',
     _ => op.symbol,
@@ -2536,16 +2645,39 @@ final class _Scope {
   /// are unique in a scope, so a name identifies its binder.
   final Set<String> _implicitTyped;
 
-  _Scope([List<String>? names, Set<String>? implicitTyped])
-    : _names = names ?? [],
-      _implicitTyped = implicitTyped ?? {};
+  /// The types [noteType] recorded, by Lean name (unique in a scope), each
+  /// with the number of binders before its own, under which its bound
+  /// variables are read (since 0.103.0). [typeOfBVar] shifts it to where
+  /// it is asked: what the codegen compares a local argument's type with
+  /// its parameter's ([LeanCodegen._printedExplicitArgs]).
+  final Map<String, (IrTerm, int)> _types;
+
+  _Scope([
+    List<String>? names,
+    Set<String>? implicitTyped,
+    Map<String, (IrTerm, int)>? types,
+  ]) : _names = names ?? [],
+       _implicitTyped = implicitTyped ?? {},
+       _types = types ?? {};
 
   /// Whether bound variable [index] has a type with an implicit binder.
   bool implicitTypedBVar(int index) => _implicitTyped.contains(bvar(index));
 
+  /// Bound variable [index]'s type, read here (its bound variables shifted
+  /// past the binders since), or null when none was recorded.
+  IrTerm? typeOfBVar(int index) {
+    final position = _names.length - 1 - index;
+    if (position < 0) return null;
+    final (type, before) = _types[_names[position]] ?? (null, 0);
+    if (type == null || before != position) return null;
+    return shiftLooseBVars(type, _names.length - before);
+  }
+
   /// Records that the binder just pushed, [name] as printed, has [type]:
-  /// marks it when that is a function with an implicit binder.
+  /// keeps it ([_types]), and marks it when that is a function with an
+  /// implicit binder.
   void noteType(String name, IrTerm type) {
+    _types[name] = (type, _names.length - 1);
     var t = type;
     while (true) {
       final f = t is IrPi ? t : propositionAsFunction(t);
@@ -2594,11 +2726,11 @@ final class _Scope {
 
   /// A copy to push onto without changing this scope: names and what is
   /// known of their types.
-  _Scope copy() => _Scope([..._names], {..._implicitTyped});
+  _Scope copy() => _Scope([..._names], {..._implicitTyped}, {..._types});
 
   /// A new scope with one more binder (for terms; does not mutate this one).
   _Scope child(String name, {IrTerm? type}) {
-    final c = _Scope([..._names], {..._implicitTyped});
+    final c = _Scope([..._names], {..._implicitTyped}, {..._types});
     final n = c.push(name);
     if (type != null) c.noteType(n, type);
     return c;
@@ -2609,6 +2741,6 @@ final class _Scope {
   /// becoming a fresh name, which Lean would flag as unused.
   _Scope childBinder(String name, {required bool referenced, IrTerm? type}) {
     if (name != '_' || referenced) return child(name, type: type);
-    return _Scope([..._names, '_'], {..._implicitTyped});
+    return _Scope([..._names, '_'], {..._implicitTyped}, {..._types});
   }
 }

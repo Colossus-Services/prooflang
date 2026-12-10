@@ -1,3 +1,52 @@
+## 0.103.0
+
+The order dual, coercions and proofs: 3484 theorems across 24 modules
+(3476), each verified by Lean.
+
+- **`max` at the order dual is `min`** (the checker): Mathlib's
+  `OrderDual.instMax` is `⟨min⟩` at `α` (and `instMin` `⟨max⟩`), so
+  `max(a, b)` at `OrderDual(α)` meets `min(a, b)` at `α`, and the
+  reverse. Not while a local instance at `OrderDual(α)` may provide the
+  function, and only against the dual function at a known type that is
+  no order dual itself (the checker unfolds `OrderDual(α)` to `α` where
+  it compares types).
+- **`max` at `OrderDual(α)` no longer meets `max` at `α`** (the checker; a
+  fix): structural unification unfolded the type argument and accepted
+  them, though Mathlib's instance makes the first `min` at `α`. `max`
+  and `min` at types written under a different parity of `OrderDual`s
+  do not meet.
+- **A bundled map's coercion meets its `toFun`** (the checker): `⇑f x`
+  at an instance left to search meets `SupHom.toFun f x` where `f:
+  SupHom(α, β)`, as Mathlib's bundled maps coerce by their `toFun`, the
+  coercion's domain and family the field's. Not at a stated instance,
+  nor another structure's `toFun`.
+- **Two proofs of one proposition are equal** (the checker): Lean's proof
+  irrelevance, for two theorems applied whose statements are
+  propositions by their form (a relation, a connective, a quantifier)
+  and unify (`InfHom.dual`'s `_proof_3 f` against `f.map_sup'`).
+- **A function at another synonym than its parameter's is ascribed
+  with the parameter** (the importer): `⇑f : OrderDual(α) →
+  OrderDual(β)` passed as `InfHom.mk`'s `toFun : α → β`, or `α → β` as
+  `SupHom.mk`'s at `αᵒᵈ`; and an argument whose declared type is a
+  synonym, at an implicit that is a variable (`a: OrderDual(α)` passed
+  to the coercion of an `InfHom(α, β)`). Read bare, the elaborator would
+  solve the implicits from the argument's type.
+- **The generated Lean states such an argument at its parameter's type**
+  (the Lean backend): `InfHom.mk (show α → β from (DFunLike.coe f :
+  OrderDual α → OrderDual β)) …`, where an argument (a coercion, a
+  local, a constant applied) is passed at a parameter that mentions an
+  implicit, and its type as Lean reads it differs from the parameter's
+  where a synonym is involved. Lean, given no implicit, would solve it
+  from the argument's type (and look for `Min αᵒᵈ`); `(e : T)` would
+  not do, as Lean elaborates it to `e`.
+- `Mathlib.Order.Hom.Lattice`: 118 theorems (115), the
+  `dual_symm_apply_toFun` lemmas. `Mathlib.Logic.Equiv.Set`: 91 (89),
+  `sigmaPreimageEquiv_symm_apply_fst` and `_snd_coe`.
+  `Mathlib.Data.Set.Image`: 312 (309), every theorem of the module:
+  `Subtype.coe_image_of_subset`, `preimage_val_subset_preimage_val_iff`
+  and `range_quotient_mk'`.
+- Tests.
+
 ## 0.102.0
 
 Lattice homomorphisms, a 24th module: 3476 theorems across 24 modules
