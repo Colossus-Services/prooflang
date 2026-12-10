@@ -1,3 +1,50 @@
+## 0.97.0
+
+Equivalences and their constructions, a 22nd module: 3093 theorems across
+22 modules (2965), each verified by Lean.
+
+- **An over-applied family is a dependent function's** (the checker):
+  a function whose type is a family not known yet (a coercion's `?β f`),
+  applied further, is `(x: ?A(f)) → ?C(f, x)`, so the result's type
+  solves it as a pattern over local arguments: `⇑(piComm φ) f y x :
+  φ(x, y)` gives `λ f ↦ (b: β) → (a: α) → φ(a, b)`, where `?A → ?B` gave
+  `β → α → φ(x, y)`, the arguments' own variables in the family. An
+  argument that is no local drops the dependency (`?C(f, 3)` is no
+  pattern). A bare `?α` (`default`'s) is `?A → ?B` as before.
+- **A coercion of an equivalence takes its family from `Equiv`'s
+  instance** (`λ _ ↦ B`, `α := A`) once its `F` is known, as Lean's search
+  fills `DFunLike`'s output parameters; ProofLang's checker searches no
+  instance (`piCongr_apply_apply`'s `⇑(piCongr h₁ h₂) f (h₁ a)`).
+- **Instantiation β-reduces as Lean's**: an assigned metavariable applied
+  (Lean's `instantiateMVars`), and a call's argument where a later
+  parameter's type applies it (`instantiateForall`: `P := λ x ↦ π(e x)`
+  in `P(a)` is `π(e a)`, not a redex in the hash).
+- **`e.symm.symm` meets `e`** (Lean's `Equiv.symm_symm` is `rfl`), beside
+  0.94.0's `Equiv.refl` rule: `Equiv.piCongrLeft`'s body.
+- **A theorem whose level no sort determines tries its original's cite
+  at `0` there first** (`import-lean`): `first | exact
+  @_root_.Equiv.ulift_symm_down.{0, _} α x | exact
+  @_root_.Equiv.ulift_symm_down α x`. The bare cite alone left Lean a
+  universe metavariable where the statement reduces the level away; where
+  the generated statement keeps it (`Equiv.ulift_apply`), `0` fails at
+  once and the bare cite unifies it, as before. Lean's kernel checks
+  whichever succeeds. An extern theorem's such level is still refused.
+- **`Mathlib.Logic.Equiv.Basic`** joins the round-trip suite: 127
+  theorems and 16 definitions (116 and 15 before these). Left (10):
+  a concrete equivalence's definition to unfold (6) and 4 mismatches.
+- `Mathlib.Logic.Equiv.Set`: 87 theorems and 10 definitions (86 and 9).
+- The 0.97.0 plan's universe-level work came first in it; measured over
+  the suite and two candidates, no declaration was refused for a level,
+  so this version took Equiv.Basic, whose one level case it then met.
+- **Review fixes** (before release): the dependent form is over the
+  type's arguments only when they are a pattern's (`Pick(g(x), y)` failed
+  to check); a level an implicit argument the cite names fixes is not
+  stated (`foo.{u} {a : PUnit.{u}}` would have been cited at `0`); and
+  the cite at `0` falls back to the bare one (the full round trip found
+  `Equiv.ulift_apply`, `ulift_symm_apply` and `equivPUnit_apply` failing
+  Lean at `0`).
+- Tests.
+
 ## 0.96.0
 
 Products of sets, a 21st module: 2965 theorems across 21 modules (2757),

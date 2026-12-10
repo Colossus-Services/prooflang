@@ -969,6 +969,28 @@ final class LeanToIr {
     }
     final statement = _term(type, scope);
     final ref = ConstRef(module, _declName(d.name, keepNamespace: false));
+    // A level the use cannot fix ([_undeterminedLevels]: `Equiv.ulift_symm_
+    // down.{u, v}`'s `u`, only `ULift.{u}` mentions it) is first tried
+    // stated, at `0`, every other level left to Lean (`_`), since 0.97.0:
+    // the cite's type then meets the statement by reduction, as at any
+    // level, where the bare cite left Lean a universe metavariable
+    // ("contains universe level metavariables", an error of the whole
+    // declaration, which no tactic catches). The generated statement may
+    // keep the level, though (`Equiv.ulift_apply`'s `ULift(α)`, which Lean
+    // generalizes as its own): `0` then fails at once, a type mismatch,
+    // and `first` falls back to the bare cite, which meets it by
+    // unification, as before 0.97.0. Lean's kernel checks whichever
+    // succeeds: a wrong level never passes.
+    final undetermined = _undeterminedLevels(
+      d.type,
+      d.levelParams,
+      namedImplicits: true,
+    ).toSet();
+    final arguments = args.map((a) => ' $a').join();
+    final cite = 'exact @_root_.${d.name}$arguments';
+    final proof = undetermined.isEmpty
+        ? cite
+        : 'first | exact @_root_.${d.name}.{${d.levelParams.map((u) => undetermined.contains(u) ? '0' : '_').join(', ')}}$arguments | $cite';
     return IrTheorem(
       ref,
       context: context,
@@ -978,9 +1000,7 @@ final class LeanToIr {
       // `_root_.`: the generated theorem lives in the module's namespace and
       // may share the original's last name segment, which would otherwise
       // resolve to itself (Lean then reports a non-terminating recursion).
-      proof: IrTacticProof(
-        'exact @_root_.${d.name}${args.map((a) => ' $a').join()}',
-      ),
+      proof: IrTacticProof(proof),
     );
   }
 
@@ -1586,21 +1606,15 @@ final class LeanToIr {
     // use fixes (`a: PUnit` beside it), as before.
     // An explicit parameter's type fixes its levels however it mentions
     // them (`(a b : PUnit.{u})`: the arguments at each use have them).
+    // The module's own theorems cite theirs at such a level instead (since
+    // 0.97.0, [_theorem]); an extern's uses are ProofLang terms, where no
+    // level can be stated.
     if (c.kind == 'theorem') {
-      final determined = <String>{};
-      _collectLevelParams(c.type, determined, constants: false);
-      for (var t = c.type; t is LeanPi; t = t.body) {
-        if (t.info.isExplicit) {
-          _collectLevelParams(t.type, determined, constants: true);
-        }
-      }
-      for (final u in c.levelParams) {
-        if (!determined.contains(u)) {
-          throw _Unsupported(
-            '$lean has the universe level $u, which no sort in its type '
-            'determines',
-          );
-        }
+      for (final u in _undeterminedLevels(c.type, c.levelParams)) {
+        throw _Unsupported(
+          '$lean has the universe level $u, which no sort in its type '
+          'determines',
+        );
       }
     }
     final scope = _Scope();
@@ -1691,6 +1705,39 @@ final class LeanToIr {
     // so every declaration reads its binders alike (since 0.60.0).
     if (_instanceClassesResolved.contains(lean)) _classExterns.add(ref);
     return ref;
+  }
+
+  /// The level parameters of [levelParams] (a Lean theorem's, of type
+  /// [type], in order) that its use cannot fix: neither a sort in [type]
+  /// mentions it nor an explicit parameter's type does, through its
+  /// constants' levels too (`(a b : PUnit.{u})`: the arguments at each use
+  /// have them). Only constants' level arguments in the statement
+  /// mention such a level (`ULift.down_up.{r, s} : ULift.down.{r}
+  /// (ULift.up.{r} a) = a`), and Lean reduces the statement without it, so
+  /// an elaborated use leaves a universe metavariable. For [_extern]'s
+  /// refusal and [_theorem]'s cite.
+  ///
+  /// With [namedImplicits], an implicit parameter's type fixes its levels
+  /// too: [_theorem]'s cite (`@foo a b`) passes every one but instances by
+  /// name, so `foo.{u} {a b : PUnit.{u}}`'s `u` is `a`'s, and stating it at
+  /// `0` would contradict it. A ProofLang use passes none.
+  static List<String> _undeterminedLevels(
+    LeanExpr type,
+    List<String> levelParams, {
+    bool namedImplicits = false,
+  }) {
+    final determined = <String>{};
+    _collectLevelParams(type, determined, constants: false);
+    for (var t = type; t is LeanPi; t = t.body) {
+      if (t.info.isExplicit ||
+          (namedImplicits && t.info != LeanBinderInfo.instImplicit)) {
+        _collectLevelParams(t.type, determined, constants: true);
+      }
+    }
+    return [
+      for (final u in levelParams)
+        if (!determined.contains(u)) u,
+    ];
   }
 
   /// Adds the universe level parameters [e]'s sorts mention to [out], and

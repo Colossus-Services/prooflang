@@ -130,6 +130,45 @@ IrTerm instantiate(IrTerm body, IrTerm value) {
   });
 }
 
+/// [instantiate], β-reducing where the substituted variable heads an
+/// application (since 0.97.0): `P(a)` with `P := λ x ↦ π(e(x))` is
+/// `π(e(a))`, not the redex `(λ x ↦ π(e(x)))(a)`. Lean's `instantiateForall`
+/// (`instantiateBetaRevRange`) does this when it types an application, so
+/// a parameter type that applies a family argument reads as Lean's does.
+/// Only that head: other redexes in [body] stay. For [Elaborator]'s calls
+/// (`_elabCall`).
+IrTerm instantiateBeta(IrTerm body, IrTerm value) {
+  if (value is! IrLam) return instantiate(body, value);
+  final open = hasLooseBVars(value);
+  // [value] as it reads under [d] binders of [body].
+  IrTerm at(int d) => open ? shiftLooseBVars(value, d) : value;
+  IrTerm? rewrite(IrTerm t, int d) {
+    // As [instantiate]: the variable is the value; outer ones move in.
+    if (t is IrBVar) {
+      if (t.index == d) return at(d);
+      if (t.index > d) return IrBVar(t.index - 1, t.name, span: t.span);
+      return t;
+    }
+    if (t is! IrApp) return null;
+    final (head, args) = appSpine(t);
+    if (head is! IrBVar || head.index != d) return null;
+    // The value at this depth; each of its λs then takes an argument, the
+    // arguments themselves instantiated at the same depth (they may
+    // mention the variable too). Each λ's body is under one binder more,
+    // which [instantiate] accounts for.
+    var fn = at(d);
+    final rest = [for (final a in args) transformTerm(a, rewrite, d)];
+    var i = 0;
+    while (fn is IrLam && i < rest.length) {
+      fn = instantiate(fn.body, rest[i]);
+      i++;
+    }
+    return mkApps(fn, rest.skip(i));
+  }
+
+  return transformTerm(body, rewrite);
+}
+
 /// β-normal form: reduces every `(λ x ↦ b) a` to `b[x := a]`, including
 /// under binders. Definitional, so it never changes what is being proved
 /// (`doc/semantic_model.md` §7); used to present instantiated structure

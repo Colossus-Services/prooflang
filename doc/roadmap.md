@@ -533,6 +533,32 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   arguments; the constant λ, coercion and `sigmaPreimageEquiv` cases of
   0.94.0. 2965 theorems across 21 modules.
 
+**Done in 0.97.0:**
+- An over-applied function whose type is a family not known yet (a
+  coercion's `?β f`) is a dependent function's, `(x: ?A(f)) → ?C(f, x)`,
+  solved as a pattern over local arguments (`φ(x, y)` gives `λ f ↦ (b:
+  β) → (a: α) → φ(a, b)`, not `β → α → φ(x, y)`); an argument that is no
+  local drops the dependency. A coercion of an equivalence takes its
+  family from `Equiv`'s instance first (`λ _ ↦ B`), as Lean's search
+  fills `DFunLike`'s `outParam`s.
+- Instantiation β-reduces as Lean's: an assigned metavariable applied
+  (`instantiateMVars`), and a call's argument where a later parameter's
+  type applies it (`instantiateForall`).
+- `e.symm.symm` meets `e` (Lean's `Equiv.symm_symm` is `rfl`).
+- A module's theorem whose level no sort determines (`Equiv.ulift_symm_
+  down`) tries the original's cite at `0` there first (`first | exact
+  ….{0, _} … | exact …`, the bare cite where the level stays), where Lean was left
+  a universe metavariable. An extern theorem's such level is still
+  refused: its uses are ProofLang terms, which state no level.
+- `Logic.Equiv.Basic`, the 22nd module: 127 theorems and 16 definitions.
+  Left (10): a concrete equivalence's definition to unfold
+  (`sigmaAssocProd`'s 4, `piCongrSigmaFiber_apply`,
+  `sigmaSubtype_symm_apply_coe_snd`) and 4 mismatches each needing its
+  own look.
+- `Logic.Equiv.Set`: 87 theorems and 10 definitions
+  (`self_comp_ofInjective_symm`, `Equiv.Set.sep`). 3093 theorems across
+  22 modules.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of
@@ -546,9 +572,10 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - the refusals left in `Mathlib.Logic.Equiv.Set` (Done in 0.89.0) and
   `Data.Set.Image` (Done in 0.90.0)
 - `imax` levels that do not reduce
-- a theorem whose universe level its use loses (`ULift.down_up`, so
-  `Equiv.ulift`): ProofLang constants carry no levels (3 or 4 of the
-  suite's refusals, measured in 0.73.0)
+- an extern theorem whose universe level its use loses (`ULift.down_up`
+  cited in a definition's body): ProofLang constants carry no levels. A
+  module's own such theorem imports since 0.97.0; no module of the suite,
+  nor `Order.Hom.Basic`, refused one for it when measured in 0.97.0
 - a definition of a Π type with implicit or instance binders
   (`Set.decidableSetOf`): `(x: T) →` has no implicit form
 - fidelity levels 1 and 4
