@@ -970,21 +970,27 @@ final class LeanToIr {
     final statement = _term(type, scope);
     final ref = ConstRef(module, _declName(d.name, keepNamespace: false));
     // A level the use cannot fix ([_undeterminedLevels]: `Equiv.ulift_symm_
-    // down.{u, v}`'s `u`, only `ULift.{u}` mentions it) is stated in the
-    // cite, at `0`, and every other level left to Lean (`_`), since
-    // 0.97.0: the cite's type then meets the statement by reduction, as at
-    // any level, where the bare cite left Lean a universe metavariable
-    // ("contains universe level metavariables"). Lean's kernel still
-    // checks the cite: a level that did matter fails it, it never passes
-    // a wrong one.
+    // down.{u, v}`'s `u`, only `ULift.{u}` mentions it) is first tried
+    // stated, at `0`, every other level left to Lean (`_`), since 0.97.0:
+    // the cite's type then meets the statement by reduction, as at any
+    // level, where the bare cite left Lean a universe metavariable
+    // ("contains universe level metavariables", an error of the whole
+    // declaration, which no tactic catches). The generated statement may
+    // keep the level, though (`Equiv.ulift_apply`'s `ULift(α)`, which Lean
+    // generalizes as its own): `0` then fails at once, a type mismatch,
+    // and `first` falls back to the bare cite, which meets it by
+    // unification, as before 0.97.0. Lean's kernel checks whichever
+    // succeeds: a wrong level never passes.
     final undetermined = _undeterminedLevels(
       d.type,
       d.levelParams,
       namedImplicits: true,
     ).toSet();
-    final levels = undetermined.isEmpty
-        ? ''
-        : '.{${d.levelParams.map((u) => undetermined.contains(u) ? '0' : '_').join(', ')}}';
+    final arguments = args.map((a) => ' $a').join();
+    final cite = 'exact @_root_.${d.name}$arguments';
+    final proof = undetermined.isEmpty
+        ? cite
+        : 'first | exact @_root_.${d.name}.{${d.levelParams.map((u) => undetermined.contains(u) ? '0' : '_').join(', ')}}$arguments | $cite';
     return IrTheorem(
       ref,
       context: context,
@@ -994,9 +1000,7 @@ final class LeanToIr {
       // `_root_.`: the generated theorem lives in the module's namespace and
       // may share the original's last name segment, which would otherwise
       // resolve to itself (Lean then reports a non-terminating recursion).
-      proof: IrTacticProof(
-        'exact @_root_.${d.name}$levels${args.map((a) => ' $a').join()}',
-      ),
+      proof: IrTacticProof(proof),
     );
   }
 

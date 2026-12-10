@@ -21,11 +21,14 @@ Equivalences and their constructions, a 22nd module: 3093 theorems across
   in `P(a)` is `π(e a)`, not a redex in the hash).
 - **`e.symm.symm` meets `e`** (Lean's `Equiv.symm_symm` is `rfl`), beside
   0.94.0's `Equiv.refl` rule: `Equiv.piCongrLeft`'s body.
-- **A theorem whose level no sort determines cites its original at
-  `0` there** (`import-lean`): `exact @_root_.Equiv.ulift_symm_down.{0,
-  _} α x`, where the bare cite left Lean a universe metavariable. Lean's
-  kernel checks the cite, so a level that mattered fails it rather than
-  passing. An extern theorem's such level is still refused.
+- **A theorem whose level no sort determines tries its original's cite
+  at `0` there first** (`import-lean`): `first | exact
+  @_root_.Equiv.ulift_symm_down.{0, _} α x | exact
+  @_root_.Equiv.ulift_symm_down α x`. The bare cite alone left Lean a
+  universe metavariable where the statement reduces the level away; where
+  the generated statement keeps it (`Equiv.ulift_apply`), `0` fails at
+  once and the bare cite unifies it, as before. Lean's kernel checks
+  whichever succeeds. An extern theorem's such level is still refused.
 - **`Mathlib.Logic.Equiv.Basic`** joins the round-trip suite: 127
   theorems and 16 definitions (116 and 15 before these). Left (10):
   a concrete equivalence's definition to unfold (6) and 4 mismatches.
@@ -36,7 +39,10 @@ Equivalences and their constructions, a 22nd module: 3093 theorems across
 - **Review fixes** (before release): the dependent form is over the
   type's arguments only when they are a pattern's (`Pick(g(x), y)` failed
   to check); a level an implicit argument the cite names fixes is not
-  stated (`foo.{u} {a : PUnit.{u}}` would have been cited at `0`).
+  stated (`foo.{u} {a : PUnit.{u}}` would have been cited at `0`); and
+  the cite at `0` falls back to the bare one (the full round trip found
+  `Equiv.ulift_apply`, `ulift_symm_apply` and `equivPUnit_apply` failing
+  Lean at `0`).
 - Tests.
 
 ## 0.96.0

@@ -13,8 +13,11 @@ import 'package:test/test.dart';
 /// A theorem whose universe level no sort in its statement determines
 /// (since 0.97.0): only a constant's level argument mentions it
 /// (`Equiv.ulift_symm_down.{u, v}`'s `u`, in `ULift.{u}`), so the generated
-/// Lean's cite states it, at `0`, and leaves the others to Lean (`_`). The
-/// bare cite left Lean a universe metavariable, which it rejects.
+/// Lean's cite first tries it stated, at `0`, leaving the others to Lean
+/// (`_`), then the bare cite (`first | … | …`). The bare cite alone left
+/// Lean a universe metavariable where the statement reduces the level
+/// away; `0` alone failed where the statement keeps it
+/// (`Equiv.ulift_apply`).
 void main() {
   /// A Lean constant node, [name] at universe [levels].
   Map<String, Object?> leanConst(
@@ -95,7 +98,12 @@ void main() {
       ),
       const ['s', 'r'],
     );
-    expect(cite, 'exact @_root_.Foo.t.{_, 0} α');
+    // Tried at `0` first, then bare: where the generated statement keeps
+    // the level, `0` fails and the bare cite unifies it.
+    expect(
+      cite,
+      'first | exact @_root_.Foo.t.{_, 0} α | exact @_root_.Foo.t α',
+    );
   });
 
   test('a theorem whose sorts determine its levels cites bare', () {

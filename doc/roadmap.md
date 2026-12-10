@@ -546,7 +546,8 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   type applies it (`instantiateForall`).
 - `e.symm.symm` meets `e` (Lean's `Equiv.symm_symm` is `rfl`).
 - A module's theorem whose level no sort determines (`Equiv.ulift_symm_
-  down`) cites the original at `0` there (`.{0, _}`), where Lean was left
+  down`) tries the original's cite at `0` there first (`first | exact
+  ….{0, _} … | exact …`, the bare cite where the level stays), where Lean was left
   a universe metavariable. An extern theorem's such level is still
   refused: its uses are ProofLang terms, which state no level.
 - `Logic.Equiv.Basic`, the 22nd module: 127 theorems and 16 definitions.
