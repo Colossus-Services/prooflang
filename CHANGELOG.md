@@ -17,15 +17,24 @@ across 23 modules (3093), each verified by Lean.
   local (`f: OrderEmbedding(α, β)`), the reverse of 0.81.0's ascription
   at a synonym.
 - **The Lean backend:**
-  - A call at implicit and instance arguments only is written in `@`
-    form whatever its implicits (`@Imported.id α _`): the expected type
-    may be the same unknown (`OrderHom.dual id = id`). Before, a
-    first-order implicit was left to Lean unless the call was applied
-    further or an implicit was a family. A class field (`M.MyMonoid.unit`)
-    stays bare, its carrier its instance's.
-  - A Lean constant whose name is a declaration of the module is
-    `_root_`-qualified, as it was beside a local: inside the module's
-    namespace, Mathlib's `id` was the imported `OrderHom.id`.
+  - A project definition at implicit and instance arguments only is
+    written in `@` form whatever its implicits (`@Imported.id α _`): the
+    expected type may be the same unknown (`OrderHom.dual id = id`).
+    Before, a first-order implicit was left to Lean unless the call was
+    applied further or an implicit was a family, which still holds for an
+    extern (its ProofLang binders need not be Lean's; it keeps its
+    ascription) and a class field (its carrier its instance's).
+  - A Lean constant whose name a declaration of the project would
+    capture is `_root_`-qualified, as it was beside a local: one of the
+    module's (inside its namespace, Mathlib's `id` was the imported
+    `OrderHom.id`), or of an enclosing namespace's module, compared
+    unescaped (`«opaque»`).
+- **Review fixes** (before release): the `@` form stays as before for
+  externs and class fields (an over-applied class field had lost it); a
+  coercion's map is read by position only at Lean's parameter count
+  (`RelHom(r, s)`, written without its `α`, `β`, took `r` for a domain);
+  names are compared unescaped, enclosing namespaces included; a doc
+  comment back on its method.
 - **`Mathlib.Order.Hom.Basic`** joins the round-trip suite: 257 theorems
   and 17 definitions (216 and 16 before these). Left (6).
 - Tests.

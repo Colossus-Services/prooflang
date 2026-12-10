@@ -4695,17 +4695,20 @@ final class _ModuleElaborator {
   /// `FunLike (α ≃ β) α β`, `FunLike (α →o β) α β`, and the relation maps
   /// (`r →r s`, `r ↪r s`, `r ≃r s`, whose first two parameters are `α`
   /// and `β`), with Mathlib's abbreviations of the last two at `≤`
-  /// (`OrderEmbedding`, `OrderIso`) and `α ↪ β`. For
+  /// (`OrderEmbedding`, `OrderIso`) and `α ↪ β`. Each with the number of
+  /// Lean's parameters (`OrderHom α β [Preorder α] [Preorder β]`, `RelIso
+  /// {α β} (r s)`): an extern stating fewer or others (`RelHom(r, s)`, its
+  /// implicit `α`, `β` left out) is not read by position. For
   /// [_giveBundledCoercionOutputs].
   static const _bundledMaps = {
-    'Equiv',
-    'OrderHom',
-    'RelHom',
-    'RelEmbedding',
-    'RelIso',
-    'OrderEmbedding',
-    'OrderIso',
-    'Function.Embedding',
+    'Equiv': 2,
+    'OrderHom': 4,
+    'RelHom': 4,
+    'RelEmbedding': 4,
+    'RelIso': 4,
+    'OrderEmbedding': 4,
+    'OrderIso': 4,
+    'Function.Embedding': 2,
   };
 
   /// Gives `DFunLike.coe`'s outputs at a bundled map (since 0.97.0 for
@@ -4728,9 +4731,9 @@ final class _ModuleElaborator {
       return false;
     }
     final (f, fArgs) = appSpine(_unifier.whnf(_meta.instantiate(args[0])));
-    if (f is! IrConst ||
-        !_bundledMaps.contains(env.leanName(f.ref)) ||
-        fArgs.length < 2) {
+    // `F`'s domain and codomain by position: only at Lean's own binders
+    // (`F` is a type, applied to every parameter of its extern).
+    if (f is! IrConst || _bundledMaps[env.leanName(f.ref)] != fArgs.length) {
       return false;
     }
     // Both meet whatever is known on either side (since 0.98.0; only an

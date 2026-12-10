@@ -776,19 +776,6 @@ final class ImportPrinter {
         Prelude.byRef(head.ref)?.kind == StdKind.type;
   }
 
-  /// Argument [i] of [head]'s application to [args], ascribed (since
-  /// 0.81.0) when its parameter's type is an implicit parameter whose
-  /// value is a type synonym, a transparent extern (`EquivPerm(α')`): the
-  /// elaborator solves that implicit from the argument's own type, the
-  /// synonym unfolded (`Equiv(α', α')`), where Lean's instance gives it
-  /// as written. `(EquivRefl(α'): EquivPerm(α'))` gives it back. For
-  /// [_expr]'s applications and [_segmented]'s.
-  ///
-  /// Only where the parameter's type is the implicit itself (`(a: α)`, not
-  /// `List(α)`), the implicit is `{α}` or `⦃α⦄`, and the head a constant of
-  /// known type; elsewhere the argument is bare, as before. A synonym
-  /// value with no ProofLang spelling leaves it bare too (the self-check
-  /// judges it, as before 0.81.0).
   /// Whether [argument]'s declared type is a synonym whose head is not
   /// [valueHead] (since 0.98.0): `OrderIso.prodComm : OrderIso(α × β, β ×
   /// α)` passed where Lean's term has the parameter at `RelIso(α × β, β ×
@@ -822,6 +809,21 @@ final class ImportPrinter {
         scope.isSynonym(typeHead.ref);
   }
 
+  /// Argument [i] of [head]'s application to [args], ascribed (since
+  /// 0.81.0) when its parameter's type is an implicit parameter whose
+  /// value is a type synonym, a transparent extern (`EquivPerm(α')`): the
+  /// elaborator solves that implicit from the argument's own type, the
+  /// synonym unfolded (`Equiv(α', α')`), where Lean's instance gives it
+  /// as written. `(EquivRefl(α'): EquivPerm(α'))` gives it back. And
+  /// (since 0.98.0) the reverse, when the argument's own declared type is a
+  /// synonym the value unfolds ([_unfoldsDeclaredSynonym]). For [_expr]'s
+  /// applications and [_segmented]'s.
+  ///
+  /// Only where the parameter's type is the implicit itself (`(a: α)`, not
+  /// `List(α)`), the implicit is `{α}` or `⦃α⦄`, and the head a constant of
+  /// known type; elsewhere the argument is bare, as before. A synonym
+  /// value with no ProofLang spelling leaves it bare too (the self-check
+  /// judges it, as before 0.81.0).
   Expr _argument(IrTerm head, List<IrTerm> args, int i, _Scope scope) {
     final printed = _expr(args[i], scope);
     if (head is! IrConst) return printed;

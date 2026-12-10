@@ -568,9 +568,10 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - `import-lean`: a map whose declared type is a synonym (`OrderIso`) is
   ascribed at the unfolded type Lean's coercion has (`RelIso(…, ≤, ≤)`),
   a local's too.
-- The Lean backend: a call at implicit and instance arguments only is in
-  `@` form whatever its implicits (a class field's aside), and a Lean
-  constant named as one of the module's declarations is `_root_`-
+- The Lean backend: a project definition at implicit and instance
+  arguments only is in `@` form whatever its implicits (an extern or class
+  field as before), and a Lean constant a declaration of the project would
+  capture, in the module's namespace or an enclosing one, is `_root_`-
   qualified (Mathlib's `id` beside an imported `OrderHom.id`).
 - `Order.Hom.Basic`, the 23rd module: 257 theorems and 17 definitions.
   Left (6): a subtype's predicate solved as a constant λ, a coercion

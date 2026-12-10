@@ -2088,21 +2088,19 @@ final class _ModuleWriter {
   /// form too). Std constants are left to Lean (their instance arguments
   /// are holes, and the expected type determines the rest).
   ///
-  /// With an instance hole, 0.69.0 to 0.97.0 wrote the `@` form only when
-  /// an implicit was a family (`@uniqueElim α _ (fun _ => β)`, which Lean's
-  /// unifier does not recover from `β → α → β`) or the call was applied
-  /// further (`(@pick (ℕ → ℕ) _) 3`: Lean elaborates no argument of a
-  /// function whose type it does not know yet), leaving a first-order
-  /// implicit to the expected type. Since 0.98.0 always, but for a class
-  /// field ([_isClassField], whose carrier its instance gives Lean: `M.
-  /// MyMonoid.unit`, as before): the expected type may be the same unknown
-  /// (`OrderHom.dual id = id`).
-  bool _needsExplicitForm(IrTerm t) {
+  /// With an instance hole, the `@` form is written when an implicit is a
+  /// family (since 0.69.0: `@uniqueElim α _ (fun _ => β)`, which Lean's
+  /// unifier does not recover from `β → α → β`), when [appliedFurther] (the
+  /// call at its own arity that more arguments follow, `(@pick (ℕ → ℕ) _)
+  /// 3`: Lean elaborates no argument of a function whose type it does not
+  /// know yet), and, since 0.98.0, for any definition of the project; an
+  /// extern's or class field's first-order implicit is left to the
+  /// expected type, as before.
+  bool _needsExplicitForm(IrTerm t, {bool appliedFurther = false}) {
     final (head, args) = appSpine(t);
     if (head is! IrConst || args.isEmpty) return false;
     if (_givesInstance(head.ref, args)) return true;
     if (head.ref.isStd) return false;
-    if (_isClassField(head.ref) && args.any((a) => a is IrHole)) return false;
     // An eliminator applied to its motive (since 0.82.0): Lean's elaborator
     // would infer the motive only as `elab_as_elim` against a known
     // expected type, so it is given, with every argument by position, as
@@ -2113,23 +2111,48 @@ final class _ModuleWriter {
     }
     if (_explicitArgs(head.ref, args).isNotEmpty) return false;
     var type = gen.typeOf(head.ref);
+    var instanceHole = false;
+    var family = false;
     for (final a in args) {
       if (type is! IrPi) return !args.any((a) => a is IrHole);
+      final info = type.binder.info;
       // Only an instance may be left to Lean (a hole); an implicit hole
       // has no `@` form.
-      if (a is IrHole && type.binder.info != BinderInfo.instance) {
-        return false;
+      if (a is IrHole) {
+        if (info != BinderInfo.instance) return false;
+        instanceHole = true;
+      }
+      // A family, marked an output or not (`{β: outParam((x: α) →
+      // Sort(u))}`, as an import writes Lean's, since 0.95.0).
+      if ((info == BinderInfo.implicit || info == BinderInfo.strictImplicit) &&
+          _withoutOutParam(type.binder.type) is IrPi) {
+        family = true;
       }
       type = type.body;
     }
-    // Every implicit argument known, instances left to Lean: `@f α _`
-    // (since 0.98.0 whatever the implicits; before, with an instance hole,
-    // only when an implicit was a family or the call was applied further,
-    // a first-order implicit left to the expected type). The expected type
-    // may not recover it when it is itself the same unknown (`OrderHom.dual
-    // id = id`, which ProofLang states `id{α := α}`); `@f α _` is always
-    // the IR's term, and Lean still synthesizes the instance.
-    return true;
+    // A definition of the project (since 0.98.0): its binders are the
+    // generated Lean's own, so `@f α _` is always its term, and the
+    // expected type may not recover a first-order implicit when it is the
+    // same unknown (`OrderHom.dual id = id`, which ProofLang states
+    // `id{α := α}`). Not an extern (its ProofLang binders need not be the
+    // Lean constant's: [_ascriptionOf] writes it) nor a class field
+    // ([_isClassField], whose carrier its instance gives Lean), which keep
+    // the rule below.
+    if (gen.externOf(head.ref) == null && !_isClassField(head.ref)) {
+      return true;
+    }
+    return !instanceHole || family || appliedFurther;
+  }
+
+  /// [type] without an `outParam(…)` mark around it (since 0.95.0: an
+  /// imported class or projection's output parameter keeps Lean's mark,
+  /// which reads as its argument). For [_needsExplicitForm]'s family test.
+  static IrTerm _withoutOutParam(IrTerm type) {
+    if (type case IrApp(fn: IrConst(:final ref), :final arg)
+        when ref == Prelude.outParam.ref) {
+      return arg;
+    }
+    return type;
   }
 
   /// Whether [args], applied to [ref], give an instance parameter a value
@@ -2237,20 +2260,54 @@ final class _ModuleWriter {
       return LeanNames.component(ref.name);
     }
     final String leanName;
+    final String rawLeanName;
     if (Prelude.byRef(ref) case final std?) {
       leanName = std.leanName;
+      rawLeanName = std.leanName;
     } else if (gen.externOf(ref) case final ext?) {
       leanName = LeanNames.dotted(ext.leanName);
+      rawLeanName = ext.leanName;
     } else {
       return LeanNames.declaration(ref);
     }
     // A local of the same name would capture the Lean constant, and so
-    // would one of the module's declarations (since 0.98.0: `Imported.id`
-    // for Lean's `id`): qualify it.
+    // would a declaration of the project the module's namespace reaches
+    // (since 0.98.0: `Imported.id` for Lean's `id`): qualify it.
     final short = leanName.split('.').first;
-    return s.contains(short) || _moduleNamesResolved.contains(short)
+    return s.contains(short) || _capturedByProject(rawLeanName.split('.').first)
         ? '_root_.$leanName'
         : leanName;
+  }
+
+  /// Whether, inside the module's namespace `A.B`, Lean would resolve a
+  /// name starting with [first] (unescaped: `x`, not `«x»`) to a
+  /// declaration of the project rather than the Lean global (since
+  /// 0.98.0): Lean tries `A.B.first`, then `A.first`, then `first`. So one
+  /// of the module's own declarations ([_moduleNamesResolved]), a
+  /// declaration of the project in an enclosing namespace (`A.first`,
+  /// declared by module `A`, not an extern: those declare nothing), or an
+  /// imported module under one (`A.first…`, where a dotted Lean name
+  /// `first.x` would resolve). For [_const].
+  bool _capturedByProject(String first) {
+    if (_moduleNamesResolved.contains(first)) return true;
+    final parts = module.name.split('.');
+    // Each enclosing namespace, the root (k = 0) first.
+    for (var k = 0; k < parts.length; k++) {
+      final enclosing = parts.sublist(0, k).join('.');
+      if (k > 0) {
+        final candidate = ConstRef(enclosing, first);
+        if (gen.typeOf(candidate) != null && gen.externOf(candidate) == null) {
+          return true;
+        }
+      }
+      final namespace = k == 0 ? first : '$enclosing.$first';
+      if (module.imports.any(
+        (m) => m == namespace || m.startsWith('$namespace.'),
+      )) {
+        return true;
+      }
+    }
+    return false;
   }
 
   String _term(IrTerm t, _Scope s) {
@@ -2288,7 +2345,7 @@ final class _ModuleWriter {
           final ownArgs = args.sublist(0, arity);
           final own = mkApps(head, ownArgs);
           final rest = [for (final a in args.sublist(arity)) _arg(a, s)];
-          if (_needsExplicitForm(own)) {
+          if (_needsExplicitForm(own, appliedFurther: true)) {
             final all = [for (final a in ownArgs) _arg(a, s)].join(' ');
             return ['(@${_const(head.ref, s)} $all)', ...rest].join(' ');
           }
