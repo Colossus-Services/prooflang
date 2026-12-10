@@ -139,6 +139,20 @@ void main() {
       expect(lean, contains('(Pick : ℕ)'));
     });
 
+    test('an imported extern there is in @ form', () {
+      // `from …`: `import-lean` copied its binders from Lean's
+      // (`OrderIso.prodComm{α := α, β := β}`).
+      final c = compileOne(
+        'extern class Inh(α: Sort(u)) → Sort(max(1, u)) = Inhabited\n'
+        '\n'
+        'extern Pick({α: Sort(u)}, inst: Inh(α)) → α = Pick from Foo.Bar\n'
+        '\n'
+        'theorem t: Pick{α := ℕ} = Pick{α := ℕ}\n',
+      );
+      expectClean(c);
+      expect(leanOf(c), contains('@Pick ℕ _ = @Pick ℕ _'));
+    });
+
     test('a class field applied further keeps its @ form', () {
       // `pt{α := ℕ → ℕ}(3)`: Lean elaborates no argument of a function
       // whose type it does not know yet.

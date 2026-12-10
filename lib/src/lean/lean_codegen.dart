@@ -2130,15 +2130,19 @@ final class _ModuleWriter {
       }
       type = type.body;
     }
-    // A definition of the project (since 0.98.0): its binders are the
-    // generated Lean's own, so `@f α _` is always its term, and the
-    // expected type may not recover a first-order implicit when it is the
-    // same unknown (`OrderHom.dual id = id`, which ProofLang states
-    // `id{α := α}`). Not an extern (its ProofLang binders need not be the
-    // Lean constant's: [_ascriptionOf] writes it) nor a class field
-    // ([_isClassField], whose carrier its instance gives Lean), which keep
-    // the rule below.
-    if (gen.externOf(head.ref) == null && !_isClassField(head.ref)) {
+    // A definition of the project, or an imported extern (since 0.98.0):
+    // its binders are the Lean constant's own (the generated Lean's, or
+    // copied from Lean's by `import-lean`, which states the module it came
+    // `from`), so `@f α _` is always its term, and the expected type may
+    // not recover a first-order implicit when it is the same unknown
+    // (`OrderHom.dual id = id`, which ProofLang states `id{α := α}`;
+    // `OrderIso.prodComm{α := α, β := β}.symm`). Not a hand-written extern
+    // (no `from`: its ProofLang binders need not be the Lean constant's,
+    // and [_ascriptionOf] writes it) nor a class field ([_isClassField],
+    // whose carrier its instance gives Lean), which keep the rule below.
+    final extern = gen.externOf(head.ref);
+    if ((extern == null || extern.leanModule != null) &&
+        !_isClassField(head.ref)) {
       return true;
     }
     return !instanceHole || family || appliedFurther;
