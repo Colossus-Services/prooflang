@@ -674,14 +674,23 @@ final class LeanToIr {
     return go(e, 0);
   }
 
-  /// Whether every variable of the declaration's that the Lean term
-  /// [instance] mentions, the [carrier] type mentions too (since
-  /// 0.105.0): `Fin.instOfNat (n + 1) (NeZero.succ …)` at `Fin (n + 1)`,
-  /// whose `n` the carrier gives, so search at the carrier builds the
-  /// instance again (the generated Lean's `(0 : Fin (n + 1))`). A
-  /// variable bound inside [instance] does not count. For [_app]'s
-  /// numerals.
-  static bool _mentionsOnlyCarrier(LeanExpr instance, LeanExpr carrier) {
+  /// Whether the Lean term [instance] is one search at the [carrier] type
+  /// builds again (since 0.105.0): headed by a constant Lean unfolds at
+  /// instance transparency (every instance is; a plain definition or
+  /// axiom is not, and search would not take it), and every variable of
+  /// the declaration's that it mentions, the carrier mentions too:
+  /// `Fin.instOfNat (n + 1) (NeZero.succ …)` at `Fin (n + 1)`, whose `n`
+  /// the carrier gives (the generated Lean's `(0 : Fin (n + 1))`). A
+  /// variable bound inside [instance] does not count. Search may still
+  /// take another instance (a competing local one, which
+  /// [_operatorInstanceMissed] still refuses); the generated Lean's
+  /// check decides. For [_app]'s numerals.
+  bool _mentionsOnlyCarrier(LeanExpr instance, LeanExpr carrier) {
+    final (head, _) = _leanSpine(instance);
+    if (head is! LeanConst ||
+        !(export.constants[head.name]?.instanceReducible ?? false)) {
+      return false;
+    }
     // The declaration's variables [e] mentions, as indices at depth 0.
     Set<int> loose(LeanExpr e) {
       final found = <int>{};
@@ -859,6 +868,13 @@ final class LeanToIr {
     if (!fromCarrier && _builtFromArguments(instance, s)) {
       return '$lean at an instance built from the arguments';
     }
+    // An instance family the instance does not use (`[inst₁ : ∀ i, Zero
+    // (β i)]`), which search at the carrier may take: the competing-binder
+    // check below compares only binders that are no Π, and
+    // [_builtFromArguments], which refuses it otherwise, is skipped.
+    if (fromCarrier && _unusedInstanceFamily(instance, s)) {
+      return '$lean at an instance built from the arguments';
+    }
     final used = <int>{};
     void collect(LeanExpr x, int depth) {
       switch (x) {
@@ -871,6 +887,12 @@ final class LeanToIr {
             LeanPi(:final type, :final body):
           collect(type, depth);
           collect(body, depth + 1);
+        // A binder used only inside a `let` is used (since 0.105.0;
+        // before, it was taken for a competing instance).
+        case LeanLet(:final type, :final value, :final body):
+          collect(type, depth);
+          collect(value, depth);
+          collect(body, depth + 1);
         case LeanProj(:final target):
           collect(target, depth);
         default:
@@ -881,8 +903,17 @@ final class LeanToIr {
     for (var k = 0; k < s.length; k++) {
       if (used.contains(k)) continue;
       final (head, classArgs) = appSpine(s.typeOf(k));
-      if (head is! IrConst || classArgs.length != 1) continue;
-      if (classArgs.single != carrier) continue;
+      if (head is! IrConst || classArgs.isEmpty) continue;
+      if (classArgs.first != carrier) continue;
+      // The class at the carrier alone; or (since 0.105.0) a numeral's
+      // `OfNat` at it (`(z : OfNat α 0)`), whose second argument is the
+      // literal: conservatively, at any literal.
+      final ofNat =
+          Prelude.byRef(head.ref) == null &&
+          _leanNameOfExtern(head.ref) == 'OfNat';
+      if (classArgs.length != 1 && !(lean == 'OfNat.ofNat' && ofNat)) {
+        continue;
+      }
       final prelude = Prelude.byRef(head.ref);
       // Lean takes any local of a class type as an instance, an explicit
       // `(x : LE α)` too; a binder `(f : Filter α)` of an extern that is

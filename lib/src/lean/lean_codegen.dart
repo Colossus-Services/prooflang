@@ -2096,6 +2096,12 @@ final class _ModuleWriter {
   /// know yet), and, since 0.98.0, for any definition of the project; an
   /// extern's or class field's first-order implicit is left to the
   /// expected type, as before.
+  ///
+  /// With explicit arguments too, since 0.105.0: an imported extern given
+  /// a family implicit as a λ ([_givesLambdaFamily]: `@Fin.insertNth n
+  /// (fun _ => Option (Fin n)) i none some a`), whose family Lean does
+  /// not recover from the expected type; and, as before, an eliminator
+  /// applied to its motive.
   bool _needsExplicitForm(IrTerm t, {bool appliedFurther = false}) {
     final (head, args) = appSpine(t);
     if (head is! IrConst || args.isEmpty) return false;

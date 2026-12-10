@@ -1506,29 +1506,48 @@ void main() {
       ),
       levels: const ['u'],
     );
-    // axiom Foo.T (n : ℕ) : Type, as `Fin`; axiom Foo.zero (n m : ℕ) :
-    // OfNat (Foo.T n) 0, an instance of its own (`m` unused by the type).
+    // axiom Foo.T (n : ℕ) : Type, as `Fin`; Foo.zero (n m : ℕ) : OfNat
+    // (Foo.T n) 0, an instance of its own (`m` unused by the type),
+    // instance-reducible as every instance is unless [instance] is false.
     final t = decl('Foo.T', 'axiom', pi('n', c('Nat'), type), levels: const []);
     Map<String, Object?> tOf(Object n) => app(c('Foo.T'), [n]);
-    final zeroInstance = decl(
-      'Foo.zero',
-      'axiom',
-      pi(
-        'n',
-        c('Nat'),
-        pi('m', c('Nat'), app(c('OfNat', ['0']), [tOf(bvar(1)), zero])),
+    Map<String, Object?> zeroInstance({required bool instance}) => {
+      ...decl(
+        'Foo.zero',
+        'axiom',
+        pi(
+          'n',
+          c('Nat'),
+          pi('m', c('Nat'), app(c('OfNat', ['0']), [tOf(bvar(1)), zero])),
+        ),
+        levels: const [],
       ),
-      levels: const [],
-    );
+      if (instance) 'instanceReducible': true,
+    };
 
     /// `∀ n m : ℕ, (0 : T n) = (0 : T n)`, its numerals at `Foo.zero n
-    /// [instanceArg]` (`m` at 0, `n` at 1).
-    ImportedModule imported(Object instanceArg) {
+    /// [instanceArg]` (`m` at 0, `n` at 1); with [competing], a local
+    /// `(z : OfNat (T n) 0)` after `m` (`m` then at 1, `n` at 2).
+    ImportedModule imported(
+      int instanceArg, {
+      bool instance = true,
+      bool competing = false,
+    }) {
+      final shift = competing ? 1 : 0;
+      final n = bvar(1 + shift);
       final numeral = app(c('OfNat.ofNat', ['0']), [
-        tOf(bvar(1)),
+        tOf(n),
         zero,
-        app(c('Foo.zero'), [bvar(1), instanceArg]),
+        app(c('Foo.zero'), [n, bvar(instanceArg + shift)]),
       ]);
+      final statement = app(
+        {
+          'k': 'const',
+          'n': 'Eq',
+          'ls': [one],
+        },
+        [tOf(n), numeral, numeral],
+      );
       final theorem = decl(
         'Foo.t',
         'theorem',
@@ -1538,25 +1557,27 @@ void main() {
           pi(
             'm',
             c('Nat'),
-            app(
-              {
-                'k': 'const',
-                'n': 'Eq',
-                'ls': [one],
-              },
-              [tOf(bvar(1)), numeral, numeral],
-            ),
+            competing
+                ? pi(
+                    'z',
+                    app(c('OfNat', ['0']), [tOf(bvar(1)), zero]),
+                    statement,
+                  )
+                : statement,
           ),
         ),
         levels: const [],
       );
-      return convert([theorem], [nat, ofNat, ofNatOfNat, t, zeroInstance]);
+      return convert(
+        [theorem],
+        [nat, ofNat, ofNatOfNat, t, zeroInstance(instance: instance)],
+      );
     }
 
     test('is read as the numeral at that type', () {
       // `Foo.zero n n`: only `n`, which `T n` mentions (`Fin.instOfNat (n
       // + 1) …` at `Fin (n + 1)`).
-      final m = imported(bvar(1));
+      final m = imported(1);
       expect(m.problems, isEmpty);
       final outcome = importAndCheck(m);
       expect(outcome.mismatches, isEmpty, reason: outcome.source);
@@ -1565,10 +1586,28 @@ void main() {
 
     test('not one that mentions what the type does not', () {
       // `Foo.zero n m`: search at `T n` would not build it from `m`.
-      final m = imported(bvar(0));
+      final m = imported(0);
       expect(
         m.problems.map((p) => p.message).join('\n'),
         contains('built from the arguments'),
+      );
+    });
+
+    test('not one that is no instance', () {
+      // A plain axiom, which search would not take.
+      final m = imported(1, instance: false);
+      expect(
+        m.problems.map((p) => p.message).join('\n'),
+        contains('built from the arguments'),
+      );
+    });
+
+    test('not beside a competing local instance', () {
+      // `z : OfNat (T n) 0`, which search at `T n` may take instead.
+      final m = imported(1, competing: true);
+      expect(
+        m.problems.map((p) => p.message).join('\n'),
+        contains('two instances may provide it'),
       );
     });
   });
