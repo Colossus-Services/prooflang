@@ -520,6 +520,19 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `semiOutParam` (an input to Lean's search) nor an instance binder's
   mark. No suite count changed.
 
+**Done in 0.96.0:**
+- An instance at a type family applied to bound variables
+  (`Set.instMembership (β i)`) is the one search finds, so the importer
+  drops it rather than refuse it as built from the arguments. A computed
+  index (`β (⇑e a)`) still counts: the re-elaboration would solve `β` by
+  higher-order unification.
+- `Data.Set.Prod`, the 21st module: 206 theorems and 2 definitions. Left
+  (2): `toPullbackDiag`'s lemmas, self-check mismatches.
+- `Logic.Equiv.Set`: 86 theorems (`univPi_apply_coe` and its inverse).
+  Left (7): `rangeSplittingImageEquiv`'s 2, at an instance built from the
+  arguments; the constant λ, coercion and `sigmaPreimageEquiv` cases of
+  0.94.0. 2965 theorems across 21 modules.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of

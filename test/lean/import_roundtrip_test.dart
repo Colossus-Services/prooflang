@@ -272,7 +272,9 @@ void main() {
     // (`ofLeftInverse`), a coercion of `Equiv.refl` (or its inverse) is
     // the identity (`equivOfEq_apply`, `congr_apply` and their inverses),
     // and `Injective` unfolds (`ofLeftInverse_eq_ofInjective`).
-    'Mathlib.Logic.Equiv.Set': (theorems: 84, definitions: 9),
+    // 86 since 0.96.0: an index inside a type argument builds no other
+    // instance (`univPi_apply_coe`'s `∈` at `Set.instMembership (β i)`).
+    'Mathlib.Logic.Equiv.Set': (theorems: 86, definitions: 9),
     // Since 0.90.0 (0.88.0 imported 152 of its theorems): as Equiv.Set
     // (`setImage`, membership in set operations), and a constant a prelude
     // entry stands for, declared as an extern where it is applied short
@@ -288,6 +290,12 @@ void main() {
     // is solved as Lean's first-order approximation solves it, `?p := λ x
     // ↦ x ∈ s` (`Subtype.coind_surjective`, `coind_bijective`).
     'Mathlib.Data.Set.Function': (theorems: 300, definitions: 1),
+    // Since 0.96.0 (0.95.0 imported 198 of its theorems): a type family
+    // applied to bound variables builds no other instance, so `x i ∈ t i
+    // a` at `Set.instMembership (β i)` imports (`Set.univ_pi_update` and
+    // the other `pi` lemmas, 8). Not (2): `toPullbackDiag`'s, self-check
+    // mismatches.
+    'Mathlib.Data.Set.Prod': (theorems: 206, definitions: 2),
   };
 
   group('round trip', skip: skip, () {

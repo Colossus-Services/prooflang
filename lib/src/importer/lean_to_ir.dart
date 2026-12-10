@@ -581,7 +581,9 @@ final class LeanToIr {
   /// `(x : C α)` of a class not known as one, since 0.57.0). An index
   /// applied to an instance
   /// binder (`inst i`, of `[inst : ∀ i, LE (β i)]`) is the instance search
-  /// finds too. For [_refuseOperatorInstance].
+  /// finds too, and so is an instance at a type family applied to bound
+  /// variables (`Set.instMembership (β i)`, since 0.96.0). For
+  /// [_refuseOperatorInstance].
   bool _builtFromArguments(LeanExpr e, _Scope s) {
     bool go(LeanExpr x, int depth) {
       switch (x) {
@@ -597,6 +599,21 @@ final class LeanToIr {
               head.index >= depth &&
               _isInstanceLike(head.index - depth, s)) {
             return args.any((a) => a is! LeanBVar);
+          }
+          // A type family applied to bound variables (`β i`, `β : ι →
+          // Type`), since 0.96.0: search builds an instance at that type as
+          // at any other (`Set.instMembership (β i)` for `x i ∈ t i a`), and
+          // the reprint states `i` where the instance is used, so the index
+          // builds no other instance. Before, `i` counted as an argument the
+          // instance was built from. An index that is computed (`β (⇑e a)`,
+          // `Equiv.sigmaCongrLeft_apply`'s coercion) still counts: dropping
+          // that instance leaves `β` to higher-order unification, which the
+          // re-elaboration does not solve.
+          if (head is LeanBVar &&
+              head.index >= depth &&
+              _endsInSort(s.typeOf(head.index - depth)) &&
+              args.every((a) => a is LeanBVar)) {
+            return false;
           }
           return go(head, depth) || args.any((a) => go(a, depth));
         case LeanLam(:final type, :final body) ||
