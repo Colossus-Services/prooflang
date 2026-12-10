@@ -11,14 +11,20 @@ theorems across 23 modules (3350), each verified by Lean.
   waits for the left side's `Set.Elem (insert a s)`, which makes `?p`
   `λ x ↦ x ∈ insert a s`. ProofLang's unifier solved it at once as the
   constant `λ _ ↦ ↑b = a ∨ ↑b ∈ s`, and the sides did not meet.
-  Non-numeric sides must have one type anyway, so nothing new is
-  accepted; number types keep their cast.
+  Number types keep their cast, and so does a left side whose type has a
+  declared coercion (`p ≥ n`, `coercion taxicab`).
 - **A coercion of a forgetful map's image meets the coercion of its
   argument** (the checker's unifier): `⇑(f.toRelEmbedding)` meets `⇑f`,
   as Mathlib's `RelIso.coe_toRelEmbedding`, `RelEmbedding.coe_toEmbedding`,
   `RelIso.coe_toEquiv`, `RelEmbedding.coe_toRelHom`,
   `Equiv.coe_toEmbedding` and `OrderIso.coe_toOrderEmbedding` are `rfl`.
-  Only at instances left to search.
+  Only at instances left to search, a forgetful map fully applied, and
+  two known maps: never one map for an unknown of another structure.
+- **Review fixes** (before release): a comparison whose left side has a
+  declared coercion into a number type had stopped checking (`p ≥ n`); a
+  forgetful map's argument could fill an unknown map of another structure
+  (`?e: Equiv` given a `RelIso`); a forgetful map partly applied could
+  have an implicit taken for its map.
 - `Mathlib.Logic.Equiv.Set`: 89 theorems (`insert_symm_apply_inl`,
   `_inr`). `Mathlib.Order.Hom.Basic`: 258
   (`equivEmbeddingSurjective_apply`).

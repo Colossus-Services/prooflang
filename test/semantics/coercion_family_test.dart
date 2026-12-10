@@ -124,6 +124,23 @@ theorem t(α: Type, e: Equiv(α, α), s: Set(α), x: α, h: DFunLikeCoe(e, x) �
         );
       });
 
+      test('is no map of another structure for an unknown one', () {
+        // `?e: Equiv(α, α)` against `⇑(f.toRelEmbedding) x`, `f` a
+        // `RelIso`: stripped, `f` would fill an `Equiv` slot (Lean wants
+        // `f.toEquiv`). Refused.
+        final c = compileOne('''
+$forgetful
+extern RelIso({α: Type}, {β: Type}, r: α → α → Prop, s: β → β → Prop) → Type = RelIso
+
+extern RelEmbedding({α: Type}, {β: Type}, r: α → α → Prop, s: β → β → Prop) → Type = RelEmbedding
+
+extern RelIsoToRelEmbedding({α: Type}, {β: Type}, {r: α → α → Prop}, {s: β → β → Prop}, f: RelIso(r, s)) → RelEmbedding(r, s) = RelIso.toRelEmbedding
+
+theorem t(α: Type, r: α → α → Prop, f: RelIso(r, r), s: Set(α), x: α, h: DFunLikeCoe(RelIsoToRelEmbedding(f), x) ∈ s, g: {e: Equiv(α, α)} → (m: DFunLikeCoe(e, x) ∈ s) → ℕ): g(h) = 0
+''');
+        expect(c.hasErrors, isTrue);
+      });
+
       test('of another map does not', () {
         final c = compileOne('''
 $forgetful

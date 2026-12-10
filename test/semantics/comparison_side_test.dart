@@ -52,6 +52,21 @@ theorem t(α: Type(u), s: Set(α), a: α, b: SetElem(s), y: SetElem(InsertInsert
     expect(const IrPrinter().term(t.statement), isNot(contains('λ _')));
   });
 
+  test('a left side with a declared coercion still meets a number', () {
+    // `coercion taxicab` from `Point2`: `p ≥ n` casts `p` to `ℤ`, as
+    // before; at `p`'s type, `n` would not check.
+    expectClean(
+      compileOne('''
+structure Point2:
+    x: ℤ
+    y: ℤ
+definition taxicab(p: Point2) → ℤ: |p.x| + |p.y|
+coercion taxicab
+theorem t(p: Point2, q: Point2, n ∈ ℤ, x ∈ ℝ): p ≥ n ∧ p < x ∧ p ≤ taxicab(q)
+'''),
+    );
+  });
+
   test('number types still meet by a cast', () {
     // `n = x`, `ℕ` and `ℝ`: the lower side is cast, not elaborated at `ℝ`.
     final c = compileOne('theorem t(n ∈ ℕ, x ∈ ℝ): n = x\n');

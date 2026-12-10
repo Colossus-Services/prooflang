@@ -5665,10 +5665,20 @@ final class _ModuleElaborator {
   /// right side at the left's type gives it Lean's order. Non-numeric
   /// sides must have one type anyway, so this accepts nothing new; number
   /// types keep the separate path, where the lower side is cast.
+  ///
+  /// Not when the left side's type has a declared coercion (`coercion
+  /// taxicab` from `Point2`): the sides may then have two types, the left
+  /// one cast to the right one's number type (`p ≥ n`), as before.
   _ArithLeaf? _againstLeft(_Arith left, Expr right) {
     if (left is! _ArithLeaf || _isArithmetic(right)) return null;
     final type = _unifier.whnf(_meta.instantiate(left.typed.type));
     if (appSpine(type).$1 is IrMVar || _numericRank(type) != null) {
+      return null;
+    }
+    final declared = _meta.instantiate(left.typed.type);
+    if (_visibleCoercions.any(
+      (c) => c.source == declared || c.source == type,
+    )) {
       return null;
     }
     return _ArithLeaf(right, _elab(right, expected: type));

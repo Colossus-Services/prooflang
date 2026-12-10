@@ -811,15 +811,17 @@ final class Unifier {
   /// argument's own, by `rfl` (`RelIso.coe_toRelEmbedding`,
   /// `RelEmbedding.coe_toEmbedding`, `RelIso.coe_toEquiv`,
   /// `RelEmbedding.coe_toRelHom`, `Equiv.coe_toEmbedding`,
-  /// `OrderIso.coe_toOrderEmbedding`): each takes the map last. For
-  /// [_forgetfulCoercionsMeet].
+  /// `OrderIso.coe_toOrderEmbedding`): each takes the map last, with its
+  /// number of arguments fully applied (`RelIso.toEquiv {α β r s} f`: 5),
+  /// so a partial application's last argument is never taken for the map.
+  /// For [_forgetfulCoercionsMeet].
   static const _forgetfulMaps = {
-    'RelIso.toRelEmbedding',
-    'RelEmbedding.toEmbedding',
-    'RelIso.toEquiv',
-    'RelEmbedding.toRelHom',
-    'Equiv.toEmbedding',
-    'OrderIso.toOrderEmbedding',
+    'RelIso.toRelEmbedding': 5,
+    'RelEmbedding.toEmbedding': 5,
+    'RelIso.toEquiv': 5,
+    'RelEmbedding.toRelHom': 5,
+    'Equiv.toEmbedding': 3,
+    'OrderIso.toOrderEmbedding': 5,
   };
 
   /// Whether [x] and [y] are coercions (`DFunLike.coe {F} {α} {β} [inst]
@@ -853,9 +855,7 @@ final class Unifier {
       var any = false;
       while (true) {
         final (head, args) = appSpine(whnf(map));
-        if (head is! IrConst ||
-            !_forgetfulMaps.contains(lean(head.ref)) ||
-            args.isEmpty) {
+        if (head is! IrConst || _forgetfulMaps[lean(head.ref)] != args.length) {
           return (map, any);
         }
         map = args.last;
@@ -868,6 +868,12 @@ final class Unifier {
     final (xMap, xStripped) = stripped(xs[4]);
     final (yMap, yStripped) = stripped(ys[4]);
     if (!xStripped && !yStripped) return false;
+    // Both maps known: two known maps meet only when they are one map, of
+    // one structure. A metavariable would take the other side's map whatever
+    // its structure (`?e: Equiv(α, β)` given a `RelIso`, which Lean wants
+    // as `f.toEquiv`).
+    bool unknown(IrTerm m) => appSpine(whnf(meta.instantiate(m))).$1 is IrMVar;
+    if (unknown(xMap) || unknown(yMap)) return false;
     if (!_unify(xs[1], ys[1]) || !_unify(xs[2], ys[2])) return false;
     if (!_unify(xMap, yMap)) return false;
     for (var i = 5; i < xs.length; i++) {
