@@ -2491,8 +2491,15 @@ final class LeanToIr {
     final stated = known == null && std == null
         ? _statedInstances(head.name, ref, explicit, s)
         : const <int>{};
+    // A class-typed implicit nothing explicit fixes is left to Lean as an
+    // instance is (since 0.104.0, [_implicitInstances]).
+    final implicitInstances = known == null && std == null
+        ? _implicitInstances(head.name, ref, explicit, s)
+        : const <int>{};
     for (var i = 0; i < explicit.length; i++) {
-      final isInstance = i < instances.length && instances[i];
+      final isInstance =
+          (i < instances.length && instances[i]) ||
+          implicitInstances.contains(i);
       final hole = isInstance && !stated.contains(i);
       if (hole) _refuseClassicalInstance(head.name, explicit[i]);
       fn = IrApp(fn, hole ? const IrHole() : _term(explicit[i], s));
@@ -2861,6 +2868,68 @@ final class LeanToIr {
       }
     }
     return stated;
+  }
+
+  /// The implicit arguments of [lean]'s application to [args] (at [ref]:
+  /// an extern or an imported definition) that are left to Lean as an
+  /// instance argument is, holes (since 0.104.0): each at a parameter
+  /// whose type is a class's (`{a: Min(α)}`, `{a'': FunLike(F, α, β)}`:
+  /// how Lean's projections of a class take its instance parameters,
+  /// `InfHomClass.map_inf`'s) that no later explicit parameter's type
+  /// mentions, nor the result type (`Quotient.congr`'s `{ra: Setoid(α)}`
+  /// in `Equiv(Quotient(α, ra), …)`, which the expected type fixes), so
+  /// nothing the reprint states fixes it, and its elaborator
+  /// leaves it to Lean, where Lean's term has the instance search finds
+  /// (`SemilatticeInf.toMin α _`). Not a local (`inst`), which the
+  /// elaborator fills from the local of that type. Not where search may miss the one
+  /// Lean's term has ([_externInstanceMissed]): that stays stated, as
+  /// before. For [_app].
+  Set<int> _implicitInstances(
+    String lean,
+    ConstRef ref,
+    List<LeanExpr> args,
+    _Scope s,
+  ) {
+    final definitionParams = _definitionParams[ref];
+    final extern = _externs.where((e) => e.ref == ref).firstOrNull;
+    final params = definitionParams ?? extern?.params;
+    // The result type, under every parameter; not known for a definition
+    // here, whose implicits then stay stated, as before.
+    final result = definitionParams == null ? extern?.type : null;
+    if (params == null || result == null) return const {};
+    final found = <int>{};
+    for (var i = 0; i < args.length && i < params.length; i++) {
+      final p = params[i];
+      if (p.kind == ContextKind.instance ||
+          (p.binder.info != BinderInfo.implicit &&
+              p.binder.info != BinderInfo.strictImplicit)) {
+        continue;
+      }
+      final (classHead, _) = appSpine(p.binder.type);
+      if (classHead is! IrConst ||
+          !(_classExterns.contains(classHead.ref) ||
+              Prelude.byRef(classHead.ref)?.kind == StdKind.typeClass)) {
+        continue;
+      }
+      // Fixed by a later explicit parameter's type (its bound variable
+      // there is `j - 1 - i`).
+      var fixed = false;
+      for (var j = i + 1; j < params.length && !fixed; j++) {
+        final q = params[j];
+        if (q.kind == ContextKind.instance ||
+            q.binder.info != BinderInfo.explicit) {
+          continue;
+        }
+        fixed = hasLooseBVar(q.binder.type, j - 1 - i);
+      }
+      if (fixed || hasLooseBVar(result, params.length - 1 - i)) continue;
+      // A local itself (`inst` of `[inst : C α]`): the elaborator fills
+      // the implicit from a local of its very type, as Lean's term has it.
+      if (args[i] is LeanBVar) continue;
+      if (_externInstanceMissed(lean, args, i, s) != null) continue;
+      found.add(i);
+    }
+    return found;
   }
 
   /// How each leading parameter of [ref] (an extern or an imported

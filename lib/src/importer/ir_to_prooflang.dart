@@ -438,8 +438,9 @@ final class ImportPrinter {
 
   /// The implicit arguments [args] gives [ref], by name (`uniqueElim{ι :=
   /// α, α := β}`, since 0.86.0), when [ref] is applied to implicit and
-  /// instance arguments only and some implicit one is fixed by nothing
-  /// (as [_ascribed] tells), for [_expr] to state where [_ascribed] could
+  /// instance arguments only (since 0.104.0 also with explicit ones,
+  /// `PiEvalLatticeHom{α := α}(i)`) and some implicit one is fixed by
+  /// nothing (as [_ascribed] tells), for [_expr] to state where [_ascribed] could
   /// not: its type at [args] holds a hole (an instance left to Lean,
   /// `default`'s at `uniqueElim`'s `α(default)`). Unification would then
   /// solve them from the expected type, which may itself depend on
@@ -461,14 +462,19 @@ final class ImportPrinter {
     final named = <NamedArgument>[];
     final names = <String>{};
     var t = declared;
+    var afterExplicit = false;
     for (final a in args) {
       if (t is! IrPi) return const [];
       final b = t.binder;
       // A name given twice could not tell its parameters apart.
       if (!names.add(b.name)) return const [];
+      if (b.info == BinderInfo.explicit) afterExplicit = true;
       if (b.info != BinderInfo.explicit &&
           b.info != BinderInfo.instance &&
           a is! IrHole) {
+        // Braces name only the implicits before the first explicit
+        // parameter (`OrderHomConst(α){β}` could not say its `β`).
+        if (afterExplicit) return const [];
         try {
           named.add(NamedArgument(_s, _id(b.name), _expr(a, scope)));
         } on UnprintableIrError {
@@ -644,11 +650,28 @@ final class ImportPrinter {
             );
           }
         }
-        final call = CallExpr(_s, callee, [
+        final printedArgs = [
           for (var i = 0; i < args.length; i++)
             if (i >= mask.length || !mask[i]) _argument(head, args, i, scope),
-        ]);
-        return _ascribed(call, head, args, scope) ?? call;
+        ];
+        final call = CallExpr(_s, callee, printedArgs);
+        if (_ascribed(call, head, args, scope) case final a?) return a;
+        // Since 0.104.0 also a call with explicit arguments, given its
+        // implicit ones by name where no type can be ascribed
+        // (`PiEvalLatticeHom{α := α}(i)`, whose `LatticeHom((i': ι) →
+        // α(i'), α(i))` holds instance holes, and whose `α` the argument
+        // `i: ι` does not fix).
+        if (head is IrConst && stated.isEmpty && motive == null) {
+          final named = _namedImplicits(head.ref, args, scope);
+          if (named.isNotEmpty) {
+            return CallExpr(
+              _s,
+              InstanceArgsExpr(_s, callee, const [], named: named),
+              printedArgs,
+            );
+          }
+        }
+        return call;
       case IrBinary(:final op, :final left, :final right):
         return BinaryExpr(
           _s,

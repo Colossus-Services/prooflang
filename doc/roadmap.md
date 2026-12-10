@@ -655,7 +655,23 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   lemmas). `Logic.Equiv.Set`: 91. `Data.Set.Image`: 312, every theorem.
   3484 theorems across 24 modules.
 
+**Done in 0.104.0:**
+- The importer: a class-typed implicit that no later explicit
+  parameter's type nor the result type mentions is left to Lean as an
+  instance is (`InfHomClass.map_inf`'s `{Min α}`), unless Lean's value is
+  a local or search may miss it; and a call with explicit arguments
+  names its implicits where no type can be ascribed
+  (`PiEvalLatticeHom{α := α}(i)`).
+- The checker: a named implicit is β-reduced where its parameter is
+  applied.
+- `Order.Hom.Lattice`: 122 theorems; `Logic.Equiv.Basic`: 17
+  definitions (`sigmaAssocProd`). 3488 theorems across 24 modules.
+
 **Remaining:**
+- the primed composition lemmas of `Order.Hom.Lattice`
+  (`LatticeHom.coe_comp_inf_hom'`): `⇑(f.comp g)` against `⇑f ∘ ⇑g`,
+  through `LatticeHom.comp`'s unfolding and the coercion's parent
+  `SupHom`
 - an operator left to search at a type synonym: the checker unfolds
   `OrderDual(α)` to `α` where it compares types. 0.103.0 refuses `max`
   and `min` at types written under a different parity of `OrderDual`s,

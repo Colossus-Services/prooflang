@@ -331,7 +331,10 @@ void main() {
     // `sigmaSubtype_symm_apply_coe_snd` (its function is a `match`),
     // `ofFiberEquiv_apply` (two proofs of one proposition, which no
     // irrelevance equates), and `sigmaSigmaSubtype_apply`.
-    'Mathlib.Logic.Equiv.Basic': (theorems: 131, definitions: 16),
+    // 17 definitions since 0.104.0: a named implicit is β-reduced where
+    // its parameter is applied, as an explicit argument is
+    // (`sigmaAssocProd`'s body).
+    'Mathlib.Logic.Equiv.Basic': (theorems: 131, definitions: 17),
     // Since 0.98.0 (0.97.0 imported 216 of its theorems and 16
     // definitions): a coercion of any bundled map (`OrderHom`, `RelIso`,
     // `OrderIso`, …) takes its family from the map's instance, at each
@@ -364,7 +367,13 @@ void main() {
     // parameter's is ascribed with the parameter (the
     // `dual_symm_apply_toFun` lemmas, 3). Not (6): the 4 composition
     // lemmas and `Pi.evalLatticeHom`'s 2.
-    'Mathlib.Order.Hom.Lattice': (theorems: 118, definitions: 0),
+    // 122 since 0.104.0: a class-typed implicit nothing explicit fixes is
+    // left to Lean as an instance is (`InfHomClass.map_inf`'s `{Min α}`:
+    // `LatticeHom.coe_comp_inf_hom`, `_sup_hom`), and a call's implicits
+    // are named where no type can be ascribed (`Pi.evalLatticeHom{α :=
+    // α}(i)`: `Pi.evalLatticeHom_apply`, `coe_evalLatticeHom`). Not (2):
+    // the primed composition lemmas, `⇑(f.comp g)` against `⇑f ∘ ⇑g`.
+    'Mathlib.Order.Hom.Lattice': (theorems: 122, definitions: 0),
   };
 
   group('round trip', skip: skip, () {

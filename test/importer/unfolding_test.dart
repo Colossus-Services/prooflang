@@ -857,6 +857,205 @@ void main() {
     });
   });
 
+  group('0.104.0', () {
+    final one = {
+      'k': 'succ',
+      'l': {'k': 'zero'},
+    };
+    final type = {'k': 'sort', 'l': one};
+    Map<String, Object?> eq(Object t, Object a, Object b) => app(
+      {
+        'k': 'const',
+        'n': 'Eq',
+        'ls': [one],
+      },
+      [t, a, b],
+    );
+    Map<String, Object?> classOf(Object a) => app(c('Foo.C'), [a]);
+    // class Foo.C (α : Type) : Type (an axiom here; an instance binder of
+    // `Foo.use` makes it known as a class).
+    final classC = decl(
+      'Foo.C',
+      'axiom',
+      pi('α', type, type),
+      levels: const [],
+    );
+    // axiom Foo.use {α : Type} [C α] (x : α) : Prop.
+    final use = decl(
+      'Foo.use',
+      'axiom',
+      pi(
+        'α',
+        type,
+        pi('inst', classOf(bvar(0)), pi('x', bvar(1), prop), 'instImplicit'),
+        'implicit',
+      ),
+      levels: const [],
+    );
+
+    test('a class-typed implicit nothing explicit fixes is left to Lean', () {
+      // axiom Foo.get {α : Type} {c : C α} (x : α) : α, as a class's field
+      // takes the class's instance parameters (`InfHomClass.map_inf`'s
+      // `{Min α}`); axiom Foo.D.toC {α : Type} (self : D α) : C α, a
+      // parent projection; theorem ∀ α [inst : D α] (x : α), @Foo.use α
+      // (D.toC inst) x → @Foo.get α (D.toC inst) x = x. Lean's term states
+      // `c` (`SemilatticeInf.toMin α _`); the reprint's `FooGet{α :=
+      // α}(x)`, with no local of type `C α`, leaves it to Lean, as the
+      // import now does.
+      final classD = decl(
+        'Foo.D',
+        'axiom',
+        pi('α', type, type),
+        levels: const [],
+      );
+      final toC = decl(
+        'Foo.D.toC',
+        'axiom',
+        pi(
+          'α',
+          type,
+          pi('self', app(c('Foo.D'), [bvar(0)]), classOf(bvar(1))),
+          'implicit',
+        ),
+        levels: const [],
+      );
+      // `D.toC inst` under [depth] binders past `inst`.
+      Map<String, Object?> projected(int alpha, int inst) =>
+          app(c('Foo.D.toC'), [bvar(alpha), bvar(inst)]);
+      final get = decl(
+        'Foo.get',
+        'axiom',
+        pi(
+          'α',
+          type,
+          pi('c', classOf(bvar(0)), pi('x', bvar(1), bvar(2)), 'implicit'),
+          'implicit',
+        ),
+        levels: const [],
+      );
+      final t = decl(
+        'Foo.t',
+        'theorem',
+        pi(
+          'α',
+          type,
+          pi(
+            'inst',
+            app(c('Foo.D'), [bvar(0)]),
+            pi(
+              'x',
+              bvar(1),
+              pi(
+                'h',
+                app(c('Foo.use'), [bvar(2), projected(2, 1), bvar(0)]),
+                eq(
+                  bvar(3),
+                  app(c('Foo.get'), [bvar(3), projected(3, 2), bvar(1)]),
+                  bvar(1),
+                ),
+              ),
+            ),
+            'instImplicit',
+          ),
+        ),
+        levels: const [],
+      );
+      final m = convert([t], [classC, classD, toC, use, get]);
+      expect(m.problems, isEmpty);
+      final outcome = importAndCheck(m);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('FooGet{α := α}(x) = x'));
+    });
+
+    test("a call's implicits are named where no type can be ascribed", () {
+      // axiom Foo.Hom (α β : Type) [C α] : Type;
+      // axiom Foo.pe {ι : Type} {π : ι → Type} [inst : C ι] (i : ι) :
+      //   @Foo.Hom ι (π i) inst;
+      // theorem ∀ ι (π : ι → Type) [inst : C ι] (i : ι),
+      //   @Foo.pe ι π inst i = @Foo.pe ι π inst i.
+      // `i` does not fix `π`, and the type `FooHom(ι, π(i))` holds its
+      // instance left to Lean, so no ascription can (`Pi.evalLatticeHom`).
+      final hom = decl(
+        'Foo.Hom',
+        'axiom',
+        pi(
+          'α',
+          type,
+          pi('β', type, pi('inst', classOf(bvar(1)), type, 'instImplicit')),
+        ),
+        levels: const [],
+      );
+      final family = pi('i', bvar(0), type);
+      final pe = decl(
+        'Foo.pe',
+        'axiom',
+        pi(
+          'ι',
+          type,
+          pi(
+            'π',
+            family,
+            pi(
+              'inst',
+              classOf(bvar(1)),
+              pi(
+                'i',
+                bvar(2),
+                app(c('Foo.Hom'), [
+                  bvar(3),
+                  app(bvar(2), [bvar(0)]),
+                  bvar(1),
+                ]),
+              ),
+              'instImplicit',
+            ),
+            'implicit',
+          ),
+          'implicit',
+        ),
+        levels: const [],
+      );
+      // Under ι, π, inst, i.
+      final called = app(c('Foo.pe'), [bvar(3), bvar(2), bvar(1), bvar(0)]);
+      final t = decl(
+        'Foo.t',
+        'theorem',
+        pi(
+          'ι',
+          type,
+          pi(
+            'π',
+            family,
+            pi(
+              'inst',
+              classOf(bvar(1)),
+              pi(
+                'i',
+                bvar(2),
+                eq(
+                  app(c('Foo.Hom'), [
+                    bvar(3),
+                    app(bvar(2), [bvar(0)]),
+                    bvar(1),
+                  ]),
+                  called,
+                  called,
+                ),
+              ),
+              'instImplicit',
+            ),
+          ),
+        ),
+        levels: const [],
+      );
+      final m = convert([t], [classC, hom, pe]);
+      expect(m.problems, isEmpty);
+      final outcome = importAndCheck(m);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('FooPe{ι := ι, π := π}(i)'));
+    });
+  });
+
   test('…on the f(a){i} path too, and not at a proposition', () {
     // abbrev Foo.Same (α : Sort u_1) := α; class Foo.C (α : Sort u_1);
     // axiom Foo.pickI {α : Sort u_1} (a : α) [Foo.C α] : α;
