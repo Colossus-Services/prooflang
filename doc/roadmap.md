@@ -497,6 +497,20 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   solves it. `Data.Set.Basic`: 4 definitions (`Set.Nonempty.some`).
 - 2750 theorems across twenty modules.
 
+**Done in 0.94.0:**
+- Parameters hash canonically; `∀ (h: C):` is an explicit binder over a
+  class; a coercion of `Equiv.refl` (or its inverse) is the identity;
+  `Injective` unfolds; a λ outrunning its expected type is elaborated
+  after the call meets it, as Lean postpones it.
+- `Logic.Equiv.Set`: 84 theorems and 9 definitions; `Logic.Equiv.Defs`:
+  30 definitions (`Quotient.congrRight`). 2757 theorems across twenty
+  modules.
+- **Left in `Logic.Equiv.Set` (9):** `∈` at an instance built from the
+  arguments (4, refused by the importer); a subtype's predicate solved as
+  a constant λ (`insert_symm_apply_inl`, `_inr`); an `Equiv`'s coercion
+  through a family that is no function type (`self_comp_ofInjective_symm`);
+  and `sigmaPreimageEquiv`'s symmetric lemmas (2, hash only).
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of

@@ -1080,8 +1080,19 @@ final class ImportPrinter {
         }
       }
     }
+    // An explicit `∀` over a class (Lean's `∀ (h : Nonempty α), P`, since
+    // 0.94.0) is printed `∀ (h: Nonempty(α)):`: bare, it would read back
+    // as an instance binder, another binder information (and hash).
     final binder = q.bound == null
-        ? _binder(q.binder.name, q.binder.type, scope.copy())
+        ? _binder(
+            q.binder.name,
+            q.binder.type,
+            scope.copy(),
+            explicit:
+                q.kind == IrQuantKind.forall &&
+                info == BinderInfo.explicit &&
+                _isClassType(q.binder.type, scope),
+          )
         : Binder(
             _s,
             [_id(q.binder.name)],

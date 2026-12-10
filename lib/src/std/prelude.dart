@@ -551,6 +551,33 @@ abstract final class Prelude {
     ),
   );
 
+  /// Lean's `Function.Injective f := ∀ ⦃a₁ a₂⦄, f a₁ = f a₂ → a₁ = a₂`
+  /// (since 0.94.0), its binders strictly implicit as Lean's are: a
+  /// hypothesis `h: Injective(f)` then meets an expected `(x, y: α) →
+  /// f(x) = f(y) → x = y`, as Lean unfolds it
+  /// (`Equiv.ofLeftInverse_eq_ofInjective`'s `λ h ↦ (hf h).injective`).
+  static final IrTerm _injectiveUnfolding = _functionPropertyLambda(
+    const IrQuant(
+      IrQuantKind.forall,
+      IrBinder('a₁', IrBVar(2, 'α'), info: BinderInfo.strictImplicit),
+      null,
+      IrQuant(
+        IrQuantKind.forall,
+        IrBinder('a₂', IrBVar(3, 'α'), info: BinderInfo.strictImplicit),
+        null,
+        IrBinary(
+          IrBinaryOp.implies,
+          IrBinary(
+            IrBinaryOp.eq,
+            IrApp(IrBVar(2, 'f'), IrBVar(1, 'a₁')),
+            IrApp(IrBVar(2, 'f'), IrBVar(0, 'a₂')),
+          ),
+          IrBinary(IrBinaryOp.eq, IrBVar(1, 'a₁'), IrBVar(0, 'a₂')),
+        ),
+      ),
+    ),
+  );
+
   /// Lean's `Function.Bijective f := Injective f ∧ Surjective f` (since
   /// 0.73.0).
   static final IrTerm _bijectiveUnfolding = _functionPropertyLambda(
@@ -654,9 +681,14 @@ abstract final class Prelude {
       kind: StdKind.function,
       leanImports: const ['Mathlib.Data.Nat.Choose.Basic'],
     ),
-    // Opaque: Lean's `∀ ⦃a₁ a₂⦄, f a₁ = f a₂ → a₁ = a₂` binds strictly
-    // implicitly, which ProofLang has no spelling for.
-    _functionProperty('Injective', 'Function.Injective', const []),
+    // Transparent since 0.94.0 ([_injectiveUnfolding]); opaque before,
+    // when ProofLang had no strict-implicit binders (0.77.0 added them).
+    _functionProperty(
+      'Injective',
+      'Function.Injective',
+      const [],
+      unfolding: _injectiveUnfolding,
+    ),
     _functionProperty(
       'Surjective',
       'Function.Surjective',

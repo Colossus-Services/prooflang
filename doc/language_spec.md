@@ -486,6 +486,9 @@ forallBinder ::= binder | '{' IDENT (',' IDENT)* ':' expr '}'
   class. Without parentheses a binder of a class type is an instance,
   found by search (`[s : C α]` in Lean); with them it is Lean's `(s : C α)`
   (`Quotient({α: Sort(u)}, (s: Setoid(α)))`, used as `Quotient(r)`).
+  Since 0.94.0 a `∀` takes it too, `∀ (h: Nonempty(α)): P`: Lean's `∀ (h
+  : Nonempty α), P`, where a bare `∀ h: Nonempty(α):` is its instance
+  binder, `∀ [h : Nonempty α]`.
 - The kind is part of the meaning (`∀ {x: α}: P` and `∀ x: α: P` hash
   differently), as Lean's binder information is part of a statement as
   elaborated. Lean's kernel ignores it: the two are the same proposition.

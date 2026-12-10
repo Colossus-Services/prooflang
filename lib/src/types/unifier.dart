@@ -476,6 +476,20 @@ final class Unifier {
       return false;
     }
 
+    // A coercion of `Equiv.refl` is the identity (since 0.94.0), as
+    // Lean's `Equiv.refl_apply` is `rfl`: `⇑(Equiv.refl α) x` meets `x`
+    // ([_reflCoercionReduct]). Ordered against a flex term as
+    // [viaMembership] is.
+    bool viaReflCoercion() {
+      final xReduct = _reflCoercionReduct(x);
+      final yReduct = xReduct == null ? _reflCoercionReduct(y) : null;
+      if (xReduct == null && yReduct == null) return false;
+      if (_unify(xReduct ?? x, yReduct ?? y)) return true;
+      meta.rollback(mark);
+      return false;
+    }
+
+    if (!flex && viaReflCoercion()) return true;
     if (!flex && viaMembership()) return true;
     // A bounded quantifier is its unbounded form (since 0.87.0), as the
     // binder notation is defined and the semantic hash reads it
@@ -535,7 +549,9 @@ final class Unifier {
     if (flex && _unfoldAndRetry(x, y)) return true;
     meta.rollback(mark);
     // Likewise the membership readings (since 0.91.0), as before it.
-    if (flex && (viaMembership() || viaNotMem())) return true;
+    if (flex && (viaReflCoercion() || viaMembership() || viaNotMem())) {
+      return true;
+    }
     meta.rollback(mark);
     return false;
   }
@@ -693,6 +709,56 @@ final class Unifier {
       x = whnf(_unfold(x));
     }
     return x;
+  }
+
+  /// The argument `x` when [t] is `⇑(Equiv.refl α) x` (or of its inverse),
+  /// else null (since 0.94.0): `DFunLike.coe` applied to its six
+  /// arguments, its function Lean's `Equiv.refl`, at Lean's own instance (`EquivLike.toFunLike` of
+  /// `Equiv.instEquivLike`, or a hole left to search, which finds it), all
+  /// told by Lean name ([leanNameOf]). Lean's `Equiv.refl_apply` is `rfl`:
+  /// the coercion unfolds through the instance to `Equiv.refl`'s `toFun`,
+  /// `id`. The importer keeps a concrete equivalence's coercion folded, as
+  /// Mathlib states it, so the checker cannot unfold it; this is that one
+  /// reduction (`Set.equivOfEq_apply`'s proof argument, typed at
+  /// `⇑(Equiv.refl α) ↑a ∈ t` where `↑a ∈ t` is expected). As for `Set`'s
+  /// operations, a local instance is not told apart. For [_unify].
+  IrTerm? _reflCoercionReduct(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null) return null;
+    String? leanHead(IrTerm u) {
+      final (h, _) = appSpine(whnf(u));
+      return h is IrConst ? lean(h.ref) : null;
+    }
+
+    final (head, args) = appSpine(whnf(t));
+    // {F} {α} {β} [DFunLike F α β] (e: F) (x: α)
+    if (head is! IrConst ||
+        lean(head.ref) != 'DFunLike.coe' ||
+        args.length != 6) {
+      return null;
+    }
+    final instance = args[3];
+    if (instance is! IrHole) {
+      final (ih, iargs) = appSpine(whnf(instance));
+      // {E} {α} {β} [EquivLike E α β]
+      if (ih is! IrConst ||
+          lean(ih.ref) != 'EquivLike.toFunLike' ||
+          iargs.length != 4 ||
+          leanHead(iargs[3]) != 'Equiv.instEquivLike') {
+        return null;
+      }
+    }
+    // `Equiv.refl α`, or its inverse, `(Equiv.refl α).symm`, which Lean's
+    // `Equiv.refl_symm` makes `Equiv.refl α` by `rfl`.
+    final (e, eargs) = appSpine(whnf(args[4]));
+    if (e is! IrConst) return null;
+    final isRefl = switch (lean(e.ref)) {
+      'Equiv.refl' => true,
+      // {α} {β} (e: α ≃ β)
+      'Equiv.symm' => eargs.length == 3 && leanHead(eargs[2]) == 'Equiv.refl',
+      _ => false,
+    };
+    return isRefl ? args[5] : null;
   }
 
   /// `Set`'s std reference, for the type tests of [_memberOfSetOperation]

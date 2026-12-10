@@ -344,10 +344,24 @@ final class _Writer {
     term(b.type);
   }
 
+  /// A declaration's parameters: each one's kind and binder, its type
+  /// canonical ([Canonical.term]) since 0.94.0, as a theorem's context and
+  /// every result type already were. Before, a definition's, structure's,
+  /// inductive's or extern's parameter was hashed as written, so `∀ x ∈ s:
+  /// p(x)` and its Lean form `∀ x: α: x ∈ s → p(x)` gave one meaning two
+  /// hashes (`Equiv.Set.union'`'s premises). A canonical type is its own
+  /// canonical form, so only such a declaration's hash changes: the prefix
+  /// stays. (A binder inside a term needs nothing: the term is canonical.)
   void telescope(List<IrContextEntry> entries) {
     list(entries, (e) {
       string(e.kind.name);
-      binder(e.binder);
+      binder(
+        IrBinder(
+          e.binder.name,
+          Canonical.term(e.binder.type),
+          info: e.binder.info,
+        ),
+      );
     });
   }
 

@@ -1660,7 +1660,8 @@ final class Parser {
   /// parameter, passed by the caller even where its type is a class (a
   /// binder of a class type is otherwise an instance). Lean's `(s : Setoid
   /// α)`. A `(` never began a parameter before. Used by
-  /// [_parseOptionalParams], at a `(` where a parameter starts.
+  /// [_parseOptionalParams], at a `(` where a parameter starts, and (since
+  /// 0.94.0) by [_parseQuantifier] for a `∀`'s binder, `∀ (h: C(α)):`.
   Binder _parseExplicitBinder() {
     final start = _advance().span.start; // '('
     final names = [_expectIdentifier('in the explicit parameter')];
@@ -2331,6 +2332,16 @@ final class Parser {
       if (quantifier == Quantifier.forall &&
           (_at(TokenKind.lBrace) || _at(TokenKind.lStrictBrace))) {
         binders.add(_parseBracedForallBinder());
+        if (_accept(TokenKind.comma)) continue;
+        _expectColon('before the quantifier body');
+        break;
+      }
+      // `∀ (h: C(α)):` (since 0.94.0): an explicit binder whose type is a
+      // class, as in a parameter list (Lean's `∀ (h : Nonempty α), P`);
+      // bare, `∀ h: C(α):` is an instance binder. A `(` never began a
+      // binder before.
+      if (quantifier == Quantifier.forall && _at(TokenKind.lParen)) {
+        binders.add(_parseExplicitBinder());
         if (_accept(TokenKind.comma)) continue;
         _expectColon('before the quantifier body');
         break;

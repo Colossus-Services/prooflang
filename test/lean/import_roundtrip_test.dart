@@ -200,7 +200,10 @@ void main() {
     // 188 since 0.86.0, every theorem of the module: implicits nothing
     // fixes are named where no type can be ascribed
     // (`piUnique_symm_apply`'s `uniqueElim{ι := α, α := β}`).
-    'Mathlib.Logic.Equiv.Defs': (theorems: 188, definitions: 29),
+    // 30 definitions since 0.94.0: `Quotient.congrRight`'s body checks
+    // (a λ outrunning its expected type is elaborated after the call's
+    // type meets the expected one, as Lean postpones it).
+    'Mathlib.Logic.Equiv.Defs': (theorems: 188, definitions: 30),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability
@@ -264,7 +267,12 @@ void main() {
     // (`Equiv.image_monotone`'s `Monotone{SubtypePreorder(p)}(f)`), and a
     // constant family solved by a pattern is typed by its metavariable
     // (`Equiv.Set.univ_apply`'s coercion family at `SetElem(univ)`).
-    'Mathlib.Logic.Equiv.Set': (theorems: 77, definitions: 8),
+    // 84 and 9 definitions since 0.94.0: parameters hash canonically
+    // (`union'`), `∀ (h: C):` keeps an explicit binder over a class
+    // (`ofLeftInverse`), a coercion of `Equiv.refl` (or its inverse) is
+    // the identity (`equivOfEq_apply`, `congr_apply` and their inverses),
+    // and `Injective` unfolds (`ofLeftInverse_eq_ofInjective`).
+    'Mathlib.Logic.Equiv.Set': (theorems: 84, definitions: 9),
     // Since 0.90.0 (0.88.0 imported 152 of its theorems): as Equiv.Set
     // (`setImage`, membership in set operations), and a constant a prelude
     // entry stands for, declared as an extern where it is applied short
