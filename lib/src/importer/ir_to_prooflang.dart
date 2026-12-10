@@ -419,7 +419,14 @@ final class ImportPrinter {
       // 0.69.0: `⇑(conj e) f x`).
       if (t is! IrPi) t = betaReduce(t);
       if (t is! IrPi) return null;
-      if (a is IrHole && t.binder.info != BinderInfo.instance) return null;
+      // A hole is an instance left to Lean: at an instance parameter, or
+      // (since 0.104.0) at a class-typed implicit the importer leaves to
+      // Lean as one (`InfHomClass.map_inf`'s `{Min α}`).
+      if (a is IrHole &&
+          t.binder.info != BinderInfo.instance &&
+          !_isClassTyped(t.binder.type, scope)) {
+        return null;
+      }
       t = instantiate(t.body, a);
     }
     // Its bound variables are the scope's, as the arguments' are. Reduced
@@ -484,6 +491,16 @@ final class ImportPrinter {
       t = t.body;
     }
     return named;
+  }
+
+  /// Whether [type] is a class applied (an extern class's, or the
+  /// prelude's): a parameter of it is one whose hole the importer leaves
+  /// to Lean (since 0.104.0). For [_ascribed].
+  static bool _isClassTyped(IrTerm type, _Scope scope) {
+    final (head, _) = appSpine(type);
+    return head is IrConst &&
+        (scope.isClass(head.ref) ||
+            Prelude.byRef(head.ref)?.kind == StdKind.typeClass);
   }
 
   /// [type] with the instance binders [args] give a value (not a hole)

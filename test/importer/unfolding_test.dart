@@ -893,78 +893,194 @@ void main() {
       levels: const [],
     );
 
-    test('a class-typed implicit nothing explicit fixes is left to Lean', () {
-      // axiom Foo.get {α : Type} {c : C α} (x : α) : α, as a class's field
-      // takes the class's instance parameters (`InfHomClass.map_inf`'s
-      // `{Min α}`); axiom Foo.D.toC {α : Type} (self : D α) : C α, a
-      // parent projection; theorem ∀ α [inst : D α] (x : α), @Foo.use α
-      // (D.toC inst) x → @Foo.get α (D.toC inst) x = x. Lean's term states
-      // `c` (`SemilatticeInf.toMin α _`); the reprint's `FooGet{α :=
-      // α}(x)`, with no local of type `C α`, leaves it to Lean, as the
-      // import now does.
+    group('a class-typed implicit nothing explicit fixes', () {
+      // As `InfHomClass.map_inf {F α β} {a : Min α} …`: a class's field
+      // takes the class's instance parameters as implicits.
+      Map<String, Object?> minOf(Object a) => app(c('Min', ['0']), [a]);
+      Map<String, Object?> classDOf(Object a) => app(c('Foo.D'), [a]);
+      // class Foo.D (α : Type); axiom Foo.D.toMin {α} (self : D α) : Min α,
+      // a parent projection; axiom Foo.useD {α} [D α] (x : α) : Prop and
+      // axiom Foo.useMin {α} [Min α] (x : α) : Prop, whose instance
+      // binders make both known as classes; axiom Foo.P {p : Prop} (h : p)
+      // : Prop, which a statement mentions a proof through.
       final classD = decl(
         'Foo.D',
         'axiom',
         pi('α', type, type),
         levels: const [],
       );
-      final toC = decl(
-        'Foo.D.toC',
+      final toMin = decl(
+        'Foo.D.toMin',
         'axiom',
         pi(
           'α',
           type,
-          pi('self', app(c('Foo.D'), [bvar(0)]), classOf(bvar(1))),
+          pi('self', classDOf(bvar(0)), minOf(bvar(1))),
           'implicit',
         ),
         levels: const [],
       );
-      // `D.toC inst` under [depth] binders past `inst`.
-      Map<String, Object?> projected(int alpha, int inst) =>
-          app(c('Foo.D.toC'), [bvar(alpha), bvar(inst)]);
-      final get = decl(
-        'Foo.get',
-        'axiom',
-        pi(
-          'α',
-          type,
-          pi('c', classOf(bvar(0)), pi('x', bvar(1), bvar(2)), 'implicit'),
-          'implicit',
-        ),
-        levels: const [],
-      );
-      final t = decl(
-        'Foo.t',
-        'theorem',
-        pi(
-          'α',
-          type,
-          pi(
-            'inst',
-            app(c('Foo.D'), [bvar(0)]),
+      Map<String, Object?> user(String name, Object Function(Object) cls) =>
+          decl(
+            name,
+            'axiom',
             pi(
-              'x',
-              bvar(1),
-              pi(
-                'h',
-                app(c('Foo.use'), [bvar(2), projected(2, 1), bvar(0)]),
-                eq(
-                  bvar(3),
-                  app(c('Foo.get'), [bvar(3), projected(3, 2), bvar(1)]),
-                  bvar(1),
-                ),
-              ),
+              'α',
+              type,
+              pi('inst', cls(bvar(0)), pi('x', bvar(1), prop), 'instImplicit'),
+              'implicit',
             ),
+            levels: const [],
+          );
+      final useD = user('Foo.useD', classDOf);
+      final useMin = user('Foo.useMin', minOf);
+      // Lean's `class Min (α : Type u)` and `Min.min`, which the prelude
+      // stands for.
+      final typeU = {
+        'k': 'sort',
+        'l': {
+          'k': 'succ',
+          'l': {'k': 'param', 'n': 'u'},
+        },
+      };
+      final minClass = decl(
+        'Min',
+        'inductive',
+        pi('α', typeU, typeU),
+        levels: const ['u'],
+      );
+      final minMin = decl(
+        'Min.min',
+        'definition',
+        pi(
+          'α',
+          typeU,
+          pi(
+            'self',
+            app(c('Min', ['u']), [bvar(0)]),
+            pi('a', bvar(1), pi('b', bvar(2), bvar(3))),
             'instImplicit',
           ),
+          'implicit',
         ),
+        levels: const ['u'],
+      );
+      final p = decl(
+        'Foo.P',
+        'axiom',
+        pi('p', prop, pi('h', bvar(0), prop), 'implicit'),
         levels: const [],
       );
-      final m = convert([t], [classC, classD, toC, use, get]);
-      expect(m.problems, isEmpty);
-      final outcome = importAndCheck(m);
-      expect(outcome.mismatches, isEmpty, reason: outcome.source);
-      expect(outcome.source, contains('FooGet{α := α}(x) = x'));
+
+      /// Imports `∀ α [inst : I α] (x : α), use x → P (@Foo.get α c x)`:
+      /// `I` is `Min` where [local] (`c` is `inst`), else `D` (`c` is
+      /// `D.toMin inst`); `axiom Foo.get {α} {c : Min α} (x : α) : R`,
+      /// where `R` is `min x x = x` when [mentioned] (Lean's own type
+      /// mentions `c`, which the IR's `min` leaves to search), else `x =
+      /// x`. Returns the theorem's imported statement, printed, and the
+      /// outcome of reading it back.
+      (String, ImportOutcome) imported({
+        required bool mentioned,
+        bool local = false,
+      }) {
+        // `R` with `α`, `c`, `x` at the given indices.
+        Map<String, Object?> result(int alpha, Object cValue, int x) =>
+            mentioned
+            ? eq(
+                bvar(alpha),
+                app(c('Min.min', ['0']), [
+                  bvar(alpha),
+                  cValue,
+                  bvar(x),
+                  bvar(x),
+                ]),
+                bvar(x),
+              )
+            : eq(bvar(alpha), bvar(x), bvar(x));
+        final get = decl(
+          'Foo.get',
+          'axiom',
+          pi(
+            'α',
+            type,
+            pi(
+              'c',
+              minOf(bvar(0)),
+              pi('x', bvar(1), result(2, bvar(1), 0)),
+              'implicit',
+            ),
+            'implicit',
+          ),
+          levels: const [],
+        );
+        // Under α, inst, x, h (indices 3, 2, 1, 0).
+        final cValue = local
+            ? bvar(2)
+            : app(c('Foo.D.toMin'), [bvar(3), bvar(2)]);
+        final t = decl(
+          'Foo.t',
+          'theorem',
+          pi(
+            'α',
+            type,
+            pi(
+              'inst',
+              local ? minOf(bvar(0)) : classDOf(bvar(0)),
+              pi(
+                'x',
+                bvar(1),
+                pi(
+                  'h',
+                  app(c(local ? 'Foo.useMin' : 'Foo.useD'), [
+                    bvar(2),
+                    bvar(1),
+                    bvar(0),
+                  ]),
+                  app(c('Foo.P'), [
+                    result(3, cValue, 1),
+                    app(c('Foo.get'), [bvar(3), cValue, bvar(1)]),
+                  ]),
+                ),
+              ),
+              'instImplicit',
+            ),
+          ),
+          levels: const [],
+        );
+        final m = convert(
+          [t],
+          [minClass, minMin, classD, toMin, useD, useMin, p, get],
+        );
+        expect(m.problems, isEmpty);
+        return (
+          const IrPrinter().term(m.theorems.single.statement),
+          importAndCheck(m),
+        );
+      }
+
+      test('is left to Lean where Lean recovers it', () {
+        // Lean's term states `c` (`SemilatticeInf.toMin α _`); the reprint,
+        // with no local of type `Min(α)`, leaves it to Lean, as the import
+        // now does.
+        final (statement, outcome) = imported(mentioned: true);
+        expect(statement, contains('FooGet(α, _, x)'));
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      });
+
+      test('stays stated where Lean could not recover it', () {
+        // Lean solves an implicit `_` by unification only: nothing in its
+        // type of `Foo.get` gives `c`.
+        final (statement, _) = imported(mentioned: false);
+        expect(statement, isNot(contains('FooGet(α, _, x)')));
+      });
+
+      test('is left to Lean where it is a local too', () {
+        // The elaborator does not fill it from the local `inst: Min(α)`;
+        // Lean's search finds that local.
+        final (statement, outcome) = imported(mentioned: true, local: true);
+        expect(statement, contains('FooGet(α, _, x)'));
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      });
     });
 
     test("a call's implicits are named where no type can be ascribed", () {

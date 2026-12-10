@@ -8,10 +8,14 @@ Implicits left to Lean and named: 3488 theorems across 24 modules
   the class's instance parameters as implicits (`InfHomClass.map_inf`'s
   `{Min α}`), and the reprint's elaborator, which nothing gives them,
   leaves them to Lean, where Lean's term has the instance search finds
-  (`SemilatticeInf.toMin α _`). Not where a later explicit parameter's
-  type or the result type mentions it (`Quotient.congr`'s `{ra:
-  Setoid(α)}`), where Lean's value is a local itself, or where search
-  may miss it.
+  (`SemilatticeInf.toMin α _`). Not where the reprint fixes it (the
+  result type, an explicit parameter's type or a fixed implicit's
+  mentions it: `Quotient.congr`'s `{ra: Setoid(α)}`), where Lean could
+  not recover it (its own type mentions it in no later instance
+  parameter nor the result), or where search may miss it. Classes are
+  read from the export, so a term imports alike wherever it appears. The
+  generated Lean ascribes such a call its type, from which Lean solves
+  the implicit.
 - **A call's implicits are named where no type can be ascribed** (the
   importer), with explicit arguments too: `PiEvalLatticeHom{α := α}(i)`,
   whose type holds an instance left to Lean and whose `α` its argument
@@ -20,7 +24,9 @@ Implicits left to Lean and named: 3488 theorems across 24 modules
 - **A named implicit is β-reduced where its parameter is applied** (the
   checker), as an explicit argument is: `π := λ x ↦ β` in a later
   `π(j)` reads `β`, as Lean's term has it (`OrderHom.apply`'s
-  `Pi.evalOrderHom`).
+  `Pi.evalOrderHom`). An eliminator's named motive is reduced too, so a
+  term elaborated against it may hash otherwise than in 0.103.0 (no
+  pinned hash changes).
 - `Mathlib.Order.Hom.Lattice`: 122 theorems (118),
   `LatticeHom.coe_comp_inf_hom`, `_sup_hom`, `Pi.evalLatticeHom_apply`
   and `coe_evalLatticeHom`. `Mathlib.Logic.Equiv.Basic`: 17 definitions
