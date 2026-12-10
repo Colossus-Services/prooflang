@@ -118,4 +118,48 @@ void main() {
     );
     expect(cite, 'exact @_root_.Foo.t α a');
   });
+
+  test('a level an implicit parameter fixes is the named argument\'s', () {
+    // `Foo.t.{r} : ∀ {a : T.{r}}, a = a`: the cite passes `a` by name, so
+    // `r` is `a`'s; `.{0}` would contradict it.
+    final type = {
+      'name': 'T',
+      'kind': 'definition',
+      'module': 'Foo',
+      'levelParams': const ['r'],
+      'type': const {'k': 'sort', 'l': one},
+    };
+    final m = LeanToIr(
+      LeanExport.fromJson({
+        'version': 1,
+        'module': 'Foo',
+        'declarations': [
+          {
+            'name': 'Foo.t',
+            'kind': 'theorem',
+            'module': 'Foo',
+            'levelParams': const ['r'],
+            'type': {
+              'k': 'pi',
+              'n': 'a',
+              'bi': 'implicit',
+              't': leanConst('T', [r]),
+              'b': app(leanConst('Eq', [one]), [
+                leanConst('T', [r]),
+                const {'k': 'bvar', 'i': 0},
+                const {'k': 'bvar', 'i': 0},
+              ]),
+            },
+          },
+        ],
+        'constants': [type],
+      }),
+      module: 'Imported',
+    ).convert();
+    expect(m.theorems, hasLength(1), reason: '${m.problems}');
+    expect(
+      (m.theorems.single.proof as IrTacticProof).text,
+      'exact @_root_.Foo.t a',
+    );
+  });
 }

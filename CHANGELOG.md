@@ -33,6 +33,10 @@ Equivalences and their constructions, a 22nd module: 3093 theorems across
 - The 0.97.0 plan's universe-level work came first in it; measured over
   the suite and two candidates, no declaration was refused for a level,
   so this version took Equiv.Basic, whose one level case it then met.
+- **Review fixes** (before release): the dependent form is over the
+  type's arguments only when they are a pattern's (`Pick(g(x), y)` failed
+  to check); a level an implicit argument the cite names fixes is not
+  stated (`foo.{u} {a : PUnit.{u}}` would have been cited at `0`).
 - Tests.
 
 ## 0.96.0

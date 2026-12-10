@@ -105,5 +105,20 @@ theorem t(α: Type, γ: Type, ψ: γ → Type, f: γ → γ, x: α, y: γ, k: (w
 '''),
       );
     });
+
+    test('at a family argument that is no local, depends on the new one '
+        'alone', () {
+      // `Pick(g(x), …)`: `?β(g(x))` is no pattern, so the function is `(x:
+      // ?A) → ?C(x)`, not over `g(x)` (whose untyped metavariables nothing
+      // solved: "'y' has type γ, but ?A(g(x)) is expected").
+      for (final argument in ['y', 'f(y)']) {
+        expectClean(
+          compileOne('''
+$pick
+theorem t(α: Type, γ: Type, ψ: γ → Type, f: γ → γ, g: α → α, x: α, y: γ, k: (w: ψ($argument)) → ℕ): k(Pick(g(x), $argument)) = 0
+'''),
+        );
+      }
+    });
   });
 }

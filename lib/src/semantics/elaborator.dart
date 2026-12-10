@@ -5156,8 +5156,17 @@ final class _ModuleElaborator {
         }
 
         final codomain = _meta.fresh();
-        if (typeArgs.isNotEmpty &&
-            _unifier.unify(type, function(typeArgs, codomain))) {
+        // Over the type's arguments only when they are a pattern's (distinct
+        // local or bound variables): otherwise the unifier's constant
+        // approximation would still solve `?β(g(x))` as `λ _ ↦ (x: ?A(g(x)))
+        // → ?C(g(x), x)`, whose untyped `?A`, `?C` no pattern nor
+        // approximation solves at `g(x)` (`Pick(g(x), y)`: "'y' has type γ,
+        // but ?A(g(x)) is expected").
+        final overPattern =
+            typeArgs.isNotEmpty &&
+            typeArgs.every((a) => a is IrFVar || a is IrBVar) &&
+            typeArgs.toSet().length == typeArgs.length;
+        if (overPattern && _unifier.unify(type, function(typeArgs, codomain))) {
           dependent = (codomain: codomain, over: typeArgs.length);
           type = _unifier.whnf(_meta.instantiate(type));
         } else if (typeArgs.isNotEmpty &&

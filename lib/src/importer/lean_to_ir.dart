@@ -977,7 +977,11 @@ final class LeanToIr {
     // ("contains universe level metavariables"). Lean's kernel still
     // checks the cite: a level that did matter fails it, it never passes
     // a wrong one.
-    final undetermined = _undeterminedLevels(d.type, d.levelParams).toSet();
+    final undetermined = _undeterminedLevels(
+      d.type,
+      d.levelParams,
+      namedImplicits: true,
+    ).toSet();
     final levels = undetermined.isEmpty
         ? ''
         : '.{${d.levelParams.map((u) => undetermined.contains(u) ? '0' : '_').join(', ')}}';
@@ -1708,14 +1712,21 @@ final class LeanToIr {
   /// (ULift.up.{r} a) = a`), and Lean reduces the statement without it, so
   /// an elaborated use leaves a universe metavariable. For [_extern]'s
   /// refusal and [_theorem]'s cite.
+  ///
+  /// With [namedImplicits], an implicit parameter's type fixes its levels
+  /// too: [_theorem]'s cite (`@foo a b`) passes every one but instances by
+  /// name, so `foo.{u} {a b : PUnit.{u}}`'s `u` is `a`'s, and stating it at
+  /// `0` would contradict it. A ProofLang use passes none.
   static List<String> _undeterminedLevels(
     LeanExpr type,
-    List<String> levelParams,
-  ) {
+    List<String> levelParams, {
+    bool namedImplicits = false,
+  }) {
     final determined = <String>{};
     _collectLevelParams(type, determined, constants: false);
     for (var t = type; t is LeanPi; t = t.body) {
-      if (t.info.isExplicit) {
+      if (t.info.isExplicit ||
+          (namedImplicits && t.info != LeanBinderInfo.instImplicit)) {
         _collectLevelParams(t.type, determined, constants: true);
       }
     }
