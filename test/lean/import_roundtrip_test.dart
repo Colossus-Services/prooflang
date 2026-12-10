@@ -272,8 +272,9 @@ void main() {
     // (`ofLeftInverse`), a coercion of `Equiv.refl` (or its inverse) is
     // the identity (`equivOfEq_apply`, `congr_apply` and their inverses),
     // and `Injective` unfolds (`ofLeftInverse_eq_ofInjective`).
-    // 86 since 0.96.0: an index inside a type argument builds no other
-    // instance (`univPi_apply_coe`'s `∈` at `Set.instMembership (β i)`).
+    // 86 since 0.96.0: a type family applied to bound variables (`β i`)
+    // builds no other instance (`univPi_apply_coe`'s `∈` at
+    // `Set.instMembership (β i)`).
     'Mathlib.Logic.Equiv.Set': (theorems: 86, definitions: 9),
     // Since 0.90.0 (0.88.0 imported 152 of its theorems): as Equiv.Set
     // (`setImage`, membership in set operations), and a constant a prelude

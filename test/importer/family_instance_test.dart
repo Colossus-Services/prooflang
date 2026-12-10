@@ -83,24 +83,84 @@ void main() {
     ),
   };
 
+  // `class Membership (α : outParam (Type u)) (γ : Type v)`, the class of
+  // the competing instance family (its result sort simplified to `Type`).
+  final membership = {
+    'name': 'Membership',
+    'kind': 'inductive',
+    'module': 'Init.Prelude',
+    'levelParams': const ['u', 'v'],
+    'type': pi(
+      'α',
+      const {
+        'k': 'sort',
+        'l': {'k': 'succ', 'l': u},
+      },
+      pi('γ', const {
+        'k': 'sort',
+        'l': {'k': 'succ', 'l': v},
+      }, type),
+    ),
+  };
+
   /// `∀ (ι : Type) (β : ι → Type) (g : ι → ι) (i : ι) (x : β k) (t : Set
   /// (β k)), (x ∈ t) = (x ∈ t)`, where the index `k` is `i`, or `g i` when
-  /// [computed].
-  Map<String, Object?> theorem({required bool computed}) {
+  /// [computed]. With [letBound], the instance reaches `i` through a `let`
+  /// of the term (`let k := g i; Set.instMembership (β k)`). With
+  /// [competingFamily], an unused `[inst : ∀ j, Membership (β j) (Set (β
+  /// j))]` follows `t`, so the statement sits under 7 binders.
+  Map<String, Object?> theorem({
+    bool computed = false,
+    bool letBound = false,
+    bool competingFamily = false,
+  }) {
     // β applied to the index, with β, g and i at de Bruijn indices [b],
     // [g] and [i] where it occurs.
     Object family(int b, int g, int i) => app(bvar(b), [
       computed ? app(bvar(g), [bvar(i)]) : bvar(i),
     ]);
-    // Under ι β g i x t: ι 5, β 4, g 3, i 2, x 1, t 0.
-    final carrier = family(4, 3, 2);
+    // Under ι β g i x t (and inst): ι 5, β 4, g 3, i 2, x 1, t 0, each
+    // shifted by `o` under `inst`.
+    final o = competingFamily ? 1 : 0;
+    final carrier = family(4 + o, 3 + o, 2 + o);
+    // `let k : ι := g i; Set.instMembership (β k)`: under the let, β is one
+    // further out and `k` is 0.
+    final instance = letBound
+        ? {
+            'k': 'let',
+            'n': 'k',
+            't': bvar(5 + o),
+            'v': app(bvar(3 + o), [bvar(2 + o)]),
+            'b': app(leanConst('Set.instMembership', [zero]), [
+              app(bvar(5 + o), [bvar(0)]),
+            ]),
+          }
+        : app(leanConst('Set.instMembership', [zero]), [carrier]);
     final member = app(leanConst('Membership.mem', [zero, zero]), [
       carrier,
       app(leanConst('Set', [zero]), [carrier]),
-      app(leanConst('Set.instMembership', [zero]), [carrier]),
-      bvar(0),
-      bvar(1),
+      instance,
+      bvar(0 + o),
+      bvar(1 + o),
     ]);
+    final statement = app(leanConst('Eq', [one]), [prop, member, member]);
+    // `∀ j : ι, Membership (β j) (Set (β j))` under ι β g i x t.
+    Object betaJ() => app(bvar(5), [bvar(0)]);
+    final body = competingFamily
+        ? pi(
+            'inst',
+            pi(
+              'j',
+              bvar(5),
+              app(leanConst('Membership', [zero, zero]), [
+                betaJ(),
+                app(leanConst('Set', [zero]), [betaJ()]),
+              ]),
+            ),
+            statement,
+            'instImplicit',
+          )
+        : statement;
     return {
       'name': 'Foo.mem_family',
       'kind': 'theorem',
@@ -121,11 +181,7 @@ void main() {
               pi(
                 'x',
                 family(2, 1, 0),
-                pi(
-                  't',
-                  app(leanConst('Set', [zero]), [family(3, 2, 1)]),
-                  app(leanConst('Eq', [one]), [prop, member, member]),
-                ),
+                pi('t', app(leanConst('Set', [zero]), [family(3, 2, 1)]), body),
               ),
             ),
           ),
@@ -134,18 +190,23 @@ void main() {
     };
   }
 
+  /// Imports the one declaration [theorem] of module `Foo` into module
+  /// `Imported`, with the hand-built `Membership.mem` ([mem]) and
+  /// `Membership` ([membership]) as the constants the export describes
+  /// (`Set`, `Set.instMembership` and `Eq` are the prelude's). Every test
+  /// converts through it.
   ImportedModule convert(Map<String, Object?> theorem) => LeanToIr(
     LeanExport.fromJson({
       'version': 1,
       'module': 'Foo',
       'declarations': [theorem],
-      'constants': [mem],
+      'constants': [mem, membership],
     }),
     module: 'Imported',
   ).convert();
 
   test('`∈` at a family applied to a bound variable imports', () {
-    final m = convert(theorem(computed: false));
+    final m = convert(theorem());
     expect(m.theorems, hasLength(1), reason: '${m.problems}');
     expect(
       const IrPrinter().term(m.theorems.single.statement),
@@ -162,6 +223,26 @@ void main() {
 
   test('`∈` at a family applied to a computed index is refused', () {
     final m = convert(theorem(computed: true));
+    expect(m.theorems, isEmpty);
+    expect(m.problems.join(), contains('built from the arguments'));
+  });
+
+  test('`∈` at a family applied to a let-bound index is refused', () {
+    // `let k := g i; Set.instMembership (β k)`: `k` is a bound variable,
+    // but of the term, and its value is computed. The let's value alone
+    // refuses it (`g i` is built from the arguments); the family rule asks
+    // for the declaration's variables besides, so `β k` is never taken as
+    // `β i`.
+    final m = convert(theorem(letBound: true));
+    expect(m.theorems, isEmpty);
+    expect(m.problems.join(), contains('built from the arguments'));
+  });
+
+  test('`∈` at a family applied, with an unused instance family in scope, '
+      'is refused', () {
+    // `[inst : ∀ j, Membership (β j) (Set (β j))]`: search may take `inst
+    // i` for `x ∈ t`, not `Set.instMembership (β i)`.
+    final m = convert(theorem(competingFamily: true));
     expect(m.theorems, isEmpty);
     expect(m.problems.join(), contains('built from the arguments'));
   });

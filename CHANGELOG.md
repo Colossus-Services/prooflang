@@ -13,6 +13,11 @@ each verified by Lean.
   and 2 definitions (`Set.univ_pi_update` and the other `pi` lemmas
   through the rule above). Left (2): `toPullbackDiag`'s lemmas.
 - `Mathlib.Logic.Equiv.Set`: 86 theorems (84).
+- **Review fixes** (before release): the rule does not apply while an
+  instance family the term does not use is in scope (`[inst : ∀ j, LE (β
+  j)]`, which search may take and the competing-binder checks, comparing
+  no Π binder, would miss); an index must be the declaration's variable,
+  not one bound inside the instance term.
 - Tests.
 
 ## 0.95.0
