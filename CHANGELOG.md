@@ -1,3 +1,49 @@
+## 0.94.0
+
+Equivalences of sets, traced: 2757 theorems across twenty modules
+(2750), each verified by Lean.
+
+- **Parameters hash canonically** (`ir_spec.md`, the hash): a
+  definition's, structure's, inductive's or extern's parameter types are
+  hashed in canonical form, as a theorem's context and every result type
+  already were. `∀ x ∈ s: p(x)` and Lean's `∀ x: α: x ∈ s → p(x)` gave
+  one parameter two hashes (`Equiv.Set.union'`). Only such a
+  declaration's hash changes (a canonical type is its own canonical
+  form), so the `pl2:` prefix stays.
+- **`∀ (h: C):`** (`language_spec.md` §5.2): an explicit binder over a
+  class, as in a parameter list; bare, `∀ h: C:` is an instance binder.
+  The import prints Lean's `∀ (h : Nonempty α), P` so (`Equiv.ofLeftInverse`,
+  whose premise read back as an instance binder once `Nonempty` was an
+  `extern class`).
+- **A coercion of `Equiv.refl` is the identity** (`type_system.md` §4):
+  `⇑(Equiv.refl α) x`, or of its inverse, meets `x`, as Lean's
+  `Equiv.refl_apply` and `refl_symm` are `rfl`; told by Lean name, at
+  Lean's own instance (`Set.equivOfEq_apply`, `Equiv.Set.congr_apply` and
+  their inverses).
+- **`Injective` unfolds**, to Lean's `∀ ⦃a₁ a₂⦄: f(a₁) = f(a₂) → a₁ =
+  a₂`: opaque since ProofLang had no strict-implicit binders, which 0.77.0
+  added.
+- **A λ that outruns its expected type waits** (`type_system.md` §4): a λ
+  argument with more binders than its expected type knows, that type
+  ending at an unsolved metavariable (`λ x ↦ λ y ↦ …` against `a → ?c`),
+  is elaborated after the call's type meets the expected one, as Lean
+  postpones such a `fun`. `Or.elim`'s motive is then `Injective(f)`, not
+  the λ's unfolded type (`Equiv.ofLeftInverse_eq_ofInjective`), and
+  `Logic.Equiv.Defs`' `Quotient.congrRight` checks (30 definitions).
+- `Logic.Equiv.Set`: 84 theorems and 9 definitions (77 and 8).
+- **Review fixes** (no bug found; refinements):
+  - A call's stated instances are given before its type meets the
+    expected one for a postponed λ, so the expected type never fills
+    their slots with its own instances.
+  - A postponed λ that another argument already fixed is reported as
+    such.
+  - Docs: which hashes change with canonical parameters (any with a
+    bounded `∀`, `>`, `≥`, `≠` or `∉` in a parameter, and their
+    dependents), and the hasher's rule for keeping the prefix; the
+    conservative cases of the λ postponement; a quantifier's explicit
+    binder in the parser's messages.
+- Tests.
+
 ## 0.93.0
 
 Functions on sets: 2750 theorems across twenty modules (2450 across

@@ -345,7 +345,8 @@ final class ImportPrinter {
 
   /// Whether [type] is a class (applied), or a family of one (`(i: ι) →
   /// C(α(i))`), as the elaborator reads a binder of it as an instance: a
-  /// prelude class or an `extern class` of the module. For [_params].
+  /// prelude class or an `extern class` of the module. For [_params], and
+  /// (since 0.94.0) [_quantifier]'s `∀ (h: C):`.
   static bool _isClassType(IrTerm type, _Scope scope) {
     var t = type;
     while (true) {
@@ -1080,8 +1081,19 @@ final class ImportPrinter {
         }
       }
     }
+    // An explicit `∀` over a class (Lean's `∀ (h : Nonempty α), P`, since
+    // 0.94.0) is printed `∀ (h: Nonempty(α)):`: bare, it would read back
+    // as an instance binder, another binder information (and hash).
     final binder = q.bound == null
-        ? _binder(q.binder.name, q.binder.type, scope.copy())
+        ? _binder(
+            q.binder.name,
+            q.binder.type,
+            scope.copy(),
+            explicit:
+                q.kind == IrQuantKind.forall &&
+                info == BinderInfo.explicit &&
+                _isClassType(q.binder.type, scope),
+          )
         : Binder(
             _s,
             [_id(q.binder.name)],

@@ -180,6 +180,12 @@ produced it. That record is the source map (`lean_backend.md` §4).
   de Bruijn indices. Display names are omitted.
 - `semanticHash = "pl2:" + hex(SHA-256(encoding))` (`pl1:` before 0.69.0,
   when the encoding began to η-reduce λs).
+- Every type is encoded in canonical form, a declaration's parameter types
+  too (since 0.94.0: a definition's, structure's, inductive's or extern's
+  parameters were encoded as written, so `∀ x ∈ s: p(x)` and `∀ x: α: x ∈
+  s → p(x)` gave one parameter two hashes). A canonical type is its own
+  canonical form, so only a declaration with a parameter that was not
+  canonical changed its hash, and the prefix stayed `pl2:`.
 
 ## 7. Serialization and versioning
 

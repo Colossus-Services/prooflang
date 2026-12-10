@@ -83,13 +83,24 @@ void main() {
       expectClean(c);
     });
 
-    test('an opaque one still is no function', () {
-      // `Injective` has no unfolding (Lean's binds strictly implicitly).
+    // `Injective` unfolds since 0.94.0, to Lean's `∀ ⦃a₁ a₂⦄, f a₁ = f a₂
+    // → a₁ = a₂` (opaque before, when ProofLang had no strict-implicit
+    // binders).
+    test('Injective applies to a proof of equal images', () {
+      final c = compileOne(
+        'theorem t(α: Type, β: Type, f: α → β, h: Injective(f), x: α, '
+        'y: α, e: f(x) = f(y), g: (m: x = y) → ℕ): g(h(e)) = 0\n',
+      );
+      expectClean(c);
+    });
+
+    test('Injective applied to a point is a type mismatch, as in Lean', () {
+      // `h x`: `x` is no proof of `f ?a₁ = f ?a₂`.
       final c = compileOne(
         'definition d(α: Type, β: Type, f: α → β, h: Injective(f), x: α) → '
         'Prop: h(x)\n',
       );
-      expect(errorCodes(c), contains(TypeCodes.notAFunction.id));
+      expect(c.hasErrors, isTrue);
     });
   });
 

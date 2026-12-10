@@ -131,6 +131,13 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   - (Since 0.87.0) *Membership in an `Option`* `a ∈ x` meets `x =
     OptionSome(a)`, Lean's definition of that instance, where the other
     side is such an equation (its `Option.some` told by its Lean name).
+  - (Since 0.94.0) *A coercion of `Equiv.refl`*: `⇑(Equiv.refl α) x`, or
+    of `(Equiv.refl α).symm`, meets `x` (Lean's `Equiv.refl_apply` and
+    `refl_symm` are `rfl`). Told by Lean name (`DFunLike.coe`,
+    `Equiv.refl`, `Equiv.symm`), at Lean's own instance
+    (`EquivLike.toFunLike` of `Equiv.instEquivLike`, or one left to
+    search). The importer keeps a concrete equivalence's coercion folded,
+    so this one reduction is stated rather than unfolded.
   - (Since 0.93.0) *Membership approximation*: a metavariable applied to
     one value, `?p(t)`, against `t' ∈ s` (or `∉`) with `t` and `t'`
     unifiable is `λ x ↦ x ∈ s`, as Lean's first-order approximation solves
@@ -195,6 +202,12 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     elaborated, as Lean's `propagateExpectedType` does. From `h : a = a`
     alone, `?p a` could be `λ x ↦ x = x`; from `∃ x, x = a` it is Lean's.
     Elsewhere the arguments still come first.
+  - **A λ that outruns its expected type** (since 0.94.0): a λ argument
+    with more binders than its expected type gives it, that type ending at
+    an unsolved metavariable (`λ x ↦ λ y ↦ …` against `a → ?c`), is
+    elaborated after the others and after the call's type has met the
+    expected one, as Lean postpones a `fun` it cannot type. `Or.elim`'s
+    motive is then the expected `Injective(f)`, not the λ's unfolded type.
   - **A declaration's own parameters** may be what a value's type fixes.
     The types of solved implicits are compared before a theorem's,
     axiom's or law's statement is abstracted over its parameters, so

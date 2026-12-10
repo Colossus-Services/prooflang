@@ -4996,6 +4996,10 @@ final class _ModuleElaborator {
     int? postponedFrom,
   }) {
     final from = postponedFrom ?? _postponedInstances.length;
+    // λ arguments postponed until the expected type is known (since
+    // 0.94.0, [_outrunsExpectedType]), each with its parameter's type and
+    // the metavariable standing for it in the call.
+    final postponedLambdas = <({Expr lambda, IrTerm type, IrMVar slot})>[];
     var term = fn.term;
     var type = fn.type;
     for (var i = 0; i < args.length; i++) {
@@ -5062,10 +5066,57 @@ final class _ModuleElaborator {
       // Stated instances whose inputs are known are given before the
       // argument and after it (since 0.92.0), as Lean synthesizes them.
       _flushReadyInstances(from, next: type.binder.type);
+      // A λ with more binders than its expected type knows (since 0.94.0):
+      // a metavariable now, elaborated after the call's result meets the
+      // expected type, as Lean postpones a `fun` it cannot type yet.
+      if (expected != null && _outrunsExpectedType(args[i], type.binder.type)) {
+        final slot = _meta.fresh(MVarOrigin.general, type.binder.type);
+        postponedLambdas.add((
+          lambda: args[i],
+          type: type.binder.type,
+          slot: slot,
+        ));
+        term = IrApp(term, slot, span: span);
+        type = instantiate(type.body, slot);
+        _flushReadyInstances(from);
+        continue;
+      }
       final arg = _elab(args[i], expected: type.binder.type);
       term = IrApp(term, arg.term, span: span);
       type = instantiate(type.body, arg.term);
       _flushReadyInstances(from);
+    }
+    if (postponedLambdas.isNotEmpty) {
+      // The call's stated instances first (as the call would give them
+      // after its arguments), so the expected type cannot fill their slots
+      // with its own instances; then the call's type meets the expected
+      // one (a failure assigns nothing: the λs then decide, as before);
+      // then each λ is elaborated at its parameter's type, now known, and
+      // stands for its slot. Not where trailing implicit or instance
+      // parameters remain (the call's type is not this one yet): the λs
+      // are then only reordered.
+      _flushInstances(from);
+      final result = _unifier.whnf(_meta.instantiate(type));
+      if (result is! IrPi || result.binder.info == BinderInfo.explicit) {
+        _unifier.unify(result, expected!);
+      }
+      for (final p in postponedLambdas) {
+        // Another argument may have solved the slot meanwhile (a premise
+        // over the λ): the λ must then be that solution.
+        final solvedByOthers = _meta.isAssigned(p.slot.id);
+        final arg = _elab(p.lambda, expected: _meta.instantiate(p.type));
+        if (!_unifier.unify(p.slot, arg.term)) {
+          _fail(
+            TypeCodes.typeMismatch,
+            p.lambda.span,
+            solvedByOthers
+                ? "'${p.lambda.span.text}' is not what the other arguments "
+                      'fix it to, ${_pp(p.slot)}'
+                : "'${p.lambda.span.text}' does not have its parameter's "
+                      'type, ${_pp(p.type)}',
+          );
+        }
+      }
     }
     // Implicit and instance arguments after the explicit ones (since 0.57.0:
     // `DecidableLE(α)`, `DecidableLE (α) [LE α]`) are filled, as Lean fills
@@ -5131,6 +5182,48 @@ final class _ModuleElaborator {
     // arguments ([_elabCall]): the call's type is not this one yet.
     if (result is IrPi && result.binder.info != BinderInfo.explicit) return;
     _unifier.unify(result, expected);
+  }
+
+  /// Whether [arg] is a λ with more binders than [expected] (its
+  /// parameter's type) gives it, that type ending at an unsolved
+  /// metavariable before the λ's binders do (since 0.94.0): `λ x, y, z ↦ …`
+  /// against `IsEmpty(α) → ?c`. Lean's elaborator postpones such a `fun`
+  /// (it cannot type the binders past the known ones) until the
+  /// application's type has met the expected one, which solves `?c`
+  /// (`Or.elim`'s motive as `Injective(f)`, not the λ's unfolded `(x, y:
+  /// α) → …`). For [_elabCall].
+  ///
+  /// Conservative: an implicit Π binder in [expected] counts as one of the
+  /// λ's (though an implicit λ is inserted for it), and the walk stops at an
+  /// unbounded `∀` (a proposition's parameter). Either only misses a λ Lean
+  /// would postpone; nothing is postponed that Lean would not.
+  bool _outrunsExpectedType(Expr arg, IrTerm expected) {
+    if (arg is! LambdaExpr) return false;
+    // Its binders, those of λs nested in its body included (`λ x ↦ λ y ↦
+    // …`, as an import prints Lean's `fun x y => …`).
+    var binders = 0;
+    for (Expr e = arg; e is LambdaExpr; e = e.body) {
+      for (final b in e.binders) {
+        binders += b.names.length;
+      }
+    }
+    var t = _unifier.whnf(_meta.instantiate(expected));
+    for (var k = 0; k < binders; k++) {
+      if (t is IrPi) {
+        t = _unifier.whnf(_meta.instantiate(t.body));
+        continue;
+      }
+      // An implication binds too (`IsEmpty(α) → ?c`, a proposition's
+      // arrow, is no Π in the IR).
+      if (t case IrBinary(op: IrBinaryOp.implies, :final right)) {
+        t = _unifier.whnf(_meta.instantiate(right));
+        continue;
+      }
+      // Run out: an unsolved metavariable where a binder's type should be.
+      final (head, _) = appSpine(t);
+      return head is IrMVar && !_meta.isAssigned(head.id);
+    }
+    return false;
   }
 
   /// Whether [term] applies an unassigned metavariable to an argument
