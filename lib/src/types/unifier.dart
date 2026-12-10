@@ -564,6 +564,19 @@ final class Unifier {
       meta.rollback(mark);
     }
     if (!flex && viaNotMem()) return true;
+    // An operator meets its form at a stated instance (since 0.101.0):
+    // `a ≤ b` leaves its instance to Lean's search, so it meets
+    // `le{i}(a, b)` at an `i` search finds from the context
+    // ([_operatorOfForm]: `OrderIso`'s unfolding, `RelIso(x ≤ y, …)`,
+    // against `OrderIso.ofUnique`'s `le{PreorderToLE{p}}`). Only against
+    // the operator itself: two forms meet as they are, their instances
+    // compared.
+    final xOperator = _operatorOfForm(x, y);
+    final yOperator = xOperator == null ? _operatorOfForm(y, x) : null;
+    if (xOperator != null || yOperator != null) {
+      if (_unify(xOperator ?? x, yOperator ?? y)) return true;
+      meta.rollback(mark);
+    }
     // `¬p` is `p → False` (since 0.78.0), Lean's definition of `Not`, as a
     // hypothesis of either type meets the other (`NonemptyElim(H)`, a
     // `(∀ x: α: False) → False`, where `¬(∀ x: α: False)` is expected).
@@ -688,6 +701,77 @@ final class Unifier {
     }
     return null;
   }
+
+  /// The prelude's operator forms at an instance (`le{i}(a, b)`, `lt{i}(a,
+  /// b)`: Lean's `LE.le`, `LT.lt`, [Prelude.instanceForms]' relations), by
+  /// the operator each is. For [_operatorOfForm].
+  static final _operatorForms = {
+    ConstRef.std('LE.le'): IrBinaryOp.le,
+    ConstRef.std('LT.lt'): IrBinaryOp.lt,
+  };
+
+  /// [form] (`le{i}(a, b)`: an operator's form applied to its type, its
+  /// instance and both operands, [_operatorForms]) as the operator when
+  /// [other] is it (`a ≤ b`; `b ≥ a`, Lean's `GE.ge b a`, which unfolds to
+  /// `LE.le a b`, as `b ≥ a`); null otherwise (since 0.101.0). The operator
+  /// leaves its instance to Lean's search, which the checker does not run;
+  /// the form is read as the operator only at an instance that search
+  /// finds from the context: a local instance, or a class's parent
+  /// projection of one (`Preorder.toLE p`, [_isLocalInstance]). Not at a
+  /// constant instance (`OrderDual`'s, which reverses the order). The
+  /// form's type must be the operands' where it is known ([typeOfTerm]).
+  ///
+  /// Known limit: with two local instances of one class, Lean's search
+  /// takes the most recent, and the checker accepts either; no module of
+  /// the suite has two. For [_unify]'s fallback.
+  IrTerm? _operatorOfForm(IrTerm form, IrTerm other) {
+    if (other is! IrBinary) return null;
+    final (head, args) = appSpine(form);
+    // {α} [self] (a) (b)
+    if (head is! IrConst || args.length != 4) return null;
+    final op = _operatorForms[head.ref];
+    if (op == null) return null;
+    final IrBinaryOp written;
+    final bool swapped;
+    switch (other.op) {
+      case final o when o == op:
+        (written, swapped) = (op, false);
+      case IrBinaryOp.ge when op == IrBinaryOp.le:
+        (written, swapped) = (IrBinaryOp.ge, true);
+      case IrBinaryOp.gt when op == IrBinaryOp.lt:
+        (written, swapped) = (IrBinaryOp.gt, true);
+      default:
+        return null;
+    }
+    if (!_isLocalInstance(args[1])) return null;
+    final operandType = typeOfTerm?.call(meta.instantiate(args[2]));
+    if (operandType != null && !_unify(args[0], operandType)) return null;
+    return swapped
+        ? IrBinary(written, args[3], args[2], span: form.span)
+        : IrBinary(written, args[2], args[3], span: form.span);
+  }
+
+  /// Whether [instance] is one Lean's search finds from the context: a
+  /// local (a variable, bound or free), or a class's parent projection of
+  /// one (`Preorder.toLE p`, `PartialOrder.toPreorder q`: an extern whose
+  /// Lean name's last part is `to` and a class name, its structure value
+  /// last), told by Lean name ([leanNameOf]). For [_operatorOfForm].
+  bool _isLocalInstance(IrTerm instance) {
+    var t = whnf(meta.instantiate(instance));
+    while (true) {
+      if (t is IrBVar || t is IrFVar) return true;
+      final (head, args) = appSpine(t);
+      if (head is! IrConst || args.isEmpty) return false;
+      final lean = leanNameOf?.call(head.ref);
+      if (lean == null) return false;
+      if (!_parentProjectionName.hasMatch(lean.split('.').last)) return false;
+      t = whnf(args.last);
+    }
+  }
+
+  /// The last part of a class's parent projection's Lean name (`toLE`,
+  /// `toPreorder`). For [_isLocalInstance].
+  static final _parentProjectionName = RegExp(r'^to[A-Z]');
 
   /// [negation] (`¬p`) as the arrow `p → False` in [other]'s form — an
   /// implication, or a non-dependent Π (a hypothesis's type, `(h: p) →

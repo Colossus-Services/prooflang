@@ -335,8 +335,12 @@ void main() {
     // `ofSurjective_symm_apply` (`surjInv`'s function solved at
     // `⇑f.toEmbedding`, Lean's `⇑f`), `ofUnique`'s 3 at
     // `Preorder.toLE`'s `≤`, and `OrderHom.mk.sizeOf_spec`.
-    // 259 since 0.100.0 (`OrderHom.mk.sizeOf_spec`). Not (4): the others.
-    'Mathlib.Order.Hom.Basic': (theorems: 259, definitions: 17),
+    // 259 since 0.100.0 (`OrderHom.mk.sizeOf_spec`).
+    // 262 since 0.101.0: `a ≤ b` meets `le{i}(a, b)` at any stated
+    // instance, and a synonym-typed argument at a parameter mentioning
+    // implicits (`RelIso(r, s)`) is ascribed with it (`OrderIso.ofUnique`'s
+    // 3). Not (1): `ofSurjective_symm_apply`.
+    'Mathlib.Order.Hom.Basic': (theorems: 262, definitions: 17),
   };
 
   group('round trip', skip: skip, () {

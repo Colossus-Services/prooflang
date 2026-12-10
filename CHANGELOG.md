@@ -1,3 +1,36 @@
+## 0.101.0
+
+Operators through their instances: 3361 theorems across 23 modules
+(3358), each verified by Lean.
+
+- **An operator meets its form at a stated instance** (the checker):
+  `a ≤ b` leaves its instance to Lean's search, which the checker does
+  not run, so it meets `le{i}(a, b)` where `i` is one search finds from
+  the context: a local instance or a class's parent projection of one
+  (`PreorderToLE{p}`), at the operands' type. Not a constant instance
+  (`OrderDual`'s reverses the order). `<` and `lt{i}` likewise, and `b ≥
+  a`, `b > a` with the operands swapped. Only against the operator
+  itself: two forms at different instances still do not meet.
+  `OrderIso`'s unfolding (`RelIso(λ x y ↦ x ≤ y, …)`) now meets
+  `OrderIso.ofUnique`'s `le{PreorderToLE{p}}`. Known limit: with two
+  local instances of one class, Lean takes the most recent, and the
+  checker accepts either.
+- **A synonym-typed argument at a parameter mentioning implicits is
+  ascribed with that parameter's type** (`import-lean`): `RelIso.symm`'s
+  `(f : RelIso r s)` given `OrderIso.ofUnique α β`, of type `OrderIso`,
+  is printed `(OrderIsoOfUnique(…): RelIso(le{…}, le{…}))`. Read bare,
+  the checker solved `r` and `s` from the synonym's unfolding (the
+  operator), where Lean's term states them at an instance; 0.98.0's rule
+  covered only a parameter whose type is the implicit itself.
+- **Review fixes** (before release): the operator first met its form at
+  any instance and type, a reversed order included; the parameter's type
+  was computed for every argument, and missed the prelude's constants
+  and a family reduced between parameters.
+- `Mathlib.Order.Hom.Basic`: 262 theorems (259), `OrderIso.ofUnique`'s
+  `_apply`, `_symm_apply` and `_toEquiv`. Left (1):
+  `ofSurjective_symm_apply`.
+- Tests.
+
 ## 0.100.0
 
 Equivalences written out, and the reductions Lean's `whnf` makes on

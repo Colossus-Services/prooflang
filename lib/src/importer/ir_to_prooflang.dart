@@ -820,11 +820,15 @@ final class ImportPrinter {
   /// synonym the value unfolds ([_unfoldsDeclaredSynonym]). For [_expr]'s
   /// applications and [_segmented]'s.
   ///
-  /// Only where the parameter's type is the implicit itself (`(a: α)`, not
-  /// `List(α)`), the implicit is `{α}` or `⦃α⦄`, and the head a constant of
-  /// known type; elsewhere the argument is bare, as before. A synonym
-  /// value with no ProofLang spelling leaves it bare too (the self-check
-  /// judges it, as before 0.81.0).
+  /// These where the parameter's type is the implicit itself (`(a: α)`),
+  /// the implicit is `{α}` or `⦃α⦄`, and the head a constant of known
+  /// type. And (since 0.101.0) where the parameter's type only mentions
+  /// earlier implicits (`(f: RelIso(r, s))`, [_mentionsImplicitBefore]) and
+  /// the argument's declared type is a synonym of another head: ascribed
+  /// at the parameter's type at Lean's arguments ([_parameterTypeAt]).
+  /// Elsewhere the argument is bare, as before. A type with no ProofLang
+  /// spelling leaves it bare too (the self-check judges it, as before
+  /// 0.81.0).
   Expr _argument(IrTerm head, List<IrTerm> args, int i, _Scope scope) {
     final printed = _expr(args[i], scope);
     if (head is! IrConst) return printed;
@@ -855,8 +859,70 @@ final class ImportPrinter {
           return printed;
         }
       }
+      return printed;
+    }
+    // The parameter's type mentions earlier implicit parameters (`RelIso(r,
+    // s)`, since 0.101.0) and the argument's declared type is a synonym of
+    // another head (`OrderIso(α, β)`): the elaborator would solve `r` and
+    // `s` from the synonym's unfolding (`λ x y ↦ x ≤ y`, the operator)
+    // where Lean's term has them as written (`le{PreorderToLE{p}}`, at the
+    // instance it states: `RelIso.symm (OrderIso.ofUnique α β)`). The
+    // argument is ascribed at the parameter's type at Lean's arguments.
+    // The cheap test first: the parameter's type is computed (through every
+    // earlier parameter) only when it mentions an implicit.
+    if (!_mentionsImplicitBefore(type.binder.type, infos)) return printed;
+    final parameter = _parameterTypeAt(head.ref, args, i, scope);
+    if (parameter != null && !_mentionsHole(parameter)) {
+      final (parameterHead, _) = appSpine(parameter);
+      if (parameterHead is IrConst &&
+          _unfoldsDeclaredSynonym(parameterHead.ref, args[i], scope)) {
+        try {
+          return AscriptionExpr(_s, printed, _expr(parameter, scope));
+        } on UnprintableIrError {
+          return printed;
+        }
+      }
     }
     return printed;
+  }
+
+  /// [ref]'s parameter [i]'s type at [args] (its earlier parameters given
+  /// their values), β-reduced; null when its declared type has no such
+  /// parameter. For [_argument].
+  IrTerm? _parameterTypeAt(
+    ConstRef ref,
+    List<IrTerm> args,
+    int i,
+    _Scope scope,
+  ) {
+    var type = scope.declaredType(ref) ?? Prelude.byRef(ref)?.type;
+    for (var k = 0; k < i; k++) {
+      // A family at an argument is a Π once reduced, as in [_ascribed].
+      if (type != null && type is! IrPi) type = betaReduce(type);
+      if (type is! IrPi) return null;
+      type = instantiate(type.body, args[k]);
+    }
+    if (type != null && type is! IrPi) type = betaReduce(type);
+    if (type is! IrPi) return null;
+    return betaReduce(type.binder.type);
+  }
+
+  /// Whether [type] (a parameter's, under the [infos] of the parameters
+  /// before it, outermost first) mentions one of those that is implicit
+  /// (`{r}` in `RelIso(r, s)`). For [_argument].
+  static bool _mentionsImplicitBefore(IrTerm type, List<BinderInfo> infos) {
+    var found = false;
+    visitTerm(type, (x, depth) {
+      if (x case IrBVar(:final index) when index >= depth) {
+        final k = infos.length - 1 - (index - depth);
+        if (k >= 0 &&
+            (infos[k] == BinderInfo.implicit ||
+                infos[k] == BinderInfo.strictImplicit)) {
+          found = true;
+        }
+      }
+    });
+    return found;
   }
 
   /// Whether [argument] is a constant applied whose declared type at its
