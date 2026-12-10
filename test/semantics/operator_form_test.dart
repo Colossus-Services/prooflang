@@ -50,6 +50,34 @@ theorem t(α: Type, p: Preorder(α), q: Preorder(α), a: α, b: α, h: $given, k
     );
   });
 
+  test('a ≥ b meets le with its operands swapped', () {
+    expectClean(compileOne(passed('a ≥ b', 'le{PreorderToLE{p}}(b, a)')));
+    expect(
+      errorCodes(compileOne(passed('a ≥ b', 'le{PreorderToLE{p}}(a, b)'))),
+      contains('PL3001'),
+    );
+  });
+
+  test('not at a constant instance, which search may not find', () {
+    // `OrderDual`'s instance reverses the order: `le{dual}(a, b)` is Lean's
+    // `b ≤ a`.
+    final c = compileOne('''
+$preorder
+extern DualLE({α: Type(u)}, p: Preorder(α)) → LE(α) = OrderDual.instLE
+
+theorem t(α: Type, p: Preorder(α), a: α, b: α, h: a ≤ b, k: (m: le{DualLE{p}}(a, b)) → ℕ): k(h) = 0
+''');
+    expect(errorCodes(c), contains('PL3001'));
+  });
+
+  test('not at another type than the operands\'', () {
+    final c = compileOne('''
+$preorder
+theorem t(α: Type, β: Type, p: Preorder(β), a: α, b: α, h: a ≤ b, k: (m: le{β, PreorderToLE{p}}(a, b)) → ℕ): k(h) = 0
+''');
+    expect(c.hasErrors, isTrue);
+  });
+
   test('two forms at other instances do not meet', () {
     expect(
       errorCodes(
