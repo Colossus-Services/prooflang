@@ -517,7 +517,8 @@ abstract final class Prelude {
 
   /// `λ {α β} (f: α → β) ↦ body`, [_functionProperty]'s binders around a
   /// definition's [body] (under them: `f` is BVar 0, `β` 1, `α` 2). For
-  /// [_surjectiveUnfolding] and [_bijectiveUnfolding].
+  /// [_surjectiveUnfolding], [_bijectiveUnfolding] and (since 0.94.0)
+  /// [_injectiveUnfolding].
   static IrTerm _functionPropertyLambda(IrTerm body) => IrLam(
     const IrBinder('α', _type, info: _implicitType),
     IrLam(

@@ -31,6 +31,17 @@ Equivalences of sets, traced: 2757 theorems across twenty modules
   the λ's unfolded type (`Equiv.ofLeftInverse_eq_ofInjective`), and
   `Logic.Equiv.Defs`' `Quotient.congrRight` checks (30 definitions).
 - `Logic.Equiv.Set`: 84 theorems and 9 definitions (77 and 8).
+- **Review fixes** (no bug found; refinements):
+  - A call's stated instances are given before its type meets the
+    expected one for a postponed λ, so the expected type never fills
+    their slots with its own instances.
+  - A postponed λ that another argument already fixed is reported as
+    such.
+  - Docs: which hashes change with canonical parameters (any with a
+    bounded `∀`, `>`, `≥`, `≠` or `∉` in a parameter, and their
+    dependents), and the hasher's rule for keeping the prefix; the
+    conservative cases of the λ postponement; a quantifier's explicit
+    binder in the parser's messages.
 - Tests.
 
 ## 0.93.0

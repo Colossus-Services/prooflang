@@ -99,9 +99,13 @@ abstract final class Canonical {
 typedef ConstIdentity = String Function(ConstRef ref);
 
 /// Computes semantic hashes, written `pl2:<sha-256 hex>`. The prefix
-/// versions the encoding: any change to it must change the prefix. `pl2`
-/// since 0.69.0, when λs began to be η-reduced (a term without an η-redex
-/// keeps its `pl1` digest); `pl1` before.
+/// versions the encoding: a change to the encoding itself (a tag, the
+/// layout) must change the prefix. `pl2` since 0.69.0, when λs began to be
+/// η-reduced (a term without an η-redex keeps its `pl1` digest); `pl1`
+/// before. A change to what is canonicalized, where two meanings already
+/// equal only begin to hash alike, keeps it (0.85.0's projections, 0.94.0's
+/// parameter types, [_Writer.telescope]): no hash of one meaning becomes
+/// another's, so a stored record only goes stale and is verified again.
 final class SemanticHasher {
   static const prefix = 'pl2:';
 
@@ -350,18 +354,15 @@ final class _Writer {
   /// inductive's or extern's parameter was hashed as written, so `∀ x ∈ s:
   /// p(x)` and its Lean form `∀ x: α: x ∈ s → p(x)` gave one meaning two
   /// hashes (`Equiv.Set.union'`'s premises). A canonical type is its own
-  /// canonical form, so only such a declaration's hash changes: the prefix
-  /// stays. (A binder inside a term needs nothing: the term is canonical.)
+  /// canonical form, so only a declaration with a parameter that was not
+  /// canonical (a bounded `∀`, `>`, `≥`, `≠`, `∉`, …) changes its hash, and
+  /// with it, its dependents' (a constant's identity is its hash); the
+  /// prefix stays ([SemanticHasher]'s rule). (A binder inside a term needs
+  /// nothing: the term is canonical.)
   void telescope(List<IrContextEntry> entries) {
     list(entries, (e) {
       string(e.kind.name);
-      binder(
-        IrBinder(
-          e.binder.name,
-          Canonical.term(e.binder.type),
-          info: e.binder.info,
-        ),
-      );
+      binder(e.binder.withType(Canonical.term(e.binder.type)));
     });
   }
 

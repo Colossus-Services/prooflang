@@ -1662,18 +1662,25 @@ final class Parser {
   /// α)`. A `(` never began a parameter before. Used by
   /// [_parseOptionalParams], at a `(` where a parameter starts, and (since
   /// 0.94.0) by [_parseQuantifier] for a `∀`'s binder, `∀ (h: C(α)):`.
-  Binder _parseExplicitBinder() {
+  ///
+  /// [what] names it in error messages: `parameter`, or `binder` for a
+  /// quantifier's (with its own hint).
+  Binder _parseExplicitBinder({String what = 'parameter'}) {
     final start = _advance().span.start; // '('
-    final names = [_expectIdentifier('in the explicit parameter')];
+    final names = [_expectIdentifier('in the explicit $what')];
     while (_accept(TokenKind.comma)) {
-      names.add(_expectIdentifier('in the explicit parameter'));
+      names.add(_expectIdentifier('in the explicit $what'));
     }
     _expectColon(
-      'after the explicit parameter names',
-      hints: ['write `(s: Setoid(α))`'],
+      'after the explicit $what names',
+      hints: [
+        what == 'binder'
+            ? 'write `∀ (h: Nonempty(α)): P`'
+            : 'write `(s: Setoid(α))`',
+      ],
     );
     final domain = _parseExpr();
-    _expect(TokenKind.rParen, 'to close the explicit parameter');
+    _expect(TokenKind.rParen, 'to close the explicit $what');
     return Binder(
       _spanFrom(start),
       names,
@@ -2341,7 +2348,7 @@ final class Parser {
       // bare, `∀ h: C(α):` is an instance binder. A `(` never began a
       // binder before.
       if (quantifier == Quantifier.forall && _at(TokenKind.lParen)) {
-        binders.add(_parseExplicitBinder());
+        binders.add(_parseExplicitBinder(what: 'binder'));
         if (_accept(TokenKind.comma)) continue;
         _expectColon('before the quantifier body');
         break;

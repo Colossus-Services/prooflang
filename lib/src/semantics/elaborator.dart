@@ -5087,21 +5087,33 @@ final class _ModuleElaborator {
       _flushReadyInstances(from);
     }
     if (postponedLambdas.isNotEmpty) {
-      // The call's type meets the expected one first (a failure assigns
-      // nothing: the λs then decide, as before), then each λ is elaborated
-      // at its parameter's type, now known, and stands for its slot.
+      // The call's stated instances first (as the call would give them
+      // after its arguments), so the expected type cannot fill their slots
+      // with its own instances; then the call's type meets the expected
+      // one (a failure assigns nothing: the λs then decide, as before);
+      // then each λ is elaborated at its parameter's type, now known, and
+      // stands for its slot. Not where trailing implicit or instance
+      // parameters remain (the call's type is not this one yet): the λs
+      // are then only reordered.
+      _flushInstances(from);
       final result = _unifier.whnf(_meta.instantiate(type));
       if (result is! IrPi || result.binder.info == BinderInfo.explicit) {
         _unifier.unify(result, expected!);
       }
       for (final p in postponedLambdas) {
+        // Another argument may have solved the slot meanwhile (a premise
+        // over the λ): the λ must then be that solution.
+        final solvedByOthers = _meta.isAssigned(p.slot.id);
         final arg = _elab(p.lambda, expected: _meta.instantiate(p.type));
         if (!_unifier.unify(p.slot, arg.term)) {
           _fail(
             TypeCodes.typeMismatch,
             p.lambda.span,
-            "'${p.lambda.span.text}' does not have its parameter's type, "
-            '${_pp(p.type)}',
+            solvedByOthers
+                ? "'${p.lambda.span.text}' is not what the other arguments "
+                      'fix it to, ${_pp(p.slot)}'
+                : "'${p.lambda.span.text}' does not have its parameter's "
+                      'type, ${_pp(p.type)}',
           );
         }
       }
@@ -5180,6 +5192,11 @@ final class _ModuleElaborator {
   /// application's type has met the expected one, which solves `?c`
   /// (`Or.elim`'s motive as `Injective(f)`, not the λ's unfolded `(x, y:
   /// α) → …`). For [_elabCall].
+  ///
+  /// Conservative: an implicit Π binder in [expected] counts as one of the
+  /// λ's (though an implicit λ is inserted for it), and the walk stops at an
+  /// unbounded `∀` (a proposition's parameter). Either only misses a λ Lean
+  /// would postpone; nothing is postponed that Lean would not.
   bool _outrunsExpectedType(Expr arg, IrTerm expected) {
     if (arg is! LambdaExpr) return false;
     // Its binders, those of λs nested in its body included (`λ x ↦ λ y ↦
