@@ -297,10 +297,12 @@ void main() {
     // ascribed at `Subtype` where Lean has `Set.Elem`, `Quotient.mk'`'s
     // range, an instance at a subtype of a range.
     // 309 since 0.92.0, as Equiv.Set.
-    // 311 since 0.103.0, as Equiv.Set (`Subtype.coe_image_of_subset`,
-    // `preimage_val_subset_preimage_val_iff`). Not (1): `Quotient.mk'`'s
-    // range (`range_quotient_mk'`).
-    'Mathlib.Data.Set.Image': (theorems: 311, definitions: 0),
+    // 312 since 0.103.0, every theorem of the module: as Equiv.Set
+    // (`Subtype.coe_image_of_subset`,
+    // `preimage_val_subset_preimage_val_iff`), and an argument whose type
+    // puts a synonym elsewhere than its parameter's is ascribed with the
+    // parameter (`range_quotient_mk'`).
+    'Mathlib.Data.Set.Image': (theorems: 312, definitions: 0),
     // Since 0.93.0 (0.92.0 imported 298 of its theorems): every theorem
     // of the module. An operator constant applied short is η-expanded
     // (`Membership.mem s`, a predicate), and `?p(f(a))` against `f(a) ∈ s`

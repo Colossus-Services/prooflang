@@ -460,6 +460,9 @@ final class Unifier {
     final xv = _natValue(x), yv = _natValue(y);
     if (xv != null && yv != null) return xv == yv;
     if (_offset(x, y) ?? _offset(y, x) case final ok?) return ok;
+    // `max` at `OrderDual(α)` is not `max` at `α` (since 0.103.0,
+    // [_dualParityDiffers]), though the type arguments unify by unfolding.
+    if (_dualParityDiffers(x, y)) return false;
     final mark = meta.assignmentCount;
     if (_structural(x, y)) return true;
     // The fallbacks below (since 0.65.0) each start from the state before
@@ -849,12 +852,13 @@ final class Unifier {
   /// [_isOrderDual]), and only as written: the type argument is not
   /// reduced first.
   ///
-  /// Only when [other] applies the dual function at a type that is no
-  /// order dual itself (`min` at `α`, or at a type still unknown): the
-  /// checker unfolds `OrderDual(α)` to `α` where it compares types, so
-  /// the reduct `min` at `α` would meet `min` at `OrderDual(α)` too, and
-  /// `max(a, b)` would meet `min(a, b)` at one type, which Lean rejects.
-  /// For [_unify]'s fallback.
+  /// Only when [other] applies the dual function at a known type that is
+  /// no order dual itself (`min` at `α`): the checker unfolds
+  /// `OrderDual(α)` to `α` where it compares types, so the reduct `min` at
+  /// `α` would meet `min` at `OrderDual(α)` too, and `max(a, b)` would
+  /// meet `min(a, b)` at one type, which Lean rejects; a type still
+  /// unknown would be solved at `α` and could be fixed at `OrderDual(α)`
+  /// later by the same unfolding. For [_unify]'s fallback.
   IrTerm? _dualLatticeReduct(IrTerm t, IrTerm other) {
     final (head, args) = appSpine(t);
     if (head is! IrConst || args.length != 3) return null;
@@ -866,10 +870,14 @@ final class Unifier {
     final (otherHead, otherArgs) = appSpine(other);
     if (otherHead is! IrConst ||
         otherHead.ref != dual ||
-        otherArgs.length != 3 ||
-        _isOrderDual(appSpine(meta.instantiate(otherArgs[0])).$1)) {
+        otherArgs.length != 3) {
       return null;
     }
+    // The other side's type, known and no order dual: one still unknown
+    // would be solved at `α`, and a later constraint could fix it at
+    // `OrderDual(α)` by unfolding.
+    final (otherTypeHead, _) = appSpine(meta.instantiate(otherArgs[0]));
+    if (otherTypeHead is IrMVar || _isOrderDual(otherTypeHead)) return null;
     final operatorClass = head.ref == ConstRef.std('max') ? 'Max' : 'Min';
     if (competingInstance?.call(null, type, operatorClass) ?? false) {
       return null;
@@ -882,9 +890,43 @@ final class Unifier {
   }
 
   /// Whether [head] is Mathlib's `OrderDual`, told by Lean name
-  /// ([leanNameOf]). For [_dualLatticeReduct].
+  /// ([leanNameOf]). For [_dualLatticeReduct] and [_dualParityDiffers].
   bool _isOrderDual(IrTerm head) =>
       head is IrConst && leanNameOf?.call(head.ref) == 'OrderDual';
+
+  /// Whether [x] and [y] apply the same prelude `max` (or `min`) at type
+  /// arguments written under a different parity of `OrderDual`s (`max` at
+  /// `OrderDual(α)` against `max` at `α`; at `OrderDual(OrderDual(α))` it
+  /// is `max` at `α` again), since 0.103.0. Mathlib's dual instances swap
+  /// `max` and `min`, so the two differ, though structural unification
+  /// would unfold `OrderDual(α)` to `α` and accept them. Only the
+  /// `OrderDual`s written (after instantiation) are counted: a type still
+  /// unknown is not read. For [_unify], before structural unification.
+  bool _dualParityDiffers(IrTerm x, IrTerm y) {
+    final (xHead, xArgs) = appSpine(x);
+    final (yHead, yArgs) = appSpine(y);
+    if (xHead is! IrConst ||
+        yHead is! IrConst ||
+        xHead.ref != yHead.ref ||
+        !_dualFunctions.containsKey(xHead.ref) ||
+        xArgs.isEmpty ||
+        yArgs.isEmpty) {
+      return false;
+    }
+    // The number of `OrderDual`s [type] is written under, outermost first.
+    int duals(IrTerm type) {
+      var t = meta.instantiate(type);
+      var n = 0;
+      while (true) {
+        final (head, args) = appSpine(t);
+        if (!_isOrderDual(head) || args.length != 1) return n;
+        n++;
+        t = meta.instantiate(args.single);
+      }
+    }
+
+    return duals(xArgs[0]).isOdd != duals(yArgs[0]).isOdd;
+  }
 
   /// Whether Lean's search for [operatorClass] at [carrier] finds
   /// [instance] (since 0.102.0): it is a local instance's
@@ -1240,6 +1282,19 @@ final class Unifier {
     // field's after the structure's parameters.
     for (var k = 4; k < args.length; k++) {
       if (!_unify(args[k], toFunArgs[params + k - 4])) return false;
+    }
+    // The coercion's domain and family are the field's at the map
+    // (`(a: α) → β`, as [typeOfTerm] tells it): solved where unknown,
+    // checked where stated.
+    final field = typeOfTerm?.call(
+      meta.instantiate(mkApps(toFun, toFunArgs.sublist(0, params + 1))),
+    );
+    final fieldType = field == null ? null : whnf(field);
+    if (fieldType case IrPi(:final binder, :final body)) {
+      if (!_unify(args[1], binder.type)) return false;
+      if (!_unify(args[2], IrLam(IrBinder(binder.name, binder.type), body))) {
+        return false;
+      }
     }
     return true;
   }

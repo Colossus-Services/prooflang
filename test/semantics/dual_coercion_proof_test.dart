@@ -35,6 +35,19 @@ theorem t(α: Type, m: Min(α), ${more.isEmpty ? '' : '$more, '}a: OrderDual(α)
       expectClean(compileOne(passed('min(a, b)', 'max((a: α), (b: α))')));
     });
 
+    test('nor is max at the order dual max at α', () {
+      // Structural unification would unfold `OrderDual(α)` to `α`.
+      expect(
+        errorCodes(compileOne(passed('max(a, b)', 'max((a: α), (b: α))'))),
+        contains('PL3001'),
+      );
+      expectClean(
+        compileOne(
+          passed('max((a: OrderDual(OrderDual(α))), b)', 'max((a: α), (b: α))'),
+        ),
+      );
+    });
+
     test('not at the same type', () {
       expect(
         errorCodes(compileOne(passed('max(a, b)', 'min(a, b)'))),
@@ -122,6 +135,24 @@ theorem t(α: Type, β: Type, ma: Max(α), mb: Max(β), f: SupHom(OrderDual(α),
           '((DFunLike.coe f : OrderDual α → OrderDual β)))',
         ),
       );
+    });
+
+    test('so is a local of a synonym type, read by its own type', () {
+      final c = compileOne('''
+$orderDual
+extern Use({α: Type(u)}, {β: Type(v)}, g: α → β) → Prop = Foo.use
+
+theorem t(α: Type, β: Type, g: (x: OrderDual(α)) → OrderDual(β)): Use((g: α → β))
+''');
+      expectClean(c);
+      final env = c.environment;
+      final lean = LeanCodegen(
+        typeOf: (r) => env[r]?.type,
+        structureOf: env.structure,
+        externOf: env.extern,
+        planner: ProofPlanner(),
+      ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
+      expect(lean, contains('Foo.use (show α → β from g)'));
     });
 
     test("not another structure's toFun", () {

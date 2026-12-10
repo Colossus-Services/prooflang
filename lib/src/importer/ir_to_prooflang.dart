@@ -971,15 +971,18 @@ final class ImportPrinter {
   }
 
   /// Whether [argument]'s declared type at its arguments
-  /// ([_declaredTypeAt]) and [parameter] mention different type synonyms
-  /// (since 0.103.0): `⇑f : OrderDual(α) → OrderDual(β)` passed where
+  /// ([_declaredTypeAt]) and [parameter] differ (compared canonically)
+  /// where either mentions a type synonym (since 0.103.0; where, not only
+  /// which: `OrderDual(α) → β` against `α → OrderDual(β)` differs too):
+  /// `⇑f : OrderDual(α) → OrderDual(β)` passed where
   /// Lean's term has `InfHom.mk`'s `toFun : α → β` at its implicits `α`,
   /// `β` (`InfHom.dual`'s inverse, built from `f: SupHom(αᵒᵈ, βᵒᵈ)`), or
   /// `⇑f : α → β` where `SupHom.mk`'s is at `αᵒᵈ`, `βᵒᵈ` (its function).
   /// Read bare, the elaborator would solve those implicits from the
   /// argument's type, at or without the synonym (`OrderDual(α)`, whose
   /// `Min` is `α`'s `Max`); ascribed at the parameter's type, they are
-  /// Lean's. For [_argument].
+  /// Lean's. A difference that involves no synonym is left bare, as
+  /// before. For [_argument].
   bool _synonymDeclaredOtherwise(
     IrTerm parameter,
     IrTerm argument,
@@ -987,18 +990,16 @@ final class ImportPrinter {
   ) {
     final declared = _declaredTypeAt(argument, scope);
     if (declared == null) return false;
-    Set<ConstRef> synonyms(IrTerm t) {
-      final found = <ConstRef>{};
+    bool mentionsSynonym(IrTerm t) {
+      var found = false;
       visitTerm(t, (x, _) {
-        if (x is IrConst && scope.isSynonym(x.ref)) found.add(x.ref);
+        if (x is IrConst && scope.isSynonym(x.ref)) found = true;
       });
       return found;
     }
 
-    final inParameter = synonyms(parameter);
-    final inDeclared = synonyms(declared);
-    return inParameter.length != inDeclared.length ||
-        !inParameter.containsAll(inDeclared);
+    return (mentionsSynonym(parameter) || mentionsSynonym(declared)) &&
+        Canonical.term(parameter) != Canonical.term(declared);
   }
 
   /// For each binder of [type] read as a function (`∀`, Π, `→`, since

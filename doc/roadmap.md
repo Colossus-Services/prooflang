@@ -652,16 +652,17 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   ascribed with it. The Lean backend states such an argument with `show`
   at its parameter's type.
 - `Order.Hom.Lattice`: 118 theorems (the `dual_symm_apply_toFun`
-  lemmas). `Logic.Equiv.Set`: 91. `Data.Set.Image`: 311. 3483 theorems
-  across 24 modules.
+  lemmas). `Logic.Equiv.Set`: 91. `Data.Set.Image`: 312, every theorem.
+  3484 theorems across 24 modules.
 
 **Remaining:**
-- a function left to search at a type synonym: the checker unfolds
-  `OrderDual(α)` to `α` where it compares types, so `min` at `α` meets
-  `min` at `OrderDual(α)`, whose instances Lean's search tells apart
-  (`max` at `α`'s, by `OrderDual.instMin`). 0.103.0's dual reading
-  guards its own case; the comparison of the type arguments of `min`,
-  `max`, `≤` and `<` at instance transparency is what would close it
+- an operator left to search at a type synonym: the checker unfolds
+  `OrderDual(α)` to `α` where it compares types. 0.103.0 refuses `max`
+  and `min` at types written under a different parity of `OrderDual`s,
+  but not a type still unknown that a later constraint fixes at the
+  order dual, nor `≤` and `<` (whose type the IR does not write);
+  comparing the operators' types at instance transparency is what would
+  close it
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance where no form states it (`≤` on
   a subtype, `Subtype.le`, whose instance the checker would have to
