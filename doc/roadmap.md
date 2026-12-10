@@ -515,8 +515,10 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - Output parameters recorded: `import-lean` keeps Lean's `outParam` in an
   extern class's parameters (`outParam(T)`, read and hashed as `T`), and a
   stated instance is given once the class's inputs are known, as Lean's
-  rule is, instead of 0.92.0's first-argument approximation (kept for the
-  prelude's classes, which carry no marks). No suite count changed.
+  rule is, instead of 0.92.0's first-argument approximation (kept for a
+  class with no mark: the prelude's, or a hand-written one). Not
+  `semiOutParam` (an input to Lean's search) nor an instance binder's
+  mark. No suite count changed.
 
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an

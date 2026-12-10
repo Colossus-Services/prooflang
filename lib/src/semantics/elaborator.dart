@@ -4745,11 +4745,12 @@ final class _ModuleElaborator {
   /// every stated instance did before 0.92.0 its call. For
   /// [_flushReadyInstances].
   ///
-  /// Since 0.95.0 exactly, for a class whose parameters' types say which
-  /// are outputs (an `extern class`, `α: outParam(Sort(v))`): ready once
-  /// every argument that is no output is solved, as Lean's rule is. The
-  /// first-argument approximation stays for the prelude's classes, which
-  /// carry no such marks.
+  /// Since 0.95.0 exactly, for a class whose parameters' types mark its
+  /// outputs (an `extern class` with `α: outParam(Sort(v))`, as an import
+  /// writes Lean's): ready once every argument that is no output is solved,
+  /// as Lean's rule is. A class with no mark (a prelude class, or an
+  /// `extern class` written without them) keeps the first-argument
+  /// approximation: no mark is no evidence that it has no outputs.
   bool _isReady(IrTerm type) {
     final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(type)));
     if (args.isEmpty) return false;
@@ -4757,13 +4758,18 @@ final class _ModuleElaborator {
     if (head is IrConst && !head.ref.isStd) {
       if (env[head.ref]?.type case final classType?) {
         final inputs = <IrTerm>[];
+        var marked = false;
         var t = classType;
         for (final a in args) {
           if (t is! IrPi) break;
-          if (!_isOutParam(t.binder.type)) inputs.add(a);
+          if (_isOutParam(t.binder.type)) {
+            marked = true;
+          } else {
+            inputs.add(a);
+          }
           t = t.body;
         }
-        return inputs.every(solved);
+        if (marked) return inputs.every(solved);
       }
     }
     return solved(args.first);

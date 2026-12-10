@@ -307,7 +307,9 @@ final class Unifier {
     }
   }
 
-  /// The prelude's `outParam`, which [whnf] reads through (since 0.95.0).
+  /// The prelude's `outParam` (`Prelude.outParam.ref`), which [whnf] reads
+  /// through (since 0.95.0); spelled here because the types layer may not
+  /// import the prelude's.
   static const _outParam = ConstRef.std('outParam');
 
   /// Weak-head normal form: resolves assigned metavariables at the head and

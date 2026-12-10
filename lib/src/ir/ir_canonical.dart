@@ -98,7 +98,8 @@ abstract final class Canonical {
     }
   }
 
-  /// The prelude's `outParam`, for [_rewriteTop].
+  /// The prelude's `outParam` (`Prelude.outParam.ref`), for [_rewriteTop];
+  /// spelled here because the IR layer may not import the prelude's.
   static const _outParam = ConstRef.std('outParam');
 }
 
