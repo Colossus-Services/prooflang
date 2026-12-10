@@ -611,9 +611,21 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - `Logic.Equiv.Basic`: 131 theorems. `Order.Hom.Basic`: 259. 3358
   theorems across 23 modules.
 
+**Done in 0.101.0:**
+- The checker: an operator (`a ≤ b`, `a < b`, its instance left to
+  Lean's search) meets its form at any stated instance (`le{i}(a, b)`);
+  two forms meet only at the same instance.
+- `import-lean`: an argument whose declared type is a synonym, at a
+  parameter whose type mentions implicits (`RelIso(r, s)`), is ascribed
+  with that type at Lean's arguments.
+- `Order.Hom.Basic`: 262 theorems (`OrderIso.ofUnique`'s 3). 3361
+  theorems across 23 modules.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
-  operator unfolded through its instance (`≤` on a subtype), instance
+  operator unfolded through its instance where no form states it (`≤` on
+  a subtype, `Subtype.le`, whose instance the checker would have to
+  find), instance
   search at a local family (`Function.update`'s `DecidableEq(α)`)
 - an equivalence written out whose proofs do not read back
   (`Equiv.trans`: `e.toFun` against `⇑e`; two proofs of one proposition,

@@ -1,3 +1,27 @@
+## 0.101.0
+
+Operators through their instances: 3361 theorems across 23 modules
+(3358), each verified by Lean.
+
+- **An operator meets its form at a stated instance** (the checker):
+  `a ≤ b` leaves its instance to Lean's search, which the checker does
+  not run, so it meets `le{i}(a, b)` whatever `i` is, as an instance
+  hole does; `<` and `lt{i}` likewise. Only against the operator itself:
+  two forms at different instances still do not meet. `OrderIso`'s
+  unfolding (`RelIso(λ x y ↦ x ≤ y, …)`) now meets
+  `OrderIso.ofUnique`'s `le{PreorderToLE{p}}`.
+- **A synonym-typed argument at a parameter mentioning implicits is
+  ascribed with that parameter's type** (`import-lean`): `RelIso.symm`'s
+  `(f : RelIso r s)` given `OrderIso.ofUnique α β`, of type `OrderIso`,
+  is printed `(OrderIsoOfUnique(…): RelIso(le{…}, le{…}))`. Read bare,
+  the checker solved `r` and `s` from the synonym's unfolding (the
+  operator), where Lean's term states them at an instance; 0.98.0's rule
+  covered only a parameter whose type is the implicit itself.
+- `Mathlib.Order.Hom.Basic`: 262 theorems (259), `OrderIso.ofUnique`'s
+  `_apply`, `_symm_apply` and `_toEquiv`. Left (1):
+  `ofSurjective_symm_apply`.
+- Tests.
+
 ## 0.100.0
 
 Equivalences written out, and the reductions Lean's `whnf` makes on

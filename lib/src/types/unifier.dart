@@ -564,6 +564,18 @@ final class Unifier {
       meta.rollback(mark);
     }
     if (!flex && viaNotMem()) return true;
+    // An operator meets its form at a stated instance (since 0.101.0):
+    // `a ≤ b` leaves its instance to Lean's search, as a hole does, so it
+    // meets `le{i}(a, b)` whatever `i` (`OrderIso`'s unfolding, `RelIso(x
+    // ≤ y, …)`, against `OrderIso.ofUnique`'s `le{PreorderToLE{p}}`). Only
+    // against the operator itself: two forms meet as they are, their
+    // instances compared.
+    final xOperator = _operatorOfForm(x, y);
+    final yOperator = xOperator == null ? _operatorOfForm(y, x) : null;
+    if (xOperator != null || yOperator != null) {
+      if (_unify(xOperator ?? x, yOperator ?? y)) return true;
+      meta.rollback(mark);
+    }
     // `¬p` is `p → False` (since 0.78.0), Lean's definition of `Not`, as a
     // hypothesis of either type meets the other (`NonemptyElim(H)`, a
     // `(∀ x: α: False) → False`, where `¬(∀ x: α: False)` is expected).
@@ -687,6 +699,30 @@ final class Unifier {
       }
     }
     return null;
+  }
+
+  /// The prelude's operator forms at an instance (`le{i}(a, b)`, `lt{i}(a,
+  /// b)`: Lean's `LE.le`, `LT.lt`), by the operator each is. For
+  /// [_operatorOfForm].
+  static final _operatorForms = {
+    ConstRef.std('LE.le'): IrBinaryOp.le,
+    ConstRef.std('LT.lt'): IrBinaryOp.lt,
+  };
+
+  /// [form] (`le{i}(a, b)`: an operator's form applied to its type, its
+  /// instance and both operands, [_operatorForms]) as the operator `a ≤ b`
+  /// when [other] is that operator; null otherwise (since 0.101.0). The
+  /// operator leaves its instance to Lean's search, which the checker does
+  /// not run: like a hole, it is taken to agree with any stated instance.
+  /// For [_unify]'s fallback.
+  static IrTerm? _operatorOfForm(IrTerm form, IrTerm other) {
+    if (other is! IrBinary) return null;
+    final (head, args) = appSpine(form);
+    // {α} [self] (a) (b)
+    if (head is! IrConst || args.length != 4) return null;
+    final op = _operatorForms[head.ref];
+    if (op == null || op != other.op) return null;
+    return IrBinary(op, args[2], args[3], span: form.span);
   }
 
   /// [negation] (`¬p`) as the arrow `p → False` in [other]'s form — an

@@ -646,6 +646,102 @@ void main() {
     expect(outcome.source, contains('FooPick((n: ℕ))'));
   });
 
+  test('an argument of a synonym type, at a parameter mentioning '
+      'implicits, is ascribed with the parameter (0.101.0)', () {
+    // inductive Foo.Rel {α : Type} (r : α → α → Prop) : Type;
+    // abbrev Foo.Syn (α : Type) := @Foo.Rel α (fun x y => x = y);
+    // axiom Foo.mk (α : Type) : Foo.Syn α;
+    // axiom Foo.flip {α : Type} {r : α → α → Prop} (f : Foo.Rel r) :
+    //   Foo.Rel r;
+    // theorem ∀ α, Foo.flip (Foo.mk α) = Foo.flip (Foo.mk α). Read bare,
+    // `FooFlip(FooMk(α))` solves `r` from the synonym's unfolding; Lean's
+    // term states it (`RelIso.symm (OrderIso.ofUnique α β)`, whose `r` is
+    // `le{PreorderToLE{p}}` where `OrderIso`'s unfolding has `x ≤ y`).
+    final one = {
+      'k': 'succ',
+      'l': {'k': 'zero'},
+    };
+    final type = {'k': 'sort', 'l': one};
+    Map<String, Object?> eq(Object t, Object a, Object b) => app(
+      {
+        'k': 'const',
+        'n': 'Eq',
+        'ls': [one],
+      },
+      [t, a, b],
+    );
+    // `fun x y => x = y` at `α` (bound [alpha] levels out).
+    Map<String, Object?> equality(int alpha) => lam(
+      'x',
+      bvar(alpha),
+      lam('y', bvar(alpha + 1), eq(bvar(alpha + 2), bvar(1), bvar(0))),
+    );
+    final relation = pi('x', bvar(0), pi('y', bvar(1), prop));
+    final rel = decl(
+      'Foo.Rel',
+      'inductive',
+      pi('α', type, pi('r', relation, type), 'implicit'),
+      levels: const [],
+    );
+    final syn = decl(
+      'Foo.Syn',
+      'definition',
+      pi('α', type, type),
+      value: lam('α', type, app(c('Foo.Rel'), [bvar(0), equality(0)])),
+      levels: const [],
+      reducible: true,
+    );
+    final mk = decl(
+      'Foo.mk',
+      'axiom',
+      pi('α', type, app(c('Foo.Syn'), [bvar(0)])),
+      levels: const [],
+    );
+    final flip = decl(
+      'Foo.flip',
+      'axiom',
+      pi(
+        'α',
+        type,
+        pi(
+          'r',
+          relation,
+          pi(
+            'f',
+            app(c('Foo.Rel'), [bvar(1), bvar(0)]),
+            app(c('Foo.Rel'), [bvar(2), bvar(1)]),
+          ),
+          'implicit',
+        ),
+        'implicit',
+      ),
+      levels: const [],
+    );
+    final flipped = app(c('Foo.flip'), [
+      bvar(0),
+      equality(0),
+      app(c('Foo.mk'), [bvar(0)]),
+    ]);
+    final t = decl(
+      'Foo.t',
+      'theorem',
+      pi(
+        'α',
+        type,
+        eq(app(c('Foo.Rel'), [bvar(0), equality(0)]), flipped, flipped),
+      ),
+      levels: const [],
+    );
+    final m = convert([t], [rel, syn, mk, flip]);
+    expect(m.problems, isEmpty);
+    final outcome = importAndCheck(m);
+    expect(outcome.mismatches, isEmpty, reason: outcome.source);
+    expect(
+      outcome.source,
+      contains('FooFlip((FooMk(α): FooRel((λ x: α ↦ λ y: α ↦ x = y))))'),
+    );
+  });
+
   test('…on the f(a){i} path too, and not at a proposition', () {
     // abbrev Foo.Same (α : Sort u_1) := α; class Foo.C (α : Sort u_1);
     // axiom Foo.pickI {α : Sort u_1} (a : α) [Foo.C α] : α;

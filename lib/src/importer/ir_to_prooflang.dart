@@ -855,8 +855,66 @@ final class ImportPrinter {
           return printed;
         }
       }
+      return printed;
+    }
+    // The parameter's type mentions earlier implicit parameters (`RelIso(r,
+    // s)`, since 0.101.0) and the argument's declared type is a synonym of
+    // another head (`OrderIso(α, β)`): the elaborator would solve `r` and
+    // `s` from the synonym's unfolding (`λ x y ↦ x ≤ y`, the operator)
+    // where Lean's term has them as written (`le{PreorderToLE{p}}`, at the
+    // instance it states: `RelIso.symm (OrderIso.ofUnique α β)`). The
+    // argument is ascribed at the parameter's type at Lean's arguments.
+    final parameter = _parameterTypeAt(head.ref, args, i, scope);
+    if (parameter != null &&
+        _mentionsImplicitBefore(type.binder.type, infos) &&
+        !_mentionsHole(parameter)) {
+      final (parameterHead, _) = appSpine(parameter);
+      if (parameterHead is IrConst &&
+          _unfoldsDeclaredSynonym(parameterHead.ref, args[i], scope)) {
+        try {
+          return AscriptionExpr(_s, printed, _expr(parameter, scope));
+        } on UnprintableIrError {
+          return printed;
+        }
+      }
     }
     return printed;
+  }
+
+  /// [ref]'s parameter [i]'s type at [args] (its earlier parameters given
+  /// their values), β-reduced; null when its declared type has no such
+  /// parameter. For [_argument].
+  IrTerm? _parameterTypeAt(
+    ConstRef ref,
+    List<IrTerm> args,
+    int i,
+    _Scope scope,
+  ) {
+    var type = scope.declaredType(ref);
+    for (var k = 0; k < i; k++) {
+      if (type is! IrPi) return null;
+      type = instantiate(type.body, args[k]);
+    }
+    if (type is! IrPi) return null;
+    return betaReduce(type.binder.type);
+  }
+
+  /// Whether [type] (a parameter's, under the [infos] of the parameters
+  /// before it, outermost first) mentions one of those that is implicit
+  /// (`{r}` in `RelIso(r, s)`). For [_argument].
+  static bool _mentionsImplicitBefore(IrTerm type, List<BinderInfo> infos) {
+    var found = false;
+    visitTerm(type, (x, depth) {
+      if (x case IrBVar(:final index) when index >= depth) {
+        final k = infos.length - 1 - (index - depth);
+        if (k >= 0 &&
+            (infos[k] == BinderInfo.implicit ||
+                infos[k] == BinderInfo.strictImplicit)) {
+          found = true;
+        }
+      }
+    });
+    return found;
   }
 
   /// Whether [argument] is a constant applied whose declared type at its
