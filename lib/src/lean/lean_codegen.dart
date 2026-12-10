@@ -2109,6 +2109,16 @@ final class _ModuleWriter {
         when (motiveParameter(type) ?? args.length) < args.length) {
       return true;
     }
+    // An imported extern given a family implicit as a λ (since 0.105.0):
+    // `@Fin.insertNth n (fun _ => Option (Fin n)) i none some a`, whose
+    // `α` Lean does not recover from the expected type (it postpones `?α
+    // a` against `Option (Fin n)` and fails), with explicit arguments too
+    // ([_givesLambdaFamily]).
+    if (gen.externOf(head.ref)?.leanModule != null &&
+        !_isClassField(head.ref) &&
+        _givesLambdaFamily(head.ref, args)) {
+      return true;
+    }
     if (_explicitArgs(head.ref, args).isNotEmpty) return false;
     var type = gen.typeOf(head.ref);
     var instanceHole = false;
@@ -2146,6 +2156,29 @@ final class _ModuleWriter {
       return true;
     }
     return !instanceHole || family || appliedFurther;
+  }
+
+  /// Whether [args] give [ref] a family implicit (a parameter of a
+  /// function type, `{α : Fin (n + 1) → Sort u}`) as a λ, and no implicit
+  /// hole (an `@` form would have to write one `_`, which Lean then must
+  /// infer all the same). For [_needsExplicitForm].
+  bool _givesLambdaFamily(ConstRef ref, List<IrTerm> args) {
+    var type = gen.typeOf(ref);
+    var lambda = false;
+    for (final a in args) {
+      if (type is! IrPi) break;
+      final info = type.binder.info;
+      final implicit =
+          info == BinderInfo.implicit || info == BinderInfo.strictImplicit;
+      if (implicit && a is IrHole) return false;
+      if (implicit &&
+          a is IrLam &&
+          _withoutOutParam(type.binder.type) is IrPi) {
+        lambda = true;
+      }
+      type = type.body;
+    }
+    return lambda;
   }
 
   /// [type] without an `outParam(…)` mark around it (since 0.95.0: an

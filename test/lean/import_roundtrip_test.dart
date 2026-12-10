@@ -374,6 +374,15 @@ void main() {
     // α}(i)`: `Pi.evalLatticeHom_apply`, `coe_evalLatticeHom`). Not (2):
     // the primed composition lemmas, `⇑(f.comp g)` against `⇑f ∘ ⇑g`.
     'Mathlib.Order.Hom.Lattice': (theorems: 122, definitions: 0),
+    // Since 0.105.0, the 25th module: equivalences of `Fin`. A numeral's
+    // instance built only from what its type mentions is the one search
+    // builds again (`(0 : Fin (n + 1))` at `Fin.instOfNat (n + 1) …`:
+    // `finSuccEquiv_zero` and 5 more). Not (8): `Int.divModEquiv`'s 2 (an
+    // integer coercion with no ProofLang spelling), and 6 of `Fin 2`'s
+    // (`prodEquivPiFinTwo` and its lemmas, `Fin.preimage_apply_01_prod`
+    // and its primed form, `finTwoArrowEquiv_symm_apply`), self-check
+    // mismatches.
+    'Mathlib.Logic.Equiv.Fin.Basic': (theorems: 63, definitions: 4),
   };
 
   group('round trip', skip: skip, () {

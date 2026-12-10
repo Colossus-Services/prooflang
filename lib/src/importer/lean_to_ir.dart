@@ -674,6 +674,45 @@ final class LeanToIr {
     return go(e, 0);
   }
 
+  /// Whether every variable of the declaration's that the Lean term
+  /// [instance] mentions, the [carrier] type mentions too (since
+  /// 0.105.0): `Fin.instOfNat (n + 1) (NeZero.succ …)` at `Fin (n + 1)`,
+  /// whose `n` the carrier gives, so search at the carrier builds the
+  /// instance again (the generated Lean's `(0 : Fin (n + 1))`). A
+  /// variable bound inside [instance] does not count. For [_app]'s
+  /// numerals.
+  static bool _mentionsOnlyCarrier(LeanExpr instance, LeanExpr carrier) {
+    // The declaration's variables [e] mentions, as indices at depth 0.
+    Set<int> loose(LeanExpr e) {
+      final found = <int>{};
+      void go(LeanExpr x, int depth) {
+        switch (x) {
+          case LeanBVar(:final index) when index >= depth:
+            found.add(index - depth);
+          case LeanApp(:final fn, :final arg):
+            go(fn, depth);
+            go(arg, depth);
+          case LeanLam(:final type, :final body) ||
+              LeanPi(:final type, :final body):
+            go(type, depth);
+            go(body, depth + 1);
+          case LeanLet(:final type, :final value, :final body):
+            go(type, depth);
+            go(value, depth);
+            go(body, depth + 1);
+          case LeanProj(:final target):
+            go(target, depth);
+          default:
+        }
+      }
+
+      go(e, 0);
+      return found;
+    }
+
+    return loose(carrier).containsAll(loose(instance));
+  }
+
   /// Whether [s] has an instance family (`[inst : ∀ i, LE (β i)]`, a binder
   /// whose type is a Π ending in a class) that the instance term [e] does
   /// not use, of a class that may provide an operator (not a proposition
@@ -786,6 +825,7 @@ final class LeanToIr {
     IrTerm carrier,
     _Scope s, {
     Set<String>? providers,
+    bool fromCarrier = false,
   }) {
     final missed = _operatorInstanceMissed(
       lean,
@@ -793,6 +833,7 @@ final class LeanToIr {
       carrier,
       s,
       providers: providers,
+      fromCarrier: fromCarrier,
     );
     if (missed != null) {
       throw _Unsupported('$missed: which one is not stated in ProofLang');
@@ -802,15 +843,20 @@ final class LeanToIr {
   /// Why search may not find [instance], the instance argument of the
   /// operator [lean] at [carrier], or null when it finds it: the checks
   /// of [_refuseOperatorInstance], which refuses on them, and
-  /// [_atStatedInstance], which states the instance instead.
+  /// [_atStatedInstance], which states the instance instead. With
+  /// [fromCarrier] (since 0.105.0: the instance mentions only what the
+  /// carrier does, [_mentionsOnlyCarrier]), an instance built from the
+  /// arguments is one search builds again at the carrier, and only the
+  /// competing-binder check applies.
   String? _operatorInstanceMissed(
     String lean,
     LeanExpr instance,
     IrTerm carrier,
     _Scope s, {
     Set<String>? providers,
+    bool fromCarrier = false,
   }) {
-    if (_builtFromArguments(instance, s)) {
+    if (!fromCarrier && _builtFromArguments(instance, s)) {
       return '$lean at an instance built from the arguments';
     }
     final used = <int>{};
@@ -2364,6 +2410,10 @@ final class LeanToIr {
             arg(0),
             s,
             providers: {..._additiveClasses, ..._multiplicativeClasses},
+            // A numeral's instance built only from what its type mentions
+            // (since 0.105.0): `(0 : Fin (n + 1))` at `Fin.instOfNat (n + 1)
+            // …`, which search at `Fin (n + 1)` builds again.
+            fromCarrier: _mentionsOnlyCarrier(args[2], args[0]),
           );
           return IrNatLit(n.value, arg(0));
         });

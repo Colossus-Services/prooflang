@@ -1463,4 +1463,113 @@ void main() {
       expect(m.externs.map((e) => e.leanName), ['Foo.U']);
     });
   });
+
+  group('0.105.0: a numeral whose instance its type determines', () {
+    final one = {
+      'k': 'succ',
+      'l': {'k': 'zero'},
+    };
+    final type = {'k': 'sort', 'l': one};
+    final typeU = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'param', 'n': 'u'},
+      },
+    };
+    final zero = {'k': 'nat', 'v': '0'};
+    // Lean's `Nat`, `class OfNat (α : Type u) (n : ℕ)` and `OfNat.ofNat`.
+    final nat = decl('Nat', 'inductive', type, levels: const []);
+    final ofNat = decl(
+      'OfNat',
+      'inductive',
+      pi('α', typeU, pi('n', c('Nat'), typeU)),
+      levels: const ['u'],
+    );
+    final ofNatOfNat = decl(
+      'OfNat.ofNat',
+      'definition',
+      pi(
+        'α',
+        typeU,
+        pi(
+          'n',
+          c('Nat'),
+          pi(
+            'self',
+            app(c('OfNat', ['u']), [bvar(1), bvar(0)]),
+            bvar(2),
+            'instImplicit',
+          ),
+        ),
+        'implicit',
+      ),
+      levels: const ['u'],
+    );
+    // axiom Foo.T (n : ℕ) : Type, as `Fin`; axiom Foo.zero (n m : ℕ) :
+    // OfNat (Foo.T n) 0, an instance of its own (`m` unused by the type).
+    final t = decl('Foo.T', 'axiom', pi('n', c('Nat'), type), levels: const []);
+    Map<String, Object?> tOf(Object n) => app(c('Foo.T'), [n]);
+    final zeroInstance = decl(
+      'Foo.zero',
+      'axiom',
+      pi(
+        'n',
+        c('Nat'),
+        pi('m', c('Nat'), app(c('OfNat', ['0']), [tOf(bvar(1)), zero])),
+      ),
+      levels: const [],
+    );
+
+    /// `∀ n m : ℕ, (0 : T n) = (0 : T n)`, its numerals at `Foo.zero n
+    /// [instanceArg]` (`m` at 0, `n` at 1).
+    ImportedModule imported(Object instanceArg) {
+      final numeral = app(c('OfNat.ofNat', ['0']), [
+        tOf(bvar(1)),
+        zero,
+        app(c('Foo.zero'), [bvar(1), instanceArg]),
+      ]);
+      final theorem = decl(
+        'Foo.t',
+        'theorem',
+        pi(
+          'n',
+          c('Nat'),
+          pi(
+            'm',
+            c('Nat'),
+            app(
+              {
+                'k': 'const',
+                'n': 'Eq',
+                'ls': [one],
+              },
+              [tOf(bvar(1)), numeral, numeral],
+            ),
+          ),
+        ),
+        levels: const [],
+      );
+      return convert([theorem], [nat, ofNat, ofNatOfNat, t, zeroInstance]);
+    }
+
+    test('is read as the numeral at that type', () {
+      // `Foo.zero n n`: only `n`, which `T n` mentions (`Fin.instOfNat (n
+      // + 1) …` at `Fin (n + 1)`).
+      final m = imported(bvar(1));
+      expect(m.problems, isEmpty);
+      final outcome = importAndCheck(m);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('(0: FooT(n))'));
+    });
+
+    test('not one that mentions what the type does not', () {
+      // `Foo.zero n m`: search at `T n` would not build it from `m`.
+      final m = imported(bvar(0));
+      expect(
+        m.problems.map((p) => p.message).join('\n'),
+        contains('built from the arguments'),
+      );
+    });
+  });
 }

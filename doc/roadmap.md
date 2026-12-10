@@ -667,7 +667,20 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - `Order.Hom.Lattice`: 122 theorems; `Logic.Equiv.Basic`: 17
   definitions (`sigmaAssocProd`). 3488 theorems across 24 modules.
 
+**Done in 0.105.0:**
+- The importer: a numeral whose instance mentions only what its type
+  does (`(0 : Fin (n + 1))`) is read, as search at that type builds it
+  again.
+- The Lean backend: an imported extern given a family implicit as a λ
+  is written in `@` form (`Fin.insertNth`'s `α`).
+- `Logic.Equiv.Fin.Basic`, the 25th module: 63 theorems and 4
+  definitions. 3551 theorems across 25 modules.
+
 **Remaining:**
+- `Logic.Equiv.Fin.Basic`'s 8: an integer coercion (`Int.divModEquiv`,
+  `IrCoe` has no ProofLang spelling), and `Fin 2`'s self-check
+  mismatches (`prodEquivPiFinTwo` and its lemmas,
+  `Fin.preimage_apply_01_prod`, `finTwoArrowEquiv_symm_apply`)
 - the primed composition lemmas of `Order.Hom.Lattice`
   (`LatticeHom.coe_comp_inf_hom'`): `⇑(f.comp g)` against `⇑f ∘ ⇑g`,
   through `LatticeHom.comp`'s unfolding and the coercion's parent
