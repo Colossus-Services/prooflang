@@ -144,6 +144,18 @@ final class _ModuleWriter {
   /// The declaration being written, for self-references in recursion.
   ConstRef? _current;
 
+  /// The first name component of each of the module's declarations
+  /// (`id`, of `OrderHom.id` imported as `Imported.id`), resolved once from
+  /// [module] (since 0.98.0). Inside the module's namespace, Lean resolves
+  /// a global of that name to the module's own declaration, so [_const]
+  /// qualifies the global (`_root_.id`), as it does for a local.
+  /// Not an extern's: it declares nothing in Lean (a comment), its uses
+  /// are the Lean constant itself.
+  late final Set<String> _moduleNamesResolved = {
+    for (final d in module.decls)
+      if (d is! IrExtern) d.ref.name.split('.').first,
+  };
+
   _ModuleWriter(this.gen, this.module, this.sourcePath);
 
   int get _nextLine => _lines.length + 1;
@@ -2056,40 +2068,41 @@ final class _ModuleWriter {
     _ => false,
   };
 
-  /// A project (or extern) constant applied only to implicit arguments,
-  /// all of them known (no holes): Lean could not infer them — nothing
-  /// explicit mentions them — so the application is written `@f a₁ … aₙ`.
-  /// Std constants are left to Lean (their instance arguments are holes,
-  /// and the expected type determines the rest).
-  ///
-  /// Since 0.69.0 an instance argument may be a hole (Lean synthesizes it
-  /// in the `@` form too) when an implicit argument is a family (its
-  /// parameter a function type): `@uniqueElim α _ (fun _ => β)`, whose
-  /// `β : α → Sort` Lean's unifier does not recover from the expected type
-  /// `β → α → β` (`?β default =?= β`). A first-order implicit (a class
-  /// field's `α`) it does, and is left to it, as before.
-  ///
-  /// With [appliedFurther] ([t] is a call at its own arity that more
-  /// arguments follow: `pick` in `pick 3`), instance holes are taken
-  /// whatever the implicits: Lean elaborates no argument of a function
-  /// whose type it does not know yet, so the expected type would come too
-  /// late.
-  /// [type] without an `outParam(…)` mark around it (since 0.95.0: an
-  /// imported class or projection's output parameter keeps Lean's mark,
-  /// which reads as its argument). For [_needsExplicitForm]'s family test.
-  static IrTerm _withoutOutParam(IrTerm type) {
-    if (type case IrApp(fn: IrConst(:final ref), :final arg)
-        when ref == Prelude.outParam.ref) {
-      return arg;
-    }
-    return type;
+  /// Whether [ref] is a field of a class of the project (`MyMonoid.unit`,
+  /// the only dotted user names, [LeanNames.declaration]): its instance
+  /// argument fixes its carrier in Lean. For [_needsExplicitForm], which
+  /// leaves those to Lean as before 0.98.0.
+  bool _isClassField(ConstRef ref) {
+    final parts = ref.name.split('.');
+    if (parts.length != 2) return false;
+    final structure = gen.structureOf(ConstRef(ref.module, parts.first));
+    return structure != null &&
+        structure.isClass &&
+        structure.fields.any((f) => f.name == parts.last);
   }
 
-  bool _needsExplicitForm(IrTerm t, {bool appliedFurther = false}) {
+  /// A project (or extern) constant applied only to implicit arguments,
+  /// all of them known (no holes but instances): Lean could not infer them
+  /// — nothing explicit mentions them — so the application is written `@f
+  /// a₁ … aₙ`, an instance argument `_` (Lean synthesizes it in the `@`
+  /// form too). Std constants are left to Lean (their instance arguments
+  /// are holes, and the expected type determines the rest).
+  ///
+  /// With an instance hole, 0.69.0 to 0.97.0 wrote the `@` form only when
+  /// an implicit was a family (`@uniqueElim α _ (fun _ => β)`, which Lean's
+  /// unifier does not recover from `β → α → β`) or the call was applied
+  /// further (`(@pick (ℕ → ℕ) _) 3`: Lean elaborates no argument of a
+  /// function whose type it does not know yet), leaving a first-order
+  /// implicit to the expected type. Since 0.98.0 always, but for a class
+  /// field ([_isClassField], whose carrier its instance gives Lean: `M.
+  /// MyMonoid.unit`, as before): the expected type may be the same unknown
+  /// (`OrderHom.dual id = id`).
+  bool _needsExplicitForm(IrTerm t) {
     final (head, args) = appSpine(t);
     if (head is! IrConst || args.isEmpty) return false;
     if (_givesInstance(head.ref, args)) return true;
     if (head.ref.isStd) return false;
+    if (_isClassField(head.ref) && args.any((a) => a is IrHole)) return false;
     // An eliminator applied to its motive (since 0.82.0): Lean's elaborator
     // would infer the motive only as `elab_as_elim` against a known
     // expected type, so it is given, with every argument by position, as
@@ -2100,24 +2113,23 @@ final class _ModuleWriter {
     }
     if (_explicitArgs(head.ref, args).isNotEmpty) return false;
     var type = gen.typeOf(head.ref);
-    var instanceHole = false;
-    var family = false;
     for (final a in args) {
       if (type is! IrPi) return !args.any((a) => a is IrHole);
-      final info = type.binder.info;
-      if (a is IrHole) {
-        if (info != BinderInfo.instance) return false;
-        instanceHole = true;
-      }
-      // A family, marked an output or not (`{β: outParam((x: α) →
-      // Sort(u))}`, as an import writes Lean's, since 0.95.0).
-      if ((info == BinderInfo.implicit || info == BinderInfo.strictImplicit) &&
-          _withoutOutParam(type.binder.type) is IrPi) {
-        family = true;
+      // Only an instance may be left to Lean (a hole); an implicit hole
+      // has no `@` form.
+      if (a is IrHole && type.binder.info != BinderInfo.instance) {
+        return false;
       }
       type = type.body;
     }
-    return !instanceHole || family || appliedFurther;
+    // Every implicit argument known, instances left to Lean: `@f α _`
+    // (since 0.98.0 whatever the implicits; before, with an instance hole,
+    // only when an implicit was a family or the call was applied further,
+    // a first-order implicit left to the expected type). The expected type
+    // may not recover it when it is itself the same unknown (`OrderHom.dual
+    // id = id`, which ProofLang states `id{α := α}`); `@f α _` is always
+    // the IR's term, and Lean still synthesizes the instance.
+    return true;
   }
 
   /// Whether [args], applied to [ref], give an instance parameter a value
@@ -2232,9 +2244,13 @@ final class _ModuleWriter {
     } else {
       return LeanNames.declaration(ref);
     }
-    // A local of the same name would capture the Lean constant: qualify it.
+    // A local of the same name would capture the Lean constant, and so
+    // would one of the module's declarations (since 0.98.0: `Imported.id`
+    // for Lean's `id`): qualify it.
     final short = leanName.split('.').first;
-    return s.contains(short) ? '_root_.$leanName' : leanName;
+    return s.contains(short) || _moduleNamesResolved.contains(short)
+        ? '_root_.$leanName'
+        : leanName;
   }
 
   String _term(IrTerm t, _Scope s) {
@@ -2272,7 +2288,7 @@ final class _ModuleWriter {
           final ownArgs = args.sublist(0, arity);
           final own = mkApps(head, ownArgs);
           final rest = [for (final a in args.sublist(arity)) _arg(a, s)];
-          if (_needsExplicitForm(own, appliedFurther: true)) {
+          if (_needsExplicitForm(own)) {
             final all = [for (final a in ownArgs) _arg(a, s)].join(' ');
             return ['(@${_const(head.ref, s)} $all)', ...rest].join(' ');
           }

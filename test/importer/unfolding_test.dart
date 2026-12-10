@@ -594,6 +594,58 @@ void main() {
     expect(outcome.source, contains('FooPick((n: FooSame(ℕ)))'));
   });
 
+  test('an argument of a synonym type, at its unfolding, is ascribed with '
+      'that (0.98.0)', () {
+    // The reverse: theorem ∀ n : Foo.Same Nat, @Foo.pick Nat n = n. Read
+    // bare, `FooPick(n)` would solve `α` from `n`'s type, `FooSame(ℕ)`;
+    // ascribed, `(n: ℕ)`, it is Lean's `Nat` (`OrderIso.ofSurjective_apply`'s
+    // `f: OrderEmbedding(α, β)` where the coercion has `RelEmbedding(…)`).
+    final same = decl(
+      'Foo.Same',
+      'definition',
+      pi('α', sort('u_1'), sort('u_1')),
+      value: lam('α', sort('u_1'), bvar(0)),
+      levels: const ['u_1'],
+      reducible: true,
+    );
+    final pick = decl(
+      'Foo.pick',
+      'axiom',
+      pi('α', sort('u_1'), pi('a', bvar(0), bvar(1)), 'implicit'),
+      levels: const ['u_1'],
+    );
+    final one = {
+      'k': 'succ',
+      'l': {'k': 'zero'},
+    };
+    final t = decl(
+      'Foo.t',
+      'theorem',
+      pi(
+        'n',
+        app(c('Foo.Same'), [c('Nat')]),
+        app(
+          {
+            'k': 'const',
+            'n': 'Eq',
+            'ls': [one],
+          },
+          [
+            c('Nat'),
+            app(c('Foo.pick'), [c('Nat'), bvar(0)]),
+            bvar(0),
+          ],
+        ),
+      ),
+      levels: const [],
+    );
+    final m = convert([t], [same, pick]);
+    expect(m.problems, isEmpty);
+    final outcome = importAndCheck(m);
+    expect(outcome.mismatches, isEmpty, reason: outcome.source);
+    expect(outcome.source, contains('FooPick((n: ℕ))'));
+  });
+
   test('…on the f(a){i} path too, and not at a proposition', () {
     // abbrev Foo.Same (α : Sort u_1) := α; class Foo.C (α : Sort u_1);
     // axiom Foo.pickI {α : Sort u_1} (a : α) [Foo.C α] : α;

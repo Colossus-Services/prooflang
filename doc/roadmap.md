@@ -559,6 +559,24 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   (`self_comp_ofInjective_symm`, `Equiv.Set.sep`). 3093 theorems across
   22 modules.
 
+**Done in 0.98.0:**
+- A coercion of any bundled map (`Equiv`, `OrderHom`, `RelHom`,
+  `RelEmbedding`, `RelIso`, `OrderEmbedding`, `OrderIso`,
+  `Function.Embedding`) takes its `α` and family from the map's instance,
+  at each argument and after the last, in both directions (a stated
+  family solves `F`'s arguments).
+- `import-lean`: a map whose declared type is a synonym (`OrderIso`) is
+  ascribed at the unfolded type Lean's coercion has (`RelIso(…, ≤, ≤)`),
+  a local's too.
+- The Lean backend: a call at implicit and instance arguments only is in
+  `@` form whatever its implicits (a class field's aside), and a Lean
+  constant named as one of the module's declarations is `_root_`-
+  qualified (Mathlib's `id` beside an imported `OrderHom.id`).
+- `Order.Hom.Basic`, the 23rd module: 257 theorems and 17 definitions.
+  Left (6): a subtype's predicate solved as a constant λ, a coercion
+  through `RelEmbedding.toEmbedding`, `ofUnique`'s 3 at `Preorder.toLE`'s
+  `≤`, and a `sizeOf` lemma. 3350 theorems across 23 modules.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of

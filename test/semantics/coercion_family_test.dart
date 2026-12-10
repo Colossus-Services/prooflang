@@ -44,7 +44,7 @@ extern EquivInstEquivLike({α: Sort(u)}, {β: Sort(v)}) → EquivLike(Equiv(α, 
 extern EquivSymm({α: Sort(u)}, {β: Sort(v)}, e: Equiv(α, β)) → Equiv(β, α) = Equiv.symm
 ''';
 
-  group('a coercion of an equivalence', () {
+  group('a coercion of a bundled map', () {
     test('takes its family from the instance, applied further', () {
       // `⇑e a (g b) : Z(g(b))`, `e: α ≃ ((b: β) → Z(b))`: the family is
       // `λ _ ↦ (b: β) → Z(b)`, as `Equiv`'s instance gives it, not `β →
@@ -52,6 +52,20 @@ extern EquivSymm({α: Sort(u)}, {β: Sort(v)}, e: Equiv(α, β)) → Equiv(β, �
       final c = compileOne('''
 $decls
 theorem t(α: Type, β: Type, Z: β → Type, e: Equiv(α, (b: β) → Z(b)), g: β → β, a: α, b: β, k: (z: Z(g(b))) → ℕ): k(DFunLikeCoe(e, a, g(b))) = 0
+''');
+      expectClean(c);
+      expect(p.term(argsOf(c, 'DFunLikeCoe')[2]), contains('(b: β) → Z(b)'));
+    });
+
+    test('of another structure than Equiv takes its family from the '
+        'instance too (0.98.0)', () {
+      // `OrderHom`'s `FunLike (α →o β) α β`, as `Equiv`'s: `⇑f a (g b)`'s
+      // family is `λ _ ↦ (b: β) → Z(b)`.
+      final c = compileOne('''
+$decls
+extern OrderHom(α: Type, β: Type) → Type = OrderHom
+
+theorem t(α: Type, β: Type, Z: β → Type, f: OrderHom(α, (b: β) → Z(b)), g: β → β, a: α, b: β, k: (z: Z(g(b))) → ℕ): k(DFunLikeCoe(f, a, g(b))) = 0
 ''');
       expectClean(c);
       expect(p.term(argsOf(c, 'DFunLikeCoe')[2]), contains('(b: β) → Z(b)'));

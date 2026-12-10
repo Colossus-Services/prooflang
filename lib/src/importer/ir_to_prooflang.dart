@@ -789,6 +789,39 @@ final class ImportPrinter {
   /// known type; elsewhere the argument is bare, as before. A synonym
   /// value with no ProofLang spelling leaves it bare too (the self-check
   /// judges it, as before 0.81.0).
+  /// Whether [argument]'s declared type is a synonym whose head is not
+  /// [valueHead] (since 0.98.0): `OrderIso.prodComm : OrderIso(α × β, β ×
+  /// α)` passed where Lean's term has the parameter at `RelIso(α × β, β ×
+  /// α, ≤, ≤)`, the synonym unfolded (a coercion's `F`, as Lean's instance
+  /// for `RelIso` gave it). Read bare, the checker would take `F` from the
+  /// argument's own type, the synonym, and the meaning would differ by
+  /// the unfolding; ascribed, it is Lean's. Only an argument headed by a
+  /// constant whose declared type ends in a synonym applied, or a bound
+  /// variable whose binder's type is one (`f: OrderEmbedding(α, β)` where
+  /// Lean has `RelEmbedding(α, β, ≤, ≤)`, `OrderIso.ofSurjective_apply`).
+  /// For [_argument].
+  bool _unfoldsDeclaredSynonym(
+    ConstRef valueHead,
+    IrTerm argument,
+    _Scope scope,
+  ) {
+    final (head, _) = appSpine(argument);
+    IrTerm? type;
+    if (head is IrBVar && head == argument) {
+      type = scope.typeOf(head.index);
+    } else if (head is IrConst) {
+      type = scope.declaredType(head.ref);
+    }
+    while (type is IrPi) {
+      type = type.body;
+    }
+    if (type == null) return false;
+    final (typeHead, _) = appSpine(type);
+    return typeHead is IrConst &&
+        typeHead.ref != valueHead &&
+        scope.isSynonym(typeHead.ref);
+  }
+
   Expr _argument(IrTerm head, List<IrTerm> args, int i, _Scope scope) {
     final printed = _expr(args[i], scope);
     if (head is! IrConst) return printed;
@@ -810,7 +843,8 @@ final class ImportPrinter {
       }
       final value = args[k];
       if (appSpine(value).$1 case IrConst(:final ref)
-          when scope.isSynonym(ref)) {
+          when scope.isSynonym(ref) ||
+              _unfoldsDeclaredSynonym(ref, args[i], scope)) {
         try {
           return AscriptionExpr(_s, printed, _expr(value, scope));
         } on UnprintableIrError {

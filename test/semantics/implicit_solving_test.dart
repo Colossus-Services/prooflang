@@ -91,4 +91,45 @@ void main() {
     expect(args.first, const IrSort(LevelParam('v')));
     expect(args.any((a) => a is IrHole), isFalse);
   });
+
+  group('the generated Lean (0.98.0)', () {
+    /// The Lean module generated for [c]'s module `M`.
+    String leanOf(Compilation c) {
+      final env = c.environment;
+      return LeanCodegen(
+        typeOf: (r) => env[r]?.type,
+        structureOf: env.structure,
+        externOf: env.extern,
+        planner: ProofPlanner(),
+      ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
+    }
+
+    test('a call at implicit and instance arguments only is in @ form', () {
+      // `Pick{α := ℕ}`, not applied further and no family: Lean cannot
+      // recover `α` from `Pick = Pick`, both sides the same unknown.
+      final c = compileOne(
+        'extern class Inh(α: Sort(u)) → Sort(max(1, u)) = Inhabited\n'
+        '\n'
+        'extern Pick({α: Sort(u)}, inst: Inh(α)) → α = Pick\n'
+        '\n'
+        'theorem t: Pick{α := ℕ} = Pick{α := ℕ}\n',
+      );
+      expectClean(c);
+      expect(leanOf(c), contains('@Pick ℕ _ = @Pick ℕ _'));
+    });
+
+    test('a Lean constant named as a declaration of the module is '
+        'qualified', () {
+      // Inside the module's namespace, `twice` would be `M.twice`.
+      final c = compileOne(
+        'extern Twice(n ∈ ℕ) → ℕ = twice\n'
+        '\n'
+        'definition twice(n ∈ ℕ) → ℕ: n + n\n'
+        '\n'
+        'theorem t: Twice(3) = twice(3)\n',
+      );
+      expectClean(c);
+      expect(leanOf(c), contains('_root_.twice 3 = M.twice 3'));
+    });
+  });
 }
