@@ -710,6 +710,15 @@ final class Unifier {
     ConstRef.std('LT.lt'): IrBinaryOp.lt,
   };
 
+  /// The prelude's function forms at an instance (`max{i}(a, b)`,
+  /// `min{i}(a, b)`: Lean's `Max.max`, `Min.min`), by the prelude function
+  /// each is written as without one (since 0.102.0). For
+  /// [_operatorOfForm].
+  static final _functionForms = {
+    ConstRef.std('Max.max'): ConstRef.std('max'),
+    ConstRef.std('Min.min'): ConstRef.std('min'),
+  };
+
   /// [form] (`le{i}(a, b)`: an operator's form applied to its type, its
   /// instance and both operands, [_operatorForms]) as the operator when
   /// [other] is it (`a ≤ b`; `b ≥ a`, Lean's `GE.ge b a`, which unfolds to
@@ -725,10 +734,29 @@ final class Unifier {
   /// takes the most recent, and the checker accepts either; no module of
   /// the suite has two. For [_unify]'s fallback.
   IrTerm? _operatorOfForm(IrTerm form, IrTerm other) {
-    if (other is! IrBinary) return null;
     final (head, args) = appSpine(form);
     // {α} [self] (a) (b)
     if (head is! IrConst || args.length != 4) return null;
+    // `min{i}(a, b)`, `max{i}(a, b)` (since 0.102.0): the prelude's `min`
+    // and `max` (`{α} → α → α → α`, their instance left to search), as
+    // `a ≤ b` is `≤`'s.
+    if (_functionForms[head.ref] case final function?) {
+      final (otherHead, otherArgs) = appSpine(other);
+      if (otherHead is! IrConst ||
+          otherHead.ref != function ||
+          otherArgs.length != 3 ||
+          !_isLocalInstance(args[1])) {
+        return null;
+      }
+      final operandType = typeOfTerm?.call(meta.instantiate(args[2]));
+      if (operandType != null && !_unify(args[0], operandType)) return null;
+      return mkApps(IrConst(function, span: head.span), [
+        args[0],
+        args[2],
+        args[3],
+      ]);
+    }
+    if (other is! IrBinary) return null;
     final op = _operatorForms[head.ref];
     if (op == null) return null;
     final IrBinaryOp written;

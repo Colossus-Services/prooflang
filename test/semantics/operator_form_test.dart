@@ -78,6 +78,52 @@ theorem t(α: Type, β: Type, p: Preorder(β), a: α, b: α, h: a ≤ b, k: (m: 
     expect(c.hasErrors, isTrue);
   });
 
+  group('min and max (0.102.0)', () {
+    // A class with `Min` and `Max` projections, as `Lattice`'s.
+    const lattice = '''
+extern class Lattice(α: Type(u)) → Type(u) = Lattice
+
+extern LatticeToMin({α: Type(u)}, self: Lattice(α)) → Min(α) = Lattice.toMin
+
+extern LatticeToMax({α: Type(u)}, self: Lattice(α)) → Max(α) = Lattice.toMax
+
+extern ConstMin({α: Type(u)}, self: Lattice(α)) → Min(α) = OrderDual.instMin
+''';
+    String passedAt(String given, String expected) =>
+        '''
+$lattice
+theorem t(α: Type, l: Lattice(α), a: α, b: α, c: α, h: $given = c, k: (m: $expected = c) → ℕ): k(h) = 0
+''';
+
+    test('min(a, b) meets min at a stated instance, both ways', () {
+      expectClean(
+        compileOne(passedAt('min(a, b)', 'min{LatticeToMin{l}}(a, b)')),
+      );
+      expectClean(
+        compileOne(passedAt('min{LatticeToMin{l}}(a, b)', 'min(a, b)')),
+      );
+    });
+
+    test('max likewise, not at min', () {
+      expectClean(
+        compileOne(passedAt('max(a, b)', 'max{LatticeToMax{l}}(a, b)')),
+      );
+      expect(
+        errorCodes(
+          compileOne(passedAt('max(a, b)', 'min{LatticeToMin{l}}(a, b)')),
+        ),
+        contains('PL3001'),
+      );
+    });
+
+    test('not at a constant instance', () {
+      expect(
+        errorCodes(compileOne(passedAt('min(a, b)', 'min{ConstMin{l}}(a, b)'))),
+        contains('PL3001'),
+      );
+    });
+  });
+
   test('two forms at other instances do not meet', () {
     expect(
       errorCodes(

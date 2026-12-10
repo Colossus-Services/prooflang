@@ -622,6 +622,15 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - `Order.Hom.Basic`: 262 theorems (`OrderIso.ofUnique`'s 3). 3361
   theorems across 23 modules.
 
+**Done in 0.102.0:**
+- The checker: the prelude's `min` and `max` meet `min{i}`, `max{i}`
+  (Lean's `Min.min`, `Max.max`) at an instance search finds from the
+  context, as the operators do.
+- `Order.Hom.Lattice`, the 24th module: 115 theorems. Left (9): the
+  `dual_symm_apply_toFun` lemmas (`OrderDual`'s instance swaps `min` and
+  `max`), `LatticeHom.coe_comp_inf_hom`, `_sup_hom` and their primed
+  forms, and `Pi.evalLatticeHom`'s 2. 3476 theorems across 24 modules.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance where no form states it (`≤` on

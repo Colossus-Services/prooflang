@@ -1,3 +1,23 @@
+## 0.102.0
+
+Lattice homomorphisms, a 24th module: 3476 theorems across 24 modules
+(3361), each verified by Lean.
+
+- **`min` and `max` meet their forms at a stated instance** (the
+  checker), as 0.101.0's operators do: the prelude's `min(a, b)` leaves
+  its instance to Lean's search, so it meets `min{i}(a, b)` (Lean's
+  `Min.min`) where `i` is one search finds from the context
+  (`LatticeToMin{l}`), at the operands' type; `max` likewise. Not at a
+  constant instance (`OrderDual`'s).
+- `Mathlib.Order.Hom.Lattice`, the 24th module: 115 theorems (its
+  definitions build structures, so they import as externs). The
+  `mk.sizeOf_spec` lemmas of `InfHom`, `SupHom` and `LatticeHom` need the
+  rule above. Left (9): the `dual_symm_apply_toFun` lemmas (3:
+  `OrderDual`'s instance swaps `min` and `max`, which the checker does not
+  unfold), `LatticeHom.coe_comp_inf_hom`, `_sup_hom` and their primed
+  forms (4), and `Pi.evalLatticeHom`'s 2.
+- Tests.
+
 ## 0.101.0
 
 Operators through their instances: 3361 theorems across 23 modules
