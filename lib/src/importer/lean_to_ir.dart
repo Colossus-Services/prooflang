@@ -581,8 +581,14 @@ final class LeanToIr {
   /// `(x : C α)` of a class not known as one, since 0.57.0). An index
   /// applied to an instance
   /// binder (`inst i`, of `[inst : ∀ i, LE (β i)]`) is the instance search
-  /// finds too. For [_refuseOperatorInstance].
+  /// finds too, and so is an instance at a type family applied to bound
+  /// variables (`Set.instMembership (β i)`, since 0.96.0). For
+  /// [_refuseOperatorInstance].
   bool _builtFromArguments(LeanExpr e, _Scope s) {
+    // Whether an instance family [e] does not use is in scope
+    // ([_unusedInstanceFamily]), resolved at the first type family applied
+    // to bound variables, the only case that asks.
+    bool? competingFamilyResolved;
     bool go(LeanExpr x, int depth) {
       switch (x) {
         case LeanBVar(:final index):
@@ -598,6 +604,28 @@ final class LeanToIr {
               _isInstanceLike(head.index - depth, s)) {
             return args.any((a) => a is! LeanBVar);
           }
+          // A type family applied to bound variables (`β i`, `β : ι →
+          // Type`), since 0.96.0: search builds an instance at that type as
+          // at any other (`Set.instMembership (β i)` for `x i ∈ t i a`), and
+          // the reprint states `i` where the instance is used, so the index
+          // builds no other instance. Before, `i` counted as an argument the
+          // instance was built from. An index that is computed (`β (⇑e a)`,
+          // `Equiv.sigmaCongrLeft_apply`'s coercion) still counts: dropping
+          // that instance leaves `β` to higher-order unification, which the
+          // re-elaboration does not solve. So does a variable bound inside
+          // the instance term (a `let`'s, whose value may be computed): each
+          // index must be one of the declaration's.
+          // Not while an instance family the term does not use is in scope
+          // (`[inst₁ : ∀ i, LE (β i)]`): search may take `inst₁ i`, and the
+          // competing-binder checks of [_operatorInstanceMissed] and
+          // [_externInstanceMissed] compare only binders that are no Π.
+          if (head is LeanBVar &&
+              head.index >= depth &&
+              _endsInSort(s.typeOf(head.index - depth)) &&
+              args.every((a) => a is LeanBVar && a.index >= depth) &&
+              !(competingFamilyResolved ??= _unusedInstanceFamily(e, s))) {
+            return false;
+          }
           return go(head, depth) || args.any((a) => go(a, depth));
         case LeanLam(:final type, :final body) ||
             LeanPi(:final type, :final body):
@@ -612,6 +640,55 @@ final class LeanToIr {
     }
 
     return go(e, 0);
+  }
+
+  /// Whether [s] has an instance family (`[inst : ∀ i, LE (β i)]`, a binder
+  /// whose type is a Π ending in a class) that the instance term [e] does
+  /// not use, of a class that may provide an operator (not a proposition
+  /// class, `∀ i, Nonempty (α i)`). Search may take such a family's member
+  /// where [e] is dropped, and the competing-binder checks compare only
+  /// binders that are no Π, so [_builtFromArguments] keeps an instance at a
+  /// family applied (`Set.instMembership (β i)`) while one is in scope.
+  bool _unusedInstanceFamily(LeanExpr e, _Scope s) {
+    final used = <int>{};
+    void collect(LeanExpr x, int depth) {
+      switch (x) {
+        case LeanBVar(:final index) when index >= depth:
+          used.add(index - depth);
+        case LeanApp(:final fn, :final arg):
+          collect(fn, depth);
+          collect(arg, depth);
+        case LeanLam(:final type, :final body) ||
+            LeanPi(:final type, :final body):
+          collect(type, depth);
+          collect(body, depth + 1);
+        case LeanLet(:final type, :final value, :final body):
+          collect(type, depth);
+          collect(value, depth);
+          collect(body, depth + 1);
+        case LeanProj(:final target):
+          collect(target, depth);
+        default:
+      }
+    }
+
+    collect(e, 0);
+    for (var k = 0; k < s.length; k++) {
+      if (used.contains(k) || !_isInstanceLike(k, s)) continue;
+      var type = s.typeOf(k);
+      if (type is! IrPi) continue;
+      while (type is IrPi) {
+        type = type.body;
+      }
+      final (head, _) = appSpine(type);
+      if (head is! IrConst) continue;
+      final prelude = Prelude.byRef(head.ref);
+      final isProp = prelude == null
+          ? _isPropClass(head.ref)
+          : _isPropClassNamed(prelude.leanName);
+      if (!isProp) return true;
+    }
+    return false;
   }
 
   /// Whether bound variable [index] of [s] is an instance as Lean takes

@@ -1,3 +1,25 @@
+## 0.96.0
+
+Products of sets, a 21st module: 2965 theorems across 21 modules (2757),
+each verified by Lean.
+
+- **An instance at a type family applied to bound variables is the one
+  search finds** (`import-lean`): `x i ∈ t i` at `Set.instMembership (β
+  i)` drops the instance as at any other carrier, where it was refused as
+  built from the arguments (the index `i` a value). A computed index
+  (`β (⇑e a)`, `Equiv.sigmaCongrLeft_apply`'s coercion) still counts:
+  dropping it would leave `β` to higher-order unification.
+- **`Mathlib.Data.Set.Prod`** joins the round-trip suite: 206 theorems
+  and 2 definitions (`Set.univ_pi_update` and the other `pi` lemmas
+  through the rule above). Left (2): `toPullbackDiag`'s lemmas.
+- `Mathlib.Logic.Equiv.Set`: 86 theorems (84).
+- **Review fixes** (before release): the rule does not apply while an
+  instance family the term does not use is in scope (`[inst : ∀ j, LE (β
+  j)]`, which search may take and the competing-binder checks, comparing
+  no Π binder, would miss); an index must be the declaration's variable,
+  not one bound inside the instance term.
+- Tests.
+
 ## 0.95.0
 
 Output parameters: instance timing as Lean's rule, not an approximation;
