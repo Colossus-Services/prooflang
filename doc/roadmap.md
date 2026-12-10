@@ -591,11 +591,39 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Order.Hom.Basic`: 258 (`equivEmbeddingSurjective_apply`). 3353
   theorems across 23 modules.
 
+**Done in 0.100.0:**
+- A projection whose structure value is itself a projection of a
+  constructor reduces (`⟨a, ⟨b, c⟩⟩.2.1` is `b`), in the checker and the
+  semantic hash, as Lean's `whnfCore`.
+- `import-lean`: an equivalence written out (a definition whose value is
+  `Equiv.mk` applied, `Equiv.sigmaEquivProd`) unfolds to it, its
+  auxiliary proofs (`…._proof_1`) and constructor imported as opaque
+  externs; the exporter sends such a value up to 20000 characters. An
+  extern only an unfolding needs is dropped unreported when it does not
+  read back.
+- The checker: the coercion of an equivalence written out is its
+  function applied (its inverse under an odd number of `symm`s), also as
+  a projection's structure value; the prelude's `p.1`, `p.2` reduce at a
+  pair; pair literals meet component by component.
+- `import-lean`: a map whose declared type at its arguments is not
+  Lean's `F` as written is ascribed with it (a `@[simps]` lemma's reduced
+  `F`).
+- `Logic.Equiv.Basic`: 131 theorems. `Order.Hom.Basic`: 259. 3358
+  theorems across 23 modules.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
-  operator unfolded through its instance (`≤` on a subtype), a coercion of
-  a concrete equivalence to reduce (`⇑(Equiv.refl α) a` as `a`), instance
+  operator unfolded through its instance (`≤` on a subtype), instance
   search at a local family (`Function.update`'s `DecidableEq(α)`)
+- an equivalence written out whose proofs do not read back
+  (`Equiv.trans`: `e.toFun` against `⇑e`; two proofs of one proposition,
+  which no proof irrelevance equates), or whose function is a `match`
+  (`Equiv.sigmaSubtype`); a β-redex Lean's term keeps, which the
+  semantic hash does not reduce (`sigmaAssocProd_apply_snd_fst`). Nor
+  does the hash reduce what 0.100.0's checker does beyond projection
+  externs (`p.1` at a pair, an equivalence's coercion): a statement that
+  keeps such a redex where its re-elaboration has the reduct is a
+  self-check mismatch, refused, not a wrong import
 - a kernel projection of a proof of `∃` (`h.1`, at a membership in a set
   builder: `Equiv.setSubtypeComm_apply`)
 - a recursive extern's arms with constructor patterns (only ℕ's reduce),

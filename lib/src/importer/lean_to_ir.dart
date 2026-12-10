@@ -119,6 +119,26 @@ final class ImportedModule {
     for (final d in all) {
       if (drop.contains(d.ref.name)) removed.add(d.ref);
     }
+    // What the definitions and theorems need, unfoldings aside: what they
+    // mention, and what a needed extern's own signature mentions, in turn.
+    // An extern not needed is there for an unfolding only (an equivalence
+    // written out's auxiliary proofs, since 0.100.0, one of whose types may
+    // mention another), and is removed unreported, as the unfolding is
+    // (below): nothing that was asked for goes with it.
+    // An extern that is a requested declaration (a definition imported as
+    // one: it has an origin) is needed too, whatever mentions it.
+    final externByRef = {for (final e in externs) e.ref: e};
+    final needed = <ConstRef>{};
+    final pending = [
+      for (final d in [...definitions, ...theorems]) ...mentions(d),
+      for (final e in externs)
+        if (origins.containsKey(e.ref)) e.ref,
+    ];
+    while (pending.isNotEmpty) {
+      final r = pending.removeLast();
+      if (!needed.add(r)) continue;
+      if (externByRef[r] case final e?) pending.addAll(mentions(e));
+    }
     // Propagate to dependents until nothing changes.
     var changed = true;
     while (changed) {
@@ -159,12 +179,13 @@ final class ImportedModule {
       problems: [
         ...problems,
         for (final r in removed)
-          ImportProblem(origins[r] ?? r.name, switch (dependsOn[r]) {
-            final cause? =>
-              'it depends on ${origins[cause] ?? cause.name}, which was '
-                  'not imported',
-            null => reason,
-          }),
+          if (needed.contains(r) || !externByRef.containsKey(r))
+            ImportProblem(origins[r] ?? r.name, switch (dependsOn[r]) {
+              final cause? =>
+                'it depends on ${origins[cause] ?? cause.name}, which was '
+                    'not imported',
+              null => reason,
+            }),
       ],
       origins: {
         for (final MapEntry(:key, :value) in origins.entries)
@@ -428,10 +449,21 @@ final class LeanToIr {
       }
     }
     // After everything else: an unfolding mentions only what the
-    // declarations already need.
-    final unfoldings = <ConstRef, IrTerm>{
-      for (final e in List.of(_externs)) e.ref: ?_unfolding(e),
-    };
+    // declarations already need. Since 0.100.0 an equivalence written out
+    // may add externs ([_convertingEquivLiteral]), whose own unfoldings are
+    // computed in turn (`Function.RightInverse`'s, through which the
+    // `Equiv.symm` literal's proofs check), until none is added. It ends:
+    // only a literal adds a declaration with an unfolding of its own (any
+    // unfolding may add an inductive type, which has none), and each Lean
+    // constant is added once.
+    final unfoldings = <ConstRef, IrTerm>{};
+    for (var done = 0; done < _externs.length;) {
+      final added = _externs.sublist(done);
+      done = _externs.length;
+      for (final e in added) {
+        if (_unfolding(e) case final unfolding?) unfoldings[e.ref] = unfolding;
+      }
+    }
     final projections = <ConstRef, IrExternProjection>{
       for (final e in _externs) e.ref: ?_projection(e),
     };
@@ -1161,6 +1193,16 @@ final class LeanToIr {
   /// constants the import already has (it never grows the import).
   bool _convertingUnfolding = false;
 
+  /// Set while [_unfolding] converts an equivalence written out (`Equiv.mk`
+  /// applied to its six arguments, since 0.100.0; the exporter's
+  /// `isEquivLiteral`): [_extern] then also adds a constructor (`Equiv.mk`)
+  /// or a theorem (`Equiv.sigmaEquivProd._proof_1`, the auxiliary proofs
+  /// Lean abstracts from the value), each an opaque extern whose type
+  /// mentions only what the import already has. The checker reduces the
+  /// equivalence's coercion through that unfolding (`⇑(Equiv.sigmaEquivProd
+  /// α β) a` to `(a.1, a.2)`).
+  bool _convertingEquivLiteral = false;
+
   /// What extern [e]'s Lean constant unfolds to, under its parameters
   /// (since 0.65.0), for `extern … unfolds to body`: its exported value
   /// (`Function.RightInverse g f := LeftInverse f g`, `OrderDual α := α`)
@@ -1181,8 +1223,6 @@ final class LeanToIr {
     }
     final value = c.value;
     if (value == null) return null;
-    // Lean does not unfold an irreducible definition (`rfl` fails on it).
-    if (_usesCompilationMachinery(value, e.leanName)) return null;
     final scope = _Scope();
     var body = value;
     for (final p in e.params) {
@@ -1194,7 +1234,27 @@ final class LeanToIr {
       );
       body = body.body;
     }
-    return _convertedUnfolding(() => _term(body, scope));
+    // An equivalence written out (since 0.100.0, [_convertingEquivLiteral]):
+    // `Equiv.mk` applied to its types, functions and proofs.
+    final (head, args) = _leanSpine(body);
+    final equivLiteral =
+        head is LeanConst && head.name == 'Equiv.mk' && args.length == 6;
+    // Lean does not unfold an irreducible definition (`rfl` fails on it).
+    // An equivalence's proofs are the auxiliary theorems Lean abstracts
+    // (`Equiv.sigmaEquivProd._proof_1`), cited as they are.
+    if (_usesCompilationMachinery(
+      value,
+      e.leanName,
+      proofAuxiliaries: !equivLiteral,
+    )) {
+      return null;
+    }
+    _convertingEquivLiteral = equivLiteral;
+    try {
+      return _convertedUnfolding(() => _term(body, scope));
+    } finally {
+      _convertingEquivLiteral = false;
+    }
   }
 
   /// A structurally recursive extern's unfolding (since 0.88.0): a `match`
@@ -1445,6 +1505,12 @@ final class LeanToIr {
     final value = c?.value;
     if (c == null || !c.reducible || value == null) return null;
     if (c.levelParams.length != head.levels.length) return null;
+    // A projection function in an equivalence written out (since 0.100.0,
+    // [_convertingEquivLiteral]): an extern of its own, which projects its
+    // field ([_projection]), as anywhere else. Inlined, its value is a
+    // kernel projection (`Prod.fst`'s `self.1`), which converts only for a
+    // known structure.
+    if (_convertingEquivLiteral && c.projection != null) return null;
     return leanBeta(
       leanSubstLevels(value, {
         for (var i = 0; i < c.levelParams.length; i++)
@@ -1487,8 +1553,14 @@ final class LeanToIr {
   }
 
   /// Whether [e] mentions [self] or the auxiliary constants Lean compiles
-  /// recursion and pattern matching into.
-  static bool _usesCompilationMachinery(LeanExpr e, String self) {
+  /// recursion and pattern matching into, or (unless not [proofAuxiliaries],
+  /// since 0.100.0 for [_unfolding]'s equivalence written out) the
+  /// auxiliary theorems it abstracts proofs into (`._proof_1`).
+  static bool _usesCompilationMachinery(
+    LeanExpr e,
+    String self, {
+    bool proofAuxiliaries = true,
+  }) {
     final names = _leanConstantNames(e);
     return names.any(
       (n) =>
@@ -1505,7 +1577,7 @@ final class LeanToIr {
           // Well-founded and mutual recursion helpers, proof auxiliaries.
           n.contains('._unary') ||
           n.contains('._mutual') ||
-          n.contains('._proof_'),
+          (proofAuxiliaries && n.contains('._proof_')),
     );
   }
 
@@ -1577,7 +1649,17 @@ final class LeanToIr {
     // to convert in turn. Not a constructor or anything else: `Unique.mk`'s
     // signature, for one, did not read back, a warning for an extern no
     // declaration needed.
-    if (_convertingUnfolding && (c == null || c.kind != 'inductive')) {
+    // Since 0.100.0 an equivalence written out may add its constructor and
+    // auxiliary proofs ([_convertingEquivLiteral]), and the definitions
+    // their types mention (`Function.LeftInverse`); [convert] then computes
+    // their own unfoldings in turn, as for the externs there before. A
+    // refused unfolding removes them again ([_convertedUnfolding]).
+    final addable = switch (c?.kind) {
+      'inductive' => true,
+      'constructor' || 'theorem' || 'definition' => _convertingEquivLiteral,
+      _ => false,
+    };
+    if (_convertingUnfolding && !addable) {
       throw _Unsupported('$lean is not otherwise imported');
     }
     if (c == null) throw _Unsupported('no type exported for $lean');
