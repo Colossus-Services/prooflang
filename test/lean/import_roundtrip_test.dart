@@ -312,6 +312,18 @@ void main() {
     // `sigmaSubtype_symm_apply_coe_snd`), and mismatches each needing its
     // own look (`sigmaSigmaSubtype`'s, `ofFiberEquiv_apply`).
     'Mathlib.Logic.Equiv.Basic': (theorems: 127, definitions: 16),
+    // Since 0.98.0 (0.97.0 imported 216 of its theorems and 16
+    // definitions): a coercion of any bundled map (`OrderHom`, `RelIso`,
+    // `OrderIso`, …) takes its family from the map's instance, at each
+    // argument and after the last (`OrderHom.const_coe_coe`, `apply_coe`),
+    // and a map whose declared type is a synonym (`OrderIso`) is ascribed
+    // at the unfolded type Lean's coercion has (`RelIso(…, ≤, ≤)`:
+    // `OrderIso.prodComm_apply`, `ofSurjective_apply`). Not (6): a
+    // subtype's predicate solved as a constant λ
+    // (`equivEmbeddingSurjective_apply`), a coercion through
+    // `RelEmbedding.toEmbedding` (`ofSurjective_symm_apply`), `ofUnique`'s
+    // 3 at `Preorder.toLE`'s `≤`, and `OrderHom.mk.sizeOf_spec`.
+    'Mathlib.Order.Hom.Basic': (theorems: 257, definitions: 17),
   };
 
   group('round trip', skip: skip, () {

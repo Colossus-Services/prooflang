@@ -44,7 +44,7 @@ extern EquivInstEquivLike({α: Sort(u)}, {β: Sort(v)}) → EquivLike(Equiv(α, 
 extern EquivSymm({α: Sort(u)}, {β: Sort(v)}, e: Equiv(α, β)) → Equiv(β, α) = Equiv.symm
 ''';
 
-  group('a coercion of an equivalence', () {
+  group('a coercion of a bundled map', () {
     test('takes its family from the instance, applied further', () {
       // `⇑e a (g b) : Z(g(b))`, `e: α ≃ ((b: β) → Z(b))`: the family is
       // `λ _ ↦ (b: β) → Z(b)`, as `Equiv`'s instance gives it, not `β →
@@ -55,6 +55,34 @@ theorem t(α: Type, β: Type, Z: β → Type, e: Equiv(α, (b: β) → Z(b)), g:
 ''');
       expectClean(c);
       expect(p.term(argsOf(c, 'DFunLikeCoe')[2]), contains('(b: β) → Z(b)'));
+    });
+
+    test('of another structure than Equiv takes its family from the '
+        'instance too (0.98.0)', () {
+      // `Function.Embedding`'s `FunLike (α ↪ β) α β`, as `Equiv`'s: `⇑f a
+      // (g b)`'s family is `λ _ ↦ (b: β) → Z(b)`.
+      final c = compileOne('''
+$decls
+extern Embedding(α: Type, β: Type) → Type = Function.Embedding
+
+theorem t(α: Type, β: Type, Z: β → Type, f: Embedding(α, (b: β) → Z(b)), g: β → β, a: α, b: β, k: (z: Z(g(b))) → ℕ): k(DFunLikeCoe(f, a, g(b))) = 0
+''');
+      expectClean(c);
+      expect(p.term(argsOf(c, 'DFunLikeCoe')[2]), contains('(b: β) → Z(b)'));
+    });
+
+    test('of an extern stating other parameters than Lean\'s is not read '
+        'by position', () {
+      // `RelHom(r, s)`, its implicit `α`, `β` left out: `r` is no domain.
+      // Read by position, `α := r` and the family `λ _ ↦ s` would not
+      // check; left to unification, it is `a`'s type and `k`'s.
+      final c = compileOne('''
+$decls
+extern RelHom(r: ℕ → ℕ → Prop, s: ℕ → ℕ → Prop) → Type = RelHom
+
+theorem t(r: ℕ → ℕ → Prop, s: ℕ → ℕ → Prop, f: RelHom(r, s), a: ℕ, k: (z: ℕ) → ℕ): k(DFunLikeCoe(f, a)) = 0
+''');
+      expectClean(c);
     });
 
     test('meets an equivalence inverted twice as itself', () {

@@ -91,4 +91,123 @@ void main() {
     expect(args.first, const IrSort(LevelParam('v')));
     expect(args.any((a) => a is IrHole), isFalse);
   });
+
+  group('the generated Lean (0.98.0)', () {
+    /// The Lean module generated for [c]'s module [module].
+    String leanOf(Compilation c, [String module = 'M']) {
+      final env = c.environment;
+      return LeanCodegen(
+        typeOf: (r) => env[r]?.type,
+        structureOf: env.structure,
+        externOf: env.extern,
+        planner: ProofPlanner(),
+      ).generate(moduleNamed(c, module), sourcePath: '$module.prooflang').text;
+    }
+
+    // A class with one field, the instance argument of each use.
+    const pointed =
+        'class Pointed(α: Type):\n'
+        '    pt: α\n'
+        '\n';
+
+    test('a definition at implicit and instance arguments only is in @ '
+        'form', () {
+      // `first{α := ℕ}`, not applied further and no family: Lean cannot
+      // recover `α` from `first = first`, both sides the same unknown.
+      final c = compileOne(
+        '$pointed'
+        'definition first({α: Type}, inst: Pointed(α)) → α: pt\n'
+        '\n'
+        'theorem t(inst: Pointed(ℕ)): first{α := ℕ} = first{α := ℕ}\n',
+      );
+      expectClean(c);
+      expect(leanOf(c), contains('@M.first ℕ _ = @M.first ℕ _'));
+    });
+
+    test('an extern there keeps its ascription', () {
+      // Its ProofLang binders need not be the Lean constant's, so not `@`.
+      final c = compileOne(
+        'extern class Inh(α: Sort(u)) → Sort(max(1, u)) = Inhabited\n'
+        '\n'
+        'extern Pick({α: Sort(u)}, inst: Inh(α)) → α = Pick\n'
+        '\n'
+        'theorem t: Pick{α := ℕ} = Pick{α := ℕ}\n',
+      );
+      expectClean(c);
+      final lean = leanOf(c);
+      expect(lean, isNot(contains('@Pick ℕ _ = @Pick ℕ _')));
+      expect(lean, contains('(Pick : ℕ)'));
+    });
+
+    test('an imported extern there is in @ form', () {
+      // `from …`: `import-lean` copied its binders from Lean's
+      // (`OrderIso.prodComm{α := α, β := β}`).
+      final c = compileOne(
+        'extern class Inh(α: Sort(u)) → Sort(max(1, u)) = Inhabited\n'
+        '\n'
+        'extern Pick({α: Sort(u)}, inst: Inh(α)) → α = Pick from Foo.Bar\n'
+        '\n'
+        'theorem t: Pick{α := ℕ} = Pick{α := ℕ}\n',
+      );
+      expectClean(c);
+      expect(leanOf(c), contains('@Pick ℕ _ = @Pick ℕ _'));
+    });
+
+    test('a class field applied further keeps its @ form', () {
+      // `pt{α := ℕ → ℕ}(3)`: Lean elaborates no argument of a function
+      // whose type it does not know yet.
+      final c = compileOne(
+        '$pointed'
+        'theorem t(inst: Pointed(ℕ → ℕ)): pt{α := ℕ → ℕ}(3) = '
+        'pt{α := ℕ → ℕ}(3)\n',
+      );
+      expectClean(c);
+      expect(leanOf(c), contains('(@M.Pointed.pt (ℕ → ℕ) _) 3'));
+    });
+
+    test('a Lean constant named as a declaration of the module is '
+        'qualified, its name escaped or not', () {
+      // `opaque` is a Lean keyword, `«opaque»` in Lean: the module's
+      // `M.«opaque»` still captures the extern's `«opaque»`.
+      final c = compileOne(
+        'extern Op(n ∈ ℕ) → ℕ = opaque\n'
+        '\n'
+        'definition opaque(n ∈ ℕ) → ℕ: n\n'
+        '\n'
+        'theorem t: Op(3) = Op(3)\n',
+      );
+      expectClean(c);
+      expect(leanOf(c), contains('_root_.«opaque» 3 = _root_.«opaque» 3'));
+    });
+
+    test('a Lean constant named as a declaration of an enclosing '
+        'namespace is qualified', () {
+      // Module `A.B` inside `namespace A.B`: Lean's `twice` would be
+      // `A.twice`, module `A`'s.
+      final c = compileSources({
+        'proj/A.prooflang': 'module A\ndefinition twice(n ∈ ℕ) → ℕ: n + n\n',
+        'proj/A/B.prooflang':
+            'module A.B\nimport A\n'
+            'extern Twice(n ∈ ℕ) → ℕ = twice\n'
+            '\n'
+            'theorem t: Twice(3) = Twice(3)\n',
+      }, project: true);
+      expectClean(c);
+      expect(leanOf(c, 'A.B'), contains('_root_.twice 3 = _root_.twice 3'));
+    });
+
+    test('a Lean constant named as a declaration of the module is '
+        'qualified', () {
+      // Inside the module's namespace, `twice` would be `M.twice`.
+      final c = compileOne(
+        'extern Twice(n ∈ ℕ) → ℕ = twice\n'
+        '\n'
+        'definition twice(n ∈ ℕ) → ℕ: n + n\n'
+        '\n'
+        'theorem t: Twice(3) = twice(3)\n',
+      );
+      expectClean(c);
+      expect(leanOf(c), contains('_root_.twice 3 = M.twice 3'));
+    });
+  });
 }

@@ -1,3 +1,47 @@
+## 0.98.0
+
+Order homomorphisms and isomorphisms, a 23rd module: 3350 theorems
+across 23 modules (3093), each verified by Lean.
+
+- **A coercion of any bundled map takes its family from the map's
+  instance** (the checker): 0.97.0's `Equiv` rule now covers `OrderHom`,
+  `RelHom`, `RelEmbedding`, `RelIso`, Mathlib's `OrderEmbedding` and
+  `OrderIso`, and `Function.Embedding`, each `FunLike` at its first two
+  parameters. It is given at every argument once `F` is known and after
+  the last (`⇑(OrderHom.apply x)`, a coercion to its map alone), and a
+  family the source states solves `F`'s own arguments in turn
+  (`OrderHom.apply_coe`'s `F := OrderHom(OrderHom(α, ?β), ?β)`).
+- **A map whose declared type is a synonym is ascribed at the type
+  Lean's coercion has** (`import-lean`): `(OrderIso.prodComm: RelIso(α ×
+  β, β × α, ≤, ≤))`, Mathlib's `OrderIso` unfolded, for a constant or a
+  local (`f: OrderEmbedding(α, β)`), the reverse of 0.81.0's ascription
+  at a synonym.
+- **The Lean backend:**
+  - A project definition or an imported extern (one stating its `from`
+    module, its binders copied from Lean's) at implicit and instance
+    arguments only is written in `@` form whatever its implicits
+    (`@Imported.id α _`, `@OrderIso.prodComm α β _ _`): the expected type
+    may be the same unknown (`OrderHom.dual id = id`). Before, a
+    first-order implicit was left to Lean unless the call was applied
+    further or an implicit was a family, which still holds for a
+    hand-written extern (its ProofLang binders need not be Lean's; it
+    keeps its ascription) and a class field (its carrier its instance's).
+  - A Lean constant whose name a declaration of the project would
+    capture is `_root_`-qualified, as it was beside a local: one of the
+    module's (inside its namespace, Mathlib's `id` was the imported
+    `OrderHom.id`), or of an enclosing namespace's module, compared
+    unescaped (`«opaque»`).
+- **Review fixes** (before release): the `@` form stays as before for
+  hand-written externs and class fields (an over-applied class field had
+  lost it); a
+  coercion's map is read by position only at Lean's parameter count
+  (`RelHom(r, s)`, written without its `α`, `β`, took `r` for a domain);
+  names are compared unescaped, enclosing namespaces included; a doc
+  comment back on its method.
+- **`Mathlib.Order.Hom.Basic`** joins the round-trip suite: 257 theorems
+  and 17 definitions (216 and 16 before these). Left (6).
+- Tests.
+
 ## 0.97.0
 
 Equivalences and their constructions, a 22nd module: 3093 theorems across

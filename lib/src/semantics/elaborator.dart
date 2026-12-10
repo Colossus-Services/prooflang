@@ -4690,42 +4690,66 @@ final class _ModuleElaborator {
   final List<({Expr instance, IrTerm type, IrMVar slot})> _postponedInstances =
       [];
 
-  /// Gives `DFunLike.coe`'s outputs at an equivalence (since 0.97.0): when
-  /// [term] is the coercion (`DFunLike.coe {F} {α} {β} [inst] e`, told by
-  /// Lean name), applied to `e` at least, and `F` is now known as Lean's
-  /// `Equiv(A, B)`, its unassigned `α` is `A` and `β` is `λ _: A ↦ B`, as
-  /// `Equiv`'s `DFunLike` instance makes them (both are `outParam`s, which
+  /// The Lean structures of bundled maps whose `DFunLike` instance is fixed
+  /// by their first two parameters, a domain `A` and a codomain `B`:
+  /// `FunLike (α ≃ β) α β`, `FunLike (α →o β) α β`, and the relation maps
+  /// (`r →r s`, `r ↪r s`, `r ≃r s`, whose first two parameters are `α`
+  /// and `β`), with Mathlib's abbreviations of the last two at `≤`
+  /// (`OrderEmbedding`, `OrderIso`) and `α ↪ β`. Each with the number of
+  /// Lean's parameters (`OrderHom α β [Preorder α] [Preorder β]`, `RelIso
+  /// {α β} (r s)`): an extern stating fewer or others (`RelHom(r, s)`, its
+  /// implicit `α`, `β` left out) is not read by position. For
+  /// [_giveBundledCoercionOutputs].
+  static const _bundledMaps = {
+    'Equiv': 2,
+    'OrderHom': 4,
+    'RelHom': 4,
+    'RelEmbedding': 4,
+    'RelIso': 4,
+    'OrderEmbedding': 4,
+    'OrderIso': 4,
+    'Function.Embedding': 2,
+  };
+
+  /// Gives `DFunLike.coe`'s outputs at a bundled map (since 0.97.0 for
+  /// `Equiv`, since 0.98.0 for every one of [_bundledMaps]): when [term]
+  /// is the coercion (`DFunLike.coe {F} {α} {β} [inst] e`, told by Lean
+  /// name), applied to `e` at least, and `F` is now known as `C(A, B, …)`
+  /// of [_bundledMaps], its unassigned `α` is `A` and `β` is `λ _: A ↦ B`,
+  /// as `C`'s `DFunLike` instance makes them (both are `outParam`s, which
   /// Lean's search fills from `F`). ProofLang's checker searches no
   /// instance, so without this an over-applied coercion's family was
   /// solved from its arguments instead (`⇑(piCongr h₁ h₂) f (h₁ a)`'s `β →
-  /// Z(h₁ a)`, where Lean has `(b: β) → Z(b)`). Only `Equiv`: other
-  /// classes' families are their instance's. True when it solved one.
-  /// For [_elabCall], before it makes a type not known yet a function's.
-  bool _giveEquivCoercionOutputs(IrTerm term) {
+  /// Z(h₁ a)`, where Lean has `(b: β) → Z(b)`), and a coercion of an
+  /// `OrderHom` left its family unsolved (`OrderHom.const_coe_coe`). True
+  /// when it solved one. For [_elabCall], at each argument.
+  bool _giveBundledCoercionOutputs(IrTerm term) {
     final (head, args) = appSpine(term);
     if (head is! IrConst ||
         env.leanName(head.ref) != 'DFunLike.coe' ||
         args.length < 5) {
       return false;
     }
-    final family = _meta.instantiate(args[2]);
-    if (appSpine(family).$1 case IrMVar(:final id) when !_meta.isAssigned(id)) {
-      final (f, fArgs) = appSpine(_unifier.whnf(_meta.instantiate(args[0])));
-      if (f is! IrConst ||
-          env.leanName(f.ref) != 'Equiv' ||
-          fArgs.length != 2) {
-        return false;
-      }
-      final mark = _meta.assignmentCount;
-      if (_unifier.unify(args[1], fArgs[0]) &&
-          _unifier.unify(
-            family,
-            IrLam(IrBinder('x', fArgs[0]), shiftLooseBVars(fArgs[1], 1)),
-          )) {
-        return true;
-      }
-      _meta.rollback(mark);
+    final (f, fArgs) = appSpine(_unifier.whnf(_meta.instantiate(args[0])));
+    // `F`'s domain and codomain by position: only at Lean's own binders
+    // (`F` is a type, applied to every parameter of its extern).
+    if (f is! IrConst || _bundledMaps[env.leanName(f.ref)] != fArgs.length) {
+      return false;
     }
+    // Both meet whatever is known on either side (since 0.98.0; only an
+    // unsolved family in 0.97.0): a family the source states (`λ _ ↦ β`)
+    // solves `F`'s own arguments in turn (`⇑(OrderHom.apply x)`'s `F :=
+    // OrderHom(OrderHom(α, ?β), ?β)` gets its `?β`). True only when this
+    // assigned something; a failure assigns nothing.
+    final mark = _meta.assignmentCount;
+    if (_unifier.unify(args[1], fArgs[0]) &&
+        _unifier.unify(
+          args[2],
+          IrLam(IrBinder('x', fArgs[0]), shiftLooseBVars(fArgs[1], 1)),
+        )) {
+      return _meta.assignmentCount > mark;
+    }
+    _meta.rollback(mark);
     return false;
   }
 
@@ -5137,9 +5161,12 @@ final class _ModuleElaborator {
       // The codomain's metavariable and how many of the type's arguments
       // it takes, for the argument's check below ([_dropCodomainDependency]).
       ({IrMVar codomain, int over})? dependent;
-      // First, a coercion of an equivalence takes its family from
-      // `Equiv`'s instance, as Lean's does ([_giveEquivCoercionOutputs]).
-      if (appSpine(type).$1 is IrMVar && _giveEquivCoercionOutputs(term)) {
+      // First, a coercion of a bundled map takes its family from the map's
+      // instance, as Lean's does ([_giveBundledCoercionOutputs]): before
+      // each argument once `F` is known (since 0.98.0; only before an
+      // over-application in 0.97.0), so the coercion's argument meets the
+      // instance's domain, not the other way round.
+      if (_giveBundledCoercionOutputs(term)) {
         type = _unifier.whnf(_meta.instantiate(type));
       }
       if (appSpine(type) case (IrMVar(:final id), final typeArgs)
@@ -5239,6 +5266,9 @@ final class _ModuleElaborator {
       type = instantiateBeta(type.body, arg.term);
       _flushReadyInstances(from);
     }
+    // And after the last argument (since 0.98.0): a coercion applied to
+    // its map alone (`⇑(OrderHom.apply x)`, a function) knows `F` only now.
+    _giveBundledCoercionOutputs(term);
     if (postponedLambdas.isNotEmpty) {
       // The call's stated instances first (as the call would give them
       // after its arguments), so the expected type cannot fill their slots
