@@ -873,23 +873,11 @@ void main() {
     );
     Map<String, Object?> classOf(Object a) => app(c('Foo.C'), [a]);
     // class Foo.C (α : Type) : Type (an axiom here; an instance binder of
-    // `Foo.use` makes it known as a class).
+    // `Foo.Hom` makes it known as a class).
     final classC = decl(
       'Foo.C',
       'axiom',
       pi('α', type, type),
-      levels: const [],
-    );
-    // axiom Foo.use {α : Type} [C α] (x : α) : Prop.
-    final use = decl(
-      'Foo.use',
-      'axiom',
-      pi(
-        'α',
-        type,
-        pi('inst', classOf(bvar(0)), pi('x', bvar(1), prop), 'instImplicit'),
-        'implicit',
-      ),
       levels: const [],
     );
 
