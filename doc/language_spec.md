@@ -641,9 +641,13 @@ max{f(0)}(a, a) = a
   the next argument, and otherwise after the call's arguments. Which side
   fixes an implicit argument both determine can change the term: in
   `Monotone{SubtypePreorder(p)}(f)` the function `f` fixes `α` as
-  `SetElem(s)`, as Lean has it, not the instance's `Subtype(p)`. The
-  first argument stands for the inputs (ProofLang records no
-  `outParam`): a class whose first parameter is an output waits for it.
+  `SetElem(s)`, as Lean has it, not the instance's `Subtype(p)`. Since
+  0.95.0 a class's inputs are exactly its parameters not marked as
+  outputs: an `extern class` writes Lean's mark, `α: outParam(Sort(v))`,
+  as `import-lean` does (`outParam(T)` reads, and hashes, as `T`). A class
+  with no mark (the prelude's, or an `extern class` written without them)
+  keeps the first-argument approximation: no mark is no evidence that it
+  has no outputs.
 - **Applied or not.** `f{i}(a, b)` is the call; `f{i}` alone is the
   function at that instance, which can be passed on (`Monotone(max{i})`).
 - **Operators.** An operator has no place for braces: `a ≤{i} b` would read

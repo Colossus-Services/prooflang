@@ -2924,6 +2924,12 @@ final class NativeElaborator {
         return _classApplication(_classFunction(t)!, [
           for (final a in ir.appSpine(t).$2) go(a),
         ]);
+      // `outParam(T)` is `T` (since 0.95.0): Lean's reducible identity, a
+      // class parameter's mark only (`Prelude.outParam`), which the kernel
+      // would reduce anyway; the term written without it.
+      case IrApp(fn: IrConst(:final ref), :final arg)
+          when ref == Prelude.outParam.ref:
+        return go(arg);
       case IrApp() when _stdFunction(t) != null:
         final entry = _stdFunction(t)!;
         final ref = entry.ref;

@@ -1534,6 +1534,23 @@ final class LeanToIr {
       // A premise with implicit binders of its own (`le : ∀ ⦃x y⦄, …`)
       // keeps them (since 0.77.0; refused since 0.57.0), as a theorem's
       // does ([_theorem]).
+      // An output parameter (`DFunLike`'s `α : outParam (Sort u)`) keeps
+      // its mark (since 0.95.0), `outParam(Sort(u))`: the elaborator gives
+      // a stated instance once the class's inputs are known, as Lean does.
+      // Erased everywhere else ([_app]), and by the hash. Only `outParam`:
+      // Lean's search waits for a `semiOutParam` argument as for an input
+      // (it only orders instances), so its mark is erased as before. Not
+      // on an instance binder (`[outParam <| AddGroup G]`, `AddTorsor`'s):
+      // its class is what it is read by.
+      final (outHead, outArgs) = _leanSpine(pi.type);
+      final isOutput =
+          outHead is LeanConst &&
+          outHead.name == 'outParam' &&
+          outArgs.length == 1 &&
+          pi.info != LeanBinderInfo.instImplicit;
+      // Read (a proposition? a class?) and scoped unmarked: later binders'
+      // kinds are read off the scope's types; only the parameter itself
+      // carries the mark.
       final domain = _term(pi.type, scope);
       final isProp = _isProp(domain, scope);
       final name = scope.push(
@@ -1541,7 +1558,18 @@ final class LeanToIr {
         domain,
         instance: pi.info == LeanBinderInfo.instImplicit,
       );
-      params.add(_parameter(name, domain, pi.info, isProp, lean));
+      final parameter = _parameter(name, domain, pi.info, isProp, lean);
+      params.add(
+        isOutput
+            ? IrContextEntry(
+                parameter.binder.withType(
+                  IrApp(Prelude.outParam.term, parameter.binder.type),
+                ),
+                parameter.kind,
+                span: parameter.span,
+              )
+            : parameter,
+      );
       type = pi.body;
     }
     final result = _term(type, scope);

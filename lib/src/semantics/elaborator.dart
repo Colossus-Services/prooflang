@@ -4744,9 +4744,42 @@ final class _ModuleElaborator {
   /// parameter is an output (`Membership(α, γ)`'s `α`) waits for it, as
   /// every stated instance did before 0.92.0 its call. For
   /// [_flushReadyInstances].
+  ///
+  /// Since 0.95.0 exactly, for a class whose parameters' types mark its
+  /// outputs (an `extern class` with `α: outParam(Sort(v))`, as an import
+  /// writes Lean's): ready once every argument that is no output is solved,
+  /// as Lean's rule is. A class with no mark (a prelude class, or an
+  /// `extern class` written without them) keeps the first-argument
+  /// approximation: no mark is no evidence that it has no outputs.
   bool _isReady(IrTerm type) {
-    final (_, args) = appSpine(_unifier.whnf(_meta.instantiate(type)));
-    return args.isNotEmpty && !containsMVar(_meta.instantiate(args.first));
+    final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(type)));
+    if (args.isEmpty) return false;
+    bool solved(IrTerm a) => !containsMVar(_meta.instantiate(a));
+    if (head is IrConst && !head.ref.isStd) {
+      if (env[head.ref]?.type case final classType?) {
+        final inputs = <IrTerm>[];
+        var marked = false;
+        var t = classType;
+        for (final a in args) {
+          if (t is! IrPi) break;
+          if (_isOutParam(t.binder.type)) {
+            marked = true;
+          } else {
+            inputs.add(a);
+          }
+          t = t.body;
+        }
+        if (marked) return inputs.every(solved);
+      }
+    }
+    return solved(args.first);
+  }
+
+  /// Whether [type] is `outParam(T)`: a class parameter's mark as an
+  /// output (since 0.95.0). For [_isReady].
+  static bool _isOutParam(IrTerm type) {
+    final (head, _) = appSpine(type);
+    return head is IrConst && head.ref == Prelude.outParam.ref;
   }
 
   /// [p]'s instance elaborated at its parameter's type, its metavariable

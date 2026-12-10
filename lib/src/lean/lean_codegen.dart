@@ -2074,6 +2074,17 @@ final class _ModuleWriter {
   /// whatever the implicits: Lean elaborates no argument of a function
   /// whose type it does not know yet, so the expected type would come too
   /// late.
+  /// [type] without an `outParam(…)` mark around it (since 0.95.0: an
+  /// imported class or projection's output parameter keeps Lean's mark,
+  /// which reads as its argument). For [_needsExplicitForm]'s family test.
+  static IrTerm _withoutOutParam(IrTerm type) {
+    if (type case IrApp(fn: IrConst(:final ref), :final arg)
+        when ref == Prelude.outParam.ref) {
+      return arg;
+    }
+    return type;
+  }
+
   bool _needsExplicitForm(IrTerm t, {bool appliedFurther = false}) {
     final (head, args) = appSpine(t);
     if (head is! IrConst || args.isEmpty) return false;
@@ -2098,8 +2109,10 @@ final class _ModuleWriter {
         if (info != BinderInfo.instance) return false;
         instanceHole = true;
       }
+      // A family, marked an output or not (`{β: outParam((x: α) →
+      // Sort(u))}`, as an import writes Lean's, since 0.95.0).
       if ((info == BinderInfo.implicit || info == BinderInfo.strictImplicit) &&
-          type.binder.type is IrPi) {
+          _withoutOutParam(type.binder.type) is IrPi) {
         family = true;
       }
       type = type.body;

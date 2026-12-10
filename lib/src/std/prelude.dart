@@ -623,6 +623,28 @@ abstract final class Prelude {
     'Mathlib.Data.Fintype.Defs',
   );
 
+  /// `outParam(α: Sort(u)) → Sort(u)` (since 0.95.0): Lean's mark on a
+  /// class's output parameter (`DFunLike(F: Sort(u), α: outParam(Sort(v)),
+  /// …)`), which unfolds to its argument. An `extern class` keeps it in its
+  /// parameters' types, so the elaborator gives a stated instance once the
+  /// class's inputs, the parameters without it, are known, as Lean's
+  /// instance search does (`Elaborator._isReady`). The semantic hash erases
+  /// it (`Canonical`).
+  static final StdEntry outParam = StdEntry(
+    ref: const ConstRef.std('outParam'),
+    aliases: const ['outParam'],
+    type: const IrPi(
+      IrBinder('α', IrSort(LevelParam('u'))),
+      IrSort(LevelParam('u')),
+    ),
+    leanName: 'outParam',
+    kind: StdKind.function,
+    unfolding: const IrLam(
+      IrBinder('α', IrSort(LevelParam('u'))),
+      IrBVar(0, 'α'),
+    ),
+  );
+
   /// `Decidable(p: Prop) → Type` (since 0.80.0): Lean's class of decision
   /// procedures, what [decidableEq] unfolds to. An `extern class` in
   /// imports before.
@@ -976,6 +998,7 @@ abstract final class Prelude {
     fintype,
     decidable,
     decidableEq,
+    outParam,
     matrix,
     ...moreLibrary,
     string,

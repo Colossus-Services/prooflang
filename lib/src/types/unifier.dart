@@ -307,8 +307,13 @@ final class Unifier {
     }
   }
 
+  /// The prelude's `outParam` (`Prelude.outParam.ref`), which [whnf] reads
+  /// through (since 0.95.0); spelled here because the types layer may not
+  /// import the prelude's.
+  static const _outParam = ConstRef.std('outParam');
+
   /// Weak-head normal form: resolves assigned metavariables at the head and
-  /// β-reduces `(λ x ↦ b) a`.
+  /// β-reduces `(λ x ↦ b) a`; since 0.95.0 also `outParam(T)` to `T`.
   IrTerm whnf(IrTerm term) {
     var t = term;
     while (true) {
@@ -320,6 +325,13 @@ final class Unifier {
         final fn = whnf(t.fn);
         if (fn is IrLam) {
           t = instantiate(fn.body, t.arg);
+          continue;
+        }
+        // `outParam(T)` is `T` (since 0.95.0): Lean's `outParam` is a
+        // reducible identity, a class parameter's mark only, so a
+        // parameter `α: outParam(Sort(v))` is a type wherever it is used.
+        if (fn case IrConst(:final ref) when ref == _outParam) {
+          t = t.arg;
           continue;
         }
         if (!identical(fn, t.fn)) t = IrApp(fn, t.arg, span: t.span);
