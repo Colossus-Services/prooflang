@@ -1,3 +1,53 @@
+## 0.100.0
+
+Equivalences written out, and the reductions Lean's `whnf` makes on
+them: 3358 theorems across 23 modules (3353), each verified by Lean.
+
+- **A projection of a projection of a constructor reduces** (the checker
+  and the semantic hash): `⟨a, ⟨b, c⟩⟩.2.1` is `b`, as Lean's `whnfCore`
+  reduces the inner projection first. Before, a projection reduced only
+  at a constructor written as its structure value
+  (`Equiv.sigmaSigmaSubtypeEq_symm_apply`'s `rfl`, typed at the redex
+  where `… = b` is expected).
+- **An equivalence written out unfolds** (`import-lean`): a mentioned
+  definition whose value is `Equiv.mk` applied (`Equiv.sigmaEquivProd`,
+  `Equiv.symm`, `Equiv.sumCongr`: 11 in `Equiv.Basic`'s import; not
+  `Equiv.trans`, whose proofs do not read back, stated with `⇑e` where
+  its type has `e.toFun`) is exported with its value (up to 20000
+  characters of JSON, past the 3000 of other definitions) and the
+  constants it mentions, and its extern unfolds to it. The proofs are
+  the auxiliary theorems Lean abstracts (`Equiv.sigmaEquivProd._proof_1`),
+  imported as opaque externs with `Equiv.mk` and what their types
+  mention; Lean checks the unfolding with `rfl`, as any other. An
+  unfolding whose proofs do not read back stays opaque, and the externs
+  only it needed are dropped unreported.
+- **The coercion of an equivalence written out is its function applied**
+  (the checker): `⇑(Equiv.sigmaEquivProd α β) a` meets `(a.1, a.2)`, and
+  under an odd number of `Equiv.symm`s the inverse function, as Lean's
+  coercion unfolds through `Equiv`'s instance to `toFun`. A projection's
+  structure value is read with it reduced (`(⇑e a).1`).
+- **The prelude's `p.1` and `p.2` reduce at a pair** (the checker): a
+  pair literal or Lean's `Prod.mk`. And two pair literals meet
+  component by component; before, only when equal as written.
+- **An ascription types its term at the type it states** (the checker),
+  as Lean's `(t : T)`: what is expected of it meets `T` as written, not
+  the type `t` was found to have, which may differ by a reduction (an
+  implicit solved from either was hashed apart).
+- **A map whose declared type is not Lean's `F` is ascribed with it**
+  (`import-lean`): a `@[simps]` lemma states a coercion's `F` reduced,
+  where the map's type at its arguments mentions the redex
+  (`Equiv.sigmaCongrLeft'`'s `γ (⇑e.symm.symm a).1 …`).
+- `Mathlib.Logic.Equiv.Basic`: 131 theorems (127), the three projection
+  lemmas of `sigmaSigmaSubtype`/`piCongrSigmaFiber` and
+  `sigmaAssocProd_apply_fst`. `Mathlib.Order.Hom.Basic`: 259
+  (`OrderHom.mk.sizeOf_spec`). Left in `Equiv.Basic` (6): a β-redex
+  Lean's term keeps (`sigmaAssocProd_apply_snd_fst`), unfoldings through
+  `Equiv.trans` and a `match` (`sigmaAssocProd`'s other 2,
+  `sigmaSubtype_symm_apply_coe_snd`), two proofs of one proposition no
+  irrelevance equates (`ofFiberEquiv_apply`), and
+  `sigmaSigmaSubtype_apply`.
+- Tests.
+
 ## 0.99.0
 
 Postponed constraints and forgetful maps, as Lean reads them: 3353

@@ -201,13 +201,16 @@ ImportOutcome checkDroppingMismatches(
     }
   }
   // A round that removes nothing stops the loop (the mismatch is then
-  // reported as before).
+  // reported as before). Counted by declarations, not reports: an extern
+  // only an unfolding needed goes unreported (since 0.100.0).
+  int declarations(ImportedModule m) =>
+      m.externs.length + m.definitions.length + m.theorems.length;
   while (bulk && outcome.mismatches.isNotEmpty) {
     final reduced = current.without(
       outcome.mismatches.toSet(),
       'its ProofLang form did not re-elaborate to the same meaning',
     );
-    if (reduced.problems.length == current.problems.length) break;
+    if (declarations(reduced) == declarations(current)) break;
     current = reduced;
     outcome = check(current);
   }

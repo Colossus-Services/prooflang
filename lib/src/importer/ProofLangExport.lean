@@ -144,13 +144,47 @@ externs as unfoldings; a large body is no unfolding a statement needs, and
 would only grow the export. -/
 def maxConstantValueSize : Nat := 3000
 
+/-- The largest value exported for an equivalence written out
+(`isEquivLiteral`, since ProofLang 0.100.0): its types and two functions
+are spelled at every use, so the JSON of even a small one
+(`Equiv.sigmaEquivProd`) passes `maxConstantValueSize`. -/
+def maxEquivLiteralSize : Nat := 20000
+
+/-- [e] under its leading λs (their bound variables left loose): the body
+whose head `isEquivLiteral` reads. -/
+partial def lambdaBody : Expr → Expr
+  | .lam _ _ b _ => lambdaBody b
+  | e => e
+
+/-- Whether [d]'s value is an equivalence written out: `Equiv.mk` applied to
+its two types, two functions and two proofs, under the definition's λs
+(`Equiv.sigmaEquivProd`, `Equiv.sigmaFiberEquiv`), since ProofLang 0.100.0.
+Lean abstracts the proofs into auxiliary theorems (`…._proof_1`), so the
+value is the two functions; the importer gives its extern that unfolding,
+through which ProofLang's checker reduces the equivalence's coercion
+(`⇑(Equiv.sigmaEquivProd α β) a` is `(a.1, a.2)`), as Lean's `rfl` does.
+For `exportedValue` and `main`'s closure. -/
+def isEquivLiteral (d : DefinitionVal) : Bool :=
+  let body := lambdaBody d.value
+  -- Spelled as a plain name: this file imports no Mathlib, so the quoted
+  -- ``Equiv.mk would not resolve.
+  body.isAppOfArity `Equiv.mk 6
+
+/-- Whether a mentioned definition's value is exported with it: at most
+`maxConstantValueSize` characters, or `maxEquivLiteralSize` for an
+equivalence written out (`isEquivLiteral`). For `constantToJson` and
+`main`'s closure, which exports the constants such a value mentions. -/
+def exportedValue (d : DefinitionVal) : Bool :=
+  let size := (exprToJson d.value).compress.length
+  size ≤ maxConstantValueSize || (isEquivLiteral d && size ≤ maxEquivLiteralSize)
+
 /-- A mentioned constant as JSON: with its value when [withValue] and it
-is a definition whose value is at most `maxConstantValueSize` characters
-(since ProofLang 0.65.0; never before). -/
+is a definition whose value `exportedValue` admits (since ProofLang
+0.65.0; never before). -/
 def constantToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json :=
   let small :=
     match c with
-    | .defnInfo d => withValue && (exprToJson d.value).compress.length ≤ maxConstantValueSize
+    | .defnInfo d => withValue && exportedValue d
     | _ => false
   declToJson env small c
 
@@ -366,11 +400,16 @@ unsafe def main (args : List String) : IO UInt32 := do
         -- ProofLang 0.73.0): the importer inlines such an abbreviation
         -- where an unfolding meets it (`DecidableLE`'s `DecidableRel`), so
         -- what its value mentions must be exported as well.
+        -- So is an equivalence written out's (since ProofLang 0.100.0,
+        -- `isEquivLiteral`): its extern's unfolding mentions `Equiv.mk` and
+        -- its auxiliary proofs (`Equiv.sigmaEquivProd._proof_1`).
         let valueConstants : Array Name :=
           match c with
           | .defnInfo d =>
             if withValues && getReducibilityStatusCore env n == .reducible &&
                 (exprToJson d.value).compress.length ≤ maxConstantValueSize then
+              d.value.getUsedConstants
+            else if withValues && isEquivLiteral d && exportedValue d then
               d.value.getUsedConstants
             else #[]
           | _ => #[]

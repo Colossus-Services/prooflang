@@ -311,11 +311,17 @@ void main() {
     // known yet, applied further, is a dependent function's solved as a
     // pattern (`piComm_apply`, `piCongrRight_apply`), `e.symm.symm` meets
     // `e` (`piCongrLeft`), and instantiation β-reduces as Lean's
-    // (`piCongrLeft_sumInl`). Not (10): a concrete equivalence's
-    // definition unfolded (`sigmaAssocProd`'s 4, `piCongrSigmaFiber_apply`,
-    // `sigmaSubtype_symm_apply_coe_snd`), and mismatches each needing its
-    // own look (`sigmaSigmaSubtype`'s, `ofFiberEquiv_apply`).
-    'Mathlib.Logic.Equiv.Basic': (theorems: 127, definitions: 16),
+    // (`piCongrLeft_sumInl`).
+    // Since 0.100.0 (0.99.0 imported 127): a projection of a projection of
+    // a constructor reduces (`sigmaSigmaSubtypeEq_symm_apply`,
+    // `sigmaSigmaSubtype_symm_apply`, `piCongrSigmaFiber_apply`), and an
+    // equivalence written out unfolds, its coercion reduced to its function
+    // (`sigmaAssocProd_apply_fst`). Not (6): `sigmaAssocProd`'s other 3 (a
+    // β-redex Lean's term keeps; an unfolding through `Equiv.trans`),
+    // `sigmaSubtype_symm_apply_coe_snd` (its function is a `match`),
+    // `ofFiberEquiv_apply` (two proofs of one proposition, which no
+    // irrelevance equates), and `sigmaSigmaSubtype_apply`.
+    'Mathlib.Logic.Equiv.Basic': (theorems: 131, definitions: 16),
     // Since 0.98.0 (0.97.0 imported 216 of its theorems and 16
     // definitions): a coercion of any bundled map (`OrderHom`, `RelIso`,
     // `OrderIso`, …) takes its family from the map's instance, at each
@@ -329,7 +335,8 @@ void main() {
     // `ofSurjective_symm_apply` (`surjInv`'s function solved at
     // `⇑f.toEmbedding`, Lean's `⇑f`), `ofUnique`'s 3 at
     // `Preorder.toLE`'s `≤`, and `OrderHom.mk.sizeOf_spec`.
-    'Mathlib.Order.Hom.Basic': (theorems: 258, definitions: 17),
+    // 259 since 0.100.0 (`OrderHom.mk.sizeOf_spec`). Not (4): the others.
+    'Mathlib.Order.Hom.Basic': (theorems: 259, definitions: 17),
   };
 
   group('round trip', skip: skip, () {

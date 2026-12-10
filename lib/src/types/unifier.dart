@@ -518,8 +518,13 @@ final class Unifier {
     // [viaMembership] is.
     // So is an equivalence inverted twice (since 0.97.0): Lean's
     // `Equiv.symm_symm` is `rfl` ([_symmSymmReduct]).
+    // So is a coercion of an equivalence written out (since 0.100.0): its
+    // `toFun` applied, or its `invFun` ([_literalCoercionReduct]).
     bool viaReflCoercion() {
-      IrTerm? reduct(IrTerm t) => _reflCoercionReduct(t) ?? _symmSymmReduct(t);
+      IrTerm? reduct(IrTerm t) =>
+          _reflCoercionReduct(t) ??
+          _symmSymmReduct(t) ??
+          _literalCoercionReduct(t);
       final xReduct = reduct(x);
       final yReduct = xReduct == null ? reduct(y) : null;
       if (xReduct == null && yReduct == null) return false;
@@ -770,12 +775,35 @@ final class Unifier {
   /// operations, a local instance is not told apart. For [_unify].
   IrTerm? _reflCoercionReduct(IrTerm t) {
     final lean = leanNameOf;
-    if (lean == null) return null;
+    final args = _equivCoercionArgs(t);
+    if (lean == null || args == null) return null;
     String? leanHead(IrTerm u) {
       final (h, _) = appSpine(whnf(u));
       return h is IrConst ? lean(h.ref) : null;
     }
 
+    // `Equiv.refl α`, or its inverse, `(Equiv.refl α).symm`, which Lean's
+    // `Equiv.refl_symm` makes `Equiv.refl α` by `rfl`.
+    final (e, eargs) = appSpine(whnf(args[4]));
+    if (e is! IrConst) return null;
+    final isRefl = switch (lean(e.ref)) {
+      'Equiv.refl' => true,
+      // {α} {β} (e: α ≃ β)
+      'Equiv.symm' => eargs.length == 3 && leanHead(eargs[2]) == 'Equiv.refl',
+      _ => false,
+    };
+    return isRefl ? args[5] : null;
+  }
+
+  /// The six arguments of [t] when it is a coercion of an equivalence
+  /// applied (`DFunLike.coe {F} {α} {β} [inst] e x`, told by Lean name,
+  /// [leanNameOf]) at Lean's own instance for `Equiv` (`EquivLike.toFunLike`
+  /// of `Equiv.instEquivLike`, or a hole left to search, which finds it),
+  /// else null. As for `Set`'s operations, a local instance is not told
+  /// apart. For [_reflCoercionReduct] and [_literalCoercionReduct].
+  List<IrTerm>? _equivCoercionArgs(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null) return null;
     final (head, args) = appSpine(whnf(t));
     // {F} {α} {β} [DFunLike F α β] (e: F) (x: α)
     if (head is! IrConst ||
@@ -789,22 +817,62 @@ final class Unifier {
       // {E} {α} {β} [EquivLike E α β]
       if (ih is! IrConst ||
           lean(ih.ref) != 'EquivLike.toFunLike' ||
-          iargs.length != 4 ||
-          leanHead(iargs[3]) != 'Equiv.instEquivLike') {
+          iargs.length != 4) {
         return null;
       }
+      final (eh, _) = appSpine(whnf(iargs[3]));
+      if (eh is! IrConst || lean(eh.ref) != 'Equiv.instEquivLike') return null;
     }
-    // `Equiv.refl α`, or its inverse, `(Equiv.refl α).symm`, which Lean's
-    // `Equiv.refl_symm` makes `Equiv.refl α` by `rfl`.
-    final (e, eargs) = appSpine(whnf(args[4]));
-    if (e is! IrConst) return null;
-    final isRefl = switch (lean(e.ref)) {
-      'Equiv.refl' => true,
-      // {α} {β} (e: α ≃ β)
-      'Equiv.symm' => eargs.length == 3 && leanHead(eargs[2]) == 'Equiv.refl',
-      _ => false,
-    };
-    return isRefl ? args[5] : null;
+    return args;
+  }
+
+  /// `f(x)` when [t] is the coercion of an equivalence written out applied
+  /// to `x` (`⇑e x`, [_equivCoercionArgs]), `e`'s head unfolding to
+  /// `Equiv.mk α β f g l r` (an imported extern's, since 0.100.0:
+  /// `Equiv.sigmaEquivProd`'s), β-reduced; `g(x)` under an odd number of
+  /// `Equiv.symm`s (`⇑e.symm x`), whose fields Lean's `Equiv.symm` swaps.
+  /// Null otherwise. Lean's coercion unfolds through the instance to the
+  /// structure's `toFun`, so `⇑(Equiv.sigmaEquivProd α β) a` is `(a.1, a.2)`
+  /// by `rfl`. Each unfolding is spent from [unify]'s budget
+  /// ([_headUnfolded]). For [_unify] (beside [_reflCoercionReduct]) and
+  /// [_whnfCoercions].
+  IrTerm? _literalCoercionReduct(IrTerm t) {
+    final lean = leanNameOf;
+    final args = _equivCoercionArgs(t);
+    if (lean == null || args == null) return null;
+    // The equivalence under its `Equiv.symm`s ({α} {β} (e: α ≃ β)), and
+    // whether there is an odd number of them.
+    var e = whnf(args[4]);
+    var inverted = false;
+    while (true) {
+      final (h, hargs) = appSpine(e);
+      if (h is! IrConst || lean(h.ref) != 'Equiv.symm' || hargs.length != 3) {
+        break;
+      }
+      e = whnf(hargs[2]);
+      inverted = !inverted;
+    }
+    // {α} {β} (toFun) (invFun) (left_inv) (right_inv)
+    final (mk, fields) = appSpine(_headUnfolded(e));
+    if (mk is! IrConst || lean(mk.ref) != 'Equiv.mk' || fields.length != 6) {
+      return null;
+    }
+    return whnf(IrApp(fields[inverted ? 3 : 2], args[5], span: t.span));
+  }
+
+  /// [t]'s weak-head normal form ([whnf]) with a coercion of `Equiv.refl` or
+  /// of an equivalence written out at its head reduced, as often as there
+  /// is one ([_reflCoercionReduct], [_literalCoercionReduct]): how Lean's
+  /// `whnf` reads a projection's structure value (since 0.100.0), so
+  /// `(⇑(Equiv.sigmaEquivProd α β) a).1` is `a.1`
+  /// (`Equiv.sigmaAssocProd_apply_fst`). For [_projectionReduct].
+  IrTerm _whnfCoercions(IrTerm t) {
+    var x = whnf(t);
+    while (true) {
+      final reduct = _reflCoercionReduct(x) ?? _literalCoercionReduct(x);
+      if (reduct == null) return x;
+      x = whnf(reduct);
+    }
   }
 
   /// Mathlib's forgetful maps between bundled maps whose coercion is the
@@ -1163,6 +1231,16 @@ final class Unifier {
         return unify(a.left, b.left) && unify(a.right, b.right);
       case (final IrUnary a, final IrUnary b) when a.op == b.op:
         return unify(a.operand, b.operand);
+      // Pair literals component by component (since 0.100.0; before, only
+      // when equal as they were): an equivalence's function applied
+      // (`(p.2, p.1)` at `(a, b)`) has redexes where the other has the
+      // components.
+      case (IrTuple(elements: final xs), IrTuple(elements: final ys))
+          when xs.length == ys.length:
+        for (var i = 0; i < xs.length; i++) {
+          if (!unify(xs[i], ys[i])) return false;
+        }
+        return true;
       default:
         return meta.instantiate(x) == meta.instantiate(y);
     }
@@ -1247,11 +1325,57 @@ final class Unifier {
 
   /// [t]'s field when [t] is a projection extern applied to its
   /// constructor ([projectionReduct], its structure value read through
-  /// [whnf]), else null. Instance search too reduces it, as Lean's does.
-  /// For [_unfoldableHead] and [_unfold].
+  /// [whnf], since 0.100.0 with an equivalence's coercion reduced too,
+  /// [_whnfCoercions]), else null. Instance search too reduces it, as
+  /// Lean's does. For [_unfoldableHead] and [_unfold].
+  ///
+  /// Since 0.100.0 also the prelude's pair projections at a pair
+  /// ([_pairProjectionReduct]).
   IrTerm? _projectionReduct(IrTerm t) {
     final lookup = projectionOf;
-    return lookup == null ? null : projectionReduct(t, lookup, whnf: whnf);
+    final reduct = lookup == null
+        ? null
+        : projectionReduct(t, lookup, whnf: _whnfCoercions);
+    return reduct ?? _pairProjectionReduct(t);
+  }
+
+  /// The prelude's pair projections (`p.1`, `p.2`: Lean's `Prod.fst`,
+  /// `Prod.snd`), which no extern declares. For [_pairProjectionReduct].
+  static const _fst = ConstRef.std('fst');
+  static const _snd = ConstRef.std('snd');
+
+  /// [t]'s component when [t] is `fst(α, β, p)` or `snd(α, β, p)` (the
+  /// prelude's, [_fst], [_snd]) at a pair `p`: a pair literal `(a, b)`, or
+  /// Lean's `Prod.mk` applied to its four arguments (an imported extern's,
+  /// told by Lean name, [leanNameOf]). `p` is read through
+  /// [_whnfCoercions], so `(⇑(Equiv.sigmaEquivProd α β) a).1` is `a.1`
+  /// (`Equiv.sigmaAssocProd_apply_fst`). Any further arguments are applied
+  /// to the component. Null otherwise (since 0.100.0). Lean's `Prod.fst` is
+  /// a structure projection, which reduces at its constructor. For
+  /// [_projectionReduct].
+  IrTerm? _pairProjectionReduct(IrTerm t) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst || (head.ref != _fst && head.ref != _snd)) {
+      return null;
+    }
+    // {α} {β} (p: α × β)
+    if (args.length < 3) return null;
+    final first = head.ref == _fst;
+    final pair = _whnfCoercions(args[2]);
+    IrTerm? component;
+    if (pair case IrTuple(:final elements) when elements.length == 2) {
+      component = elements[first ? 0 : 1];
+    } else {
+      // {α} {β} (fst) (snd)
+      final (mk, fields) = appSpine(pair);
+      if (mk is IrConst &&
+          fields.length == 4 &&
+          leanNameOf?.call(mk.ref) == 'Prod.mk') {
+        component = fields[first ? 2 : 3];
+      }
+    }
+    if (component == null) return null;
+    return mkApps(component, args.sublist(3));
   }
 
   /// [t] (headed by a transparent extern or an unfoldable definition, as

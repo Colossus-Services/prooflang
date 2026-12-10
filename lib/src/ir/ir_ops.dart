@@ -509,6 +509,13 @@ typedef ProjectionLookup = ProjectionInfo? Function(ConstRef ref);
 /// The constructor's own structure parameters (`α'`) are not compared with
 /// the projection's (`α`): the term is well typed, so they agree.
 ///
+/// Since 0.100.0 a structure value that is itself a projection of a
+/// constructor is reduced first, as often as it is one, as Lean's
+/// `whnfCore` reduces it: `SigmaFst(SigmaSnd(SigmaMk(a, SigmaMk(b, c))))`
+/// is `b` (`Equiv.sigmaSigmaSubtypeEq_symm_apply`'s `rfl`, typed at the
+/// redex where `… = b` is expected). Each step strips a constructor from
+/// the term, so it ends.
+///
 /// For the unifier (since 0.85.0, a reduction it tries once structural
 /// unification fails) and the semantic hash (which hashes the field in its
 /// place, as a Lean term may keep the redex where an elaboration solves
@@ -523,8 +530,15 @@ IrTerm? projectionReduct(
   if (head is! IrConst) return null;
   final p = projectionOf(head.ref);
   if (p == null || args.length <= p.params) return null;
-  final major = args[p.params];
-  final (ctor, ctorArgs) = appSpine(whnf == null ? major : whnf(major));
+  IrTerm read(IrTerm u) => whnf == null ? u : whnf(u);
+  var major = read(args[p.params]);
+  // A projection of a constructor as the structure value: its field.
+  while (true) {
+    final inner = projectionReduct(major, projectionOf, whnf: whnf);
+    if (inner == null) break;
+    major = read(inner);
+  }
+  final (ctor, ctorArgs) = appSpine(major);
   if (ctor is! IrConst || ctor.ref != p.constructor) return null;
   final at = p.params + p.field;
   if (at >= ctorArgs.length) return null;

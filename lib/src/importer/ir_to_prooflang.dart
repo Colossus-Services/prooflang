@@ -6,6 +6,7 @@ import 'dart:collection';
 
 import '../ast/ast.dart';
 import '../ast/ast_printer.dart';
+import '../ir/ir_canonical.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_ops.dart';
 import '../ir/ir_term.dart';
@@ -846,7 +847,8 @@ final class ImportPrinter {
       final value = args[k];
       if (appSpine(value).$1 case IrConst(:final ref)
           when scope.isSynonym(ref) ||
-              _unfoldsDeclaredSynonym(ref, args[i], scope)) {
+              _unfoldsDeclaredSynonym(ref, args[i], scope) ||
+              _declaredOtherwise(value, args[i], scope)) {
         try {
           return AscriptionExpr(_s, printed, _expr(value, scope));
         } on UnprintableIrError {
@@ -855,6 +857,31 @@ final class ImportPrinter {
       }
     }
     return printed;
+  }
+
+  /// Whether [argument] is a constant applied whose declared type at its
+  /// arguments is not [value] as written (compared canonically, so up to
+  /// bound names), since 0.100.0: a coercion's `F` that Lean's `@[simps]`
+  /// lemma states reduced (`(Σ a : Σ _ : α, β, γ a.1 a.2) ≃ …`) where the
+  /// map's type at its arguments mentions the redex (`γ (⇑e.symm.symm
+  /// a).1 …`, `Equiv.sigmaCongrLeft'`'s). Read bare, the checker takes `F`
+  /// from the latter, equal but hashed apart; ascribed, it is Lean's. False
+  /// when that type cannot be read (a binder is missing). A hole in it (an
+  /// instance its coercions leave to Lean) is compared as written: the
+  /// ascription states [value], not that type, so a needless one costs
+  /// only its length. For [_argument].
+  bool _declaredOtherwise(IrTerm value, IrTerm argument, _Scope scope) {
+    final (head, args) = appSpine(argument);
+    if (head is! IrConst) return false;
+    var type = scope.declaredType(head.ref);
+    if (type == null) return false;
+    for (final a in args) {
+      if (type is! IrPi) type = betaReduce(type!);
+      if (type is! IrPi) return false;
+      type = instantiate(type.body, a);
+    }
+    final declared = betaReduce(type!);
+    return Canonical.term(declared) != Canonical.term(value);
   }
 
   /// For each binder of [type] read as a function (`∀`, Π, `→`, since
