@@ -91,7 +91,10 @@ final class MetaContext {
       _origins.entries.where((e) => e.value == origin).map((e) => e.key);
 
   /// Replaces every assigned metavariable in [term] by its (instantiated)
-  /// value.
+  /// value. An assigned metavariable applied (`?C(f, y, x)`, `?C := λ f y
+  /// x ↦ φ(x, y)`) is β-reduced into its value's body, as Lean's
+  /// `instantiateMVars` does (since 0.97.0): a pattern's solution is a λ,
+  /// and the redex would otherwise stay in the term and its hash.
   IrTerm instantiate(IrTerm term) {
     if (!containsMVar(term)) return term;
     return transformTerm(term, (t, _) {
@@ -99,9 +102,30 @@ final class MetaContext {
         final v = _assignments[t.id];
         return v == null ? t : instantiate(v);
       }
+      if (t is IrApp) {
+        final (head, args) = appSpine(t);
+        if (head is IrMVar && _assignments[head.id] != null) {
+          return _headBeta(instantiate(head), [
+            for (final a in args) instantiate(a),
+          ]);
+        }
+      }
       return null;
     });
   }
+}
+
+/// [fn] applied to [args], each λ of [fn] taking its argument (head β, not
+/// under binders): `(λ a b ↦ φ(b, a))(x, y)` is `φ(y, x)`. For
+/// [MetaContext.instantiate]'s applied metavariables.
+IrTerm _headBeta(IrTerm fn, List<IrTerm> args) {
+  var body = fn;
+  var i = 0;
+  while (body is IrLam && i < args.length) {
+    body = instantiate(body.body, args[i]);
+    i++;
+  }
+  return mkApps(body, args.skip(i));
 }
 
 /// The prefix of a used constant's universe variable at a use
@@ -492,9 +516,12 @@ final class Unifier {
     // Lean's `Equiv.refl_apply` is `rfl`: `⇑(Equiv.refl α) x` meets `x`
     // ([_reflCoercionReduct]). Ordered against a flex term as
     // [viaMembership] is.
+    // So is an equivalence inverted twice (since 0.97.0): Lean's
+    // `Equiv.symm_symm` is `rfl` ([_symmSymmReduct]).
     bool viaReflCoercion() {
-      final xReduct = _reflCoercionReduct(x);
-      final yReduct = xReduct == null ? _reflCoercionReduct(y) : null;
+      IrTerm? reduct(IrTerm t) => _reflCoercionReduct(t) ?? _symmSymmReduct(t);
+      final xReduct = reduct(x);
+      final yReduct = xReduct == null ? reduct(y) : null;
       if (xReduct == null && yReduct == null) return false;
       if (_unify(xReduct ?? x, yReduct ?? y)) return true;
       meta.rollback(mark);
@@ -771,6 +798,33 @@ final class Unifier {
       _ => false,
     };
     return isRefl ? args[5] : null;
+  }
+
+  /// `e` when [t] is `(e.symm).symm`, Lean's `Equiv.symm` applied to its
+  /// three arguments (`{α} {β} (e: α ≃ β)`) twice, told by Lean name
+  /// ([leanNameOf]); else null (since 0.97.0). Lean's `Equiv.symm_symm` is
+  /// `rfl`: `Equiv.symm` rebuilds the structure from `e`'s fields swapped,
+  /// so twice gives `e`'s fields back, which structure η makes `e`. The
+  /// importer keeps `Equiv.symm` folded, so the checker cannot see it; this
+  /// is that one reduction (`Equiv.piCongrLeft`'s body, `(piCongrLeft' P
+  /// e.symm).symm`, whose type mentions `⇑e.symm.symm` where `⇑e` is
+  /// expected). For [_unify], beside [_reflCoercionReduct].
+  IrTerm? _symmSymmReduct(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null) return null;
+    final (outer, outerArgs) = appSpine(whnf(t));
+    if (outer is! IrConst ||
+        lean(outer.ref) != 'Equiv.symm' ||
+        outerArgs.length != 3) {
+      return null;
+    }
+    final (inner, innerArgs) = appSpine(whnf(outerArgs[2]));
+    if (inner is! IrConst ||
+        lean(inner.ref) != 'Equiv.symm' ||
+        innerArgs.length != 3) {
+      return null;
+    }
+    return innerArgs[2];
   }
 
   /// `Set`'s std reference, for the type tests of [_memberOfSetOperation]

@@ -4690,6 +4690,72 @@ final class _ModuleElaborator {
   final List<({Expr instance, IrTerm type, IrMVar slot})> _postponedInstances =
       [];
 
+  /// Gives `DFunLike.coe`'s outputs at an equivalence (since 0.97.0): when
+  /// [term] is the coercion (`DFunLike.coe {F} {α} {β} [inst] e`, told by
+  /// Lean name), applied to `e` at least, and `F` is now known as Lean's
+  /// `Equiv(A, B)`, its unassigned `α` is `A` and `β` is `λ _: A ↦ B`, as
+  /// `Equiv`'s `DFunLike` instance makes them (both are `outParam`s, which
+  /// Lean's search fills from `F`). ProofLang's checker searches no
+  /// instance, so without this an over-applied coercion's family was
+  /// solved from its arguments instead (`⇑(piCongr h₁ h₂) f (h₁ a)`'s `β →
+  /// Z(h₁ a)`, where Lean has `(b: β) → Z(b)`). Only `Equiv`: other
+  /// classes' families are their instance's. True when it solved one.
+  /// For [_elabCall], before it makes a type not known yet a function's.
+  bool _giveEquivCoercionOutputs(IrTerm term) {
+    final (head, args) = appSpine(term);
+    if (head is! IrConst ||
+        env.leanName(head.ref) != 'DFunLike.coe' ||
+        args.length < 5) {
+      return false;
+    }
+    final family = _meta.instantiate(args[2]);
+    if (appSpine(family).$1 case IrMVar(:final id) when !_meta.isAssigned(id)) {
+      final (f, fArgs) = appSpine(_unifier.whnf(_meta.instantiate(args[0])));
+      if (f is! IrConst ||
+          env.leanName(f.ref) != 'Equiv' ||
+          fArgs.length != 2) {
+        return false;
+      }
+      final mark = _meta.assignmentCount;
+      if (_unifier.unify(args[1], fArgs[0]) &&
+          _unifier.unify(
+            family,
+            IrLam(IrBinder('x', fArgs[0]), shiftLooseBVars(fArgs[1], 1)),
+          )) {
+        return true;
+      }
+      _meta.rollback(mark);
+    }
+    return false;
+  }
+
+  /// Makes the codomain [dependent] that [_elabCall] invented for a family
+  /// applied (`(x: ?A(f)) → ?C(f, x)`, since 0.97.0) independent of its
+  /// argument when [argument] is no local variable (`3`, a postponed λ's
+  /// slot): `?C(f, 3) =?= ℕ` is no pattern, which the unifier cannot solve,
+  /// while Lean's family is then constant in it. `?C := λ a₁ … aₙ x ↦
+  /// ?D(a₁, …, aₙ)`, where `n` is [dependent]'s `over`; it still depends on
+  /// the type's own arguments. A local variable's (`y`, `x`) stays, for the
+  /// pattern the result's type solves. Nothing for a call that invented no
+  /// codomain ([dependent] null) or whose codomain is solved already.
+  void _dropCodomainDependency(
+    ({IrMVar codomain, int over})? dependent,
+    IrTerm argument,
+  ) {
+    if (dependent == null) return;
+    if (_meta.isAssigned(dependent.codomain.id)) return;
+    if (_meta.instantiate(argument) is IrFVar) return;
+    // `?D(a₁, …, aₙ)` under the n + 1 binders: `aₖ` is bound variable
+    // `n - k + 1`, `x` (unused) is 0.
+    IrTerm body = mkApps(_meta.fresh(), [
+      for (var k = dependent.over; k >= 1; k--) IrBVar(k, 'a$k'),
+    ]);
+    for (var k = 0; k <= dependent.over; k++) {
+      body = IrLam(IrBinder(k == 0 ? 'x' : 'a', _meta.fresh()), body);
+    }
+    _meta.assign(dependent.codomain.id, body);
+  }
+
   /// Elaborates the postponed instances from [mark] on (those given since
   /// the call that took [mark] began), each at its parameter's type, and
   /// solves its metavariable by it; `PL3001` when it is not of that type,
@@ -5056,12 +5122,52 @@ final class _ModuleElaborator {
       // it, both solved by the argument and the expected type. Only for a
       // constant's application (an implicit result type): a numeral's type
       // is a metavariable too, and `2(x + 1)` stays an error.
-      if (appSpine(type).$1 case IrMVar(:final id)
+      // Dependent (since 0.97.0): for `?M(a₁, …, aₙ)`, `(x: ?A(a₁, …, aₙ))
+      // → ?C(a₁, …, aₙ, x)`, so the codomain may depend on the argument and
+      // on what the type itself depends on, and the result meets its type
+      // as a pattern over the arguments: `Equiv.piComm_apply`'s coercion
+      // `⇑(piComm φ) f y x : φ(x, y)` solves `?C(f, y, x) =?= φ(x, y)`, so
+      // the family is `λ f ↦ (b: β) → (a: α) → φ(a, b)`, the one Lean's
+      // instance gives. `?A → ?B` took the arguments' own names into the
+      // family (`β → α → φ(x, y)`). A codomain that does not depend on them
+      // is still a pattern's solution (`?C(x) =?= C`, `λ _ ↦ C`). When the
+      // type's arguments are no pattern's (`?β(e(x))`), only `x`.
+      // Only for a family applied (`?β f`); a bare `?α` (`default`'s) is
+      // `?A → ?B`, as Lean makes it: no instance gives its family.
+      // The codomain's metavariable and how many of the type's arguments
+      // it takes, for the argument's check below ([_dropCodomainDependency]).
+      ({IrMVar codomain, int over})? dependent;
+      // First, a coercion of an equivalence takes its family from
+      // `Equiv`'s instance, as Lean's does ([_giveEquivCoercionOutputs]).
+      if (appSpine(type).$1 is IrMVar && _giveEquivCoercionOutputs(term)) {
+        type = _unifier.whnf(_meta.instantiate(type));
+      }
+      if (appSpine(type) case (IrMVar(:final id), final typeArgs)
           when type is! IrPi &&
               !_meta.isAssigned(id) &&
               appSpine(term).$1 is IrConst) {
-        final function = IrPi(IrBinder('x', _meta.fresh()), _meta.fresh());
-        if (_unifier.unify(type, function)) {
+        IrTerm function(List<IrTerm> over, IrMVar codomain) {
+          // Under the new binder, the type's arguments shift by one.
+          final shifted = [for (final a in over) shiftLooseBVars(a, 1)];
+          return IrPi(
+            IrBinder('x', mkApps(_meta.fresh(), over)),
+            mkApps(codomain, [...shifted, const IrBVar(0, 'x')]),
+          );
+        }
+
+        final codomain = _meta.fresh();
+        if (typeArgs.isNotEmpty &&
+            _unifier.unify(type, function(typeArgs, codomain))) {
+          dependent = (codomain: codomain, over: typeArgs.length);
+          type = _unifier.whnf(_meta.instantiate(type));
+        } else if (typeArgs.isNotEmpty &&
+            _unifier.unify(type, function(const [], codomain))) {
+          dependent = (codomain: codomain, over: 0);
+          type = _unifier.whnf(_meta.instantiate(type));
+        } else if (_unifier.unify(
+          type,
+          IrPi(IrBinder('x', _meta.fresh()), _meta.fresh()),
+        )) {
           type = _unifier.whnf(_meta.instantiate(type));
         }
       }
@@ -5110,13 +5216,18 @@ final class _ModuleElaborator {
           slot: slot,
         ));
         term = IrApp(term, slot, span: span);
+        _dropCodomainDependency(dependent, slot);
         type = instantiate(type.body, slot);
         _flushReadyInstances(from);
         continue;
       }
       final arg = _elab(args[i], expected: type.binder.type);
+      _dropCodomainDependency(dependent, arg.term);
       term = IrApp(term, arg.term, span: span);
-      type = instantiate(type.body, arg.term);
+      // β-reduced where the parameter is applied (since 0.97.0), as
+      // Lean's `instantiateForall`: a family argument (`P := λ x ↦ π(e(x))`)
+      // in a later parameter's `P(a)` reads `π(e(a))`.
+      type = instantiateBeta(type.body, arg.term);
       _flushReadyInstances(from);
     }
     if (postponedLambdas.isNotEmpty) {

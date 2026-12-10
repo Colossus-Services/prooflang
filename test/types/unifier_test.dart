@@ -2,6 +2,7 @@
 // This code is governed by the Apache License, Version 2.0.
 // Please refer to the LICENSE and AUTHORS files for details.
 
+import 'package:prooflang/src/ir/ir_ops.dart';
 import 'package:prooflang/src/ir/ir_term.dart';
 import 'package:prooflang/src/types/unifier.dart';
 import 'package:test/test.dart';
@@ -279,5 +280,61 @@ void main() {
       meta.instantiate(m),
       isA<IrLam>().having((l) => l.body, 'body', nat),
     );
+  });
+
+  group('β-reduction at instantiation (0.97.0)', () {
+    const g = IrConst(ConstRef('M', 'g'));
+    const a = IrConst(ConstRef('M', 'a'));
+    const b = IrConst(ConstRef('M', 'b'));
+    // `λ x y ↦ g(y, x)`.
+    const swap = IrLam(
+      IrBinder('x', alpha),
+      IrLam(
+        IrBinder('y', alpha),
+        IrApp(IrApp(g, IrBVar(0, 'y')), IrBVar(1, 'x')),
+      ),
+    );
+
+    test('an assigned metavariable applied is β-reduced, as Lean\'s '
+        'instantiateMVars', () {
+      // `?C(a, b)`, `?C := λ x y ↦ g(y, x)`: `g(b, a)`, no redex.
+      final meta = MetaContext();
+      final m = meta.fresh();
+      meta.assign(m.id, swap);
+      expect(
+        meta.instantiate(IrApp(IrApp(m, a), b)),
+        const IrApp(IrApp(g, b), a),
+      );
+    });
+
+    test('instantiateBeta reduces where the variable heads an '
+        'application', () {
+      // `f(#0(a), #0)` with `#0 := λ x y ↦ g(y, x)`: the applied
+      // occurrence takes `a` (a λ is left, over `y`); the bare one is the
+      // value.
+      const body = IrApp(IrApp(f, IrApp(IrBVar(0, 'P'), a)), IrBVar(0, 'P'));
+      expect(
+        instantiateBeta(body, swap),
+        IrApp(
+          IrApp(
+            f,
+            const IrLam(
+              IrBinder('y', alpha),
+              IrApp(IrApp(g, IrBVar(0, 'y')), a),
+            ),
+          ),
+          swap,
+        ),
+      );
+      // Under a binder of the body, the variable is index 1 there.
+      const under = IrLam(
+        IrBinder('z', alpha),
+        IrApp(IrApp(IrBVar(1, 'P'), IrBVar(0, 'z')), b),
+      );
+      expect(
+        instantiateBeta(under, swap),
+        const IrLam(IrBinder('z', alpha), IrApp(IrApp(g, b), IrBVar(0, 'z'))),
+      );
+    });
   });
 }

@@ -275,7 +275,11 @@ void main() {
     // 86 since 0.96.0: a type family applied to bound variables (`β i`)
     // builds no other instance (`univPi_apply_coe`'s `∈` at
     // `Set.instMembership (β i)`).
-    'Mathlib.Logic.Equiv.Set': (theorems: 86, definitions: 9),
+    // 87 and 10 definitions since 0.97.0: an over-applied coercion's
+    // family is `Equiv`'s, or a dependent function's
+    // (`self_comp_ofInjective_symm`), and a call's argument substituted
+    // into a later parameter's type is β-reduced (`Equiv.Set.sep`).
+    'Mathlib.Logic.Equiv.Set': (theorems: 87, definitions: 10),
     // Since 0.90.0 (0.88.0 imported 152 of its theorems): as Equiv.Set
     // (`setImage`, membership in set operations), and a constant a prelude
     // entry stands for, declared as an extern where it is applied short
@@ -297,6 +301,17 @@ void main() {
     // the other `pi` lemmas, 8). Not (2): `toPullbackDiag`'s, self-check
     // mismatches.
     'Mathlib.Data.Set.Prod': (theorems: 206, definitions: 2),
+    // Since 0.97.0 (0.96.0 imported 116 of its theorems and 15
+    // definitions): an over-applied coercion of an equivalence takes its
+    // family from `Equiv`'s instance (`piCongr_apply_apply`), a family not
+    // known yet, applied further, is a dependent function's solved as a
+    // pattern (`piComm_apply`, `piCongrRight_apply`), `e.symm.symm` meets
+    // `e` (`piCongrLeft`), and instantiation β-reduces as Lean's
+    // (`piCongrLeft_sumInl`). Not (10): a concrete equivalence's
+    // definition unfolded (`sigmaAssocProd`'s 4, `piCongrSigmaFiber_apply`,
+    // `sigmaSubtype_symm_apply_coe_snd`), and mismatches each needing its
+    // own look (`sigmaSigmaSubtype`'s, `ofFiberEquiv_apply`).
+    'Mathlib.Logic.Equiv.Basic': (theorems: 127, definitions: 16),
   };
 
   group('round trip', skip: skip, () {
