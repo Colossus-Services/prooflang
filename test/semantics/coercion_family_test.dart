@@ -102,6 +102,36 @@ theorem t(α: Type, e: Equiv(α, α), s: Set(α), x: α, h: DFunLikeCoe(EquivSym
 ''');
       expect(c.hasErrors, isTrue);
     });
+
+    group('of a forgetful map\'s image (0.99.0)', () {
+      // `Equiv.toEmbedding` and an embedding type, as an import declares
+      // them; `Equiv.coe_toEmbedding` is `rfl`.
+      const forgetful =
+          '''
+$decls
+extern Embedding(α: Sort(u), β: Sort(v)) → Sort(max(max(1, u), v)) = Function.Embedding
+
+extern EquivToEmbedding({α: Sort(u)}, {β: Sort(v)}, f: Equiv(α, β)) → Embedding(α, β) = Equiv.toEmbedding
+''';
+
+      test('meets the coercion of its argument', () {
+        // `h: ⇑e x ∈ s` where `⇑e.toEmbedding x ∈ s` is expected.
+        expectClean(
+          compileOne('''
+$forgetful
+theorem t(α: Type, e: Equiv(α, α), s: Set(α), x: α, h: DFunLikeCoe(e, x) ∈ s, g: (m: DFunLikeCoe(EquivToEmbedding(e), x) ∈ s) → ℕ): g(h) = 0
+'''),
+        );
+      });
+
+      test('of another map does not', () {
+        final c = compileOne('''
+$forgetful
+theorem t(α: Type, e: Equiv(α, α), e': Equiv(α, α), s: Set(α), x: α, h: DFunLikeCoe(e', x) ∈ s, g: (m: DFunLikeCoe(EquivToEmbedding(e), x) ∈ s) → ℕ): g(h) = 0
+''');
+        expect(c.hasErrors, isTrue);
+      });
+    });
   });
 
   group('a family not known yet, applied further', () {

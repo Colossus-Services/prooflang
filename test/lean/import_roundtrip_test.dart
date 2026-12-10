@@ -279,7 +279,11 @@ void main() {
     // family is `Equiv`'s, or a dependent function's
     // (`self_comp_ofInjective_symm`), and a call's argument substituted
     // into a later parameter's type is β-reduced (`Equiv.Set.sep`).
-    'Mathlib.Logic.Equiv.Set': (theorems: 87, definitions: 10),
+    // 89 since 0.99.0: a comparison's right side is elaborated at its left
+    // side's type, so `Subtype.mk ↑b h`'s predicate is the expected
+    // subtype's, as Lean's postponed constraint makes it
+    // (`insert_symm_apply_inl`, `_inr`).
+    'Mathlib.Logic.Equiv.Set': (theorems: 89, definitions: 10),
     // Since 0.90.0 (0.88.0 imported 152 of its theorems): as Equiv.Set
     // (`setImage`, membership in set operations), and a constant a prelude
     // entry stands for, declared as an extern where it is applied short
@@ -318,12 +322,14 @@ void main() {
     // argument and after the last (`OrderHom.const_coe_coe`, `apply_coe`),
     // and a map whose declared type is a synonym (`OrderIso`) is ascribed
     // at the unfolded type Lean's coercion has (`RelIso(…, ≤, ≤)`:
-    // `OrderIso.prodComm_apply`, `ofSurjective_apply`). Not (6): a
-    // subtype's predicate solved as a constant λ
-    // (`equivEmbeddingSurjective_apply`), a coercion through
-    // `RelEmbedding.toEmbedding` (`ofSurjective_symm_apply`), `ofUnique`'s
-    // 3 at `Preorder.toLE`'s `≤`, and `OrderHom.mk.sizeOf_spec`.
-    'Mathlib.Order.Hom.Basic': (theorems: 257, definitions: 17),
+    // `OrderIso.prodComm_apply`, `ofSurjective_apply`).
+    // 258 since 0.99.0: as Equiv.Set, and a coercion of a forgetful map's
+    // image meets the coercion of its argument
+    // (`equivEmbeddingSurjective_apply`'s `⇑f.toRelEmbedding`). Not (5):
+    // `ofSurjective_symm_apply` (`surjInv`'s function solved at
+    // `⇑f.toEmbedding`, Lean's `⇑f`), `ofUnique`'s 3 at
+    // `Preorder.toLE`'s `≤`, and `OrderHom.mk.sizeOf_spec`.
+    'Mathlib.Order.Hom.Basic': (theorems: 258, definitions: 17),
   };
 
   group('round trip', skip: skip, () {

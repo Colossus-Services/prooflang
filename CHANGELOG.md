@@ -1,3 +1,29 @@
+## 0.99.0
+
+Postponed constraints and forgetful maps, as Lean reads them: 3353
+theorems across 23 modules (3350), each verified by Lean.
+
+- **A comparison's right side is elaborated at its left side's type**
+  (the checker), when both are single terms (no arithmetic) and that
+  type is known and no number type. Lean elaborates both sides alone too
+  (`binrel%`), but postpones a constraint that is no pattern until the
+  other side fixes it: `Subtype.mk ↑b h`'s `?p(↑b) =?= (↑b = a ∨ ↑b ∈ s)`
+  waits for the left side's `Set.Elem (insert a s)`, which makes `?p`
+  `λ x ↦ x ∈ insert a s`. ProofLang's unifier solved it at once as the
+  constant `λ _ ↦ ↑b = a ∨ ↑b ∈ s`, and the sides did not meet.
+  Non-numeric sides must have one type anyway, so nothing new is
+  accepted; number types keep their cast.
+- **A coercion of a forgetful map's image meets the coercion of its
+  argument** (the checker's unifier): `⇑(f.toRelEmbedding)` meets `⇑f`,
+  as Mathlib's `RelIso.coe_toRelEmbedding`, `RelEmbedding.coe_toEmbedding`,
+  `RelIso.coe_toEquiv`, `RelEmbedding.coe_toRelHom`,
+  `Equiv.coe_toEmbedding` and `OrderIso.coe_toOrderEmbedding` are `rfl`.
+  Only at instances left to search.
+- `Mathlib.Logic.Equiv.Set`: 89 theorems (`insert_symm_apply_inl`,
+  `_inr`). `Mathlib.Order.Hom.Basic`: 258
+  (`equivEmbeddingSurjective_apply`).
+- Tests.
+
 ## 0.98.0
 
 Order homomorphisms and isomorphisms, a 23rd module: 3350 theorems
