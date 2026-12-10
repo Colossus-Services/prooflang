@@ -529,6 +529,13 @@ final class Unifier {
     }
 
     if (!flex && viaReflCoercion()) return true;
+    // A coercion of a forgetful map's image is the coercion of its
+    // argument (since 0.99.0, [_forgetfulCoercionsMeet]).
+    // A failure may have assigned part of the way: undone.
+    if (!flex) {
+      if (_forgetfulCoercionsMeet(x, y)) return true;
+      meta.rollback(mark);
+    }
     if (!flex && viaMembership()) return true;
     // A bounded quantifier is its unbounded form (since 0.87.0), as the
     // binder notation is defined and the semantic hash reads it
@@ -798,6 +805,81 @@ final class Unifier {
       _ => false,
     };
     return isRefl ? args[5] : null;
+  }
+
+  /// Mathlib's forgetful maps between bundled maps whose coercion is the
+  /// argument's own, by `rfl` (`RelIso.coe_toRelEmbedding`,
+  /// `RelEmbedding.coe_toEmbedding`, `RelIso.coe_toEquiv`,
+  /// `RelEmbedding.coe_toRelHom`, `Equiv.coe_toEmbedding`,
+  /// `OrderIso.coe_toOrderEmbedding`): each takes the map last, with its
+  /// number of arguments fully applied (`RelIso.toEquiv {α β r s} f`: 5),
+  /// so a partial application's last argument is never taken for the map.
+  /// For [_forgetfulCoercionsMeet].
+  static const _forgetfulMaps = {
+    'RelIso.toRelEmbedding': 5,
+    'RelEmbedding.toEmbedding': 5,
+    'RelIso.toEquiv': 5,
+    'RelEmbedding.toRelHom': 5,
+    'Equiv.toEmbedding': 3,
+    'OrderIso.toOrderEmbedding': 5,
+  };
+
+  /// Whether [x] and [y] are coercions (`DFunLike.coe {F} {α} {β} [inst]
+  /// e …`, told by Lean name, at instances left to search) of the same
+  /// map once [_forgetfulMaps] are stripped from either (`⇑(f.toRelEmbedding)`
+  /// meets `⇑f`), at the same domain, family and arguments; unifies them
+  /// if so (since 0.99.0). Lean's `coe_to…` lemmas are `rfl`: each instance
+  /// coerces through the map's own `toFun`. Only when a side has one to
+  /// strip (else structural unification decides, as before), and only at
+  /// holes for the instances: a local instance may coerce otherwise. For
+  /// [_unify] (`OrderIso.equivEmbeddingSurjective_apply`'s `Surjective(⇑f)`
+  /// where `Surjective(⇑(f.toRelEmbedding))` is expected).
+  bool _forgetfulCoercionsMeet(IrTerm x, IrTerm y) {
+    final lean = leanNameOf;
+    if (lean == null) return false;
+    List<IrTerm>? coercion(IrTerm t) {
+      final (head, args) = appSpine(whnf(t));
+      if (head is! IrConst ||
+          lean(head.ref) != 'DFunLike.coe' ||
+          args.length < 5 ||
+          args[3] is! IrHole) {
+        return null;
+      }
+      return args;
+    }
+
+    // The map with every forgetful map around it stripped, and whether
+    // there was one.
+    (IrTerm, bool) stripped(IrTerm e) {
+      var map = e;
+      var any = false;
+      while (true) {
+        final (head, args) = appSpine(whnf(map));
+        if (head is! IrConst || _forgetfulMaps[lean(head.ref)] != args.length) {
+          return (map, any);
+        }
+        map = args.last;
+        any = true;
+      }
+    }
+
+    final xs = coercion(x), ys = coercion(y);
+    if (xs == null || ys == null || xs.length != ys.length) return false;
+    final (xMap, xStripped) = stripped(xs[4]);
+    final (yMap, yStripped) = stripped(ys[4]);
+    if (!xStripped && !yStripped) return false;
+    // Both maps known: two known maps meet only when they are one map, of
+    // one structure. A metavariable would take the other side's map whatever
+    // its structure (`?e: Equiv(α, β)` given a `RelIso`, which Lean wants
+    // as `f.toEquiv`).
+    bool unknown(IrTerm m) => appSpine(whnf(meta.instantiate(m))).$1 is IrMVar;
+    if (unknown(xMap) || unknown(yMap)) return false;
+    if (!_unify(xs[1], ys[1]) || !_unify(xs[2], ys[2])) return false;
+    if (!_unify(xMap, yMap)) return false;
+    for (var i = 5; i < xs.length; i++) {
+      if (!_unify(xs[i], ys[i])) return false;
+    }
+    return true;
   }
 
   /// `e` when [t] is `(e.symm).symm`, Lean's `Equiv.symm` applied to its

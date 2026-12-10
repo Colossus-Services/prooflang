@@ -579,6 +579,18 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   through `RelEmbedding.toEmbedding`, `ofUnique`'s 3 at `Preorder.toLE`'s
   `≤`, and a `sizeOf` lemma. 3350 theorems across 23 modules.
 
+**Done in 0.99.0:**
+- A comparison's right side is elaborated at its left side's type when
+  both are single terms and that type is known and no number type, as
+  Lean's postponed constraints make it: `Subtype.mk ↑b h`'s predicate is
+  the expected subtype's, not a constant λ.
+- A coercion of a forgetful map's image (`f.toRelEmbedding`,
+  `f.toEmbedding`, `f.toEquiv`, …) meets the coercion of its argument,
+  Mathlib's `coe_to…` lemmas being `rfl`.
+- `Logic.Equiv.Set`: 89 theorems (`insert_symm_apply_inl`, `_inr`).
+  `Order.Hom.Basic`: 258 (`equivEmbeddingSurjective_apply`). 3353
+  theorems across 23 modules.
+
 **Remaining:**
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance (`≤` on a subtype), a coercion of

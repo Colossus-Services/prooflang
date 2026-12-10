@@ -5637,7 +5637,8 @@ final class _ModuleElaborator {
   /// A comparison `left op right` (see the section comment): both sides
   /// one tree.
   _Typed _elabComparison(BinaryExpr e) {
-    final left = _arithTree(e.left), right = _arithTree(e.right);
+    final left = _arithTree(e.left);
+    final right = _againstLeft(left, e.right) ?? _arithTree(e.right);
     final type = _treeType([left, right], null);
     return _prop(
       IrBinary(
@@ -5648,6 +5649,49 @@ final class _ModuleElaborator {
       ),
     );
   }
+
+  /// [right], a comparison's right side, elaborated at the type of [left],
+  /// its left side, when both are single terms (no arithmetic) and that
+  /// type is known and no number type (since 0.99.0); null otherwise, for
+  /// [_elabComparison] to elaborate it alone, as before.
+  ///
+  /// Lean elaborates both sides alone too (`binrel%`), but postpones a
+  /// constraint that is no pattern until the other side fixes it: `?p(↑b)
+  /// =?= (↑b = a ∨ ↑b ∈ s)`, `Subtype.mk ↑b h`'s predicate, waits for the
+  /// left side's type, `Set.Elem (insert a s)`, which makes it `λ x ↦ x ∈
+  /// insert a s`. ProofLang's unifier solves it at once instead, by the
+  /// constant approximation (`λ _ ↦ ↑b = a ∨ ↑b ∈ s`), and the sides then
+  /// fail to meet (`Equiv.Set.insert_symm_apply_inl`). Elaborating the
+  /// right side at the left's type gives it Lean's order. Non-numeric
+  /// sides must have one type anyway, so this accepts nothing new; number
+  /// types keep the separate path, where the lower side is cast.
+  ///
+  /// Not when the left side's type has a declared coercion (`coercion
+  /// taxicab` from `Point2`): the sides may then have two types, the left
+  /// one cast to the right one's number type (`p ≥ n`), as before.
+  _ArithLeaf? _againstLeft(_Arith left, Expr right) {
+    if (left is! _ArithLeaf || _isArithmetic(right)) return null;
+    final type = _unifier.whnf(_meta.instantiate(left.typed.type));
+    if (appSpine(type).$1 is IrMVar || _numericRank(type) != null) {
+      return null;
+    }
+    final declared = _meta.instantiate(left.typed.type);
+    if (_visibleCoercions.any(
+      (c) => c.source == declared || c.source == type,
+    )) {
+      return null;
+    }
+    return _ArithLeaf(right, _elab(right, expected: type));
+  }
+
+  /// Whether [_arithTree] reads [e] as arithmetic (an operator node), not a
+  /// leaf: `+ - * / %`, `^`, unary `-`. For [_againstLeft].
+  bool _isArithmetic(Expr e) => switch (e) {
+    BinaryExpr(:final op) =>
+      _arithmeticOps.containsKey(op) || op == BinaryOperator.pow,
+    UnaryExpr(op: UnaryOperator.neg) => true,
+    _ => false,
+  };
 
   /// Unifies the types of two operands, inserting a numeric coercion on the
   /// lower one if they are different numeric types.
