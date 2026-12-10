@@ -87,10 +87,19 @@ abstract final class Canonical {
         return IrBinary(IrBinaryOp.lt, right, left);
       case IrBinary(op: IrBinaryOp.ge, :final left, :final right):
         return IrBinary(IrBinaryOp.le, right, left);
+      // `outParam(T)` is `T` (since 0.95.0): Lean's mark on a class's
+      // output parameter, which tells instance search, not the meaning.
+      // An extern class keeps it in its parameters' types; erased here,
+      // no hash changes from it.
+      case IrApp(fn: IrConst(:final ref), :final arg) when ref == _outParam:
+        return arg;
       default:
         return t;
     }
   }
+
+  /// The prelude's `outParam`, for [_rewriteTop].
+  static const _outParam = ConstRef.std('outParam');
 }
 
 /// Resolves a referenced constant to its identity string for hashing: a std

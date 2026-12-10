@@ -1534,7 +1534,19 @@ final class LeanToIr {
       // A premise with implicit binders of its own (`le : ∀ ⦃x y⦄, …`)
       // keeps them (since 0.77.0; refused since 0.57.0), as a theorem's
       // does ([_theorem]).
-      final domain = _term(pi.type, scope);
+      // An output parameter (`DFunLike`'s `α : outParam (Sort u)`) keeps
+      // its mark (since 0.95.0), `outParam(Sort(u))`: the elaborator gives
+      // a stated instance once the class's inputs are known, as Lean does.
+      // Erased everywhere else ([_app]), and by the hash. `semiOutParam`
+      // too: an argument instance search may start without.
+      final (outHead, outArgs) = _leanSpine(pi.type);
+      final isOutput =
+          outHead is LeanConst &&
+          (outHead.name == 'outParam' || outHead.name == 'semiOutParam') &&
+          outArgs.length == 1;
+      final domain = isOutput
+          ? IrApp(Prelude.outParam.term, _term(outArgs.single, scope))
+          : _term(pi.type, scope);
       final isProp = _isProp(domain, scope);
       final name = scope.push(
         _binderName(pi.name) == 'x' ? 'a' : pi.name,

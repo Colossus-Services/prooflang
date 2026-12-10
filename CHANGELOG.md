@@ -1,3 +1,25 @@
+## 0.95.0
+
+Output parameters: instance timing as Lean's rule, not an approximation;
+2757 theorems across twenty modules, each verified by Lean.
+
+- **`outParam(T)`** (`language_spec.md` §5.3): Lean's mark on a class's
+  output parameter, a prelude constant that reads as `T` everywhere (the
+  unifier's `whnf`) and hashes as `T` (`Canonical`), so no existing hash
+  changes. `import-lean` keeps it in an extern's parameters
+  (`extern class DFunLike(F: Sort(u_1), α: outParam(Sort(u_2)), β:
+  outParam((x: α) → Sort(u_3)))`), where it erased it before; `semiOutParam`
+  too.
+- **A stated instance is given once its class's inputs are known**, its
+  parameters not marked as outputs, as Lean synthesizes it: 0.92.0's
+  first-argument approximation stays only for the prelude's classes. A
+  class whose first parameter is an output (Lean's `Membership`, `Insert`)
+  waited for it before; now its instance comes once the collection is
+  known.
+- No module of the suite changes counts: the approximation agreed with
+  the rule on all of them.
+- Tests.
+
 ## 0.94.0
 
 Equivalences of sets, traced: 2757 theorems across twenty modules
