@@ -280,6 +280,24 @@ void main() {
     expect(chain.problems, isEmpty);
     expect(chain.externs.where((e) => e.leanName == 'Equiv.mk'), isEmpty);
     expect(chain.theorems, hasLength(1));
+    // An extern that was asked for (a definition imported as one: it has
+    // an origin) is reported, though nothing mentions it.
+    final asked = ImportedModule(
+      module: m.module,
+      externs: m.externs,
+      definitions: const [],
+      theorems: const [],
+      hashes: m.hashes,
+      problems: const [],
+      origins: {swapExtern.ref: 'Swap'},
+    );
+    expect(
+      asked
+          .without({swapExtern.ref.name}, 'dropped')
+          .problems
+          .map((p) => p.declaration),
+      ['Swap'],
+    );
     // A declaration mentions `Swap`: dropped, it is reported.
     final swapDropped = m.without({swapExtern.ref.name}, 'dropped');
     expect(swapDropped.problems, isNotEmpty);

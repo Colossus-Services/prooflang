@@ -4548,15 +4548,7 @@ final class _ModuleElaborator {
         return _elabMatch(e, expected);
       case AscriptionExpr(expr: final inner, :final type):
         final ty = _elabType(type).term;
-        final typed = _elab(inner, expected: ty);
-        // The term at the type it is ascribed (since 0.100.0), as Lean's
-        // `(t : T)` is: what is expected of it meets `T` as written, not
-        // the type `t` was found to have. The two are equal, but not always
-        // as written: `⇑(Equiv.sigmaCongrLeft' e.symm) x`'s own type
-        // mentions `⇑e.symm.symm a` where its ascription has Lean's `a.1`,
-        // and an implicit solved from the one or the other is hashed
-        // apart (`Equiv.sigmaAssocProd_apply_fst`'s `Sigma.fst`).
-        return (term: typed.term, type: ty);
+        return _elab(inner, expected: ty);
       case DependentTypeExpr(:final kind, :final binder, :final body):
         return _scoped(() {
           final locals = _pushBinder(binder, hypothesesForSets: false);

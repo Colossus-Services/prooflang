@@ -29,14 +29,18 @@ them: 3358 theorems across 23 modules (3353), each verified by Lean.
 - **The prelude's `p.1` and `p.2` reduce at a pair** (the checker): a
   pair literal or Lean's `Prod.mk`. And two pair literals meet
   component by component; before, only when equal as written.
-- **An ascription types its term at the type it states** (the checker),
-  as Lean's `(t : T)`: what is expected of it meets `T` as written, not
-  the type `t` was found to have, which may differ by a reduction (an
-  implicit solved from either was hashed apart).
 - **A map whose declared type is not Lean's `F` is ascribed with it**
   (`import-lean`): a `@[simps]` lemma states a coercion's `F` reduced,
   where the map's type at its arguments mentions the redex
   (`Equiv.sigmaCongrLeft'`'s `γ (⇑e.symm.symm a).1 …`).
+- **Review fixes** (before release): reading a projection's structure
+  value could spend the unifier's unfolding budget while only asking
+  whether a term unfolds, then find no reduct when unfolding it (a crash)
+  or take the budget below zero; a coercion that unfolded to no
+  `Equiv.mk` kept what it spent; an asked-for definition imported as an
+  extern could be dropped unreported; the exporter measured a value more
+  than once. A change to how ascriptions are typed was dropped: it was
+  already so.
 - `Mathlib.Logic.Equiv.Basic`: 131 theorems (127), the three projection
   lemmas of `sigmaSigmaSubtype`/`piCongrSigmaFiber` and
   `sigmaAssocProd_apply_fst`. `Mathlib.Order.Hom.Basic`: 259

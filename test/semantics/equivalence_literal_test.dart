@@ -2,7 +2,6 @@
 // This code is governed by the Apache License, Version 2.0.
 // Please refer to the LICENSE and AUTHORS files for details.
 
-import 'package:prooflang/prooflang.dart';
 import 'package:test/test.dart';
 
 import 'support.dart';
@@ -11,7 +10,7 @@ import 'support.dart';
 /// structure value is itself a projection of a constructor; the prelude's
 /// pair projections at a pair; and the coercion of an equivalence written
 /// out (`Equiv.mk`, an extern's unfolding) as its `toFun` or, inverted, its
-/// `invFun`. And an ascription's term at the type it states.
+/// `invFun`.
 void main() {
   // Lean's `Sigma`, its constructor and projections, as an import declares
   // them.
@@ -180,47 +179,6 @@ $swap
 theorem t(α: Type, a: α, b: α, h: DFunLikeCoe(Swap(α), (a, b)) = DFunLikeCoe(Swap(α), (a, b)), k: (m: DFunLikeCoe(Swap(α), (a, b)) = (a, b)) → ℕ): k(h) = 0
 ''');
       expect(c.hasErrors, isTrue);
-    });
-  });
-
-  group('an ascription', () {
-    // Lean's `PLift`: `WrapDown(WrapUp(n))` is `n` once it reduces.
-    const plift = '''
-extern Wrap(α: Sort(u)) → Type(u) = PLift
-
-extern WrapUp({α: Sort(u)}, down: α) → Wrap(α) = PLift.up
-
-extern WrapDown({α: Sort(u)}, self: Wrap(α)) → α = PLift.down projects field 1 of WrapUp
-''';
-
-    test(
-      "types its term at the type it states, for what is solved from it",
-      () {
-        // `f`'s implicit `m` is solved from `(i: Fin(n))`, not from the type
-        // `i` was declared at.
-        final c = compileOne('''
-$plift
-theorem t(n ∈ ℕ, f: {m: ℕ} → (i: Fin(m)) → ℕ, i: Fin(WrapDown(WrapUp(n)))): f((i: Fin(n))) = 0
-''');
-        expectClean(c);
-        final t = declNamed(c, 'M', 't') as IrTheorem;
-        IrTerm? implicit;
-        visitTerm(t.statement, (x, _) {
-          final (head, args) = appSpine(x);
-          // The context's variables are bound in the statement.
-          if (implicit == null && head is IrBVar && head.name == 'f') {
-            implicit = args.first;
-          }
-        });
-        expect(const IrPrinter().term(implicit!), 'n');
-      },
-    );
-
-    test('still checks its term against that type', () {
-      final c = compileOne('''
-theorem t(n ∈ ℕ, k ∈ ℕ, f: {m: ℕ} → (i: Fin(m)) → ℕ, i: Fin(k)): f((i: Fin(n))) = 0
-''');
-      expect(errorCodes(c), contains('PL3001'));
     });
   });
 }

@@ -170,13 +170,19 @@ def isEquivLiteral (d : DefinitionVal) : Bool :=
   -- ``Equiv.mk would not resolve.
   body.isAppOfArity `Equiv.mk 6
 
-/-- Whether a mentioned definition's value is exported with it: at most
-`maxConstantValueSize` characters, or `maxEquivLiteralSize` for an
-equivalence written out (`isEquivLiteral`). For `constantToJson` and
-`main`'s closure, which exports the constants such a value mentions. -/
-def exportedValue (d : DefinitionVal) : Bool :=
-  let size := (exprToJson d.value).compress.length
+/-- Whether a mentioned definition's value of [size] JSON characters is
+exported with it: at most `maxConstantValueSize`, or `maxEquivLiteralSize`
+for an equivalence written out (`isEquivLiteral`). The size is the
+caller's, computed once (serializing a large value is the costly part).
+For `constantToJson` and `main`'s closure, which exports the constants
+such a value mentions. -/
+def exportedValue (d : DefinitionVal) (size : Nat) : Bool :=
   size ≤ maxConstantValueSize || (isEquivLiteral d && size ≤ maxEquivLiteralSize)
+
+/-- [d]'s value's size, in compressed JSON characters: what
+`exportedValue` bounds. -/
+def valueSize (d : DefinitionVal) : Nat :=
+  (exprToJson d.value).compress.length
 
 /-- A mentioned constant as JSON: with its value when [withValue] and it
 is a definition whose value `exportedValue` admits (since ProofLang
@@ -184,7 +190,7 @@ is a definition whose value `exportedValue` admits (since ProofLang
 def constantToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json :=
   let small :=
     match c with
-    | .defnInfo d => withValue && exportedValue d
+    | .defnInfo d => withValue && exportedValue d (valueSize d)
     | _ => false
   declToJson env small c
 
@@ -406,10 +412,11 @@ unsafe def main (args : List String) : IO UInt32 := do
         let valueConstants : Array Name :=
           match c with
           | .defnInfo d =>
-            if withValues && getReducibilityStatusCore env n == .reducible &&
-                (exprToJson d.value).compress.length ≤ maxConstantValueSize then
-              d.value.getUsedConstants
-            else if withValues && isEquivLiteral d && exportedValue d then
+            -- Serialized (to measure it) only for a reducible definition
+            -- or a literal, and once.
+            if withValues &&
+                (getReducibilityStatusCore env n == .reducible || isEquivLiteral d) &&
+                exportedValue d (valueSize d) then
               d.value.getUsedConstants
             else #[]
           | _ => #[]

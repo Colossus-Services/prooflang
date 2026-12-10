@@ -125,10 +125,14 @@ final class ImportedModule {
     // written out's auxiliary proofs, since 0.100.0, one of whose types may
     // mention another), and is removed unreported, as the unfolding is
     // (below): nothing that was asked for goes with it.
+    // An extern that is a requested declaration (a definition imported as
+    // one: it has an origin) is needed too, whatever mentions it.
     final externByRef = {for (final e in externs) e.ref: e};
     final needed = <ConstRef>{};
     final pending = [
       for (final d in [...definitions, ...theorems]) ...mentions(d),
+      for (final e in externs)
+        if (origins.containsKey(e.ref)) e.ref,
     ];
     while (pending.isNotEmpty) {
       final r = pending.removeLast();
@@ -448,8 +452,10 @@ final class LeanToIr {
     // declarations already need. Since 0.100.0 an equivalence written out
     // may add externs ([_convertingEquivLiteral]), whose own unfoldings are
     // computed in turn (`Function.RightInverse`'s, through which the
-    // `Equiv.symm` literal's proofs check), until none is added: only such
-    // a literal adds any, so it ends.
+    // `Equiv.symm` literal's proofs check), until none is added. It ends:
+    // only a literal adds a declaration with an unfolding of its own (any
+    // unfolding may add an inductive type, which has none), and each Lean
+    // constant is added once.
     final unfoldings = <ConstRef, IrTerm>{};
     for (var done = 0; done < _externs.length;) {
       final added = _externs.sublist(done);
@@ -1645,10 +1651,9 @@ final class LeanToIr {
     // declaration needed.
     // Since 0.100.0 an equivalence written out may add its constructor and
     // auxiliary proofs ([_convertingEquivLiteral]), and the definitions
-    // their types mention (`Function.LeftInverse`), opaque too: an extern
-    // added here gets no unfolding of its own ([convert] computes them for
-    // the externs there before). A refused unfolding removes them again
-    // ([_convertedUnfolding]).
+    // their types mention (`Function.LeftInverse`); [convert] then computes
+    // their own unfoldings in turn, as for the externs there before. A
+    // refused unfolding removes them again ([_convertedUnfolding]).
     final addable = switch (c?.kind) {
       'inductive' => true,
       'constructor' || 'theorem' || 'definition' => _convertingEquivLiteral,

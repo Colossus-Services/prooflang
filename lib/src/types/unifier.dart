@@ -834,7 +834,8 @@ final class Unifier {
   /// Null otherwise. Lean's coercion unfolds through the instance to the
   /// structure's `toFun`, so `⇑(Equiv.sigmaEquivProd α β) a` is `(a.1, a.2)`
   /// by `rfl`. Each unfolding is spent from [unify]'s budget
-  /// ([_headUnfolded]). For [_unify] (beside [_reflCoercionReduct]) and
+  /// ([_headUnfolded]), and given back when no `Equiv.mk` is found. For
+  /// [_unify] (beside [_reflCoercionReduct]) and
   /// [_whnfCoercions].
   IrTerm? _literalCoercionReduct(IrTerm t) {
     final lean = leanNameOf;
@@ -853,8 +854,13 @@ final class Unifier {
       inverted = !inverted;
     }
     // {α} {β} (toFun) (invFun) (left_inv) (right_inv)
+    // What unfolding `e` spends is given back when it is no `Equiv.mk`
+    // (`Equiv.trans`, opaque): a reading that found nothing leaves the
+    // later fallbacks their budget, as [_unify]'s membership reading does.
+    final budget = _unfoldingsLeft;
     final (mk, fields) = appSpine(_headUnfolded(e));
     if (mk is! IrConst || lean(mk.ref) != 'Equiv.mk' || fields.length != 6) {
+      _unfoldingsLeft = budget;
       return null;
     }
     return whnf(IrApp(fields[inverted ? 3 : 2], args[5], span: t.span));
@@ -1253,6 +1259,15 @@ final class Unifier {
   /// assignment made in between; a term it was not found for misses it.
   ({IrTerm term, IrTerm reduct})? _recursiveReductResolved;
 
+  /// The projection reduct [_unfoldableHead] last found ([_projectionReduct]),
+  /// with the very term it was found for (since 0.100.0): [_unfold] reuses
+  /// it. Reading a projection's structure value may unfold (an
+  /// equivalence's coercion, [_whnfCoercions]); [_unfoldableHead] gives
+  /// that budget back, so [_unfold] must not read it again, with less
+  /// budget, and find nothing. Overwritten by every [_unfoldableHead] call,
+  /// as [_recursiveReductResolved] is.
+  ({IrTerm term, IrTerm reduct})? _projectionReductResolved;
+
   /// Whether each constant's unfolding mentions the constant itself, by
   /// constant: a recursive transparent extern's (`extern … unfolds to
   /// match n: …`, since 0.88.0). Computed once per unifier, as
@@ -1272,14 +1287,38 @@ final class Unifier {
   ///
   /// Since 0.85.0 also a projection extern applied to its constructor
   /// ([_projectionReduct]), which [_unfold] reduces.
+  ///
+  /// Asking spends none of [unify]'s budget (since 0.100.0): what reading
+  /// a projection's structure value unfolds is given back, and the caller
+  /// spends one unfolding for the answer, as for any other head. Before,
+  /// that reading could leave [_unfold] no budget to find the reduct again,
+  /// or take the budget below zero.
   ConstRef? _unfoldableHead(IrTerm t) {
+    final budget = _unfoldingsLeft;
+    try {
+      return _unfoldableHeadSpending(t);
+    } finally {
+      _unfoldingsLeft = budget;
+    }
+  }
+
+  /// [_unfoldableHead]'s work, which may spend budget reading a
+  /// projection's structure value; [_unfoldableHead] gives it back.
+  ConstRef? _unfoldableHeadSpending(IrTerm t) {
     _recursiveReductResolved = null;
+    _projectionReductResolved = null;
     final (head, args) = appSpine(t);
     if (head is! IrConst) return null;
-    final unfolding = _unfoldingOf(head.ref);
-    if (unfolding == null) {
-      return _projectionReduct(t) == null ? null : head.ref;
+    // A projection reduct, kept for [_unfold], which follows on this term.
+    ConstRef? projected() {
+      final reduct = _projectionReduct(t);
+      if (reduct == null) return null;
+      _projectionReductResolved = (term: t, reduct: reduct);
+      return head.ref;
     }
+
+    final unfolding = _unfoldingOf(head.ref);
+    if (unfolding == null) return projected();
     var arity = 0;
     for (var u = unfolding; u is IrLam; u = u.body) {
       arity++;
@@ -1297,7 +1336,7 @@ final class Unifier {
     }
     // Applied short of its unfolding, an extern stating both clauses may
     // still reduce as a projection ([_unfold] then reduces it so).
-    return _projectionReduct(t) == null ? null : head.ref;
+    return projected();
   }
 
   /// Whether [unfolding], [ref]'s, mentions [ref] (a recursive extern's,
@@ -1392,9 +1431,17 @@ final class Unifier {
     final unfolding = _unfoldingOf((head as IrConst).ref);
     // A projection at its constructor (since 0.85.0): the field itself
     // (its terms are the statement's, at its own levels), before any
-    // unfolding, which may be applied short ([_unfoldableHead]).
-    final reduct = _projectionReduct(t);
-    if (reduct != null || unfolding == null) return reduct!;
+    // unfolding, which may be applied short ([_unfoldableHead]). The one
+    // [_unfoldableHead] found for this term when there is one (since
+    // 0.100.0, [_projectionReductResolved]).
+    final resolved = _projectionReductResolved;
+    final reduct = resolved != null && identical(resolved.term, t)
+        ? resolved.reduct
+        : _projectionReduct(t);
+    if (reduct != null) return reduct;
+    // Nothing to unfold after all: the term as it is (the caller has spent
+    // an unfolding on it, so a retry still ends).
+    if (unfolding == null) return t;
     // A recursive unfolding (since 0.88.0): its match reduced, the arm
     // [_unfoldableHead] found.
     if (_isRecursiveUnfolding(head.ref, unfolding)) {
@@ -1417,7 +1464,7 @@ final class Unifier {
   /// [_unify].
   bool _unfoldAndRetry(IrTerm x, IrTerm y) {
     final left = _unfoldingsLeft;
-    if (left == null || left == 0) return false;
+    if (left == null || left <= 0) return false;
     final hx = _unfoldableHead(x);
     final hy = _unfoldableHead(y);
     if (hx == null && hy == null) return false;

@@ -604,8 +604,7 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - The checker: the coercion of an equivalence written out is its
   function applied (its inverse under an odd number of `symm`s), also as
   a projection's structure value; the prelude's `p.1`, `p.2` reduce at a
-  pair; pair literals meet component by component; an ascription types
-  its term at the type it states.
+  pair; pair literals meet component by component.
 - `import-lean`: a map whose declared type at its arguments is not
   Lean's `F` as written is ascribed with it (a `@[simps]` lemma's reduced
   `F`).
@@ -620,7 +619,11 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   (`Equiv.trans`: `e.toFun` against `⇑e`; two proofs of one proposition,
   which no proof irrelevance equates), or whose function is a `match`
   (`Equiv.sigmaSubtype`); a β-redex Lean's term keeps, which the
-  semantic hash does not reduce (`sigmaAssocProd_apply_snd_fst`)
+  semantic hash does not reduce (`sigmaAssocProd_apply_snd_fst`). Nor
+  does the hash reduce what 0.100.0's checker does beyond projection
+  externs (`p.1` at a pair, an equivalence's coercion): a statement that
+  keeps such a redex where its re-elaboration has the reduct is a
+  self-check mismatch, refused, not a wrong import
 - a kernel projection of a proof of `∃` (`h.1`, at a membership in a set
   builder: `Equiv.setSubtypeComm_apply`)
 - a recursive extern's arms with constructor patterns (only ℕ's reduce),
