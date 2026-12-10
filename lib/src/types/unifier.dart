@@ -245,8 +245,10 @@ final class Unifier {
   /// sees no local context and no classes (its layer imports neither the
   /// prelude nor the environment): supplied by the elaborator from its
   /// locals. Null (the IR validator, which re-checks the IR the elaborator
-  /// accepted) asks nothing.
-  final bool Function(IrFVar root, IrTerm carrier, String operatorClass)?
+  /// accepted) asks nothing. A null [root] (since 0.103.0,
+  /// [_dualLatticeReduct]: search's own instance at `OrderDual(α)`) asks
+  /// about every local instance.
+  final bool Function(IrFVar? root, IrTerm carrier, String operatorClass)?
   competingInstance;
 
   Unifier(
@@ -555,6 +557,17 @@ final class Unifier {
       if (_forgetfulCoercionsMeet(x, y)) return true;
       meta.rollback(mark);
     }
+    // A map's coercion is its `toFun` (since 0.103.0, [_coercionAsToFun]).
+    if (!flex) {
+      if (_coercionAsToFun(x, y) || _coercionAsToFun(y, x)) return true;
+      meta.rollback(mark);
+    }
+    // Two proofs of one proposition are equal (since 0.103.0,
+    // [_proofsMeet]).
+    if (!flex) {
+      if (_proofsMeet(x, y)) return true;
+      meta.rollback(mark);
+    }
     if (!flex && viaMembership()) return true;
     // A bounded quantifier is its unbounded form (since 0.87.0), as the
     // binder notation is defined and the semantic hash reads it
@@ -589,6 +602,16 @@ final class Unifier {
     final yOperator = xOperator == null ? _operatorOfForm(y, x) : null;
     if (xOperator != null || yOperator != null) {
       if (_unify(xOperator ?? x, yOperator ?? y)) return true;
+      meta.rollback(mark);
+    }
+    // `max` at `OrderDual(α)` is `min` at `α`, and `min` `max` (since
+    // 0.103.0): Mathlib's instances on the order dual swap them
+    // ([_dualLatticeReduct]: `SupHom.map_sup'` of an `f: SupHom(αᵒᵈ, βᵒᵈ)`
+    // where `InfHom.dual`'s inverse expects an `InfHom(α, β)`'s `map_inf'`).
+    final xDual = _dualLatticeReduct(x, y);
+    final yDual = xDual == null ? _dualLatticeReduct(y, x) : null;
+    if (xDual != null || yDual != null) {
+      if (_unify(xDual ?? x, yDual ?? y)) return true;
       meta.rollback(mark);
     }
     // `¬p` is `p → False` (since 0.78.0), Lean's definition of `Not`, as a
@@ -806,6 +829,62 @@ final class Unifier {
         ? IrBinary(written, args[3], args[2], span: form.span)
         : IrBinary(written, args[2], args[3], span: form.span);
   }
+
+  /// The prelude's `max` and `min` (their instance left to search), each
+  /// by its dual: what the other is at the order dual. For
+  /// [_dualLatticeReduct].
+  static final _dualFunctions = {
+    ConstRef.std('max'): ConstRef.std('min'),
+    ConstRef.std('min'): ConstRef.std('max'),
+  };
+
+  /// [t], `max(a, b)` at `OrderDual(α)` (the prelude's `max` applied to
+  /// that type and two operands), as `min(a, b)` at `α`, and `min` as
+  /// `max`; null otherwise (since 0.103.0). Mathlib's `OrderDual.instMax`
+  /// is `⟨min⟩` at `α` (and `instMin` `⟨max⟩`), and Lean's search at
+  /// `αᵒᵈ` finds it, its `Min α` the one search at `α` finds, unless a
+  /// local instance at `αᵒᵈ` may provide the function ([competingInstance],
+  /// asked with no root): then which one search takes is not known, and
+  /// nothing is read. `OrderDual` is told by Lean name ([leanNameOf], by
+  /// [_isOrderDual]), and only as written: the type argument is not
+  /// reduced first.
+  ///
+  /// Only when [other] applies the dual function at a type that is no
+  /// order dual itself (`min` at `α`, or at a type still unknown): the
+  /// checker unfolds `OrderDual(α)` to `α` where it compares types, so
+  /// the reduct `min` at `α` would meet `min` at `OrderDual(α)` too, and
+  /// `max(a, b)` would meet `min(a, b)` at one type, which Lean rejects.
+  /// For [_unify]'s fallback.
+  IrTerm? _dualLatticeReduct(IrTerm t, IrTerm other) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst || args.length != 3) return null;
+    final dual = _dualFunctions[head.ref];
+    if (dual == null) return null;
+    final type = meta.instantiate(args[0]);
+    final (typeHead, typeArgs) = appSpine(type);
+    if (!_isOrderDual(typeHead) || typeArgs.length != 1) return null;
+    final (otherHead, otherArgs) = appSpine(other);
+    if (otherHead is! IrConst ||
+        otherHead.ref != dual ||
+        otherArgs.length != 3 ||
+        _isOrderDual(appSpine(meta.instantiate(otherArgs[0])).$1)) {
+      return null;
+    }
+    final operatorClass = head.ref == ConstRef.std('max') ? 'Max' : 'Min';
+    if (competingInstance?.call(null, type, operatorClass) ?? false) {
+      return null;
+    }
+    return mkApps(IrConst(dual, span: head.span), [
+      typeArgs.single,
+      args[1],
+      args[2],
+    ]);
+  }
+
+  /// Whether [head] is Mathlib's `OrderDual`, told by Lean name
+  /// ([leanNameOf]). For [_dualLatticeReduct].
+  bool _isOrderDual(IrTerm head) =>
+      head is IrConst && leanNameOf?.call(head.ref) == 'OrderDual';
 
   /// Whether Lean's search for [operatorClass] at [carrier] finds
   /// [instance] (since 0.102.0): it is a local instance's
@@ -1056,6 +1135,114 @@ final class Unifier {
     'Equiv.toEmbedding': 3,
     'OrderIso.toOrderEmbedding': 5,
   };
+
+  /// Whether [x] and [y] are proofs of one proposition, unifying their
+  /// types if so (since 0.103.0): Lean's proof irrelevance, by which any
+  /// two proofs of a proposition are definitionally equal
+  /// (`InfHom.dual`'s inverse states `InfHom.dual._proof_3 f` where its
+  /// `_proof_1`'s statement has `f.map_sup'`). Only for applications of
+  /// two different constants whose types [typeOfTerm] tells (theorems
+  /// applied, the cheap case) and that are propositions by their form
+  /// ([_isPropositionForm]); a type the checker cannot tell is a
+  /// proposition is never taken for one. For [_unify].
+  bool _proofsMeet(IrTerm x, IrTerm y) {
+    final typeOf = typeOfTerm;
+    if (typeOf == null) return false;
+    final xs = whnf(meta.instantiate(x));
+    final ys = whnf(meta.instantiate(y));
+    final (xHead, _) = appSpine(xs);
+    final (yHead, _) = appSpine(ys);
+    // The same head is structural unification's: the arguments decide.
+    if (xHead is! IrConst || yHead is! IrConst || xHead.ref == yHead.ref) {
+      return false;
+    }
+    final xType = typeOf(xs);
+    final yType = typeOf(ys);
+    if (xType == null || yType == null) return false;
+    if (!_isPropositionForm(xType) || !_isPropositionForm(yType)) {
+      return false;
+    }
+    return _unify(xType, yType);
+  }
+
+  /// Whether [type] is a proposition by its form: under its Πs and `∀`s,
+  /// a relation (`=`, `≤`, `∈`, …), a connective, a negation, a quantifier
+  /// or `True`/`False`. Not a constant applied (`FunctionLeftInverse(…)`,
+  /// which may be a proposition, but the checker would have to type it):
+  /// this tells less than Lean would, never more. For [_proofsMeet].
+  bool _isPropositionForm(IrTerm type) {
+    var t = whnf(meta.instantiate(type));
+    while (true) {
+      switch (t) {
+        case IrPi(:final body):
+          t = body;
+        case IrQuant(kind: IrQuantKind.forall, :final body):
+          t = body;
+        case IrBinary(:final op):
+          return op.opClass == IrOpClass.logic ||
+              op.opClass == IrOpClass.relation;
+        case IrUnary(op: IrUnaryOp.not) || IrBoolProp() || IrQuant():
+          return true;
+        default:
+          return false;
+      }
+    }
+  }
+
+  /// Whether [coercion] is a bundled map's coercion at an instance left to
+  /// search (`DFunLike.coe {F} {α} {β} [_] f x…`, told by Lean name,
+  /// [leanNameOf]) and [other] the `toFun` field of `F`'s own structure
+  /// (`SupHom.toFun {α β} [Max α] [Max β] f x…` where `F` is `SupHom(α, β)`,
+  /// told by Lean name: `F`'s head's and `.toFun`) applied to the same map
+  /// and arguments; unifies them if so (since 0.103.0; `F`'s arguments
+  /// with the field's leading parameters, as many, then the map and its
+  /// arguments pairwise). Not by [projectionOf]: a field that is a
+  /// function takes its argument too (`SupHomToFun`'s `a''`), so the
+  /// import states no projection clause for it. Mathlib's bundled maps coerce by their `toFun`
+  /// (`instance : FunLike (SupHom α β) α β where coe := SupHom.toFun`),
+  /// the instance search finds at `F`, so `f.toFun x = ⇑f x` is `rfl`
+  /// (`InfHom.dual`'s proofs: `f.map_sup'` states `f.toFun`, `InfHom.mk`'s
+  /// field `⇑f`). The checker does not read that instance: this holds for
+  /// a structure whose coercion is its `toFun`, which Mathlib's are by
+  /// convention; Lean's check is what decides. Not at a stated instance (a
+  /// local one may coerce otherwise), nor at `F` as anything but that
+  /// structure applied (a synonym, `OrderIso`, is not unfolded to find
+  /// one). A failure may have assigned part of the way: [_unify] undoes
+  /// it. For [_unify], either way round.
+  bool _coercionAsToFun(IrTerm coercion, IrTerm other) {
+    final lean = leanNameOf;
+    if (lean == null) return false;
+    final (head, args) = appSpine(whnf(coercion));
+    // {F} {α} {β} [DFunLike F α β] (f: F) (x…)
+    if (head is! IrConst ||
+        lean(head.ref) != 'DFunLike.coe' ||
+        args.length < 5 ||
+        args[3] is! IrHole) {
+      return false;
+    }
+    final (toFun, toFunArgs) = appSpine(whnf(other));
+    if (toFun is! IrConst) return false;
+    final (structure, structureArgs) = appSpine(meta.instantiate(args[0]));
+    if (structure is! IrConst) return false;
+    final structureName = lean(structure.ref);
+    // The field takes the structure's parameters (as many as `F` has
+    // arguments), then the map and the coercion's arguments.
+    final params = structureArgs.length;
+    if (structureName == null ||
+        lean(toFun.ref) != '$structureName.toFun' ||
+        toFunArgs.length != params + args.length - 4) {
+      return false;
+    }
+    for (var k = 0; k < params; k++) {
+      if (!_unify(structureArgs[k], toFunArgs[k])) return false;
+    }
+    // The map and its arguments: the coercion's from its fifth, the
+    // field's after the structure's parameters.
+    for (var k = 4; k < args.length; k++) {
+      if (!_unify(args[k], toFunArgs[params + k - 4])) return false;
+    }
+    return true;
+  }
 
   /// Whether [x] and [y] are coercions (`DFunLike.coe {F} {α} {β} [inst]
   /// e …`, told by Lean name, at instances left to search) of the same

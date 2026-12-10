@@ -2369,11 +2369,11 @@ final class _ModuleWriter {
         if (head case IrBVar(:final index) when s.implicitTypedBVar(index)) {
           return '@${s.bvar(index)} ${args.map((a) => _arg(a, s)).join(' ')}';
         }
-        final shown = head is IrConst ? _explicitArgs(head.ref, args) : args;
+        final shown = head is IrConst
+            ? _printedExplicitArgs(head.ref, args, s)
+            : [for (final a in args) _arg(a, s)];
         final h = _arg(head, s);
-        final call = shown.isEmpty
-            ? h
-            : '$h ${shown.map((a) => _arg(a, s)).join(' ')}';
+        final call = shown.isEmpty ? h : '$h ${shown.join(' ')}';
         if (_ascriptionOf(t) case final type?) {
           return '($call : ${_term(type, s)})';
         }
@@ -2516,6 +2516,72 @@ final class _ModuleWriter {
       }
     }
     return shown;
+  }
+
+  /// The arguments [_explicitArgs] keeps of [ref]'s application to [args],
+  /// printed; each stated at its parameter's type (since 0.103.0) where
+  /// that type mentions an earlier implicit parameter and the argument is
+  /// itself ascribed at another type ([_ascriptionOf]): `InfHom.mk (show α
+  /// → β from (DFunLike.coe f : OrderDual α → OrderDual β)) …`, whose
+  /// implicit `α` the IR has. Lean, which is given no implicit here,
+  /// would solve it from the ascription (`OrderDual α`, and then look for
+  /// `Min (OrderDual α)`); `show` gives it the parameter's type at the
+  /// IR's arguments, as the ProofLang reprint's ascription does. Not a
+  /// second ascription: Lean's `(e : T)` elaborates to `e` itself, whose
+  /// type the application then reads (checked against Mathlib's
+  /// `InfHom.dual._proof_1`). Used by [_term]'s applications.
+  List<String> _printedExplicitArgs(ConstRef ref, List<IrTerm> args, _Scope s) {
+    // [type] classifies the arguments as [_explicitArgs] does; [atArgs] is
+    // the type at the arguments before (null once it is no Π).
+    var type = gen.typeOf(ref);
+    IrTerm? atArgs = type;
+    final infos = <BinderInfo>[];
+    final printed = <String>[];
+    for (final a in args) {
+      if (type is! IrPi) {
+        printed.add(_arg(a, s));
+        continue;
+      }
+      final binder = type.binder;
+      if (binder.info == BinderInfo.explicit) {
+        final parameter = atArgs is IrPi
+            ? betaReduce(atArgs.binder.type)
+            : null;
+        final ascribed = _ascriptionOf(a);
+        if (parameter != null &&
+            ascribed != null &&
+            parameter != ascribed &&
+            !_mentionsHole(parameter) &&
+            _mentionsImplicitBefore(binder.type, infos)) {
+          printed.add('(show ${_term(parameter, s)} from ${_arg(a, s)})');
+        } else {
+          printed.add(_arg(a, s));
+        }
+      }
+      infos.add(binder.info);
+      if (atArgs != null && atArgs is! IrPi) atArgs = betaReduce(atArgs);
+      atArgs = atArgs is IrPi ? instantiate(atArgs.body, a) : null;
+      type = type.body;
+    }
+    return printed;
+  }
+
+  /// Whether [type] (a parameter's, under the [infos] of the parameters
+  /// before it, outermost first) mentions one of those that is implicit.
+  /// For [_printedExplicitArgs].
+  static bool _mentionsImplicitBefore(IrTerm type, List<BinderInfo> infos) {
+    var found = false;
+    visitTerm(type, (x, depth) {
+      if (x case IrBVar(:final index) when index >= depth) {
+        final k = infos.length - 1 - (index - depth);
+        if (k >= 0 &&
+            (infos[k] == BinderInfo.implicit ||
+                infos[k] == BinderInfo.strictImplicit)) {
+          found = true;
+        }
+      }
+    });
+    return found;
   }
 
   static String _leanOp(IrBinaryOp op) => switch (op) {

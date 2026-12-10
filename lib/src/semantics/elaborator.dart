@@ -3884,11 +3884,13 @@ final class _ModuleElaborator {
   /// it extends is not tracked, so any may provide the operator; not a
   /// class of propositions, `Nontrivial(α)`, nor one of
   /// [_operatorFreeClasses], `SizeOf(α)`). This refuses more than Lean
-  /// would (a class unrelated to the operator), never less.
-  bool _competingInstance(IrFVar root, IrTerm carrier, String operatorClass) {
+  /// would (a class unrelated to the operator), never less. A null [root]
+  /// (since 0.103.0: search's own instance at `OrderDual(α)`) excludes no
+  /// local.
+  bool _competingInstance(IrFVar? root, IrTerm carrier, String operatorClass) {
     final providers = _operatorProviders[operatorClass] ?? const <String>{};
     for (final local in _locals) {
-      if (local.fvar.id == root.id || !_isClassApp(local.type)) continue;
+      if (local.fvar.id == root?.id || !_isClassApp(local.type)) continue;
       final (head, args) = appSpine(
         _unifier.whnf(_meta.instantiate(local.type)),
       );

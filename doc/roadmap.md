@@ -638,15 +638,40 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `max`), `LatticeHom.coe_comp_inf_hom`, `_sup_hom` and their primed
   forms, and `Pi.evalLatticeHom`'s 2. 3476 theorems across 24 modules.
 
+**Done in 0.103.0:**
+- The checker: `max` at `OrderDual(α)` meets `min` at `α` (and `min`
+  `max`), as Mathlib's dual instances define them; a bundled map's
+  coercion at an instance left to search meets its structure's `toFun`
+  (`⇑f x` and `SupHom.toFun f x`); and two theorems applied whose
+  statements are propositions by their form and unify are equal (proof
+  irrelevance).
+- The importer: a function passed at another synonym than its
+  parameter's type at Lean's implicits is ascribed with the parameter
+  (`⇑f : OrderDual(α) → OrderDual(β)` as `InfHom.mk`'s `toFun`), and an
+  argument of a synonym type at an implicit that is a variable is
+  ascribed with it. The Lean backend states such an argument with `show`
+  at its parameter's type.
+- `Order.Hom.Lattice`: 118 theorems (the `dual_symm_apply_toFun`
+  lemmas). `Logic.Equiv.Set`: 91. `Data.Set.Image`: 311. 3483 theorems
+  across 24 modules.
+
 **Remaining:**
+- a function left to search at a type synonym: the checker unfolds
+  `OrderDual(α)` to `α` where it compares types, so `min` at `α` meets
+  `min` at `OrderDual(α)`, whose instances Lean's search tells apart
+  (`max` at `α`'s, by `OrderDual.instMin`). 0.103.0's dual reading
+  guards its own case; the comparison of the type arguments of `min`,
+  `max`, `≤` and `<` at instance transparency is what would close it
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance where no form states it (`≤` on
   a subtype, `Subtype.le`, whose instance the checker would have to
   find), instance
   search at a local family (`Function.update`'s `DecidableEq(α)`)
 - an equivalence written out whose proofs do not read back
-  (`Equiv.trans`: `e.toFun` against `⇑e`; two proofs of one proposition,
-  which no proof irrelevance equates), or whose function is a `match`
+  (`Equiv.trans`: `e.toFun` against `⇑e`, which 0.103.0's coercion
+  reading does not yet bring in; two proofs of one proposition whose
+  statements are not propositions by their form, which 0.103.0's
+  irrelevance does not read), or whose function is a `match`
   (`Equiv.sigmaSubtype`); a β-redex Lean's term keeps, which the
   semantic hash does not reduce (`sigmaAssocProd_apply_snd_fst`). Nor
   does the hash reduce what 0.100.0's checker does beyond projection

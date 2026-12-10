@@ -787,9 +787,10 @@ final class ImportPrinter {
   /// constant whose declared type ends in a synonym applied, or a bound
   /// variable whose binder's type is one (`f: OrderEmbedding(α, β)` where
   /// Lean has `RelEmbedding(α, β, ≤, ≤)`, `OrderIso.ofSurjective_apply`).
-  /// For [_argument].
+  /// A null [valueHead] (since 0.103.0: a value that is a variable) is no
+  /// synonym's head, so any synonym counts. For [_argument].
   bool _unfoldsDeclaredSynonym(
-    ConstRef valueHead,
+    ConstRef? valueHead,
     IrTerm argument,
     _Scope scope,
   ) {
@@ -849,10 +850,17 @@ final class ImportPrinter {
         return printed;
       }
       final value = args[k];
-      if (appSpine(value).$1 case IrConst(:final ref)
-          when scope.isSynonym(ref) ||
-              _unfoldsDeclaredSynonym(ref, args[i], scope) ||
-              _declaredOtherwise(value, args[i], scope)) {
+      final valueHead = appSpine(value).$1;
+      // A value that is no constant's application (a variable, `α`), since
+      // 0.103.0: ascribed when the argument's declared type is a synonym
+      // (`a: OrderDual(α)` passed to `⇑g` of `g: InfHom(α, β)`, whose
+      // domain Lean's term has as `α`).
+      if ((valueHead is IrConst &&
+              (scope.isSynonym(valueHead.ref) ||
+                  _unfoldsDeclaredSynonym(valueHead.ref, args[i], scope) ||
+                  _declaredOtherwise(value, args[i], scope))) ||
+          (valueHead is! IrConst &&
+              _unfoldsDeclaredSynonym(null, args[i], scope))) {
         try {
           return AscriptionExpr(_s, printed, _expr(value, scope));
         } on UnprintableIrError {
@@ -874,8 +882,12 @@ final class ImportPrinter {
     final parameter = _parameterTypeAt(head.ref, args, i, scope);
     if (parameter != null && !_mentionsHole(parameter)) {
       final (parameterHead, _) = appSpine(parameter);
-      if (parameterHead is IrConst &&
-          _unfoldsDeclaredSynonym(parameterHead.ref, args[i], scope)) {
+      // Since 0.103.0 also where the argument's declared type mentions a
+      // synonym the parameter's does not, whatever their heads (a function
+      // type: `⇑f` at `OrderDual(α) → OrderDual(β)` for `toFun: α → β`).
+      if ((parameterHead is IrConst &&
+              _unfoldsDeclaredSynonym(parameterHead.ref, args[i], scope)) ||
+          _synonymDeclaredOtherwise(parameter, args[i], scope)) {
         try {
           return AscriptionExpr(_s, printed, _expr(parameter, scope));
         } on UnprintableIrError {
@@ -937,17 +949,56 @@ final class ImportPrinter {
   /// ascription states [value], not that type, so a needless one costs
   /// only its length. For [_argument].
   bool _declaredOtherwise(IrTerm value, IrTerm argument, _Scope scope) {
+    final declared = _declaredTypeAt(argument, scope);
+    return declared != null &&
+        Canonical.term(declared) != Canonical.term(value);
+  }
+
+  /// The declared type of [argument], a constant applied, at its arguments,
+  /// β-reduced; null when it is no constant's application or a binder is
+  /// missing. For [_declaredOtherwise] and [_synonymDeclaredOtherwise].
+  IrTerm? _declaredTypeAt(IrTerm argument, _Scope scope) {
     final (head, args) = appSpine(argument);
-    if (head is! IrConst) return false;
+    if (head is! IrConst) return null;
     var type = scope.declaredType(head.ref);
-    if (type == null) return false;
+    if (type == null) return null;
     for (final a in args) {
       if (type is! IrPi) type = betaReduce(type!);
-      if (type is! IrPi) return false;
+      if (type is! IrPi) return null;
       type = instantiate(type.body, a);
     }
-    final declared = betaReduce(type!);
-    return Canonical.term(declared) != Canonical.term(value);
+    return betaReduce(type!);
+  }
+
+  /// Whether [argument]'s declared type at its arguments
+  /// ([_declaredTypeAt]) and [parameter] mention different type synonyms
+  /// (since 0.103.0): `⇑f : OrderDual(α) → OrderDual(β)` passed where
+  /// Lean's term has `InfHom.mk`'s `toFun : α → β` at its implicits `α`,
+  /// `β` (`InfHom.dual`'s inverse, built from `f: SupHom(αᵒᵈ, βᵒᵈ)`), or
+  /// `⇑f : α → β` where `SupHom.mk`'s is at `αᵒᵈ`, `βᵒᵈ` (its function).
+  /// Read bare, the elaborator would solve those implicits from the
+  /// argument's type, at or without the synonym (`OrderDual(α)`, whose
+  /// `Min` is `α`'s `Max`); ascribed at the parameter's type, they are
+  /// Lean's. For [_argument].
+  bool _synonymDeclaredOtherwise(
+    IrTerm parameter,
+    IrTerm argument,
+    _Scope scope,
+  ) {
+    final declared = _declaredTypeAt(argument, scope);
+    if (declared == null) return false;
+    Set<ConstRef> synonyms(IrTerm t) {
+      final found = <ConstRef>{};
+      visitTerm(t, (x, _) {
+        if (x is IrConst && scope.isSynonym(x.ref)) found.add(x.ref);
+      });
+      return found;
+    }
+
+    final inParameter = synonyms(parameter);
+    final inDeclared = synonyms(declared);
+    return inParameter.length != inDeclared.length ||
+        !inParameter.containsAll(inDeclared);
   }
 
   /// For each binder of [type] read as a function (`∀`, Π, `→`, since

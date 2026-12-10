@@ -742,6 +742,121 @@ void main() {
     );
   });
 
+  group('0.103.0', () {
+    // abbrev Foo.Same (α : Sort u_1) := α, as `OrderDual`.
+    final same = decl(
+      'Foo.Same',
+      'definition',
+      pi('α', sort('u_1'), sort('u_1')),
+      value: lam('α', sort('u_1'), bvar(0)),
+      levels: const ['u_1'],
+      reducible: true,
+    );
+    final one = {
+      'k': 'succ',
+      'l': {'k': 'zero'},
+    };
+    final type = {'k': 'sort', 'l': one};
+    Map<String, Object?> sameOf(Object a) => app(c('Foo.Same'), [a]);
+
+    test('an argument of a synonym type at an implicit that is a variable '
+        'is ascribed with it', () {
+      // axiom Foo.pick {α : Sort u_1} (a : α) : α;
+      // theorem ∀ (α : Type) (n : Foo.Same α), @Foo.pick α n = n. Read
+      // bare, `FooPick(n)` solves `α` from `n`'s type, `FooSame(α)`
+      // (`⇑(InfHom.dual.symm f) a` of `a: OrderDual(α)`, whose domain Lean's
+      // term has as `α`).
+      final pick = decl(
+        'Foo.pick',
+        'axiom',
+        pi('α', sort('u_1'), pi('a', bvar(0), bvar(1)), 'implicit'),
+        levels: const ['u_1'],
+      );
+      final t = decl(
+        'Foo.t',
+        'theorem',
+        pi(
+          'α',
+          type,
+          pi(
+            'n',
+            sameOf(bvar(0)),
+            app(
+              {
+                'k': 'const',
+                'n': 'Eq',
+                'ls': [one],
+              },
+              [
+                bvar(1),
+                app(c('Foo.pick'), [bvar(1), bvar(0)]),
+                bvar(0),
+              ],
+            ),
+          ),
+        ),
+        levels: const [],
+      );
+      final m = convert([t], [same, pick]);
+      expect(m.problems, isEmpty);
+      final outcome = importAndCheck(m);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('FooPick((n: α))'));
+    });
+
+    // axiom Foo.use {α : Type} (g : α → α) : Prop; and a function [get]
+    // into the [synonym]'s type or the plain one. theorem ∀ β, P → P,
+    // where P is `@Foo.use A (get β)` at Lean's `A` ([implicit]).
+    ImportOutcome functionPassed({
+      required Object Function(Object b) declared,
+      required Object Function(Object b) implicit,
+    }) {
+      final use = decl(
+        'Foo.use',
+        'axiom',
+        pi('α', type, pi('g', pi('x', bvar(0), bvar(1)), prop), 'implicit'),
+        levels: const [],
+      );
+      final get = decl(
+        'Foo.get',
+        'axiom',
+        pi('β', type, pi('x', declared(bvar(0)), declared(bvar(1)))),
+        levels: const [],
+      );
+      // P with `β` [beta] levels out.
+      Map<String, Object?> used(int beta) => app(c('Foo.use'), [
+        implicit(bvar(beta)),
+        app(c('Foo.get'), [bvar(beta)]),
+      ]);
+      final t = decl(
+        'Foo.t',
+        'theorem',
+        pi('β', type, pi('h', used(0), used(1))),
+        levels: const [],
+      );
+      final m = convert([t], [same, use, get]);
+      expect(m.problems, isEmpty);
+      return importAndCheck(m);
+    }
+
+    test('a function into a synonym, at a parameter without it, is '
+        'ascribed with the parameter', () {
+      // `⇑f : OrderDual(α) → OrderDual(β)` for `InfHom.mk`'s `toFun : α →
+      // β`: read bare, `use`'s `α` would be `FooSame(β)`.
+      final outcome = functionPassed(declared: sameOf, implicit: (b) => b);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('FooUse((FooGet(β): '));
+    });
+
+    test('…and the reverse', () {
+      // `⇑f : α → β` for `SupHom.mk`'s `toFun` at `αᵒᵈ`, `βᵒᵈ`.
+      final outcome = functionPassed(declared: (b) => b, implicit: sameOf);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('FooUse((FooGet(β): '));
+      expect(outcome.source, contains('FooSame(β)'));
+    });
+  });
+
   test('…on the f(a){i} path too, and not at a proposition', () {
     // abbrev Foo.Same (α : Sort u_1) := α; class Foo.C (α : Sort u_1);
     // axiom Foo.pickI {α : Sort u_1} (a : α) [Foo.C α] : α;

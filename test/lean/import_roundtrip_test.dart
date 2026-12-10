@@ -283,7 +283,12 @@ void main() {
     // side's type, so `Subtype.mk ↑b h`'s predicate is the expected
     // subtype's, as Lean's postponed constraint makes it
     // (`insert_symm_apply_inl`, `_inr`).
-    'Mathlib.Logic.Equiv.Set': (theorems: 89, definitions: 10),
+    // 91 since 0.103.0: two proofs of one proposition meet, and an
+    // argument whose declared type is a synonym is ascribed at a variable
+    // implicit too (`sigmaPreimageEquiv_symm_apply_fst`, `_snd_coe`). Not
+    // (2): `rangeSplittingImageEquiv`'s, `∈` at an instance built from the
+    // arguments.
+    'Mathlib.Logic.Equiv.Set': (theorems: 91, definitions: 10),
     // Since 0.90.0 (0.88.0 imported 152 of its theorems): as Equiv.Set
     // (`setImage`, membership in set operations), and a constant a prelude
     // entry stands for, declared as an extern where it is applied short
@@ -292,7 +297,10 @@ void main() {
     // ascribed at `Subtype` where Lean has `Set.Elem`, `Quotient.mk'`'s
     // range, an instance at a subtype of a range.
     // 309 since 0.92.0, as Equiv.Set.
-    'Mathlib.Data.Set.Image': (theorems: 309, definitions: 0),
+    // 311 since 0.103.0, as Equiv.Set (`Subtype.coe_image_of_subset`,
+    // `preimage_val_subset_preimage_val_iff`). Not (1): `Quotient.mk'`'s
+    // range (`range_quotient_mk'`).
+    'Mathlib.Data.Set.Image': (theorems: 311, definitions: 0),
     // Since 0.93.0 (0.92.0 imported 298 of its theorems): every theorem
     // of the module. An operator constant applied short is η-expanded
     // (`Membership.mem s`, a predicate), and `?p(f(a))` against `f(a) ∈ s`
@@ -348,7 +356,13 @@ void main() {
     // (9): the `dual_symm_apply_toFun` lemmas (3: `OrderDual`'s instance
     // swaps `min` and `max`), `LatticeHom.coe_comp_inf_hom`, `_sup_hom` and
     // their primed forms (4), and `Pi.evalLatticeHom`'s 2.
-    'Mathlib.Order.Hom.Lattice': (theorems: 115, definitions: 0),
+    // 118 since 0.103.0: `max` at `OrderDual(α)` meets `min` at `α`, a
+    // bundled map's coercion meets its `toFun`, two proofs of one
+    // proposition meet, and a function passed at another synonym than its
+    // parameter's is ascribed with the parameter (the
+    // `dual_symm_apply_toFun` lemmas, 3). Not (6): the 4 composition
+    // lemmas and `Pi.evalLatticeHom`'s 2.
+    'Mathlib.Order.Hom.Lattice': (theorems: 118, definitions: 0),
   };
 
   group('round trip', skip: skip, () {
