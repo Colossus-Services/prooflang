@@ -370,11 +370,69 @@ final class LeanToIr {
   /// that mention an imported definition refer to it, not to an extern.
   final Map<String, ConstRef> _definitionByLean = {};
 
-  /// The other way round (since 0.111.0): each imported definition's Lean
-  /// name, by its ProofLang constant, filled beside [_definitionByLean].
-  /// What [_ownDefinitionIn] asks of every constant an instance's type
-  /// mentions, at every operator and instance argument.
-  final Map<ConstRef, String> _leanNameByDefinition = {};
+  /// The Lean names of the module's own definitions that its own instances
+  /// are keyed on (since 0.112.0), and those they unfold to. An instance
+  /// here is a global constant of the export's module
+  /// ([LeanDecl.instanceReducible]) whose declared type concludes in a
+  /// class ([_exportedClasses]; not `Nat.add`, instance-reducible too). It
+  /// is keyed on what that conclusion mentions, not its hypotheses (Lean's
+  /// search indexes the conclusion), followed through reducible
+  /// definitions' values, as search unfolds them
+  /// (`Complementeds.instBoundedOrder : BoundedOrder (Complementeds α)`,
+  /// `Complementeds α := {a // IsComplemented a}`: `IsComplemented`).
+  /// Closed over the module's own definitions a keyed one's value mentions,
+  /// so each keyed one unfolds to externs only: an unfolding mentioning a
+  /// ProofLang definition is not given ([_convertedUnfolding]), and the
+  /// extern would be opaque where the definition was checked.
+  ///
+  /// [convert] imports them as externs, the Lean constants themselves, with
+  /// their unfoldings, as it does a reducible definition: a ProofLang
+  /// definition would generate a `def` of its own, another constant, at
+  /// whose types Lean's search finds none of those instances (Lean confirms:
+  /// `Bot {a // Imported.IsComplemented a}` fails), though the checker,
+  /// reading the copy as its original, accepts the statements.
+  Set<String> _instanceKeyedDefinitions() {
+    final declarations = {
+      for (final d in export.declarations)
+        if (d.kind == 'definition') d.name: d,
+    };
+    if (declarations.isEmpty) return const {};
+    final keyed = <String>{};
+    final seen = <String>{};
+    void visit(LeanExpr e) {
+      for (final n in _leanConstantNames(e)) {
+        if (!seen.add(n)) continue;
+        if (declarations.containsKey(n)) keyed.add(n);
+        // Through a reducible definition, which instance search unfolds.
+        final c = declarations[n] ?? export.constants[n];
+        if (c != null && c.reducible && c.value != null) visit(c.value!);
+      }
+    }
+
+    for (final c in [...export.declarations, ...export.constants.values]) {
+      if (!c.instanceReducible || c.module != export.module) continue;
+      // The conclusion, past the binders: what search keys it on.
+      var conclusion = c.type;
+      while (conclusion is LeanPi) {
+        conclusion = conclusion.body;
+      }
+      final (head, _) = _leanSpine(conclusion);
+      if (head is! LeanConst || !_exportedClasses.contains(head.name)) {
+        continue;
+      }
+      visit(conclusion);
+    }
+    // Closed over the own definitions a keyed one's value mentions.
+    final work = [...keyed];
+    while (work.isNotEmpty) {
+      final value = declarations[work.removeLast()]?.value;
+      if (value == null) continue;
+      for (final n in _leanConstantNames(value)) {
+        if (declarations.containsKey(n) && keyed.add(n)) work.add(n);
+      }
+    }
+    return keyed;
+  }
 
   ImportedModule convert() {
     final definitions = <IrDefinition>[];
@@ -382,6 +440,7 @@ final class LeanToIr {
     final problems = <ImportProblem>[];
     final origins = <ConstRef, String>{};
     final leanImports = <String>{};
+    final instanceKeyed = _instanceKeyedDefinitions();
     // Definitions first: theorems may mention them.
     for (final d in export.declarations.where((d) => d.kind == 'definition')) {
       if (_stdByLean[d.name] case final std?) {
@@ -410,10 +469,23 @@ final class LeanToIr {
         // its type mentions (since 0.84.0: `Relation.SymmGen.decidableRel :
         // DecidableRel (SymmGen r)`): the printer declares each extern after
         // the definitions it mentions ([ImportPrinter.declarationOrder]).
+        // So is one the module's own instances are keyed on (since 0.112.0,
+        // [_instanceKeyedDefinitions]: `IsComplemented`, under
+        // `Complementeds.instBoundedOrder : BoundedOrder (Complementeds α)`):
+        // the reprint's copy would be another constant, at whose types
+        // Lean's search finds none of them.
         final asExtern =
             opaqueDefinitions.contains(d.name) ||
+            instanceKeyed.contains(d.name) ||
             (d.reducible &&
-                !_leanConstantNames(d.type).any(_definitionByLean.containsKey));
+                !_leanConstantNames(d.type).any(
+                  // A keyed definition counts as the definition it was
+                  // (since 0.112.0): an abbrev whose type mentions it stays
+                  // a definition, as before.
+                  (n) =>
+                      _definitionByLean.containsKey(n) ||
+                      instanceKeyed.contains(n),
+                ));
         final def = asExtern ? null : _definition(d);
         if (def != null) {
           definitions.add(def);
@@ -422,7 +494,6 @@ final class LeanToIr {
           origins[def.ref] = d.name;
           _hashes[def.ref] = _hasher.hashDecl(def);
           _definitionByLean[d.name] = def.ref;
-          _leanNameByDefinition[def.ref] = d.name;
         } else {
           // Not convertible: still importable as an extern, so statements
           // using it can be imported.
@@ -852,12 +923,7 @@ final class LeanToIr {
       fromCarrier: fromCarrier,
     );
     if (missed != null) {
-      // At a copy's type (since 0.111.0), the reason says why in full; the
-      // others leave unsaid which instance is meant.
-      final atCopy = _instanceAtCopy(lean, instance, _ownDefinitionIn(carrier));
-      throw _Unsupported(
-        atCopy ?? '$missed: which one is not stated in ProofLang',
-      );
+      throw _Unsupported('$missed: which one is not stated in ProofLang');
     }
   }
 
@@ -886,10 +952,6 @@ final class LeanToIr {
     // [_builtFromArguments], which refuses it otherwise, is skipped.
     if (fromCarrier && _unusedInstanceFamily(instance, s)) {
       return '$lean at an instance built from the arguments';
-    }
-    if (_instanceAtCopy(lean, instance, _ownDefinitionIn(carrier))
-        case final atCopy?) {
-      return atCopy;
     }
     final used = <int>{};
     void collect(LeanExpr x, int depth) {
@@ -950,67 +1012,6 @@ final class LeanToIr {
     }
     return null;
   }
-
-  /// The Lean name of a definition this import redefines (one of its own
-  /// ProofLang definitions, [_leanNameByDefinition]) that [carrier], an
-  /// instance's type as the reprint writes it, mentions; null otherwise
-  /// (since 0.111.0). The generated Lean writes the module's own copy
-  /// (`Imported.IsComplemented`), a definition of its own, where Lean's
-  /// term has the original. For [_instanceAtCopy]'s callers that have the
-  /// type converted (an operator's carrier).
-  String? _ownDefinitionIn(IrTerm carrier) {
-    if (_leanNameByDefinition.isEmpty) return null;
-    for (final r in referencedConstants(carrier)) {
-      if (_leanNameByDefinition[r] case final lean?) return lean;
-    }
-    return null;
-  }
-
-  /// [_ownDefinitionIn] read from Lean terms (since 0.111.0): the first
-  /// definition this import redefines that any of [terms] mentions, by
-  /// name, with nothing converted. For [_externInstanceMissed] and a
-  /// prelude entry's dropped instances, which check the arguments before
-  /// the instance (types or not, bare variables or not).
-  String? _leanOwnDefinitionIn(Iterable<LeanExpr> terms) {
-    if (_definitionByLean.isEmpty) return null;
-    for (final t in terms) {
-      final name = _leanConstantNames(t)
-          .where(_definitionByLean.containsKey)
-          .firstOrNull;
-      if (name != null) return name;
-    }
-    return null;
-  }
-
-  /// Whether [instance] uses an instance this very module declares (a
-  /// global one, [LeanDecl.instanceReducible], of the export's module),
-  /// since 0.111.0: Lean keys it at the original types of this module's
-  /// definitions (`Complementeds.instBoundedOrder`, at `{a //
-  /// IsComplemented a}`), so its search at a copy's type finds none, as
-  /// Lean confirms (`Bot {a // Imported.IsComplemented a}` fails, the same
-  /// instance stated there elaborates). A local instance, or another
-  /// module's (`Set.instLE`, keyed at no definition of this one), is found
-  /// at the copy too. For [_instanceAtCopy].
-  bool _usesOwnInstance(LeanExpr instance) =>
-      _leanConstantNames(instance).any((n) {
-        final c = export.constants[n];
-        return c != null && c.instanceReducible && c.module == export.module;
-      });
-
-  /// Why Lean's search misses [instance] in the reprint, an instance of
-  /// [lean]'s left to search at a type that mentions [redefined], a
-  /// definition the import redefines, or null when it does not (since
-  /// 0.111.0): only when [instance] is one of this module's own
-  /// ([_usesOwnInstance]). The checker, which reads the copy as its
-  /// original and runs no search, accepts such a statement where Lean does
-  /// not. Stated instead where the instance can be ([_statedInstances]),
-  /// refused where it cannot. For [_operatorInstanceMissed],
-  /// [_externInstanceMissed] and a prelude entry's dropped instances.
-  String? _instanceAtCopy(String lean, LeanExpr instance, String? redefined) =>
-      redefined != null && _usesOwnInstance(instance)
-      ? '$lean at a type that mentions $redefined, which the import '
-            'redefines: Lean finds no instance at the copy'
-      : null;
 
   /// The order and lattice operators with a form at an explicit instance
   /// ([Prelude.instanceForms]), by Lean name, with the prelude classes
@@ -2930,16 +2931,6 @@ final class LeanToIr {
         .where((n) => n.startsWith('Classical.'))
         .firstOrNull;
     if (classical != null) return '$lean at a classical instance ($classical)';
-    // This module's own instance at a type that mentions a definition the
-    // import redefines (since 0.111.0, [_instanceAtCopy]): `Bot.bot` at `{a
-    // // IsComplemented a}`, the copy in the reprint, where Lean's search
-    // finds none. Before the exemptions below (a decidability or
-    // proposition class too: any instance found means the same, but none
-    // is found), and read from the arguments before the instance, in Lean.
-    if (_instanceAtCopy(lean, args[i], _leanOwnDefinitionIn(args.take(i)))
-        case final atCopy?) {
-      return atCopy;
-    }
     final c = export.constants[lean];
     LeanExpr? binderType;
     var t = c?.type;
@@ -3279,18 +3270,6 @@ final class LeanToIr {
       final carrier = _term(args.first, s);
       for (var i = 0; i < args.length; i++) {
         if (leanInfos[i] != LeanBinderInfo.instImplicit) continue;
-        // This module's own instance at a type that mentions a definition
-        // the import redefines (since 0.111.0, [_instanceAtCopy]), of any
-        // class, a decidability one too: Lean's search at the copy finds
-        // none. Read from the arguments before the instance, in Lean.
-        if (_instanceAtCopy(
-              head.name,
-              args[i],
-              _leanOwnDefinitionIn(args.take(i)),
-            )
-            case final atCopy?) {
-          throw _Unsupported(atCopy);
-        }
         // A decidability instance (`Finset.filter`'s `DecidablePred p`,
         // `fun x => Nat.decLt x m`, which mentions the arguments) is a
         // subsingleton: whichever search finds, the meaning is the same.

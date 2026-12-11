@@ -724,15 +724,21 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - `Order.Disjoint`, the 26th module: 140 theorems and 3 definitions.
   3695 theorems across 26 modules.
 
+**Done in 0.112.0:**
+- The importer: a definition the module's own instances are keyed on
+  (`IsComplemented`, through `Complementeds`) is imported as the Lean
+  constant, an extern with its unfolding, not a ProofLang copy at whose
+  types Lean's search finds none of them.
+- `Order.Disjoint`: 154 theorems, every one. 3709 theorems across 26
+  modules. 5 more definitions (`Equiv.sigmaCongrRight`, `OrderHom.comp`,
+  …); 0.111.0's check of an instance at a copy's type removed.
+- Measured and left out: letting an extern's unfolding mention the
+  module's own definitions (the copies), which failed in Lean.
+
 **Remaining:**
-- `Order.Disjoint`'s 14, the `Complementeds` subtype's: 12 whose coercion
-  out of the subtype (`↑a`, `Subtype.val`) does not read back, and
-  `mk_bot`, `mk_top`, whose `⊥` and `⊤` sit at a subtype of the
-  module's own `IsComplemented`, redefined in the reprint, where Lean's
-  search finds no instance of the module's own. Stated, the instance
-  elaborates at the copy (the copy is definitionally its original), but
-  `⊥` and `⊤` have no form at an explicit instance yet (`≤`, `<`, `max`,
-  `min` do)
+- a module's own definition that no own instance is keyed on is still a
+  ProofLang copy: another module's instance, or a later one, keyed at it
+  would not be found at the copy (none in the suite)
 - `Logic.Equiv.Fin.Basic`'s 4, `Fin 2`'s self-check mismatches:
   `prodEquivPiFinTwo_apply` and `_symm_apply` need, measured in 0.108.0
   (not released): `Fin.cons` reduced at a numeral (a checker rule, `x` at
