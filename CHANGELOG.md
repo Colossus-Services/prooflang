@@ -9,14 +9,17 @@ modules (3551), each verified by Lean.
   against a numeral is `t` against the numeral less one. `Nat.succ` is
   told by Lean name, as an import declares it.
 - **Two numerals of one value are equal where their types unify** (the
-  checker): `0` at `Fin(2)` and at `Fin(1 + 1)`. Before, only with their
-  types as written. And `Fin.succ` of a numeral `v` at `Fin(n)`, `v < n`,
-  is the numeral `v + 1`, as Lean evaluates it.
-- **A call whose type has `Nat.succ` of an unsolved length meets the
-  expected type before its arguments** (the checker), as Lean's
-  elaborator does: `![x.1, x.2]` against `Fin 2 → α` solves the length as
-  the numeral `1`, as Lean's term has it, not `Nat.succ(0)` from the
-  inner vector's type.
+  checker), each a constant applied (`0` at `Fin(2)` and at `Fin(1 +
+  1)`; a numeral at a type still unknown is not fixed this way). Before,
+  only with their types as written. And `Fin.succ` of a numeral `v` at
+  `Fin(n)`, `v < n`, is the numeral `v + 1` at `Fin.succ`'s own type, as
+  Lean evaluates it.
+- **A call whose result type is indexed by `Nat.succ` of an unsolved
+  length meets the expected type before its arguments** (the checker), as
+  Lean's elaborator does: `![x.1, x.2]` (`Fin(?n.succ) → α`) against `Fin
+  2 → α` solves the length as the numeral `1`, as Lean's term has it, not
+  `Nat.succ(0)` from the inner vector's type. Only at the result's own
+  index (or its domain's), not a `Nat.succ` deeper inside.
 - `Mathlib.Logic.Equiv.Fin.Basic`: 64 theorems (63),
   `finTwoArrowEquiv_symm_apply`.
 - Tests.
