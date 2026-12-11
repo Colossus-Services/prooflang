@@ -1,3 +1,25 @@
+## 0.108.0
+
+Numeric coercions in imports: 3554 theorems across 25 modules (3552),
+each verified by Lean.
+
+- **A numeric coercion is printed as an ascription** (the importer):
+  Lean's `↑n` (`Nat.cast`, `Int.cast`), the IR's coercion, as `(n: ℤ)`,
+  which the elaborator coerces up the number tower to the same term.
+  Before, it had no ProofLang spelling, and a declaration holding one was
+  refused. Any operand but a variable keeps its own type, `((n - 1: ℕ):
+  ℤ)`, `((3: ℕ): ℝ)`: `(n - 1: ℤ)` would read back as `↑n - ↑1`, another
+  value at ℕ's truncated subtraction, and `(3: ℝ)` as the numeral at ℝ.
+  A coercion to a type off the number tower, or of an operand whose type
+  the printer does not find, is refused as before.
+- An extern's unfolding is converted under the extern's own parameter
+  names (the importer), as a recursive extern's already was: a λ inside
+  is named apart from them, where it took one's name (`λ a ∈ ℤ` beside a
+  parameter `a`, a shadowing warning).
+- `Mathlib.Logic.Equiv.Fin.Basic`: 66 theorems (64),
+  `Int.divModEquiv_apply` and `_symm_apply`.
+- Tests.
+
 ## 0.107.0
 
 Numerals under `Nat.succ` and `Fin.succ`: 3552 theorems across 25

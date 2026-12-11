@@ -666,6 +666,139 @@ void main() {
     });
     final r = LeanToIr(export, module: 'Imported').convert();
     expect(r.problems, isEmpty);
+    // Printed as an ascription (since 0.108.0; before, no ProofLang
+    // spelling), which re-elaborates to the same coercion.
+    final printed = importAndCheck(r);
+    expect(printed.mismatches, isEmpty);
+    expect(printed.source, contains('|(n: ℝ)| = (n: ℝ)'));
+    // A numeral inside keeps its type: `((3: ℕ): ℝ)`, not `(3: ℝ)`, the
+    // numeral at ℝ.
+    final three = app(
+      {
+        'k': 'const',
+        'n': 'Nat.cast',
+        'ls': [
+          {'k': 'zero'},
+        ],
+      },
+      [
+        c('Real'),
+        c('Real.instNatCast'),
+        {'k': 'nat', 'v': '3'},
+      ],
+    );
+    final numeral = LeanExport.fromJson({
+      'version': 1,
+      'module': 'X',
+      'declarations': [
+        {
+          'name': 'X.cast_three',
+          'kind': 'theorem',
+          'levelParams': <String>[],
+          'type': app(
+            {
+              'k': 'const',
+              'n': 'Eq',
+              'ls': [
+                {
+                  'k': 'succ',
+                  'l': {'k': 'zero'},
+                },
+              ],
+            },
+            [c('Real'), three, three],
+          ),
+        },
+      ],
+      'constants': [
+        for (final name in ['Nat', 'Real'])
+          {
+            'name': name,
+            'kind': 'inductive',
+            'module': 'Init.Prelude',
+            'levelParams': <String>[],
+            'type': type(1),
+          },
+      ],
+    });
+    final numeralOutcome = importAndCheck(
+      LeanToIr(numeral, module: 'Imported').convert(),
+    );
+    expect(numeralOutcome.mismatches, isEmpty);
+    expect(numeralOutcome.source, contains('((3: ℕ): ℝ) = ((3: ℕ): ℝ)'));
+    // So does a compound operand: `↑(n - 1)` as `((n - 1: ℕ): ℝ)`. As `(n -
+    // 1: ℝ)` it would read back as `↑n - ↑1`, another value at ℕ's
+    // truncated subtraction.
+    final one = app(c('OfNat.ofNat'), [
+      c('Nat'),
+      {'k': 'nat', 'v': '1'},
+      app(c('instOfNatNat'), [
+        {'k': 'nat', 'v': '1'},
+      ]),
+    ]);
+    final difference = app(c('HSub.hSub'), [
+      c('Nat'),
+      c('Nat'),
+      c('Nat'),
+      app(c('instHSub'), [c('Nat'), c('instSubNat')]),
+      n,
+      one,
+    ]);
+    final castDifference = app(
+      {
+        'k': 'const',
+        'n': 'Nat.cast',
+        'ls': [
+          {'k': 'zero'},
+        ],
+      },
+      [c('Real'), c('Real.instNatCast'), difference],
+    );
+    final compound = LeanExport.fromJson({
+      'version': 1,
+      'module': 'X',
+      'declarations': [
+        {
+          'name': 'X.cast_pred',
+          'kind': 'theorem',
+          'levelParams': <String>[],
+          'type': {
+            'k': 'pi',
+            'n': 'n',
+            'bi': 'default',
+            't': c('Nat'),
+            'b': app(
+              {
+                'k': 'const',
+                'n': 'Eq',
+                'ls': [
+                  {
+                    'k': 'succ',
+                    'l': {'k': 'zero'},
+                  },
+                ],
+              },
+              [c('Real'), castDifference, castDifference],
+            ),
+          },
+        },
+      ],
+      'constants': [
+        for (final name in ['Nat', 'Real'])
+          {
+            'name': name,
+            'kind': 'inductive',
+            'module': 'Init.Prelude',
+            'levelParams': <String>[],
+            'type': type(1),
+          },
+      ],
+    });
+    final compoundImport = LeanToIr(compound, module: 'Imported').convert();
+    expect(compoundImport.problems, isEmpty);
+    final compoundOutcome = importAndCheck(compoundImport);
+    expect(compoundOutcome.mismatches, isEmpty);
+    expect(compoundOutcome.source, contains('((n - 1: ℕ): ℝ)'));
     // Partially applied (`Foo.P (@Nat.cast ℝ inst)`), the cast is a
     // constant like any other, not a malformed coercion: no problem.
     final partial = LeanExport.fromJson({

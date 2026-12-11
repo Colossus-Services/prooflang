@@ -267,6 +267,58 @@ void main() {
     );
   });
 
+  test('an unfolding is converted under the extern\'s own parameter names '
+      '(0.108.0)', () {
+    // `LeftInverse` as before, but its value's λs named `p`, `q` (not the
+    // type's `g`, `f`, the extern's parameters), and its `∀` binder `g`.
+    // Converted under the Lean λs' names, that `g` stayed `g`, and printed
+    // under the extern's parameter `g` it shadowed it (PL2014).
+    final renamed = decl(
+      'Function.LeftInverse',
+      'definition',
+      inverseTelescope(pi, prop),
+      value: lam(
+        'α',
+        sort('u_1'),
+        lam(
+          'β',
+          sort('u_2'),
+          lam(
+            'p',
+            pi('a', bvar(0), bvar(2)),
+            lam(
+              'q',
+              pi('a', bvar(2), bvar(2)),
+              pi(
+                'g',
+                bvar(3),
+                app(c('Eq', ['u_1']), [
+                  bvar(4),
+                  app(bvar(2), [
+                    app(bvar(1), [bvar(0)]),
+                  ]),
+                  bvar(0),
+                ]),
+              ),
+            ),
+          ),
+          'implicit',
+        ),
+        'implicit',
+      ),
+    );
+    final m = convert([packed, trivial], [renamed, rightInverse, pack]);
+    expect(m.problems, isEmpty);
+    final outcome = checkDroppingMismatches(m, importAndCheck, bulk: true);
+    expect(outcome.mismatches, isEmpty);
+    expect(
+      outcome.diagnostics.where((d) => d.code.id == 'PL2014'),
+      isEmpty,
+      reason: outcome.source,
+    );
+    expect(outcome.source, contains("g'"));
+  });
+
   test('the definition using the unfolding reads back', () {
     final m = convert([packed, trivial], [leftInverse, rightInverse, pack]);
     final outcome = checkDroppingMismatches(m, importAndCheck, bulk: true);

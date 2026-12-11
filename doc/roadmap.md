@@ -693,11 +693,27 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - `Logic.Equiv.Fin.Basic`: 64 theorems (`finTwoArrowEquiv_symm_apply`).
   3552 theorems across 25 modules.
 
+**Done in 0.108.0:**
+- The importer: a numeric coercion (`↑n`, the IR's `IrCoe`) prints as an
+  ascription, `(n: ℤ)`, a numeral inside at its own type (`((3: ℕ):
+  ℝ)`); an extern's unfolding is converted under the extern's own
+  parameter names.
+- `Logic.Equiv.Fin.Basic`: 66 theorems (`Int.divModEquiv`'s 2). 3554
+  theorems across 25 modules.
+
 **Remaining:**
-- `Logic.Equiv.Fin.Basic`'s 7: an integer coercion (`Int.divModEquiv`,
-  `IrCoe` has no ProofLang spelling), and `Fin 2`'s self-check
-  mismatches: `prodEquivPiFinTwo_apply` and `_symm_apply` need `Fin.cons`
-  reduced at a numeral (through `Fin.cases`, a recursor), and
+- `Logic.Equiv.Fin.Basic`'s 5, `Fin 2`'s self-check mismatches:
+  `prodEquivPiFinTwo_apply` and `_symm_apply` need, measured in 0.108.0
+  (not released): `Fin.cons` reduced at a numeral (a checker rule, `x` at
+  `0`, `p(v - 1)` at `v`), `Matrix.vecCons` transparent (its Lean value
+  has fewer λs than the extern has parameters, its result η-expanded:
+  the unfolding applied to the rest), `Nat.succ(n)` against `?m + 1`,
+  and the unfolding's self-check reading `Nat.succ(t)` as `t + 1` (the
+  printed form's `Fin.cons` motive is at `Fin(n + 1)`). Even then
+  `Matrix.vecEmpty` and `finZeroElim` must both unfold to `Fin.elim0`,
+  which the import does not otherwise have (an unfolding adds no
+  definition) and whose own value is an empty `match` (refused as
+  compilation machinery). And
   `Fin.preimage_apply_01_prod` and its primed form differ in elaboration
   order (ProofLang elaborates `=`'s right side against the left's type,
   where Lean's `binop%` elaborates both alone, so a vector's length is `1`
