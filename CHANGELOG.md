@@ -1,3 +1,30 @@
+## 0.111.0
+
+Disjointness and complements, a 26th module: 3695 theorems across 26
+modules (3555), each verified by Lean.
+
+- **The module's own instance, at a type that mentions a definition the
+  import redefines, is not left to search** (the importer): `⊥` at `{a
+  // IsComplemented a}`, where the module's own `IsComplemented` is
+  imported as a ProofLang definition. The generated Lean writes that
+  copy, `Imported.IsComplemented`, and Lean keys the module's instance
+  (`Complementeds.instBoundedOrder`) at the original's subtype, so its
+  search at the copy's found none: the statement failed in Lean though
+  the checker, which reads the copy as its original and runs no search,
+  accepted it. Lean confirms both halves: search at the copy fails, and
+  the same instance stated there elaborates (the copy is definitionally
+  its original). Such an instance (an operator's, an extern's instance
+  argument of any class, or one a prelude entry drops) is now stated
+  where it can be and refused where it cannot. A local instance, or
+  another module's, is found at the copy too, and stays left to search.
+  (First diagnosed as a synonym's instance search would miss; Lean
+  refuted that, finding `Bot (Complementeds α)` at the unfolded subtype.)
+- `Mathlib.Order.Disjoint`, the 26th module: 140 theorems and 3
+  definitions. Left (14), all the `Complementeds` subtype's: 12 whose
+  coercion out of the subtype does not read back (`coe_inf`,
+  `mk_sup_mk`, …), and `mk_bot`, `mk_top` (above).
+- Tests.
+
 ## 0.110.0
 
 `Nat.succ` against `Nat.succ`: 3555 theorems across 25 modules (3554),

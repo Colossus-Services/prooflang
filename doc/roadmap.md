@@ -715,7 +715,24 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - Measured: elaborating `=`'s right side alone first, as Lean's `binop%`
   does, recovers nothing more; left out.
 
+**Done in 0.111.0:**
+- The importer: one of the module's own instances, at a type that
+  mentions a definition the import redefines, is not left to search (`⊥`
+  at `{a // IsComplemented a}`, the copy `Imported.IsComplemented` in the
+  generated Lean, where Lean keys the module's instances at the
+  original's). It is stated where it can be, refused where it cannot.
+- `Order.Disjoint`, the 26th module: 140 theorems and 3 definitions.
+  3695 theorems across 26 modules.
+
 **Remaining:**
+- `Order.Disjoint`'s 14, the `Complementeds` subtype's: 12 whose coercion
+  out of the subtype (`↑a`, `Subtype.val`) does not read back, and
+  `mk_bot`, `mk_top`, whose `⊥` and `⊤` sit at a subtype of the
+  module's own `IsComplemented`, redefined in the reprint, where Lean's
+  search finds no instance of the module's own. Stated, the instance
+  elaborates at the copy (the copy is definitionally its original), but
+  `⊥` and `⊤` have no form at an explicit instance yet (`≤`, `<`, `max`,
+  `min` do)
 - `Logic.Equiv.Fin.Basic`'s 4, `Fin 2`'s self-check mismatches:
   `prodEquivPiFinTwo_apply` and `_symm_apply` need, measured in 0.108.0
   (not released): `Fin.cons` reduced at a numeral (a checker rule, `x` at

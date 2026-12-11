@@ -340,6 +340,109 @@ void main() {
     expect(outcome.source, contains('[inst: LE(ℕ)] → ℕ'));
   });
 
+  test('an instance at a type the import redefines is not left to search '
+      '(0.111.0)', () {
+    final type0 = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    // def D : Type := ℕ, one of the module's own declarations, so the
+    // import redefines it (the generated Lean writes `Imported.D`, where
+    // Lean's instances are at `Foo.D`).
+    final d = decl(
+      'Foo.D',
+      'definition',
+      type0,
+      value: c('Nat'),
+      levels: const [],
+    );
+    // class C (α : Type); op {α} [C α] : α; and an instance of `C` at
+    // [instanceCarrier], declared in [instanceModule].
+    List<Object> constants(
+      Object instanceCarrier, {
+      String instanceModule = 'Foo',
+    }) => [
+      decl('Nat', 'inductive', type0, levels: const []),
+      decl('Foo.C', 'inductive', pi('α', type0, type0), levels: const []),
+      {
+        ...decl(
+          'Foo.instC',
+          'definition',
+          app(c('Foo.C'), [instanceCarrier]),
+          levels: const [],
+        ),
+        'instanceReducible': true,
+        'module': instanceModule,
+      },
+      decl(
+        'Foo.op',
+        'axiom',
+        pi(
+          'α',
+          type0,
+          pi('inst', app(c('Foo.C'), [bvar(0)]), bvar(1), 'instImplicit'),
+          'implicit',
+        ),
+        levels: const [],
+      ),
+    ];
+    // theorem t : @op T instC = @op T instC, at [carrier].
+    Map<String, Object?> theorem(Object carrier) {
+      final op = app(c('Foo.op'), [carrier, c('Foo.instC')]);
+      return decl(
+        'Foo.t',
+        'theorem',
+        app(
+          {
+            'k': 'const',
+            'n': 'Eq',
+            'ls': [
+              {
+                'k': 'succ',
+                'l': {'k': 'zero'},
+              },
+            ],
+          },
+          [carrier, op, op],
+        ),
+        levels: const [],
+      );
+    }
+
+    /// Whether [m] imports with its instance stated (else left to search).
+    bool stated(ImportedModule m) {
+      expect(m.problems, isEmpty);
+      return const ImportPrinter().print(m).contains('instC');
+    }
+
+    // At `D`, which the import redefines, by this module's own instance:
+    // stated, not left to Lean's search at the copy (which Lean confirms
+    // finds none, where the instance stated elaborates).
+    final atCopy = convert([d, theorem(c('Foo.D'))], constants(c('Foo.D')));
+    expect(atCopy.definitions.map((x) => x.ref.name), contains('D'));
+    expect(stated(atCopy), isTrue);
+    // By another module's instance at the same type: Lean keys it at no
+    // definition of this one, so search at the copy finds it, as before.
+    expect(
+      stated(
+        convert([
+          d,
+          theorem(c('Foo.D')),
+        ], constants(c('Foo.D'), instanceModule: 'Bar')),
+      ),
+      isFalse,
+    );
+    // At ℕ, which the import does not redefine (though it redefines `D`):
+    // left to search, as before.
+    expect(
+      stated(convert([d, theorem(c('Nat'))], constants(c('Nat')))),
+      isFalse,
+    );
+  });
+
   test('the definition using the unfolding reads back', () {
     final m = convert([packed, trivial], [leftInverse, rightInverse, pack]);
     final outcome = checkDroppingMismatches(m, importAndCheck, bulk: true);

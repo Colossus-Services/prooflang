@@ -370,6 +370,12 @@ final class LeanToIr {
   /// that mention an imported definition refer to it, not to an extern.
   final Map<String, ConstRef> _definitionByLean = {};
 
+  /// The other way round (since 0.111.0): each imported definition's Lean
+  /// name, by its ProofLang constant, filled beside [_definitionByLean].
+  /// What [_ownDefinitionIn] asks of every constant an instance's type
+  /// mentions, at every operator and instance argument.
+  final Map<ConstRef, String> _leanNameByDefinition = {};
+
   ImportedModule convert() {
     final definitions = <IrDefinition>[];
     final theorems = <IrTheorem>[];
@@ -416,6 +422,7 @@ final class LeanToIr {
           origins[def.ref] = d.name;
           _hashes[def.ref] = _hasher.hashDecl(def);
           _definitionByLean[d.name] = def.ref;
+          _leanNameByDefinition[def.ref] = d.name;
         } else {
           // Not convertible: still importable as an extern, so statements
           // using it can be imported.
@@ -845,7 +852,12 @@ final class LeanToIr {
       fromCarrier: fromCarrier,
     );
     if (missed != null) {
-      throw _Unsupported('$missed: which one is not stated in ProofLang');
+      // At a copy's type (since 0.111.0), the reason says why in full; the
+      // others leave unsaid which instance is meant.
+      final atCopy = _instanceAtCopy(lean, instance, _ownDefinitionIn(carrier));
+      throw _Unsupported(
+        atCopy ?? '$missed: which one is not stated in ProofLang',
+      );
     }
   }
 
@@ -874,6 +886,10 @@ final class LeanToIr {
     // [_builtFromArguments], which refuses it otherwise, is skipped.
     if (fromCarrier && _unusedInstanceFamily(instance, s)) {
       return '$lean at an instance built from the arguments';
+    }
+    if (_instanceAtCopy(lean, instance, _ownDefinitionIn(carrier))
+        case final atCopy?) {
+      return atCopy;
     }
     final used = <int>{};
     void collect(LeanExpr x, int depth) {
@@ -934,6 +950,67 @@ final class LeanToIr {
     }
     return null;
   }
+
+  /// The Lean name of a definition this import redefines (one of its own
+  /// ProofLang definitions, [_leanNameByDefinition]) that [carrier], an
+  /// instance's type as the reprint writes it, mentions; null otherwise
+  /// (since 0.111.0). The generated Lean writes the module's own copy
+  /// (`Imported.IsComplemented`), a definition of its own, where Lean's
+  /// term has the original. For [_instanceAtCopy]'s callers that have the
+  /// type converted (an operator's carrier).
+  String? _ownDefinitionIn(IrTerm carrier) {
+    if (_leanNameByDefinition.isEmpty) return null;
+    for (final r in referencedConstants(carrier)) {
+      if (_leanNameByDefinition[r] case final lean?) return lean;
+    }
+    return null;
+  }
+
+  /// [_ownDefinitionIn] read from Lean terms (since 0.111.0): the first
+  /// definition this import redefines that any of [terms] mentions, by
+  /// name, with nothing converted. For [_externInstanceMissed] and a
+  /// prelude entry's dropped instances, which check the arguments before
+  /// the instance (types or not, bare variables or not).
+  String? _leanOwnDefinitionIn(Iterable<LeanExpr> terms) {
+    if (_definitionByLean.isEmpty) return null;
+    for (final t in terms) {
+      final name = _leanConstantNames(t)
+          .where(_definitionByLean.containsKey)
+          .firstOrNull;
+      if (name != null) return name;
+    }
+    return null;
+  }
+
+  /// Whether [instance] uses an instance this very module declares (a
+  /// global one, [LeanDecl.instanceReducible], of the export's module),
+  /// since 0.111.0: Lean keys it at the original types of this module's
+  /// definitions (`Complementeds.instBoundedOrder`, at `{a //
+  /// IsComplemented a}`), so its search at a copy's type finds none, as
+  /// Lean confirms (`Bot {a // Imported.IsComplemented a}` fails, the same
+  /// instance stated there elaborates). A local instance, or another
+  /// module's (`Set.instLE`, keyed at no definition of this one), is found
+  /// at the copy too. For [_instanceAtCopy].
+  bool _usesOwnInstance(LeanExpr instance) =>
+      _leanConstantNames(instance).any((n) {
+        final c = export.constants[n];
+        return c != null && c.instanceReducible && c.module == export.module;
+      });
+
+  /// Why Lean's search misses [instance] in the reprint, an instance of
+  /// [lean]'s left to search at a type that mentions [redefined], a
+  /// definition the import redefines, or null when it does not (since
+  /// 0.111.0): only when [instance] is one of this module's own
+  /// ([_usesOwnInstance]). The checker, which reads the copy as its
+  /// original and runs no search, accepts such a statement where Lean does
+  /// not. Stated instead where the instance can be ([_statedInstances]),
+  /// refused where it cannot. For [_operatorInstanceMissed],
+  /// [_externInstanceMissed] and a prelude entry's dropped instances.
+  String? _instanceAtCopy(String lean, LeanExpr instance, String? redefined) =>
+      redefined != null && _usesOwnInstance(instance)
+      ? '$lean at a type that mentions $redefined, which the import '
+            'redefines: Lean finds no instance at the copy'
+      : null;
 
   /// The order and lattice operators with a form at an explicit instance
   /// ([Prelude.instanceForms]), by Lean name, with the prelude classes
@@ -2853,6 +2930,16 @@ final class LeanToIr {
         .where((n) => n.startsWith('Classical.'))
         .firstOrNull;
     if (classical != null) return '$lean at a classical instance ($classical)';
+    // This module's own instance at a type that mentions a definition the
+    // import redefines (since 0.111.0, [_instanceAtCopy]): `Bot.bot` at `{a
+    // // IsComplemented a}`, the copy in the reprint, where Lean's search
+    // finds none. Before the exemptions below (a decidability or
+    // proposition class too: any instance found means the same, but none
+    // is found), and read from the arguments before the instance, in Lean.
+    if (_instanceAtCopy(lean, args[i], _leanOwnDefinitionIn(args.take(i)))
+        case final atCopy?) {
+      return atCopy;
+    }
     final c = export.constants[lean];
     LeanExpr? binderType;
     var t = c?.type;
@@ -3192,6 +3279,18 @@ final class LeanToIr {
       final carrier = _term(args.first, s);
       for (var i = 0; i < args.length; i++) {
         if (leanInfos[i] != LeanBinderInfo.instImplicit) continue;
+        // This module's own instance at a type that mentions a definition
+        // the import redefines (since 0.111.0, [_instanceAtCopy]), of any
+        // class, a decidability one too: Lean's search at the copy finds
+        // none. Read from the arguments before the instance, in Lean.
+        if (_instanceAtCopy(
+              head.name,
+              args[i],
+              _leanOwnDefinitionIn(args.take(i)),
+            )
+            case final atCopy?) {
+          throw _Unsupported(atCopy);
+        }
         // A decidability instance (`Finset.filter`'s `DecidablePred p`,
         // `fun x => Nat.decLt x m`, which mentions the arguments) is a
         // subsingleton: whichever search finds, the meaning is the same.
