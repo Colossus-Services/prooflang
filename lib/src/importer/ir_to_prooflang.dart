@@ -530,6 +530,21 @@ final class ImportPrinter {
   static bool _isNumberType(IrTerm t) =>
       t is IrConst && Prelude.byRef(t.ref)?.numericRank != null;
 
+  /// The type of [term], a coercion's operand (since 0.108.0), as far as
+  /// its form tells it: a bound variable's declared type ([_Scope.typeOf]),
+  /// a numeral's own, an arithmetic operation's left operand's (its
+  /// operands share one type), a coercion's target, or a constant applied
+  /// at its declared type ([_declaredTypeAt]); null otherwise. For
+  /// [_expr]'s coercions, which ascribe their operand with it.
+  IrTerm? _sourceType(IrTerm term, _Scope scope) => switch (term) {
+    IrBVar(:final index) => scope.typeOf(index),
+    IrNatLit(:final type) => type,
+    IrBinary(:final left) => _sourceType(left, scope),
+    IrUnary(:final operand) => _sourceType(operand, scope),
+    IrCoe(:final targetType) => targetType,
+    _ => _declaredTypeAt(term, scope),
+  };
+
   // ===================================================================
   // Terms
   // ===================================================================
@@ -566,6 +581,35 @@ final class ImportPrinter {
       case IrNatLit(:final value, :final type):
         final lit = NatLiteral(_s, value);
         return _isNat(type) ? lit : AscriptionExpr(_s, lit, _expr(type, scope));
+      // A numeric coercion (since 0.108.0; Lean's `Nat.cast`, `Int.cast`,
+      // `↑n`) as an ascription, `(n: ℤ)`, which the elaborator coerces up
+      // the number tower to that very term. Any inner term but a variable
+      // keeps its own type, `((n - 1: ℕ): ℤ)`, `((3: ℕ): ℝ)`: an ascribed
+      // sum or difference is elaborated at the target, its leaves coerced
+      // (`↑n - ↑1`, another value at ℕ's truncated subtraction), and a
+      // numeral would be the numeral at the target. Only up the tower, and
+      // only where that type is found ([_sourceType]): otherwise no
+      // spelling, refused as before.
+      case IrCoe(:final term, :final targetType):
+        if (!_isNumberType(targetType)) {
+          throw UnprintableIrError('a coercion to a type off the number tower');
+        }
+        if (term is IrBVar) {
+          return AscriptionExpr(
+            _s,
+            _expr(term, scope),
+            _expr(targetType, scope),
+          );
+        }
+        final source = _sourceType(term, scope);
+        if (source == null || !_isNumberType(source)) {
+          throw UnprintableIrError('a coercion of a term of unknown type');
+        }
+        return AscriptionExpr(
+          _s,
+          AscriptionExpr(_s, _expr(term, scope), _expr(source, scope)),
+          _expr(targetType, scope),
+        );
       case IrStrLit(:final value):
         return StringLiteral(_s, value);
       case IrBoolProp(:final value):

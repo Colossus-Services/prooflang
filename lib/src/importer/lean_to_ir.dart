@@ -1304,8 +1304,12 @@ final class LeanToIr {
     var body = value;
     for (final p in e.params) {
       if (body is! LeanLam) return null;
+      // Under the extern's own parameter names (since 0.108.0), which the
+      // printer writes, as [_equationsUnfolding]'s are: a λ inside is then
+      // named apart from them (`λ a' ∈ ℤ` beside a parameter `a`), where
+      // the Lean λs' names (`inst`) let it take one (PL2014, shadowing).
       scope.push(
-        body.name,
+        p.binder.name,
         p.binder.type,
         instance: p.kind == ContextKind.instance,
       );
