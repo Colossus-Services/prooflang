@@ -787,6 +787,24 @@ final class ImportPrinter {
           ),
           _expr(body, inner),
         );
+      // An instance Π binder (since 0.109.0): `[i: C] → β`. Before, it
+      // printed as an explicit `(i: C) → β`, which elaborates otherwise.
+      case IrPi(:final binder, :final body)
+          when binder.info == BinderInfo.instance:
+        final domain = _expr(binder.type, scope);
+        final inner = scope.copy()..push(binder.name, binder.type);
+        return DependentTypeExpr(
+          _s,
+          DependentKind.pi,
+          Binder(
+            _s,
+            [_id(binder.name)],
+            BinderKind.typed,
+            domain,
+            instance: true,
+          ),
+          _expr(body, inner),
+        );
       case IrPi(:final binder, :final body):
         // `P → T` with `P` a proposition reads back as an implication, and
         // the IR's implications are `IrBinary` (the importer makes an `IrPi`

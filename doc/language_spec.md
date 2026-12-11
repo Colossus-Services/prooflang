@@ -562,6 +562,7 @@ atom     ::= IDENT | NAT | DECIMAL | STRING | DURATION | 'true' | 'false'
            | '(' IDENT (',' IDENT)* ':' expr ')' ('→' | '×') expr  -- dependent Π / Σ
            | '{' IDENT (',' IDENT)* ':' expr '}' '→' expr          -- implicit Π
            | ('⦃' | '{{') IDENT (',' IDENT)* ':' expr ('⦄' | '}}') '→' expr  -- strict-implicit Π
+           | '[' IDENT ':' expr ']' '→' expr                       -- instance Π (since 0.109.0)
            | '{' (expr (',' expr)*)? '}'          -- finite set
            | '{' binder '|' expr '}'              -- set builder
            | '|' expr '|'                         -- absolute value / norm
@@ -580,6 +581,11 @@ How the parser decides ambiguous forms:
   For example, `∀ x: x = x` has an untyped `x`.
 - **Set builder versus set literal.** Inside `{`, a leading binder followed by `|`
   is a set builder. Anything else is a literal.
+- **Instance Π** (since 0.109.0). `[i: C] → β` is Lean's `[i : C] → β`: a
+  use leaves `i` to instance search, as a declaration's instance
+  parameter. `C` must be a class (`PL3001` otherwise), and the brackets
+  bind one name. A class-typed `(i: C) → β` stays explicit, as in Lean.
+  `[` starts no other expression: after one, `a[i]` indexes.
 - **Finite sets.** `Finset(α)` is the type of finite sets of α. `range(n)` is
   `{0, …, n − 1}` and `card(S)` is the number of elements. Membership, bounded
   binders and `⊆ ∪ ∩ \` work on a `Finset` as on a `Set`, and each keeps its

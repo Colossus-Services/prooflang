@@ -2695,7 +2695,8 @@ final class _Scope {
   final List<String> _names;
 
   /// The Lean names of the binders whose type is a function with an
-  /// implicit binder (`motive: {a} → {b} → R(a, b) → Prop`, since 0.79.0):
+  /// implicit binder (`motive: {a} → {b} → R(a, b) → Prop`, since 0.79.0),
+  /// or an instance one (since 0.109.0, [noteType]):
   /// the IR applies them to every argument, implicit ones too, so an
   /// application is written `@motive a b h` ([LeanCodegen._term]). Names
   /// are unique in a scope, so a name identifies its binder.
@@ -2731,7 +2732,10 @@ final class _Scope {
 
   /// Records that the binder just pushed, [name] as printed, has [type]:
   /// keeps it ([_types]), and marks it when that is a function with an
-  /// implicit binder.
+  /// implicit binder, or (since 0.109.0) an instance one (`h: [i: LE(α)] →
+  /// α → …`): the IR gives that instance as a hole, which Lean, filling
+  /// `[i]` by search on its own, would read as the next explicit argument
+  /// unless the application is `@h _ a`.
   void noteType(String name, IrTerm type) {
     _types[name] = (type, _names.length - 1);
     var t = type;
@@ -2739,7 +2743,8 @@ final class _Scope {
       final f = t is IrPi ? t : propositionAsFunction(t);
       if (f is! IrPi) return;
       if (f.binder.info == BinderInfo.implicit ||
-          f.binder.info == BinderInfo.strictImplicit) {
+          f.binder.info == BinderInfo.strictImplicit ||
+          f.binder.info == BinderInfo.instance) {
         _implicitTyped.add(name);
         return;
       }

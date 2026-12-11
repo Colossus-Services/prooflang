@@ -308,6 +308,10 @@ final class AstPrinter {
     if (b.implicit) {
       return '{$names: ${_expr(b.domain!, 0, tail: true, indent: indent)}}';
     }
+    // `[i: C]` (since 0.109.0): an instance binder of a Π type.
+    if (b.instance) {
+      return '[$names: ${_expr(b.domain!, 0, tail: true, indent: indent)}]';
+    }
     // `(s: Setoid(α))` (since 0.77.0): explicit despite a class type.
     if (b.explicit) {
       return '($names: ${_expr(b.domain!, 0, tail: true, indent: indent)})';
@@ -523,8 +527,11 @@ final class AstPrinter {
       case DependentTypeExpr(:final kind, :final binder, :final body):
         final power = _power(e);
         // An implicit binder brings its own braces (`{x: α} → β`, `⦃x: α⦄
-        // → β`, since 0.79.0); an explicit one is parenthesized.
-        final b = binder.implicit ? _binder(binder) : '(${_binder(binder)})';
+        // → β`, since 0.79.0), an instance one its brackets (`[i: C] → β`,
+        // since 0.109.0); an explicit one is parenthesized.
+        final b = binder.implicit || binder.instance
+            ? _binder(binder)
+            : '(${_binder(binder)})';
         return '$b ${kind.symbol} '
             '${_expr(body, power, tail: tail, indent: indent)}';
       case ErrorExpr():
