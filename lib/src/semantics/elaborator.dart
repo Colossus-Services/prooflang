@@ -5036,13 +5036,14 @@ final class _ModuleElaborator {
         fillTrailing: false,
         postponedFrom: from,
       );
-      return _giveInstances(call, e, target.span.text);
+      return _giveInstances(call, e, target.span.text, expected: expected);
     }
     final (ref, type) = _instanceCallee(target, forms: true);
     return _giveInstances(
       (term: IrConst(ref, span: target.span), type: type),
       e,
       target.span.text,
+      expected: expected,
     );
   }
 
@@ -5110,7 +5111,16 @@ final class _ModuleElaborator {
   /// implicit a metavariable, an instance left to search). A name that is
   /// no such parameter before the next explicit one is `PL2017`, as is a
   /// name given twice.
-  _Typed _giveInstances(_Typed fn, InstanceArgsExpr e, String text) {
+  ///
+  /// [expected] (since 0.106.0) is the type the call must have, which
+  /// [_refuseDualOrderArgument] reads for a named argument at the order
+  /// dual of its parameter's type.
+  _Typed _giveInstances(
+    _Typed fn,
+    InstanceArgsExpr e,
+    String text, {
+    IrTerm? expected,
+  }) {
     var term = fn.term;
     var rest = _unifier.whnf(_meta.instantiate(fn.type));
     var given = 0;
@@ -5133,6 +5143,12 @@ final class _ModuleElaborator {
       final named = pending.remove(rest.binder.name);
       if (named != null) {
         arg = _elab(named.value, expected: rest.binder.type).term;
+        _refuseDualOrderArgument(
+          rest,
+          arg,
+          named.value.span,
+          expected: expected,
+        );
       } else if (rest.binder.info != BinderInfo.instance) {
         // Only an instance parameter takes a given instance; an implicit
         // one, strict too (since 0.77.0), is a metavariable.
@@ -5339,6 +5355,12 @@ final class _ModuleElaborator {
         continue;
       }
       final arg = _elab(args[i], expected: type.binder.type);
+      _refuseDualOrderArgument(
+        type,
+        arg.term,
+        args[i].span,
+        expected: expected,
+      );
       _dropCodomainDependency(dependent, arg.term);
       term = IrApp(term, arg.term, span: span);
       // β-reduced where the parameter is applied (since 0.97.0), as
@@ -5446,6 +5468,127 @@ final class _ModuleElaborator {
     // arguments ([_elabCall]): the call's type is not this one yet.
     if (result is IrPi && result.binder.info != BinderInfo.explicit) return;
     _unifier.unify(result, expected);
+  }
+
+  /// The order relations an argument's own type would lose (since
+  /// 0.106.0): [arg] given at a parameter of [function] (a Π type) whose
+  /// type it meets only under a different parity of `OrderDual`s (`a:
+  /// OrderDual(α)` at `x: α`, which unification accepts by unfolding the
+  /// synonym), where the rest of [function]'s type compares the parameter
+  /// itself with `≤`, `<`, `≥` or `>` (`h: (x: α) → (y: α) → x ≤ y`). Such
+  /// a relation keeps no type in the IR, so after substitution `h(a, b)`
+  /// would read `a ≤ b` at `a`'s type, the order dual's reversed order,
+  /// where Lean's term has `@LE.le α _ a b`. Refused as a mismatch, as
+  /// Lean refuses the term against `a ≤ b` at the order dual. For
+  /// [_elabCall], after each explicit argument, and [_giveInstances], after
+  /// each named implicit one.
+  ///
+  /// Not where the call's [expected] type confirms the parameter's reading
+  /// ([_expectedReadsAt]): it compares [argument] in a relation Lean reads
+  /// at the parameter's parity (`Hle(b, a)` at `{β}` solved as `α` by `b:
+  /// α`, against `b ≤ a`, which Lean reads at `b`'s type, `α`, as the
+  /// call's). Without an expected type, or one that compares [argument] at
+  /// the order dual, or not at all, it is refused: the IR cannot tell
+  /// the two readings apart. Conservative, then: a call whose result is
+  /// stated only later (`have p := h(a, b)`), or a relation Lean accepts by
+  /// unfolding (`a ≤ a` at either type), is refused too.
+  ///
+  /// Only a relation with the parameter as an operand is read: one whose
+  /// operand merely contains it (`x + 1 ≤ y`) is not, nor an order dual
+  /// inside a compound type (`α → OrderDual(α)`, [Unifier.dualParityDiffers]
+  /// counts only the outermost), nor `max` and `min`, which keep their type
+  /// argument (the unifier's `_dualParityDiffers`, since 0.103.0).
+  void _refuseDualOrderArgument(
+    IrPi function,
+    IrTerm argument,
+    SourceSpan span, {
+    IrTerm? expected,
+  }) {
+    final parameterType = _meta.instantiate(function.binder.type);
+    // The argument's own type ([_shallowType]: a local's declared one), not
+    // the one its elaboration reports, which the check against the
+    // parameter's type has made that type. Unknown, it is not read.
+    final ownType = _shallowType(argument);
+    if (ownType == null) return;
+    final argumentType = _meta.instantiate(ownType);
+    // The cheap test first: almost every argument has its parameter's
+    // parity, and the walk below visits the rest of the function's type.
+    if (!_unifier.dualParityDiffers(parameterType, argumentType)) return;
+    // The parameter as a direct operand of an order relation, bound at
+    // index 0 outside the body ([visitTerm]'s depth counts the binders
+    // entered).
+    var compared = false;
+    visitTerm(function.body, (t, d) {
+      if (t case IrBinary(:final op, :final left, :final right)
+          when _orderRelations.contains(op) &&
+              (_isBVarAt(left, d) || _isBVarAt(right, d))) {
+        compared = true;
+      }
+    });
+    if (!compared) return;
+    if (expected != null &&
+        _expectedReadsAt(
+          _meta.instantiate(expected),
+          argument,
+          parameterType,
+        )) {
+      return;
+    }
+    _fail(
+      TypeCodes.typeMismatch,
+      span,
+      'this argument has type ${_pp(argumentType)}, but the parameter it '
+      'is given for has type ${_pp(parameterType)}, whose order the '
+      "function's type compares it by: the order dual reverses it",
+      hints: ['convert it with toDual or ofDual'],
+    );
+  }
+
+  /// The order relations [_refuseDualOrderArgument] reads, each reversed
+  /// at the order dual.
+  static const _orderRelations = {
+    IrBinaryOp.le,
+    IrBinaryOp.lt,
+    IrBinaryOp.ge,
+    IrBinaryOp.gt,
+  };
+
+  /// Whether [term] is the bound variable at index [depth]: the binder
+  /// just outside a term visited at that depth. For
+  /// [_refuseDualOrderArgument].
+  static bool _isBVarAt(IrTerm term, int depth) =>
+      term is IrBVar && term.index == depth;
+
+  /// Whether [expected] (a call's expected type) compares [argument] by an
+  /// order relation, and every such relation is read at [parameterType]'s
+  /// parity of `OrderDual`s: at its first operand's own type
+  /// ([_shallowType]), or its second's where the first's is unknown, as
+  /// Lean's `binop%` elaborator takes the leading operand's type when the
+  /// others' unify with it. False when no relation compares [argument], or
+  /// one's operands have no known type. For [_refuseDualOrderArgument].
+  bool _expectedReadsAt(
+    IrTerm expected,
+    IrTerm argument,
+    IrTerm parameterType,
+  ) {
+    var found = false;
+    var agrees = true;
+    visitTerm(expected, (t, _) {
+      if (t case IrBinary(:final op, :final left, :final right)
+          when _orderRelations.contains(op) &&
+              (left == argument || right == argument)) {
+        found = true;
+        final readAt = _shallowType(left) ?? _shallowType(right);
+        if (readAt == null ||
+            _unifier.dualParityDiffers(
+              _meta.instantiate(readAt),
+              parameterType,
+            )) {
+          agrees = false;
+        }
+      }
+    });
+    return found && agrees;
   }
 
   /// Whether [arg] is a λ with more binders than [expected] (its

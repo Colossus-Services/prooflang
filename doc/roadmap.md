@@ -676,6 +676,14 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - `Logic.Equiv.Fin.Basic`, the 25th module: 63 theorems and 4
   definitions. 3551 theorems across 25 modules.
 
+**Done in 0.106.0:**
+- The checker: an argument at another parity of `OrderDual`s than its
+  parameter's type is refused where the function's type compares the
+  parameter by `≤`, `<`, `≥` or `>` (`h(a, b)` of `h: (x: α) → (y: α) → x
+  ≤ y` at `a, b: OrderDual(α)`, Lean's `≤` at `α`, which the checker read
+  at the order dual), unless the call's expected type compares it at the
+  parameter's type. The six `Order` modules import as before.
+
 **Remaining:**
 - `Logic.Equiv.Fin.Basic`'s 8: an integer coercion (`Int.divModEquiv`,
   `IrCoe` has no ProofLang spelling), and `Fin 2`'s self-check
@@ -688,10 +696,16 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - an operator left to search at a type synonym: the checker unfolds
   `OrderDual(α)` to `α` where it compares types. 0.103.0 refuses `max`
   and `min` at types written under a different parity of `OrderDual`s,
-  but not a type still unknown that a later constraint fixes at the
-  order dual, nor `≤` and `<` (whose type the IR does not write);
-  comparing the operators' types at instance transparency is what would
-  close it
+  and 0.106.0 an argument at another parity than its parameter that an
+  order relation compares, but not a type still unknown that a later
+  constraint fixes at the order dual, nor a relation whose operand only
+  contains the parameter (`x + 1 ≤ y`), nor an order dual inside a
+  compound type (`α → OrderDual(α)` against `α → α`, whose pointwise
+  orders differ), since the IR's relations keep no type; comparing the
+  operators' types at instance transparency is what would close it. The
+  0.106.0 check is conservative the other way: without an expected type
+  to confirm the parameter's reading (`have p := h(a, b)`, a named
+  implicit) it refuses what Lean may accept
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance where no form states it (`≤` on
   a subtype, `Subtype.le`, whose instance the checker would have to
