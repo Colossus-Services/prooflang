@@ -913,19 +913,32 @@ final class Unifier {
         yArgs.isEmpty) {
       return false;
     }
-    // The number of `OrderDual`s [type] is written under, outermost first.
-    int duals(IrTerm type) {
-      var t = meta.instantiate(type);
-      var n = 0;
-      while (true) {
-        final (head, args) = appSpine(t);
-        if (!_isOrderDual(head) || args.length != 1) return n;
-        n++;
-        t = meta.instantiate(args.single);
-      }
-    }
+    return dualParityDiffers(xArgs[0], yArgs[0]);
+  }
 
-    return duals(xArgs[0]).isOdd != duals(yArgs[0]).isOdd;
+  /// Whether the types [a] and [b] are written under a different parity of
+  /// `OrderDual`s (`OrderDual(α)` against `α`; `OrderDual(OrderDual(α))`
+  /// against `α` is the same parity), counting only the `OrderDual`s
+  /// written outermost after instantiation: a type still unknown counts
+  /// none. Mathlib's dual instances reverse the order and swap `max` and
+  /// `min`, so an operator at one is not the operator at the other, though
+  /// unification unfolds `OrderDual(α)` to `α`. For [_dualParityDiffers]
+  /// (since 0.103.0) and the elaborator's check of an argument whose
+  /// parameter an order relation compares (since 0.106.0).
+  bool dualParityDiffers(IrTerm a, IrTerm b) =>
+      _dualDepth(a).isOdd != _dualDepth(b).isOdd;
+
+  /// The number of `OrderDual`s [type] is written under, outermost first,
+  /// each instantiated before it is read. For [dualParityDiffers].
+  int _dualDepth(IrTerm type) {
+    var t = meta.instantiate(type);
+    var n = 0;
+    while (true) {
+      final (head, args) = appSpine(t);
+      if (!_isOrderDual(head) || args.length != 1) return n;
+      n++;
+      t = meta.instantiate(args.single);
+    }
   }
 
   /// Whether Lean's search for [operatorClass] at [carrier] finds

@@ -1,3 +1,27 @@
+## 0.106.0
+
+Order relations at the order dual: an argument the checker read at the
+reversed order is refused, as Lean refuses it. 3551 theorems across 25
+modules, each verified by Lean (unchanged).
+
+- **An argument at the order dual of its parameter's type is refused
+  where the function compares the parameter by `≤`, `<`, `≥` or `>`**
+  (the checker): `h(a, b)`, `h: (x: α) → (y: α) → x ≤ y` given `a, b:
+  OrderDual(α)`, is Lean's `@LE.le α _ a b`, which the order dual
+  reverses, but the IR's relations keep no type, so the checker read it
+  as `a ≤ b` at the order dual and accepted it where Lean does not
+  (PL3001, with a hint to convert by `toDual` or `ofDual`). Not where
+  the call's expected type compares the argument at the parameter's
+  type, as Lean reads a relation at its leading operand's (`Hle(b, a)`
+  against `b ≤ a`, `b: α`); without an expected type, or for a named
+  implicit (`f{x := a}`), it is refused, conservatively. Unification
+  still unfolds `OrderDual(α)` to `α`; only such an argument is refused.
+  Not yet read: an order dual inside a compound type (`α →
+  OrderDual(α)`), and a relation whose operand only contains the
+  parameter (`x + 1 ≤ y`). `max` and `min` keep their type argument,
+  refused since 0.103.0.
+- Tests.
+
 ## 0.105.0
 
 Equivalences of `Fin`, a 25th module: 3551 theorems across 25 modules
