@@ -1,3 +1,22 @@
+## 0.110.0
+
+`Nat.succ` against `Nat.succ`: 3555 theorems across 25 modules (3554),
+each verified by Lean.
+
+- **`Nat.succ(?n)` against a `Nat.succ` meets it part by part** (the
+  checker), as Lean's unifier does: against `Nat.succ(Nat.succ(0))`, `?n
+  := Nat.succ(0)`. 0.107.0's rule read the other side's value and solved
+  `?n` as the numeral `1`, which means the same but hashes otherwise: a
+  vector's length under an ascription (`Set.pi univ ![s, t]` at `Fin
+  (Nat.succ (Nat.succ 0))`). Against a numeral written as such (`3`), it
+  still solves `?n` as the numeral less one.
+- `Mathlib.Logic.Equiv.Fin.Basic`: 67 theorems (66),
+  `Fin.preimage_apply_01_prod'`.
+- Planned as "`=` elaborated like Lean's `binop%`": measured, the
+  mismatch was this rule's, not the elaboration order; trying `=`'s right
+  side alone first recovered nothing more, and was left out.
+- Tests.
+
 ## 0.109.0
 
 Instance binders in Π types. 3554 theorems across 25 modules, each

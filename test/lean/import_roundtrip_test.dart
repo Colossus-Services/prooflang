@@ -382,11 +382,13 @@ void main() {
     // unsolved length meets the expected type first, as Lean's does
     // (`![x.1, x.2]` against `Fin 2 → α`: `finTwoArrowEquiv_symm_apply`).
     // Since 0.108.0 a numeric coercion prints as an ascription (`(n: ℤ)`):
-    // `Int.divModEquiv_apply` and `_symm_apply`. Not (5): `Fin 2`'s
-    // (`prodEquivPiFinTwo`, an extern in the bulk import, and its lemmas,
-    // `Fin.cons` at a numeral and `Fin.elim0`; `Fin.preimage_apply_01_prod`
-    // and its primed form, elaboration order), self-check mismatches.
-    'Mathlib.Logic.Equiv.Fin.Basic': (theorems: 66, definitions: 4),
+    // `Int.divModEquiv_apply` and `_symm_apply`. Since 0.110.0 `Nat.succ(?n)`
+    // against `Nat.succ(…)` meets it part by part, as Lean's does:
+    // `Fin.preimage_apply_01_prod'`. Not (4): `Fin 2`'s (`prodEquivPiFinTwo`,
+    // an extern in the bulk import, and its lemmas, `Fin.cons` at a numeral
+    // and `Fin.elim0`; `Fin.preimage_apply_01_prod`, a motive's `Fin(0 +
+    // 1)` where Lean's has `Fin 1`), self-check mismatches.
+    'Mathlib.Logic.Equiv.Fin.Basic': (theorems: 67, definitions: 4),
   };
 
   group('round trip', skip: skip, () {

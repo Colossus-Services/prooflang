@@ -707,8 +707,16 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   an instance Π in that form. 3554 theorems across 25 modules
   (unchanged).
 
+**Done in 0.110.0:**
+- The checker: `Nat.succ(?n)` against a `Nat.succ` meets it part by part
+  (`?n := Nat.succ(0)`, as Lean's unifier solves it), not as the numeral
+  from its value. `Logic.Equiv.Fin.Basic`: 67 theorems
+  (`Fin.preimage_apply_01_prod'`). 3555 theorems across 25 modules.
+- Measured: elaborating `=`'s right side alone first, as Lean's `binop%`
+  does, recovers nothing more; left out.
+
 **Remaining:**
-- `Logic.Equiv.Fin.Basic`'s 5, `Fin 2`'s self-check mismatches:
+- `Logic.Equiv.Fin.Basic`'s 4, `Fin 2`'s self-check mismatches:
   `prodEquivPiFinTwo_apply` and `_symm_apply` need, measured in 0.108.0
   (not released): `Fin.cons` reduced at a numeral (a checker rule, `x` at
   `0`, `p(v - 1)` at `v`), `Matrix.vecCons` transparent (its Lean value
@@ -719,11 +727,10 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Matrix.vecEmpty` and `finZeroElim` must both unfold to `Fin.elim0`,
   which the import does not otherwise have (an unfolding adds no
   definition) and whose own value is an empty `match` (refused as
-  compilation machinery). And
-  `Fin.preimage_apply_01_prod` and its primed form differ in elaboration
-  order (ProofLang elaborates `=`'s right side against the left's type,
-  where Lean's `binop%` elaborates both alone, so a vector's length is `1`
-  where Lean's is `Nat.succ 0`, and `0 + 1` where Lean's is `1`).
+  compilation machinery). And `Fin.preimage_apply_01_prod`: an inner
+  `Fin.cons` motive's binder is at `Fin(0 + 1)` (the callee's `Fin(n +
+  1)` instantiated) where Lean's is at `Fin 1` (its primed form imports
+  since 0.110.0).
   `prodEquivPiFinTwo` itself now meets its self-check alone, but stays an
   extern in the bulk import
 - the primed composition lemmas of `Order.Hom.Lattice`

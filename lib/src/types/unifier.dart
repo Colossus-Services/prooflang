@@ -2027,13 +2027,28 @@ final class Unifier {
   bool _isNat(IrTerm t) => meta.instantiate(t) == _nat;
 
   /// [numeral] (closed arithmetic at ℕ, [_natValue]) against [sum], `t +
-  /// c` with `c` a numeral no greater: `t` unified with the difference.
-  /// Null when the two have no such shapes (left to structural
-  /// unification); false when the numeral is smaller. For [unify].
+  /// c` with `c` a numeral no greater, or `Nat.succ(t)` (since 0.107.0): `t`
+  /// unified with the difference. Both `Nat.succ`s (since 0.110.0): their
+  /// arguments first, part by part. Null when the two have no such shapes
+  /// (left to structural unification); false when the numeral is smaller.
+  /// For [unify].
   bool? _offset(IrTerm numeral, IrTerm sum) {
     final k = _natValue(numeral);
     if (k == null) return null;
     final s = whnf(sum);
+    // `Nat.succ(?n)` against `Nat.succ(Nat.succ(0))` (since 0.110.0): the
+    // arguments meet part by part, `?n := Nat.succ(0)`, as Lean's unifier
+    // solves it, not as the numeral `1` from the value (which hashes
+    // otherwise). Each `Nat.succ` told by Lean name, so two externs naming
+    // it meet too. Where they do not, the value rules below decide, as
+    // before.
+    if (_succArgument(whnf(numeral)) case final n?) {
+      if (_succArgument(s) case final t?) {
+        final mark = meta.assignmentCount;
+        if (unify(t, n)) return true;
+        meta.rollback(mark);
+      }
+    }
     // `Nat.succ(t)` (since 0.107.0, [_succArgument]) as `t + 1`.
     if (_succArgument(s) case final t? when _natValue(t) == null) {
       if (k < BigInt.one) return false;

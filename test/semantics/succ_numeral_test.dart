@@ -2,6 +2,7 @@
 // This code is governed by the Apache License, Version 2.0.
 // Please refer to the LICENSE and AUTHORS files for details.
 
+import 'package:prooflang/prooflang.dart';
 import 'package:test/test.dart';
 
 import 'support.dart';
@@ -59,6 +60,45 @@ theorem t(x: Fin(3), y: Fin(1)): Last(x, y) = Last(x, y)
         contains('PL3001'),
       );
     });
+  });
+
+  test('Nat.succ of an unknown against Nat.succ meets it part by part '
+      '(0.110.0)', () {
+    // `Nat.succ(?n)` against `Nat.succ(Nat.succ(0))`: `?n := Nat.succ(0)`,
+    // Lean's solution, not the numeral `1` from the value (which hashed
+    // otherwise: `Fin.preimage_apply_01_prod'`).
+    final c = compileOne('''
+$externs
+extern Last({n ∈ ℕ}, x: Fin(NatSucc(n))) → ℕ = Last
+theorem t(x: Fin(NatSucc(NatSucc(0)))): Last(x) = Last(x)
+''');
+    expectClean(c);
+    final t = declNamed(c, 'M', 't') as IrTheorem;
+    final printed = const IrPrinter().term(t.statement);
+    expect(printed, contains('Last(NatSucc(0)'));
+    expect(printed, isNot(contains('Last(1')));
+  });
+
+  test('Nat.succ numerals still meet a sum, and another Nat.succ extern', () {
+    // `Fin(Nat.succ(Nat.succ(0)))` where `Fin(?n + 1)` is expected: `?n :=
+    // 1`, by value.
+    expectClean(
+      compileOne('''
+$externs
+extern Init({n ∈ ℕ}, x: Fin(n + 1)) → ℕ = Init
+theorem t(x: Fin(NatSucc(NatSucc(0)))): Init(x) = Init(x)
+'''),
+    );
+    // A second extern naming Lean's `Nat.succ`: its arguments meet the
+    // first one's, part by part.
+    expectClean(
+      compileOne('''
+$externs
+extern NatSuccB(n ∈ ℕ) → ℕ = Nat.succ
+extern Last({n ∈ ℕ}, x: Fin(NatSuccB(n))) → ℕ = Last
+theorem t(x: Fin(NatSucc(NatSucc(0)))): Last(x) = Last(x)
+'''),
+    );
   });
 
   group('numerals at Fin types', () {
