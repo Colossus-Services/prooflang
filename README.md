@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.106.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.107.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -72,7 +72,7 @@ Version 0.106.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   Boolean theory, equivalences and their constructions, equivalences of
   `Fin`, sets, their
   images, products and functions on them, options, sums, sigma types,
-  iteration and logic included, 3551
+  iteration and logic included, 3552
   theorems, each kernel-verified through the
   generated Lean).
 - **Phase 5, proof automation:** structured `have` proofs, `calc` chains,

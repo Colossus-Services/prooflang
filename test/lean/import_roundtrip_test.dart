@@ -377,12 +377,16 @@ void main() {
     // Since 0.105.0, the 25th module: equivalences of `Fin`. A numeral's
     // instance built only from what its type mentions is the one search
     // builds again (`(0 : Fin (n + 1))` at `Fin.instOfNat (n + 1) …`:
-    // `finSuccEquiv_zero` and 5 more). Not (8): `Int.divModEquiv`'s 2 (an
-    // integer coercion with no ProofLang spelling), and 6 of `Fin 2`'s
-    // (`prodEquivPiFinTwo` and its lemmas, `Fin.preimage_apply_01_prod`
-    // and its primed form, `finTwoArrowEquiv_symm_apply`), self-check
-    // mismatches.
-    'Mathlib.Logic.Equiv.Fin.Basic': (theorems: 63, definitions: 4),
+    // `finSuccEquiv_zero` and 5 more). Since 0.107.0 `Nat.succ` of a
+    // numeral is its value, and a call whose type has `Nat.succ` of an
+    // unsolved length meets the expected type first, as Lean's does
+    // (`![x.1, x.2]` against `Fin 2 → α`: `finTwoArrowEquiv_symm_apply`).
+    // Not (7): `Int.divModEquiv`'s 2 (an integer coercion with no
+    // ProofLang spelling), and 5 of `Fin 2`'s (`prodEquivPiFinTwo`, an
+    // extern in the bulk import, and its lemmas, `Fin.cons` at a numeral;
+    // `Fin.preimage_apply_01_prod` and its primed form, elaboration order),
+    // self-check mismatches.
+    'Mathlib.Logic.Equiv.Fin.Basic': (theorems: 64, definitions: 4),
   };
 
   group('round trip', skip: skip, () {

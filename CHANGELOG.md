@@ -1,3 +1,26 @@
+## 0.107.0
+
+Numerals under `Nat.succ` and `Fin.succ`: 3552 theorems across 25
+modules (3551), each verified by Lean.
+
+- **`Nat.succ` of a numeral is its value** (the checker), as Lean's
+  unifier evaluates it: `Fin(Nat.succ(Nat.succ(0)))`, a two-element
+  vector's type (`Matrix.vecCons`), is `Fin(2)`, and `Nat.succ(t)`
+  against a numeral is `t` against the numeral less one. `Nat.succ` is
+  told by Lean name, as an import declares it.
+- **Two numerals of one value are equal where their types unify** (the
+  checker): `0` at `Fin(2)` and at `Fin(1 + 1)`. Before, only with their
+  types as written. And `Fin.succ` of a numeral `v` at `Fin(n)`, `v < n`,
+  is the numeral `v + 1`, as Lean evaluates it.
+- **A call whose type has `Nat.succ` of an unsolved length meets the
+  expected type before its arguments** (the checker), as Lean's
+  elaborator does: `![x.1, x.2]` against `Fin 2 → α` solves the length as
+  the numeral `1`, as Lean's term has it, not `Nat.succ(0)` from the
+  inner vector's type.
+- `Mathlib.Logic.Equiv.Fin.Basic`: 64 theorems (63),
+  `finTwoArrowEquiv_symm_apply`.
+- Tests.
+
 ## 0.106.0
 
 Order relations at the order dual: an argument the checker read at the

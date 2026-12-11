@@ -460,6 +460,9 @@ final class Unifier {
     final xv = _natValue(x), yv = _natValue(y);
     if (xv != null && yv != null) return xv == yv;
     if (_offset(x, y) ?? _offset(y, x) case final ok?) return ok;
+    if (_finSuccNumeral(x, y) ?? _finSuccNumeral(y, x) case final ok?) {
+      return ok;
+    }
     // `max` at `OrderDual(α)` is not `max` at `α` (since 0.103.0,
     // [_dualParityDiffers]), though the type arguments unify by unfolding.
     if (_dualParityDiffers(x, y)) return false;
@@ -1661,6 +1664,19 @@ final class Unifier {
           if (!unify(xs[i], ys[i])) return false;
         }
         return true;
+      // Numerals of one value at types that unify (since 0.107.0): `0` at
+      // `Fin(2)` and at `Fin(1 + 1)`, a `Fin.cons` motive's argument
+      // against a parameter's type, as Lean's `OfNat.ofNat` meets by its
+      // type argument. Before, equal only with their types as written. Only
+      // at types both known, each a constant applied (`Fin(…)`): a numeral
+      // at an unsolved type must not have it fixed here, where the
+      // elaborator may still default it or coerce.
+      case (
+            IrNatLit(value: final a, type: final ta),
+            IrNatLit(value: final b, type: final tb),
+          )
+          when a == b && _isConstApplied(ta) && _isConstApplied(tb):
+        return unify(ta, tb);
       default:
         return meta.instantiate(x) == meta.instantiate(y);
     }
@@ -1888,10 +1904,15 @@ final class Unifier {
   }
 
   /// The value of [t] when it is closed natural-number arithmetic: a
-  /// numeral at ℕ, or a sum or product of such; null otherwise. For
-  /// [unify] and [_offset].
+  /// numeral at ℕ, or a sum or product of such, or (since 0.107.0) Lean's
+  /// `Nat.succ` of such ([_succArgument]); null otherwise. For [unify] and
+  /// [_offset].
   BigInt? _natValue(IrTerm t) {
     final x = whnf(t);
+    if (_succArgument(x) case final n?) {
+      final v = _natValue(n);
+      return v == null ? null : v + BigInt.one;
+    }
     switch (x) {
       case IrNatLit(:final value, :final type) when _isNat(type):
         return value;
@@ -1908,6 +1929,97 @@ final class Unifier {
     }
   }
 
+  /// [succ], Lean's `Fin.succ` applied to a bound `n` and a numeral `v` at
+  /// `Fin(n)`, against [numeral], a numeral at a `Fin` type (since
+  /// 0.107.0): equal when [numeral]'s value is `v + 1`, as Lean evaluates
+  /// `Fin.succ ⟨v, _⟩` to `⟨v + 1, _⟩` (`Fin.succ 0` is `1 : Fin 2`, a
+  /// `Fin.cons` motive at the second index). Only for `v < n`, where the
+  /// numeral `v` is `v` itself and not reduced modulo `n`, and for a
+  /// [numeral] whose type unifies with `Fin.succ`'s result type
+  /// (`Fin(n + 1)`, by [typeOfTerm]) and whose value is below `n + 1` (not
+  /// reduced either). True when the values agree; null otherwise, left to
+  /// the other rules (structural unification, unfolding), never a refusal.
+  /// For [unify].
+  bool? _finSuccNumeral(IrTerm succ, IrTerm numeral) {
+    final (head, args) = appSpine(whnf(succ));
+    if (head is! IrConst ||
+        args.length != 2 ||
+        leanNameOf?.call(head.ref) != 'Fin.succ') {
+      return null;
+    }
+    final bound = _natValue(args[0]);
+    final inner = whnf(args[1]);
+    final other = whnf(numeral);
+    if (bound == null ||
+        inner is! IrNatLit ||
+        other is! IrNatLit ||
+        _isNat(inner.type) ||
+        _isNat(other.type) ||
+        inner.value >= bound ||
+        other.value > bound ||
+        other.value != inner.value + BigInt.one) {
+      return null;
+    }
+    // The numeral at `Fin.succ`'s own type, `Fin(n + 1)`: not a numeral of
+    // that value at `ℤ` or at another `Fin`. Unknown, nothing is read.
+    final succType = typeOfTerm?.call(meta.instantiate(succ));
+    if (succType == null) return null;
+    final mark = meta.assignmentCount;
+    if (unify(other.type, succType)) return true;
+    meta.rollback(mark);
+    return null;
+  }
+
+  /// Whether [t], instantiated, is a constant applied to arguments
+  /// (`Fin(2)`, `ℕ` is not one): a type known enough for two numerals at
+  /// it to be compared. For [_structural]'s numerals.
+  bool _isConstApplied(IrTerm t) {
+    final (head, args) = appSpine(meta.instantiate(t));
+    return head is IrConst && args.isNotEmpty;
+  }
+
+  /// Whether [t] (a call's result type) is a family indexed by `Nat.succ`
+  /// of an unassigned metavariable ([_succArgument]): itself, or a
+  /// function's domain, a constant applied with such an argument
+  /// (`Fin(Nat.succ(?n)) → α`, a `Matrix.vecCons`'s type before its length
+  /// is known), since 0.107.0. Lean's elaborator meets such a call's type
+  /// with the expected one before its arguments, so `?n.succ =?= 2` solves
+  /// `?n` as the numeral `1`, where the arguments' types first would give
+  /// `Nat.succ(0)`. Not a `Nat.succ` deeper inside (a proposition's, a
+  /// length inside another argument). For the elaborator's propagation of
+  /// an expected type.
+  bool isIndexedBySuccOfMVar(IrTerm t) {
+    var type = whnf(meta.instantiate(t));
+    if (type is IrPi) type = whnf(meta.instantiate(type.binder.type));
+    final (head, args) = appSpine(type);
+    if (head is! IrConst) return false;
+    for (final a in args) {
+      if (_succArgument(whnf(meta.instantiate(a))) case final IrMVar m
+          when !meta.isAssigned(m.id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// `n` when [t] is Lean's `Nat.succ` applied to it (an imported extern,
+  /// told by Lean name, [leanNameOf]); null otherwise (since 0.107.0).
+  /// Lean's unifier reads `Nat.succ n` as `n + 1`: `Fin (Nat.succ
+  /// (Nat.succ 0))`, `Matrix.vecCons`'s type at a two-element vector,
+  /// is `Fin 2`. For [_natValue] and [_offset]. An application is checked
+  /// before its head's name is looked up: [_natValue] asks of every term
+  /// unified.
+  IrTerm? _succArgument(IrTerm t) {
+    if (t is! IrApp || t.fn is! IrConst) return null;
+    final (head, args) = appSpine(t);
+    if (head is! IrConst ||
+        args.length != 1 ||
+        leanNameOf?.call(head.ref) != 'Nat.succ') {
+      return null;
+    }
+    return args.single;
+  }
+
   /// ℕ, the std type (named here: this layer imports only the IR).
   static const _nat = IrConst(ConstRef.std('ℕ'));
 
@@ -1922,6 +2034,11 @@ final class Unifier {
     final k = _natValue(numeral);
     if (k == null) return null;
     final s = whnf(sum);
+    // `Nat.succ(t)` (since 0.107.0, [_succArgument]) as `t + 1`.
+    if (_succArgument(s) case final t? when _natValue(t) == null) {
+      if (k < BigInt.one) return false;
+      return unify(t, IrNatLit(k - BigInt.one, _nat));
+    }
     if (s is! IrBinary || s.op != IrBinaryOp.add) return null;
     final c = _natValue(s.right);
     if (c == null || _natValue(s.left) != null) return null;
