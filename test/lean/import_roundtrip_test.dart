@@ -90,7 +90,9 @@ void main() {
     // 171 since 0.77.0: a premise with implicit binders, `∀ {a}:`
     // (`Relation.TransGen.head_induction_on`, `Acc.of_downward_closed`).
     // 173 since 0.79.0: implicit Π types (both `trans_induction_on`).
-    'Mathlib.Logic.Relation': (theorems: 173, definitions: 6),
+    // 5 definitions since 0.112.0: `SymmGen`, which the module's own
+    // instances are keyed on, is the Lean constant, an extern.
+    'Mathlib.Logic.Relation': (theorems: 173, definitions: 5),
     // Since 0.57.0 (0.56.0 imported 33 of its theorems): the prelude's
     // classes at any universe (`LinearOrder(β)`, `β: Type(u)`), instance
     // arguments after the explicit ones, η-expansion binders named apart.
@@ -116,7 +118,9 @@ void main() {
     // its body does not convert).
     // 240 since 0.83.0: a pointwise `\` at a function type, with Lean's
     // `Pi.instSDiff` (`Pi.sdiff_def`, `Pi.sdiff_apply`).
-    'Mathlib.Order.Basic': (theorems: 240, definitions: 3),
+    // 2 definitions since 0.112.0: `Order.Preimage`, which the module's own
+    // instances are keyed on, is the Lean constant, an extern.
+    'Mathlib.Order.Basic': (theorems: 240, definitions: 2),
     // Since 0.60.0 (0.59.0 imported 13 of its theorems): an instance of a
     // class outside the prelude (`SemilatticeSup α`) is an `extern class`,
     // so `max` (Mathlib's `⊔`) finds it by Lean's search; a theorem named
@@ -203,7 +207,9 @@ void main() {
     // 30 definitions since 0.94.0: `Quotient.congrRight`'s body checks
     // (a λ outrunning its expected type is elaborated after the call's
     // type meets the expected one, as Lean postpones it).
-    'Mathlib.Logic.Equiv.Defs': (theorems: 188, definitions: 30),
+    // 31 definitions since 0.112.0 (`Equiv.sigmaCongrRight`): it checks once
+    // a definition it mentions is the Lean constant, not a copy.
+    'Mathlib.Logic.Equiv.Defs': (theorems: 188, definitions: 31),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability
@@ -353,7 +359,10 @@ void main() {
     // instance, and a synonym-typed argument at a parameter mentioning
     // implicits (`RelIso(r, s)`) is ascribed with it (`OrderIso.ofUnique`'s
     // 3). Not (1): `ofSurjective_symm_apply`.
-    'Mathlib.Order.Hom.Basic': (theorems: 262, definitions: 17),
+    // 21 definitions since 0.112.0 (`OrderHom.comp`, `OrderEmbedding`'s and
+    // `OrderIso`'s `id`, `orderEmbeddingCongr`, `orderIsoCongr`): they check
+    // once a definition they mention is the Lean constant, not a copy.
+    'Mathlib.Order.Hom.Basic': (theorems: 262, definitions: 21),
     // Since 0.102.0, the 24th module: `min{i}(a, b)` and `max{i}(a, b)`
     // meet the prelude's `min`, `max` at an instance search finds (the
     // `mk.sizeOf_spec` lemmas of `InfHom`, `SupHom`, `LatticeHom`). Its
@@ -390,14 +399,15 @@ void main() {
     // 1)` where Lean's has `Fin 1`), self-check mismatches.
     'Mathlib.Logic.Equiv.Fin.Basic': (theorems: 67, definitions: 4),
     // Since 0.111.0, the 26th module: disjointness, codisjointness and
-    // complements in lattices. Not (14): the `Complementeds` subtype's
-    // lemmas: 12 whose coercion out of the subtype does not read back
-    // (`coe_inf`, `mk_sup_mk`, …), self-check mismatches, and `mk_bot`,
-    // `mk_top`, whose `⊥` and `⊤` sit at a subtype of the module's own
-    // `IsComplemented`, which the reprint redefines: Lean's search finds
-    // no instance of the module's own at the copy, and `⊥`, `⊤` have no
-    // form at an explicit instance to state it.
-    'Mathlib.Order.Disjoint': (theorems: 140, definitions: 3),
+    // complements in lattices. Since 0.112.0, every theorem: a definition
+    // the module's own instances are keyed on (`IsComplemented`, under
+    // `Complementeds.instBoundedOrder`) is the Lean constant, an extern
+    // with its unfolding, not a ProofLang copy at whose types Lean's search
+    // finds no instance; `Complementeds` then unfolds to its subtype, so
+    // the 12 coercion lemmas (`coe_inf`, `mk_sup_mk`, …) and `mk_bot`,
+    // `mk_top` read back. 2 definitions (3): `IsComplemented` is that
+    // extern.
+    'Mathlib.Order.Disjoint': (theorems: 154, definitions: 2),
   };
 
   group('round trip', skip: skip, () {

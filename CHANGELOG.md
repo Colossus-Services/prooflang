@@ -1,3 +1,46 @@
+## 0.112.0
+
+A definition the module's instances are keyed on is the Lean constant:
+3709 theorems across 26 modules (3695), each verified by Lean.
+
+- **A definition the module's own instances are keyed on is imported as
+  the Lean constant** (the importer): an extern with its unfolding, as a
+  reducible definition already was, not a ProofLang definition. That
+  definition's reprint generated a `def` of its own
+  (`Imported.IsComplemented`), another constant, at whose types Lean's
+  search found none of the module's instances (`Complementeds.instBoundedOrder`,
+  keyed at `{a // IsComplemented a}`), though the checker, reading the
+  copy as its original, accepted the statements. A definition counts
+  when one of the module's instances (a global constant of the module
+  whose type concludes in a class) mentions it in that conclusion, as
+  Lean's search keys it, followed through reducible definitions
+  (`Complementeds α := {a // IsComplemented a}`), and so does each of the
+  module's definitions a counted one's value mentions, so its unfolding
+  mentions externs only. `Complementeds` then unfolds to its subtype,
+  whose predicate is an extern, so a coercion out of it (`↑(a ⊓ b)`)
+  reads back.
+- **0.111.0's check of an instance at a copy's type is removed** (the
+  importer): with the definitions it guarded now the Lean constants, it
+  could fire only where Lean's search finds the instance, refusing what
+  Lean accepts.
+- 5 more definitions import, which mention a definition now the Lean
+  constant and checked once it was no copy: `Mathlib.Logic.Equiv.Defs`'
+  `Equiv.sigmaCongrRight` (31 definitions) and `Mathlib.Order.Hom.Basic`'s
+  `OrderHom.comp`, `OrderEmbedding.id`, `OrderIso`'s `id`,
+  `orderEmbeddingCongr` and `orderIsoCongr` (21). None imported in 0.110.0
+  either.
+- `Mathlib.Order.Disjoint`: 154 theorems (140), every one: the
+  `Complementeds` subtype's 12 coercion lemmas and `mk_bot`, `mk_top`.
+  2 definitions (3): `IsComplemented` is that extern. Likewise
+  `Relation.SymmGen` (`Mathlib.Logic.Relation`: 5 definitions) and
+  `Order.Preimage` (`Mathlib.Order.Basic`: 2), their theorems unchanged.
+- Planned as "coercions beyond numbers". Measured: the coercion read back
+  once its type unfolded. A first attempt, letting an extern's unfolding
+  mention the module's own definitions, recovered the 12 in the checker
+  but failed 4 in Lean (the copy again) and lost 6 of `Equiv.Defs`'s
+  definitions; it was replaced by this fix of the cause.
+- Tests.
+
 ## 0.111.0
 
 Disjointness and complements, a 26th module: 3695 theorems across 26

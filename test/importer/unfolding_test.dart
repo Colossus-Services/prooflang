@@ -340,8 +340,8 @@ void main() {
     expect(outcome.source, contains('[inst: LE(ℕ)] → ℕ'));
   });
 
-  test('an instance at a type the import redefines is not left to search '
-      '(0.111.0)', () {
+  test('only the module\'s own instances, by their conclusion, make its '
+      'definitions Lean constants (0.112.0)', () {
     final type0 = {
       'k': 'sort',
       'l': {
@@ -359,11 +359,13 @@ void main() {
       value: c('Nat'),
       levels: const [],
     );
-    // class C (α : Type); op {α} [C α] : α; and an instance of `C` at
-    // [instanceCarrier], declared in [instanceModule].
+    // class C (α : Type); op {α} [C α] : α; and an instance-reducible
+    // `instC` of type `C [instanceCarrier]` (or [instanceType]), declared
+    // in [instanceModule].
     List<Object> constants(
       Object instanceCarrier, {
       String instanceModule = 'Foo',
+      Object? instanceType,
     }) => [
       decl('Nat', 'inductive', type0, levels: const []),
       decl('Foo.C', 'inductive', pi('α', type0, type0), levels: const []),
@@ -371,7 +373,7 @@ void main() {
         ...decl(
           'Foo.instC',
           'definition',
-          app(c('Foo.C'), [instanceCarrier]),
+          instanceType ?? app(c('Foo.C'), [instanceCarrier]),
           levels: const [],
         ),
         'instanceReducible': true,
@@ -412,35 +414,135 @@ void main() {
       );
     }
 
-    /// Whether [m] imports with its instance stated (else left to search).
-    bool stated(ImportedModule m) {
+    /// Whether `D` is imported as a ProofLang definition (a copy) in [m],
+    /// which must import cleanly.
+    bool copied(ImportedModule m) {
       expect(m.problems, isEmpty);
-      return const ImportPrinter().print(m).contains('instC');
+      return m.definitions.any((x) => x.ref.name == 'D');
     }
 
-    // At `D`, which the import redefines, by this module's own instance:
-    // stated, not left to Lean's search at the copy (which Lean confirms
-    // finds none, where the instance stated elaborates).
-    final atCopy = convert([d, theorem(c('Foo.D'))], constants(c('Foo.D')));
-    expect(atCopy.definitions.map((x) => x.ref.name), contains('D'));
-    expect(stated(atCopy), isTrue);
-    // By another module's instance at the same type: Lean keys it at no
-    // definition of this one, so search at the copy finds it, as before.
+    // Keyed at `D` by this module's own instance: `D` is no copy but the
+    // Lean constant (an extern), at which Lean's search finds the
+    // instance, so it is left to search, not stated.
+    final own = convert([d, theorem(c('Foo.D'))], constants(c('Foo.D')));
+    expect(copied(own), isFalse);
+    expect(const ImportPrinter().print(own), isNot(contains('instC')));
+    // By another module's instance: not this rule's (the roadmap's
+    // remaining case); `D` stays a checked definition.
     expect(
-      stated(
+      copied(
         convert([
           d,
           theorem(c('Foo.D')),
         ], constants(c('Foo.D'), instanceModule: 'Bar')),
       ),
-      isFalse,
+      isTrue,
     );
-    // At ℕ, which the import does not redefine (though it redefines `D`):
-    // left to search, as before.
+    // Instance-reducible but no instance (`D → ℕ`, no class concluded, as
+    // `Nat.add`): `D` stays a definition.
     expect(
-      stated(convert([d, theorem(c('Nat'))], constants(c('Nat')))),
-      isFalse,
+      copied(
+        convert([
+          d,
+          theorem(c('Nat')),
+        ], constants(c('Nat'), instanceType: pi('x', c('Foo.D'), c('Nat')))),
+      ),
+      isTrue,
     );
+  });
+
+  test('a definition the module\'s own instances are keyed on is the Lean '
+      'constant (0.112.0)', () {
+    final type0 = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    final subtype = {
+      'k': 'const',
+      'n': 'Subtype',
+      'ls': [
+        {
+          'k': 'succ',
+          'l': {'k': 'zero'},
+        },
+      ],
+    };
+    // def P (n : ℕ) : Prop := True: one of the module's own.
+    final p = decl(
+      'Foo.P',
+      'definition',
+      pi('n', c('Nat'), prop),
+      value: lam('n', c('Nat'), c('True')),
+      levels: const [],
+    );
+    // abbrev S : Type := {n : ℕ // P n}, a constant the theorem mentions.
+    final s = decl(
+      'Foo.S',
+      'definition',
+      type0,
+      value: app(subtype, [c('Nat'), c('Foo.P')]),
+      levels: const [],
+      reducible: true,
+    );
+    // instance instC : C S, the module's own, keyed on `S`, so on `P`.
+    // `C` is a class by an instance binder over it (`useC {α} [C α]`), as
+    // the importer reads classes from the export.
+    final cClass = decl('Foo.C', 'inductive', pi('α', type0, type0));
+    final useC = decl(
+      'Foo.useC',
+      'axiom',
+      pi(
+        'α',
+        type0,
+        pi('inst', app(c('Foo.C'), [bvar(0)]), prop, 'instImplicit'),
+        'implicit',
+      ),
+    );
+    final instC = {
+      ...decl(
+        'Foo.instC',
+        'definition',
+        app(c('Foo.C'), [c('Foo.S')]),
+        levels: const [],
+      ),
+      'instanceReducible': true,
+    };
+    // theorem t : ∀ (x : S) (y : {n : ℕ // P n}), True: it mentions
+    // `Subtype` too, as an unfolding mentions only what the import has.
+    final t = decl(
+      'Foo.t',
+      'theorem',
+      pi(
+        'x',
+        c('Foo.S'),
+        pi('y', app(subtype, [c('Nat'), c('Foo.P')]), c('True')),
+      ),
+    );
+    final nat = decl('Nat', 'inductive', type0, levels: const []);
+    final subtypeConstant = decl(
+      'Subtype',
+      'inductive',
+      pi('α', sort('u'), pi('p', pi('a', bvar(0), prop), sort('u'))),
+      levels: const ['u'],
+    );
+
+    // With the instance: `P` is the Lean constant, an extern with its
+    // unfolding, and `S` unfolds to the subtype of that extern.
+    final m = convert([p, t], [nat, s, subtypeConstant, cClass, useC, instC]);
+    expect(m.problems, isEmpty);
+    expect(m.definitions.map((d) => d.ref.name), isNot(contains('P')));
+    final pExtern = externOf(m, 'Foo.P');
+    expect(pExtern.value, isNotNull);
+    final unfolding = externOf(m, 'Foo.S').value;
+    expect(unfolding, isNotNull);
+    expect(referencedConstants(unfolding!), contains(pExtern.ref));
+    expect(importAndCheck(m).mismatches, isEmpty);
+    // Without it: `P` is a ProofLang definition, as before.
+    final plain = convert([p, t], [nat, s, subtypeConstant]);
+    expect(plain.definitions.map((d) => d.ref.name), contains('P'));
   });
 
   test('the definition using the unfolding reads back', () {
