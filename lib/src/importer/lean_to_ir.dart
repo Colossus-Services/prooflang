@@ -2491,8 +2491,15 @@ final class LeanToIr {
     final stated = known == null && std == null
         ? _statedInstances(head.name, ref, explicit, s)
         : const <int>{};
+    // A class-typed implicit nothing explicit fixes is left to Lean as an
+    // instance is (since 0.104.0, [_implicitInstances]).
+    final implicitInstances = known == null && std == null
+        ? _implicitInstances(head.name, ref, explicit, s)
+        : const <int>{};
     for (var i = 0; i < explicit.length; i++) {
-      final isInstance = i < instances.length && instances[i];
+      final isInstance =
+          (i < instances.length && instances[i]) ||
+          implicitInstances.contains(i);
       final hole = isInstance && !stated.contains(i);
       if (hole) _refuseClassicalInstance(head.name, explicit[i]);
       fn = IrApp(fn, hole ? const IrHole() : _term(explicit[i], s));
@@ -2862,6 +2869,138 @@ final class LeanToIr {
     }
     return stated;
   }
+
+  /// The implicit arguments of [lean]'s application to [args] (at [ref]:
+  /// an extern or an imported definition) that are left to Lean as an
+  /// instance argument is, holes (since 0.104.0): each at a parameter
+  /// whose type is a class's ([_exportedClasses]: `{a: Min(α)}`, `{a'':
+  /// FunLike(F, α, β)}`, how Lean's projections of a class take its
+  /// instance parameters, `InfHomClass.map_inf`'s) that nothing the
+  /// reprint states fixes ([_fixedParameters]: no explicit parameter's
+  /// type, the result type, nor a fixed implicit's type mentions it;
+  /// `Quotient.congr`'s `{ra: Setoid(α)}` is in its result
+  /// `Equiv(Quotient(α, ra), …)`), so its elaborator leaves it to Lean,
+  /// where Lean's term has the instance search finds
+  /// (`SemilatticeInf.toMin α _`). Only where Lean can solve it too: its
+  /// own type of the constant mentions it in a later instance parameter's
+  /// type or the result (`map_inf`'s `[self : InfHomClass F α β]` and
+  /// `⊓`, which the IR leaves to search), as Lean solves an implicit `_`
+  /// by unification only. A local too (`inst` of `[inst : Min α]`): the
+  /// elaborator leaves the implicit to Lean all the same, whose search
+  /// finds the local. Not where search may miss the one Lean's term has
+  /// ([_externInstanceMissed]): that stays stated, as before. For [_app].
+  Set<int> _implicitInstances(
+    String lean,
+    ConstRef ref,
+    List<LeanExpr> args,
+    _Scope s,
+  ) {
+    final definitionParams = _definitionParams[ref];
+    final extern = _externs.where((e) => e.ref == ref).firstOrNull;
+    final params = definitionParams ?? extern?.params;
+    // The result type, under every parameter; not known for a definition
+    // here, whose implicits then stay stated, as before.
+    final result = definitionParams == null ? extern?.type : null;
+    final leanType = export.constants[lean]?.type;
+    if (params == null || result == null || leanType == null) {
+      return const {};
+    }
+    // Lean's binders, as many as the IR's parameters.
+    final leanBinders = <LeanPi>[];
+    LeanExpr leanResult = leanType;
+    while (leanResult is LeanPi && leanBinders.length < params.length) {
+      leanBinders.add(leanResult);
+      leanResult = leanResult.body;
+    }
+    if (leanBinders.length != params.length) return const {};
+    final fixed = _fixedParameters(params, result);
+    final found = <int>{};
+    for (var i = 0; i < args.length && i < params.length; i++) {
+      final p = params[i];
+      if (fixed[i] ||
+          p.kind == ContextKind.instance ||
+          (p.binder.info != BinderInfo.implicit &&
+              p.binder.info != BinderInfo.strictImplicit)) {
+        continue;
+      }
+      final (classHead, _) = _leanSpine(leanBinders[i].type);
+      if (classHead is! LeanConst ||
+          !_exportedClasses.contains(classHead.name)) {
+        continue;
+      }
+      // Lean recovers it: a later instance binder's type, or the result,
+      // mentions it (its bound variable there is `j - 1 - i`).
+      var recovered = leanHasLooseBVar(leanResult, params.length - 1 - i);
+      for (var j = i + 1; j < params.length && !recovered; j++) {
+        recovered =
+            leanBinders[j].info == LeanBinderInfo.instImplicit &&
+            leanHasLooseBVar(leanBinders[j].type, j - 1 - i);
+      }
+      if (!recovered) continue;
+      if (_externInstanceMissed(lean, args, i, s) != null) continue;
+      found.add(i);
+    }
+    return found;
+  }
+
+  /// Which of [params] (with the [result] type under them all) the
+  /// reprint's elaborator solves from what it states: an explicit
+  /// parameter (given), and an implicit one the result type, an explicit
+  /// parameter's type or a fixed implicit's type mentions, as
+  /// `hasUndeterminedImplicit` reads them (`{x : T α c}` fixed by `(y : U
+  /// x)` fixes `c` in turn). An instance parameter fixes nothing (it is
+  /// left to search). For [_implicitInstances].
+  static List<bool> _fixedParameters(
+    List<IrContextEntry> params,
+    IrTerm result,
+  ) {
+    final n = params.length;
+    final fixed = List.filled(n, false);
+    // Later parameters first: each one's fixedness is then known when an
+    // earlier one asks.
+    for (var i = n - 1; i >= 0; i--) {
+      final p = params[i];
+      if (p.kind != ContextKind.instance &&
+          p.binder.info == BinderInfo.explicit) {
+        fixed[i] = true;
+        continue;
+      }
+      if (p.kind == ContextKind.instance) continue;
+      var mentioned = hasLooseBVar(result, n - 1 - i);
+      for (var j = i + 1; j < n && !mentioned; j++) {
+        mentioned =
+            fixed[j] &&
+            params[j].kind != ContextKind.instance &&
+            hasLooseBVar(params[j].binder.type, j - 1 - i);
+      }
+      fixed[i] = mentioned;
+    }
+    return fixed;
+  }
+
+  /// The Lean names of the classes in the export: each constant heading
+  /// an instance binder's type in some exported constant's type
+  /// (`[self : InfHomClass F α β]`, `[Min α]`), resolved once on first
+  /// use. Unlike [_classExterns], which grows as declarations are
+  /// converted, it does not depend on which use is converted first, so a
+  /// term imports alike wherever it appears. For [_implicitInstances].
+  late final Set<String> _exportedClasses = () {
+    final classes = <String>{};
+    for (final c in export.constants.values) {
+      var t = c.type;
+      while (t is LeanPi) {
+        if (t.info == LeanBinderInfo.instImplicit) {
+          var b = t.type;
+          while (b is LeanPi) {
+            b = b.body;
+          }
+          if (_leanSpine(b).$1 case LeanConst(:final name)) classes.add(name);
+        }
+        t = t.body;
+      }
+    }
+    return classes;
+  }();
 
   /// How each leading parameter of [ref] (an extern or an imported
   /// definition) is given: explicit, implicit or instance. For

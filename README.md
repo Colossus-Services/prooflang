@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.103.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.104.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -71,7 +71,7 @@ Version 0.103.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   homomorphisms, monotonicity,
   Boolean theory, equivalences and their constructions, sets, their
   images, products and functions on them, options, sums, sigma types,
-  iteration and logic included, 3484
+  iteration and logic included, 3488
   theorems, each kernel-verified through the
   generated Lean).
 - **Phase 5, proof automation:** structured `have` proofs, `calc` chains,

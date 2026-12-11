@@ -5154,7 +5154,11 @@ final class _ModuleElaborator {
         arg = const IrHole();
       }
       term = IrApp(term, arg, span: e.span);
-      rest = _unifier.whnf(_meta.instantiate(instantiate(rest.body, arg)));
+      // β-reduced where the parameter is applied (since 0.104.0), as an
+      // explicit argument's is: a named family (`π := λ x ↦ β`) in a later
+      // type's `π(j)` reads `β`, as Lean's term has it (`OrderHom.apply`'s
+      // `Pi.evalOrderHom (π := fun _ => β)`).
+      rest = _unifier.whnf(_meta.instantiate(instantiateBeta(rest.body, arg)));
     }
     if (given < e.instances.length) {
       _fail(

@@ -2194,7 +2194,11 @@ final class _ModuleWriter {
   /// type. An ascription, not the `@` form: a hand-written extern need not
   /// list the Lean constant's binders, so its arguments cannot be passed
   /// by position. Null otherwise, or when a non-instance argument is a hole
-  /// (the type would not be known). For [_term]'s applications.
+  /// (the type would not be known), unless (since 0.104.0) it is at a
+  /// class-typed implicit, which the importer leaves to Lean as an
+  /// instance (`InfHomClass.map_inf`'s `{Min α}`): Lean solves it from
+  /// the ascribed type, whose `min` its search gives the instance of. For
+  /// [_term]'s applications.
   IrTerm? _ascriptionOf(IrTerm t) {
     final (head, args) = appSpine(t);
     if (head is! IrConst || args.isEmpty || gen.externOf(head.ref) == null) {
@@ -2207,7 +2211,11 @@ final class _ModuleWriter {
     var rest = type;
     for (final a in args) {
       if (rest is! IrPi) return null;
-      if (a is IrHole && rest.binder.info != BinderInfo.instance) return null;
+      if (a is IrHole &&
+          rest.binder.info != BinderInfo.instance &&
+          !_isClassTyped(rest.binder.type)) {
+        return null;
+      }
       rest = instantiate(rest.body, a);
     }
     final result = betaReduce(rest);
@@ -2233,6 +2241,15 @@ final class _ModuleWriter {
       pi = IrPi(IrBinder(e.binder.name, e.binder.type, info: info), pi);
     }
     return hasUndeterminedImplicit(pi, params.length, resultFixes: true);
+  }
+
+  /// Whether [type] is a class applied (an extern class's or the
+  /// prelude's). For [_ascriptionOf].
+  bool _isClassTyped(IrTerm type) {
+    final (head, _) = appSpine(type);
+    return head is IrConst &&
+        ((gen.externOf(head.ref)?.isClass ?? false) ||
+            Prelude.byRef(head.ref)?.kind == StdKind.typeClass);
   }
 
   /// Whether [t] holds a hole. For [_ascriptionOf].
