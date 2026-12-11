@@ -684,15 +684,34 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   at the order dual), unless the call's expected type compares it at the
   parameter's type. The six `Order` modules import as before.
 
+**Done in 0.107.0:**
+- The checker: `Nat.succ` of a numeral is its value (`Fin(Nat.succ(
+  Nat.succ(0)))` is `Fin(2)`); two numerals of one value are equal where
+  their types unify; `Fin.succ` of a numeral is the next one; and a call
+  whose type has `Nat.succ` of an unsolved length meets the expected type
+  first, as Lean's elaborator does.
+- `Logic.Equiv.Fin.Basic`: 64 theorems (`finTwoArrowEquiv_symm_apply`).
+  3552 theorems across 25 modules.
+
 **Remaining:**
-- `Logic.Equiv.Fin.Basic`'s 8: an integer coercion (`Int.divModEquiv`,
+- `Logic.Equiv.Fin.Basic`'s 7: an integer coercion (`Int.divModEquiv`,
   `IrCoe` has no ProofLang spelling), and `Fin 2`'s self-check
-  mismatches (`prodEquivPiFinTwo` and its lemmas,
-  `Fin.preimage_apply_01_prod`, `finTwoArrowEquiv_symm_apply`)
+  mismatches: `prodEquivPiFinTwo_apply` and `_symm_apply` need `Fin.cons`
+  reduced at a numeral (through `Fin.cases`, a recursor), and
+  `Fin.preimage_apply_01_prod` and its primed form differ in elaboration
+  order (ProofLang elaborates `=`'s right side against the left's type,
+  where Lean's `binop%` elaborates both alone, so a vector's length is `1`
+  where Lean's is `Nat.succ 0`, and `0 + 1` where Lean's is `1`).
+  `prodEquivPiFinTwo` itself now meets its self-check alone, but stays an
+  extern in the bulk import
 - the primed composition lemmas of `Order.Hom.Lattice`
-  (`LatticeHom.coe_comp_inf_hom'`): `⇑(f.comp g)` against `⇑f ∘ ⇑g`,
-  through `LatticeHom.comp`'s unfolding and the coercion's parent
-  `SupHom`
+  (`LatticeHom.coe_comp_inf_hom'`): `map_inf (f.comp g)`, given as an
+  `InfHom.mk`'s proof field, has `⇑(f.comp g)` where the field expects
+  `⇑f ∘ ⇑g`. Lean accepts it by unfolding four definitions in a chain:
+  `LatticeHom.comp` (a `let`/`have` body with auxiliary proofs),
+  `SupHom.comp`, and the `FunLike` instances of `LatticeHom` and `SupHom`
+  down to `toFun`. The checker would need each transparent; measured in
+  0.107.0, set aside for two theorems
 - an operator left to search at a type synonym: the checker unfolds
   `OrderDual(α)` to `α` where it compares types. 0.103.0 refuses `max`
   and `min` at types written under a different parity of `OrderDual`s,

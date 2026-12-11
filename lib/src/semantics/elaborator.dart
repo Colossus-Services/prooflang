@@ -5432,7 +5432,11 @@ final class _ModuleElaborator {
   /// metavariable (`Exists.intro {p} (w) (h : p w)`'s `?p w`). Given `h :
   /// a = a` first, `?p a =?= (a = a)` picks one of many solutions (`λ x ↦ x
   /// = x`), and the expected `∃ x, x = a` then fails; from the expected
-  /// type, `?p` is Lean's. Elsewhere unchanged: arguments first.
+  /// type, `?p` is Lean's. Since 0.107.0 also when the result type is a
+  /// family indexed by `Nat.succ` of an unsolved metavariable
+  /// ([Unifier.isIndexedBySuccOfMVar]: `Matrix.vecCons`'s `Fin(?n.succ) →
+  /// α`), whose length Lean solves from the expected type as a numeral.
+  /// Elsewhere unchanged: arguments first.
   ///
   /// Only when the [count] parameters are all explicit, and the result type
   /// mentions none of them (it is known before they are). A failed
@@ -5462,7 +5466,13 @@ final class _ModuleElaborator {
     }
     // The result type, seen from outside the [count] binders: it must not
     // mention them (a dependent result is only known from the arguments).
-    if (!flexible || hasLooseBVars(rest)) return;
+    if (hasLooseBVars(rest)) return;
+    // A length still to solve under `Nat.succ` at the result's own index
+    // (since 0.107.0, [Unifier.isIndexedBySuccOfMVar]): the expected type
+    // gives it as Lean's numeral (`Fin(?n.succ) → α` against `Fin(2) → α`:
+    // `?n := 1`), where the arguments' types would give `Nat.succ(0)`.
+    flexible = flexible || _unifier.isIndexedBySuccOfMVar(rest);
+    if (!flexible) return;
     final result = _unifier.whnf(_meta.instantiate(rest));
     // A trailing implicit or instance parameter is filled after the
     // arguments ([_elabCall]): the call's type is not this one yet.
