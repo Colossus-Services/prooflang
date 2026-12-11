@@ -389,6 +389,15 @@ void main() {
     // and `Fin.elim0`; `Fin.preimage_apply_01_prod`, a motive's `Fin(0 +
     // 1)` where Lean's has `Fin 1`), self-check mismatches.
     'Mathlib.Logic.Equiv.Fin.Basic': (theorems: 67, definitions: 4),
+    // Since 0.111.0, the 26th module: disjointness, codisjointness and
+    // complements in lattices. Not (14): the `Complementeds` subtype's
+    // lemmas: 12 whose coercion out of the subtype does not read back
+    // (`coe_inf`, `mk_sup_mk`, …), self-check mismatches, and `mk_bot`,
+    // `mk_top`, whose `⊥` and `⊤` sit at a subtype of the module's own
+    // `IsComplemented`, which the reprint redefines: Lean's search finds
+    // no instance of the module's own at the copy, and `⊥`, `⊤` have no
+    // form at an explicit instance to state it.
+    'Mathlib.Order.Disjoint': (theorems: 140, definitions: 3),
   };
 
   group('round trip', skip: skip, () {
