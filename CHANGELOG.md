@@ -1,3 +1,30 @@
+## 0.105.0
+
+Equivalences of `Fin`, a 25th module: 3551 theorems across 25 modules
+(3488), each verified by Lean.
+
+- **A numeral whose instance its type determines is read** (the
+  importer): `(0 : Fin (n + 1))` at `Fin.instOfNat (n + 1) …`, whose
+  `n` the type mentions, so search at `Fin (n + 1)` builds it again;
+  refused before as an instance built from the arguments. Only an
+  instance (a constant Lean unfolds at instance transparency, as every
+  instance is); one that mentions what the type does not, or beside an
+  instance family it does not use, is still refused, and so is one
+  beside a competing local instance, which now includes a local
+  `OfNat` at the numeral's type (`(z : OfNat α 0)`, not counted before).
+- A binder an operator's instance uses only inside a `let` counts as
+  used (the importer), not as a competing instance.
+- **An imported extern given a family implicit as a λ is written in `@`
+  form** (the Lean backend), every argument by position, explicit ones
+  too: `@Fin.insertNth n (fun _ => Option (Fin n)) i none some a`, whose
+  family Lean does not recover from the expected type.
+- `Mathlib.Logic.Equiv.Fin.Basic`, the 25th module: 63 theorems and 4
+  definitions. Left (8): `Int.divModEquiv`'s 2 (an integer coercion
+  with no ProofLang spelling) and 6 of `Fin 2`'s (`prodEquivPiFinTwo`
+  and its lemmas, `Fin.preimage_apply_01_prod` and its primed form,
+  `finTwoArrowEquiv_symm_apply`).
+- Tests.
+
 ## 0.104.0
 
 Implicits left to Lean and named: 3488 theorems across 24 modules

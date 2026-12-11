@@ -674,6 +674,54 @@ final class LeanToIr {
     return go(e, 0);
   }
 
+  /// Whether the Lean term [instance] is one search at the [carrier] type
+  /// builds again (since 0.105.0): headed by a constant Lean unfolds at
+  /// instance transparency (every instance is; a plain definition or
+  /// axiom is not, and search would not take it), and every variable of
+  /// the declaration's that it mentions, the carrier mentions too:
+  /// `Fin.instOfNat (n + 1) (NeZero.succ …)` at `Fin (n + 1)`, whose `n`
+  /// the carrier gives (the generated Lean's `(0 : Fin (n + 1))`). A
+  /// variable bound inside [instance] does not count. Search may still
+  /// take another instance (a competing local one, which
+  /// [_operatorInstanceMissed] still refuses); the generated Lean's
+  /// check decides. For [_app]'s numerals.
+  bool _mentionsOnlyCarrier(LeanExpr instance, LeanExpr carrier) {
+    final (head, _) = _leanSpine(instance);
+    if (head is! LeanConst ||
+        !(export.constants[head.name]?.instanceReducible ?? false)) {
+      return false;
+    }
+    // The declaration's variables [e] mentions, as indices at depth 0.
+    Set<int> loose(LeanExpr e) {
+      final found = <int>{};
+      void go(LeanExpr x, int depth) {
+        switch (x) {
+          case LeanBVar(:final index) when index >= depth:
+            found.add(index - depth);
+          case LeanApp(:final fn, :final arg):
+            go(fn, depth);
+            go(arg, depth);
+          case LeanLam(:final type, :final body) ||
+              LeanPi(:final type, :final body):
+            go(type, depth);
+            go(body, depth + 1);
+          case LeanLet(:final type, :final value, :final body):
+            go(type, depth);
+            go(value, depth);
+            go(body, depth + 1);
+          case LeanProj(:final target):
+            go(target, depth);
+          default:
+        }
+      }
+
+      go(e, 0);
+      return found;
+    }
+
+    return loose(carrier).containsAll(loose(instance));
+  }
+
   /// Whether [s] has an instance family (`[inst : ∀ i, LE (β i)]`, a binder
   /// whose type is a Π ending in a class) that the instance term [e] does
   /// not use, of a class that may provide an operator (not a proposition
@@ -786,6 +834,7 @@ final class LeanToIr {
     IrTerm carrier,
     _Scope s, {
     Set<String>? providers,
+    bool fromCarrier = false,
   }) {
     final missed = _operatorInstanceMissed(
       lean,
@@ -793,6 +842,7 @@ final class LeanToIr {
       carrier,
       s,
       providers: providers,
+      fromCarrier: fromCarrier,
     );
     if (missed != null) {
       throw _Unsupported('$missed: which one is not stated in ProofLang');
@@ -802,15 +852,27 @@ final class LeanToIr {
   /// Why search may not find [instance], the instance argument of the
   /// operator [lean] at [carrier], or null when it finds it: the checks
   /// of [_refuseOperatorInstance], which refuses on them, and
-  /// [_atStatedInstance], which states the instance instead.
+  /// [_atStatedInstance], which states the instance instead. With
+  /// [fromCarrier] (since 0.105.0: the instance mentions only what the
+  /// carrier does, [_mentionsOnlyCarrier]), an instance built from the
+  /// arguments is one search builds again at the carrier, and only the
+  /// competing-binder check applies.
   String? _operatorInstanceMissed(
     String lean,
     LeanExpr instance,
     IrTerm carrier,
     _Scope s, {
     Set<String>? providers,
+    bool fromCarrier = false,
   }) {
-    if (_builtFromArguments(instance, s)) {
+    if (!fromCarrier && _builtFromArguments(instance, s)) {
+      return '$lean at an instance built from the arguments';
+    }
+    // An instance family the instance does not use (`[inst₁ : ∀ i, Zero
+    // (β i)]`), which search at the carrier may take: the competing-binder
+    // check below compares only binders that are no Π, and
+    // [_builtFromArguments], which refuses it otherwise, is skipped.
+    if (fromCarrier && _unusedInstanceFamily(instance, s)) {
       return '$lean at an instance built from the arguments';
     }
     final used = <int>{};
@@ -825,6 +887,12 @@ final class LeanToIr {
             LeanPi(:final type, :final body):
           collect(type, depth);
           collect(body, depth + 1);
+        // A binder used only inside a `let` is used (since 0.105.0;
+        // before, it was taken for a competing instance).
+        case LeanLet(:final type, :final value, :final body):
+          collect(type, depth);
+          collect(value, depth);
+          collect(body, depth + 1);
         case LeanProj(:final target):
           collect(target, depth);
         default:
@@ -835,8 +903,17 @@ final class LeanToIr {
     for (var k = 0; k < s.length; k++) {
       if (used.contains(k)) continue;
       final (head, classArgs) = appSpine(s.typeOf(k));
-      if (head is! IrConst || classArgs.length != 1) continue;
-      if (classArgs.single != carrier) continue;
+      if (head is! IrConst || classArgs.isEmpty) continue;
+      if (classArgs.first != carrier) continue;
+      // The class at the carrier alone; or (since 0.105.0) a numeral's
+      // `OfNat` at it (`(z : OfNat α 0)`), whose second argument is the
+      // literal: conservatively, at any literal.
+      final ofNat =
+          Prelude.byRef(head.ref) == null &&
+          _leanNameOfExtern(head.ref) == 'OfNat';
+      if (classArgs.length != 1 && !(lean == 'OfNat.ofNat' && ofNat)) {
+        continue;
+      }
       final prelude = Prelude.byRef(head.ref);
       // Lean takes any local of a class type as an instance, an explicit
       // `(x : LE α)` too; a binder `(f : Filter α)` of an extern that is
@@ -2364,6 +2441,10 @@ final class LeanToIr {
             arg(0),
             s,
             providers: {..._additiveClasses, ..._multiplicativeClasses},
+            // A numeral's instance built only from what its type mentions
+            // (since 0.105.0): `(0 : Fin (n + 1))` at `Fin.instOfNat (n + 1)
+            // …`, which search at `Fin (n + 1)` builds again.
+            fromCarrier: _mentionsOnlyCarrier(args[2], args[0]),
           );
           return IrNatLit(n.value, arg(0));
         });
