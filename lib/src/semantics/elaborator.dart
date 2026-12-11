@@ -3605,6 +3605,16 @@ final class _ModuleElaborator {
         }
       case BinderKind.typed:
         final (:term, :sort) = _elabType(b.domain!);
+        // `[i: C] → β` (since 0.109.0): only a class has instances to
+        // search for, as in Lean (`[x : α]` at a non-class is an error).
+        if (b.instance && !_isClassApp(term)) {
+          _fail(
+            TypeCodes.typeMismatch,
+            b.domain!.span,
+            "an instance binder needs a class, but ${_pp(term)} is not one",
+            hints: ['write (x: T) → … for an explicit parameter'],
+          );
+        }
         // A class first: a class of propositions (`Fact(p)`, `Nonempty(α)`)
         // is an instance too (since 0.71.0; it was a hypothesis). Not when
         // written explicit, `(s: Setoid(α))`, nor implicit, `{ra:
@@ -4635,7 +4645,9 @@ final class _ModuleElaborator {
           for (final l in locals.reversed) {
             final sort = _sortOf(l.type);
             // `{x: α} → β`, `⦃x: α⦄ → β` (since 0.79.0): Lean's binder
-            // information, as a `∀`'s.
+            // information, as a `∀`'s; `[i: C] → β` (since 0.109.0) an
+            // instance binder, as written (a class-typed `(i: C) → β`
+            // stays explicit, as Lean's does).
             final ib = IrBinder(
               l.name,
               l.type,
@@ -4643,6 +4655,8 @@ final class _ModuleElaborator {
                   ? BinderInfo.strictImplicit
                   : l.implicit
                   ? BinderInfo.implicit
+                  : binder.instance
+                  ? BinderInfo.instance
                   : BinderInfo.explicit,
             );
             final closed = _abstractOne(result, l.fvar.id);

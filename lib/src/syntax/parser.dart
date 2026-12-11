@@ -2115,6 +2115,10 @@ final class Parser {
           ParseCodes.invalidBinder,
           "expected '⦃x: α⦄ → β', found ${_found()}",
         );
+      // `[i: C] → β` (since 0.109.0): a Π type over an instance, the only
+      // expression `[` starts (as an atom; after one, `a[i]` indexes).
+      case TokenKind.lBracket:
+        return _parseInstancePi();
       case TokenKind.bar:
         _advance();
         final operand = _parseExpr();
@@ -2236,6 +2240,34 @@ final class Parser {
       type,
       implicit: true,
       strict: strict,
+    );
+    final body = _parseExpr(BinaryOperator.implies.bindingPower);
+    return DependentTypeExpr(_spanFrom(start), DependentKind.pi, binder, body);
+  }
+
+  /// `[i: C] → β` (since 0.109.0), at its `[`: a Π type whose binder is an
+  /// instance one, Lean's `[i : C] → β` (instance search fills it at a
+  /// use, as a declaration's instance parameter). One name only, as Lean
+  /// binds one instance per brackets. Used by [_parseAtom].
+  Expr _parseInstancePi() {
+    final start = _advance().span.start; // '['
+    final name = _expectIdentifier('in the instance binder');
+    _expect(TokenKind.colon, "after the instance binder's name");
+    final type = _parseExpr();
+    _expect(TokenKind.rBracket, 'to close the instance binder');
+    if (!_at(TokenKind.implies)) {
+      _fail(
+        ParseCodes.invalidBinder,
+        "expected '→' after '[${name.name}: …]', found ${_found()}",
+      );
+    }
+    _advance();
+    final binder = Binder(
+      _spanFrom(start),
+      [name],
+      BinderKind.typed,
+      type,
+      instance: true,
     );
     final body = _parseExpr(BinaryOperator.implies.bindingPower);
     return DependentTypeExpr(_spanFrom(start), DependentKind.pi, binder, body);

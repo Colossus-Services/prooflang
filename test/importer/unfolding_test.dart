@@ -319,6 +319,27 @@ void main() {
     expect(outcome.source, contains("g'"));
   });
 
+  test('an instance Π of data reads back as one (0.109.0)', () {
+    // `∀ (h : [inst : LE ℕ] → ℕ), True`: before, the Π read as explicit and
+    // printed as `(inst: LE(ℕ)) → ℕ`, which Lean's term is not.
+    final m = convert([
+      decl(
+        'Foo.inst_pi',
+        'theorem',
+        pi(
+          'h',
+          pi('inst', app(c('LE', ['0']), [c('Nat')]), c('Nat'), 'instImplicit'),
+          c('True'),
+        ),
+        levels: const [],
+      ),
+    ], const []);
+    expect(m.problems, isEmpty);
+    final outcome = importAndCheck(m);
+    expect(outcome.mismatches, isEmpty);
+    expect(outcome.source, contains('[inst: LE(ℕ)] → ℕ'));
+  });
+
   test('the definition using the unfolding reads back', () {
     final m = convert([packed, trivial], [leftInverse, rightInverse, pack]);
     final outcome = checkDroppingMismatches(m, importAndCheck, bulk: true);

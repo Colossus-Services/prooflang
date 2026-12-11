@@ -701,6 +701,12 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - `Logic.Equiv.Fin.Basic`: 66 theorems (`Int.divModEquiv`'s 2). 3554
   theorems across 25 modules.
 
+**Done in 0.109.0:**
+- The language: an instance binder in a Π type, `[i: C] → β` (Lean's `[i
+  : C] → β`), which a use leaves to instance search. The importer prints
+  an instance Π in that form. 3554 theorems across 25 modules
+  (unchanged).
+
 **Remaining:**
 - `Logic.Equiv.Fin.Basic`'s 5, `Fin 2`'s self-check mismatches:
   `prodEquivPiFinTwo_apply` and `_symm_apply` need, measured in 0.108.0
@@ -769,8 +775,6 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   cited in a definition's body): ProofLang constants carry no levels. A
   module's own such theorem imports since 0.97.0; no module of the suite,
   nor `Order.Hom.Basic`, refused one for it when measured in 0.97.0
-- a definition of a Π type with implicit or instance binders
-  (`Set.decidableSetOf`): `(x: T) →` has no implicit form
 - fidelity levels 1 and 4
 
 The importer is built in this order:

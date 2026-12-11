@@ -2094,10 +2094,13 @@ final class LeanToIr {
             b,
           );
         }
-        // A Π of data keeps an implicit binder's information too (since
-        // 0.77.0), which ProofLang cannot write (`{x: α} → β` is no type
-        // form): the printer reports it, rather than an explicit Π that
-        // would check here and fail in Lean.
+        // A Π of data keeps its binder's information too: an implicit one
+        // (since 0.77.0; ProofLang writes `{x: α} → β` since 0.79.0) and,
+        // since 0.109.0, an instance one (`[i: C] → β`), its class an
+        // `extern class` as a `∀`'s is, so the printed binder is an
+        // instance again. Before, an instance Π of data read as explicit,
+        // and printed as `(i: C) → β`, which Lean's term is not.
+        if (info == LeanBinderInfo.instImplicit) _markClassExtern(t);
         return IrPi(
           IrBinder(
             inner.innermost,
@@ -2105,7 +2108,8 @@ final class LeanToIr {
             info: switch (info) {
               LeanBinderInfo.implicit => BinderInfo.implicit,
               LeanBinderInfo.strictImplicit => BinderInfo.strictImplicit,
-              _ => BinderInfo.explicit,
+              LeanBinderInfo.instImplicit => BinderInfo.instance,
+              LeanBinderInfo.defaultInfo => BinderInfo.explicit,
             },
           ),
           b,

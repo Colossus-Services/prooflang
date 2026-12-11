@@ -498,6 +498,11 @@ final class Binder extends AstNode {
   /// instance). Always [BinderKind.typed], never [implicit].
   final bool explicit;
 
+  /// `[i: C] → β` (since 0.109.0): an instance binder of a Π type, Lean's
+  /// `[i : C] → β`, which a caller never passes (instance search fills
+  /// it). Always [BinderKind.typed], neither [implicit] nor [explicit].
+  final bool instance;
+
   Binder(
     super.span,
     List<Identifier> names,
@@ -507,12 +512,16 @@ final class Binder extends AstNode {
     this.implicit = false,
     this.strict = false,
     this.explicit = false,
+    this.instance = false,
   }) : names = _frozen(names),
        assert((kind == BinderKind.untyped) == (domain == null)),
        assert((kind == BinderKind.relation) == (relation != null)),
        assert(!implicit || kind == BinderKind.typed),
        assert(!strict || implicit),
-       assert(!explicit || (kind == BinderKind.typed && !implicit));
+       assert(!explicit || (kind == BinderKind.typed && !implicit)),
+       assert(
+         !instance || (kind == BinderKind.typed && !implicit && !explicit),
+       );
 
   /// The relations a binder may use (`∀ x > 0`), as Lean's binder
   /// predicates allow; `=` is excluded, as in Lean.
@@ -538,6 +547,7 @@ final class Binder extends AstNode {
     if (implicit) 'implicit': true,
     if (strict) 'strict': true,
     if (explicit) 'explicit': true,
+    if (instance) 'instance': true,
   };
 
   @override

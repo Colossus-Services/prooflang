@@ -1,3 +1,28 @@
+## 0.109.0
+
+Instance binders in Π types. 3554 theorems across 25 modules, each
+verified by Lean (unchanged).
+
+- **`[i: C] → β`, a Π type over an instance** (the language): Lean's `[i :
+  C] → β`, whose instance a use leaves to search, as a declaration's
+  instance parameter. A hypothesis polymorphic over an order, `h: {β:
+  Type} → [i: LE(β)] → (x: β) → x ≤ x`, applies as `h(a)`. `C` must be a
+  class (`PL3001` otherwise); a class-typed `(i: C) → β` stays explicit,
+  as in Lean. The Lean generated writes it with brackets. `[` started no
+  expression before (after one, `a[i]` indexes), so nothing else reads
+  differently.
+- **An imported instance Π of data reads and prints in that form** (the
+  importer): Lean's `[inst : C] → β` keeps its binder information, its
+  class an `extern class` as a `∀`'s is. Before, it read as explicit and
+  printed as `(inst: C) → β`, which Lean's term is not. A use of a local
+  of such a type is written in `@` form in the Lean generated (`@h _ a`),
+  as one with an implicit binder already was: Lean fills `[i]` itself,
+  and would read the instance's `_` as the next argument.
+- The roadmap's "a Π type with implicit binders has no ProofLang form"
+  is dropped: implicit Π types have read back since 0.79.0
+  (`Set.decidableSetOf`).
+- Tests.
+
 ## 0.108.0
 
 Numeric coercions in imports: 3554 theorems across 25 modules (3552),
