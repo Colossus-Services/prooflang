@@ -408,6 +408,12 @@ void main() {
     // `mk_top` read back. 2 definitions (3): `IsComplemented` is that
     // extern.
     'Mathlib.Order.Disjoint': (theorems: 154, definitions: 2),
+    // Since 0.113.0, the 27th module: injective functions bundled
+    // (`α ↪ β`), their maps on products, sums, sigma and Π types, options
+    // and subtypes, and equivalences seen as embeddings. Every theorem (Lean
+    // has 71: not its 2 `congr_simp` lemmas, nor 2 instances that are
+    // theorems, `instEmbeddingLikeEmbedding` and the `CanLift` one).
+    'Mathlib.Logic.Embedding.Basic': (theorems: 67, definitions: 12),
   };
 
   group('round trip', skip: skip, () {
