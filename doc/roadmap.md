@@ -735,6 +735,21 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - Measured and left out: letting an extern's unfolding mention the
   module's own definitions (the copies), which failed in Lean.
 
+**Done in 0.113.0:**
+- `Logic.Embedding.Basic`, the 27th module (`α ↪ β`): 67 theorems, every
+  one, and 12 definitions. 3776 theorems across 27 modules.
+- Measured and left out: `Fin 2`'s `prodEquivPiFinTwo_apply`
+  and `_symm_apply`, with every step listed below for them. Adding the
+  definitions an unfolding mentions as externs of their own (with their
+  unfoldings), and unfolding a non-recursive extern applied to fewer
+  arguments than its parameters, lose nothing. `Fin.elim0` reaches the
+  import only if the exporter also sends the values of the definitions
+  the declarations use directly, and that lost `Order.Hom.Lattice`'s
+  `mk_le_mk` and `mk_le_mk_2`. With all of it the two lemmas still fail:
+  `Matrix.vecEmpty`'s unfolding at `Sort (u+1)` brings a universe level
+  of its own that the checker cannot tie to the statement's `u`, since
+  ProofLang constants carry no levels (see the last items below).
+
 **Remaining:**
 - a module's own definition that no own instance is keyed on is still a
   ProofLang copy: another module's instance, or a later one, keyed at it

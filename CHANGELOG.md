@@ -1,3 +1,19 @@
+## 0.113.0
+
+Embeddings, a 27th module: 3776 theorems across 27 modules (3709), each
+verified by Lean.
+
+- `Mathlib.Logic.Embedding.Basic`: 67 theorems, every one (Lean's 71
+  less 2 generated `congr_simp` lemmas and 2 instances that are
+  theorems), and 12 definitions; its other definitions (`Equiv.toEmbedding`,
+  `Function.Embedding.trans`, …) are externs. Injective functions bundled
+  (`α ↪ β`), their maps on products, sums, sigma and Π types, options and
+  subtypes, and equivalences seen as embeddings. No change to the
+  importer or the checker.
+- Measured and left out: the planned `Fin 2` work (`Fin.elim0`, `Fin.cons`
+  at a numeral) recovered no theorem and lost 2; `doc/roadmap.md` (Done in
+  0.113.0) records what was measured.
+
 ## 0.112.0
 
 A definition the module's instances are keyed on is the Lean constant:
