@@ -1,3 +1,24 @@
+## 0.114.0
+
+Kernel projections as applications: 3777 theorems across 27 modules
+(3776), each verified by Lean.
+
+- **A kernel projection is exported as its function's application** (the
+  exporter): `h.1` as `Exists.fst h`, `s.1` as `Sigma.fst s`, with the
+  implicit arguments Lean's `mkAppM` and `mkProjection` solve. Lean
+  elaborates `h.1` inside a λ to a kernel projection, which the importer
+  refused, and could not rewrite itself: `h`'s type there (`x ∈ {a | ∃ h
+  : p a, …}`) is an `∃` only once the membership unfolds.
+- **A bounded `∀` meets a Π** (the checker): `∀ a ∈ S: P` is Lean's `(a:
+  α) → a ∈ S → P`, the type of a λ proving it, as an implication already
+  met a Π.
+- `Mathlib.Data.Set.Basic`: 300 theorems (299), every one
+  (`Equiv.setSubtypeComm_apply`, whose subtype's proof is `fun _ h ↦
+  h.1`).
+- Measured: no module of the suite refuses a theorem for an `imax` level;
+  nothing done for it. `Equiv.sigmaSigmaSubtype_apply`'s projections now
+  convert, but its `cast` still refuses it.
+
 ## 0.113.0
 
 Embeddings, a 27th module: 3776 theorems across 27 modules (3709), each

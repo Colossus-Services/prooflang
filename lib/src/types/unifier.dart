@@ -631,9 +631,16 @@ final class Unifier {
     }
     // An implication is a non-dependent Π (since 0.79.0), as Lean has one
     // `→`: `propext`'s `(?a ↔ ?b) → ?a = ?b` (a Π) meets `(a ↔ b) → a = b`
-    // (an implication, `Iff.eq`'s).
-    if ((x is IrBinary && x.op == IrBinaryOp.implies && y is IrPi) ||
-        (y is IrBinary && y.op == IrBinaryOp.implies && x is IrPi)) {
+    // (an implication, `Iff.eq`'s). So is a bounded `∀` (since 0.114.0):
+    // `∀ a ∈ S: P` is Lean's `(a: α) → a ∈ S → P`, which a λ proving it
+    // has as its type (`λ x ↦ λ h: x ∈ S ↦ ExistsFst(h)`, a subtype's proof
+    // in `Equiv.setSubtypeComm_apply`). The unbounded `∀` meets a Π in
+    // [_unify]'s structural cases.
+    bool arrowProposition(IrTerm t) =>
+        (t is IrBinary && t.op == IrBinaryOp.implies) ||
+        (t is IrQuant && t.kind == IrQuantKind.forall && t.bound != null);
+    if ((arrowProposition(x) && y is IrPi) ||
+        (arrowProposition(y) && x is IrPi)) {
       final xPi = x is IrPi ? x : propositionAsFunction(x)!;
       final yPi = y is IrPi ? y : propositionAsFunction(y)!;
       if (_unify(xPi, yPi)) return true;
