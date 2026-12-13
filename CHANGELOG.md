@@ -1,3 +1,34 @@
+## 0.115.0
+
+Order relations keep their type: 3777 theorems across 27 modules
+(unchanged), each verified by Lean.
+
+- **An order relation keeps the type it compares at** (the IR):
+  `IrBinary.at`, Lean's `α` in `@LE.le α _ a b`, for `<`, `≤`, `>` and
+  `≥`, recorded by the elaborator and the importer and kept through
+  substitution: `h(a, b)`, with `h: (x: α) → (y: α) → x ≤ y`, compares at
+  `α` whatever `a`'s type. A binder's relation (`∀ x > y`) and a
+  calculation's record it too. It is an optional `at` member in JSON, and is
+  left out of equality and of the semantic hash, so no hash changes.
+- **Two order relations meet only at types of one order** (the
+  checker): their `at`s must agree `OrderDual` for `OrderDual`, where
+  unification would unfold `OrderDual(α)` to `α`, also where the two are
+  otherwise equal as written (`ha: a ≤ c` at the order dual given for `x
+  ≤ c` at `α`); a calculation's relation against its goal's too. The
+  comparison of `OrderDual`s reads compound types where their order is
+  built from a part's: a Π's codomain (`α → OrderDual(α)` against `α →
+  α`, whose pointwise orders differ) and a product's components, for
+  `max` and `min` too, where 0.103.0 read only the outermost. A mismatch
+  printed alike on both sides says so.
+- **A call's result whose relation would be read at another type is
+  refused** (the checker), replacing 0.106.0's check of each argument: a
+  relation whose recorded type differs from the one Lean would read it at
+  written out, its leading operand's type, through arithmetic (`x + c ≤
+  y`, which 0.106.0 did not read). Named implicit arguments are read too
+  (`Hle{x := a, y := b}`). Read once the declaration's types are solved,
+  so a type a later constraint fixes is read as fixed. As conservative as
+  before where the result is never written out.
+
 ## 0.114.0
 
 Kernel projections as applications: 3777 theorems across 27 modules

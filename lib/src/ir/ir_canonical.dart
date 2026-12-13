@@ -83,10 +83,11 @@ abstract final class Canonical {
         return IrUnary(IrUnaryOp.not, IrBinary(IrBinaryOp.eq, left, right));
       case IrBinary(op: IrBinaryOp.notMem, :final left, :final right):
         return IrUnary(IrUnaryOp.not, IrBinary(IrBinaryOp.mem, left, right));
-      case IrBinary(op: IrBinaryOp.gt, :final left, :final right):
-        return IrBinary(IrBinaryOp.lt, right, left);
-      case IrBinary(op: IrBinaryOp.ge, :final left, :final right):
-        return IrBinary(IrBinaryOp.le, right, left);
+      // Their type kept (since 0.115.0): `a > b` at `α` is `b < a` at `α`.
+      case IrBinary(op: IrBinaryOp.gt, :final left, :final right, :final at):
+        return IrBinary(IrBinaryOp.lt, right, left, at: at);
+      case IrBinary(op: IrBinaryOp.ge, :final left, :final right, :final at):
+        return IrBinary(IrBinaryOp.le, right, left, at: at);
       // `outParam(T)` is `T` (since 0.95.0): Lean's mark on a class's
       // output parameter, which tells instance search, not the meaning.
       // An extern class keeps it in its parameters' types; erased here,

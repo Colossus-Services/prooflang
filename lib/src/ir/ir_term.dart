@@ -498,6 +498,10 @@ enum IrBinaryOp {
   final IrOpClass opClass;
 
   const IrBinaryOp(this.symbol, this.opClass);
+
+  /// Whether this is an order relation, `<`, `≤`, `>` or `≥`: reversed at
+  /// `OrderDual`, so kept with its type ([IrBinary.at], since 0.115.0).
+  bool get isOrder => this == lt || this == le || this == gt || this == ge;
 }
 
 enum IrOpClass { logic, relation, arithmetic, set, function, type }
@@ -507,7 +511,26 @@ final class IrBinary extends IrTerm {
   final IrTerm left;
   final IrTerm right;
 
-  const IrBinary(this.op, this.left, this.right, {super.span});
+  /// The type an order relation (`≤`, `<`, `≥`, `>`) compares its operands
+  /// at, where known (since 0.115.0): Lean's `@LE.le α _ a b` keeps its
+  /// `α`, and the order at `OrderDual(α)` is the reverse of the one at `α`,
+  /// though the checker unfolds the one type to the other. A relation
+  /// substituted into (`h: (x: α) → (y: α) → x ≤ y` applied to `a, b:
+  /// OrderDual(α)`) keeps the parameter's `α` here, where its operands'
+  /// own types say `OrderDual(α)`: the unifier compares two relations'
+  /// [at]s ([Unifier]'s order-dual shape), and the elaborator refuses a
+  /// relation Lean would read at another type than its [at] (the
+  /// elaborator's `_checkOrderRelations`). Null for other operators, and
+  /// where no type was recorded (a relation the native layer or a proof
+  /// plan builds): then the operands' types are read, as before.
+  ///
+  /// Not part of [props], nor of the semantic hash: Lean's term states the
+  /// type through the operands and its instance argument, which the
+  /// relation's meaning already depends on, and a relation built without
+  /// an [at] must still equal one elaborated with it.
+  final IrTerm? at;
+
+  const IrBinary(this.op, this.left, this.right, {this.at, super.span});
 
   @override
   List<Object?> get props => [op, left, right];

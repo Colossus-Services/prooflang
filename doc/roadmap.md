@@ -762,6 +762,17 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   projections now convert; its `cast` (`eqRec_eq_cast`'s auxiliary proof,
   an eliminator) still refuses it.
 
+**Done in 0.115.0:**
+- The IR: an order relation keeps the type it compares at (`IrBinary.at`,
+  Lean's `α` in `@LE.le α _ a b`), through substitution, out of equality
+  and the hash. The checker: two relations meet only where their types
+  agree `OrderDual` for `OrderDual`, compared where a compound type's
+  order is built from a part's (a Π's codomain, `α → OrderDual(α)`
+  against `α → α`; a product's components); a call's result whose relation would be
+  read at another type once written out is refused, read through
+  arithmetic (`x + c ≤ y`) and once the declaration's types are solved.
+  This replaces 0.106.0's check of each argument. No count changes.
+
 **Remaining:**
 - a module's own definition that no own instance is keyed on is still a
   ProofLang copy: another module's instance, or a later one, keyed at it
@@ -791,19 +802,12 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `SupHom.comp`, and the `FunLike` instances of `LatticeHom` and `SupHom`
   down to `toFun`. The checker would need each transparent; measured in
   0.107.0, set aside for two theorems
-- an operator left to search at a type synonym: the checker unfolds
-  `OrderDual(α)` to `α` where it compares types. 0.103.0 refuses `max`
-  and `min` at types written under a different parity of `OrderDual`s,
-  and 0.106.0 an argument at another parity than its parameter that an
-  order relation compares, but not a type still unknown that a later
-  constraint fixes at the order dual, nor a relation whose operand only
-  contains the parameter (`x + 1 ≤ y`), nor an order dual inside a
-  compound type (`α → OrderDual(α)` against `α → α`, whose pointwise
-  orders differ), since the IR's relations keep no type; comparing the
-  operators' types at instance transparency is what would close it. The
-  0.106.0 check is conservative the other way: without an expected type
-  to confirm the parameter's reading (`have p := h(a, b)`, a named
-  implicit) it refuses what Lean may accept
+- an operator left to search at a type synonym other than `OrderDual`
+  (the checker unfolds a synonym where it compares types, and only
+  `OrderDual`'s order and lattice operators are told apart, since 0.103.0
+  and 0.115.0). The 0.115.0 check is conservative: a call whose result is
+  never written out (`have p := h(a, b)`, Lean inferring `p`'s type), or
+  that Lean accepts by unfolding (`a ≤ a` at either type), is refused too
 - the bodies of the definitions above as checked definitions: an
   operator unfolded through its instance where no form states it (`≤` on
   a subtype, `Subtype.le`, whose instance the checker would have to

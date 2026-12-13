@@ -441,6 +441,7 @@ final class _ModuleElaborator {
     _selfType = null;
     _usedSelf = false;
     _postponedInstances.clear();
+    _pendingOrderChecks.clear();
     _elaboratingExtern = false;
     _deferredReported = false;
     _currentName = name;
@@ -590,6 +591,7 @@ final class _ModuleElaborator {
       );
     }
     _defaultLiterals();
+    _checkOrderRelations();
     final ids = [for (final l in params) l.fvar.id];
     return IrExtern(
       ref,
@@ -688,6 +690,7 @@ final class _ModuleElaborator {
     // well-founded and decreases.
     final measure = d.terminationBy == null ? null : _elab(d.terminationBy!);
     _defaultLiterals();
+    _checkOrderRelations();
     final ids = [for (final l in params) l.fvar.id];
     final value = _finish(_abstractAll(body.term, ids), d.span);
     // A mutual member calling another member is recursive too (since
@@ -768,6 +771,7 @@ final class _ModuleElaborator {
     final statement = _elab(d.statement, expected: IrSort.prop);
     _expectProp(statement, d.statement);
     _defaultLiterals();
+    _checkOrderRelations();
     _solveForDeclaration(context);
     return IrTheorem(
       ref,
@@ -786,6 +790,7 @@ final class _ModuleElaborator {
     final statement = _elab(d.statement, expected: IrSort.prop);
     _expectProp(statement, d.statement);
     _defaultLiterals();
+    _checkOrderRelations();
     _solveForDeclaration(params);
     return IrAxiom(
       ref,
@@ -803,6 +808,7 @@ final class _ModuleElaborator {
     final statement = _elab(d.statement, expected: IrSort.prop);
     _expectProp(statement, d.statement);
     _defaultLiterals();
+    _checkOrderRelations();
     _solveForDeclaration(params);
     return IrLaw(
       ref,
@@ -878,6 +884,7 @@ final class _ModuleElaborator {
     }
 
     _defaultLiterals();
+    _checkOrderRelations();
     final paramIds = [for (final l in params) l.fvar.id];
     final fields = <IrField>[];
     for (var i = 0; i < fieldLocals.length; i++) {
@@ -1022,6 +1029,7 @@ final class _ModuleElaborator {
         final params = _pushParams(d.params, signature: [d.resultType]);
         final type = _elabType(d.resultType!).term;
         _defaultLiterals();
+        _checkOrderRelations();
         final ids = [for (final l in params) l.fvar.id];
         env.add(
           ConstInfo(
@@ -1050,6 +1058,7 @@ final class _ModuleElaborator {
         _begin(d.name.name);
         final (params, type) = _inductiveHeader(d);
         _defaultLiterals();
+        _checkOrderRelations();
         final ids = [for (final l in params) l.fvar.id];
         env.add(
           ConstInfo(
@@ -1119,6 +1128,7 @@ final class _ModuleElaborator {
             );
           }
           _defaultLiterals();
+          _checkOrderRelations();
           // Telescope over the parameters and fields; keep the fields.
           final all = [...params, ...fields];
           final telescope = _finishTelescope(all);
@@ -1143,6 +1153,7 @@ final class _ModuleElaborator {
       );
     }
     _defaultLiterals();
+    _checkOrderRelations();
     return IrInductive(
       ref,
       params: _finishTelescope(params),
@@ -1394,6 +1405,7 @@ final class _ModuleElaborator {
       values.add(value.term);
     }
     _defaultLiterals();
+    _checkOrderRelations();
     final finishedValues = [
       for (final (name, v) in fieldValues) (name, _finish(v, d.span)),
     ];
@@ -2212,6 +2224,7 @@ final class _ModuleElaborator {
             final claim = _elab(statement, expected: IrSort.prop);
             _expectProp(claim, statement);
             _defaultLiterals();
+            _checkOrderRelations();
             final closedClaim = closed(claim.term, s.span);
             final proof = proofOf(justification, closedClaim, s.span);
             if (proof == null) {
@@ -2286,6 +2299,7 @@ final class _ModuleElaborator {
               parts.add(part.term);
             }
             _defaultLiterals();
+            _checkOrderRelations();
             // `P₁ ∧ (P₂ ∧ … Pₙ)`, nested to the right as `∧` parses.
             final fact = parts.reversed.reduce(
               (right, left) => IrBinary(IrBinaryOp.and, left, right),
@@ -2353,6 +2367,7 @@ final class _ModuleElaborator {
             }
             final w = _elab(witness, expected: g.binder.type);
             _defaultLiterals();
+            _checkOrderRelations();
             final existential = closed(g, s.span) as IrQuant;
             goal = instantiate(g.body, _meta.instantiate(w.term));
             steps.add(
@@ -2400,6 +2415,7 @@ final class _ModuleElaborator {
     final d = _elab(c.disjunction, expected: IrSort.prop);
     _expectProp(d, c.disjunction);
     _defaultLiterals();
+    _checkOrderRelations();
     final disjunction = _unifier.whnf(_meta.instantiate(d.term));
     if (disjunction is! IrBinary || disjunction.op != IrBinaryOp.or) {
       _fail(
@@ -3299,6 +3315,9 @@ final class _ModuleElaborator {
     // is in the chain (elaborating each link apart would default it to ℕ).
     final terms = <IrTerm>[];
     final ops = <IrBinaryOp>[];
+    // The chain's terms' type, which its order relations compare at (since
+    // 0.115.0, [IrBinary.at]); finished as the terms are.
+    IrTerm? chainType;
     try {
       var previous = _elab(c.first);
       final elaborated = [previous.term];
@@ -3321,9 +3340,11 @@ final class _ModuleElaborator {
         previous = next;
       }
       _defaultLiterals();
+      _checkOrderRelations();
       for (final t in elaborated) {
         terms.add(_finish(_abstractAll(t, ids), c.span));
       }
+      chainType = _finish(_abstractAll(previous.type, ids), c.span);
     } on _ElabError {
       return null;
     }
@@ -3331,7 +3352,12 @@ final class _ModuleElaborator {
     final linkIds = <String>[];
     for (var i = 0; i < ops.length; i++) {
       final link = c.links[i];
-      final closed = IrBinary(ops[i], terms[i], terms[i + 1]);
+      final closed = IrBinary(
+        ops[i],
+        terms[i],
+        terms[i + 1],
+        at: ops[i].isOrder ? chainType : null,
+      );
       linkIds.add(_hasher.hashSequent(telescope, closed));
       final proof = link.justification == null
           ? IrStrategyProof('automatic', const {}, span: link.span)
@@ -3353,8 +3379,20 @@ final class _ModuleElaborator {
       );
       return null;
     }
-    final proved = IrBinary(composite, terms.first, terms.last);
-    if (proved != goal) {
+    final proved = IrBinary(
+      composite,
+      terms.first,
+      terms.last,
+      at: composite.isOrder ? chainType : null,
+    );
+    // Equal as written, and, for an order relation, at a type of the same
+    // order as the goal's (since 0.115.0: `==` leaves the type out).
+    final goalAt = goal is IrBinary ? goal.at : null;
+    final sameOrder =
+        !composite.isOrder ||
+        goalAt == null ||
+        !_unifier.dualParityDiffers(chainType, goalAt);
+    if (proved != goal || !sameOrder) {
       sink.report(
         TypeCodes.typeMismatch,
         c.span,
@@ -3654,7 +3692,15 @@ final class _ModuleElaborator {
         };
         for (final n in b.names) {
           final v = _push(n.name, type, ContextKind.variable, span: n.span);
-          final condition = IrBinary(op, v.fvar, bound.term, span: b.span);
+          final condition = IrBinary(
+            op,
+            v.fvar,
+            bound.term,
+            // An order relation's type, as a comparison's (since 0.115.0,
+            // [IrBinary.at]): the bound variable's.
+            at: op.isOrder ? type : null,
+            span: b.span,
+          );
           if (hypothesesForSets) {
             pushed
               ..add(v)
@@ -4365,11 +4411,18 @@ final class _ModuleElaborator {
         '${_pp(t.type)}',
       );
     }
+    final has = _pp(t.type);
+    final wanted = _pp(expected);
     _fail(
       TypeCodes.typeMismatch,
       source.span,
-      "type mismatch: '${source.span.text}' has type ${_pp(t.type)}, "
-      'but ${_pp(expected)} is expected',
+      "type mismatch: '${source.span.text}' has type $has, "
+      'but $wanted is expected'
+      // Printed alike, the two differ in the type an order relation
+      // compares at (since 0.115.0, [IrBinary.at]), which no form prints.
+      '${has == wanted ? ': its order relations compare at another type, '
+                'whose order the order dual reverses' : ''}',
+      hints: [if (has == wanted) 'convert the arguments with toDual or ofDual'],
     );
   }
 
@@ -4781,6 +4834,14 @@ final class _ModuleElaborator {
   final List<({Expr instance, IrTerm type, IrMVar slot})> _postponedInstances =
       [];
 
+  /// Each call's result type, with the call's span (since 0.115.0): its
+  /// order relations, substituted into, keep their parameters' types
+  /// ([IrBinary.at]), which [_checkOrderRelations] compares with the types
+  /// Lean would read them at, once the declaration's types are solved.
+  /// [_elabCall] adds them; the check empties it, and so does [_begin], as
+  /// a failed declaration may leave some.
+  final List<({IrTerm type, SourceSpan span})> _pendingOrderChecks = [];
+
   /// The Lean structures of bundled maps whose `DFunLike` instance is fixed
   /// by their first two parameters, a domain `A` and a codomain `B`:
   /// `FunLike (α ≃ β) α β`, `FunLike (α →o β) α β`, and the relation maps
@@ -5157,12 +5218,6 @@ final class _ModuleElaborator {
       final named = pending.remove(rest.binder.name);
       if (named != null) {
         arg = _elab(named.value, expected: rest.binder.type).term;
-        _refuseDualOrderArgument(
-          rest,
-          arg,
-          named.value.span,
-          expected: expected,
-        );
       } else if (rest.binder.info != BinderInfo.instance) {
         // Only an instance parameter takes a given instance; an implicit
         // one, strict too (since 0.77.0), is a metavariable.
@@ -5207,6 +5262,11 @@ final class _ModuleElaborator {
         'its next explicit one',
       );
     }
+    // Its order relations, a named argument substituted in, are read with
+    // a call's ([_checkOrderRelations], since 0.115.0): this type is the
+    // whole result where no explicit argument follows (`f{x := a}`), or
+    // the one after them (`f(b){x := a}`).
+    _pendingOrderChecks.add((type: rest, span: e.span));
     return _instantiateImplicits((term: term, type: rest));
   }
 
@@ -5369,12 +5429,6 @@ final class _ModuleElaborator {
         continue;
       }
       final arg = _elab(args[i], expected: type.binder.type);
-      _refuseDualOrderArgument(
-        type,
-        arg.term,
-        args[i].span,
-        expected: expected,
-      );
       _dropCodomainDependency(dependent, arg.term);
       term = IrApp(term, arg.term, span: span);
       // β-reduced where the parameter is applied (since 0.97.0), as
@@ -5436,6 +5490,9 @@ final class _ModuleElaborator {
       type = instantiate(rest.body, arg);
       rest = _unifier.whnf(_meta.instantiate(type));
     }
+    // Its order relations, substituted into, are read once the
+    // declaration's types are solved ([_checkOrderRelations]).
+    _pendingOrderChecks.add((type: type, span: span));
     return (term: term, type: type);
   }
 
@@ -5494,126 +5551,73 @@ final class _ModuleElaborator {
     _unifier.unify(result, expected);
   }
 
-  /// The order relations an argument's own type would lose (since
-  /// 0.106.0): [arg] given at a parameter of [function] (a Π type) whose
-  /// type it meets only under a different parity of `OrderDual`s (`a:
-  /// OrderDual(α)` at `x: α`, which unification accepts by unfolding the
-  /// synonym), where the rest of [function]'s type compares the parameter
-  /// itself with `≤`, `<`, `≥` or `>` (`h: (x: α) → (y: α) → x ≤ y`). Such
-  /// a relation keeps no type in the IR, so after substitution `h(a, b)`
-  /// would read `a ≤ b` at `a`'s type, the order dual's reversed order,
-  /// where Lean's term has `@LE.le α _ a b`. Refused as a mismatch, as
-  /// Lean refuses the term against `a ≤ b` at the order dual. For
-  /// [_elabCall], after each explicit argument, and [_giveInstances], after
-  /// each named implicit one.
+  /// Refuses a call whose result type has an order relation (`≤`, `<`,
+  /// `≥`, `>`) that Lean would read at another order than the one it
+  /// compares at (since 0.115.0; 0.106.0 refused the argument instead, by
+  /// a narrower reading). A relation substituted into keeps its
+  /// parameter's type ([IrBinary.at]): `h: (x: α) → (y: α) → x ≤ y`
+  /// applied to `a, b: OrderDual(α)` gives `a ≤ b` at `α`, Lean's `@LE.le
+  /// α _ a b`. Written out (`a ≤ b`, as the generated Lean and ProofLang
+  /// print a relation) it reads at `a`'s type, the order dual, whose order
+  /// is the reverse, and the native kernel reads it so too. Refused as a
+  /// mismatch, as Lean refuses that term against `a ≤ b` at the order dual.
   ///
-  /// Not where the call's [expected] type confirms the parameter's reading
-  /// ([_expectedReadsAt]): it compares [argument] in a relation Lean reads
-  /// at the parameter's parity (`Hle(b, a)` at `{β}` solved as `α` by `b:
-  /// α`, against `b ≤ a`, which Lean reads at `b`'s type, `α`, as the
-  /// call's). Without an expected type, or one that compares [argument] at
-  /// the order dual, or not at all, it is refused: the IR cannot tell
-  /// the two readings apart. Conservative, then: a call whose result is
-  /// stated only later (`have p := h(a, b)`), or a relation Lean accepts by
-  /// unfolding (`a ≤ a` at either type), is refused too.
+  /// Lean's reading type is [_readingType]'s: the first operand's own
+  /// type, else the second's, as `binop%` takes the leading operand's
+  /// type when the others' unify with it, through arithmetic (`x + 1 ≤
+  /// y`). The two types are compared at any depth
+  /// ([Unifier.dualParityDiffers]: `α → OrderDual(α)` against `α → α`, a
+  /// pointwise order). A relation the call's expected type states at its
+  /// own type meets the result's only where their types agree (the
+  /// unifier's `_orderTypesDiffer`); the one read here is the result's.
   ///
-  /// Only a relation with the parameter as an operand is read: one whose
-  /// operand merely contains it (`x + 1 ≤ y`) is not, nor an order dual
-  /// inside a compound type (`α → OrderDual(α)`, [Unifier.dualParityDiffers]
-  /// counts only the outermost), nor `max` and `min`, which keep their type
-  /// argument (the unifier's `_dualParityDiffers`, since 0.103.0).
-  void _refuseDualOrderArgument(
-    IrPi function,
-    IrTerm argument,
-    SourceSpan span, {
-    IrTerm? expected,
-  }) {
-    final parameterType = _meta.instantiate(function.binder.type);
-    // The argument's own type ([_shallowType]: a local's declared one), not
-    // the one its elaboration reports, which the check against the
-    // parameter's type has made that type. Unknown, it is not read.
-    final ownType = _shallowType(argument);
-    if (ownType == null) return;
-    final argumentType = _meta.instantiate(ownType);
-    // The cheap test first: almost every argument has its parameter's
-    // parity, and the walk below visits the rest of the function's type.
-    if (!_unifier.dualParityDiffers(parameterType, argumentType)) return;
-    // The parameter as a direct operand of an order relation, bound at
-    // index 0 outside the body ([visitTerm]'s depth counts the binders
-    // entered).
-    var compared = false;
-    visitTerm(function.body, (t, d) {
-      if (t case IrBinary(:final op, :final left, :final right)
-          when _orderRelations.contains(op) &&
-              (_isBVarAt(left, d) || _isBVarAt(right, d))) {
-        compared = true;
-      }
-    });
-    if (!compared) return;
-    if (expected != null &&
-        _expectedReadsAt(
-          _meta.instantiate(expected),
-          argument,
-          parameterType,
-        )) {
-      return;
-    }
-    _fail(
-      TypeCodes.typeMismatch,
-      span,
-      'this argument has type ${_pp(argumentType)}, but the parameter it '
-      'is given for has type ${_pp(parameterType)}, whose order the '
-      "function's type compares it by: the order dual reverses it",
-      hints: ['convert it with toDual or ofDual'],
-    );
-  }
-
-  /// The order relations [_refuseDualOrderArgument] reads, each reversed
-  /// at the order dual.
-  static const _orderRelations = {
-    IrBinaryOp.le,
-    IrBinaryOp.lt,
-    IrBinaryOp.ge,
-    IrBinaryOp.gt,
-  };
-
-  /// Whether [term] is the bound variable at index [depth]: the binder
-  /// just outside a term visited at that depth. For
-  /// [_refuseDualOrderArgument].
-  static bool _isBVarAt(IrTerm term, int depth) =>
-      term is IrBVar && term.index == depth;
-
-  /// Whether [expected] (a call's expected type) compares [argument] by an
-  /// order relation, and every such relation is read at [parameterType]'s
-  /// parity of `OrderDual`s: at its first operand's own type
-  /// ([_shallowType]), or its second's where the first's is unknown, as
-  /// Lean's `binop%` elaborator takes the leading operand's type when the
-  /// others' unify with it. False when no relation compares [argument], or
-  /// one's operands have no known type. For [_refuseDualOrderArgument].
-  bool _expectedReadsAt(
-    IrTerm expected,
-    IrTerm argument,
-    IrTerm parameterType,
-  ) {
-    var found = false;
-    var agrees = true;
-    visitTerm(expected, (t, _) {
-      if (t case IrBinary(:final op, :final left, :final right)
-          when _orderRelations.contains(op) &&
-              (left == argument || right == argument)) {
-        found = true;
-        final readAt = _shallowType(left) ?? _shallowType(right);
-        if (readAt == null ||
-            _unifier.dualParityDiffers(
-              _meta.instantiate(readAt),
-              parameterType,
-            )) {
-          agrees = false;
+  /// Run after each `_defaultLiterals` call, once the declaration's types
+  /// are solved, so a type a later constraint fixes at the order dual is
+  /// read as fixed; one still unknown is not read. Conservative where the
+  /// result is never written out (`have p := h(a, b)`, Lean inferring
+  /// `p`'s type) or Lean accepts by unfolding (`a ≤ a` at either type):
+  /// refused too, as in 0.106.0.
+  void _checkOrderRelations() {
+    final pending = [..._pendingOrderChecks];
+    _pendingOrderChecks.clear();
+    // A search pattern's types are holes: no relation of it is written out.
+    if (patternHoles) return;
+    for (final (:type, :span) in pending) {
+      visitTerm(_meta.instantiate(type), (t, _) {
+        if (t case IrBinary(:final op, :final left, :final right, at: final at?)
+            when op.isOrder) {
+          final readAt = _readingType(left) ?? _readingType(right);
+          if (readAt == null) return;
+          final compared = _meta.instantiate(at);
+          final read = _meta.instantiate(readAt);
+          if (!_unifier.dualParityDiffers(compared, read)) return;
+          _fail(
+            TypeCodes.typeMismatch,
+            span,
+            "'${span.text}' compares at ${_pp(compared)}, but its relation "
+            'written out reads at ${_pp(read)}, its operands\' type, whose '
+            'order the order dual reverses',
+            hints: ['convert the arguments with toDual or ofDual'],
+          );
         }
-      }
-    });
-    return found && agrees;
+      });
+    }
   }
+
+  /// The type Lean's `binop%` would read a relation's [operand] at: its own
+  /// type ([_shallowType]: a local's, a constant's, an application of one),
+  /// a coercion's target, or, through arithmetic (`x + 1`, `-x`, `x ^
+  /// n`'s base), its leading leaf's; null when unknown. For
+  /// [_checkOrderRelations].
+  IrTerm? _readingType(IrTerm operand) => switch (operand) {
+    IrBinary(op: IrBinaryOp.pow, :final left) => _readingType(left),
+    IrBinary(:final op, :final left, :final right)
+        when op.opClass == IrOpClass.arithmetic =>
+      _readingType(left) ?? _readingType(right),
+    IrUnary(op: IrUnaryOp.neg, :final operand) => _readingType(operand),
+    IrCoe(:final targetType) => targetType,
+    _ => _shallowType(operand),
+  };
 
   /// Whether [arg] is a λ with more binders than [expected] (its
   /// parameter's type) gives it, that type ending at an unsolved
@@ -5888,11 +5892,15 @@ final class _ModuleElaborator {
     final left = _arithTree(e.left);
     final right = _againstLeft(left, e.right) ?? _arithTree(e.right);
     final type = _treeType([left, right], null);
+    final op = _comparisonOps[e.op]!;
     return _prop(
       IrBinary(
-        _comparisonOps[e.op]!,
+        op,
         _arithTerm(left, type),
         _arithTerm(right, type),
+        // An order relation keeps the type it compares at (since 0.115.0,
+        // [IrBinary.at]), so a substitution into it keeps that order.
+        at: op.isOrder ? type : null,
         span: e.span,
       ),
     );
