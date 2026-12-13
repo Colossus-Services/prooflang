@@ -438,7 +438,9 @@ final class Unifier {
   bool _unify(IrTerm a, IrTerm b) {
     final x = whnf(a);
     final y = whnf(b);
-    if (x == y) return true;
+    // Equal as written, but their order relations' types are no part of
+    // equality ([IrBinary.at]): those must agree too (since 0.115.0).
+    if (x == y) return !_orderTypesDifferWithin(x, y);
     // `_` is deliberately compatible with anything: it is Lean's to decide.
     if (x is IrHole || y is IrHole) return true;
     if (x is IrMVar) return _assign(x, y);
@@ -929,26 +931,102 @@ final class Unifier {
   /// Whether the types [a] and [b] are written under a different parity of
   /// `OrderDual`s (`OrderDual(α)` against `α`; `OrderDual(OrderDual(α))`
   /// against `α` is the same parity), counting only the `OrderDual`s
-  /// written outermost after instantiation: a type still unknown counts
-  /// none. Mathlib's dual instances reverse the order and swap `max` and
-  /// `min`, so an operator at one is not the operator at the other, though
-  /// unification unfolds `OrderDual(α)` to `α`. For [_dualParityDiffers]
-  /// (since 0.103.0) and the elaborator's check of an argument whose
-  /// parameter an order relation compares (since 0.106.0).
-  bool dualParityDiffers(IrTerm a, IrTerm b) =>
-      _dualDepth(a).isOdd != _dualDepth(b).isOdd;
+  /// written after instantiation: a type still unknown counts none.
+  /// Mathlib's dual instances reverse the order and swap `max` and `min`,
+  /// so an operator at one is not the operator at the other, though
+  /// unification unfolds `OrderDual(α)` to `α`. Since 0.115.0 inside
+  /// compound types too, where their order is built from a part's: a Π's
+  /// codomain (`α → OrderDual(α)` against `α → α`, whose pointwise orders
+  /// differ; not its domain, which the pointwise order does not read) and
+  /// a product's components (ordered componentwise). Another type
+  /// constructor's arguments are not read (`Set(α)`'s order, `⊆`, does not
+  /// depend on `α`'s). 0.103.0 compared only the outermost. For
+  /// [_dualParityDiffers] (since 0.103.0), two order relations' types
+  /// ([_orderTypesDiffer], since 0.115.0), and the elaborator's check of a
+  /// relation Lean would read at another type (since 0.115.0; 0.106.0's
+  /// check of an argument before).
+  bool dualParityDiffers(IrTerm a, IrTerm b) {
+    final (x, xDepth) = _withoutDuals(a);
+    final (y, yDepth) = _withoutDuals(b);
+    // The `OrderDual`s written outside count even around a type still
+    // unknown (`OrderDual(?β)` against `α`, as since 0.103.0)…
+    if (xDepth.isOdd != yDepth.isOdd) return true;
+    // …but what such a type stands for is not read.
+    if (appSpine(x).$1 is IrMVar || appSpine(y).$1 is IrMVar) return false;
+    switch ((x, y)) {
+      case (IrPi p, IrPi q):
+        return dualParityDiffers(p.body, q.body);
+      case (
+        IrBinary(op: IrBinaryOp.prod, left: final xl, right: final xr),
+        IrBinary(op: IrBinaryOp.prod, left: final yl, right: final yr),
+      ):
+        return dualParityDiffers(xl, yl) || dualParityDiffers(xr, yr);
+      default:
+        return false;
+    }
+  }
 
-  /// The number of `OrderDual`s [type] is written under, outermost first,
-  /// each instantiated before it is read. For [dualParityDiffers].
-  int _dualDepth(IrTerm type) {
+  /// [type] without the `OrderDual`s written outermost, each instantiated
+  /// before it is read, and their number. For [dualParityDiffers].
+  (IrTerm, int) _withoutDuals(IrTerm type) {
     var t = meta.instantiate(type);
     var n = 0;
     while (true) {
       final (head, args) = appSpine(t);
-      if (!_isOrderDual(head) || args.length != 1) return n;
+      if (!_isOrderDual(head) || args.length != 1) return (t, n);
       n++;
       t = meta.instantiate(args.single);
     }
+  }
+
+  /// Whether two order relations, [x] and [y], each with its type recorded
+  /// ([IrBinary.at]), compare at types written under different `OrderDual`s
+  /// ([dualParityDiffers]), since 0.115.0: `a ≤ b` at `α` is not `a ≤ b` at
+  /// `OrderDual(α)`, the reverse order, though their operands unify, and
+  /// their types too, by unfolding the synonym. A relation with no type
+  /// recorded is not read. For [_unify]'s structural case.
+  bool _orderTypesDiffer(IrBinary x, IrBinary y) {
+    final xAt = x.at;
+    final yAt = y.at;
+    if (!x.op.isOrder || xAt == null || yAt == null) return false;
+    return dualParityDiffers(xAt, yAt);
+  }
+
+  /// Whether [x] and [y], equal as written (`==`, which leaves
+  /// [IrBinary.at] out), have order relations at the same positions whose
+  /// types differ ([_orderTypesDiffer]): `a ≤ c` at `α` against `a ≤ c` at
+  /// `OrderDual(α)`, which equality alone would accept (since 0.115.0). For
+  /// [_unify]'s first test.
+  bool _orderTypesDifferWithin(IrTerm x, IrTerm y) {
+    final xs = _orderRelationsIn(x);
+    if (xs.isEmpty) return false;
+    final ys = _orderRelationsIn(y);
+    // Equal terms have their relations at the same positions, as long as
+    // the walk does not enter the recorded types, which one side may lack.
+    if (xs.length != ys.length) return false;
+    for (var i = 0; i < xs.length; i++) {
+      if (_orderTypesDiffer(xs[i], ys[i])) return true;
+    }
+    return false;
+  }
+
+  /// The order relations in [t], pre-order, not those inside their own
+  /// recorded types ([IrBinary.at]). For [_orderTypesDifferWithin].
+  static List<IrBinary> _orderRelationsIn(IrTerm t) {
+    final found = <IrBinary>[];
+    void walk(IrTerm term) => transformTerm(term, (s, _) {
+      if (s is IrBinary && s.op.isOrder) {
+        found.add(s);
+        // Its operands, not its type: returning the node stops the walk
+        // from entering it.
+        walk(s.left);
+        walk(s.right);
+        return s;
+      }
+      return null;
+    });
+    walk(t);
+    return found;
   }
 
   /// Whether Lean's search for [operatorClass] at [carrier] finds
@@ -1658,7 +1736,12 @@ final class Unifier {
         return unify(q.binder.type, p.binder.type) &&
             _under(q.binder.type, p.binder.type, () => unify(q.body, p.body));
       case (final IrBinary a, final IrBinary b) when a.op == b.op:
-        return unify(a.left, b.left) && unify(a.right, b.right);
+        // Two order relations at types of another order (since 0.115.0,
+        // [_orderTypesDiffer]); after the operands, which may solve a type
+        // still unknown.
+        return unify(a.left, b.left) &&
+            unify(a.right, b.right) &&
+            !_orderTypesDiffer(a, b);
       case (final IrUnary a, final IrUnary b) when a.op == b.op:
         return unify(a.operand, b.operand);
       // Pair literals component by component (since 0.100.0; before, only

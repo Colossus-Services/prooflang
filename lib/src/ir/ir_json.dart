@@ -116,11 +116,14 @@ abstract final class IrJson {
       if (bound != null) 'bound': term(bound),
       'body': term(body),
     },
-    IrBinary(:final op, :final left, :final right) => {
+    IrBinary(:final op, :final left, :final right, :final at) => {
       'k': 'binary',
       'op': op.name,
       'left': term(left),
       'right': term(right),
+      // Since 0.115.0, an order relation's type; absent before and for
+      // other operators, so older documents read as they did.
+      if (at != null) 'at': term(at),
     },
     IrUnary(:final op, :final operand) => {
       'k': 'unary',
@@ -512,6 +515,7 @@ abstract final class IrJson {
         IrBinaryOp.values.byName(m['op'] as String),
         t('left'),
         t('right'),
+        at: opt('at'),
       ),
       'unary' => IrUnary(
         IrUnaryOp.values.byName(m['op'] as String),

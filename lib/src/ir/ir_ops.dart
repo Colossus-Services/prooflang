@@ -75,10 +75,12 @@ IrTerm transformTerm(IrTerm term, IrRewrite f, [int depth = 0]) {
       go(body, 1),
       span: s,
     ),
-    IrBinary(:final op, :final left, :final right) => IrBinary(
+    IrBinary(:final op, :final left, :final right, :final at) => IrBinary(
       op,
       go(left),
       go(right),
+      // At the operands' depth: shifted and substituted with them.
+      at: at == null ? null : go(at),
       span: s,
     ),
     IrUnary(:final op, :final operand) => IrUnary(op, go(operand), span: s),

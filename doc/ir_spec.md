@@ -78,8 +78,19 @@ and for printing. Each one has exactly one Lean mapping (`lean_backend.md`
 rather than one class per connective:
 - `IrQuant(kind, binder, bound?, body)`, where `kind` is ∀, ∃ or ∃!, and
   `bound` is the set of a bounded quantifier (`∀ x ∈ S`)
-- `IrBinary(op, a, b)`, where each op carries its class: logic, relation,
-  arithmetic, set, function or type
+- `IrBinary(op, a, b, at?)`, where each op carries its class: logic,
+  relation, arithmetic, set, function or type. An order relation (`<`,
+  `≤`, `>`, `≥`) keeps the type it compares at in `at` (since 0.115.0),
+  as Lean's `@LE.le α _ a b` keeps `α`: the order at `OrderDual(α)` is the
+  reverse of the one at `α`, though the checker unfolds the one type to
+  the other. A substitution keeps it (`h(a, b)` with `h: (x: α) → (y: α)
+  → x ≤ y` compares at `α` whatever `a`'s type). Two relations meet only
+  where their `at`s agree `OrderDual` for `OrderDual`, and a call's result
+  whose relation would be read at another type once written out is
+  refused. `at` is absent where no type was recorded, and is left out of
+  equality and of the semantic hash, which the operands and the
+  relation's instance already determine. In JSON it is an optional `at`
+  member.
 - `IrUnary(op, a)`, for `¬`, `-` and `|·|`
 
 The information is the same. One family per arity keeps every traversal

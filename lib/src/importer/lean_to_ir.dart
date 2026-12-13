@@ -2339,14 +2339,24 @@ final class LeanToIr {
             IrBinder(x, left),
             IrLam(
               IrBinder(y, shiftLooseBVars(right, 1)),
-              IrBinary(op, IrBVar(1, x), IrBVar(0, y)),
+              IrBinary(
+                op,
+                IrBVar(1, x),
+                IrBVar(0, y),
+                at: op.isOrder ? shiftLooseBVars(left, 2) : null,
+              ),
             ),
           );
         }
         final y = s.child('y', right).innermost;
         return IrLam(
           IrBinder(y, right),
-          IrBinary(op, shiftLooseBVars(arg(arity - 2), 1), IrBVar(0, y)),
+          IrBinary(
+            op,
+            shiftLooseBVars(arg(arity - 2), 1),
+            IrBVar(0, y),
+            at: op.isOrder ? shiftLooseBVars(left, 1) : null,
+          ),
         );
       }
       // A composition applied past its operands (since 0.76.0: `(f ∘ g)
@@ -2367,7 +2377,17 @@ final class LeanToIr {
         }
         return t;
       }
-      return need(arity, () => IrBinary(op, arg(arity - 2), arg(arity - 1)));
+      return need(
+        arity,
+        () => IrBinary(
+          op,
+          arg(arity - 2),
+          arg(arity - 1),
+          // An order relation's type, Lean's first argument (`@LE.le α _ a
+          // b`), kept since 0.115.0 ([IrBinary.at]).
+          at: op.isOrder ? arg(0) : null,
+        ),
+      );
     }
 
     // A binder former over a predicate (`Exists`, `ExistsUnique`, `Set.ofPred`

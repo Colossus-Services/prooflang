@@ -15,13 +15,16 @@ List<String> mismatches(Compilation c) => [
 ];
 
 /// Matches a list holding the order-dual refusal's message.
-final refusedAtTheDual = contains(contains('the order dual reverses it'));
+final refusedAtTheDual = contains(contains('the order dual reverses'));
 
 /// An argument at the order dual of its parameter's type, where the
 /// function's type compares the parameter by `≤`, `<`, `≥` or `>`
-/// (0.106.0): the IR's relations keep no type, so the checker read
-/// `h(a, b)`, Lean's `@LE.le α _ a b`, as `a ≤ b` at the order dual, which
-/// Lean refuses. The call's expected type decides which reading is meant.
+/// (0.106.0): the checker read `h(a, b)`, Lean's `@LE.le α _ a b`, as `a ≤
+/// b` at the order dual, which Lean refuses. Since 0.115.0 the relation
+/// keeps its type (`IrBinary.at`): the unifier tells two relations at
+/// types of another order apart, and a call's result whose relation Lean
+/// would read at another type, written out, is refused, inside compound
+/// types, through arithmetic, and at a type solved later too.
 void main() {
   // `OrderDual`, as an import declares it.
   const orderDual = '''
@@ -68,7 +71,8 @@ theorem t(α: Type, l: LE(α), lt: LT(α), h: $hypothesis, a: $operands, b: $ope
 
     test('the other way, at ≥', () {
       // `x ≥ y` at the order dual is `y ≤ x` there, the operands of `a ≤ b`
-      // at α only by unfolding.
+      // at α only by unfolding. Since 0.115.0 the two relations' types
+      // differ where they meet: a plain mismatch.
       expect(
         mismatches(
           compileOne(
@@ -78,7 +82,7 @@ theorem t(α: Type, l: LE(α), lt: LT(α), h: $hypothesis, a: $operands, b: $ope
             ),
           ),
         ),
-        refusedAtTheDual,
+        isNotEmpty,
       );
     });
 
@@ -100,8 +104,8 @@ theorem t(α: Type, l: LE(α), lt: LT(α), h: $hypothesis, a: $operands, b: $ope
     test('says how to convert', () {
       final c = compileOne(applied('(x: α) → (y: α) → x ≤ y'));
       final d = c.diagnostics.firstWhere((d) => d.code.id == 'PL3001');
-      expect(d.message, contains('the order dual reverses it'));
-      expect(d.hints, contains('convert it with toDual or ofDual'));
+      expect(d.message, contains('the order dual reverses'));
+      expect(d.hints, contains('convert the arguments with toDual or ofDual'));
     });
 
     test('a named implicit, whose expected type is not read', () {
@@ -111,6 +115,89 @@ theorem t(α: Type, l: LE(α), lt: LT(α), h: $hypothesis, a: $operands, b: $ope
 $orderDual
 extern Hle({α: Type}, {l: LE(α)}, {x: α}, y: α) → (x ≤ y) = Hle
 theorem t(α: Type, a: OrderDual(α), b: α, k: (p: a ≤ b) → ℕ): k(Hle{α := α, x := a}(b)) = 0
+'''),
+        ),
+        refusedAtTheDual,
+      );
+    });
+  });
+
+  group('refused since 0.115.0', () {
+    test('an order dual inside a compound type', () {
+      // `x ≤ y` at `α → α`, the pointwise order, given functions into the
+      // order dual: their pointwise order is the reverse.
+      expect(
+        mismatches(
+          compileOne('''
+$orderDual
+theorem t(α: Type, l: LE(α), h: (x: α → α) → (y: α → α) → x ≤ y, a: α → OrderDual(α), b: α → OrderDual(α), k: (p: a ≤ b) → ℕ): k(h(a, b)) = 0
+'''),
+        ),
+        isNotEmpty,
+      );
+    });
+
+    test('an operand that only contains the parameter', () {
+      // `x + c ≤ y` at α, given `a` at the order dual: Lean reads `a + c ≤
+      // b` at `a`'s type.
+      expect(
+        mismatches(
+          compileOne('''
+$orderDual
+theorem t(α: Type, l: LE(α), ad: AddMonoid(α), c: α, h: (x: α) → (y: α) → x + c ≤ y, a: OrderDual(α), b: OrderDual(α)): h(a, b) = h(a, b)
+'''),
+        ),
+        refusedAtTheDual,
+      );
+    });
+
+    test('a proof of the relation at the dual, equal as written', () {
+      // `ha: a ≤ c` at the order dual given for `x ≤ c` at α: the two are
+      // equal but for their types; the result, `P`, has no relation.
+      expect(
+        mismatches(
+          compileOne('''
+$orderDual
+theorem t(α: Type, l: LE(α), c: α, P: Prop, h: (x: α) → (q: x ≤ c) → P, a: OrderDual(α), ha: a ≤ c, k: (p: P) → ℕ): k(h(a, ha)) = 0
+'''),
+        ),
+        isNotEmpty,
+      );
+    });
+
+    test('a binder relation', () {
+      // `∀ x > y` compares at `y`'s type, α.
+      expect(
+        mismatches(
+          compileOne('''
+$orderDual
+theorem t(α: Type, l: LT(α), P: OrderDual(α) → Prop, h: (y: α) → ∀ x > y: P(x), b: OrderDual(α)): h(b) = h(b)
+'''),
+        ),
+        refusedAtTheDual,
+      );
+    });
+
+    test('named implicits alone', () {
+      expect(
+        mismatches(
+          compileOne('''
+$orderDual
+extern Hle({α: Type}, {l: LE(α)}, {x: α}, {y: α}) → (x ≤ y) = Hle
+theorem t(α: Type, l: LE(α), a: OrderDual(α), b: OrderDual(α), k: (p: a ≤ b) → ℕ): k(Hle{α := α, x := a, y := b}) = 0
+'''),
+        ),
+        refusedAtTheDual,
+      );
+    });
+
+    test('a result never written against the dual, its type read', () {
+      // 0.106.0's conservative reading kept: Lean would infer `p`'s type.
+      expect(
+        mismatches(
+          compileOne('''
+$orderDual
+theorem t(α: Type, l: LE(α), h: (x: α) → (y: α) → x ≤ y, a: OrderDual(α), b: OrderDual(α)): h(a, b) = h(a, b)
 '''),
         ),
         refusedAtTheDual,
@@ -141,6 +228,17 @@ theorem t(α: Type, a: OrderDual(α), b: α, k: (p: a ≤ b) → ℕ): k(Hle{α 
 $orderDual
 extern Hle({β: Type}, {l: LE(β)}, x: β, y: β) → (x ≤ y) = Hle
 theorem t(α: Type, l: LE(α), b: α, a: OrderDual(α), k: (p: b ≤ a) → ℕ): k(Hle(b, a)) = 0
+'''),
+      );
+    });
+
+    test('an order dual in a domain, which the pointwise order ignores', () {
+      // `f ≤ g` at `α → β` is `β`'s order pointwise: functions from the
+      // order dual compare the same way.
+      expectClean(
+        compileOne('''
+$orderDual
+theorem t(α: Type, β: Type, l: LE(β), h: (f: α → β) → (g: α → β) → f ≤ g, a: OrderDual(α) → β, b: OrderDual(α) → β, k: (p: a ≤ b) → ℕ): k(h(a, b)) = 0
 '''),
       );
     });
