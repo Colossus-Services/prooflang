@@ -221,7 +221,10 @@ void main() {
     // 299 since 0.82.0: an eliminator, its motive stated (`set_coe_cast`).
     // 4 definitions since 0.93.0: `?p(x)` against `x ∈ s` is `λ x ↦ x ∈
     // s` (`Set.Nonempty.some`'s `Classical.choose h`).
-    'Mathlib.Data.Set.Basic': (theorems: 299, definitions: 4),
+    // 300 since 0.114.0, every theorem: a kernel projection is exported as
+    // its function's application (`h.1` as `Exists.fst h`), and a bounded
+    // `∀` meets the Π of a λ proving it (`Equiv.setSubtypeComm_apply`).
+    'Mathlib.Data.Set.Basic': (theorems: 300, definitions: 4),
     // Mathlib's `Logic.Basic`, at `Mathlib.Basic.Logic.Basic` in this
     // version. Since 0.71.0 (0.70.0 imported 211 of its theorems, and
     // verified none: `hidden {α} {a : α} : α`'s extern check left `a` to

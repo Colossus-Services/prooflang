@@ -750,6 +750,18 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   of its own that the checker cannot tie to the statement's `u`, since
   ProofLang constants carry no levels (see the last items below).
 
+**Done in 0.114.0:**
+- The exporter: a kernel projection in a declaration's type is exported
+  as its function's application (`h.1` as `Exists.fst h`, `s.1` as
+  `Sigma.fst s`), Lean solving its implicit arguments. The checker: a
+  bounded `∀` meets a Π (`∀ a ∈ S: P` is `(a: α) → a ∈ S → P`), the type
+  of a λ proving it. `Data.Set.Basic`: 300 theorems, every one
+  (`Equiv.setSubtypeComm_apply`). 3777 theorems across 27 modules.
+- Measured: no module of the suite refuses a theorem for an `imax`
+  level, so nothing was done for it. `Equiv.sigmaSigmaSubtype_apply`'s
+  projections now convert; its `cast` (`eqRec_eq_cast`'s auxiliary proof,
+  an eliminator) still refuses it.
+
 **Remaining:**
 - a module's own definition that no own instance is keyed on is still a
   ProofLang copy: another module's instance, or a later one, keyed at it
@@ -808,14 +820,16 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   externs (`p.1` at a pair, an equivalence's coercion): a statement that
   keeps such a redex where its re-elaboration has the reduct is a
   self-check mismatch, refused, not a wrong import
-- a kernel projection of a proof of `∃` (`h.1`, at a membership in a set
-  builder: `Equiv.setSubtypeComm_apply`)
+- a `cast` along an auxiliary proof (`Equiv.sigmaSigmaSubtype_apply`,
+  `eqRec_eq_cast._proof_1`, read as an eliminator whose motive cannot be
+  stated)
 - a recursive extern's arms with constructor patterns (only ℕ's reduce),
   and recursive ProofLang definitions unfolded at a constructor as
   recursive externs are
 - the refusals left in `Mathlib.Logic.Equiv.Set` (Done in 0.89.0) and
   `Data.Set.Image` (Done in 0.90.0)
-- `imax` levels that do not reduce
+- `imax` levels that do not reduce (none refused in the suite, measured
+  in 0.114.0)
 - an extern theorem whose universe level its use loses (`ULift.down_up`
   cited in a definition's body): ProofLang constants carry no levels. A
   module's own such theorem imports since 0.97.0; no module of the suite,
