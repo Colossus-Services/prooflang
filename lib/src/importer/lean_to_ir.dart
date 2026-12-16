@@ -763,7 +763,18 @@ final class LeanToIr {
   /// take another instance (a competing local one, which
   /// [_operatorInstanceMissed] still refuses); the generated Lean's
   /// check decides. For [_app]'s numerals.
-  bool _mentionsOnlyCarrier(LeanExpr instance, LeanExpr carrier) {
+  ///
+  /// With [instancesFrom] (since 0.116.0, for [_atStatedInstance]'s order
+  /// operators), the instance may also mention an instance binder of that
+  /// scope the carrier does not, when it is the scope's only instance at
+  /// its type ([_soleInstanceAtItsType]), so search at that type takes it:
+  /// `Subtype.instLE (Preorder.toLE inst) (· ∈ s)` at `Set.Elem s`, which
+  /// search at `Set.Elem s` builds again from `inst`.
+  bool _mentionsOnlyCarrier(
+    LeanExpr instance,
+    LeanExpr carrier, {
+    _Scope? instancesFrom,
+  }) {
     final (head, _) = _leanSpine(instance);
     if (head is! LeanConst ||
         !(export.constants[head.name]?.instanceReducible ?? false)) {
@@ -797,7 +808,51 @@ final class LeanToIr {
       return found;
     }
 
-    return loose(carrier).containsAll(loose(instance));
+    final extra = loose(instance).difference(loose(carrier));
+    if (instancesFrom == null) return extra.isEmpty;
+    return extra.every((k) => _soleInstanceAtItsType(k, instancesFrom));
+  }
+
+  /// Whether an order relation's [instance] at [carrier] (Lean terms,
+  /// under [s]) counts as one search builds again (since 0.116.0), for the
+  /// `fromCarrier` of [_operatorInstanceMissed]: built from the arguments
+  /// ([_builtFromArguments]), which alone would state or refuse it, yet
+  /// mentioning only what the carrier does and the scope's sole instances
+  /// at their types ([_mentionsOnlyCarrier] with `instancesFrom`). Only
+  /// then: an instance not built from the arguments (`Preorder.toLE inst`)
+  /// is read as before 0.116.0, without `fromCarrier`'s instance-family
+  /// check. For [_app]'s `≤`, `<`, `≥`, `>` ([bin]) and
+  /// [_atStatedInstance]'s `LE.le`, `LT.lt`.
+  bool _orderInstanceRebuilt(LeanExpr instance, LeanExpr carrier, _Scope s) =>
+      _builtFromArguments(instance, s) &&
+      _mentionsOnlyCarrier(instance, carrier, instancesFrom: s);
+
+  /// Whether the binder [k] of [s] is an instance ([_isInstanceLike]) of
+  /// a class applied to a type no other instance of [s] has its class
+  /// applied to (`[inst : Preorder α]`, with no `[LE α]` beside it): search
+  /// at that type then has only [k] to take. Conservative: another instance
+  /// at the type counts whatever its class. An instance binder (`[c : C
+  /// α]`) counts whatever `C` is, known as a class or not
+  /// ([_isInstanceLike] reads the binder); an explicit `(c : C α)` counts
+  /// only once `C` is known as a class, as everywhere [_isInstanceLike]
+  /// is asked (counting every constant applied at the type would count
+  /// the operands too, `a b : Set.Elem s` at `α`). For
+  /// [_mentionsOnlyCarrier] with its `instancesFrom`.
+  bool _soleInstanceAtItsType(int k, _Scope s) {
+    if (!_isInstanceLike(k, s)) return false;
+    IrTerm? classTypeOf(int j) {
+      final (head, classArgs) = appSpine(s.typeOf(j));
+      return head is IrConst && classArgs.isNotEmpty ? classArgs.first : null;
+    }
+
+    final type = classTypeOf(k);
+    if (type == null) return false;
+    for (var j = 0; j < s.length; j++) {
+      if (j != k && _isInstanceLike(j, s) && classTypeOf(j) == type) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Whether [s] has an instance family (`[inst : ∀ i, LE (β i)]`, a binder
@@ -1046,6 +1101,14 @@ final class LeanToIr {
       carrier,
       s,
       providers: providers,
+      // An order relation's instance search at the carrier builds again
+      // (since 0.116.0, [_orderInstanceRebuilt]): `≤` at `Set.Elem s` by
+      // `Subtype.instLE` of the declaration's sole `Preorder α`, as
+      // `OrderIso`'s unfolding reads it, not `le{SubtypeInstLE}`. Not
+      // `max`, `min`, which [_stdWithImplicits] refuses without it.
+      fromCarrier:
+          (head == 'LE.le' || head == 'LT.lt') &&
+          _orderInstanceRebuilt(args[1], args[0], s),
     );
     if (missed == null) return null;
     return mkApps(IrConst(form.ref), [
@@ -2305,6 +2368,10 @@ final class LeanToIr {
             IrBinaryOp.dvd => _multiplicativeClasses,
             _ => null,
           },
+          // An order relation's instance search at the carrier builds
+          // again (since 0.116.0), as [_atStatedInstance] reads it.
+          fromCarrier:
+              op.isOrder && _orderInstanceRebuilt(args[instance], args[0], s),
         );
       }
       // Partially applied (since 0.52.0: `@Eq α` in `Subrelation r (@Eq

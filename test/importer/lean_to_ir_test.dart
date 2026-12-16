@@ -1114,6 +1114,223 @@ void main() {
       expect(outcome.source, contains('le{PreorderToLE{x}}(a, b)'));
     });
 
+    group('an order relation at an instance search builds again from the '
+        'sole local instance is the relation (0.116.0)', () {
+      // ∀ (α : Type) [x : Preorder α] [y : C α]? (n : ℕ)
+      //   (a b : Foo.Sub α n),
+      //   @LE.le (Foo.Sub α n) (@Foo.instLE α (@Preorder.toLE α x) n) a b
+      // `Foo.instLE`, an instance on `Foo.Sub` as `Subtype.instLE` is on
+      // `Set.Elem s` (`Set.orderIsoOfEq_apply`'s), built from `x`, which
+      // the carrier does not mention, and from a value, `n` (as `s`): built
+      // from the arguments before 0.116.0, so stated. [competitor] is `C`,
+      // a second instance at `α`.
+      ImportedModule imported({String? competitor}) {
+        // Each binder after `x` sits one deeper with `y` in scope.
+        final k = competitor != null ? 1 : 0;
+        final preorder = c('Preorder', [one]);
+        Object afterX(Object body) => competitor != null
+            ? pi(
+                'y',
+                app(c(competitor, [one]), [bvar(1)]),
+                body,
+                'instImplicit',
+              )
+            : body;
+        return LeanToIr(
+          export(
+            pi(
+              'α',
+              type,
+              pi(
+                'x',
+                app(preorder, [bvar(0)]),
+                afterX(
+                  pi(
+                    'n',
+                    c('Nat'),
+                    pi(
+                      'a',
+                      app(c('Foo.Sub'), [bvar(2 + k), bvar(0)]),
+                      pi(
+                        'b',
+                        app(c('Foo.Sub'), [bvar(3 + k), bvar(1)]),
+                        app(c('LE.le', [one]), [
+                          app(c('Foo.Sub'), [bvar(4 + k), bvar(2)]),
+                          app(c('Foo.instLE'), [
+                            bvar(4 + k),
+                            app(c('Preorder.toLE'), [bvar(4 + k), bvar(3 + k)]),
+                            bvar(2),
+                          ]),
+                          bvar(1),
+                          bvar(0),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+                'instImplicit',
+              ),
+            ),
+            [
+              // Preorder.toLE : {α : Type} → [self : Preorder α] → LE α
+              {
+                'name': 'Preorder.toLE',
+                'kind': 'definition',
+                'module': 'Mathlib.Order.Defs.PartialOrder',
+                'levelParams': <String>[],
+                'type': pi(
+                  'α',
+                  type,
+                  pi(
+                    'self',
+                    app(preorder, [bvar(0)]),
+                    app(c('LE', [one]), [bvar(1)]),
+                    'instImplicit',
+                  ),
+                  'implicit',
+                ),
+              },
+              // Foo.Sub : (α : Type) → ℕ → Type
+              {
+                'name': 'Foo.Sub',
+                'kind': 'axiom',
+                'module': 'Foo.Defs',
+                'levelParams': <String>[],
+                'type': pi('α', type, pi('n', c('Nat'), type)),
+              },
+              // Foo.instLE : {α : Type} → [LE α] → {n : ℕ} →
+              //   LE (Foo.Sub α n), instance-reducible as instances are.
+              {
+                'name': 'Foo.instLE',
+                'kind': 'definition',
+                'module': 'Foo.Defs',
+                'levelParams': <String>[],
+                'instanceReducible': true,
+                'type': pi(
+                  'α',
+                  type,
+                  pi(
+                    'inst',
+                    app(c('LE', [one]), [bvar(0)]),
+                    pi(
+                      'n',
+                      c('Nat'),
+                      app(c('LE', [one]), [
+                        app(c('Foo.Sub'), [bvar(2), bvar(0)]),
+                      ]),
+                      'implicit',
+                    ),
+                    'instImplicit',
+                  ),
+                  'implicit',
+                ),
+              },
+              // Foo.Ord : Type → Type, a class no extern names as one.
+              {
+                'name': 'Foo.Ord',
+                'kind': 'inductive',
+                'module': 'Foo.Defs',
+                'levelParams': <String>['u'],
+                'type': pi('α', type, type),
+              },
+            ],
+          ),
+          module: 'X',
+        ).convert();
+      }
+
+      test('alone: `a ≤ b`, and checks', () {
+        final r = imported();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('a ≤ b'));
+        expect(outcome.source, isNot(contains('le{')));
+      });
+
+      test('beside another `Preorder α`: search may take either, so the '
+          'instance is stated, as before', () {
+        final r = imported(competitor: 'Preorder');
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('le{(FooInstLE{PreorderToLE{x}}'));
+      });
+
+      test('beside an instance binder of a class not known as one: it '
+          'may provide `≤` too, so the instance is stated', () {
+        final r = imported(competitor: 'Foo.Ord');
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('le{(FooInstLE{PreorderToLE{x}}'));
+      });
+    });
+
+    test('`≥` at a local instance not built from the arguments is read as '
+        'before 0.116.0, beside an instance family (review of 0.116.0)', () {
+      // ∀ (α : Type) [x : Preorder α] [fam : ∀ n : ℕ, Preorder α]
+      //   (a b : α), @GE.ge α (@Preorder.toLE α x) a b. `Preorder.toLE x`
+      // is no instance built from the arguments, so the instance-family
+      // check of 0.105.0's `fromCarrier` must not refuse it.
+      final preorder = c('Preorder', [one]);
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'x',
+              app(preorder, [bvar(0)]),
+              pi(
+                'fam',
+                pi('n', c('Nat'), app(preorder, [bvar(2)])),
+                pi(
+                  'a',
+                  bvar(2),
+                  pi(
+                    'b',
+                    bvar(3),
+                    app(c('GE.ge', [one]), [
+                      bvar(4),
+                      app(c('Preorder.toLE'), [bvar(4), bvar(3)]),
+                      bvar(1),
+                      bvar(0),
+                    ]),
+                  ),
+                ),
+                'instImplicit',
+              ),
+              'instImplicit',
+            ),
+          ),
+          [
+            {
+              'name': 'Preorder.toLE',
+              'kind': 'definition',
+              'module': 'Mathlib.Order.Defs.PartialOrder',
+              'levelParams': <String>[],
+              'instanceReducible': true,
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'self',
+                  app(preorder, [bvar(0)]),
+                  app(c('LE', [one]), [bvar(1)]),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      expect(importAndCheck(r).source, contains('a ≥ b'));
+    });
+
     test('a bare `Not` is `λ p: Prop ↦ ¬p`, and checks (0.76.0)', () {
       // ∀ (P : (Prop → Prop) → Prop), P Not → P Not
       final pNot = app(bvar(0), [c('Not')]);

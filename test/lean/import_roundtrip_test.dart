@@ -417,6 +417,19 @@ void main() {
     // has 71: not its 2 `congr_simp` lemmas, nor 2 instances that are
     // theorems, `instEmbeddingLikeEmbedding` and the `CanLift` one).
     'Mathlib.Logic.Embedding.Basic': (theorems: 67, definitions: 12),
+    // Since 0.116.0, the 28th module: order isomorphisms of sets and
+    // subtypes (`Set.memOrderIso`, `OrderIso.setCongr`,
+    // `StrictMono.orderIso`). Every theorem: `≤` at `Set(α)`, what
+    // `OrderIso(Set(α), β)` unfolds to, meets the `⊆` the importer reads
+    // `Set.instLE` as; and `≤` at `Set.Elem s` by `Subtype.instLE` of the
+    // sole `Preorder α` is `≤`, which search builds again, not
+    // `le{SubtypeInstLE}`. 1 definition (`StrictMono.orderIsoOfSurjective`);
+    // the module's other isomorphisms are externs.
+    'Mathlib.Order.Hom.Set': (theorems: 38, definitions: 1),
+    // Since 0.116.0, the 29th module: `cmp` and `Ordering.Compares`.
+    // Every theorem (Lean has 39: not its 3 `eq_1` equation lemmas). 1
+    // definition (`cmpLE`).
+    'Mathlib.Order.Compare': (theorems: 36, definitions: 1),
   };
 
   group('round trip', skip: skip, () {

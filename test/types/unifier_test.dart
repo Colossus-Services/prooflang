@@ -337,4 +337,45 @@ void main() {
       );
     });
   });
+
+  group('`≤` at `Set(T)` is `⊆` (0.116.0)', () {
+    // `OrderIso(Set(α), β)` unfolds to a `RelIso` of `≤` at `Set(α)`;
+    // `Set.memOrderIso_apply` states it with `⊆`, as the importer reads
+    // Mathlib's `Set.instLE`.
+    const s = IrConst(ConstRef('M', 's'));
+    const t = IrConst(ConstRef('M', 't'));
+    const setOfAlpha = IrApp(IrConst(ConstRef.std('Set')), alpha);
+    const subset = IrBinary(IrBinaryOp.subset, s, t);
+
+    test('meets `⊆` of the same operands', () {
+      final u = Unifier(MetaContext());
+      expect(
+        u.unify(IrBinary(IrBinaryOp.le, s, t, at: setOfAlpha), subset),
+        isTrue,
+      );
+      expect(
+        u.unify(subset, IrBinary(IrBinaryOp.le, s, t, at: setOfAlpha)),
+        isTrue,
+      );
+    });
+
+    test('not of other operands, nor at another type, nor unrecorded', () {
+      final u = Unifier(MetaContext());
+      expect(
+        u.unify(IrBinary(IrBinaryOp.le, t, s, at: setOfAlpha), subset),
+        isFalse,
+      );
+      // `≤` at `α`: whatever `α`'s order is, not a set's inclusion.
+      expect(
+        u.unify(IrBinary(IrBinaryOp.le, s, t, at: alpha), subset),
+        isFalse,
+      );
+      expect(u.unify(const IrBinary(IrBinaryOp.le, s, t), subset), isFalse);
+      // `<` at `Set(α)` is no `⊆`.
+      expect(
+        u.unify(IrBinary(IrBinaryOp.lt, s, t, at: setOfAlpha), subset),
+        isFalse,
+      );
+    });
+  });
 }
