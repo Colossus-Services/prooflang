@@ -1,3 +1,31 @@
+## 0.116.0
+
+The 28th and 29th modules: 3851 theorems across 29 modules (3777
+across 27), each verified by Lean.
+
+- **`Mathlib.Order.Hom.Set` joins the round-trip suite** (the 28th
+  module): order isomorphisms of sets and subtypes (`Set.memOrderIso`,
+  `OrderIso.setCongr`, `StrictMono.orderIso`), 38 theorems, every one.
+- **`Mathlib.Order.Compare` joins the round-trip suite** (the 29th
+  module): `cmp` and `Ordering.Compares`, 36 theorems, every one (Lean's
+  3 `eq_1` equation lemmas are not imported).
+- **`≤` at `Set(T)` meets `⊆`** (the checker): Mathlib's `Set.instLE` is
+  inclusion, and the importer reads `≤` there as `⊆`, so an
+  `OrderIso(Set(α), β)`, which unfolds to a `RelIso` of `≤` at `Set(α)`,
+  meets a statement's `RelIso` of `⊆` (`Set.memOrderIso_apply`,
+  `Set.sumEquiv_apply`). Only `≤` with its type recorded, against `⊆`.
+- **An order relation at an instance search rebuilds from the sole local
+  instance is the relation** (the importer): `≤` at `Set.Elem s` by
+  `Subtype.instLE` of the declaration's only `Preorder α` is `a ≤ b`,
+  which search builds again, where 0.105.0 allowed an instance to mention
+  only what the carrier does, and it was stated as `le{SubtypeInstLE}`,
+  which no longer met `OrderIso`'s unfolding
+  (`Set.orderIsoOfEq_apply`, `StrictMono.orderIso_apply`), and `≤` at
+  `Fin(n + 1)` by `instLEFin` prints as `i ≤ j`. Only for `≤`, `<`, `≥`,
+  `>` at an instance otherwise taken as built from the arguments; beside
+  a second instance at that type (an instance binder of any class) the
+  instance is still stated.
+
 ## 0.115.0
 
 Order relations keep their type: 3777 theorems across 27 modules

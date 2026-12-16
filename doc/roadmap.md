@@ -773,7 +773,29 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   arithmetic (`x + c ≤ y`) and once the declaration's types are solved.
   This replaces 0.106.0's check of each argument. No count changes.
 
+**Done in 0.116.0:**
+- The 28th and 29th modules, `Order.Hom.Set` (order isomorphisms of
+  sets and subtypes, 38 theorems, every one) and `Order.Compare` (`cmp`,
+  `Ordering.Compares`, 36 theorems, every one). For the first, the
+  checker: `≤` recorded at `Set(T)` meets `⊆`, which is Mathlib's
+  `Set.instLE` and what the importer reads it as (`OrderIso(Set(α), β)`
+  unfolds to a `RelIso` of `≤`); the importer: an order relation at an
+  instance search builds again from the carrier and the declaration's
+  sole local instance at its type is the relation (`≤` at `Set.Elem s` by
+  `Subtype.instLE` of the only `Preorder α`), where 0.105.0 allowed only
+  what the carrier mentions. 3851 theorems across 29 modules.
+
 **Remaining:**
+- an operator's instance built from a local instance at another type than
+  the carrier, where a second local instance at that type competes, when
+  the instance is not otherwise built from the arguments (a carrier whose
+  arguments are all types or type families, `Foo.Sub α P` with `P : α →
+  Prop`): the competing-binder check compares binders at the carrier
+  only, so `≤` is read where search may take the other instance (found
+  writing 0.116.0's tests; none in the suite, and Lean's check of the
+  generated proof would reject it). Likewise 0.116.0's sole-instance rule
+  does not see an explicit `(c : C α)` of a class no extern has named as
+  one (an instance binder `[c : C α]` counts, whatever `C`)
 - a module's own definition that no own instance is keyed on is still a
   ProofLang copy: another module's instance, or a later one, keyed at it
   would not be found at the copy (none in the suite)

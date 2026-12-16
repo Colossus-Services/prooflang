@@ -622,6 +622,15 @@ final class Unifier {
       if (_unify(xDual ?? x, yDual ?? y)) return true;
       meta.rollback(mark);
     }
+    // `a ≤ b` at `Set(T)` is `a ⊆ b` (since 0.116.0, [_setOrderAsSubset]):
+    // `OrderIso(Set(α), β)` unfolds to a `RelIso` of `≤` at `Set(α)`, where
+    // an imported statement has `⊆` (`Set.memOrderIso_apply`).
+    final xSubset = _setOrderAsSubset(x, y);
+    final ySubset = xSubset == null ? _setOrderAsSubset(y, x) : null;
+    if (xSubset != null || ySubset != null) {
+      if (_unify(xSubset ?? x, ySubset ?? y)) return true;
+      meta.rollback(mark);
+    }
     // `¬p` is `p → False` (since 0.78.0), Lean's definition of `Not`, as a
     // hypothesis of either type meets the other (`NonemptyElim(H)`, a
     // `(∀ x: α: False) → False`, where `¬(∀ x: α: False)` is expected).
@@ -1528,6 +1537,31 @@ final class Unifier {
       default:
         return isSetType(typeOfTerm?.call(meta.instantiate(x)));
     }
+  }
+
+  /// [relation] as `⊆` when it is `a ≤ b` recorded at `Set(T)`
+  /// ([IrBinary.at]) and [other] is a `⊆` (since 0.116.0); null otherwise.
+  /// Mathlib's `Set.instLE` is `Set.Subset`, and `≤` leaves its instance to
+  /// Lean's search, which finds that one (the importer reads `≤` at
+  /// `Set.instLE` as `⊆`, and `≤` at any other instance as `le{i}(a, b)`).
+  /// Only against a `⊆`: two `≤`s compare as they are. For [_unify]'s
+  /// fallbacks: `OrderIso(Set(α), β)` unfolds to a `RelIso` of `≤` at
+  /// `Set(α)`, which `Set.memOrderIso_apply`'s `RelIso` of `⊆` meets.
+  IrTerm? _setOrderAsSubset(IrTerm relation, IrTerm other) {
+    if (relation
+        case IrBinary(
+          op: IrBinaryOp.le,
+          :final left,
+          :final right,
+          at: final at?,
+        )
+        when other is IrBinary && other.op == IrBinaryOp.subset) {
+      final (head, args) = appSpine(whnf(meta.instantiate(at)));
+      if (head is IrConst && head.ref == _set && args.length == 1) {
+        return IrBinary(IrBinaryOp.subset, left, right, span: relation.span);
+      }
+    }
+    return null;
   }
 
   /// What [element] `∈` [collection] is by definition when [collection] is
