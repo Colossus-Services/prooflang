@@ -1123,19 +1123,61 @@ void main() {
       // `Set.Elem s` (`Set.orderIsoOfEq_apply`'s), built from `x`, which
       // the carrier does not mention, and from a value, `n` (as `s`): built
       // from the arguments before 0.116.0, so stated. [competitor] is `C`,
-      // a second instance at `α`.
-      ImportedModule imported({String? competitor}) {
+      // a second instance at `α`. With [predicate] (0.117.0), `n` is a
+      // predicate `P : α → Prop` instead, a type family, so the instance is
+      // not built from the arguments either way. With [usedClass], `x` is
+      // of that class (`[x : LinearOrder α]`, its `LinearOrder.toLE`). With
+      // [competitorFamily], `y` is a family, `[y : ∀ m : ℕ, C α]`. With
+      // [both], the instance uses `y` too: `Foo.instLE2 (toLE x) (toLE y)`.
+      ImportedModule imported({
+        String? competitor,
+        bool predicate = false,
+        String usedClass = 'Preorder',
+        bool competitorFamily = false,
+        bool both = false,
+      }) {
         // Each binder after `x` sits one deeper with `y` in scope.
         final k = competitor != null ? 1 : 0;
+        // `n`'s type at [depth] binders below `α`.
+        Object nType(int depth) =>
+            predicate ? pi('v', bvar(depth), prop) : c('Nat');
         final preorder = c('Preorder', [one]);
+        final used = c(usedClass, [one]);
         Object afterX(Object body) => competitor != null
             ? pi(
                 'y',
-                app(c(competitor, [one]), [bvar(1)]),
+                competitorFamily
+                    ? pi('m', c('Nat'), app(c(competitor, [one]), [bvar(2)]))
+                    : app(c(competitor, [one]), [bvar(1)]),
                 body,
                 'instImplicit',
               )
             : body;
+        // The instance at `Foo.Sub α n`, under `α x y? n a b`.
+        final instance = both
+            ? app(c('Foo.instLE2'), [
+                bvar(4 + k),
+                app(c('$usedClass.toLE'), [bvar(4 + k), bvar(3 + k)]),
+                app(c('Preorder.toLE'), [bvar(4 + k), bvar(3)]),
+                bvar(2),
+              ])
+            : app(c('Foo.instLE'), [
+                bvar(4 + k),
+                app(c('$usedClass.toLE'), [bvar(4 + k), bvar(3 + k)]),
+                bvar(2),
+              ]);
+        // `{α : Type} → [self : C α] → LE α`, a class's projection to `LE`.
+        Object toLE(Object cls) => pi(
+          'α',
+          type,
+          pi(
+            'self',
+            app(cls, [bvar(0)]),
+            app(c('LE', [one]), [bvar(1)]),
+            'instImplicit',
+          ),
+          'implicit',
+        );
         return LeanToIr(
           export(
             pi(
@@ -1143,11 +1185,11 @@ void main() {
               type,
               pi(
                 'x',
-                app(preorder, [bvar(0)]),
+                app(used, [bvar(0)]),
                 afterX(
                   pi(
                     'n',
-                    c('Nat'),
+                    nType(1 + k),
                     pi(
                       'a',
                       app(c('Foo.Sub'), [bvar(2 + k), bvar(0)]),
@@ -1156,11 +1198,7 @@ void main() {
                         app(c('Foo.Sub'), [bvar(3 + k), bvar(1)]),
                         app(c('LE.le', [one]), [
                           app(c('Foo.Sub'), [bvar(4 + k), bvar(2)]),
-                          app(c('Foo.instLE'), [
-                            bvar(4 + k),
-                            app(c('Preorder.toLE'), [bvar(4 + k), bvar(3 + k)]),
-                            bvar(2),
-                          ]),
+                          instance,
                           bvar(1),
                           bvar(0),
                         ]),
@@ -1178,25 +1216,57 @@ void main() {
                 'kind': 'definition',
                 'module': 'Mathlib.Order.Defs.PartialOrder',
                 'levelParams': <String>[],
-                'type': pi(
-                  'α',
-                  type,
-                  pi(
-                    'self',
-                    app(preorder, [bvar(0)]),
-                    app(c('LE', [one]), [bvar(1)]),
-                    'instImplicit',
-                  ),
-                  'implicit',
-                ),
+                'type': toLE(preorder),
               },
+              // [usedClass]'s own, as `LinearOrder.toLE`.
+              if (usedClass != 'Preorder')
+                {
+                  'name': '$usedClass.toLE',
+                  'kind': 'definition',
+                  'module': 'Mathlib.Order.Defs.LinearOrder',
+                  'levelParams': <String>[],
+                  'type': toLE(used),
+                },
+              // Foo.instLE2 : {α : Type} → [LE α] → [LE α] → {n : ℕ} →
+              //   LE (Foo.Sub α n), built from two instances at `α`.
+              if (both)
+                {
+                  'name': 'Foo.instLE2',
+                  'kind': 'definition',
+                  'module': 'Foo.Defs',
+                  'levelParams': <String>[],
+                  'instanceReducible': true,
+                  'type': pi(
+                    'α',
+                    type,
+                    pi(
+                      'i',
+                      app(c('LE', [one]), [bvar(0)]),
+                      pi(
+                        'j',
+                        app(c('LE', [one]), [bvar(1)]),
+                        pi(
+                          'n',
+                          nType(2),
+                          app(c('LE', [one]), [
+                            app(c('Foo.Sub'), [bvar(3), bvar(0)]),
+                          ]),
+                          'implicit',
+                        ),
+                        'instImplicit',
+                      ),
+                      'instImplicit',
+                    ),
+                    'implicit',
+                  ),
+                },
               // Foo.Sub : (α : Type) → ℕ → Type
               {
                 'name': 'Foo.Sub',
                 'kind': 'axiom',
                 'module': 'Foo.Defs',
                 'levelParams': <String>[],
-                'type': pi('α', type, pi('n', c('Nat'), type)),
+                'type': pi('α', type, pi('n', nType(0), type)),
               },
               // Foo.instLE : {α : Type} → [LE α] → {n : ℕ} →
               //   LE (Foo.Sub α n), instance-reducible as instances are.
@@ -1214,7 +1284,7 @@ void main() {
                     app(c('LE', [one]), [bvar(0)]),
                     pi(
                       'n',
-                      c('Nat'),
+                      nType(1),
                       app(c('LE', [one]), [
                         app(c('Foo.Sub'), [bvar(2), bvar(0)]),
                       ]),
@@ -1230,6 +1300,15 @@ void main() {
                 'name': 'Foo.Ord',
                 'kind': 'inductive',
                 'module': 'Foo.Defs',
+                'levelParams': <String>['u'],
+                'type': pi('α', type, type),
+              },
+              // Unique : Type → Type, Mathlib's, whose instances are data
+              // (a default element) yet provide no order.
+              {
+                'name': 'Unique',
+                'kind': 'inductive',
+                'module': 'Mathlib.Logic.Unique',
                 'levelParams': <String>['u'],
                 'type': pi('α', type, type),
               },
@@ -1264,6 +1343,95 @@ void main() {
         final outcome = importAndCheck(r);
         expect(outcome.mismatches, isEmpty, reason: outcome.source);
         expect(outcome.source, contains('le{(FooInstLE{PreorderToLE{x}}'));
+      });
+
+      test('at a predicate alone: `a ≤ b` (0.117.0)', () {
+        final r = imported(predicate: true);
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('a ≤ b'));
+        expect(outcome.source, isNot(contains('le{')));
+      });
+
+      test('at a predicate beside another `Preorder α`: the competitor is '
+          'at `α`, not the carrier, and still counts, so the instance is '
+          'stated (0.117.0; read `a ≤ b` before)', () {
+        final r = imported(competitor: 'Preorder', predicate: true);
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('le{(FooInstLE{PreorderToLE{x}}'));
+      });
+
+      test('at a predicate beside a `Unique α`: it provides no order, so '
+          '`a ≤ b` (0.117.0, as `OrderIso.prodUnique_apply`)', () {
+        final r = imported(competitor: 'Unique', predicate: true);
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('a ≤ b'));
+        expect(outcome.source, isNot(contains('le{')));
+      });
+
+      test('at a predicate beside an instance binder of a class not known '
+          'as one: it may provide `LE α`, so the instance is stated '
+          '(0.117.0)', () {
+        final r = imported(competitor: 'Foo.Ord', predicate: true);
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('le{(FooInstLE{PreorderToLE{x}}'));
+      });
+
+      test('at a predicate, a `DecidableEq α` competes with a used '
+          '`LinearOrder α`, which provides it, not with a `Preorder α` '
+          '(review of 0.117.0)', () {
+        final linear = imported(
+          competitor: 'DecidableEq',
+          predicate: true,
+          usedClass: 'LinearOrder',
+        );
+        expect(linear.problems, isEmpty);
+        final stated = importAndCheck(linear);
+        expect(stated.mismatches, isEmpty, reason: stated.source);
+        // Stated; its own `LE α` left to search, which `DecidableEq` does
+        // not provide ([_externInstanceMissed]'s families).
+        expect(stated.source, contains('le{(FooInstLE'));
+
+        final preorder = imported(competitor: 'DecidableEq', predicate: true);
+        expect(preorder.problems, isEmpty);
+        final plain = importAndCheck(preorder);
+        expect(plain.mismatches, isEmpty, reason: plain.source);
+        expect(plain.source, contains('a ≤ b'));
+        expect(plain.source, isNot(contains('le{')));
+      });
+
+      test('at a predicate beside an instance family `∀ m, Preorder α`: '
+          'its members are at `α` too, so the instance is stated (review '
+          'of 0.117.0)', () {
+        final r = imported(
+          competitor: 'Preorder',
+          predicate: true,
+          competitorFamily: true,
+        );
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        // Stated (plain `a ≤ b` before); its own `LE α` left to search,
+        // where the family is not compared, as for any extern's instance.
+        expect(outcome.source, contains('le{(FooInstLE'));
+        expect(outcome.source, isNot(contains('a ≤ b')));
+      });
+
+      test('at a predicate, built from two used `Preorder α`s: one search '
+          'at `LE α` cannot build both, so the instance is stated (review '
+          'of 0.117.0)', () {
+        final r = imported(competitor: 'Preorder', predicate: true, both: true);
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('le{(FooInstLE2{'));
       });
     });
 

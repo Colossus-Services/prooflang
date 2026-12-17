@@ -1,3 +1,29 @@
+## 0.117.0
+
+An operator's instance is checked for a competitor at every type it is
+built from, not only the carrier. No count changes: 3851 theorems across
+29 modules.
+
+- **A second local instance at an inner type makes the instance stated**
+  (the importer): an operator whose instance search builds at the carrier
+  from a local instance at another type (`Foo.instLE (Preorder.toLE x)`
+  at `Foo.Sub α P`, `P : α → Prop`) was read as plain `a ≤ b` even beside
+  a second `[Preorder α]`, which search at `LE α` may take instead; the
+  competing-binder check compared binders at the carrier only. Each type
+  a used instance binder is at is now compared too, by a competitor that
+  may provide its class, decided on the pair: the same class, a prelude
+  class of its family, a class outside the prelude whose instances are
+  data (beside a prelude family's class, except `Unique` and `Inhabited`:
+  `OrderIso.prodUnique`'s `[Unique β]` beside its `[Preorder β]`), and
+  `DecidableEq` beside `LinearOrder`. A competitor the instance uses too
+  counts when of the same class or prelude family (`[x y : Preorder α]`
+  both used: one search cannot build both; not `[Lattice α]` with the
+  mixin `[BoundedOrder α]` over it),
+  and so does an instance family, on either side, at the type its head
+  gives (`∀ i, Preorder (β i)` at `β`). `≤` and `<` are then stated
+  (`le{i}(a, b)`), other operators refused. No module of the suite
+  changes.
+
 ## 0.116.0
 
 The 28th and 29th modules: 3851 theorems across 29 modules (3777

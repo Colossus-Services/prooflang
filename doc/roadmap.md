@@ -785,17 +785,45 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Subtype.instLE` of the only `Preorder α`), where 0.105.0 allowed only
   what the carrier mentions. 3851 theorems across 29 modules.
 
+**Done in 0.117.0:**
+- The importer: an operator's instance built from a local instance at
+  another type than the carrier (`Foo.instLE (Preorder.toLE x)` at
+  `Foo.Sub α P`, `P : α → Prop`) is stated (`≤`, `<`) or refused (other
+  operators) beside a second local instance at that type that may
+  provide its class, where the competing-binder check compared binders at
+  the carrier only; a second binder the instance uses too, and an
+  instance family at the type its head gives, count. A class outside the
+  prelude counts unless a proposition, or `Unique` or `Inhabited` beside
+  a prelude family's class (`OrderIso.prodUnique`'s `[Unique β]`). No
+  count changes.
+- Measured for the next modules (Lean's theorems without equation
+  lemmas; bulk imports whose self-check passes, not yet verified by
+  Lean): `Data.Set.Lattice.Indexed` 160 of 160, `Data.Set.Lattice.Image`
+  118 of 118 (`Data.Set.Lattice` itself is now a deprecated module that
+  only imports its parts), `Order.Bounds.Basic` 305 of 306
+  (`isLeast_sdiff`), `Order.Max` 100 of 104, `Order.BoundedOrder.Basic`
+  114 of 119 (`IsBot.rec`, `IsTop.rec`, `Pi.bot_apply`, `Pi.top_apply`
+  refused), `Order.Hom.Bounded` 96 of 100 (`BoundedOrderHom.mk.sizeOf_spec`
+  refused).
+
 **Remaining:**
-- an operator's instance built from a local instance at another type than
-  the carrier, where a second local instance at that type competes, when
-  the instance is not otherwise built from the arguments (a carrier whose
-  arguments are all types or type families, `Foo.Sub α P` with `P : α →
-  Prop`): the competing-binder check compares binders at the carrier
-  only, so `≤` is read where search may take the other instance (found
-  writing 0.116.0's tests; none in the suite, and Lean's check of the
-  generated proof would reject it). Likewise 0.116.0's sole-instance rule
-  does not see an explicit `(c : C α)` of a class no extern has named as
-  one (an instance binder `[c : C α]` counts, whatever `C`)
+- 0.116.0's sole-instance rule, and 0.117.0's inner-type check, do not
+  see an explicit `(c : C α)` of a class no extern has named as one (an
+  instance binder `[c : C α]` counts, whatever `C`); an extern class's
+  hierarchy is not known, so a data class beside an order one counts as
+  a competitor unless listed (`Unique`, `Inhabited`). The inner-type check
+  compares the used binder's class, not the class searched at that type:
+  `[DecidableEq α]` beside a used `[LinearOrder α]` makes `≤` stated
+  though `LE α` is searched; an instance family whose type mentions none
+  of its indices (`∀ m : ℕ, Preorder α`, whose `m` search cannot fill)
+  counts too. Both only state more. Two binders the instance uses both
+  compete only as one class or two prelude classes of one family: a
+  class and a mixin over it (`[Lattice α] [BoundedOrder α]`, whose IR
+  type drops the `LE α` it takes) must not, and two extern classes, one
+  extending the other, are not told apart from those. An extern's own
+  instance argument
+  still compares no family (`_externInstanceMissed`: the stated
+  `le{(FooInstLE)}` leaves its `LE α` to search)
 - a module's own definition that no own instance is keyed on is still a
   ProofLang copy: another module's instance, or a later one, keyed at it
   would not be found at the copy (none in the suite)
