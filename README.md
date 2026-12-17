@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.116.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.117.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**

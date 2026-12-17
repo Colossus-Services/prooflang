@@ -1065,7 +1065,182 @@ final class LeanToIr {
             'and the one used)';
       }
     }
+    final inner = _competingInnerInstance(used, {carrier}, s);
+    if (inner != null) {
+      return '$lean where two instances may provide it (${s.nameOf(inner)} '
+          'and the one used)';
+    }
     return null;
+  }
+
+  /// A binder of [s] that competes with one the instance term uses at a
+  /// type other than the carriers (since 0.117.0), or null when none does.
+  /// [used] holds the binders the instance term mentions; [carriers] the
+  /// types its own competing-binder check already compares at. Search
+  /// building the instance at the carrier (`Foo.instLE (Preorder.toLE
+  /// inst)` at `Foo.Sub α P`) searches again at each type an inner
+  /// instance is at (`LE α`), where another binder (`[inst₂ : Preorder
+  /// α]`) may be taken instead of the one the term uses. Such a binder
+  /// counts when it is an instance ([_isInstanceLike]) of a class at that
+  /// type alone that may provide the used binder's class
+  /// ([_mayProvideInnerInstance]); one the term uses too when of the same
+  /// class or prelude family ([_sameClassFamily]: `[x y : Preorder α]`
+  /// both used at `α × α`, where one search at `LE α` cannot build both).
+  /// An instance family (`[inst : ∀ i, Preorder (β i)]`)
+  /// counts on either side, at the type its head gives ([_instanceSite]).
+  /// Before 0.117.0 only the carrier was compared, and `≤` was read where
+  /// search may take the other instance. For [_operatorInstanceMissed].
+  int? _competingInnerInstance(Set<int> used, Set<IrTerm> carriers, _Scope s) {
+    // The used instance binders' classes and the types they are at, but
+    // those at a carrier, which the caller's own check compares.
+    final usedSites = [
+      for (final k in used)
+        if (k < s.length && _isInstanceLike(k, s))
+          if (_instanceSite(k, s) case final site?)
+            if (site.type == null || !carriers.contains(site.type)) site,
+    ];
+    if (usedSites.isEmpty) return null;
+    for (var j = 0; j < s.length; j++) {
+      if (!_isInstanceLike(j, s)) continue;
+      final competitor = _instanceSite(j, s);
+      // A class at more than the type (a mixin, `OrderBot α [LE α]`)
+      // provides no operator of its own, as at the carrier.
+      if (competitor == null || competitor.arity != 1) continue;
+      for (final site in usedSites) {
+        if (site.binder == j || !_sameInstanceType(site, competitor)) continue;
+        // Two binders the term both uses compete only as one class or two
+        // prelude classes of one family (`[x y : Preorder α]`): a class and
+        // a mixin over it (`[x : Lattice α] [x' : BoundedOrder α]`, whose IR
+        // type drops the `LE α` it takes from `x`; `Complementeds`'s
+        // instances use both) are not, and an extern's hierarchy is not
+        // known here to tell them apart.
+        final mayProvide = used.contains(j)
+            ? _sameClassFamily(competitor.cls, site.cls)
+            : _mayProvideInnerInstance(competitor.cls, site.cls);
+        if (mayProvide) return j;
+      }
+    }
+    return null;
+  }
+
+  /// The class instance binder [k] of [s] is of, and the type it is at,
+  /// the class's first argument (`Preorder` and `α` of `[inst : Preorder
+  /// α]`), with the class's number of arguments, or null when its type is
+  /// no class applied. For an instance family (`[inst : ∀ i, Preorder (β
+  /// i)]`, since 0.117.0) the type is known only by its head, out of the
+  /// family's own binders (`β`), or not at all when that head is one of
+  /// them or no variable nor constant (`anyType`). For
+  /// [_competingInnerInstance].
+  _InstanceSite? _instanceSite(int k, _Scope s) {
+    var type = s.typeOf(k);
+    var depth = 0;
+    while (type is IrPi) {
+      type = type.body;
+      depth++;
+    }
+    final (head, classArgs) = appSpine(type);
+    if (head is! IrConst || classArgs.isEmpty) return null;
+    final at = classArgs.first;
+    final (atHead, _) = appSpine(at);
+    if (depth == 0) {
+      return (
+        binder: k,
+        cls: head.ref,
+        arity: classArgs.length,
+        type: at,
+        head: atHead,
+        anyType: false,
+      );
+    }
+    final IrTerm? familyHead = switch (atHead) {
+      IrBVar(:final index, :final name) when index >= depth => IrBVar(
+        index - depth,
+        name,
+      ),
+      IrConst() => atHead,
+      _ => null,
+    };
+    return (
+      binder: k,
+      cls: head.ref,
+      arity: classArgs.length,
+      type: null,
+      head: familyHead,
+      anyType: familyHead == null,
+    );
+  }
+
+  /// Whether the instance sites [a] and [b] ([_instanceSite]) may be at one
+  /// type: the same type for two binders, the same head where a family is
+  /// known only by its head, and always where a family's type is not
+  /// known. For [_competingInnerInstance].
+  static bool _sameInstanceType(_InstanceSite a, _InstanceSite b) {
+    if (a.type != null && b.type != null) return a.type == b.type;
+    if (a.anyType || b.anyType) return true;
+    return a.head == b.head;
+  }
+
+  /// Extern classes whose instances are data yet provide no class of the
+  /// prelude's order, lattice, additive or multiplicative families (a
+  /// default element, a unique one), measured in 0.117.0:
+  /// `OrderIso.prodUnique`'s `[Unique β]` beside its `[Preorder β]`. For
+  /// [_mayProvideInnerInstance].
+  static const _operatorFreeExternClasses = {'Unique', 'Inhabited'};
+
+  /// Whether an instance of the class [competitor] may provide what an
+  /// instance of the class [used] does at the same type (since 0.117.0),
+  /// decided on the pair:
+  /// - the same class always;
+  /// - a proposition class never (no data);
+  /// - beside a used class outside the prelude's families (an extern, whose
+  ///   hierarchy is not known here, or another prelude class), any other;
+  /// - beside a used class of a prelude family (the order and lattice
+  ///   classes, the additive ones, the multiplicative ones): a prelude
+  ///   class of that family; an extern class unless one of
+  ///   [_operatorFreeExternClasses]; `DecidableEq` only beside
+  ///   `LinearOrder`, which provides it; no other operator-free class.
+  ///
+  /// So `[Inhabited α]` competes with a used `[Unique α]`, and `[d :
+  /// DecidableEq α]` with a used `[LinearOrder α]`, but neither with a
+  /// used `[Preorder α]`. For [_competingInnerInstance].
+  bool _mayProvideInnerInstance(ConstRef competitor, ConstRef used) {
+    if (competitor == used) return true;
+    final c = Prelude.byRef(competitor);
+    if (c == null ? _isPropClass(competitor) : c.kind != StdKind.typeClass) {
+      return false;
+    }
+    final u = Prelude.byRef(used);
+    final family = u == null ? null : _preludeClassFamily(u.leanName);
+    if (family == null) return true;
+    if (c == null) {
+      return !_operatorFreeExternClasses.contains(
+        _leanNameOfExtern(competitor),
+      );
+    }
+    if (c.leanName == 'DecidableEq') return u!.leanName == 'LinearOrder';
+    return family.contains(c.leanName);
+  }
+
+  /// The prelude class family the class named [leanName] belongs to (the
+  /// order and lattice classes, the additive ones, the multiplicative
+  /// ones), or null. For [_mayProvideInnerInstance] and
+  /// [_sameClassFamily].
+  static Set<String>? _preludeClassFamily(String leanName) => [
+    {..._orderClasses, ..._latticeClasses},
+    _additiveClasses,
+    _multiplicativeClasses,
+  ].where((f) => f.contains(leanName)).firstOrNull;
+
+  /// Whether the classes [a] and [b] are one class, or two prelude classes
+  /// of one family ([_preludeClassFamily]): the competitors among the
+  /// binders an instance term uses together (since 0.117.0). For
+  /// [_competingInnerInstance].
+  static bool _sameClassFamily(ConstRef a, ConstRef b) {
+    if (a == b) return true;
+    final pa = Prelude.byRef(a);
+    final pb = Prelude.byRef(b);
+    if (pa == null || pb == null) return false;
+    return _preludeClassFamily(pa.leanName)?.contains(pb.leanName) ?? false;
   }
 
   /// The order and lattice operators with a form at an explicit instance
@@ -3485,6 +3660,20 @@ final class LeanToIr {
   /// `∀` is a quantified proposition or a dependent function type.
   bool _isPropValued(IrTerm t, _Scope s) => _isProp(t, s);
 }
+
+/// An instance binder's class and the type it is at (since 0.117.0), from
+/// [LeanToIr._instanceSite]: the [binder]'s index in its scope, its class
+/// [cls] with [arity] arguments, and the [type] it is at (the class's first
+/// argument), null for an instance family, known then by its [head] alone
+/// or, with [anyType], not at all. For [LeanToIr._competingInnerInstance].
+typedef _InstanceSite = ({
+  int binder,
+  ConstRef cls,
+  int arity,
+  IrTerm? type,
+  IrTerm? head,
+  bool anyType,
+});
 
 /// Binder names and types in scope (innermost last): display names made
 /// unique so the printed ProofLang never shadows, and types for deciding
