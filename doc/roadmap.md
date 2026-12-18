@@ -812,6 +812,17 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Data.Set.Lattice.Image` (their images and preimages, 118 theorems,
   every one), with no importer change. 4129 theorems across 31 modules.
 
+**Done in 0.119.0:**
+- The 32nd and 33rd modules, `Order.Bounds.Basic` (bounds, least and
+  greatest elements, `IsLUB`, 306 theorems, every one) and `Order.Max`
+  (maximal and minimal elements, 100 theorems, every one written: Lean's
+  other 4 are generated `inst…` instances of proposition classes, which
+  the exporter leaves out). The importer: `SDiff.sdiff` is `\` only at a
+  set, a `Finset`, a function type, or a local `SDiff` instance (or a
+  local family's member); elsewhere the extern
+  (`isLeast_sdiff`'s co-Heyting `a \ b`). 4535 theorems across 33
+  modules.
+
 **Remaining:**
 - 0.116.0's sole-instance rule, and 0.117.0's inner-type check, do not
   see an explicit `(c : C α)` of a class no extern has named as one (an
