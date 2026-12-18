@@ -806,6 +806,12 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   refused), `Order.Hom.Bounded` 96 of 100 (`BoundedOrderHom.mk.sizeOf_spec`
   refused).
 
+**Done in 0.118.0:**
+- The 30th and 31st modules, `Data.Set.Lattice.Indexed` (indexed unions
+  and intersections of sets, 160 theorems, every one) and
+  `Data.Set.Lattice.Image` (their images and preimages, 118 theorems,
+  every one), with no importer change. 4129 theorems across 31 modules.
+
 **Remaining:**
 - 0.116.0's sole-instance rule, and 0.117.0's inner-type check, do not
   see an explicit `(c : C α)` of a class no extern has named as one (an

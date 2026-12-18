@@ -430,6 +430,14 @@ void main() {
     // Every theorem (Lean has 39: not its 3 `eq_1` equation lemmas). 1
     // definition (`cmpLE`).
     'Mathlib.Order.Compare': (theorems: 36, definitions: 1),
+    // Since 0.118.0, the 30th module: indexed unions and intersections of
+    // sets (`Set.iUnion`, `Set.iInter`, `⋃ i, s i`). Every theorem
+    // (`Data.Set.Lattice` itself only imports its parts now).
+    'Mathlib.Data.Set.Lattice.Indexed': (theorems: 160, definitions: 0),
+    // Since 0.118.0, the 31st module: images and preimages of indexed
+    // unions and intersections. Every theorem (Lean has 121: not its 3
+    // equation lemmas).
+    'Mathlib.Data.Set.Lattice.Image': (theorems: 118, definitions: 0),
   };
 
   group('round trip', skip: skip, () {
