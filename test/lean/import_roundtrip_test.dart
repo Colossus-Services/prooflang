@@ -438,6 +438,15 @@ void main() {
     // unions and intersections. Every theorem (Lean has 121: not its 3
     // equation lemmas).
     'Mathlib.Data.Set.Lattice.Image': (theorems: 118, definitions: 0),
+    // Since 0.119.0, the 32nd module: upper and lower bounds, least and
+    // greatest elements, `IsLUB`, `IsGLB`. Every theorem
+    // (`isLeast_sdiff`'s co-Heyting `\` stays `SDiff.sdiff`).
+    'Mathlib.Order.Bounds.Basic': (theorems: 306, definitions: 3),
+    // Since 0.119.0, the 33rd module: maximal and minimal elements,
+    // `NoMaxOrder`. Every theorem written (Lean has 104: 4 generated
+    // `inst…` instances of proposition classes, which the exporter leaves
+    // out).
+    'Mathlib.Order.Max': (theorems: 100, definitions: 4),
   };
 
   group('round trip', skip: skip, () {

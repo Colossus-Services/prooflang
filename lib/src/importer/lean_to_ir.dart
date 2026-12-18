@@ -2768,7 +2768,21 @@ final class LeanToIr {
         return bin(IrBinaryOp.union, 4);
       case 'Inter.inter':
         return bin(IrBinaryOp.inter, 4);
-      case 'SDiff.sdiff':
+      // ProofLang's `\` is a set's (a `Finset`'s too), pointwise at a
+      // function type (since
+      // 0.83.0), and at a type whose `SDiff` is a local instance binder
+      // (`[inst : SDiff β]`) or a member of a local family (`x i` of `[x :
+      // ∀ i, SDiff (π i)]`, `Pi.sdiff_apply`'s), which the checker finds.
+      // At another carrier
+      // and instance (since 0.119.0: a co-Heyting algebra's `a \ b`,
+      // `isLeast_sdiff`'s, from `GeneralizedCoheytingAlgebra α`) it stays
+      // the extern `SDiff.sdiff`, as any operator without a ProofLang
+      // spelling; read as `\` it was refused by the checker, which then
+      // expects a set.
+      case 'SDiff.sdiff'
+          when args.length < 2 ||
+              _isSetOrFunctionType(args[0]) ||
+              _leanSpine(args[1]).$1 is LeanBVar:
         return bin(IrBinaryOp.setMinus, 4);
       case 'Function.comp':
         return bin(IrBinaryOp.compose, 5);
@@ -3594,6 +3608,18 @@ final class LeanToIr {
       return null;
     }
     return op;
+  }
+
+  /// Whether the Lean type [type] is `Set α`, `Finset α` (the prelude's
+  /// finite set, whose `\` the checker reads as a collection's too) or a
+  /// function type (a Π), where ProofLang's `\` reads Lean's `SDiff.sdiff`
+  /// (since 0.119.0). For [_app]'s `SDiff.sdiff`.
+  static bool _isSetOrFunctionType(LeanExpr type) {
+    if (type is LeanPi) return true;
+    final (head, typeArgs) = _leanSpine(type);
+    return head is LeanConst &&
+        (head.name == 'Set' || head.name == 'Finset') &&
+        typeArgs.length == 1;
   }
 
   /// Imported definitions' parameters, for [_instancePositions].

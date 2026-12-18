@@ -1,3 +1,24 @@
+## 0.119.0
+
+The 32nd and 33rd modules: 4535 theorems across 33 modules (4129
+across 31), each verified by Lean.
+
+- **`Mathlib.Order.Bounds.Basic` joins the round-trip suite** (the 32nd
+  module): upper and lower bounds, least and greatest elements, `IsLUB`
+  and `IsGLB`, 306 theorems, every one.
+- **`Mathlib.Order.Max` joins the round-trip suite** (the 33rd module):
+  maximal and minimal elements (`IsMax`, `IsMin`, `IsTop`, `IsBot`),
+  `NoMaxOrder` and its kin, 100 theorems, every one written (Lean's 4
+  more are generated instances, `instNoMaxOrderForallOfNonempty`, which
+  the exporter leaves out as it does every `inst…`).
+- **`\` stays `SDiff.sdiff` where ProofLang has no `\`** (the importer):
+  ProofLang's `\` is a set's (a `Finset`'s too), pointwise at a function
+  type, and at a type whose `SDiff` is a local instance binder or a local
+  family's member. A co-Heyting algebra's `a \
+  b` (`isLeast_sdiff`, by `GeneralizedCoheytingAlgebra α`) was read as
+  `\` and refused by the checker, which then expects a set; it is now the
+  extern `SDiffSdiff(a, b)`.
+
 ## 0.118.0
 
 The 30th and 31st modules: 4129 theorems across 31 modules (3851

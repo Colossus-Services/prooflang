@@ -1625,6 +1625,144 @@ void main() {
       expect(outcome.source, contains('(x \\ y)(i) = x(i) \\ y(i)'));
     });
 
+    test('\\ at a carrier that is no set nor function, by an instance no '
+        'local `SDiff` binder is, stays the extern `SDiff.sdiff` '
+        '(0.119.0)', () {
+      // ∀ (β : Type) [inst : Foo.CoHeyting β] (a b : β),
+      //   @SDiff.sdiff β (Foo.CoHeyting.toSDiff inst) a b = …
+      // (`isLeast_sdiff`'s co-Heyting `a \ b`): ProofLang's `\` there is
+      // a set's, so the checker refused it read as `\`.
+      const zero = {'k': 'zero'};
+      Object sdiff(Object a, Object b) => app(c('SDiff.sdiff', [zero]), [
+        bvar(3),
+        app(c('Foo.CoHeyting.toSDiff'), [bvar(3), bvar(2)]),
+        a,
+        b,
+      ]);
+      final r = LeanToIr(
+        export(
+          pi(
+            'β',
+            type,
+            pi(
+              'inst',
+              app(c('Foo.CoHeyting', [zero]), [bvar(0)]),
+              pi(
+                'a',
+                bvar(1),
+                pi(
+                  'b',
+                  bvar(2),
+                  app(c('Eq', [one]), [
+                    bvar(3),
+                    sdiff(bvar(1), bvar(0)),
+                    sdiff(bvar(1), bvar(0)),
+                  ]),
+                ),
+              ),
+              'instImplicit',
+            ),
+          ),
+          [
+            {
+              'name': 'SDiff',
+              'kind': 'inductive',
+              'module': 'Init.Core',
+              'levelParams': ['u'],
+              'type': pi('α', type, type),
+            },
+            // Foo.CoHeyting : Type → Type, a class providing `SDiff`.
+            {
+              'name': 'Foo.CoHeyting',
+              'kind': 'inductive',
+              'module': 'Foo.Defs',
+              'levelParams': ['u'],
+              'type': pi('α', type, type),
+            },
+            // Foo.CoHeyting.toSDiff : {α : Type} → [self : Foo.CoHeyting
+            //   α] → SDiff α
+            {
+              'name': 'Foo.CoHeyting.toSDiff',
+              'kind': 'definition',
+              'module': 'Foo.Defs',
+              'levelParams': <String>[],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'self',
+                  app(c('Foo.CoHeyting', [zero]), [bvar(0)]),
+                  app(c('SDiff', [zero]), [bvar(1)]),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+            // SDiff.sdiff : {α : Type} → [self : SDiff α] → α → α → α
+            {
+              'name': 'SDiff.sdiff',
+              'kind': 'definition',
+              'module': 'Init.Core',
+              'levelParams': ['u'],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'self',
+                  app(c('SDiff', [zero]), [bvar(0)]),
+                  pi('a', bvar(1), pi('b', bvar(2), bvar(3))),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('SDiffSdiff(a, b) = SDiffSdiff(a, b)'));
+      expect(outcome.source, isNot(contains('a \\ b')));
+    });
+
+    test("a Finset's \\ at its own instance is `\\` (review of 0.119.0)", () {
+      // ∀ (s t : Finset ℕ), s \ t = s \ t at `Finset.instSDiff ℕ
+      // instDecidableEqNat`, a constant: the checker reads `\` at a
+      // `Finset` as at a set.
+      final finsetNat = app(c('Finset'), [c('Nat')]);
+      Object sdiff(Object a, Object b) => app(c('SDiff.sdiff', [one]), [
+        finsetNat,
+        app(c('Finset.instSDiff'), [c('Nat'), c('instDecidableEqNat')]),
+        a,
+        b,
+      ]);
+      final r = LeanToIr(
+        export(
+          pi(
+            's',
+            finsetNat,
+            pi(
+              't',
+              finsetNat,
+              app(c('Eq', [one]), [
+                finsetNat,
+                sdiff(bvar(1), bvar(0)),
+                sdiff(bvar(1), bvar(0)),
+              ]),
+            ),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('s \\ t = s \\ t'));
+      expect(outcome.source, isNot(contains('SDiffSdiff')));
+    });
+
     test('another operator applied past its operands stays refused '
         '(0.76.0)', () {
       // ∀ (s : Nat → Prop) (i : Nat), (Union.union … s s) i: a pointwise
