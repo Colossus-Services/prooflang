@@ -1727,6 +1727,311 @@ void main() {
       expect(outcome.source, isNot(contains('a \\ b')));
     });
 
+    test('a constant of implicit parameters only, applied past them, is '
+        'ascribed its function type before its arguments (0.120.0)', () {
+      // ∀ (ι : Type) (β : ι → Type) [x : ∀ j, Bot (β j)] (i : ι),
+      //   @Bot.bot (∀ j, β j) Pi.instBot i = @Bot.bot (β i) (x i)
+      // (`Pi.bot_apply`): `(BotBot: (j: ι) → β(j))(i)`. As one call,
+      // `(BotBot(i): β(i))`, nothing fixed the type `⊥` is at, and it read
+      // back as another term.
+      final bot = c('Bot', [one]);
+      final piType = pi('j', bvar(3), app(bvar(3), [bvar(0)]));
+      final r = LeanToIr(
+        export(
+          pi(
+            'ι',
+            type,
+            pi(
+              'β',
+              pi('a', bvar(0), type),
+              pi(
+                'x',
+                pi(
+                  'j',
+                  bvar(1),
+                  app(bot, [
+                    app(bvar(1), [bvar(0)]),
+                  ]),
+                ),
+                pi(
+                  'i',
+                  bvar(2),
+                  app(c('Eq', [one]), [
+                    app(bvar(2), [bvar(0)]),
+                    app(c('Bot.bot', [one]), [
+                      piType,
+                      app(c('Pi.instBot'), [bvar(3), bvar(2), bvar(1)]),
+                      bvar(0),
+                    ]),
+                    app(c('Bot.bot', [one]), [
+                      app(bvar(2), [bvar(0)]),
+                      app(bvar(1), [bvar(0)]),
+                    ]),
+                  ]),
+                ),
+                'instImplicit',
+              ),
+            ),
+          ),
+          [
+            // Bot : Type → Type
+            {
+              'name': 'Bot',
+              'kind': 'inductive',
+              'module': 'Mathlib.Order.Notation',
+              'levelParams': ['u'],
+              'type': pi('α', type, type),
+            },
+            // Bot.bot : {α : Type} → [self : Bot α] → α
+            {
+              'name': 'Bot.bot',
+              'kind': 'definition',
+              'module': 'Mathlib.Order.Notation',
+              'levelParams': ['u'],
+              'type': pi(
+                'α',
+                type,
+                pi('self', app(bot, [bvar(0)]), bvar(1), 'instImplicit'),
+                'implicit',
+              ),
+            },
+            // Pi.instBot : {ι : Type} → {β : ι → Type} →
+            //   [inst : ∀ i, Bot (β i)] → Bot (∀ i, β i)
+            {
+              'name': 'Pi.instBot',
+              'kind': 'definition',
+              'module': 'Mathlib.Order.Notation',
+              'levelParams': <String>[],
+              'instanceReducible': true,
+              'type': pi(
+                'ι',
+                type,
+                pi(
+                  'β',
+                  pi('a', bvar(0), type),
+                  pi(
+                    'inst',
+                    pi(
+                      'i',
+                      bvar(1),
+                      app(bot, [
+                        app(bvar(1), [bvar(0)]),
+                      ]),
+                    ),
+                    app(bot, [
+                      pi('i', bvar(2), app(bvar(2), [bvar(0)])),
+                    ]),
+                    'instImplicit',
+                  ),
+                  'implicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(
+        outcome.source,
+        contains('(BotBot: (j: ι) → β(j))(i) = (BotBot: β(i))'),
+      );
+    });
+
+    group('a mixin binder competes with the one an extern instance is '
+        'projected from (0.120.0)', () {
+      // ∀ (α : Type) [l : LE α] (A B : Foo.OBot α l),
+      //   @Bot.bot α (Foo.OBot.toBot A) = @Bot.bot α (Foo.OBot.toBot B)
+      // (`OrderBot.ext_bot`'s, `OrderBot α [LE α]`): `B` has an argument
+      // more than `Bot α`, and was not compared, so both sides read `⊥`,
+      // left to search, which takes one instance for both. With [chain],
+      // `A : Foo.BOrd α l` instead, the left `⊥` projected through
+      // `Foo.BOrd.toOBot A` (`BoundedOrder.toOrderBot`'s chain).
+      ImportedModule imported({bool chain = false}) {
+        final bot = c('Bot', [one]);
+        final oBot = c('Foo.OBot');
+        final bOrd = c('Foo.BOrd');
+        Object botVia(Object inst) => app(c('Bot.bot', [one]), [
+          bvar(3),
+          app(c('Foo.OBot.toBot'), [bvar(3), bvar(2), inst]),
+        ]);
+        // `{α : Type} → [l : LE α] → [self : C α l] → R`, [result] under
+        // `α l self`.
+        Object projection(Object cls, Object result) => pi(
+          'α',
+          type,
+          pi(
+            'l',
+            app(c('LE', [one]), [bvar(0)]),
+            pi('self', app(cls, [bvar(1), bvar(0)]), result, 'instImplicit'),
+            'instImplicit',
+          ),
+          'implicit',
+        );
+        // `(α : Type) → LE α → Type`, a mixin class.
+        Object mixin(String name) => {
+          'name': name,
+          'kind': 'inductive',
+          'module': 'Foo.Defs',
+          'levelParams': <String>[],
+          'type': pi('α', type, pi('l', app(c('LE', [one]), [bvar(0)]), type)),
+        };
+        return LeanToIr(
+          export(
+            pi(
+              'α',
+              type,
+              pi(
+                'l',
+                app(c('LE', [one]), [bvar(0)]),
+                pi(
+                  'A',
+                  app(chain ? bOrd : oBot, [bvar(1), bvar(0)]),
+                  pi(
+                    'B',
+                    app(oBot, [bvar(2), bvar(1)]),
+                    app(c('Eq', [one]), [
+                      bvar(3),
+                      botVia(
+                        chain
+                            ? app(c('Foo.BOrd.toOBot'), [
+                                bvar(3),
+                                bvar(2),
+                                bvar(1),
+                              ])
+                            : bvar(1),
+                      ),
+                      botVia(bvar(0)),
+                    ]),
+                  ),
+                ),
+                'instImplicit',
+              ),
+            ),
+            [
+              mixin('Foo.BOrd'),
+              // Foo.BOrd.toOBot : {α} → [l : LE α] → [self : Foo.BOrd α l]
+              //   → Foo.OBot α l
+              {
+                'name': 'Foo.BOrd.toOBot',
+                'kind': 'definition',
+                'module': 'Foo.Defs',
+                'levelParams': <String>[],
+                'type': projection(bOrd, app(oBot, [bvar(2), bvar(1)])),
+              },
+              {
+                'name': 'Bot',
+                'kind': 'inductive',
+                'module': 'Mathlib.Order.Notation',
+                'levelParams': ['u'],
+                'type': pi('α', type, type),
+              },
+              // Bot.bot : {α : Type} → [self : Bot α] → α
+              {
+                'name': 'Bot.bot',
+                'kind': 'definition',
+                'module': 'Mathlib.Order.Notation',
+                'levelParams': ['u'],
+                'type': pi(
+                  'α',
+                  type,
+                  pi('self', app(bot, [bvar(0)]), bvar(1), 'instImplicit'),
+                  'implicit',
+                ),
+              },
+              mixin('Foo.OBot'),
+              // Foo.OBot.toBot : {α} → [l : LE α] → [self : Foo.OBot α l]
+              //   → Bot α
+              {
+                'name': 'Foo.OBot.toBot',
+                'kind': 'definition',
+                'module': 'Foo.Defs',
+                'levelParams': <String>[],
+                'type': projection(oBot, app(bot, [bvar(2)])),
+              },
+            ],
+          ),
+          module: 'X',
+        ).convert();
+      }
+
+      test('beside the one used: both `⊥` stated', () {
+        final r = imported();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('BotBot{'));
+      });
+
+      test('beside one the used instance is projected to, through a chain: '
+          'stated (review of 0.120.0)', () {
+        final r = imported(chain: true);
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, isNot(contains('(BotBot: α) = (BotBot: α)')));
+        expect(outcome.source, contains('BotBot{'));
+      });
+    });
+
+    test('a constant of implicit parameters only whose result is a set, '
+        'applied past them, is not ascribed (review of 0.120.0)', () {
+      // ∀ (α : Type) [c : Foo.C α] (a : α), @Foo.empty α c a → @Foo.empty
+      // α c a, `Foo.empty : {α} → [Foo.C α] → Set α`: `Set α` only unfolds
+      // to a function, so not `(FooEmpty: Set(α))(a)`.
+      const zero = {'k': 'zero'};
+      Object emptyAt() => app(c('Foo.empty'), [bvar(2), bvar(1), bvar(0)]);
+      final r = LeanToIr(
+        export(
+          pi(
+            'α',
+            type,
+            pi(
+              'c',
+              app(c('Foo.C'), [bvar(0)]),
+              pi('a', bvar(1), pi('h', emptyAt(), emptyAt())),
+              'instImplicit',
+            ),
+          ),
+          [
+            {
+              'name': 'Foo.C',
+              'kind': 'inductive',
+              'module': 'Foo.Defs',
+              'levelParams': <String>[],
+              'type': pi('α', type, type),
+            },
+            // Foo.empty : {α : Type} → [c : Foo.C α] → Set α
+            {
+              'name': 'Foo.empty',
+              'kind': 'axiom',
+              'module': 'Foo.Defs',
+              'levelParams': <String>[],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'c',
+                  app(c('Foo.C'), [bvar(0)]),
+                  app(c('Set', [zero]), [bvar(1)]),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      final printed = r.theorems.isEmpty
+          ? '${r.problems}'
+          : importAndCheck(r).source;
+      expect(printed, isNot(contains('(FooEmpty: Set(α))')));
+    });
+
     test("a Finset's \\ at its own instance is `\\` (review of 0.119.0)", () {
       // ∀ (s t : Finset ℕ), s \ t = s \ t at `Finset.instSDiff ℕ
       // instDecidableEqNat`, a constant: the checker reads `\` at a

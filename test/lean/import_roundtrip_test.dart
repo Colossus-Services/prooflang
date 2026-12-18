@@ -447,6 +447,20 @@ void main() {
     // `inst…` instances of proposition classes, which the exporter leaves
     // out).
     'Mathlib.Order.Max': (theorems: 100, definitions: 4),
+    // Since 0.120.0, the 34th module: `⊥` and `⊤`, `OrderBot`, `OrderTop`,
+    // `BoundedOrder`. 114 of Lean's 116 written (119 with 3 generated
+    // `inst…` instances); `Pi.bot_apply`'s `(⊥ : ∀ i, α i) i` ascribed at
+    // its function type. Not `OrderBot.ext_bot`, `OrderTop.ext_top`: two
+    // `PartialOrder α` and two `OrderBot α` in scope, whose `⊥`'s inner
+    // `LE α` would need stating too. Its definitions `IsBot.rec`,
+    // `IsTop.rec` have no ProofLang spelling.
+    'Mathlib.Order.BoundedOrder.Basic': (theorems: 114, definitions: 0),
+    // Since 0.120.0, the 35th module: bounded order homomorphisms
+    // (`TopHom`, `BotHom`, `BoundedOrderHom`). 96 of Lean's 97 written
+    // (100 with 3 generated `inst…` instances): not
+    // `BoundedOrderHom.mk.sizeOf_spec`, whose proof fields' sizes do not
+    // read back.
+    'Mathlib.Order.Hom.Bounded': (theorems: 96, definitions: 4),
   };
 
   group('round trip', skip: skip, () {
