@@ -1,3 +1,17 @@
+## 0.118.0
+
+The 30th and 31st modules: 4129 theorems across 31 modules (3851
+across 29), each verified by Lean.
+
+- **`Mathlib.Data.Set.Lattice.Indexed` joins the round-trip suite** (the
+  30th module): indexed unions and intersections of sets (`Set.iUnion`,
+  `Set.iInter`, `⋃ i, s i`), 160 theorems, every one.
+- **`Mathlib.Data.Set.Lattice.Image` joins the round-trip suite** (the
+  31st module): images and preimages of indexed unions and
+  intersections, 118 theorems, every one (Lean's 3 equation lemmas are
+  not imported). `Mathlib.Data.Set.Lattice` itself is now a deprecated
+  module that only imports its parts.
+
 ## 0.117.0
 
 An operator's instance is checked for a competitor at every type it is
