@@ -1917,6 +1917,27 @@ final class LeanToIr {
     );
   }
 
+  /// The Lean names of the classes the constants [e] mentions return, past
+  /// their parameters (`OrderBot` for `BoundedOrder.toOrderBot`, `Bot` for
+  /// `OrderBot.toBot`): the classes an instance term passes through, its
+  /// projection chain (since 0.120.0). A constant whose result is no
+  /// constant applied adds nothing. For [_externInstanceMissed]'s mixin
+  /// competitors.
+  Set<String> _resultClassNames(LeanExpr e) => {
+    for (final name in _leanConstantNames(e))
+      if (export.constants[name]?.type case final type?)
+        if (_leanSpine(_leanPiBody(type)).$1 case LeanConst(:final name)) name,
+  };
+
+  /// [type] past its leading Πs. For [_resultClassNames].
+  static LeanExpr _leanPiBody(LeanExpr type) {
+    var t = type;
+    while (t is LeanPi) {
+      t = t.body;
+    }
+    return t;
+  }
+
   /// The names of the constants [e] mentions. For [convert]'s choice of an
   /// `abbrev`'s form, [_usesCompilationMachinery] and
   /// [_refuseClassicalInstance].
@@ -3185,7 +3206,10 @@ final class LeanToIr {
   ///   `@Preorder.toLE α a₁ = @Preorder.toLE α a₂`, which as ProofLang
   ///   would be `toLE = toLE`; `[i₁ i₂ : FunLike F α β]` for a coercion).
   ///   Another binder may provide it when it has the same class arguments
-  ///   and is the same class, a prelude class of the same family (the
+  ///   (or, since 0.120.0, begins with them, when of the class of a binder
+  ///   the instance uses: a mixin, `B : OrderBot α` beside the `A` of
+  ///   `OrderBot.toBot A`) and is the same class, a prelude class of the
+  ///   same family (the
   ///   order, additive or multiplicative classes), or any class outside the
   ///   prelude whose instances are data (its hierarchy is not known here).
   ///
@@ -3254,6 +3278,18 @@ final class LeanToIr {
     }
 
     collect(args[i], 0);
+    // The classes the instance passes through, by Lean name, for a mixin
+    // competitor below: those of the instance binders it uses (`OrderBot`
+    // of `A` in `OrderBot.toBot A`), and the class each constant in it
+    // returns (`OrderBot` of `BoundedOrder.toOrderBot C` in
+    // `OrderBot.toBot (BoundedOrder.toOrderBot C)`, a projection chain).
+    final usedClasses = <String>{
+      for (final k in used)
+        if (k < s.length && _isInstanceLike(k, s))
+          if (appSpine(s.typeOf(k)).$1 case IrConst(:final ref))
+            ?(Prelude.byRef(ref)?.leanName ?? _leanNameOfExtern(ref)),
+      ..._resultClassNames(args[i]),
+    };
     final family = [
       _orderClasses,
       _latticeClasses,
@@ -3263,13 +3299,27 @@ final class LeanToIr {
     for (var k = 0; k < s.length; k++) {
       if (used.contains(k) || !_isInstanceLike(k, s)) continue;
       final (head, binderArgs) = appSpine(s.typeOf(k));
-      if (head is! IrConst || binderArgs.length != carriers.length) continue;
+      if (head is! IrConst || binderArgs.length < carriers.length) continue;
       var same = true;
       for (var a = 0; a < carriers.length && same; a++) {
         same = binderArgs[a] == carriers[a];
       }
       if (!same) continue;
       final prelude = Prelude.byRef(head.ref);
+      // A mixin over the same arguments (since 0.120.0: `(A B : OrderBot
+      // α)`, `OrderBot α [LE α]`, its `LE α` an argument more) provides
+      // its class's parents too (`OrderBot.toBot`): `OrderBot.ext_bot`'s
+      // `@Bot.bot α (OrderBot.toBot A) = @Bot.bot α (OrderBot.toBot B)`
+      // was read `⊥ = ⊥`, both left to search. Only of the class of a
+      // binder the instance itself is projected from (`B` beside `A`): any
+      // longer binder (`DecidableLE α`, beside a `SemilatticeInf α`'s `⊓`)
+      // would count classes whose hierarchy is not known here.
+      if (binderArgs.length > carriers.length &&
+          !usedClasses.contains(
+            prelude?.leanName ?? _leanNameOfExtern(head.ref),
+          )) {
+        continue;
+      }
       final name = prelude?.leanName ?? _leanNameOfExtern(head.ref);
       final mayProvide =
           name == classHead.name ||

@@ -518,6 +518,28 @@ final class ImportPrinter {
     );
   }
 
+  /// The number of parameters of [declared], a constant's declared type,
+  /// when every one is implicit or an instance and its result is one of
+  /// them that [args] gives a function type (`Bot.bot : {α} → [Bot α] →
+  /// α` at `α := ∀ i, β i`: 2); null when it has an explicit parameter,
+  /// none is known, or its result is another type (a `Set α`, which only
+  /// unfolds to a function: as one call, as before). For [_expr]'s
+  /// application of such a constant past its parameters (since 0.120.0).
+  static int? _implicitOnlyArity(IrTerm? declared, List<IrTerm> args) {
+    if (declared == null) return null;
+    var count = 0;
+    var t = declared;
+    while (t is IrPi) {
+      if (t.binder.info == BinderInfo.explicit) return null;
+      count++;
+      t = t.body;
+    }
+    // The result, a parameter by its de Bruijn index from the last one.
+    if (t is! IrBVar || t.index >= count || args.length <= count) return null;
+    final given = args[count - 1 - t.index];
+    return given is IrPi ? count : null;
+  }
+
   /// Whether [t] holds a hole (`_`). For [_ascribed].
   static bool _mentionsHole(IrTerm t) {
     var found = false;
@@ -616,6 +638,25 @@ final class ImportPrinter {
         return BoolLiteral(_s, value);
       case IrApp():
         final (head, args) = appSpine(t);
+        // A constant of implicit and instance parameters only applied past
+        // them (since 0.120.0: `Pi.bot_apply`'s `(⊥ : ∀ i, α i) i`, `Bot.bot`
+        // at a function type, applied to `i`): the constant at its own
+        // arguments, which [_ascribed] gives its function type, `(BotBot:
+        // (i: ι) → α(i))`, then applied to the rest. Printed as one call,
+        // `BotBot(i)`, ascribed at its result `α(i)`, nothing fixed the
+        // function type `⊥` is at, and it read back as another term.
+        if (head is IrConst) {
+          final own = _implicitOnlyArity(scope.declaredType(head.ref), args);
+          if (own != null && own > 0 && args.length > own) {
+            IrTerm inner = head;
+            for (var i = 0; i < own; i++) {
+              inner = IrApp(inner, args[i]);
+            }
+            return CallExpr(_s, _expr(inner, scope), [
+              for (var i = own; i < args.length; i++) _expr(args[i], scope),
+            ]);
+          }
+        }
         final mask = switch (head) {
           IrConst(:final ref) => scope.hiddenParameters(ref),
           // A local of a `∀` or Π type led by implicit binders (since

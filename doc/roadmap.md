@@ -823,6 +823,31 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   (`isLeast_sdiff`'s co-Heyting `a \ b`). 4535 theorems across 33
   modules.
 
+**Done in 0.120.0:**
+- The 34th and 35th modules, `Order.BoundedOrder.Basic` (`⊥`, `⊤`,
+  bounded orders, 114 of 116) and `Order.Hom.Bounded` (bounded order
+  homomorphisms, 96 of 97). The printer: a constant of implicit and
+  instance parameters only, applied past them (`Pi.bot_apply`'s `(⊥ : ∀
+  i, α i) i`), is that constant ascribed its function type, then
+  applied (only where its result is a parameter given a Π: not a `Set α`
+  result). The importer: a binder whose class arguments begin with an
+  extern instance's, of a class the instance passes through (`B :
+  OrderBot α`, beside the `A` that `⊥` is projected from, directly or
+  through `BoundedOrder.toOrderBot`), competes for it. 4745 theorems
+  across 35 modules.
+- Left out: `OrderBot.ext_bot`, `OrderTop.ext_top` (`[hA : PartialOrder
+  α] (A : OrderBot α) [hB : PartialOrder α] (B : OrderBot α)`): `⊥` at
+  `A` is now stated, but its own `LE α` instance is left to search, which
+  could take `hB`'s; the self-check refuses it. Stating an instance's
+  instance arguments in turn would import them (before, both read `⊥`,
+  which Lean's check rejected).
+- Left out: `BoundedOrderHom.mk.sizeOf_spec`, a generated lemma whose
+  proof fields' sizes (`sizeOf` at `instSizeOfDefault` of a proposition)
+  do not read back (`OrderHom.mk.sizeOf_spec`, with no proof field to
+  size, imports); and `IsBot.rec`, `IsTop.rec`, definitions with no
+  ProofLang spelling (a local applied to an implicit argument no explicit
+  one follows).
+
 **Remaining:**
 - 0.116.0's sole-instance rule, and 0.117.0's inner-type check, do not
   see an explicit `(c : C α)` of a class no extern has named as one (an

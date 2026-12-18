@@ -1,3 +1,35 @@
+## 0.120.0
+
+The 34th and 35th modules: 4745 theorems across 35 modules (4535
+across 33), each verified by Lean.
+
+- **`Mathlib.Order.BoundedOrder.Basic` joins the round-trip suite** (the
+  34th module): `⊥` and `⊤`, `OrderBot`, `OrderTop`, `BoundedOrder`, 114
+  of its 116 theorems written (Lean's 3 more are generated `inst…`
+  instances). Not `OrderBot.ext_bot` and `OrderTop.ext_top` (below).
+- **`Mathlib.Order.Hom.Bounded` joins the round-trip suite** (the 35th
+  module): `TopHom`, `BotHom`, `BoundedOrderHom`, 96 of its 97 theorems
+  written (`BoundedOrderHom.mk.sizeOf_spec`, generated, sizes proof fields
+  that do not read back).
+- **A constant applied past its implicit parameters is ascribed its
+  function type** (the importer's printer), when its result is one of
+  those parameters given a function type: `Pi.bot_apply`'s `(⊥ : ∀ i,
+  α i) i`, `Bot.bot` at a function type applied to `i`, prints as
+  `(BotBot: (i': ι) → α(i'))(i)`. As one call, `(BotBot(i): α(i))`,
+  nothing fixed the type `⊥` is at, and it read back as another term.
+  `Equiv.ofUnique_apply`'s `default` now prints the same way,
+  `(InhabitedDefault: α → β)(x)`.
+- **A mixin binder competes for an extern's instance** (the importer): an
+  instance projected from one binder (`OrderBot.toBot A`, or through a
+  chain, `OrderBot.toBot (BoundedOrder.toOrderBot C)`) beside another of
+  a class it passes through whose arguments begin with the same ones
+  (`B : OrderBot α`, `OrderBot α [LE α]`, an argument more) is stated,
+  where `B` was not compared: `OrderBot.ext_bot`'s
+  `@Bot.bot α (toBot A) = @Bot.bot α (toBot B)` read `⊥ = ⊥`, both left
+  to search, which Lean's check rejected. It is now refused instead, as
+  is `OrderTop.ext_top`: the stated `⊥`'s own `LE α`, between two
+  `PartialOrder α`, would need stating too.
+
 ## 0.119.0
 
 The 32nd and 33rd modules: 4535 theorems across 33 modules (4129
