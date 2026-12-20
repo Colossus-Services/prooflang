@@ -751,6 +751,26 @@ final class ImportPrinter {
               _id(ref == Prelude.fst.ref ? '1' : '2'),
             );
           }
+          // Lean's `Finset.filter p s` is `{x ∈ s | P}` (since 0.121.0:
+          // `Set.Finite.toFinset_setOf`'s `Finset.filter p univ`), which the
+          // elaborator reads back as this very filter, its bound being
+          // finite; the prelude's `filter` has no name of its own to be
+          // called by. Only at a written predicate `λ x ↦ P`: an unapplied
+          // `p` would read back as `λ x ↦ p(x)`.
+          if (shown case [IrLam(:final binder, :final body), final bound]
+              when ref == Prelude.filter.ref) {
+            final inner = scope.copy()..push(binder.name, binder.type);
+            return SetBuilderExpr(
+              _s,
+              Binder(
+                _s,
+                [_id(binder.name)],
+                BinderKind.membership,
+                _expr(bound, scope),
+              ),
+              _expr(body, inner),
+            );
+          }
         }
         final printedArgs = [
           for (var i = 0; i < args.length; i++)

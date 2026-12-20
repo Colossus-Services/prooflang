@@ -1,3 +1,26 @@
+## 0.121.0
+
+The 36th and 37th modules: 5177 theorems across 37 modules (4745
+across 35), each verified by Lean.
+
+- **`Mathlib.Order.Interval.Set.Basic` joins the round-trip suite** (the
+  36th module): intervals (`Set.Icc`, `Set.Ico`, `Set.Ioi`, …), their
+  membership, emptiness and inclusions, 277 theorems, every one written
+  (Lean's 10 more are generated `inst…` instances).
+- **`Mathlib.Data.Set.Finite.Basic` joins the round-trip suite** (the 37th
+  module): `Set.Finite`, `Set.Infinite`, `Set.toFinset`, 155 theorems,
+  every one written but 4 (Lean's 2 `congr_simp` lemmas and 2 generated
+  instances are not written). Not
+  `Multiset.finite_toSet` and `Multiset.finite_toSet_toFinset`
+  (membership in a multiset inside a set builder), nor
+  `Set.Finite.subtypeEquivToFinset_apply_coe` and its `symm` (a coerced
+  `Equiv` between subtypes).
+- **`Finset.filter` prints as the set builder** (the importer's printer):
+  `Finset.filter (fun x => P) s` is `{x ∈ s | P}`, which reads back as
+  that very filter, `s` being finite. Before, it printed as `filter(…)`,
+  a name ProofLang does not have, and the theorem was dropped
+  (`Set.Finite.toFinset_setOf`, `Set.Finite.toFinset_ofPred`).
+
 ## 0.120.0
 
 The 34th and 35th modules: 4745 theorems across 35 modules (4535
