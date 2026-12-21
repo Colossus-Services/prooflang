@@ -1,3 +1,21 @@
+## 0.122.0
+
+The 38th and 39th modules: 5336 theorems across 39 modules (5177
+across 37), each verified by Lean.
+
+- **`Mathlib.Order.Bounds.Image` joins the round-trip suite** (the 38th
+  module): bounds of images under monotone and antitone maps, of binary
+  images, products and Π types, 101 theorems, every one.
+- **`Mathlib.Order.CompleteLattice.Defs` joins the round-trip suite** (the
+  39th module): `sSup`, `sInf`, `iSup`, `iInf` and complete lattices, 58
+  theorems, every one, and 6 definitions.
+- **An import's binders never shadow** (the importer's printer): a binder
+  named as an outer one is primed, `(FunctionEval(a): ((x': α) → π(x'))
+  → π(a))` under a theorem's `x`. The type ascribed to an extern is its
+  own declaration's, whose binder names the importer had not kept apart
+  from the theorem's; the meaning was right, but checking the import
+  warned (`PL2014`), about 130 times across the suite.
+
 ## 0.121.0
 
 The 36th and 37th modules: 5177 theorems across 37 modules (4745

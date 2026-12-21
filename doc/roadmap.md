@@ -867,6 +867,25 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - Measured for the next modules: `Order.Bounds.Image` 101 of 101,
   `Order.CompleteLattice.Defs` 58 of 58.
 
+**Done in 0.122.0:**
+- The 38th and 39th modules, `Order.Bounds.Image` (bounds of images, 101
+  theorems, every one) and `Order.CompleteLattice.Defs` (`sSup`, `iSup`,
+  complete lattices, 58 theorems, every one). The printer: a binder named
+  as an outer one is primed, so an import never shadows (an ascribed
+  type's binders are the extern's own, `bddAbove_pi`'s `x`). 5336
+  theorems across 39 modules.
+- Measured for the next modules (theorems imported, their self-check
+  passing): `Order.WithBot` 310, `Order.CompleteLattice.Basic` 294,
+  `Order.Heyting.Basic` 215, `Order.SymmDiff` 167,
+  `Order.Interval.Set.LinearOrder` 159, `Data.Set.Insert` 105,
+  `Order.BooleanAlgebra.Basic` 100, `Order.Monotone.Monovary` 88,
+  `Data.Set.Subsingleton` 80, `Order.Directed` 74,
+  `Order.GaloisConnection.Basic` 71, `Order.GaloisConnection.Defs` 62,
+  `Order.CompleteLattice.Lemmas` 44, `Order.BooleanAlgebra.Defs` 11. Lean
+  verifies the 294, and 309 of the 310: `WithTop.le_coe`'s `≤` at
+  `WithTop α` of an `o : Option α` prints `o ≤ …`, which Lean reads at
+  `Option α`.
+
 **Remaining:**
 - 0.116.0's sole-instance rule, and 0.117.0's inner-type check, do not
   see an explicit `(c : C α)` of a class no extern has named as one (an

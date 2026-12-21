@@ -142,6 +142,33 @@ proof exists_infinite_primes:
     }
   });
 
+  test('a binder named as an outer one is primed, never shadowing '
+      '(0.122.0)', () {
+    // In an import the clash comes from an ascribed type, an extern's own,
+    // whose binder is named as one of the theorem's (`bddAbove_pi`'s
+    // `Function.eval`); here the source itself shadows, which gives the
+    // printer the same IR names.
+    const src = 'theorem t(x ∈ ℕ): (∀ x ∈ ℕ: x > 1 → x ≥ 1) ∧ x = x';
+    final m = moduleNamed(compileOne(src), 'M');
+    final t = m.decls.whereType<IrTheorem>().single;
+    final printed = const ImportPrinter().print(
+      ImportedModule(
+        module: 'M',
+        externs: const [],
+        theorems: [t.withProof(const IrTacticProof('rfl'))],
+        hashes: m.hashes,
+        problems: const [],
+        origins: const {},
+      ),
+    );
+    // The inner binder and its uses are primed; the outer one's are not.
+    expect(printed, contains("∀ x' > 1: x' ≥ 1"));
+    expect(printed, contains('x = x'));
+    final again = compileSources({'proj/M.prooflang': printed});
+    expectClean(again);
+    expect(moduleNamed(again, 'M').hashes[t.ref], m.hashes[t.ref]);
+  });
+
   test('implicits nothing fixes are named where no type can be ascribed '
       '(0.86.0)', () {
     // `Elim`'s family `α` is fixed by no explicit argument it is applied
