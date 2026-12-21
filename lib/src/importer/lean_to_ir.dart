@@ -2958,14 +2958,17 @@ final class LeanToIr {
     // A class-typed implicit nothing explicit fixes is left to Lean as an
     // instance is (since 0.104.0, [_implicitInstances]).
     final implicitInstances = known == null && std == null
-        ? _implicitInstances(head.name, ref, explicit, s)
-        : const <int>{};
+        ? _implicitInstances(head.name, ref, explicit, stated, s)
+        : const <int, bool>{};
     for (var i = 0; i < explicit.length; i++) {
       final isInstance =
           (i < instances.length && instances[i]) ||
-          implicitInstances.contains(i);
+          implicitInstances.containsKey(i);
       final hole = isInstance && !stated.contains(i);
-      if (hole) _refuseClassicalInstance(head.name, explicit[i]);
+      // Not one a stated instance's type gives: nothing is searched for.
+      if (hole && !(implicitInstances[i] ?? false)) {
+        _refuseClassicalInstance(head.name, explicit[i]);
+      }
       fn = IrApp(fn, hole ? const IrHole() : _term(explicit[i], s));
     }
     if (known == null &&
@@ -3221,8 +3224,16 @@ final class LeanToIr {
   ///
   /// A classical instance (`Classical.propDecidable p`) is one search does
   /// not find either ([_refuseClassicalInstance]). For [_statedInstances].
+  ///
+  /// A class argument at a class-typed implicit parameter of the extern
+  /// ([ref]) that nothing the reprint states fixes ([_fixedOf]) is not
+  /// compared (since 0.123.0): `OrderTop.toTop {α} {inst : LE α} [self :
+  /// OrderTop α]` prints no `inst`, so `A : OrderTop α` at one `LE α` and
+  /// `B : OrderTop α` at another both fit its `self`
+  /// (`OrderTop.ext_top`, whose `⊤`s read alike).
   String? _externInstanceMissed(
     String lean,
+    ConstRef ref,
     List<LeanExpr> args,
     int i,
     _Scope s,
@@ -3232,13 +3243,15 @@ final class LeanToIr {
         .firstOrNull;
     if (classical != null) return '$lean at a classical instance ($classical)';
     final c = export.constants[lean];
-    LeanExpr? binderType;
+    // The extern's Lean binders, up to the instance's.
+    final leanBinders = <LeanPi>[];
     var t = c?.type;
-    for (var k = 0; k <= i && t is LeanPi; k++) {
-      if (k == i) binderType = t.type;
+    while (t is LeanPi && leanBinders.length <= i) {
+      leanBinders.add(t);
       t = t.body;
     }
-    if (binderType == null) return null;
+    if (leanBinders.length <= i) return null;
+    final binderType = leanBinders[i].type;
     final (classHead, classArgs) = _leanSpine(binderType);
     if (classHead is! LeanConst ||
         _subsingletonClasses.contains(classHead.name)) {
@@ -3252,13 +3265,24 @@ final class LeanToIr {
     }
     if (_isPropClassNamed(classHead.name)) return null;
     // The class's arguments, each the extern's parameter `index` places
-    // before the instance, at this application.
-    final carriers = <IrTerm>[];
+    // before the instance, at this application; null where the reprint
+    // does not tell it (any competitor's argument fits there).
+    final fixed = _fixedOf(ref);
+    final carriers = <IrTerm?>[];
     for (final a in classArgs) {
       if (a is! LeanBVar) return null;
       final j = i - 1 - a.index;
       if (j < 0) return null;
-      carriers.add(_term(args[j], s));
+      final (parameterHead, _) = _leanSpine(leanBinders[j].type);
+      final untold =
+          fixed != null &&
+          j < fixed.length &&
+          !fixed[j] &&
+          (leanBinders[j].info == LeanBinderInfo.implicit ||
+              leanBinders[j].info == LeanBinderInfo.strictImplicit) &&
+          parameterHead is LeanConst &&
+          _exportedClasses.contains(parameterHead.name);
+      carriers.add(untold ? null : _term(args[j], s));
     }
     // The binders the instance argument itself uses (it is one of them).
     final used = <int>{};
@@ -3302,7 +3326,7 @@ final class LeanToIr {
       if (head is! IrConst || binderArgs.length < carriers.length) continue;
       var same = true;
       for (var a = 0; a < carriers.length && same; a++) {
-        same = binderArgs[a] == carriers[a];
+        same = carriers[a] == null || binderArgs[a] == carriers[a];
       }
       if (!same) continue;
       final prelude = Prelude.byRef(head.ref);
@@ -3354,7 +3378,7 @@ final class LeanToIr {
     final stated = <int>{};
     for (var i = 0; i < args.length && i < infos.length; i++) {
       if (infos[i] != BinderInfo.instance) continue;
-      if (_externInstanceMissed(lean, args, i, s) == null) continue;
+      if (_externInstanceMissed(lean, ref, args, i, s) == null) continue;
       // This one, and the instances before it in its run.
       for (var j = i; j >= 0 && infos[j] != BinderInfo.explicit; j--) {
         if (infos[j] == BinderInfo.instance) stated.add(j);
@@ -3381,11 +3405,20 @@ final class LeanToIr {
   /// by unification only. A local too (`inst` of `[inst : Min α]`): the
   /// elaborator leaves the implicit to Lean all the same, whose search
   /// finds the local. Not where search may miss the one Lean's term has
-  /// ([_externInstanceMissed]): that stays stated, as before. For [_app].
-  Set<int> _implicitInstances(
+  /// ([_externInstanceMissed]): that stays stated, as before; unless (since
+  /// 0.123.0) a later instance argument that mentions it is itself in
+  /// [stated] ([_statedInstances]), whose type gives it to Lean by
+  /// unification, no search made (`OrderTopToTop{A}`'s `LE α`, `A`'s own).
+  /// Where that type, as the IR has it, mentions the implicit (a class that
+  /// takes it as an explicit parameter), the elaborator solves it from the
+  /// stated instance, so it is no hole. Each position maps to whether a
+  /// stated instance gives it (no search, so a classical one is not
+  /// refused). For [_app].
+  Map<int, bool> _implicitInstances(
     String lean,
     ConstRef ref,
     List<LeanExpr> args,
+    Set<int> stated,
     _Scope s,
   ) {
     final definitionParams = _definitionParams[ref];
@@ -3407,7 +3440,7 @@ final class LeanToIr {
     }
     if (leanBinders.length != params.length) return const {};
     final fixed = _fixedParameters(params, result);
-    final found = <int>{};
+    final found = <int, bool>{};
     for (var i = 0; i < args.length && i < params.length; i++) {
       final p = params[i];
       if (fixed[i] ||
@@ -3424,16 +3457,34 @@ final class LeanToIr {
       // Lean recovers it: a later instance binder's type, or the result,
       // mentions it (its bound variable there is `j - 1 - i`).
       var recovered = leanHasLooseBVar(leanResult, params.length - 1 - i);
-      for (var j = i + 1; j < params.length && !recovered; j++) {
-        recovered =
-            leanBinders[j].info == LeanBinderInfo.instImplicit &&
-            leanHasLooseBVar(leanBinders[j].type, j - 1 - i);
+      // By a stated instance's type: exactly, not by search ([given]); in
+      // the IR too, when the type there has it ([solved]).
+      var given = false;
+      var solved = false;
+      for (var j = i + 1; j < params.length; j++) {
+        if (leanBinders[j].info != LeanBinderInfo.instImplicit ||
+            !leanHasLooseBVar(leanBinders[j].type, j - 1 - i)) {
+          continue;
+        }
+        recovered = true;
+        if (!stated.contains(j)) continue;
+        given = true;
+        if (hasLooseBVar(params[j].binder.type, j - 1 - i)) solved = true;
       }
-      if (!recovered) continue;
-      if (_externInstanceMissed(lean, args, i, s) != null) continue;
-      found.add(i);
+      if (!recovered || solved) continue;
+      if (!given && _externInstanceMissed(lean, ref, args, i, s) != null) {
+        continue;
+      }
+      found[i] = given;
     }
     return found;
+  }
+
+  /// [_fixedParameters] of the extern [ref]; null for a definition, whose
+  /// result type is not known here. For [_externInstanceMissed].
+  List<bool>? _fixedOf(ConstRef ref) {
+    final extern = _externs.where((e) => e.ref == ref).firstOrNull;
+    return extern == null ? null : _fixedParameters(extern.params, extern.type);
   }
 
   /// Which of [params] (with the [result] type under them all) the

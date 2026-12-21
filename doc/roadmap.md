@@ -886,6 +886,16 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `WithTop α` of an `o : Option α` prints `o ≤ …`, which Lean reads at
   `Option α`.
 
+**Done in 0.123.0:**
+- `OrderBot.ext_bot` and `OrderTop.ext_top` (left out in 0.120.0), so
+  `Order.BoundedOrder.Basic` has every theorem written, 116. The
+  importer: a class argument at an extern's class-typed implicit parameter
+  that nothing printed fixes (`OrderTop.toTop`'s `{LE α}`) is not
+  compared between competing binders, so `A` and `B : OrderTop α` at two
+  orders are each stated (`OrderTopToTop{A}`); and that implicit is left
+  to Lean, which has it from the stated instance's type. 5338 theorems
+  across 39 modules.
+
 **Remaining:**
 - 0.116.0's sole-instance rule, and 0.117.0's inner-type check, do not
   see an explicit `(c : C α)` of a class no extern has named as one (an

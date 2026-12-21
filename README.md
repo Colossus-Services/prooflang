@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.122.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.123.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -76,7 +76,7 @@ Version 0.122.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   `Fin`, embeddings, sets, finite sets, their
   images, products, indexed unions and intersections and functions on
   them, options, sums, sigma types,
-  iteration and logic included, 5336
+  iteration and logic included, 5338
   theorems, each kernel-verified through the
   generated Lean).
 - **Phase 5, proof automation:** structured `have` proofs, `calc` chains,

@@ -1,3 +1,22 @@
+## 0.123.0
+
+`Order.BoundedOrder.Basic` imports whole: 5338 theorems across 39
+modules (5336 before), each verified by Lean.
+
+- **Two instances of a class at two orders compete** (the importer):
+  `OrderBot.ext_bot` and `OrderTop.ext_top` import, 116 theorems of
+  `Mathlib.Order.BoundedOrder.Basic`, every one written. Their `A :
+  OrderTop α` and `B : OrderTop α` are at different `LE α`, which
+  `OrderTop.toTop` takes as an implicit argument the printed form does
+  not show; the importer told them apart by it, left both to search, and
+  both `⊤`s read alike. Such an argument is no longer compared, so each
+  is stated: `TopTop{(OrderTopToTop{A}: Top(α))} =
+  TopTop{(OrderTopToTop{B}: Top(α))}`.
+- **A stated instance gives its class's hidden arguments** (the
+  importer): the `LE α` of `OrderTopToTop{A}` is left to Lean, which has
+  it from `A`'s type, where it was kept as a term the reprint could not
+  say.
+
 ## 0.122.0
 
 The 38th and 39th modules: 5336 theorems across 39 modules (5177
