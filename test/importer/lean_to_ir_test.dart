@@ -1849,27 +1849,78 @@ void main() {
       // more than `Bot α`, and was not compared, so both sides read `⊥`,
       // left to search, which takes one instance for both. With [chain],
       // `A : Foo.BOrd α l` instead, the left `⊥` projected through
-      // `Foo.BOrd.toOBot A` (`BoundedOrder.toOrderBot`'s chain).
-      ImportedModule imported({bool chain = false}) {
+      // `Foo.BOrd.toOBot A` (`BoundedOrder.toOrderBot`'s chain). With
+      // [orders], `B : Foo.OBot α m` at a second `[m : LE α]`, and
+      // `Foo.OBot.toBot`'s `l` implicit, as Lean's projections take it.
+      // With [instanceOrder], the classes take `[l : LE α]` as an instance
+      // (`OrderBot α [LE α]`), which ProofLang does not print, not `(l : LE
+      // α)`.
+      ImportedModule imported({
+        bool chain = false,
+        bool orders = false,
+        bool instanceOrder = false,
+        // With [orders]: `A` at the order `Classical.ord α`, not at `l`.
+        bool classicalOrder = false,
+      }) {
         final bot = c('Bot', [one]);
         final oBot = c('Foo.OBot');
         final bOrd = c('Foo.BOrd');
-        Object botVia(Object inst) => app(c('Bot.bot', [one]), [
-          bvar(3),
-          app(c('Foo.OBot.toBot'), [bvar(3), bvar(2), inst]),
-        ]);
+        final le = c('LE', [one]);
+        Object botAt(int alpha, Object order, Object inst) =>
+            app(c('Bot.bot', [one]), [
+              bvar(alpha),
+              app(c('Foo.OBot.toBot'), [bvar(alpha), order, inst]),
+            ]);
+        Object botVia(Object inst) => botAt(3, bvar(2), inst);
+        // `A`'s order, under [depth] binders after `α l`.
+        Object firstOrder(int depth) => classicalOrder
+            ? app(c('Classical.ord'), [bvar(depth + 1)])
+            : bvar(depth);
         // `{α : Type} → [l : LE α] → [self : C α l] → R`, [result] under
-        // `α l self`.
-        Object projection(Object cls, Object result) => pi(
+        // `α l self`, `l` bound as [order] says.
+        Object projection(
+          Object cls,
+          Object result, [
+          String order = 'instImplicit',
+        ]) => pi(
           'α',
           type,
           pi(
             'l',
-            app(c('LE', [one]), [bvar(0)]),
+            app(le, [bvar(0)]),
             pi('self', app(cls, [bvar(1), bvar(0)]), result, 'instImplicit'),
-            'instImplicit',
+            order,
           ),
           'implicit',
+        );
+        // ∀ (α : Type) [l : LE α] (A : Foo.OBot α l) [m : LE α]
+        //   (B : Foo.OBot α m), ⊥ (of A) = ⊥ (of B)
+        Object twoOrders() => pi(
+          'α',
+          type,
+          pi(
+            'l',
+            app(le, [bvar(0)]),
+            pi(
+              'A',
+              app(oBot, [bvar(1), firstOrder(0)]),
+              pi(
+                'm',
+                app(le, [bvar(2)]),
+                pi(
+                  'B',
+                  app(oBot, [bvar(3), bvar(0)]),
+                  app(c('Eq', [one]), [
+                    bvar(4),
+                    botAt(4, firstOrder(3), bvar(2)),
+                    botAt(4, bvar(1), bvar(0)),
+                  ]),
+                ),
+                'instImplicit',
+              ),
+            ),
+            'instImplicit',
+          ),
         );
         // `(α : Type) → LE α → Type`, a mixin class.
         Object mixin(String name) => {
@@ -1877,83 +1928,98 @@ void main() {
           'kind': 'inductive',
           'module': 'Foo.Defs',
           'levelParams': <String>[],
-          'type': pi('α', type, pi('l', app(c('LE', [one]), [bvar(0)]), type)),
-        };
-        return LeanToIr(
-          export(
+          'type': pi(
+            'α',
+            type,
             pi(
-              'α',
+              'l',
+              app(le, [bvar(0)]),
               type,
+              instanceOrder ? 'instImplicit' : 'default',
+            ),
+          ),
+        };
+        Object oneOrder() => pi(
+          'α',
+          type,
+          pi(
+            'l',
+            app(le, [bvar(0)]),
+            pi(
+              'A',
+              app(chain ? bOrd : oBot, [bvar(1), bvar(0)]),
               pi(
-                'l',
-                app(c('LE', [one]), [bvar(0)]),
-                pi(
-                  'A',
-                  app(chain ? bOrd : oBot, [bvar(1), bvar(0)]),
-                  pi(
-                    'B',
-                    app(oBot, [bvar(2), bvar(1)]),
-                    app(c('Eq', [one]), [
-                      bvar(3),
-                      botVia(
-                        chain
-                            ? app(c('Foo.BOrd.toOBot'), [
-                                bvar(3),
-                                bvar(2),
-                                bvar(1),
-                              ])
-                            : bvar(1),
-                      ),
-                      botVia(bvar(0)),
-                    ]),
+                'B',
+                app(oBot, [bvar(2), bvar(1)]),
+                app(c('Eq', [one]), [
+                  bvar(3),
+                  botVia(
+                    chain
+                        ? app(c('Foo.BOrd.toOBot'), [bvar(3), bvar(2), bvar(1)])
+                        : bvar(1),
                   ),
-                ),
-                'instImplicit',
+                  botVia(bvar(0)),
+                ]),
               ),
             ),
-            [
-              mixin('Foo.BOrd'),
-              // Foo.BOrd.toOBot : {α} → [l : LE α] → [self : Foo.BOrd α l]
-              //   → Foo.OBot α l
-              {
-                'name': 'Foo.BOrd.toOBot',
-                'kind': 'definition',
-                'module': 'Foo.Defs',
-                'levelParams': <String>[],
-                'type': projection(bOrd, app(oBot, [bvar(2), bvar(1)])),
-              },
-              {
-                'name': 'Bot',
-                'kind': 'inductive',
-                'module': 'Mathlib.Order.Notation',
-                'levelParams': ['u'],
-                'type': pi('α', type, type),
-              },
-              // Bot.bot : {α : Type} → [self : Bot α] → α
-              {
-                'name': 'Bot.bot',
-                'kind': 'definition',
-                'module': 'Mathlib.Order.Notation',
-                'levelParams': ['u'],
-                'type': pi(
-                  'α',
-                  type,
-                  pi('self', app(bot, [bvar(0)]), bvar(1), 'instImplicit'),
-                  'implicit',
-                ),
-              },
-              mixin('Foo.OBot'),
-              // Foo.OBot.toBot : {α} → [l : LE α] → [self : Foo.OBot α l]
-              //   → Bot α
-              {
-                'name': 'Foo.OBot.toBot',
-                'kind': 'definition',
-                'module': 'Foo.Defs',
-                'levelParams': <String>[],
-                'type': projection(oBot, app(bot, [bvar(2)])),
-              },
-            ],
+            'instImplicit',
           ),
+        );
+        return LeanToIr(
+          export(orders ? twoOrders() : oneOrder(), [
+            // Classical.ord : (α : Type) → LE α
+            {
+              'name': 'Classical.ord',
+              'kind': 'definition',
+              'module': 'Foo.Defs',
+              'levelParams': <String>[],
+              'type': pi('α', type, app(le, [bvar(0)])),
+            },
+            mixin('Foo.BOrd'),
+            // Foo.BOrd.toOBot : {α} → [l : LE α] → [self : Foo.BOrd α l]
+            //   → Foo.OBot α l
+            {
+              'name': 'Foo.BOrd.toOBot',
+              'kind': 'definition',
+              'module': 'Foo.Defs',
+              'levelParams': <String>[],
+              'type': projection(bOrd, app(oBot, [bvar(2), bvar(1)])),
+            },
+            {
+              'name': 'Bot',
+              'kind': 'inductive',
+              'module': 'Mathlib.Order.Notation',
+              'levelParams': ['u'],
+              'type': pi('α', type, type),
+            },
+            // Bot.bot : {α : Type} → [self : Bot α] → α
+            {
+              'name': 'Bot.bot',
+              'kind': 'definition',
+              'module': 'Mathlib.Order.Notation',
+              'levelParams': ['u'],
+              'type': pi(
+                'α',
+                type,
+                pi('self', app(bot, [bvar(0)]), bvar(1), 'instImplicit'),
+                'implicit',
+              ),
+            },
+            mixin('Foo.OBot'),
+            // Foo.OBot.toBot : {α} → [l : LE α] → [self : Foo.OBot α l]
+            //   → Bot α
+            {
+              'name': 'Foo.OBot.toBot',
+              'kind': 'definition',
+              'module': 'Foo.Defs',
+              'levelParams': <String>[],
+              'type': projection(
+                oBot,
+                app(bot, [bvar(2)]),
+                orders ? 'implicit' : 'instImplicit',
+              ),
+            },
+          ]),
           module: 'X',
         ).convert();
       }
@@ -1974,6 +2040,39 @@ void main() {
         expect(outcome.mismatches, isEmpty, reason: outcome.source);
         expect(outcome.source, isNot(contains('(BotBot: α) = (BotBot: α)')));
         expect(outcome.source, contains('BotBot{'));
+      });
+
+      // `OrderBot.ext_bot`: `A` at `l` and `B` at `m` were told apart by the
+      // order, which `Foo.OBot.toBot` does not print: both `⊥`s read
+      // `BotBot{(FooOBotToBot: …)}`. Stated, the order is left to Lean where
+      // the class does not print it either (as Mathlib's), and is what `A`'s
+      // type says where it does.
+      for (final instanceOrder in [true, false]) {
+        test('at another order, the class taking it as '
+            '${instanceOrder ? 'an instance' : 'an explicit parameter'}: '
+            'each stated (0.123.0)', () {
+          final r = imported(orders: true, instanceOrder: instanceOrder);
+          expect(r.problems, isEmpty);
+          final outcome = importAndCheck(r);
+          expect(outcome.mismatches, isEmpty, reason: outcome.source);
+          expect(outcome.source, contains('FooOBotToBot{A}'));
+          expect(outcome.source, contains('FooOBotToBot{B}'));
+        });
+      }
+
+      test('a classical order the stated instance gives is not refused '
+          '(review of 0.123.0)', () {
+        // Lean has `Foo.OBot.toBot{A}`'s order from `A`'s type, which states
+        // it: no search is made, so none can miss it.
+        final r = imported(
+          orders: true,
+          instanceOrder: true,
+          classicalOrder: true,
+        );
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('FooOBotToBot{A}'));
       });
     });
 
