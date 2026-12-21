@@ -479,6 +479,14 @@ void main() {
     // Since 0.122.0, the 39th module: `sSup`, `sInf`, `iSup`, `iInf` and
     // complete lattices. Every theorem.
     'Mathlib.Order.CompleteLattice.Defs': (theorems: 58, definitions: 6),
+    // Since 0.124.0, the 40th module: the lemmas of complete lattices
+    // (`le_iSup`, `iSup_comm`, `sSup_image`, …). No theorem refused.
+    'Mathlib.Order.CompleteLattice.Basic': (theorems: 294, definitions: 4),
+    // Since 0.124.0, the 41st module: `WithBot α` and `WithTop α`, an order
+    // with a bottom or top added. No theorem refused; `WithTop.le_coe`'s
+    // `o ≤ ↑a`, `o : Option α` compared at `WithTop α`, states that order's
+    // instance.
+    'Mathlib.Order.WithBot': (theorems: 310, definitions: 12),
   };
 
   group('round trip', skip: skip, () {

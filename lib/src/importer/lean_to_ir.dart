@@ -1266,6 +1266,10 @@ final class LeanToIr {
   /// `x.le`), which is `le{i}`. Null where search finds it (the operator,
   /// as before), [head] has no such form, or it is applied past its four
   /// (`Pi.sup_apply`'s `(f ⊔ g) i`: an extern, as before).
+  ///
+  /// Also where search finds [i] at `α`, but Lean would read the written
+  /// `≤` or `<` at another type (since 0.124.0, [_readsAtAnotherType]): the
+  /// instance's type then says which.
   IrTerm? _atStatedInstance(String head, List<LeanExpr> args, _Scope s) {
     final (form, providers) = _instanceFormsByLean[head] ?? (null, null);
     if (form == null || args.length < 2 || args.length > 4) return null;
@@ -1285,11 +1289,97 @@ final class LeanToIr {
           (head == 'LE.le' || head == 'LT.lt') &&
           _orderInstanceRebuilt(args[1], args[0], s),
     );
-    if (missed == null) return null;
+    // Not `max`, `min`: calls, whose arguments are ascribed the type they
+    // are at (`min((a: Complementeds(α)), …)`).
+    final relation = head == 'LE.le' || head == 'LT.lt';
+    if (missed == null && !(relation && _readsAtAnotherType(args, s))) {
+      return null;
+    }
     return mkApps(IrConst(form.ref), [
       carrier,
       for (final a in args.skip(1)) _term(a, s),
     ]);
+  }
+
+  /// Whether Lean would read the order relation applied to [args] (`α`, its
+  /// instance, then its operands) at another type than `α` once written
+  /// `a ≤ b`: at the first operand's own type, when that is headed by
+  /// another constant (since 0.124.0). `WithTop.le_coe`'s `o ≤ ↑a`, for `o :
+  /// Option α`, compares at `WithTop α`, which unfolds to `Option α` but
+  /// has another order; written out, it is `Option α`'s, and Lean's check
+  /// rejected the import. For [_atStatedInstance].
+  ///
+  /// Only a first operand whose type is read off its head
+  /// ([_ownTypeHead]); any other is taken to be at `α`, as before.
+  bool _readsAtAnotherType(List<LeanExpr> args, _Scope s) {
+    if (args.length != 4) return false;
+    final (at, _) = _leanSpine(args[0]);
+    final own = _ownTypeHead(args[2], s);
+    if (at is! LeanConst || own == null || own == at.name) return false;
+    final atReduced = _reducedHead(at.name);
+    final ownReduced = _reducedHead(own);
+    return atReduced != null && ownReduced != null && atReduced != ownReduced;
+  }
+
+  /// The constant heading what the type former [name] is reducibly: itself,
+  /// or through `@[reducible]` definitions the head of their value
+  /// (`Subtype` of `Set.Elem`), which Lean's instance search sees through,
+  /// so an order at one is the other's. Null when that is no constant (a
+  /// function type), or the value is not exported. For
+  /// [_readsAtAnotherType].
+  String? _reducedHead(String name) {
+    final seen = <String>{};
+    var at = name;
+    while (true) {
+      final c = export.constants[at];
+      if (c == null || !c.reducible) return at;
+      if (!seen.add(at)) return null;
+      var value = c.value;
+      while (value is LeanLam) {
+        value = value.body;
+      }
+      if (value == null) return null;
+      final (head, _) = _leanSpine(value);
+      if (head is! LeanConst) return null;
+      at = head.name;
+    }
+  }
+
+  /// The Lean name of the constant heading [e]'s own type, as its head
+  /// declares it: a variable's binder type, or a constant's exported result
+  /// type (`WithTop` of `WithTop.some a`), past the arguments given. Null
+  /// when the type is headed by no constant (`α`, a function type, an
+  /// operator's `γ`), or [e] is another term. For [_readsAtAnotherType].
+  String? _ownTypeHead(LeanExpr e, _Scope s) {
+    final (head, args) = _leanSpine(e);
+    switch (head) {
+      case LeanBVar(:final index):
+        var type = s.typeOf(index);
+        for (var i = 0; i < args.length; i++) {
+          if (type is! IrPi) return null;
+          type = type.body;
+        }
+        final (typeHead, _) = appSpine(type);
+        if (typeHead is! IrConst) return null;
+        // The constant's name, as [LeanConst] has it (`Nat`, not `ℕ`).
+        return Prelude.byRef(typeHead.ref)?.leanConstant ??
+            _leanNameOfExtern(typeHead.ref) ??
+            _definitionByLean.entries
+                .where((d) => d.value == typeHead.ref)
+                .firstOrNull
+                ?.key;
+      case LeanConst(:final name):
+        var type = export.constants[name]?.type;
+        for (var i = 0; i < args.length; i++) {
+          if (type is! LeanPi) return null;
+          type = type.body;
+        }
+        if (type == null) return null;
+        final (typeHead, _) = _leanSpine(type);
+        return typeHead is LeanConst ? typeHead.name : null;
+      default:
+        return null;
+    }
   }
 
   /// Whether the extern [ref] is a class whose instances are proofs (its
@@ -2734,6 +2824,13 @@ final class LeanToIr {
         return _atStatedInstance(head.name, args, s) ?? bin(IrBinaryOp.le, 4);
       case 'LT.lt':
         return _atStatedInstance(head.name, args, s) ?? bin(IrBinaryOp.lt, 4);
+      // No form at an explicit instance, so refused where Lean would read
+      // the written relation at another type (since 0.124.0).
+      case 'GE.ge' || 'GT.gt' when _readsAtAnotherType(args, s):
+        throw _Unsupported(
+          '${head.name} at another type than its first operand\'s own: which '
+          'one is not stated in ProofLang',
+        );
       case 'GE.ge':
         return bin(IrBinaryOp.ge, 4);
       case 'GT.gt':

@@ -1,3 +1,22 @@
+## 0.124.0
+
+The 40th and 41st modules: 5942 theorems across 41 modules (5338
+across 39), each verified by Lean.
+
+- **`Mathlib.Order.CompleteLattice.Basic` joins the round-trip suite** (the
+  40th module): the lemmas of suprema and infima in complete lattices,
+  294 theorems and 4 definitions, none refused.
+- **`Mathlib.Order.WithBot` joins the round-trip suite** (the 41st module):
+  orders with a bottom or a top added, 310 theorems and 12 definitions,
+  none refused.
+- **An order compared at a synonym of its operand's type is stated** (the
+  importer): `WithTop.le_coe` compares `o : Option α` at `WithTop α`,
+  which unfolds to `Option α` but has another order. It printed `o ≤ …`,
+  which reads at `Option α`'s: the self-check accepted it, and Lean
+  rejected it. It is now `le{(WithTopInstLE: LE(WithTop(α)))}(o, …)`, its
+  operands ascribed too; a `≥` or `>` so compared, which has no such form,
+  is refused.
+
 ## 0.123.0
 
 `Order.BoundedOrder.Basic` imports whole: 5338 theorems across 39

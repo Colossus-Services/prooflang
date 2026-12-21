@@ -896,7 +896,21 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   to Lean, which has it from the stated instance's type. 5338 theorems
   across 39 modules.
 
+**Done in 0.124.0:**
+- The 40th and 41st modules, `Order.CompleteLattice.Basic` (suprema and
+  infima, 294 theorems) and `Order.WithBot` (`WithBot`, `WithTop`, 310
+  theorems), none refused. The importer: `≤` or `<` at a type headed by
+  another constant than its first operand's own
+  (`WithTop.le_coe`'s `o : Option α` at `WithTop α`) states its instance,
+  since written plainly Lean reads it at the operand's; `≥` and `>` there
+  are refused. A reducible synonym (`Set.Elem s`, a `Subtype`) is no other
+  type, as for Lean's instance search. 5942 theorems across 41 modules.
+
 **Remaining:**
+- the self-check does not see an order relation read at a synonym of the
+  type it compares at (0.124.0's `WithTop.le_coe`): the importer states
+  the instance where the first operand's type shows it (a variable's or a
+  constant's), and any other operand is left to Lean's check
 - 0.116.0's sole-instance rule, and 0.117.0's inner-type check, do not
   see an explicit `(c : C α)` of a class no extern has named as one (an
   instance binder `[c : C α]` counts, whatever `C`); an extern class's
