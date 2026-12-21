@@ -103,6 +103,9 @@ proof exists_infinite_primes:
       // Not rewritten: the bound is an expression whose type is not
       // provable from its shape, so the condition stays in the body.
       'theorem t(n ∈ ℤ): ∀ x ∈ ℤ: x ≥ n + 1 → x ≥ n',
+      // A finite set's builder is the prelude's `filter`, which has no name
+      // to be called by: printed back as the builder (0.121.0).
+      'theorem t(S: Finset(ℕ)): {x ∈ S | x > 1} = {x ∈ S | x > 1}',
     ]) {
       test(src, () {
         final c = compileOne(src);

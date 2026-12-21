@@ -461,6 +461,18 @@ void main() {
     // `BoundedOrderHom.mk.sizeOf_spec`, whose proof fields' sizes do not
     // read back.
     'Mathlib.Order.Hom.Bounded': (theorems: 96, definitions: 4),
+    // Since 0.121.0, the 36th module: intervals (`Set.Icc`, `Set.Ico`,
+    // `Set.Ioi`, …) and their membership, emptiness and inclusions. Every
+    // theorem written (Lean's 10 more are generated `inst…` instances,
+    // `Set.instNoMaxOrderElemIci` and the like).
+    'Mathlib.Order.Interval.Set.Basic': (theorems: 277, definitions: 8),
+    // Since 0.121.0, the 37th module: finite sets (`Set.Finite`,
+    // `Set.Infinite`, `Set.toFinset`); `toFinset_setOf`'s `Finset.filter`
+    // printed as `{x ∈ univ | p(x)}`. Not `Multiset.finite_toSet`,
+    // `Multiset.finite_toSet_toFinset` (`{x | x ∈ s}` at a multiset `s`),
+    // nor `Set.Finite.subtypeEquivToFinset_apply_coe` and its `symm` (an
+    // `Equiv` between subtypes, coerced).
+    'Mathlib.Data.Set.Finite.Basic': (theorems: 155, definitions: 10),
   };
 
   group('round trip', skip: skip, () {

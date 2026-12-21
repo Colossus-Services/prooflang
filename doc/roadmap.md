@@ -848,6 +848,25 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   ProofLang spelling (a local applied to an implicit argument no explicit
   one follows).
 
+**Done in 0.121.0:**
+- The 36th and 37th modules, `Order.Interval.Set.Basic` (intervals
+  `Set.Icc`, `Set.Ioi`, …, 277 theorems, every one written: Lean's other
+  10 are generated `inst…` instances, `Set.instNoMaxOrderElemIci` and
+  the like) and `Data.Set.Finite.Basic` (finite sets, `Set.toFinset`, 155
+  theorems: every one written but the 4 below; Lean's 2 `congr_simp`
+  lemmas and 2 generated instances are not written). The printer:
+  Lean's `Finset.filter (fun x => P) s`, the prelude's `filter`, which
+  has no name to be called by, is the builder
+  `{x ∈ s | P}`, which the elaborator reads back as that filter
+  (`Set.Finite.toFinset_setOf`, `toFinset_ofPred`). 5177 theorems across
+  37 modules.
+- Left out: `Multiset.finite_toSet`, `Multiset.finite_toSet_toFinset`
+  (`{x | x ∈ s}` at a multiset `s`: the checker reads `∈` as at a set),
+  `Set.Finite.subtypeEquivToFinset_apply_coe` and its `symm` (an `Equiv`
+  between subtypes, coerced, does not read back).
+- Measured for the next modules: `Order.Bounds.Image` 101 of 101,
+  `Order.CompleteLattice.Defs` 58 of 58.
+
 **Remaining:**
 - 0.116.0's sole-instance rule, and 0.117.0's inner-type check, do not
   see an explicit `(c : C α)` of a class no extern has named as one (an
