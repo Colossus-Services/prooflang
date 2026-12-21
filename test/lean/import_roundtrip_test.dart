@@ -473,6 +473,12 @@ void main() {
     // nor `Set.Finite.subtypeEquivToFinset_apply_coe` and its `symm` (an
     // `Equiv` between subtypes, coerced).
     'Mathlib.Data.Set.Finite.Basic': (theorems: 155, definitions: 10),
+    // Since 0.122.0, the 38th module: bounds of images under monotone and
+    // antitone maps, of binary images, products and Π types. Every theorem.
+    'Mathlib.Order.Bounds.Image': (theorems: 101, definitions: 0),
+    // Since 0.122.0, the 39th module: `sSup`, `sInf`, `iSup`, `iInf` and
+    // complete lattices. Every theorem.
+    'Mathlib.Order.CompleteLattice.Defs': (theorems: 58, definitions: 6),
   };
 
   group('round trip', skip: skip, () {

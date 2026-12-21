@@ -378,15 +378,15 @@ final class ImportPrinter {
     bool explicit = false,
   }) {
     final domain = _expr(type, scope);
-    scope.push(name, type);
+    final names = [_id(scope.push(name, type))];
     if (implicit) {
-      return Binder(_s, [_id(name)], BinderKind.typed, domain, implicit: true);
+      return Binder(_s, names, BinderKind.typed, domain, implicit: true);
     }
     if (explicit) {
-      return Binder(_s, [_id(name)], BinderKind.typed, domain, explicit: true);
+      return Binder(_s, names, BinderKind.typed, domain, explicit: true);
     }
     final kind = _isNumberType(type) ? BinderKind.membership : BinderKind.typed;
-    return Binder(_s, [_id(name)], kind, domain);
+    return Binder(_s, names, kind, domain);
   }
 
   /// [call] (the printed application of [head] to [args]) with its type
@@ -759,12 +759,13 @@ final class ImportPrinter {
           // `p` would read back as `λ x ↦ p(x)`.
           if (shown case [IrLam(:final binder, :final body), final bound]
               when ref == Prelude.filter.ref) {
-            final inner = scope.copy()..push(binder.name, binder.type);
+            final inner = scope.copy();
+            final name = inner.push(binder.name, binder.type);
             return SetBuilderExpr(
               _s,
               Binder(
                 _s,
-                [_id(binder.name)],
+                [_id(name)],
                 BinderKind.membership,
                 _expr(bound, scope),
               ),
@@ -821,8 +822,8 @@ final class ImportPrinter {
         final Binder b;
         if (bound != null) {
           final set = _expr(bound, scope);
-          inner.push(binder.name, binder.type);
-          b = Binder(_s, [_id(binder.name)], BinderKind.membership, set);
+          final name = inner.push(binder.name, binder.type);
+          b = Binder(_s, [_id(name)], BinderKind.membership, set);
         } else {
           b = _binder(binder.name, binder.type, inner);
         }
@@ -834,13 +835,14 @@ final class ImportPrinter {
           when binder.info == BinderInfo.implicit ||
               binder.info == BinderInfo.strictImplicit:
         final domain = _expr(binder.type, scope);
-        final inner = scope.copy()..push(binder.name, binder.type);
+        final inner = scope.copy();
+        final name = inner.push(binder.name, binder.type);
         return DependentTypeExpr(
           _s,
           DependentKind.pi,
           Binder(
             _s,
-            [_id(binder.name)],
+            [_id(name)],
             BinderKind.typed,
             domain,
             implicit: true,
@@ -853,17 +855,12 @@ final class ImportPrinter {
       case IrPi(:final binder, :final body)
           when binder.info == BinderInfo.instance:
         final domain = _expr(binder.type, scope);
-        final inner = scope.copy()..push(binder.name, binder.type);
+        final inner = scope.copy();
+        final name = inner.push(binder.name, binder.type);
         return DependentTypeExpr(
           _s,
           DependentKind.pi,
-          Binder(
-            _s,
-            [_id(binder.name)],
-            BinderKind.typed,
-            domain,
-            instance: true,
-          ),
+          Binder(_s, [_id(name)], BinderKind.typed, domain, instance: true),
           _expr(body, inner),
         );
       case IrPi(:final binder, :final body):
@@ -882,11 +879,12 @@ final class ImportPrinter {
           );
         }
         final domain = _expr(binder.type, scope);
-        final inner = scope.copy()..push(binder.name, binder.type);
+        final inner = scope.copy();
+        final name = inner.push(binder.name, binder.type);
         return DependentTypeExpr(
           _s,
           DependentKind.pi,
-          Binder(_s, [_id(binder.name)], BinderKind.typed, domain),
+          Binder(_s, [_id(name)], BinderKind.typed, domain),
           _expr(body, inner),
         );
       // A recursive extern's unfolding (since 0.88.0): `match n:` with an
@@ -1393,7 +1391,9 @@ final class ImportPrinter {
       IrQuantKind.exists => Quantifier.exists,
       IrQuantKind.existsUnique => Quantifier.existsUnique,
     };
-    final inner = scope.copy()..push(q.binder.name, q.binder.type);
+    final inner = scope.copy();
+    // The name every form of the binder below is printed by.
+    final name = inner.push(q.binder.name, q.binder.type);
     // `∀ {x: α}:` / `∀ ⦃x: α⦄:` (since 0.77.0): Lean's binder information,
     // typed always, and never a binder predicate (`∀ x > 0` is explicit).
     final info = q.binder.info;
@@ -1403,7 +1403,7 @@ final class ImportPrinter {
       return QuantifierExpr(_s, quantifier, [
         Binder(
           _s,
-          [_id(q.binder.name)],
+          [_id(name)],
           BinderKind.typed,
           _expr(q.binder.type, scope),
           implicit: true,
@@ -1419,7 +1419,7 @@ final class ImportPrinter {
     if (q.bound == null && q.kind != IrQuantKind.existsUnique) {
       if (q.body case IrBinary(:final op, left: final cond, right: final rest)
           when op == join) {
-        final sugar = _conditionBinder(q.binder, cond, scope);
+        final sugar = _conditionBinder(name, q.binder.type, cond, scope);
         if (sugar != null) {
           return QuantifierExpr(_s, quantifier, [sugar], _expr(rest, inner));
         }
@@ -1440,7 +1440,7 @@ final class ImportPrinter {
           )
         : Binder(
             _s,
-            [_id(q.binder.name)],
+            [_id(name)],
             BinderKind.membership,
             _expr(q.bound!, scope),
           );
@@ -1448,9 +1448,15 @@ final class ImportPrinter {
   }
 
   /// `x ∈ S` or `x ⋈ e` — with `x` the variable just bound (BVar 0 in
-  /// [cond]) and S/e not mentioning it — as a binder, or null if [cond] is
-  /// not of that shape or the rewrite would change `x`'s type.
-  Binder? _conditionBinder(IrBinder x, IrTerm cond, _Scope outer) {
+  /// [cond]), printed as [name], of type [type], and S/e not mentioning it —
+  /// as a binder, or null if [cond] is not of that shape or the rewrite
+  /// would change `x`'s type. For [_quantifier].
+  Binder? _conditionBinder(
+    String name,
+    IrTerm type,
+    IrTerm cond,
+    _Scope outer,
+  ) {
     if (cond is! IrBinary) return null;
     bool isX(IrTerm t) => t is IrBVar && t.index == 0;
 
@@ -1475,7 +1481,7 @@ final class ImportPrinter {
     final e = shiftLooseBVars(eSide, -1);
 
     if (op == IrBinaryOp.mem) {
-      return Binder(_s, [_id(x.name)], BinderKind.membership, _expr(e, outer));
+      return Binder(_s, [_id(name)], BinderKind.membership, _expr(e, outer));
     }
     final relation = switch (op) {
       IrBinaryOp.lt => BinaryOperator.lt,
@@ -1494,10 +1500,10 @@ final class ImportPrinter {
       IrBVar(:final index) => outer.typeOf(index),
       _ => null,
     };
-    if (boundType == null || boundType != x.type) return null;
+    if (boundType == null || boundType != type) return null;
     return Binder(
       _s,
-      [_id(x.name)],
+      [_id(name)],
       BinderKind.relation,
       _expr(e, outer),
       relation: relation,
@@ -1570,9 +1576,22 @@ final class _Scope {
   ]) : _names = names ?? [],
        _types = types ?? [];
 
-  void push(String name, IrTerm type) {
-    _names.add(name);
+  /// Adds a binder and returns the name it is printed by: [name], primed
+  /// while an outer binder has it (since 0.122.0), so the printed ProofLang
+  /// never shadows. The importer's names are unique within a declaration
+  /// already; but a type [ImportPrinter._ascribed] prints is the extern's
+  /// own, whose binders may be named as the theorem's are (`bddAbove_pi`'s
+  /// `(FunctionEval(a): ((x: α) → π(x)) → π(a))` under its `x`). Every
+  /// binder the printer writes takes its name from here, as [nameOf] gives
+  /// its uses. `_` names nothing, so it stays.
+  String push(String name, IrTerm type) {
+    var fresh = name;
+    while (fresh != '_' && _names.contains(fresh)) {
+      fresh = "$fresh'";
+    }
+    _names.add(fresh);
     _types.add(type);
+    return fresh;
   }
 
   _Scope copy() => _Scope(
