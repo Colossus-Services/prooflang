@@ -2131,6 +2131,132 @@ void main() {
       expect(printed, isNot(contains('(FooEmpty: Set(α))')));
     });
 
+    group("an order compared at a synonym of its operand's type (0.124.0)", () {
+      // ∀ (α : Type) [i : LE α] (o : Foo.Opt α) (t : Foo.Top α),
+      //   @op (Foo.Top α) (Foo.instLE α i) o t
+      // with `Foo.Top α := Foo.Opt α` and its own order (`WithTop.le_coe`'s
+      // `o ≤ ↑a`, `o : Option α`). `o ≤ t` written out is read at `o`'s
+      // type, another order. With [flipped], `t` comes first, whose type is
+      // the one compared at. With [reducible], `Foo.Top` is an `abbrev`,
+      // which Lean's instance search sees through (`Set.Elem s`, a
+      // `Subtype`): one order, not two.
+      ImportedModule imported(
+        String op, {
+        bool flipped = false,
+        bool reducible = false,
+      }) {
+        final le = c('LE', [one]);
+        Object opt(int alpha) => app(c('Foo.Opt'), [bvar(alpha)]);
+        Object top(int alpha) => app(c('Foo.Top'), [bvar(alpha)]);
+        return LeanToIr(
+          export(
+            pi(
+              'α',
+              type,
+              pi(
+                'i',
+                app(le, [bvar(0)]),
+                pi(
+                  'o',
+                  opt(1),
+                  pi(
+                    't',
+                    top(2),
+                    app(c(op, [one]), [
+                      top(3),
+                      app(c('Foo.instLE'), [bvar(3), bvar(2)]),
+                      bvar(flipped ? 0 : 1),
+                      bvar(flipped ? 1 : 0),
+                    ]),
+                  ),
+                ),
+                'instImplicit',
+              ),
+            ),
+            [
+              {
+                'name': 'Foo.Opt',
+                'kind': 'axiom',
+                'module': 'Foo.Defs',
+                'levelParams': <String>[],
+                'type': pi('α', type, type),
+              },
+              // def Foo.Top (α : Type) : Type := Foo.Opt α
+              {
+                'name': 'Foo.Top',
+                'kind': 'definition',
+                'module': 'Foo.Defs',
+                'levelParams': <String>[],
+                if (reducible) 'reducible': true,
+                'type': pi('α', type, type),
+                'value': {
+                  'k': 'lam',
+                  'n': 'α',
+                  'bi': 'default',
+                  't': type,
+                  'b': opt(0),
+                },
+              },
+              // Foo.instLE : {α : Type} → [LE α] → LE (Foo.Top α)
+              {
+                'name': 'Foo.instLE',
+                'kind': 'definition',
+                'module': 'Foo.Defs',
+                'levelParams': <String>[],
+                'instanceReducible': true,
+                'type': pi(
+                  'α',
+                  type,
+                  pi(
+                    'i',
+                    app(le, [bvar(0)]),
+                    app(le, [top(1)]),
+                    'instImplicit',
+                  ),
+                  'implicit',
+                ),
+              },
+            ],
+          ),
+          module: 'X',
+        ).convert();
+      }
+
+      test('states the instance, whose type is the one compared at', () {
+        final r = imported('LE.le');
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('le{(FooInstLE: LE(FooTop(α)))}('));
+        expect(outcome.source, isNot(contains('o ≤ t')));
+      });
+
+      test('is the plain relation when the first operand is at it', () {
+        final r = imported('LE.le', flipped: true);
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('t ≤ o'));
+      });
+
+      test('is refused for `≥`, which has no form at an instance', () {
+        final r = imported('GE.ge');
+        expect(r.theorems, isEmpty);
+        expect('${r.problems}', contains("than its first operand's own"));
+      });
+
+      test('is the plain relation at a reducible synonym (review of '
+          '0.124.0)', () {
+        for (final (op, printed) in [('LE.le', 'o ≤ t'), ('GE.ge', 'o ≥ t')]) {
+          final r = imported(op, reducible: true);
+          expect(r.problems, isEmpty);
+          final outcome = importAndCheck(r);
+          expect(outcome.mismatches, isEmpty, reason: outcome.source);
+          expect(outcome.source, contains(printed));
+        }
+      });
+    });
+
     test("a Finset's \\ at its own instance is `\\` (review of 0.119.0)", () {
       // ∀ (s t : Finset ℕ), s \ t = s \ t at `Finset.instSDiff ℕ
       // instDecidableEqNat`, a constant: the checker reads `\` at a
