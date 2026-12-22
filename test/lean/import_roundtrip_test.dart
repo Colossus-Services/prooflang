@@ -487,6 +487,12 @@ void main() {
     // `o ≤ ↑a`, `o : Option α` compared at `WithTop α`, states that order's
     // instance.
     'Mathlib.Order.WithBot': (theorems: 310, definitions: 12),
+    // Since 0.125.0, the 42nd to 44th modules: Galois connections and their
+    // lemmas, and the further lemmas of complete lattices. No theorem
+    // refused.
+    'Mathlib.Order.GaloisConnection.Defs': (theorems: 62, definitions: 1),
+    'Mathlib.Order.GaloisConnection.Basic': (theorems: 71, definitions: 0),
+    'Mathlib.Order.CompleteLattice.Lemmas': (theorems: 44, definitions: 2),
   };
 
   group('round trip', skip: skip, () {

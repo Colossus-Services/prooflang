@@ -12,6 +12,7 @@ import '../importer/ir_to_prooflang.dart';
 import '../importer/lean_export.dart';
 import '../importer/lean_exporter_runner.dart';
 import '../importer/lean_to_ir.dart';
+import '../importer/order_type_check.dart';
 import '../ir/ir_canonical.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_ops.dart';
@@ -75,6 +76,19 @@ ImportOutcome importAndCheck(
   final elaborated = c.elaboration.modules
       .where((m) => m.name == imported.module)
       .firstOrNull;
+  // Each declaration as re-elaborated, for the comparisons beyond its hash.
+  final elaboratedByName = <String, IrDecl>{
+    for (final d in elaborated?.decls ?? const <IrDecl>[]) d.ref.name: d,
+  };
+  final orderTypes = OrderTypeCheck(
+    hasher: SemanticHasher(
+      c.environment.identity,
+      projectionOf: c.environment.projection,
+    ),
+    reducible: imported.reducible,
+    unfoldingOf: (ref) =>
+        c.environment.unfolding(ref) ?? c.environment.definitionUnfolding(ref),
+  );
   for (final d in [
     ...imported.externs,
     ...imported.definitions,
@@ -83,17 +97,22 @@ ImportOutcome importAndCheck(
     final again = elaborated?.hashes[ConstRef(imported.module, d.ref.name)];
     if (again != imported.hashes[d.ref]) {
       mismatches.add(d.ref.name);
+    } else if (elaboratedByName[d.ref.name] case final read?
+        when orderTypes.declsDiffer(d, read)) {
+      // The same meaning but for the type an order relation compares at
+      // (since 0.125.0), which the semantic hash leaves out.
+      mismatches.add(d.ref.name);
     } else if (d case IrExtern(value: final value?)) {
       // An extern's hash leaves its unfolding out (since 0.65.0), so the
       // unfolding is compared on its own.
-      final elaboratedValue = elaborated?.decls
-          .whereType<IrExtern>()
-          .where((e) => e.ref.name == d.ref.name)
-          .firstOrNull
-          ?.value;
+      final elaboratedValue = switch (elaboratedByName[d.ref.name]) {
+        IrExtern(:final value) => value,
+        _ => null,
+      };
       if (elaboratedValue == null ||
           unfoldingHasher.hashTerm(elaboratedValue) !=
-              unfoldingHasher.hashTerm(value)) {
+              unfoldingHasher.hashTerm(value) ||
+          orderTypes.termsDiffer(value, elaboratedValue)) {
         mismatches.add(d.ref.name);
       }
     }

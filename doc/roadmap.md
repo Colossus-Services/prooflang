@@ -906,11 +906,26 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   are refused. A reducible synonym (`Set.Elem s`, a `Subtype`) is no other
   type, as for Lean's instance search. 5942 theorems across 41 modules.
 
+**Done in 0.125.0:**
+- The import self-check compares the types order relations compare at
+  (`IrBinary.at`), which the semantic hash leaves out, reducible synonyms
+  unfolded: a relation Lean has at `WithTop α`, written so that it reads
+  at `Option α`, is refused (before, only Lean's check rejected it).
+  Nothing in the suite is.
+- The 42nd to 44th modules, `Order.GaloisConnection.Defs` (62 theorems),
+  `Order.GaloisConnection.Basic` (71) and `Order.CompleteLattice.Lemmas`
+  (44), none refused. 6119 theorems across 44 modules.
+
 **Remaining:**
-- the self-check does not see an order relation read at a synonym of the
-  type it compares at (0.124.0's `WithTop.le_coe`): the importer states
-  the instance where the first operand's type shows it (a variable's or a
-  constant's), and any other operand is left to Lean's check
+- an order relation at a synonym of its first operand's type whose first
+  operand's type its head does not show (a polymorphic constant's result)
+  is refused by the self-check since 0.125.0, where stating its instance
+  would import it (0.124.0 does for a variable's or a constant's type);
+  none in the suite. So is one at a synonym whose order is its unfolding's
+  (`Additive α`), which Lean would accept. Two order types that differ
+  only in a constructor's argument (`List(WithTop(α))`), whose form the
+  check cannot tell (a `match`, a projection), or re-read at a number type
+  are still left to Lean's check
 - 0.116.0's sole-instance rule, and 0.117.0's inner-type check, do not
   see an explicit `(c : C α)` of a class no extern has named as one (an
   instance binder `[c : C α]` counts, whatever `C`); an extern class's

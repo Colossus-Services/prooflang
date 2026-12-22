@@ -137,7 +137,29 @@ final class SemanticHasher {
   String hashSequent(List<IrContextEntry> context, IrTerm goal) =>
       hashTerm(Canonical.closeTelescope(context, goal));
 
-  String hashDecl(IrDecl decl) => _digest((w) {
+  String hashDecl(IrDecl decl) => _digest((w) => _writeDecl(w, decl));
+
+  /// The types the order relations of [decl] compare at ([IrBinary.at]), in
+  /// the order the hash's encoding writes the relations; null where none
+  /// was recorded (since 0.125.0). The hash leaves them out; two
+  /// declarations of one hash have the same encoding, so their relations
+  /// correspond one to one, in this order. For the import self-check
+  /// (`OrderTypeCheck`).
+  List<IrTerm?> orderTypesOfDecl(IrDecl decl) =>
+      _orderTypes((w) => _writeDecl(w, decl));
+
+  /// [orderTypesOfDecl], for a term ([hashTerm]'s encoding).
+  List<IrTerm?> orderTypesOfTerm(IrTerm term) =>
+      _orderTypes((w) => w.term(Canonical.term(term)));
+
+  List<IrTerm?> _orderTypes(void Function(_Writer w) write) {
+    final types = <IrTerm?>[];
+    write(_Writer(identity, projectionOf, orderTypes: types));
+    return types;
+  }
+
+  /// Writes [decl]'s encoding. For [hashDecl] and [orderTypesOfDecl].
+  void _writeDecl(_Writer w, IrDecl decl) {
     switch (decl) {
       case IrTheorem(:final context, :final statement):
         w.tag(_Tag.declTheorem);
@@ -212,7 +234,7 @@ final class SemanticHasher {
           w.term(Canonical.term(fv.$2));
         });
     }
-  });
+  }
 
   /// The hashes of the members of a mutual group [group] (since 0.53.0),
   /// in its order. A member's hash depends on every member, its own
@@ -303,9 +325,14 @@ final class _Writer {
   /// [SemanticHasher.projectionOf]: an application it reduces is written
   /// as its field ([term]).
   final ProjectionLookup? projectionOf;
+
+  /// Where [term] adds each order relation's type as it writes the relation
+  /// ([SemanticHasher.orderTypesOfDecl]), never written itself; null when
+  /// only the encoding is wanted.
+  final List<IrTerm?>? orderTypes;
   final BytesBuilder _out = BytesBuilder(copy: false);
 
-  _Writer(this.identity, this.projectionOf);
+  _Writer(this.identity, this.projectionOf, {this.orderTypes});
 
   List<int> bytes() => _out.takeBytes();
 
@@ -508,9 +535,10 @@ final class _Writer {
         binder(b);
         optional(bound);
         term(body);
-      case IrBinary(:final op, :final left, :final right):
+      case IrBinary(:final op, :final left, :final right, :final at):
         tag(_Tag.binary);
         string(op.name);
+        if (op.isOrder) orderTypes?.add(at);
         term(left);
         term(right);
       case IrUnary(:final op, :final operand):

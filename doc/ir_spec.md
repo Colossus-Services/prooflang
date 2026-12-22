@@ -89,7 +89,8 @@ rather than one class per connective:
   whose relation would be read at another type once written out is
   refused. `at` is absent where no type was recorded, and is left out of
   equality and of the semantic hash, which the operands and the
-  relation's instance already determine. In JSON it is an optional `at`
+  relation's instance already determine. The importer's self-check
+  compares it on its own (since 0.125.0). In JSON it is an optional `at`
   member.
 - `IrUnary(op, a)`, for `¬`, `-` and `|·|`
 
