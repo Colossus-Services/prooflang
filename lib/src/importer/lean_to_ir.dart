@@ -52,6 +52,14 @@ final class ImportedModule {
   /// as `import lean …` so the generated Lean can see them.
   final List<String> leanImports;
 
+  /// The externs and definitions of reducible Lean definitions
+  /// (`@[reducible]`, an `abbrev`: `Set.Elem`; or `@[instance_reducible]`),
+  /// which Lean's instance search sees through (since 0.125.0): the
+  /// self-check takes such a synonym and its unfolding for one type where an
+  /// order relation compares (`OrderTypeCheck`), and any other (`WithTop`)
+  /// for another.
+  final Set<ConstRef> reducible;
+
   ImportedModule({
     required this.module,
     required List<IrExtern> externs,
@@ -61,7 +69,9 @@ final class ImportedModule {
     required List<ImportProblem> problems,
     required Map<ConstRef, String> origins,
     List<String> leanImports = const [],
-  }) : externs = List.unmodifiable(externs),
+    Set<ConstRef> reducible = const {},
+  }) : reducible = Set.unmodifiable(reducible),
+       externs = List.unmodifiable(externs),
        definitions = List.unmodifiable(definitions),
        theorems = List.unmodifiable(theorems),
        hashes = Map.unmodifiable(hashes),
@@ -85,6 +95,7 @@ final class ImportedModule {
     problems: problems,
     origins: origins,
     leanImports: leanImports,
+    reducible: reducible,
   );
 
   /// This module without the declarations named in [drop] and, transitively,
@@ -192,6 +203,7 @@ final class ImportedModule {
           if (!removed.contains(key)) key: value,
       },
       leanImports: leanImports,
+      reducible: reducible.difference(removed),
     );
   }
 }
@@ -571,6 +583,13 @@ final class LeanToIr {
       problems: problems,
       origins: origins,
       leanImports: leanImports.toList()..sort(),
+      reducible: {
+        for (final MapEntry(key: name, value: ref) in [
+          ..._externByLean.entries,
+          ..._definitionByLean.entries,
+        ])
+          if (_seenThrough(name)) ref,
+      },
     );
   }
 
@@ -1321,20 +1340,28 @@ final class LeanToIr {
     return atReduced != null && ownReduced != null && atReduced != ownReduced;
   }
 
+  /// Whether Lean's instance search sees through the constant [name]: a
+  /// definition reducible, or reducible at instances (since 0.125.0), so an
+  /// order at it is the one at its value. For [_reducedHead] and
+  /// [ImportedModule.reducible].
+  bool _seenThrough(String name) {
+    final c = export.constants[name];
+    return c != null && (c.reducible || c.instanceReducible);
+  }
+
   /// The constant heading what the type former [name] is reducibly: itself,
-  /// or through `@[reducible]` definitions the head of their value
-  /// (`Subtype` of `Set.Elem`), which Lean's instance search sees through,
-  /// so an order at one is the other's. Null when that is no constant (a
+  /// or through the definitions instance search sees through
+  /// ([_seenThrough]) the head of their value (`Subtype` of `Set.Elem`), so
+  /// an order at one is the other's. Null when that is no constant (a
   /// function type), or the value is not exported. For
   /// [_readsAtAnotherType].
   String? _reducedHead(String name) {
     final seen = <String>{};
     var at = name;
     while (true) {
-      final c = export.constants[at];
-      if (c == null || !c.reducible) return at;
+      if (!_seenThrough(at)) return at;
       if (!seen.add(at)) return null;
-      var value = c.value;
+      var value = export.constants[at]?.value;
       while (value is LeanLam) {
         value = value.body;
       }

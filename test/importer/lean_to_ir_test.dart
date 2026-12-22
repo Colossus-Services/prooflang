@@ -2139,11 +2139,14 @@ void main() {
       // type, another order. With [flipped], `t` comes first, whose type is
       // the one compared at. With [reducible], `Foo.Top` is an `abbrev`,
       // which Lean's instance search sees through (`Set.Elem s`, a
-      // `Subtype`): one order, not two.
+      // `Subtype`): one order, not two. With [picked], the first operand is
+      // `@Foo.pick (Foo.Opt α) o`, whose type `pick`'s own (`β`) does not
+      // show: the importer's rule cannot see it is not the one compared at.
       ImportedModule imported(
         String op, {
         bool flipped = false,
         bool reducible = false,
+        bool picked = false,
       }) {
         final le = c('LE', [one]);
         Object opt(int alpha) => app(c('Foo.Opt'), [bvar(alpha)]);
@@ -2165,7 +2168,10 @@ void main() {
                     app(c(op, [one]), [
                       top(3),
                       app(c('Foo.instLE'), [bvar(3), bvar(2)]),
-                      bvar(flipped ? 0 : 1),
+                      if (picked)
+                        app(c('Foo.pick'), [opt(3), bvar(1)])
+                      else
+                        bvar(flipped ? 0 : 1),
                       bvar(flipped ? 1 : 0),
                     ]),
                   ),
@@ -2174,6 +2180,14 @@ void main() {
               ),
             ),
             [
+              // Foo.pick : {β : Type} → β → β
+              {
+                'name': 'Foo.pick',
+                'kind': 'axiom',
+                'module': 'Foo.Defs',
+                'levelParams': <String>[],
+                'type': pi('β', type, pi('b', bvar(0), bvar(1)), 'implicit'),
+              },
               {
                 'name': 'Foo.Opt',
                 'kind': 'axiom',
@@ -2254,6 +2268,26 @@ void main() {
           expect(outcome.mismatches, isEmpty, reason: outcome.source);
           expect(outcome.source, contains(printed));
         }
+      });
+
+      test('is caught by the self-check where the importer cannot see it '
+          '(0.125.0)', () {
+        for (final op in ['LE.le', 'LT.lt', 'GE.ge', 'GT.gt']) {
+          final r = imported(op, picked: true);
+          expect(r.problems, isEmpty);
+          final outcome = importAndCheck(r);
+          expect(outcome.diagnostics, isEmpty, reason: outcome.source);
+          expect(outcome.source, contains('FooPick(o)'));
+          expect(outcome.mismatches, ['t'], reason: outcome.source);
+        }
+      });
+
+      test('passes the self-check at a reducible synonym (0.125.0)', () {
+        final r = imported('LE.le', picked: true, reducible: true);
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('FooPick(o) ≤ t'));
       });
     });
 

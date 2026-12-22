@@ -1,3 +1,28 @@
+## 0.125.0
+
+The import self-check sees the type an order compares at, and the 42nd to
+44th modules: 6119 theorems across 44 modules (5942 across 41), each
+verified by Lean.
+
+- **An order read at another type fails the self-check** (`import-lean`):
+  Lean's `≤`, `<`, `≥` or `>` at a synonym with an order of its own
+  (`WithTop α`, which unfolds to `Option α`), written so that it reads at
+  the other type, had the same semantic hash, and only Lean's check
+  rejected it. The self-check now compares the types too, in statements,
+  definitions and unfoldings, so such an import is refused. Two types
+  differ when they, a function type's codomain or a product's components
+  are headed by different constants; a reducible synonym (`Set.Elem s`, a
+  `Subtype`), which Lean's instance search sees through, is no other type,
+  and what is unclear is left to Lean's check, as before. A synonym whose
+  order is the one of the type it unfolds to (`Additive α`) is refused
+  too, though Lean would accept it. No semantic hash changes, and no
+  import of the suite does.
+- **`Mathlib.Order.GaloisConnection.Defs` and `.Basic` join the round-trip
+  suite** (the 42nd and 43rd modules): Galois connections, 62 and 71
+  theorems and 1 definition, none refused.
+- **`Mathlib.Order.CompleteLattice.Lemmas` joins the round-trip suite** (the
+  44th module): 44 theorems and 2 definitions, none refused.
+
 ## 0.124.0
 
 The 40th and 41st modules: 5942 theorems across 41 modules (5338

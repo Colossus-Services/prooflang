@@ -437,7 +437,9 @@ term text. In Phase 4 the importer never re-proves anything.
 
 *As implemented* (`test/lean/import_roundtrip_test.dart`): whole Mathlib
 modules are imported with `--all`. The printed ProofLang must pass the
-self-check (hash equality with Lean's terms). Then `verify` compiles it
+self-check (hash equality with Lean's terms, and since 0.125.0 their order
+relations at the same types, reducible synonyms unfolded). Then `verify`
+compiles it
 back to Lean, where every theorem's proof cites its original, so the kernel
 checks that the regenerated statement is the original's. The imported
 counts are pinned:
