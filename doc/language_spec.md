@@ -599,8 +599,10 @@ How the parser decides ambiguous forms:
   that is no λ (`setImage(⇑e, s)`, as `import-lean` prints Lean's `⇑e ''
   s`).
 - **Other collections.** `∈` and bounded binders also work on a type with
-  a `Membership` instance in scope, and on Lean's `Option(α)`, `List(α)`
-  and `Array(α)`, whose global instances Lean finds itself. `\` also works on a type with an `SDiff` instance in
+  a `Membership` instance in scope, and on Lean's `Option(α)`, `List(α)`,
+  `Array(α)` and (since 0.127.0) `Multiset(α)`, whose global instances Lean
+  finds itself. A list's constructors are `nil` and `cons`, or since 0.127.0
+  by their qualified names, `List.cons(a, List.nil)`. `\` also works on a type with an `SDiff` instance in
   scope, and pointwise on a function type whose codomain has one (Lean's
   `Pi.instSDiff`): `(x \ y)(i) = x(i) \ y(i)`.
 - **`|`.** In prefix position, `|` opens an absolute value. In infix position it closes

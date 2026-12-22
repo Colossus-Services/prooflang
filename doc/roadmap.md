@@ -926,6 +926,17 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Order.BooleanAlgebra.Basic` (100), none refused. 6613 theorems across
   48 modules.
 
+**Done in 0.127.0:**
+- The prelude's list constructors read by their qualified names
+  (`List.cons(a, List.nil)`, as imports print them), and `∈` at a
+  `Multiset`: 4 theorems more, 2 of them `Data.Set.Finite.Basic`'s
+  `Multiset.finite_toSet` and `Multiset.finite_toSet_toFinset`, left out
+  since 0.121.0.
+- The 49th to 53rd modules, `Order.Interval.Set.LinearOrder` (159
+  theorems), `Data.Set.Insert` (107), `Order.Monotone.Monovary` (88),
+  `Data.Set.Subsingleton` (80) and `Order.Directed` (74), none refused.
+  7123 theorems across 53 modules.
+
 **Remaining:**
 - `\` at a set, a `Finset` or a function type where a local binder may
   provide it, or at a member of a local family (`x i`) beside another

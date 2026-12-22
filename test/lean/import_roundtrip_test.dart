@@ -468,11 +468,12 @@ void main() {
     'Mathlib.Order.Interval.Set.Basic': (theorems: 277, definitions: 8),
     // Since 0.121.0, the 37th module: finite sets (`Set.Finite`,
     // `Set.Infinite`, `Set.toFinset`); `toFinset_setOf`'s `Finset.filter`
-    // printed as `{x ∈ univ | p(x)}`. Not `Multiset.finite_toSet`,
-    // `Multiset.finite_toSet_toFinset` (`{x | x ∈ s}` at a multiset `s`),
-    // nor `Set.Finite.subtypeEquivToFinset_apply_coe` and its `symm` (an
-    // `Equiv` between subtypes, coerced).
-    'Mathlib.Data.Set.Finite.Basic': (theorems: 155, definitions: 10),
+    // printed as `{x ∈ univ | p(x)}`. Since 0.127.0 also
+    // `Multiset.finite_toSet` and `Multiset.finite_toSet_toFinset` (`{x |
+    // x ∈ s}` at a multiset `s`). Not `Set.Finite.
+    // subtypeEquivToFinset_apply_coe` and its `symm` (an `Equiv` between
+    // subtypes, coerced).
+    'Mathlib.Data.Set.Finite.Basic': (theorems: 157, definitions: 10),
     // Since 0.122.0, the 38th module: bounds of images under monotone and
     // antitone maps, of binary images, products and Π types. Every theorem.
     'Mathlib.Order.Bounds.Image': (theorems: 101, definitions: 0),
@@ -500,6 +501,15 @@ void main() {
     'Mathlib.Order.SymmDiff': (theorems: 168, definitions: 2),
     'Mathlib.Order.BooleanAlgebra.Defs': (theorems: 11, definitions: 1),
     'Mathlib.Order.BooleanAlgebra.Basic': (theorems: 100, definitions: 0),
+    // Since 0.127.0, the 49th to 53rd modules: intervals of linear orders,
+    // insertion and singletons (`List.cons(a, List.nil)` included), functions
+    // that vary together, subsingleton sets, directed orders. No theorem
+    // refused.
+    'Mathlib.Order.Interval.Set.LinearOrder': (theorems: 159, definitions: 0),
+    'Mathlib.Data.Set.Insert': (theorems: 107, definitions: 1),
+    'Mathlib.Order.Monotone.Monovary': (theorems: 88, definitions: 4),
+    'Mathlib.Data.Set.Subsingleton': (theorems: 80, definitions: 2),
+    'Mathlib.Order.Directed': (theorems: 74, definitions: 2),
   };
 
   group('round trip', skip: skip, () {

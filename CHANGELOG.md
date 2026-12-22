@@ -1,3 +1,38 @@
+## 0.127.0
+
+List constructors by their qualified names, `∈` at a multiset, and the 49th
+to 53rd modules: 7123 theorems across 53 modules (6613 across 48), each
+verified by Lean.
+
+- **`List.cons(a, List.nil)` is read** (the language): the qualified names
+  of the prelude's list constructors, as `import-lean` prints them, were
+  read as a field `cons` of the type `List` (`PL3006`). Not where a module
+  or an import declares a `List` of its own.
+  `Set.ofPred_mem_list_eq_singleton_of_nodup` and its alias import.
+- **`x ∈ s` at a `Multiset`** (the language), bounded binders included:
+  Lean's `Multiset.instMembership` is global, as `Option`'s, `List`'s and
+  `Array`'s are (`PL3010` before). `Multiset.finite_toSet` and
+  `Multiset.finite_toSet_toFinset` import, 157 theorems of
+  `Mathlib.Data.Set.Finite.Basic` (155 before).
+- **A set image over a collection that is no set is refused** (`PL3010`):
+  `{f(x) | x ∈ l}` at a list, an option or an array `l` passed the checker
+  and generated `Set.image f l`, which Lean rejects. Over the set of its
+  elements, `{f(x) | x ∈ {y | y ∈ l}}`, it is one.
+- **`Mathlib.Order.Interval.Set.LinearOrder` joins the round-trip suite**
+  (the 49th module): intervals of linear orders, 159 theorems, none
+  refused.
+- **`Mathlib.Data.Set.Insert` joins the round-trip suite** (the 50th
+  module): insertion, singletons and pairs, 107 theorems and 1 definition,
+  none refused.
+- **`Mathlib.Order.Monotone.Monovary` joins the round-trip suite** (the 51st
+  module): functions that vary together, 88 theorems and 4 definitions,
+  none refused.
+- **`Mathlib.Data.Set.Subsingleton` joins the round-trip suite** (the 52nd
+  module): sets of at most one element, 80 theorems and 2 definitions, none
+  refused.
+- **`Mathlib.Order.Directed` joins the round-trip suite** (the 53rd module):
+  directed sets and families, 74 theorems and 2 definitions, none refused.
+
 ## 0.126.0
 
 Heyting and Boolean algebras, the 45th to 48th modules: 6613 theorems
