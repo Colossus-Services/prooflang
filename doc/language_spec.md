@@ -590,7 +590,8 @@ How the parser decides ambiguous forms:
   `{0, …, n − 1}` and `card(S)` is the number of elements. Membership, bounded
   binders and `⊆ ∪ ∩ \` work on a `Finset` as on a `Set`, and each keeps its
   operand's type. `{x ∈ S | P}` with S a `Finset` is again a `Finset`
-  (Mathlib's `Finset.filter`). `∏ x ∈ S: f(x)` and `∑ x ∈ S: f(x)` need S to
+  (Mathlib's `Finset.filter`), and since 0.130.0 `finsetFilter(p, S)` is that
+  filter at a predicate `p` that is no λ. `∏ x ∈ S: f(x)` and `∑ x ∈ S: f(x)` need S to
   be a `Finset` (`PL3010` otherwise) and map to `Finset.prod` and
   `Finset.sum`. Set literals `{a, b}` are always `Set`s.
 - **Images.** `{f(x) | x ∈ S}` is Mathlib's `Set.image` (or `Finset.image`
@@ -601,7 +602,9 @@ How the parser decides ambiguous forms:
 - **Other collections.** `∈` and bounded binders also work on a type with
   a `Membership` instance in scope, and on Lean's `Option(α)`, `List(α)`,
   `Array(α)` and (since 0.127.0) `Multiset(α)`, whose global instances Lean
-  finds itself. A list's constructors are `nil` and `cons`, or since 0.127.0
+  finds itself. Since 0.130.0 they work on a filter too, whose members are
+  sets (`s ∈ f` at `s: Set(α)`, `f: Filter(α)`), and `⊆` works between two
+  lists or two multisets. A list's constructors are `nil` and `cons`, or since 0.127.0
   by their qualified names, `List.cons(a, List.nil)`. `\` also works on a type with an `SDiff` instance in
   scope, and pointwise on a function type whose codomain has one (Lean's
   `Pi.instSDiff`): `(x \ y)(i) = x(i) \ y(i)`.
@@ -666,9 +669,10 @@ max{f(0)}(a, a) = a
   them, write `a ≤ b`.
 - **Lean.** `f{i}(a, b)` is `@f _ i a b`, every argument given by position.
   So the callee's parameters must be Lean's: an `extern` imported from Lean
-  or written to match its constant, a ProofLang definition, or one of the
-  four prelude names above. Another prelude function, or a local, is
-  `PL2017`.
+  or written to match its constant, a ProofLang definition, one of the
+  four prelude names above, or since 0.130.0 `atTop`, `nhds`, `Continuous`
+  or `ContinuousAt` (`nhds{t}(x)`, at one of two topologies). Another
+  prelude function, or a local, is `PL2017`.
 - **Meaning.** An explicit instance is part of the term: `le{i}(a, b)` and
   `a ≤ b` have different semantic hashes, even where search would find `i`.
   Write it where search finds another instance or none: an instance built
@@ -907,7 +911,8 @@ proof sq_bound:
 - **What it proves.** The chain composes like the relations do:
   - `=` keeps the other relation.
   - `<` with `≤`, in either order, gives `<`, and `>` with `≥` gives `>`.
-  - `⊆`, `∣` and `↔` compose only with themselves.
+  - `⊆`, `∣` and `↔` compose only with themselves. `⊆` between multisets
+    does not (Mathlib has no `Trans` instance for it).
 
   Any other mix (`<` with `>`, `≤` with `⊆`) is `PL2017`. The composed
   relation, from the first term to the last, must be exactly the goal

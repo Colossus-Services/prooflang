@@ -10,6 +10,7 @@ import '../diagnostics/diagnostic_codes.dart';
 import '../ir/ir_canonical.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_json.dart';
+import '../ir/ir_match.dart';
 import '../ir/ir_ops.dart';
 import '../ir/ir_printer.dart';
 import '../ir/ir_term.dart';
@@ -3385,6 +3386,19 @@ final class _ModuleElaborator {
       );
       return null;
     }
+    // Lean's `calc` composes two `⊆` by a `Trans` instance, which Mathlib
+    // has for sets, Finsets and lists but not for multisets.
+    if (ops.where((o) => o == IrBinaryOp.subset).length > 1 &&
+        _collectionOf(chainType)?.collection == 'Multiset') {
+      sink.report(
+        SemanticCodes.unsupportedConstruct,
+        c.span,
+        'a calculation cannot chain `⊆` between multisets: Mathlib has no '
+        '`Trans` instance for it',
+        hints: ['prove it with `by: exact Multiset.Subset.trans h k`'],
+      );
+      return null;
+    }
     final proved = IrBinary(
       composite,
       terms.first,
@@ -3829,21 +3843,47 @@ final class _ModuleElaborator {
     'Multiset',
   };
 
-  /// `α` if [type] is `C(α)` for a `C` that is one of Lean's
-  /// [_globalMembershipCollections] (since 0.83.0: `b ∈ g(x)` at `g: β →
-  /// Option(α)`, `Function.injective_of_isPartialInv_right`): an extern of
-  /// that Lean name, or the prelude's `List`. Lean finds the global
-  /// instance by instance search; no local one is needed. Only past
-  /// [_membershipElement]'s local instances, which Lean tries first. For
-  /// `∈` and `∉` alone ([_membershipDomain], and [_requireSet] with
-  /// `membership`): Lean has no `∪ ∩ ⊆ \` on these collections.
-  IrTerm? _globalMembershipElement(IrTerm type) {
+  /// Those of [_globalMembershipCollections] with a global `HasSubset (C α)`
+  /// instance too (`List.instHasSubset`, `Multiset.instHasSubset`), by Lean
+  /// name: `l₁ ⊆ l₂` (since 0.130.0). For [_globalSubsetElement].
+  static const _globalSubsetCollections = {'List', 'Multiset'};
+
+  /// The Lean name of `C` and `α` if [type] is `C(α)` for a constant `C`, an
+  /// extern or the prelude's. For [_globalMembershipElement] and
+  /// [_globalSubsetElement].
+  ({String? collection, IrTerm argument})? _collectionOf(IrTerm type) {
     final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(type)));
     if (head is! IrConst || args.length != 1) return null;
     // The one lookup the unifier's `Option` fallback uses too.
-    final leanName = env.leanName(head.ref);
-    if (!_globalMembershipCollections.contains(leanName)) return null;
-    return args.single;
+    return (collection: env.leanName(head.ref), argument: args.single);
+  }
+
+  /// `α` if [type] is `C(α)` for a `C` that is one of Lean's
+  /// [_globalMembershipCollections] (since 0.83.0: `b ∈ g(x)` at `g: β →
+  /// Option(α)`, `Function.injective_of_isPartialInv_right`): an extern of
+  /// that Lean name, or the prelude's `List`. `Set(α)` if it is `Filter(α)`
+  /// (since 0.130.0): a filter's members are sets, Mathlib's `Membership
+  /// (Set α) (Filter α)`. Lean finds the global instance by instance search;
+  /// no local one is needed. Only past [_membershipElement]'s local
+  /// instances, which Lean tries first. For `∈` and `∉` alone
+  /// ([_membershipDomain], and [_requireSet] with `membership`): Lean has no
+  /// `∪ ∩ \` on all of these, and `⊆` only on [_globalSubsetElement]'s.
+  IrTerm? _globalMembershipElement(IrTerm type) {
+    final c = _collectionOf(type);
+    if (c == null) return null;
+    if (c.collection == Prelude.filterType.leanName) return _setOf(c.argument);
+    return _globalMembershipCollections.contains(c.collection)
+        ? c.argument
+        : null;
+  }
+
+  /// `α` if [type] is `C(α)` for a `C` of [_globalSubsetCollections]. For
+  /// [_requireSet] with `subset`.
+  IrTerm? _globalSubsetElement(IrTerm type) {
+    final c = _collectionOf(type);
+    return c != null && _globalSubsetCollections.contains(c.collection)
+        ? c.argument
+        : null;
   }
 
   /// Whether Lean's instance search finds `SDiff(type)`, so `a \ b` at
@@ -3975,7 +4015,6 @@ final class _ModuleElaborator {
   /// it is at. For [_competingInstance] and [_searchAgrees].
   Iterable<({_Local local, ConstRef instanceClass, IrTerm at})>
   _operatorInstances(IrTerm carrier, String operatorClass) sync* {
-    final providers = _operatorProviders[operatorClass] ?? const <String>{};
     for (final local in _locals) {
       if (!_isClassApp(local.type)) continue;
       final (head, args) = appSpine(
@@ -3986,13 +4025,74 @@ final class _ModuleElaborator {
       // nothing at [carrier]; one at an unsolved type may.
       final at = args.single;
       if (at != carrier && !containsMVar(at)) continue;
-      final prelude = Prelude.byRef(head.ref);
-      final mayProvide = prelude != null
-          ? providers.contains(prelude.leanName)
-          : !_operatorFreeClasses.contains(env.leanName(head.ref)) &&
-                !_isPropositionClass(head.ref);
-      if (mayProvide) yield (local: local, instanceClass: head.ref, at: at);
+      if (_mayProvide(head.ref, operatorClass)) {
+        yield (local: local, instanceClass: head.ref, at: at);
+      }
     }
+  }
+
+  /// Whether an instance of the class [instanceClass] may provide
+  /// [operatorClass]'s operator at its type: a prelude class listed in
+  /// [_operatorProviders], or one outside the prelude whose instances are
+  /// data and not known to be free of it. For [_operatorInstances] and
+  /// [_componentInstances].
+  bool _mayProvide(ConstRef instanceClass, String operatorClass) =>
+      switch (Prelude.byRef(instanceClass)) {
+        final prelude? =>
+          _operatorProviders[operatorClass]?.contains(prelude.leanName) ??
+              false,
+        null =>
+          !_operatorFreeClasses.contains(env.leanName(instanceClass)) &&
+              !_isPropositionClass(instanceClass),
+      };
+
+  /// The local instances from which one of [operatorClass] at [carrier] may
+  /// be built (since 0.130.0): those at a type [carrier] is made of (`LE(α)`,
+  /// at `α × α`, which Lean's `Prod.instLE` takes), and families of them
+  /// (`(i: ι) → LE(π(i))`, at `π(j)` or `(i: ι) → π(i)`), told by the head
+  /// of the type they are at. Not those at [carrier] itself
+  /// ([_operatorInstances]). For [_searchAgrees].
+  Iterable<({IrTerm at, bool family})> _componentInstances(
+    IrTerm carrier,
+    String operatorClass,
+  ) sync* {
+    for (final local in _locals) {
+      if (!_isClassApp(local.type)) continue;
+      var type = _unifier.whnf(_meta.instantiate(local.type));
+      final family = type is IrPi;
+      while (type is IrPi) {
+        type = type.body;
+      }
+      final (head, args) = appSpine(type);
+      if (head is! IrConst || args.length != 1) continue;
+      final at = args.single;
+      final within = family
+          ? _isUnknownHead(at) || irOccurs(appSpine(at).$1, carrier)
+          : at != carrier && irOccurs(at, carrier);
+      if (within && _mayProvide(head.ref, operatorClass)) {
+        yield (at: at, family: family);
+      }
+    }
+  }
+
+  /// Whether [type]'s head is a bound or unsolved variable, so an instance
+  /// at it may be at any type (`(β: Type) → LE(β)`). For
+  /// [_componentInstances] and [_mayMeet].
+  static bool _isUnknownHead(IrTerm type) {
+    final (head, _) = appSpine(type);
+    return head is IrBVar || head is IrMVar;
+  }
+
+  /// Whether [a] and [b], of [_componentInstances], may provide an instance
+  /// at one type, so that search can take either. For [_searchAgrees].
+  static bool _mayMeet(
+    ({IrTerm at, bool family}) a,
+    ({IrTerm at, bool family}) b,
+  ) {
+    if (!a.family && !b.family) return a.at == b.at;
+    return _isUnknownHead(a.at) ||
+        _isUnknownHead(b.at) ||
+        appSpine(a.at).$1 == appSpine(b.at).$1;
   }
 
   /// The prelude classes whose instances provide each order class, by Lean
@@ -4014,14 +4114,27 @@ final class _ModuleElaborator {
   /// has no instances but local ones (`[Lattice α]`, whose ancestors are
   /// not tracked). With more, which one each takes depends on where it was
   /// written (`h: IsTop(a)` before a second `LE(α)`): never.
+  ///
+  /// Nor (since 0.130.0) where [carrier]'s instance may be built from either
+  /// of two others ([_componentInstances]): beside `x: Preorder(α)` and `l:
+  /// LE(α)`, `Monotone(f)` at `α × α` is at `x`'s order and the plain `≤` at
+  /// `l`'s; or from one and also taken from a local at [carrier].
   bool _searchAgrees(
     IrTerm carrier,
     String operatorClass,
     String instanceClass,
   ) {
     final candidates = _operatorInstances(carrier, operatorClass).toList();
-    if (candidates.isEmpty) return true;
-    if (candidates.length > 1) return false;
+    final components = _componentInstances(carrier, operatorClass).toList();
+    if (candidates.isEmpty) {
+      for (var i = 0; i < components.length; i++) {
+        for (var j = i + 1; j < components.length; j++) {
+          if (_mayMeet(components[i], components[j])) return false;
+        }
+      }
+      return true;
+    }
+    if (candidates.length > 1 || components.isNotEmpty) return false;
     final only = candidates.single;
     if (only.at != carrier) return false;
     if (instanceClass == operatorClass || carrier is IrFVar) return true;
@@ -5218,7 +5331,8 @@ final class _ModuleElaborator {
   /// The constant [target] names, and its type, for explicit instances
   /// ([_elabInstanceArgs]): one whose parameters are Lean's (a constant of
   /// this module or an import, or with [forms] an operator's form at an
-  /// instance, [Prelude.instanceForms]); `PL2017` for anything else.
+  /// instance, [Prelude.instanceForms], or since 0.130.0 a prelude function
+  /// of [Prelude.takesInstance]); `PL2017` for anything else.
   (ConstRef, IrTerm) _instanceCallee(Expr target, {required bool forms}) {
     // An operator's name means its form at an instance, unless a local, a
     // declaration of this module or one an import exports takes it: the
@@ -5252,16 +5366,17 @@ final class _ModuleElaborator {
     }
     return switch (resolved) {
       _ResolvedConst(:final ref, :final type) ||
-      _ResolvedSelf(:final ref, :final type)
-          when !ref.isStd ||
-              Prelude.instanceForms.containsValue(Prelude.byRef(ref)) =>
-        (ref, type),
+      _ResolvedSelf(
+        :final ref,
+        :final type,
+      ) when !ref.isStd || Prelude.takesInstance(ref) => (ref, type),
       _ => _fail(
         SemanticCodes.unsupportedConstruct,
         target.span,
         "'${target.span.text}' takes no explicit instance: only a "
-        "constant declared in ProofLang or imported from Lean does, and the "
-        "operators' forms `le`, `lt`, `max` and `min`",
+        "constant declared in ProofLang or imported from Lean does, the "
+        "operators' forms `le`, `lt`, `max` and `min`, and `atTop`, `nhds`, "
+        '`Continuous` and `ContinuousAt`',
       ),
     };
   }
@@ -5825,8 +5940,14 @@ final class _ModuleElaborator {
 
   /// The element type of [s], which must be a set. [membership] (`∈`, `∉`)
   /// also accepts Lean's collections with a global `Membership` instance
-  /// ([_globalMembershipElement]), which have no other set operator.
-  IrTerm _requireSet(_Typed s, Expr source, {bool membership = false}) {
+  /// ([_globalMembershipElement]), and [subset] (`⊆`) those with a global
+  /// `HasSubset` one ([_globalSubsetElement]).
+  IrTerm _requireSet(
+    _Typed s,
+    Expr source, {
+    bool membership = false,
+    bool subset = false,
+  }) {
     var ty = _unifier.whnf(_meta.instantiate(s.type));
     if (ty is IrMVar) {
       final element = _meta.fresh();
@@ -5836,7 +5957,8 @@ final class _ModuleElaborator {
     final element =
         _setElement(ty) ??
         _membershipElement(ty) ??
-        (membership ? _globalMembershipElement(ty) : null);
+        (membership ? _globalMembershipElement(ty) : null) ??
+        (subset ? _globalSubsetElement(ty) : null);
     if (element != null) return element;
     _fail(
       TypeCodes.notASet,
@@ -6150,8 +6272,8 @@ final class _ModuleElaborator {
 
       case BinaryOperator.subset:
         final l = _elab(e.left);
-        _requireSet(l, e.left);
-        // The right side has the left's collection type (Set or Finset).
+        _requireSet(l, e.left, subset: true);
+        // The right side has the left's collection type (Set, Finset, List).
         final r = _elab(e.right, expected: _meta.instantiate(l.type));
         return _prop(IrBinary(IrBinaryOp.subset, l.term, r.term, span: s));
 

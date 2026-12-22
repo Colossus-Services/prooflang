@@ -2405,6 +2405,16 @@ final class _ModuleWriter {
         return _const(ref, s);
       case IrApp():
         final (head, args) = appSpine(t);
+        // `finsetFilter` without its predicate (since 0.130.0): Lean's
+        // `Finset.filter` takes `[DecidablePred p]` after `p`, which the
+        // prelude's type leaves out, so alone it has another type. As a λ,
+        // equal to it by η, whose `p` search decides.
+        if (head is IrConst &&
+            head.ref == Prelude.filter.ref &&
+            args.length == 1) {
+          return '(fun (p : ${_operand(args.single, s)} → Prop) s => '
+              '${_const(head.ref, s)} p s)';
+        }
         // Applied past its declared parameters (since 0.69.0: `default x`,
         // `default` at `α → β`): Lean elaborates no argument of a function
         // whose type it does not know yet, so the call at its own arity is

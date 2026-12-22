@@ -983,7 +983,33 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Order.Atoms` (`SetLike.covBy_iff` and its primed form, `isAtom_iff`,
   `isCoatom_iff`: `∈` where two instances may provide it).
 
+**Done in 0.130.0:**
+- The prelude's `Filter`, `atTop`, `nhds` and `Tendsto` at a type of any
+  universe; `s ∈ f` at a filter, whose members are sets; `⊆` between two
+  lists or two multisets; `finsetFilter(p, s)`, `Finset.filter` by name.
+- `atTop`, `nhds`, `Continuous` and `ContinuousAt` take an instance in
+  braces, stated by an import where search may take another.
+- The checker does not read a definition's order left to search as the plain
+  `≤` where the order at a compound type could be built from either of two
+  others.
+- The 75th to 79th modules, `Order.Filter.Basic` (335 theorems, none
+  refused), `Data.Finset.Basic` (128), `Data.Finset.Insert` (122),
+  `Data.Finset.Card` (152) and `Data.List.Basic` (212). 11710 theorems
+  across 79 modules.
+- Left out, 33: 13 about `Finset.cons` and `Finset.disjUnion`, which take a
+  proof; `toFinset` of a list's or a multiset's `∩` and `∪` (4);
+  `Finset.filter_notMem_eq_sdiff` (`\` where two instances may provide it);
+  `Finset.exists_of_one_lt_card_pi` (a numeral at an instance built from
+  the arguments); the 2 equations of `Finset.strongDownwardInduction`; and
+  12 of `Data.List.Basic`, 11 of them about `l[i]`, `l[i]?` or `l[i]!`.
+
 **Remaining:**
+- `verify --offline` refuses a theorem that writes `⊆` between Finsets as
+  another statement: Lean's term, converted back, reads `s ≤ t`. Lean's own
+  check accepts it
+- a limit at ℝ (`Tendsto(a, atTop, nhds(L))` at `L: ℝ`) does not verify
+  alone: the generated file imports no module with ℝ's topology
+- `det` keeps its parameters in an order of its own, so it takes no braces
 - `\` at a set, a `Finset` or a function type where a local binder may
   provide it, or at a member of a local family (`x i`) beside another
   family, is still refused; none in the suite

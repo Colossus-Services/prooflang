@@ -85,6 +85,41 @@ proof plain: by: exact h
     },
   );
 
+  // The prelude's filters (since 0.130.0): `nhds` at one of two topologies,
+  // which Lean's statement cannot tell from search's, and `finsetFilter`
+  // short of its arguments, whose Lean term has a decidability instance
+  // between them.
+  group('offline verification, filters', skip: f.skip, () {
+    f.certifiedProject('''
+module Off
+
+theorem searched(α: Type(u), s: TopologicalSpace(α), t: TopologicalSpace(α), a: α): nhds(a) = nhds(a)
+proof searched: by: rfl
+
+theorem stated(α: Type(u), s: TopologicalSpace(α), t: TopologicalSpace(α), a: α): nhds{s}(a) = nhds{s}(a)
+proof stated: by: rfl
+
+theorem members(α: Type(u), f: Filter(α), s: Set(α), h: s ∈ f): s ∈ f
+proof members: by: exact h
+
+theorem bare(α: Type(u), g: (α → Prop) → Finset(α) → Finset(α), h: g = finsetFilter): g = finsetFilter
+proof bare: by: exact h
+
+theorem partly(α: Type(u), p: α → Prop, g: Finset(α) → Finset(α), h: g = finsetFilter(p)): g = finsetFilter(p)
+proof partly: by: exact h
+''', 5);
+
+    test('are linked, a stated instance by source', () async {
+      final r = await f.offlineRecords(f.tmp.path);
+      for (final name in ['searched', 'members', 'bare', 'partly']) {
+        expect(r[name]!['link'], 'hash', reason: '${r[name]}');
+        expect(r[name]!['status'], 'verified', reason: '${r[name]}');
+      }
+      expect(r['stated']!['link'], 'source', reason: '${r['stated']}');
+      expect(r['stated']!['reason'], isNot(contains('something else')));
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  });
+
   // `\` at a local `SDiff` beside an instance of a class outside the
   // prelude (since 0.126.0): an import states the instance there, but Lean's
   // statement of a theorem written `a \ b` must not read back as another.

@@ -754,9 +754,9 @@ final class ImportPrinter {
           // Lean's `Finset.filter p s` is `{x ∈ s | P}` (since 0.121.0:
           // `Set.Finite.toFinset_setOf`'s `Finset.filter p univ`), which the
           // elaborator reads back as this very filter, its bound being
-          // finite; the prelude's `filter` has no name of its own to be
-          // called by. Only at a written predicate `λ x ↦ P`: an unapplied
-          // `p` would read back as `λ x ↦ p(x)`.
+          // finite. Only at a written predicate `λ x ↦ P`: an unapplied `p`
+          // would read back as `λ x ↦ p(x)`, so it is written by name
+          // (`finsetFilter(p, s)`, since 0.130.0; refused before).
           if (shown case [IrLam(:final binder, :final body), final bound]
               when ref == Prelude.filter.ref) {
             final inner = scope.copy();
@@ -1180,10 +1180,12 @@ final class ImportPrinter {
   }
 
   /// [Prelude.instanceForms]' constants → their ProofLang names (`LE.le`
-  /// → `le`). For [_expr]'s constants.
-  static final Map<ConstRef, String> _instanceFormNames = {
+  /// → `le`), and the finite filter's (since 0.130.0), whose name in the
+  /// source is not its constant's. For [_expr]'s constants and [_callee].
+  static final Map<ConstRef, String> _writtenNames = {
     for (final MapEntry(key: name, value: e) in Prelude.instanceForms.entries)
       e.ref: name,
+    Prelude.filter.ref: Prelude.filter.aliases.single,
   };
 
   /// The instance arguments of [ref]'s application to [args] that are
@@ -1254,7 +1256,7 @@ final class ImportPrinter {
   /// `max`, which reads back as it with braces), unchecked for a motive
   /// (its application states it, [_motive]); anything else as itself.
   Expr _callee(IrTerm head, _Scope scope) => head is IrConst
-      ? NameExpr(_s, _instanceFormNames[head.ref] ?? head.ref.name)
+      ? NameExpr(_s, _writtenNames[head.ref] ?? head.ref.name)
       : _expr(head, scope);
 
   /// [head] applied to [args] written in groups (since 0.80.0), when one

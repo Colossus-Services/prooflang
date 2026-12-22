@@ -3862,6 +3862,13 @@ final class LeanToIr {
   /// definition) is given: explicit, implicit or instance. For
   /// [_statedInstances].
   List<BinderInfo> _binderInfos(ConstRef ref) {
+    if (ref.isStd) {
+      final infos = <BinderInfo>[];
+      for (var t = Prelude.byRef(ref)?.type; t is IrPi; t = t.body) {
+        infos.add(t.binder.info);
+      }
+      return infos;
+    }
     final params =
         _definitionParams[ref] ??
         _externs.where((e) => e.ref == ref).firstOrNull?.params ??
@@ -3922,8 +3929,10 @@ final class LeanToIr {
   /// A fully applied std constant with implicit parameters, as its std
   /// entry: the Lean binders are aligned with the entry's — Lean's
   /// instance arguments the entry leaves to Lean are dropped, any the entry
-  /// keeps become holes (as the elaborator leaves them). Null unless the
-  /// arities then match exactly (anything else stays an extern).
+  /// keeps become holes (as the elaborator leaves them), or are stated where
+  /// search may miss them ([_statedInstances]). Null unless the arities then
+  /// match exactly, but for `Finset.filter p` (anything else stays an
+  /// extern).
   IrTerm? _stdWithImplicits(LeanConst head, List<LeanExpr> args, _Scope s) {
     final std = _stdWithImplicitsByLean[head.name];
     final lean = export.constants[head.name];
@@ -3938,7 +3947,12 @@ final class LeanToIr {
       leanInfos.add(t.info);
       leanBinderTypes.add(t.type);
     }
-    if (args.length != leanInfos.length) return null;
+    // `Finset.filter p` without its set, `@Finset.filter α p d`, is
+    // `finsetFilter(p)` (since 0.130.0), which the source may write: as an
+    // extern, offline verification took it for another statement.
+    final withoutSet =
+        std.ref == Prelude.filter.ref && args.length == leanInfos.length - 1;
+    if (args.length != leanInfos.length && !withoutSet) return null;
     final irInstances = irInfos.where((i) => i == BinderInfo.instance).length;
     final leanInstances = leanInfos
         .where((i) => i == LeanBinderInfo.instImplicit)
@@ -3949,7 +3963,7 @@ final class LeanToIr {
       for (var i = 0; i < args.length; i++)
         if (!(dropInstances && leanInfos[i] == LeanBinderInfo.instImplicit)) i,
     ];
-    if (kept.length != irInfos.length) return null;
+    if (kept.length != irInfos.length - (withoutSet ? 1 : 0)) return null;
     // A dropped instance is found again by search, as an operator's is
     // (since 0.60.0): refused when built from the arguments (`min` at
     // `Subtype.semilatticeInf … Pinf`), and for `max`/`min` when another
@@ -3982,17 +3996,26 @@ final class LeanToIr {
         }
       }
     }
+    // An instance the entry keeps is stated where search may miss it, as an
+    // extern's is (since 0.130.0): `nhds{t₁}(a)` beside a second
+    // `TopologicalSpace(α)`. Left to search, `@nhds α t₁ a = @nhds α t₂ a`
+    // became `nhds(a) = nhds(a)`. Not for offline verification
+    // ([stateLocalInstances]), whose source may leave it to search.
+    final stated = dropInstances || !stateLocalInstances
+        ? const <int>{}
+        : _statedInstances(head.name, std.ref, args, s);
+    if (stated.isNotEmpty && !Prelude.takesInstance(std.ref)) {
+      throw _Unsupported(
+        '${head.name} at an instance search may miss, which it takes no '
+        'braces for',
+      );
+    }
     IrTerm fn = IrConst(std.ref);
     for (var j = 0; j < kept.length; j++) {
-      if (irInfos[j] == BinderInfo.instance) {
-        _refuseClassicalInstance(head.name, args[kept[j]]);
-      }
-      fn = IrApp(
-        fn,
-        irInfos[j] == BinderInfo.instance
-            ? const IrHole()
-            : _term(args[kept[j]], s),
-      );
+      final hole =
+          irInfos[j] == BinderInfo.instance && !stated.contains(kept[j]);
+      if (hole) _refuseClassicalInstance(head.name, args[kept[j]]);
+      fn = IrApp(fn, hole ? const IrHole() : _term(args[kept[j]], s));
     }
     return fn;
   }

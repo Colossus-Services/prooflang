@@ -92,8 +92,6 @@ final class StdEntry {
 abstract final class Prelude {
   static const _type = IrSort.type;
 
-  static const _typeToType = IrPi(IrBinder('α', _type), _type);
-
   /// `Type(u)` and `Type(v)`: the element types of the functions over
   /// [set] and [finset] (`card`, `filter`, the images and big operators),
   /// at any universe as the collections are (since 0.60.0). Their `u` and
@@ -223,9 +221,12 @@ abstract final class Prelude {
   /// The filter behind `{x ∈ S | P}` for a finite S:
   /// `{α} → (α → Prop) → Finset α → Finset α`. Lean's `Finset.filter`
   /// also takes a decidability instance, which Lean infers at each use.
+  /// Written `finsetFilter(p, s)` (since 0.130.0) where no builder can be:
+  /// at a predicate that is no λ, `Finset.filter p`. Its [StdEntry.ref]
+  /// keeps the name `filter`, which every builder's semantic hash holds.
   static final StdEntry filter = StdEntry(
     ref: const ConstRef.std('filter'),
-    aliases: const [],
+    aliases: const ['finsetFilter'],
     type: IrPi(
       const IrBinder('α', _typeU, info: BinderInfo.implicit),
       IrPi(
@@ -392,11 +393,13 @@ abstract final class Prelude {
     'Mathlib.Topology.Defs.Basic',
   );
 
-  /// `Filter(α)`: Mathlib's filters, the language of limits.
+  /// `Filter(α)`: Mathlib's filters, the language of limits. At a type of
+  /// any universe since 0.130.0, as are [analysis]'s constants (before,
+  /// `Type` alone: Mathlib's own theorems about filters did not import).
   static final StdEntry filterType = StdEntry(
     ref: const ConstRef.std('Filter'),
     aliases: const ['Filter'],
-    type: _typeToType,
+    type: const IrPi(IrBinder('α', _typeU), _typeU),
     leanName: 'Filter',
     kind: StdKind.typeFormer,
     leanImports: const ['Mathlib.Order.Filter.Defs'],
@@ -412,7 +415,7 @@ abstract final class Prelude {
       ref: const ConstRef.std('atTop'),
       aliases: const ['atTop'],
       type: IrPi(
-        const IrBinder('α', _type, info: BinderInfo.implicit),
+        const IrBinder('α', _typeU, info: BinderInfo.implicit),
         IrPi(
           IrBinder(
             'inst',
@@ -431,7 +434,7 @@ abstract final class Prelude {
       ref: const ConstRef.std('nhds'),
       aliases: const ['nhds'],
       type: IrPi(
-        const IrBinder('X', _type, info: BinderInfo.implicit),
+        const IrBinder('X', _typeU, info: BinderInfo.implicit),
         IrPi(
           IrBinder(
             'inst',
@@ -455,9 +458,9 @@ abstract final class Prelude {
       ref: const ConstRef.std('Tendsto'),
       aliases: const ['Tendsto'],
       type: IrPi(
-        const IrBinder('α', _type, info: BinderInfo.implicit),
+        const IrBinder('α', _typeU, info: BinderInfo.implicit),
         IrPi(
-          const IrBinder('β', _type, info: BinderInfo.implicit),
+          const IrBinder('β', _typeV, info: BinderInfo.implicit),
           IrPi(
             const IrBinder(
               'f',
@@ -951,6 +954,22 @@ abstract final class Prelude {
         leanImports: const ['Mathlib.Order.Basic'],
       ),
   };
+
+  /// The functions that take an explicit instance under their own name
+  /// (since 0.130.0): `nhds{t}(x)`, at one of two topologies. Their
+  /// parameters are the Lean constant's, in its order, so the generated
+  /// `@nhds _ t x` gives each by position. Not `det`, whose order differs
+  /// from Lean's. For [takesInstance].
+  static final Set<ConstRef> _instanceFunctions = {
+    for (final name in const ['atTop', 'nhds', 'Continuous', 'ContinuousAt'])
+      ConstRef.std(name),
+  };
+
+  /// Whether the prelude's [ref] may be given its instance in braces: one of
+  /// [_instanceFunctions] or [instanceForms]' forms.
+  static bool takesInstance(ConstRef ref) =>
+      _instanceFunctions.contains(ref) ||
+      instanceForms.values.any((e) => e.ref == ref);
 
   /// `{α: Type(u)} → [self: cls(α)] → α → α → R`, `R` `Prop` for a
   /// [relation], else `α`: a binary operator's class field. For

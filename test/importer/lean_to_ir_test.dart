@@ -2288,6 +2288,89 @@ void main() {
       expect(source(unregistered: false), contains('a ≤ b'));
     });
 
+    group("a prelude constant's own instance (0.130.0)", () {
+      // ∀ (α : Type) [t₁ t₂ : TopologicalSpace α] (a : α),
+      //   @nhds α t₁ a = @nhds α t₂ a, or with [second] false `t₁` alone, on
+      // both sides. Left to search, both sides read `nhds(a)`.
+      ImportedModule convert({required bool second, bool state = true}) {
+        final space = app(c('TopologicalSpace', [one]), [bvar(second ? 1 : 0)]);
+        Map<String, Object?> nhdsAt(int instance) => app(c('nhds', [one]), [
+          bvar(second ? 3 : 2),
+          bvar(instance),
+          bvar(0),
+        ]);
+        final equation = pi(
+          'a',
+          bvar(second ? 2 : 1),
+          app(c('Eq', [one]), [
+            app(c('Filter', [one]), [bvar(second ? 3 : 2)]),
+            nhdsAt(second ? 2 : 1),
+            nhdsAt(1),
+          ]),
+        );
+        return LeanToIr(
+          export(
+            pi(
+              'α',
+              type,
+              second
+                  ? pi(
+                      't₁',
+                      app(c('TopologicalSpace', [one]), [bvar(0)]),
+                      pi('t₂', space, equation, 'instImplicit'),
+                      'instImplicit',
+                    )
+                  : pi('t₁', space, equation, 'instImplicit'),
+            ),
+            [
+              {
+                'name': 'nhds',
+                'kind': 'definition',
+                'module': 'Mathlib.Topology.Defs.Filter',
+                'levelParams': ['u'],
+                'type': pi(
+                  'X',
+                  type,
+                  pi(
+                    'inst',
+                    app(c('TopologicalSpace', [one]), [bvar(0)]),
+                    pi('x', bvar(1), app(c('Filter', [one]), [bvar(2)])),
+                    'instImplicit',
+                  ),
+                  'implicit',
+                ),
+              },
+            ],
+          ),
+          module: 'X',
+          stateLocalInstances: state,
+        ).convert();
+      }
+
+      test('is stated where search may take another', () {
+        final r = convert(second: true);
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('nhds{t₁}(a) = nhds{t₂}(a)'));
+      });
+
+      test('is left to search where it is the only one', () {
+        final outcome = importAndCheck(convert(second: false));
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('nhds(a) = nhds(a)'));
+      });
+
+      test('is left to search for offline verification', () {
+        // The source may leave it so; stated, it would be another statement.
+        final r = convert(second: true, state: false);
+        expect(
+          const IrPrinter().term(r.theorems.single.statement),
+          isNot(contains('t₁')),
+        );
+      });
+    });
+
     test('a constant of implicit parameters only, applied past them, is '
         'ascribed its function type before its arguments (0.120.0)', () {
       // ∀ (ι : Type) (β : ι → Type) [x : ∀ j, Bot (β j)] (i : ι),
@@ -3811,7 +3894,7 @@ void main() {
               pi('a', bvar(0), prop),
               pi(
                 'inst',
-                app(c('DecidablePred'), [bvar(0)]),
+                app(c('DecidablePred'), [bvar(1), bvar(0)]),
                 pi(
                   's',
                   app(c('Finset'), [bvar(2)]),
@@ -3825,7 +3908,7 @@ void main() {
         );
         final decidablePred = constant(
           'DecidablePred',
-          pi('p', pi('a', type, prop), type),
+          pi('α', type, pi('p', pi('a', bvar(0), prop), type), 'implicit'),
         );
         final r = LeanToIr(
           exportOf(
@@ -3838,7 +3921,7 @@ void main() {
                 pi('a', bvar(0), prop),
                 pi(
                   'd',
-                  app(c('DecidablePred'), [bvar(0)]),
+                  app(c('DecidablePred'), [bvar(1), bvar(0)]),
                   pi(
                     's',
                     app(c('Finset'), [bvar(2)]),
@@ -3865,6 +3948,10 @@ void main() {
           isNot(contains('at an instance built from the arguments')),
         );
         expect(r.theorems, hasLength(1), reason: '${r.problems}');
+        // At a predicate that is no λ, by name (since 0.130.0).
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('finsetFilter(p, s) = s'));
       });
 
       test('`max` beside an instance of a Prop class is fine', () {
