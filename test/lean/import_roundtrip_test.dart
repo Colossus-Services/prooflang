@@ -493,6 +493,13 @@ void main() {
     'Mathlib.Order.GaloisConnection.Defs': (theorems: 62, definitions: 1),
     'Mathlib.Order.GaloisConnection.Basic': (theorems: 71, definitions: 0),
     'Mathlib.Order.CompleteLattice.Lemmas': (theorems: 44, definitions: 2),
+    // Since 0.126.0, the 45th to 48th modules: Heyting and Boolean algebras
+    // and the symmetric difference. No theorem refused, `symmDiff_def`
+    // (`\` at a local `[SDiff α]` beside a `[Max α]`) included.
+    'Mathlib.Order.Heyting.Basic': (theorems: 215, definitions: 2),
+    'Mathlib.Order.SymmDiff': (theorems: 168, definitions: 2),
+    'Mathlib.Order.BooleanAlgebra.Defs': (theorems: 11, definitions: 1),
+    'Mathlib.Order.BooleanAlgebra.Basic': (theorems: 100, definitions: 0),
   };
 
   group('round trip', skip: skip, () {

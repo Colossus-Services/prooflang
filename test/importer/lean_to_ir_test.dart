@@ -1727,6 +1727,203 @@ void main() {
       expect(outcome.source, isNot(contains('a \\ b')));
     });
 
+    /// `∀ (β : Type) [x : rival β] [inst : SDiff β] (a b : β),
+    /// @SDiff.sdiff β inst a b = @SDiff.sdiff β inst a b`, converted: a
+    /// `\` at a local instance beside a binder of the class [rival].
+    ImportedModule sdiffBeside(String rival, {bool stateInstances = true}) {
+      const zero = {'k': 'zero'};
+      Object sdiff() =>
+          app(c('SDiff.sdiff', [zero]), [bvar(4), bvar(2), bvar(1), bvar(0)]);
+      return LeanToIr(
+        export(
+          pi(
+            'β',
+            type,
+            pi(
+              'x',
+              app(c(rival, [zero]), [bvar(0)]),
+              pi(
+                'inst',
+                app(c('SDiff', [zero]), [bvar(1)]),
+                pi(
+                  'a',
+                  bvar(2),
+                  pi(
+                    'b',
+                    bvar(3),
+                    app(c('Eq', [one]), [bvar(4), sdiff(), sdiff()]),
+                  ),
+                ),
+                'instImplicit',
+              ),
+              'instImplicit',
+            ),
+          ),
+          [
+            // SDiff, and Foo.Rival: Type → Type, classes outside the prelude.
+            for (final (name, module) in [
+              ('SDiff', 'Init.Core'),
+              ('Foo.Rival', 'Foo.Defs'),
+            ])
+              {
+                'name': name,
+                'kind': 'inductive',
+                'module': module,
+                'levelParams': ['u'],
+                'type': pi('α', type, type),
+              },
+            // SDiff.sdiff : {α : Type} → [self : SDiff α] → α → α → α
+            {
+              'name': 'SDiff.sdiff',
+              'kind': 'definition',
+              'module': 'Init.Core',
+              'levelParams': ['u'],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'self',
+                  app(c('SDiff', [zero]), [bvar(0)]),
+                  pi('a', bvar(1), pi('b', bvar(2), bvar(3))),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
+        ),
+        module: 'X',
+        stateSdiffInstances: stateInstances,
+      ).convert();
+    }
+
+    test('\\ at a local `SDiff` beside a prelude class, which provides none, '
+        'is `\\` (0.126.0)', () {
+      // `symmDiff_def`'s `[Max α] [SDiff α]`: refused before.
+      final r = sdiffBeside('Max');
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('a \\ b = a \\ b'));
+    });
+
+    test('\\ at a local `SDiff` beside a class that may provide it too states '
+        'its instance (0.126.0)', () {
+      // `Function.Injective.generalizedCoheytingAlgebra`'s `[Bot α] [SDiff
+      // α]`: refused before.
+      final r = sdiffBeside('Foo.Rival');
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(
+        outcome.source,
+        contains('SDiffSdiff{inst}(a, b) = SDiffSdiff{inst}(a, b)'),
+      );
+      // Offline verification's conversion refuses it, as before: the source
+      // may say `a \ b`, and the two would hash apart.
+      final offline = sdiffBeside('Foo.Rival', stateInstances: false);
+      expect(offline.theorems, isEmpty);
+      expect(
+        offline.problems.single.message,
+        contains('two instances may provide it'),
+      );
+    });
+
+    test('\\ at a local `SDiff` in a definition states its instance '
+        '(0.126.0)', () {
+      // def X.d {β : Type} [inst : SDiff β] (a b : β) : β := a \ b
+      // (`symmDiff`'s): as `a \ b`, which drops `inst`, the definition at
+      // two instances would unfold to one term.
+      const zero = {'k': 'zero'};
+      Object lam(String n, Object t, Object b, [String bi = 'default']) => {
+        'k': 'lam',
+        'n': n,
+        'bi': bi,
+        't': t,
+        'b': b,
+      };
+      final sdiffOf = app(c('SDiff', [zero]), [bvar(0)]);
+      final r = LeanToIr(
+        LeanExport.fromJson({
+          'version': 1,
+          'module': 'X.Defs',
+          'declarations': [
+            {
+              'name': 'X.d',
+              'kind': 'definition',
+              'levelParams': <String>[],
+              'type': pi(
+                'β',
+                type,
+                pi(
+                  'inst',
+                  sdiffOf,
+                  pi('a', bvar(1), pi('b', bvar(2), bvar(3))),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+              'value': lam(
+                'β',
+                type,
+                lam(
+                  'inst',
+                  sdiffOf,
+                  lam(
+                    'a',
+                    bvar(1),
+                    lam(
+                      'b',
+                      bvar(2),
+                      app(c('SDiff.sdiff', [zero]), [
+                        bvar(3),
+                        bvar(2),
+                        bvar(1),
+                        bvar(0),
+                      ]),
+                    ),
+                  ),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
+          'constants': [
+            {
+              'name': 'SDiff',
+              'kind': 'inductive',
+              'module': 'Init.Core',
+              'levelParams': ['u'],
+              'type': pi('α', type, type),
+            },
+            {
+              'name': 'SDiff.sdiff',
+              'kind': 'definition',
+              'module': 'Init.Core',
+              'levelParams': ['u'],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'self',
+                  sdiffOf,
+                  pi('a', bvar(1), pi('b', bvar(2), bvar(3))),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
+        }),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('SDiffSdiff{inst}(a, b)'));
+    });
+
     test('a constant of implicit parameters only, applied past them, is '
         'ascribed its function type before its arguments (0.120.0)', () {
       // ∀ (ι : Type) (β : ι → Type) [x : ∀ j, Bot (β j)] (i : ι),

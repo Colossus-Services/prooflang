@@ -1,3 +1,31 @@
+## 0.126.0
+
+Heyting and Boolean algebras, the 45th to 48th modules: 6613 theorems
+across 48 modules (6119 across 44), each verified by Lean.
+
+- **`\` at a local instance beside other instances imports** (the
+  importer; refused before): beside a prelude class (`symmDiff_def`'s
+  `[Max α] [SDiff α]`), none of which provides `\`, it is `a \ b`; beside a
+  class outside the prelude, which may (`[Bot α] [SDiff α]`), it is the
+  extern at its instance, `SDiffSdiff{i}(a, b)`.
+  `Function.Injective.generalizedCoheytingAlgebra`, `.coheytingAlgebra`,
+  `.biheytingAlgebra`, `.generalizedBooleanAlgebra` and `.booleanAlgebra`
+  import, as externs.
+- **A definition's `\` at a local instance states it** (the importer): in a
+  definition's body or an extern's unfolding, `\` dropped the instance, so
+  the definition at two of them would unfold to one term. `symmDiff`, now a
+  definition of its module, is
+  `max{x}(SDiffSdiff{x'}(a, b), SDiffSdiff{x'}(b, a))`.
+- **`Mathlib.Order.Heyting.Basic` joins the round-trip suite** (the 45th
+  module): Heyting and co-Heyting algebras, 215 theorems and 2
+  definitions, none refused.
+- **`Mathlib.Order.SymmDiff` joins the round-trip suite** (the 46th module):
+  the symmetric difference and the Heyting bi-implication, 168 theorems and
+  2 definitions, none refused.
+- **`Mathlib.Order.BooleanAlgebra.Defs` and `.Basic` join the round-trip
+  suite** (the 47th and 48th modules): Boolean algebras, 11 and 100
+  theorems and 1 definition, none refused.
+
 ## 0.125.0
 
 The import self-check sees the type an order compares at, and the 42nd to

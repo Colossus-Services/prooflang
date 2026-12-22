@@ -1150,6 +1150,7 @@ final class _StatementLinker {
         knownImplicitArguments: implicitArguments,
         knownLeanProjections: leanProjections,
         keepImplicitTheoremBinders: true,
+        stateSdiffInstances: false,
       ).convert();
     } on Object {
       return _Link.source;
@@ -1184,6 +1185,7 @@ final class _StatementLinker {
         knownParentProjections: parentProjections,
         knownImplicitArguments: implicitArguments,
         knownLeanProjections: leanProjections,
+        stateSdiffInstances: false,
       ).convert();
     } on Object {
       return null;

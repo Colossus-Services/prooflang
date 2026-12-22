@@ -274,6 +274,16 @@ final class LeanToIr {
   /// it off: an imported theorem takes every parameter explicitly.
   final bool keepImplicitTheoremBinders;
 
+  /// Whether `\` at a local `SDiff` instance may convert to the extern
+  /// `SDiff.sdiff` with that instance stated (since 0.126.0,
+  /// [_sdiffAtInstance]), as imports do. Offline verification turns it off:
+  /// it converts Lean's statement back to compare its hash with the
+  /// ProofLang theorem's, whose author may have written `a \ b` where
+  /// another instance is in scope. Stated, a correct theorem would hash
+  /// otherwise and be reported as another statement; refused, it is linked
+  /// by source, as before.
+  final bool stateSdiffInstances;
+
   /// Projection functions by Lean name (since 0.85.0), beside the
   /// exporter's marks (`LeanDecl.projection`), which a certificate's
   /// constants lack: offline verification gives its project's projection
@@ -296,6 +306,7 @@ final class LeanToIr {
     this.knownParentProjections = const {},
     this.knownImplicitArguments = const {},
     this.keepImplicitTheoremBinders = false,
+    this.stateSdiffInstances = true,
     this.opaqueDefinitions = const {},
     this.knownLeanProjections = const {},
   });
@@ -679,6 +690,11 @@ final class LeanToIr {
   /// The prelude classes that may provide `max` and `min` (Mathlib's `⊔`
   /// and `⊓`), since 0.75.0, when `Max` and `Min` joined the prelude.
   static const _latticeClasses = {'Max', 'Min', 'LinearOrder'};
+
+  /// The prelude classes that may provide `\` (since 0.126.0): none, so
+  /// `symmDiff_def`'s `[Max α]` does not compete with its `[SDiff α]`. A
+  /// class outside the prelude still counts.
+  static const _sdiffProviders = <String>{};
 
   /// The prelude additive classes: what may provide `+`, `-`, `0`.
   static const _additiveClasses = {
@@ -1583,17 +1599,26 @@ final class LeanToIr {
         type = pi.body;
         body = body.body;
       }
+      final resultType = _term(type, scope);
+      _convertingDefinitionBody = true;
       return IrDefinition(
         ConstRef(module, _declName(d.name, keepNamespace: false)),
         params: params,
-        type: _term(type, scope),
+        type: resultType,
         value: _term(body, scope),
       );
     } on _Unsupported {
       _removeExternsFrom(externsBefore);
       return null;
+    } finally {
+      _convertingDefinitionBody = false;
     }
   }
+
+  /// Whether a definition's body is being converted ([_definition]), which
+  /// the checker unfolds as it does an extern's unfolding
+  /// ([_convertingUnfolding]). For [_sdiffAtInstance].
+  bool _convertingDefinitionBody = false;
 
   /// Undoes the externs created since [_externs] had [length] entries: a
   /// conversion that failed adds none. For [_definition], (since 0.73.0,
@@ -2679,6 +2704,7 @@ final class LeanToIr {
             IrBinaryOp.div ||
             IrBinaryOp.pow ||
             IrBinaryOp.dvd => _multiplicativeClasses,
+            IrBinaryOp.setMinus => _sdiffProviders,
             _ => null,
           },
           // An order relation's instance search at the carrier builds
@@ -2923,12 +2949,13 @@ final class LeanToIr {
       // `isLeast_sdiff`'s, from `GeneralizedCoheytingAlgebra α`) it stays
       // the extern `SDiff.sdiff`, as any operator without a ProofLang
       // spelling; read as `\` it was refused by the checker, which then
-      // expects a set.
+      // expects a set. A local instance is stated with that extern where it
+      // has to be (since 0.126.0, [_sdiffAtInstance]).
       case 'SDiff.sdiff'
           when args.length < 2 ||
               _isSetOrFunctionType(args[0]) ||
               _leanSpine(args[1]).$1 is LeanBVar:
-        return bin(IrBinaryOp.setMinus, 4);
+        return _sdiffAtInstance(args, s) ?? bin(IrBinaryOp.setMinus, 4);
       case 'Function.comp':
         return bin(IrBinaryOp.compose, 5);
       case 'Membership.mem':
@@ -3833,6 +3860,45 @@ final class LeanToIr {
       return null;
     }
     return op;
+  }
+
+  /// `@SDiff.sdiff α i a b`, given as its arguments [args] (under [s]), as
+  /// the extern at its instance, `SDiffSdiff{i}(a, b)` (since 0.126.0; `\`
+  /// has no form at an instance), or null where `\` says it. Only at an
+  /// `i` that is a local instance or a member of a local family, and `α` no
+  /// set nor function type; stated
+  /// - in a definition's body or an extern's unfolding, always: `\` drops
+  ///   `i`, so `symmDiff` at two instances would unfold to one term, and
+  ///   the checker would take the two for equal;
+  /// - elsewhere, where another binder in scope may provide `\` at `α`
+  ///   (`Function.Injective.generalizedCoheytingAlgebra`'s `[Bot α]` beside
+  ///   its `[SDiff α]`, whose hierarchy is not known here; refused before),
+  ///   and `i` is a binder itself. A family's member (`x j`) there is still
+  ///   refused.
+  ///
+  /// Never with [stateSdiffInstances] off. For [_app]'s `SDiff.sdiff`.
+  IrTerm? _sdiffAtInstance(List<LeanExpr> args, _Scope s) {
+    if (!stateSdiffInstances ||
+        args.length < 2 ||
+        _isSetOrFunctionType(args[0]) ||
+        _leanSpine(args[1]).$1 is! LeanBVar) {
+      return null;
+    }
+    const lean = 'SDiff.sdiff';
+    if (!_convertingDefinitionBody && !_convertingUnfolding) {
+      if (args[1] is! LeanBVar) return null;
+      final missed = _operatorInstanceMissed(
+        lean,
+        args[1],
+        _term(args[0], s),
+        s,
+        providers: _sdiffProviders,
+      );
+      if (missed == null) return null;
+    }
+    // Every argument by position, the instance among them: given, so the
+    // printer writes it in braces.
+    return mkApps(IrConst(_extern(lean)), [for (final a in args) _term(a, s)]);
   }
 
   /// Whether the Lean type [type] is `Set α`, `Finset α` (the prelude's

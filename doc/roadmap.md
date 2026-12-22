@@ -916,7 +916,25 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Order.GaloisConnection.Basic` (71) and `Order.CompleteLattice.Lemmas`
   (44), none refused. 6119 theorems across 44 modules.
 
+**Done in 0.126.0:**
+- `\` at a local `SDiff` instance beside other instances imports: as `\`
+  beside a prelude class, which provides none, and as the extern at its
+  instance (`SDiffSdiff{i}(a, b)`) beside a class outside the prelude. In a
+  definition's body or an unfolding it always states the instance.
+- The 45th to 48th modules, `Order.Heyting.Basic` (215 theorems),
+  `Order.SymmDiff` (168), `Order.BooleanAlgebra.Defs` (11) and
+  `Order.BooleanAlgebra.Basic` (100), none refused. 6613 theorems across
+  48 modules.
+
 **Remaining:**
+- `\` at a set, a `Finset` or a function type where a local binder may
+  provide it, or at a member of a local family (`x i`) beside another
+  family, is still refused; none in the suite
+- an imported definition's or unfolding's `≤` or `<` drops the definition's
+  own order instance (`IsTop`'s `∀ b: α: b ≤ a'`, at its `[LE α]`), so the
+  definition at two orders of one type unfolds alike and ProofLang's
+  checker takes the two for equal; Lean's check rejects it. `\` states its
+  instance there since 0.126.0
 - an order relation at a synonym of its first operand's type whose first
   operand's type its head does not show (a polymorphic constant's result)
   is refused by the self-check since 0.125.0, where stating its instance
