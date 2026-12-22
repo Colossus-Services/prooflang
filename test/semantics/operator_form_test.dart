@@ -181,6 +181,42 @@ theorem t(α: Type, l: Lattice(α), ${more.isEmpty ? '' : '$more, '}a: α, b: α
     );
   });
 
+  group('`≤` between sets is `⊆` (0.132.0)', () {
+    // `h: s ≤ t` passed where a constant takes `s ⊆ t`, beside [local].
+    String passedSets(String type, String local) =>
+        'theorem t(${local.isEmpty ? '' : '$local, '}s: $type, t: $type, '
+        'h: s ≤ t, k: (m: s ⊆ t) → ℕ): k(h) = 0\n';
+
+    test('beside no order that may be it', () {
+      for (final type in ['Set(ℕ)', 'Finset(ℕ)']) {
+        for (final local in [
+          '',
+          'o: LE(ℕ)',
+          'o: LE(List(ℕ))',
+          'o: (β: Type) → LE(List(β))',
+        ]) {
+          expectClean(compileOne(passedSets(type, local)));
+        }
+      }
+    });
+
+    test('not beside one of those sets, or a family that may be', () {
+      for (final type in ['Set', 'Finset']) {
+        for (final local in [
+          'o: LE($type(ℕ))',
+          'o: (β: Type) → LE(β)',
+          'o: (β: Type) → LE($type(β))',
+        ]) {
+          expect(
+            errorCodes(compileOne(passedSets('$type(ℕ)', local))),
+            contains('PL3001'),
+            reason: local,
+          );
+        }
+      }
+    });
+  });
+
   test('two forms at other instances do not meet', () {
     expect(
       errorCodes(

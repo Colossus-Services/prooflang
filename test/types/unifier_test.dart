@@ -383,8 +383,8 @@ void main() {
     test('nor where a local instance may provide the `≤` (0.131.0)', () {
       final u = Unifier(
         MetaContext(),
-        competingInstance: (root, carrier, operatorClass) =>
-            carrier == setOfAlpha && operatorClass == 'LE',
+        setOperatorCompetes: (collection, operatorClass) =>
+            collection == setOfAlpha && operatorClass == 'LE',
       );
       expect(
         u.unify(IrBinary(IrBinaryOp.le, s, t, at: setOfAlpha), subset),
@@ -412,8 +412,8 @@ void main() {
       // A local `Max(Set(α))` may be the one `max` takes.
       final local = Unifier(
         MetaContext(),
-        competingInstance: (root, carrier, operatorClass) =>
-            carrier == setOfAlpha && operatorClass == 'Max',
+        setOperatorCompetes: (collection, operatorClass) =>
+            collection == setOfAlpha && operatorClass == 'Max',
       );
       expect(local.unify(lattice('max', setOfAlpha), union), isFalse);
       expect(local.unify(lattice('min', setOfAlpha), inter), isTrue);

@@ -3940,6 +3940,15 @@ final class LeanToIr {
   /// scope, of which the prelude has `LinearOrder`. For [_stdWithImplicits].
   static const _latticeFunctions = {'Max.max', 'Min.min'};
 
+  /// The entries whose name a source may write without all of their explicit
+  /// arguments (`g = finsetFilter(p)`, `op = finsetSum`): the finite filter
+  /// and the big operators. For [_stdWithImplicits].
+  static final _writtenWithoutArguments = {
+    Prelude.filter.ref,
+    Prelude.bigProd.ref,
+    Prelude.bigSum.ref,
+  };
+
   /// Classes with at most one instance up to equality (decidability): an
   /// instance of one built from the arguments means the same as the one
   /// search finds. For [_stdWithImplicits].
@@ -3955,8 +3964,8 @@ final class LeanToIr {
   /// instance arguments the entry leaves to Lean are dropped, any the entry
   /// keeps become holes (as the elaborator leaves them), or are stated where
   /// search may miss them ([_statedInstances]). Null unless the arities then
-  /// match exactly, but for `Finset.filter p` (anything else stays an
-  /// extern).
+  /// match exactly, but for the entries of [_writtenWithoutArguments]
+  /// (anything else stays an extern).
   IrTerm? _stdWithImplicits(LeanConst head, List<LeanExpr> args, _Scope s) {
     final std = _stdWithImplicitsByLean[head.name];
     final lean = export.constants[head.name];
@@ -3972,11 +3981,21 @@ final class LeanToIr {
       leanBinderTypes.add(t.type);
     }
     // `Finset.filter p` without its set, `@Finset.filter α p d`, is
-    // `finsetFilter(p)` (since 0.130.0), which the source may write: as an
-    // extern, offline verification took it for another statement.
-    final withoutSet =
-        std.ref == Prelude.filter.ref && args.length == leanInfos.length - 1;
-    if (args.length != leanInfos.length && !withoutSet) return null;
+    // `finsetFilter(p)` (since 0.130.0), and `Finset.sum` without its
+    // function or its set too `finsetSum(s)` or `finsetSum` (since 0.132.0),
+    // which the source may write: as an extern, offline verification took it
+    // for another statement. Only explicit arguments may be missing, so
+    // every instance is there to be checked.
+    final missing = leanInfos.length - args.length;
+    if (missing != 0) {
+      final partial =
+          missing > 0 &&
+          _writtenWithoutArguments.contains(std.ref) &&
+          leanInfos
+              .skip(args.length)
+              .every((i) => i == LeanBinderInfo.defaultInfo);
+      if (!partial) return null;
+    }
     final irInstances = irInfos.where((i) => i == BinderInfo.instance).length;
     final leanInstances = leanInfos
         .where((i) => i == LeanBinderInfo.instImplicit)
@@ -3987,7 +4006,7 @@ final class LeanToIr {
       for (var i = 0; i < args.length; i++)
         if (!(dropInstances && leanInfos[i] == LeanBinderInfo.instImplicit)) i,
     ];
-    if (kept.length != irInfos.length - (withoutSet ? 1 : 0)) return null;
+    if (kept.length != irInfos.length - missing) return null;
     // A dropped instance is found again by search, as an operator's is
     // (since 0.60.0): refused when built from the arguments (`min` at
     // `Subtype.semilatticeInf … Pinf`), and for `max`/`min` when another
@@ -4013,10 +4032,14 @@ final class LeanToIr {
             s,
             providers: const {'LinearOrder'},
           );
-        } else if (_builtFromArguments(args[i], s)) {
-          throw _Unsupported(
-            '${head.name} at an instance built from the arguments',
-          );
+        } else if (_externInstanceMissed(head.name, std.ref, args, i, s)
+            case final missed?) {
+          // As an extern's (since 0.132.0; only one built from the arguments
+          // was before): beside a second `AddCommMonoid(M)`, `∑ x ∈ s: f(x)`
+          // does not tell which one it sums with, and a theorem that the two
+          // sums agree read as `finsetSum(s, f) = finsetSum(s, f)`. Refused:
+          // the entry has no parameter to state it at.
+          throw _Unsupported(missed);
         }
       }
     }

@@ -405,7 +405,7 @@ final class ImportPrinter {
   /// application to implicit arguments only (printed as its head).
   Expr? _ascribed(Expr call, IrTerm head, List<IrTerm> args, _Scope scope) {
     if (head is! IrConst) return null;
-    final declared = scope.declaredType(head.ref);
+    final declared = _typeForImplicits(head.ref, scope);
     if (declared == null) return null;
     // A stated instance (`f{i}`, since 0.75.0) fixes the implicits its
     // type mentions, as an explicit argument does: `PreorderToLE{x}`'s
@@ -462,7 +462,7 @@ final class ImportPrinter {
     List<IrTerm> args,
     _Scope scope,
   ) {
-    final declared = scope.declaredType(ref);
+    final declared = _typeForImplicits(ref, scope);
     if (declared == null) return const [];
     final type = _statedAsExplicit(declared, args);
     if (!hasUndeterminedImplicit(type, args.length)) return const [];
@@ -492,6 +492,15 @@ final class ImportPrinter {
     }
     return named;
   }
+
+  /// The type that tells which implicit arguments of [ref] its explicit ones
+  /// leave open: a declared constant's, or a big operator's (since 0.132.0:
+  /// `finsetSum(s)` without its function does not tell what it sums). The
+  /// prelude's other entries are written bare, as before. For [_ascribed]
+  /// and [_namedImplicits].
+  static IrTerm? _typeForImplicits(ConstRef ref, _Scope scope) =>
+      scope.declaredType(ref) ??
+      (Prelude.isBigOperator(ref) ? Prelude.byRef(ref)!.type : null);
 
   /// Whether [type] is a class applied (an extern class's, or the
   /// prelude's): a parameter of it is one whose hole the importer leaves
@@ -763,6 +772,26 @@ final class ImportPrinter {
             final name = inner.push(binder.name, binder.type);
             return SetBuilderExpr(
               _s,
+              Binder(
+                _s,
+                [_id(name)],
+                BinderKind.membership,
+                _expr(bound, scope),
+              ),
+              _expr(body, inner),
+            );
+          }
+          // Lean's `Finset.prod s f` and `Finset.sum s f` are `∏ x ∈ s:
+          // f(x)` and `∑ x ∈ s: f(x)` (since 0.132.0). Only at a written
+          // function `λ x ↦ …`, as for the filter above: an unapplied `f` is
+          // written by name (`finsetProd(s, f)`).
+          if (shown case [final bound, IrLam(:final binder, :final body)]
+              when Prelude.isBigOperator(ref)) {
+            final inner = scope.copy();
+            final name = inner.push(binder.name, binder.type);
+            return BigOperatorExpr(
+              _s,
+              ref == Prelude.bigProd.ref ? BigOperator.prod : BigOperator.sum,
               Binder(
                 _s,
                 [_id(name)],
@@ -1180,12 +1209,14 @@ final class ImportPrinter {
   }
 
   /// [Prelude.instanceForms]' constants → their ProofLang names (`LE.le`
-  /// → `le`), and the finite filter's (since 0.130.0), whose name in the
-  /// source is not its constant's. For [_expr]'s constants and [_callee].
+  /// → `le`), and the finite filter's (since 0.130.0) and big operators'
+  /// (since 0.132.0), whose names in the source are not their constants'.
+  /// For [_expr]'s constants and [_callee].
   static final Map<ConstRef, String> _writtenNames = {
     for (final MapEntry(key: name, value: e) in Prelude.instanceForms.entries)
       e.ref: name,
-    Prelude.filter.ref: Prelude.filter.aliases.single,
+    for (final e in [Prelude.filter, Prelude.bigProd, Prelude.bigSum])
+      e.ref: e.aliases.single,
   };
 
   /// The instance arguments of [ref]'s application to [args] that are

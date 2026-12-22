@@ -246,26 +246,36 @@ abstract final class Prelude {
   /// `∏ x ∈ S: f(x)`. Under the binders α(0) β(1) s(2) f(3): s's type sees
   /// α as BVar 1; f's type `α → β` sees α as BVar 2 and, inside its own
   /// binder, β as BVar 2; the result sees β as BVar 2.
-  static StdEntry _bigOperator(String name, String lean) => StdEntry(
-    ref: ConstRef.std(name),
-    aliases: const [],
-    type: IrPi(
-      const IrBinder('α', _typeU, info: BinderInfo.implicit),
-      IrPi(
-        const IrBinder('β', _typeV, info: BinderInfo.implicit),
-        IrPi(
-          IrBinder('s', _finsetOf(const IrBVar(1, 'α'))),
-          const IrPi(
-            IrBinder('f', IrPi(IrBinder('_', IrBVar(2, 'α')), IrBVar(2, 'β'))),
-            IrBVar(2, 'β'),
+  ///
+  /// Its [alias] (`finsetProd`, `finsetSum`, since 0.132.0) is its spelling
+  /// as a function, `finsetProd(S, f)`: what an import prints for Lean's
+  /// `Finset.prod S f` with `f` no λ, which the notation cannot say. The
+  /// [StdEntry.ref] keeps the symbol [name], which every semantic hash of a
+  /// big operator holds.
+  static StdEntry _bigOperator(String name, String alias, String lean) =>
+      StdEntry(
+        ref: ConstRef.std(name),
+        aliases: [alias],
+        type: IrPi(
+          const IrBinder('α', _typeU, info: BinderInfo.implicit),
+          IrPi(
+            const IrBinder('β', _typeV, info: BinderInfo.implicit),
+            IrPi(
+              IrBinder('s', _finsetOf(const IrBVar(1, 'α'))),
+              const IrPi(
+                IrBinder(
+                  'f',
+                  IrPi(IrBinder('_', IrBVar(2, 'α')), IrBVar(2, 'β')),
+                ),
+                IrBVar(2, 'β'),
+              ),
+            ),
           ),
         ),
-      ),
-    ),
-    leanName: lean,
-    kind: StdKind.function,
-    leanImports: const ['Mathlib.Algebra.BigOperators.Group.Finset.Defs'],
-  );
+        leanName: lean,
+        kind: StdKind.function,
+        leanImports: const ['Mathlib.Algebra.BigOperators.Group.Finset.Defs'],
+      );
 
   /// The image behind `{f(x) | x ∈ S}`: `{α} → {β} → (α → β) → C α → C β`
   /// for the collection former C (`Finset` or `Set`). Under α(0) β(1) f(2)
@@ -320,8 +330,16 @@ abstract final class Prelude {
     'Mathlib.Data.Set.Image',
   ]);
 
-  static final StdEntry bigProd = _bigOperator('∏', 'Finset.prod');
-  static final StdEntry bigSum = _bigOperator('∑', 'Finset.sum');
+  static final StdEntry bigProd = _bigOperator(
+    '∏',
+    'finsetProd',
+    'Finset.prod',
+  );
+  static final StdEntry bigSum = _bigOperator('∑', 'finsetSum', 'Finset.sum');
+
+  /// Whether [ref] is `∏` or `∑`.
+  static bool isBigOperator(ConstRef ref) =>
+      ref == bigProd.ref || ref == bigSum.ref;
 
   /// `ℕ → … → T` with [arity] natural-number arguments.
   static IrTerm _natFunction(int arity, IrTerm result) {

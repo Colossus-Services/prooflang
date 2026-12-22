@@ -251,6 +251,15 @@ final class Unifier {
   final bool Function(IrFVar? root, IrTerm carrier, String operatorClass)?
   competingInstance;
 
+  /// Whether a local instance may provide [operatorClass] (`LE`, `Max`,
+  /// `Min`) at [collection], a `Set(T)` or `Finset(T)`, in place of the
+  /// type's own, which is `⊆`, `∪` or `∩` (since 0.132.0): one at that type
+  /// ([competingInstance]), or a family of them (`(β: Type) → LE(β)`).
+  /// Supplied by the elaborator from its locals; null (the IR validator) is
+  /// no. For [_setOrderAsSubset] and [_latticeAsSetOperator].
+  final bool Function(IrTerm collection, String operatorClass)?
+  setOperatorCompetes;
+
   /// Whether Lean's search takes for an instance of [instanceClass] (a Lean
   /// name, `Preorder`) at [carrier] left to it (`_` in `Preorder.toLE _`)
   /// the one it takes for [operatorClass]'s operator there (since 0.129.0).
@@ -273,6 +282,7 @@ final class Unifier {
     this.leanNameOf,
     this.typeOfTerm,
     this.competingInstance,
+    this.setOperatorCompetes,
     this.searchAgrees,
   });
 
@@ -1595,7 +1605,7 @@ final class Unifier {
   /// Also `le{i}(a, b)` at `Set(T)` whose `i` is left to search (since
   /// 0.129.0: `Monotone(f)` of an `f: Set(α) → Set(α)`, which unfolds to
   /// `le{PreorderToLE{_}}(a, b)`), while no local instance may provide the
-  /// `≤` there ([competingInstance], asked with no root).
+  /// `≤` there ([setOperatorCompetes]).
   ///
   /// The same at `Finset(T)` since 0.131.0, when the importer began to read
   /// its `≤` (`Finset.instPartialOrder`'s, which is `⊆`) as `⊆` too:
@@ -1611,11 +1621,11 @@ final class Unifier {
           args.length == 4 &&
           _operatorForms[form.ref] == IrBinaryOp.le &&
           _instanceRoot(args[1]).root is IrHole) {
-        final type = meta.instantiate(args[0]);
-        final (head, typeArgs) = appSpine(whnf(type));
+        final type = whnf(meta.instantiate(args[0]));
+        final (head, typeArgs) = appSpine(type);
         if (isCollection(head) &&
             typeArgs.length == 1 &&
-            !(competingInstance?.call(null, type, 'LE') ?? false)) {
+            !(setOperatorCompetes?.call(type, 'LE') ?? false)) {
           return IrBinary(
             IrBinaryOp.subset,
             args[2],
@@ -1640,7 +1650,7 @@ final class Unifier {
       // that an imported constant's `s ⊆ t` is.
       if (isCollection(head) &&
           args.length == 1 &&
-          !(competingInstance?.call(null, type, 'LE') ?? false)) {
+          !(setOperatorCompetes?.call(type, 'LE') ?? false)) {
         return IrBinary(IrBinaryOp.subset, left, right, span: relation.span);
       }
     }
@@ -1653,7 +1663,7 @@ final class Unifier {
   /// and `min` as `∪` and `∩`, and a constant's generic parameter
   /// (`SupHom.mk`'s `∀ a b: f(max(a, b)) = …`) used at one has `max`. Also
   /// `max{i}(a, b)` whose `i` is left to search. Only while no local
-  /// instance may provide it there ([competingInstance]). For [_unify].
+  /// instance may provide it there ([setOperatorCompetes]). For [_unify].
   IrTerm? _latticeAsSetOperator(IrTerm t, IrTerm other) {
     if (other is! IrBinary) return null;
     final (head, args) = appSpine(t);
@@ -1673,7 +1683,7 @@ final class Unifier {
     if (typeHead is! IrConst ||
         (typeHead.ref != _set && typeHead.ref != _finset) ||
         typeArgs.length != 1 ||
-        (competingInstance?.call(null, type, operatorClass!) ?? false)) {
+        (setOperatorCompetes?.call(type, operatorClass!) ?? false)) {
       return null;
     }
     return IrBinary(op, args[args.length - 2], args.last, span: t.span);

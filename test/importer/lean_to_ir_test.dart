@@ -4151,6 +4151,210 @@ void main() {
         expect(outcome.source, contains('finsetFilter(p, s) = s'));
       });
 
+      for (final (lean, symbol, name) in [
+        ('Finset.prod', '∏', 'finsetProd'),
+        ('Finset.sum', '∑', 'finsetSum'),
+      ]) {
+        test('`$lean` is `$symbol` at a λ, else by name (0.132.0)', () {
+          // ∀ (ι M : Type) [m : X.C M] (s : Finset ι) (f : ι → M),
+          //   Finset.prod s (λ i, f i) = Finset.prod s f
+          // Before, the second had no spelling that parsed, and one such
+          // theorem kept its whole module from importing.
+          final finset = constant('Finset', pi('α', type, type));
+          final operator = constant(
+            lean,
+            pi(
+              'ι',
+              type,
+              pi(
+                'M',
+                type,
+                pi(
+                  'm',
+                  app(c('X.C'), [bvar(0)]),
+                  pi(
+                    's',
+                    app(c('Finset'), [bvar(2)]),
+                    pi('f', pi('a', bvar(3), bvar(3)), bvar(3)),
+                  ),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+              'implicit',
+            ),
+          );
+          Object at(Object function) =>
+              app(c(lean), [bvar(4), bvar(3), bvar(2), bvar(1), function]);
+          final r = LeanToIr(
+            exportOf(
+              'X.t',
+              pi(
+                'ι',
+                type,
+                pi(
+                  'M',
+                  type,
+                  pi(
+                    'm',
+                    app(c('X.C'), [bvar(0)]),
+                    pi(
+                      's',
+                      app(c('Finset'), [bvar(2)]),
+                      pi(
+                        'f',
+                        pi('a', bvar(3), bvar(3)),
+                        app(c('Eq', [one]), [
+                          bvar(3),
+                          at({
+                            'k': 'lam',
+                            'n': 'i',
+                            'bi': 'default',
+                            't': bvar(4),
+                            'b': app(bvar(1), [bvar(0)]),
+                          }),
+                          at(bvar(0)),
+                        ]),
+                      ),
+                    ),
+                    'instImplicit',
+                  ),
+                ),
+              ),
+              [finset, operator, classC],
+            ),
+            module: 'X',
+          ).convert();
+          expect(r.theorems, hasLength(1), reason: '${r.problems}');
+          final outcome = importAndCheck(r);
+          expect(outcome.mismatches, isEmpty, reason: outcome.source);
+          expect(outcome.source, contains('($symbol i ∈ s: f(i))'));
+          expect(outcome.source, contains('= $name(s, f)'));
+        });
+      }
+
+      group('`finsetSum` and its instance (0.132.0)', () {
+        final constants = [
+          constant('Finset', pi('α', type, type)),
+          classC,
+          // Finset.sum : {ι M : Type} → [X.C M] → Finset ι → (ι → M) → M
+          constant(
+            'Finset.sum',
+            pi(
+              'ι',
+              type,
+              pi(
+                'M',
+                type,
+                pi(
+                  'm',
+                  app(c('X.C'), [bvar(0)]),
+                  pi(
+                    's',
+                    app(c('Finset'), [bvar(2)]),
+                    pi('f', pi('a', bvar(3), bvar(3)), bvar(3)),
+                  ),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+              'implicit',
+            ),
+          ),
+          // X.holds : {α : Type} → α → Prop
+          constant(
+            'X.holds',
+            pi('α', type, pi('a', bvar(0), prop), 'implicit'),
+          ),
+        ];
+        ImportedModule imported(Object statement) => LeanToIr(
+          exportOf('X.t', statement, constants),
+          module: 'X',
+        ).convert();
+
+        test('is refused where a second one may provide it', () {
+          // ∀ (ι M : Type) [m n : X.C M] (s : Finset ι) (f : ι → M),
+          //   @Finset.sum ι M m s f = @Finset.sum ι M n s f
+          // Read as `finsetSum(s, f) = finsetSum(s, f)`, it said nothing.
+          Object at(int instance) => app(c('Finset.sum'), [
+            bvar(5),
+            bvar(4),
+            bvar(instance),
+            bvar(1),
+            bvar(0),
+          ]);
+          final r = imported(
+            pi(
+              'ι',
+              type,
+              pi(
+                'M',
+                type,
+                pi(
+                  'm',
+                  app(c('X.C'), [bvar(0)]),
+                  pi(
+                    'n',
+                    app(c('X.C'), [bvar(1)]),
+                    pi(
+                      's',
+                      app(c('Finset'), [bvar(3)]),
+                      pi(
+                        'f',
+                        pi('a', bvar(4), bvar(4)),
+                        app(c('Eq', [one]), [bvar(4), at(3), at(2)]),
+                      ),
+                    ),
+                    'instImplicit',
+                  ),
+                  'instImplicit',
+                ),
+              ),
+            ),
+          );
+          expect(r.theorems, isEmpty);
+          expect('${r.problems}', contains('two instances may provide it'));
+        });
+
+        test('short of its function has its type ascribed', () {
+          // ∀ (ι M : Type) [m : X.C M] (s : Finset ι),
+          //   X.holds (Finset.sum s)
+          // `s` tells `ι` alone: bare, what is summed would be unknown.
+          final r = imported(
+            pi(
+              'ι',
+              type,
+              pi(
+                'M',
+                type,
+                pi(
+                  'm',
+                  app(c('X.C'), [bvar(0)]),
+                  pi(
+                    's',
+                    app(c('Finset'), [bvar(2)]),
+                    app(c('X.holds'), [
+                      pi('f', pi('a', bvar(3), bvar(3)), bvar(3)),
+                      app(c('Finset.sum'), [
+                        bvar(3),
+                        bvar(2),
+                        bvar(1),
+                        bvar(0),
+                      ]),
+                    ]),
+                  ),
+                  'instImplicit',
+                ),
+              ),
+            ),
+          );
+          expect(r.theorems, hasLength(1), reason: '${r.problems}');
+          final outcome = importAndCheck(r);
+          expect(outcome.mismatches, isEmpty, reason: outcome.source);
+          expect(outcome.source, contains('(finsetSum(s): (ι → M) → M)'));
+        });
+      });
+
       test('`max` beside an instance of a Prop class is fine', () {
         // ∀ (α : Type) [x : LinearOrder α] [y : X.N α] (a : α),
         //   @Max.max α (…x) a a = a, with `X.N : Type → Prop` (`Nonempty`):
