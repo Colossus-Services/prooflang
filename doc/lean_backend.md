@@ -152,7 +152,9 @@ Specific choices:
   default.
 - **Operands** of infix operators are parenthesized unless atomic or an
   application. That is deliberately safer than reproducing Lean's
-  precedences.
+  precedences. An ascribed application before an arrow has parentheses of
+  its own (since 0.128.0), `((StrongLT a b : Prop)) → q`: with one pair,
+  Lean reads the binders `∀ StrongLT a b : Prop, q`.
 - **Binder names** are made unique in scope (`x`, `x'`), so nothing can be
   captured. Std constants that are shadowed by a local are qualified with
   `_root_`.
@@ -437,7 +439,7 @@ term text. In Phase 4 the importer never re-proves anything.
   `example : T_orig = T_new := rfl` for types.
 - `PL → lean → PL(level 3)`: the resulting semantic hash must equal the original.
 
-*As implemented* (`test/lean/import_roundtrip_test.dart`): whole Mathlib
+*As implemented* (`test/lean/import_roundtrip*_test.dart`): whole Mathlib
 modules are imported with `--all`. The printed ProofLang must pass the
 self-check (hash equality with Lean's terms, and since 0.125.0 their order
 relations at the same types, reducible synonyms unfolded). Then `verify`

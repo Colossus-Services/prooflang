@@ -6,38 +6,14 @@
 @TestOn('vm')
 library;
 
-import 'dart:io';
-
-import 'package:prooflang/src/cli/cli.dart';
-import 'package:prooflang/src/cli/lean_commands.dart';
-import 'package:prooflang/src/lean/lean_project.dart';
 import 'package:test/test.dart';
 
-/// The Lean → ProofLang → Lean round trip (`doc/lean_backend.md` §6), over
-/// whole Mathlib modules: every theorem and definition `import-lean --all`
-/// can express is imported (its printed ProofLang self-checked against
-/// Lean's terms), and then `verify` compiles the ProofLang back to Lean,
-/// where each statement must be the original's — the proofs cite the
-/// originals, so the kernel confirms it.
-///
-/// The counts are pinned (Mathlib is pinned too): a change means the
-/// importer gained or lost coverage, which a reviewer should see.
+import 'roundtrip_suite.dart';
+
+/// The round trip ([roundTripSuite]) of the suite's first 53 modules, up to
+/// 0.127.0; later ones are in `import_roundtrip_orders_test.dart`.
 void main() {
-  String? skip;
-  try {
-    hostMathlibLocator().locate();
-  } on LeanSetupError catch (e) {
-    skip = 'no Mathlib v4.36.0 available: ${e.message.split('\n').first}';
-  }
-
-  Future<(int, String)> run(List<String> args) async {
-    final out = StringBuffer();
-    final err = StringBuffer();
-    final code = await runCli(args, out: out, err: err);
-    return (code, '$out$err');
-  }
-
-  const modules = <String, ({int theorems, int definitions})>{
+  roundTripSuite(const {
     // Includes `eq_of_dist_eq_zero`: only Lean's generated `eq_<n>` names
     // are skipped, not every theorem starting with `eq_`. All 21 theorems:
     // `dist_eq_max_sub_min` needs the classes `Max`/`Min` as `extern class`.
@@ -510,55 +486,5 @@ void main() {
     'Mathlib.Order.Monotone.Monovary': (theorems: 88, definitions: 4),
     'Mathlib.Data.Set.Subsingleton': (theorems: 80, definitions: 2),
     'Mathlib.Order.Directed': (theorems: 74, definitions: 2),
-  };
-
-  group('round trip', skip: skip, () {
-    modules.forEach((module, expected) {
-      test(module, () async {
-        final tmp = Directory.systemTemp.createTempSync('prooflang_rt_');
-        addTearDown(() => tmp.deleteSync(recursive: true));
-        final file = '${tmp.path}/Imported.prooflang';
-        final (importCode, importOut) = await run([
-          'import-lean',
-          module,
-          '--all',
-          '-o',
-          file,
-        ]);
-        expect(importCode, 0, reason: importOut);
-        expect(
-          importOut,
-          contains(
-            'Imported ${expected.theorems} theorem(s), '
-            '${expected.definitions} definition(s)',
-          ),
-        );
-        expect(importOut, contains('(self-check: meanings match)'));
-        // Lean's generated declarations are skipped, not reported as not
-        // imported (since 0.73.0 `noConfusion`, since 0.76.0 the derived
-        // eliminators `casesOn`, `recOn`, `below`, `brecOn`).
-        expect(
-          importOut,
-          isNot(
-            matches(
-              RegExp(
-                r'not imported: \S+\.(casesOn|recOn|brecOn|binductionOn|'
-                r'below|ibelow|noConfusion|noConfusionType|ctorIdx):',
-              ),
-            ),
-          ),
-        );
-
-        final (verifyCode, verifyOut) = await run(['verify', tmp.path]);
-        expect(verifyCode, 0, reason: verifyOut);
-        expect(
-          verifyOut,
-          contains(
-            '${expected.theorems} obligations: ${expected.theorems} verified, '
-            '0 failed, 0 open',
-          ),
-        );
-      }, timeout: const Timeout(Duration(minutes: 15)));
-    });
   });
 }

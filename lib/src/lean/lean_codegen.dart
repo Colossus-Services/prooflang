@@ -2312,6 +2312,18 @@ final class _ModuleWriter {
   String _operand(IrTerm t, _Scope s) =>
       (_isAtomic(t) || t is IrApp) ? _term(t, s) : '(${_term(t, s)})';
 
+  /// As what an arrow starts from (`t → …`, since 0.128.0): as [_operand],
+  /// but an application [_term] writes with an ascription ([_ascriptionOf])
+  /// gets parentheses of its own. Lean reads `(StrongLT a b : Prop) → q` as
+  /// the binders `∀ StrongLT a b : Prop, q`, not as the hypothesis
+  /// `StrongLT a b`: the statement lost its hypothesis, and `a` and `b` in
+  /// `q` became propositions, so a false theorem could be verified. For
+  /// [_term]'s two arrows, a Π that binds nothing and `implies`.
+  String _arrowDomain(IrTerm t, _Scope s) =>
+      t is IrApp && _ascriptionOf(t) != null
+      ? '(${_term(t, s)})'
+      : _operand(t, s);
+
   String _const(ConstRef ref, _Scope s) {
     // The declaration being generated, recursively: its Lean name, except
     // an extern's (whose recursive unfolding, since 0.88.0, mentions it),
@@ -2471,7 +2483,7 @@ final class _ModuleWriter {
           return '⦃${inner.last} : $type⦄ → ${_term(body, inner)}';
         }
         if (!hasLooseBVar(body, 0)) {
-          return '${_operand(binder.type, s)} → ${_operand(body, inner)}';
+          return '${_arrowDomain(binder.type, s)} → ${_operand(body, inner)}';
         }
         return '(${inner.last} : $type) → ${_term(body, inner)}';
       case IrSigma(:final binder, :final body):
@@ -2529,7 +2541,10 @@ final class _ModuleWriter {
             '∃! $x : $type, $x ∈ $set ∧ ($b)',
         };
       case IrBinary(:final op, :final left, :final right):
-        return '${_operand(left, s)} ${_leanOp(op)} ${_operand(right, s)}';
+        final first = op == IrBinaryOp.implies
+            ? _arrowDomain(left, s)
+            : _operand(left, s);
+        return '$first ${_leanOp(op)} ${_operand(right, s)}';
       case IrUnary(op: IrUnaryOp.abs, :final operand):
         return '|${_term(operand, s)}|';
       case IrUnary(op: IrUnaryOp.not, :final operand):

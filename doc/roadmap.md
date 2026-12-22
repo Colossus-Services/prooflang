@@ -937,6 +937,25 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Data.Set.Subsingleton` (80) and `Order.Directed` (74), none refused.
   7123 theorems across 53 modules.
 
+**Done in 0.128.0:**
+- The Lean backend: a hypothesis written with an ascription has
+  parentheses of its own before an arrow. Lean read `(StrongLT a b : Prop)
+  → q` as binders, which dropped the hypothesis, so a false theorem could
+  be verified. Found by `Order.Antichain`'s `IsWeakAntichain.eq`, whose
+  cite Lean rejected; none in the suite before it.
+- The 54th to 63rd modules, `Order.Monotone.Defs` (100 theorems),
+  `Data.Set.Lattice.Bounded` (157), `Order.Cover` (179),
+  `Order.BooleanAlgebra.Set` (237), `Order.Interval.Set.UnorderedInterval`
+  (88), `Data.Set.Pairwise.Basic` (90), `Order.RelIso.Basic` (195),
+  `Order.Minimal` (175), `Order.ConditionallyCompleteLattice.Basic` (123)
+  and `Order.Antichain` (94), none refused but `RelIso.Basic`'s 8. 8561
+  theorems across 63 modules.
+- Left out of `Order.RelIso.Basic`: `RelHom.mk.sizeOf_spec` and its
+  `RelEmbedding` and `RelIso` siblings (a numeral at an instance built from
+  the arguments), and `RelIso.coe_fn_mk`, `RelIso.ofBijective_coe` and
+  three `swapEquiv_symm_apply` (a written-out morphism's coercion does not
+  read back).
+
 **Remaining:**
 - `\` at a set, a `Finset` or a function type where a local binder may
   provide it, or at a member of a local family (`x i`) beside another
