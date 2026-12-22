@@ -375,8 +375,10 @@ The steps:
      `x` and `y`), or a classical one (outside `open Classical`). That one
      is stated, `f{i}` (`language_spec.md` §5.3), with every instance
      argument before it: an extern's or a definition's by its parameter,
-     `≤`, `<`, `max` and `min` as `le{i}(a, b)`, `lt`, `max`, `min`. Still
-     refused: one after an explicit parameter (braces fill the leading
+     `≤`, `<`, `max` and `min` as `le{i}(a, b)`, `lt`, `max`, `min`, and
+     (since 0.126.0) `\` at a local `[i : SDiff α]` as the extern's
+     `SDiffSdiff{i}(a, b)`, always so in a definition's body or an
+     unfolding. Still refused: one after an explicit parameter (braces fill the leading
      ones), and the other operators' (they have no form at an instance).
    - **Universes** (since 0.5.0). Levels convert to `Type(u)` and
      `Sort(max(u, v))`. Lean infers each universe-polymorphic use, so no

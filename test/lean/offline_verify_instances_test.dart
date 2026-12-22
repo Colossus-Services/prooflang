@@ -44,4 +44,29 @@ proof searched: by: exact Nat.le_refl n
       expect(r['searched']!['link'], 'hash');
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
+
+  // `\` at a local `SDiff` beside an instance of a class outside the
+  // prelude (since 0.126.0): an import states the instance there, but Lean's
+  // statement of a theorem written `a \ b` must not read back as another.
+  group('offline verification, `\\` beside another instance', skip: f.skip, () {
+    f.certifiedProject(r'''
+module Off
+
+extern class SDiff(α: Type(u)) → Type(u) = SDiff from Init.Core
+extern class Inhabited(α: Sort(u)) → Sort(max(1, u)) = Inhabited from Init.Prelude
+
+theorem beside(α: Type, x: Inhabited(α), i: SDiff(α), a: α, b: α): a \ b = a \ b
+proof beside: by: rfl
+
+theorem alone(α: Type, i: SDiff(α), a: α, b: α): a \ b = a \ b
+proof alone: by: rfl
+''', 2);
+
+    test('is linked by source, not refused as another statement', () async {
+      final r = await f.offlineRecords(f.tmp.path);
+      expect(r['beside']!['link'], 'source', reason: '${r['beside']}');
+      expect(r['beside']!['reason'], isNot(contains('something else')));
+      expect(r['alone']!['link'], 'hash', reason: '${r['alone']}');
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  });
 }
