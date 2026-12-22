@@ -233,6 +233,24 @@ definition d(α: Type, i: C(α), a: α, h: a = a) → (∃ x ∈ α: x = a): int
       });
     });
 
+    test('the prelude\'s topology and order functions too (0.130.0)', () {
+      final lean = leanOf(
+        'theorem t(α: Type(u), s: TopologicalSpace(α), t: TopologicalSpace(α), '
+        'a: α): nhds{s}(a) = nhds{t}(a)\n'
+        'theorem u(α: Type(u), x: Preorder(α), y: Preorder(α)): '
+        'atTop{x} = atTop{y}\n'
+        'theorem v(α: Type, β: Type, s: TopologicalSpace(α), '
+        't: TopologicalSpace(α), v: TopologicalSpace(β), f: α → β, a: α): '
+        'Continuous{s, v}(f) → ContinuousAt{t, v}(f, a)\n',
+      );
+      expect(lean, contains('@nhds α s a = @nhds α t a'));
+      expect(lean, contains('@Filter.atTop α x = @Filter.atTop α y'));
+      expect(
+        lean,
+        contains('@Continuous α β s v f → @ContinuousAt α β t v f a'),
+      );
+    });
+
     test('a prelude function that is no instance form takes none', () {
       expect(
         errorCodes(

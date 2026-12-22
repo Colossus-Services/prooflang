@@ -119,6 +119,58 @@ theorem t(α: Type, x: Lat(α), f: α → α, h: Mono(f)): OfPlain(f, h) = 0
       );
     });
 
+    group('at a type made of others (0.130.0)', () {
+      // `Mono(f)` at `α × α`, its order built from one at `α`.
+      String atPair(String instances) =>
+          '''
+$mono
+theorem t(α: Type, $instances, f: α × α → α × α, h: Mono(f)): OfPlain(f, h) = 0
+''';
+
+      test('from the only order there is', () {
+        expect(messages(atPair('x: Preorder(α)')), isEmpty);
+      });
+
+      test('not where search could build it from another', () {
+        // Lean's `≤` at `α × α` is `Prod.instLE` of `l`, `Mono(f)`'s of `x`.
+        expect(messages(atPair('x: Preorder(α), l: LE(α)')), isNotEmpty);
+      });
+
+      test('nor where it could be built or taken as it is', () {
+        expect(messages(atPair('x: Preorder(α × α), l: LE(α)')), isNotEmpty);
+      });
+
+      test('from one order at each of its types', () {
+        expect(
+          messages('''
+$mono
+theorem t(α: Type, β: Type, x: Preorder(α), y: Preorder(β), f: α × β → α × β, h: Mono(f)): OfPlain(f, h) = 0
+'''),
+          isEmpty,
+        );
+      });
+
+      // At a family's type, its order from a family of them.
+      String atFamily(String instances) =>
+          '''
+$mono
+theorem t(ι: Type, π: ι → Type, $instances, f: ((i: ι) → π(i)) → ((i: ι) → π(i)), h: Mono(f)): OfPlain(f, h) = 0
+''';
+
+      test('from the only family of orders', () {
+        expect(messages(atFamily('x: (i: ι) → Preorder(π(i))')), isEmpty);
+      });
+
+      test('not beside another family', () {
+        expect(
+          messages(
+            atFamily('x: (i: ι) → Preorder(π(i)), l: (i: ι) → LE(π(i))'),
+          ),
+          isNotEmpty,
+        );
+      });
+    });
+
     test('at a number type, whose instances are its own', () {
       expect(
         messages('''

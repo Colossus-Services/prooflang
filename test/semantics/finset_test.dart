@@ -50,6 +50,67 @@ void main() {
     expectClean(c);
   });
 
+  group('finsetFilter(p, s) (0.130.0)', () {
+    const builder =
+        'theorem t(s: Finset(ℕ)): {x ∈ s | x > 1} = {x ∈ s | x > 1}\n';
+
+    test('takes a predicate that is no λ', () {
+      expectClean(
+        compileOne(
+          'theorem t(α: Type(u), p: α → Prop, s: Finset(α)): '
+          'finsetFilter(p, s) ⊆ s\n'
+          'proof t: by: exact Finset.filter_subset _ _\n',
+        ),
+      );
+    });
+
+    test('without its predicate is written as a λ in Lean', () {
+      // `Finset.filter` takes `[DecidablePred p]` after `p`: alone it is no
+      // `(α → Prop) → Finset α → Finset α`.
+      final c = compileOne(
+        'theorem t(α: Type, g: (α → Prop) → Finset(α) → Finset(α), '
+        'h: g = finsetFilter): g = finsetFilter\n'
+        'proof t: by: exact h\n',
+      );
+      expectClean(c);
+      final env = c.environment;
+      final lean = LeanCodegen(
+        typeOf: (r) => env[r]?.type,
+        structureOf: env.structure,
+        externOf: env.extern,
+        planner: ProofPlanner(),
+      ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
+      expect(lean, contains('g = (fun (p : α → Prop) s => Finset.filter p s)'));
+    });
+
+    test('is the builder over a Finset', () {
+      expect(
+        hashOf(
+          'theorem t(s: Finset(ℕ)): finsetFilter((λ x: ℕ ↦ x > 1), s) = '
+              'finsetFilter((λ x: ℕ ↦ x > 1), s)\n',
+          't',
+        ),
+        hashOf(builder, 't'),
+      );
+    });
+
+    test('left the name builders are hashed under as it was', () {
+      // Another one would give every theorem with a finite builder a new
+      // hash, and Lean its proof to check again.
+      expect(Prelude.filter.ref, const ConstRef.std('filter'));
+    });
+
+    test('is no name of a user\'s own `filter`', () {
+      expectClean(
+        compileOne(
+          'definition filter(n ∈ ℕ) → ℕ: n\n'
+          'theorem t: filter(1) = 1\n'
+          'proof t: by: rfl\n',
+        ),
+      );
+    });
+  });
+
   test('a filter over a Set stays a Set', () {
     final c = compileOne(
       'definition S → Set(ℕ): {1}\n'

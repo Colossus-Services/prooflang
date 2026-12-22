@@ -1,3 +1,37 @@
+## 0.130.0
+
+Filters, finite sets and lists: the 75th to 79th modules, 11710 theorems
+across 79 modules (10761 across 74), each verified by Lean.
+
+- **Filters at any universe** (the prelude): `Filter`, `atTop`, `nhds` and
+  `Tendsto` take a type of any universe (`α: Type(u)`), as Mathlib's do.
+  They took a `Type`, so Mathlib's own theorems about filters were refused.
+- **`s ∈ f` at a filter** (the checker): a filter's members are sets, so `s`
+  is a `Set(α)` at `f: Filter(α)`, in a bounded binder (`∀ s ∈ f: …`) too.
+- **`⊆` between lists and multisets** (the checker), Lean's `List.Subset`
+  and `Multiset.Subset`; refused before.
+- **`finsetFilter(p, s)`** names `Finset.filter` at a predicate that is no
+  λ, which `{x ∈ s | P}` cannot write. The builder over a finite set is the
+  same constant, and keeps its semantic hash.
+- **`nhds{t}(x)`, `atTop{i}`, `Continuous{s, t}(f)` and
+  `ContinuousAt{s, t}(f, x)`** take their instance in braces, as a declared
+  constant does. An import states it where Lean's search may take another:
+  a theorem about `nhds` at two topologies was imported as one about a
+  single topology.
+- **A definition left at an order built from another** (the checker): with
+  `x: Preorder(α)` and `l: LE(α)` in scope, `h: Monotone(f)` at `α × α` is no
+  longer accepted for the plain `≤`, which Lean may build from `l`. The same
+  at families of orders. Lean rejected it, so nothing false was verified.
+- **A calculation that chains `⊆` between multisets is refused**: Mathlib
+  has no `Trans` instance for it, so it would fail in Lean.
+- **Five modules join the round-trip suite**, 949 theorems and 5
+  definitions:
+  - `Mathlib.Order.Filter.Basic`, 335 theorems, none refused;
+  - `Mathlib.Data.Finset.Basic`, 128, with 11 refused;
+  - `Mathlib.Data.Finset.Insert`, 122, with 7 refused;
+  - `Mathlib.Data.Finset.Card`, 152, with 3 refused;
+  - `Mathlib.Data.List.Basic`, 212, with 12 refused.
+
 ## 0.129.0
 
 Imported definitions keep their order, two importer fixes, and the 64th to
