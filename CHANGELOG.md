@@ -1,3 +1,36 @@
+## 0.128.0
+
+A soundness fix in the generated Lean, and the 54th to 63rd modules: 8561
+theorems across 63 modules (7123 across 53), each verified by Lean.
+
+- **A hypothesis could be lost in the generated Lean** (the Lean backend): a
+  false theorem could be reported verified. Where an extern's application
+  leaves an implicit argument to its expected type, the generated Lean
+  ascribes it, and as a hypothesis, `(StrongLT a b : Prop) → q`, Lean reads
+  that as the binders `∀ StrongLT a b : Prop, q`: the hypothesis was gone,
+  and `a` and `b` in `q` were propositions. It is now written
+  `((StrongLT a b : Prop)) → q`. Re-verify projects whose theorems assume an
+  extern relation with such an argument, one no explicit argument fixes. No
+  module of the round-trip suite and no example had one.
+- **The round-trip suite runs in parallel**: its modules are split over two
+  test files, which `dart test` runs side by side.
+- **Ten modules on orders and sets join the round-trip suite**, 1438
+  theorems and 21 definitions:
+  - `Mathlib.Order.Monotone.Defs` (monotone and antitone functions), 100
+    theorems;
+  - `Mathlib.Data.Set.Lattice.Bounded` (unions and intersections over
+    bounded indices), 157;
+  - `Mathlib.Order.Cover` (`a ⋖ b`), 179;
+  - `Mathlib.Order.BooleanAlgebra.Set` (sets as a Boolean algebra), 237;
+  - `Mathlib.Order.Interval.Set.UnorderedInterval` (`Set.uIcc`), 88;
+  - `Mathlib.Data.Set.Pairwise.Basic` (relations between distinct
+    elements), 90;
+  - `Mathlib.Order.RelIso.Basic` (relation homomorphisms and
+    isomorphisms), 195, with 8 refused;
+  - `Mathlib.Order.Minimal` (minimal and maximal elements), 175;
+  - `Mathlib.Order.ConditionallyCompleteLattice.Basic`, 123;
+  - `Mathlib.Order.Antichain`, 94.
+
 ## 0.127.0
 
 List constructors by their qualified names, `∈` at a multiset, and the 49th
