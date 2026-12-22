@@ -113,7 +113,9 @@ void main() {
     // `coe_inf`).
     // 123 since 0.79.0: a hypothesis `Psup: ∀ ⦃x, y⦄: …` applied,
     // `Psup(hx, hy)` (`Subtype.mk_sup_mk`, `mk_inf_mk`).
-    'Mathlib.Order.Lattice': (theorems: 123, definitions: 0),
+    // 1 definition since 0.129.0: `LinearOrder.toLattice` reads back with
+    // its `min` stated at its own order.
+    'Mathlib.Order.Lattice': (theorems: 123, definitions: 1),
     // Since 0.61.0 (0.60.0 wrote nothing: one set builder had no ProofLang
     // spelling, which stopped the whole import): `{x: T | P}` prints, a
     // declaration that cannot be printed is dropped on its own, `p.1`

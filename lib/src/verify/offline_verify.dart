@@ -1150,7 +1150,7 @@ final class _StatementLinker {
         knownImplicitArguments: implicitArguments,
         knownLeanProjections: leanProjections,
         keepImplicitTheoremBinders: true,
-        stateSdiffInstances: false,
+        stateLocalInstances: false,
       ).convert();
     } on Object {
       return _Link.source;
@@ -1166,7 +1166,15 @@ final class _StatementLinker {
   /// The last linked statement, printed (for explaining a mismatch).
   String lastStatement = '';
 
-  ImportedModule? _convert(LeanDecl d, Decl source) {
+  /// [d] (declared as [source]) converted back to ProofLang, null when it
+  /// does not convert; with [stateLocalInstances], as an import writes a
+  /// definition's body (`le{x}(a, b)`). For [linkDefinition] and
+  /// [linkAxiom].
+  ImportedModule? _convert(
+    LeanDecl d,
+    Decl source, {
+    bool stateLocalInstances = false,
+  }) {
     try {
       return LeanToIr(
         LeanExport(
@@ -1185,7 +1193,7 @@ final class _StatementLinker {
         knownParentProjections: parentProjections,
         knownImplicitArguments: implicitArguments,
         knownLeanProjections: leanProjections,
-        stateSdiffInstances: false,
+        stateLocalInstances: stateLocalInstances,
       ).convert();
     } on Object {
       return null;
@@ -1198,11 +1206,18 @@ final class _StatementLinker {
 
   /// Whether the certified definition [d], converted back (its body too),
   /// has the ProofLang definition's hash [expected]. A body Lean compiled
-  /// (recursion, `match`) does not convert back: false.
+  /// (recursion, `match`) does not convert back: false. Converted both ways
+  /// an author may write its operators (since 0.129.0): plain (`b ≤ a`), or
+  /// at the definition's own instance, as imports do (`le{x}(b, a)`).
   bool linkDefinition(DefinitionDecl d, String expected) {
-    final imported = _convert(_leanDecl(d, value: d.value), d);
-    if (imported == null || imported.definitions.length != 1) return false;
-    return imported.hashes[imported.definitions.single.ref] == expected;
+    final lean = _leanDecl(d, value: d.value);
+    for (final stated in const [false, true]) {
+      final imported = _convert(lean, d, stateLocalInstances: stated);
+      if (imported == null || imported.definitions.length != 1) continue;
+      final hash = imported.hashes[imported.definitions.single.ref];
+      if (hash == expected) return true;
+    }
+    return false;
   }
 
   /// Whether the certified axiom [d] states the ProofLang axiom [ours]

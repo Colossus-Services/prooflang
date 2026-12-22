@@ -956,15 +956,49 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   three `swapEquiv_symm_apply` (a written-out morphism's coercion does not
   read back).
 
+**Done in 0.129.0:**
+- An imported definition's `≤`, `<`, `max` and `min` state their local
+  instance (`IsTop`, `Monotone`), as `\` does since 0.126.0.
+  The checker unfolds such a definition to the plain operator where its
+  instance is the one search finds, stated or left to search.
+- A definition that builds an instance but is not registered as one
+  (`IsSimpleOrder.linearOrder`) is stated, not left to a search that does
+  not find it: `Order.Atoms`' definition `lattice` failed in Lean, and with
+  it the whole module.
+- A module's own definitions that its instances' instance hypotheses
+  mention stay Lean's constants (`Order.succ`, in `[∀ a, Decidable (succ a
+  = a)]`), as those of the instances' conclusions do since 0.112.0: 8
+  theorems of `Order.SuccPred.Basic` failed in Lean.
+- The 64th to 74th modules, `Order.SuccPred.Basic` (239 theorems),
+  `Order.Atoms` (177), `Algebra.Group.Defs` (30), `Algebra.Group.Basic`
+  (443), `Algebra.Group.Hom.Defs` (264), `Algebra.Ring.Parity` (105),
+  `Algebra.Order.Monoid.Unbundled.Basic` (396),
+  `Algebra.Order.Group.Unbundled.Basic` (277), `Data.Nat.ModEq` (110),
+  `Data.Nat.Log` (73) and `Data.Int.ModEq` (86). 10761 theorems across 74
+  modules.
+- Left out: 6 of `Algebra.Group.Hom.Defs` (`*.mk.sizeOf_spec`), 6 of
+  `Algebra.Ring.Parity` (`Even.mul_left`, `Even.mul_right` and 4 casts), 4
+  of `Data.Nat.ModEq` (`Nat.ModEq`, which the prelude provides, and 3
+  casts), 5 of `Data.Int.ModEq` (casts and `Int.gcd_a_modEq`), and 4 of
+  `Order.Atoms` (`SetLike.covBy_iff` and its primed form, `isAtom_iff`,
+  `isCoatom_iff`: `∈` where two instances may provide it).
+
 **Remaining:**
 - `\` at a set, a `Finset` or a function type where a local binder may
   provide it, or at a member of a local family (`x i`) beside another
   family, is still refused; none in the suite
-- an imported definition's or unfolding's `≤` or `<` drops the definition's
-  own order instance (`IsTop`'s `∀ b: α: b ≤ a'`, at its `[LE α]`), so the
-  definition at two orders of one type unfolds alike and ProofLang's
-  checker takes the two for equal; Lean's check rejects it. `\` states its
-  instance there since 0.126.0
+- an imported definition's or unfolding's arithmetic drops the definition's
+  own instance (`MulLECancellable`'s `a * b`, at its `[Mul α]`), as `*`, `+`
+  and the like have no form at an instance: the definition at two
+  multiplications of one type unfolds alike, and ProofLang's checker takes
+  the two for equal; Lean's check rejects it. In a definition, `≤`, `<`,
+  `max` and `min` state theirs since 0.129.0, `\` since 0.126.0 (in an
+  unfolding too). An extern's unfolding still drops an order (`OrderIso`'s
+  `x ≤ x'`, at its `LE(α)`): stated there, measured in 0.129.0, 16 theorems
+  of `Order.Hom.Basic` and `Order.Hom.Set` no longer import, as the checker
+  does not read `le{SubtypeInstLE}(a, b)` as `a ≤ b`, nor a stated `≤` at a
+  set as `⊆`. So does a definition written in ProofLang with a plain `≤`
+  where it has an order parameter
 - an order relation at a synonym of its first operand's type whose first
   operand's type its head does not show (a polymorphic constant's result)
   is refused by the self-check since 0.125.0, where stating its instance

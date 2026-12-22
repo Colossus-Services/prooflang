@@ -1793,7 +1793,7 @@ void main() {
           ],
         ),
         module: 'X',
-        stateSdiffInstances: stateInstances,
+        stateLocalInstances: stateInstances,
       ).convert();
     }
 
@@ -1922,6 +1922,370 @@ void main() {
       final outcome = importAndCheck(r);
       expect(outcome.mismatches, isEmpty, reason: outcome.source);
       expect(outcome.source, contains('SDiffSdiff{inst}(a, b)'));
+    });
+
+    test('≤, ≥, < and > at a local order in a definition state it '
+        '(0.129.0)', () {
+      // def X.d {β : Type} [x : [cls] β] (a b : β) : Prop := [relation] a b,
+      // [relation]'s instance `x`, or `x`'s [through] (`Preorder.toLE x`).
+      // As `a ≤ b`, which drops `x`, the definition at two orders unfolded
+      // to one term (`IsTop`, `Monotone`).
+      const zero = {'k': 'zero'};
+      Object lam(String n, Object t, Object b, [String bi = 'default']) => {
+        'k': 'lam',
+        'n': n,
+        'bi': bi,
+        't': t,
+        'b': b,
+      };
+      ImportedModule defined(
+        String relation,
+        String cls, {
+        String? through,
+        bool stateInstances = true,
+      }) {
+        final order = app(c(cls, [zero]), [bvar(0)]);
+        final x = through == null
+            ? bvar(2)
+            : app(c(through, [zero]), [bvar(3), bvar(2)]);
+        return LeanToIr(
+          LeanExport.fromJson({
+            'version': 1,
+            'module': 'X.Defs',
+            'declarations': [
+              {
+                'name': 'X.d',
+                'kind': 'definition',
+                'levelParams': <String>[],
+                'type': pi(
+                  'β',
+                  type,
+                  pi(
+                    'x',
+                    order,
+                    pi('a', bvar(1), pi('b', bvar(2), prop)),
+                    'instImplicit',
+                  ),
+                  'implicit',
+                ),
+                'value': lam(
+                  'β',
+                  type,
+                  lam(
+                    'x',
+                    order,
+                    lam(
+                      'a',
+                      bvar(1),
+                      lam(
+                        'b',
+                        bvar(2),
+                        app(c(relation, [zero]), [
+                          bvar(3),
+                          x,
+                          bvar(1),
+                          bvar(0),
+                        ]),
+                      ),
+                    ),
+                    'instImplicit',
+                  ),
+                  'implicit',
+                ),
+              },
+            ],
+            'constants': [
+              if (through != null)
+                {
+                  'name': through,
+                  'kind': 'definition',
+                  'module': 'Foo.Order',
+                  'levelParams': ['u'],
+                  'type': pi(
+                    'α',
+                    type,
+                    pi(
+                      'self',
+                      order,
+                      app(c('LE', [zero]), [bvar(1)]),
+                      'instImplicit',
+                    ),
+                    'implicit',
+                  ),
+                },
+            ],
+          }),
+          module: 'X',
+          stateLocalInstances: stateInstances,
+        ).convert();
+      }
+
+      String source(ImportedModule r) {
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        return outcome.source;
+      }
+
+      expect(source(defined('LE.le', 'LE')), contains(': le{x}(a, b)'));
+      expect(source(defined('LT.lt', 'LT')), contains(': lt{x}(a, b)'));
+      // `≥` and `>` have no form at an instance: what Lean unfolds them to.
+      expect(source(defined('GE.ge', 'LE')), contains(': le{x}(b, a)'));
+      expect(source(defined('GT.gt', 'LT')), contains(': lt{x}(b, a)'));
+      // The projection's own instance too: a definition whose value leaves
+      // one to search does not unfold.
+      expect(
+        source(defined('LE.le', 'Preorder', through: 'Preorder.toLE')),
+        contains(': le{PreorderToLE{x}}(a, b)'),
+      );
+      // Not for offline verification, whose ProofLang source may say `a ≤ b`.
+      expect(
+        source(defined('LE.le', 'LE', stateInstances: false)),
+        contains(': a ≤ b'),
+      );
+    });
+
+    test('≥ given as a relation in a definition states its order too '
+        '(0.129.0)', () {
+      // def X.d {β : Type} [x : LE β] (a : β) : Prop :=
+      //   Foo.rel β (@GE.ge β x), Foo.rel : (α : Type) → (α → α → Prop) →
+      // Prop; and Foo.pred β (@GE.ge β x a), of one argument.
+      const zero = {'k': 'zero'};
+      Object lam(String n, Object t, Object b, [String bi = 'default']) => {
+        'k': 'lam',
+        'n': n,
+        'bi': bi,
+        't': t,
+        'b': b,
+      };
+      final order = app(c('LE', [zero]), [bvar(0)]);
+      final ge = app(c('GE.ge', [zero]), [bvar(2), bvar(1)]);
+      String source(Object body) {
+        final r = LeanToIr(
+          LeanExport.fromJson({
+            'version': 1,
+            'module': 'X.Defs',
+            'declarations': [
+              {
+                'name': 'X.d',
+                'kind': 'definition',
+                'levelParams': <String>[],
+                'type': pi(
+                  'β',
+                  type,
+                  pi('x', order, pi('a', bvar(1), prop), 'instImplicit'),
+                  'implicit',
+                ),
+                'value': lam(
+                  'β',
+                  type,
+                  lam('x', order, lam('a', bvar(1), body), 'instImplicit'),
+                  'implicit',
+                ),
+              },
+            ],
+            'constants': [
+              {
+                'name': 'Foo.rel',
+                'kind': 'definition',
+                'module': 'Foo.Defs',
+                'levelParams': <String>[],
+                'type': pi(
+                  'α',
+                  type,
+                  pi('r', pi('a', bvar(0), pi('b', bvar(1), prop)), prop),
+                ),
+              },
+              {
+                'name': 'Foo.pred',
+                'kind': 'definition',
+                'module': 'Foo.Defs',
+                'levelParams': <String>[],
+                'type': pi('α', type, pi('p', pi('a', bvar(0), prop), prop)),
+              },
+            ],
+          }),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        return outcome.source;
+      }
+
+      expect(
+        source(app(c('Foo.rel'), [bvar(2), ge])),
+        contains(RegExp(r"λ (\S+): β ↦ λ (\S+): β ↦ le\{x\}\(\2, \1\)")),
+      );
+      expect(
+        source(
+          app(c('Foo.pred'), [
+            bvar(2),
+            app(ge, [bvar(0)]),
+          ]),
+        ),
+        contains(RegExp(r'λ (\S+): β ↦ le\{x\}\(\1, a\)')),
+      );
+    });
+
+    test('the type of a constant a definition mentions states none '
+        '(0.129.0)', () {
+      // def X.d {β : Type} [x : LE β] (a : β) : Prop :=
+      //   @Foo.q β x a (fun _ : a ≤ a => True), where
+      // Foo.q : {α : Type} → [i : LE α] → (a : α) → (a ≤ a → Prop) → Prop.
+      // Its type is the constant's own wherever it is first mentioned: read
+      // as the definition's body, it would be `le{i}(a, a)` here only.
+      const zero = {'k': 'zero'};
+      Object lam(String n, Object t, Object b, [String bi = 'default']) => {
+        'k': 'lam',
+        'n': n,
+        'bi': bi,
+        't': t,
+        'b': b,
+      };
+      final order = app(c('LE', [zero]), [bvar(0)]);
+      // `a ≤ a` under `α`, its order and `a`.
+      final le = app(c('LE.le', [zero]), [bvar(2), bvar(1), bvar(0), bvar(0)]);
+      final r = LeanToIr(
+        LeanExport.fromJson({
+          'version': 1,
+          'module': 'X.Defs',
+          'declarations': [
+            {
+              'name': 'X.d',
+              'kind': 'definition',
+              'levelParams': <String>[],
+              'type': pi(
+                'β',
+                type,
+                pi('x', order, pi('a', bvar(1), prop), 'instImplicit'),
+                'implicit',
+              ),
+              'value': lam(
+                'β',
+                type,
+                lam(
+                  'x',
+                  order,
+                  lam(
+                    'a',
+                    bvar(1),
+                    app(c('Foo.q', [zero]), [
+                      bvar(2),
+                      bvar(1),
+                      bvar(0),
+                      lam('h', le, c('True')),
+                    ]),
+                  ),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
+          'constants': [
+            {
+              'name': 'Foo.q',
+              'kind': 'definition',
+              'module': 'Foo.Order',
+              'levelParams': ['u'],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'i',
+                  order,
+                  pi('a', bvar(1), pi('r', pi('h', le, prop), prop)),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
+          ],
+        }),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      final lines = outcome.source.split('\n');
+      final extern = lines.singleWhere((l) => l.startsWith('extern FooQ'));
+      expect(extern, contains('a ≤ a'));
+      expect(extern, isNot(contains('le{')));
+      final definition = lines.singleWhere((l) => l.startsWith('definition d'));
+      expect(definition, contains('le{x}(a, a)'));
+    });
+
+    test('≤ at an instance that is not registered states it (0.129.0)', () {
+      // ∀ (β : Type) [x : Foo.S β] (a b : β), @LE.le β (@Foo.order β x) a b.
+      // Search finds no `IsSimpleOrder.linearOrder`, "not an instance to
+      // prevent loops"; `a ≤ b` failed in Lean.
+      const zero = {'k': 'zero'};
+      String source({required bool unregistered}) {
+        final r = LeanToIr(
+          export(
+            pi(
+              'β',
+              type,
+              pi(
+                'x',
+                app(c('Foo.S', [zero]), [bvar(0)]),
+                pi(
+                  'a',
+                  bvar(1),
+                  pi(
+                    'b',
+                    bvar(2),
+                    app(c('LE.le', [zero]), [
+                      bvar(3),
+                      app(c('Foo.order', [zero]), [bvar(3), bvar(2)]),
+                      bvar(1),
+                      bvar(0),
+                    ]),
+                  ),
+                ),
+                'instImplicit',
+              ),
+            ),
+            [
+              {
+                'name': 'Foo.S',
+                'kind': 'inductive',
+                'module': 'Foo.Defs',
+                'levelParams': ['u'],
+                'type': pi('α', type, type),
+              },
+              {
+                'name': 'Foo.order',
+                'kind': 'definition',
+                'module': 'Foo.Defs',
+                'levelParams': ['u'],
+                'type': pi(
+                  'α',
+                  type,
+                  pi(
+                    'x',
+                    app(c('Foo.S', [zero]), [bvar(0)]),
+                    app(c('LE', [zero]), [bvar(1)]),
+                    'instImplicit',
+                  ),
+                  'implicit',
+                ),
+                if (unregistered) 'unregisteredInstance': true,
+              },
+            ],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        return outcome.source;
+      }
+
+      expect(source(unregistered: true), contains('le{'));
+      expect(source(unregistered: true), contains('FooOrder'));
+      expect(source(unregistered: false), contains('a ≤ b'));
     });
 
     test('a constant of implicit parameters only, applied past them, is '

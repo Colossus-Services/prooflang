@@ -251,6 +251,19 @@ final class Unifier {
   final bool Function(IrFVar? root, IrTerm carrier, String operatorClass)?
   competingInstance;
 
+  /// Whether Lean's search takes for an instance of [instanceClass] (a Lean
+  /// name, `Preorder`) at [carrier] left to it (`_` in `Preorder.toLE _`)
+  /// the one it takes for [operatorClass]'s operator there (since 0.129.0).
+  /// Supplied by the elaborator from its locals, beside
+  /// [competingInstance]; null (the IR validator) is yes. For
+  /// [_searchFinds].
+  final bool Function(
+    IrTerm carrier,
+    String operatorClass,
+    String instanceClass,
+  )?
+  searchAgrees;
+
   Unifier(
     this.meta, {
     this.unfoldingOf,
@@ -260,6 +273,7 @@ final class Unifier {
     this.leanNameOf,
     this.typeOfTerm,
     this.competingInstance,
+    this.searchAgrees,
   });
 
   /// Set by [unifyReducible] for its call: definitions do not unfold.
@@ -849,9 +863,12 @@ final class Unifier {
     }
     final operandType = typeOfTerm?.call(meta.instantiate(args[2]));
     if (operandType != null && !_unify(args[0], operandType)) return null;
+    // With its type recorded (since 0.129.0): at `OrderDual(α)` it is not
+    // `other` at `α`, though the operands unify ([_orderTypesDiffer]).
+    final at = args[0];
     return swapped
-        ? IrBinary(written, args[3], args[2], span: form.span)
-        : IrBinary(written, args[2], args[3], span: form.span);
+        ? IrBinary(written, args[3], args[2], at: at, span: form.span)
+        : IrBinary(written, args[2], args[3], at: at, span: form.span);
   }
 
   /// The prelude's `max` and `min` (their instance left to search), each
@@ -1040,43 +1057,63 @@ final class Unifier {
 
   /// Whether Lean's search for [operatorClass] at [carrier] finds
   /// [instance] (since 0.102.0): it is a local instance's
-  /// ([_localInstanceRoot]), and no other local instance may provide
+  /// ([_instanceRoot]), and no other local instance may provide
   /// [operatorClass] at [carrier] ([competingInstance]; search takes the
   /// most recent, which the checker does not track). For
   /// [_operatorOfForm].
+  ///
+  /// Also an instance left to search itself (since 0.129.0): `Mono(f)`,
+  /// whose `Preorder(α)` is a hole, unfolds to `le{PreorderToLE{_}}(…)`,
+  /// where search takes the same instance for both ([searchAgrees]).
   bool _searchFinds(IrTerm instance, IrTerm carrier, String operatorClass) {
-    final root = _localInstanceRoot(instance);
-    if (root == null) return false;
-    return !(competingInstance?.call(
-          root,
-          meta.instantiate(carrier),
-          operatorClass,
-        ) ??
-        false);
+    final (:root, :searchedClass) = _instanceRoot(instance);
+    final type = meta.instantiate(carrier);
+    return switch (root) {
+      IrFVar() =>
+        !(competingInstance?.call(root, type, operatorClass) ?? false),
+      IrHole() =>
+        searchAgrees?.call(
+              type,
+              operatorClass,
+              searchedClass ?? operatorClass,
+            ) ??
+            true,
+      _ => false,
+    };
   }
 
-  /// The local [instance] is projected from, or null when it is none: the
-  /// local itself, or one under a class's parent projections
-  /// (`Preorder.toLE p`, `PartialOrder.toPreorder q`: an extern whose Lean
-  /// name's last part is `to` and a class name, its structure value last),
-  /// told by Lean name ([leanNameOf]). A free variable only: one bound
-  /// inside the terms unified (an instance binder of a Π) has competitors
-  /// [competingInstance] cannot see. For [_searchFinds].
-  IrFVar? _localInstanceRoot(IrTerm instance) {
+  /// What [instance] is projected from: a local or a hole (an instance left
+  /// to search), itself or under a class's parent projections (`Preorder.toLE
+  /// p`, `PartialOrder.toPreorder q`: an extern whose Lean name's last part
+  /// is `to` and a class name, its structure value last), told by Lean name
+  /// ([leanNameOf]); a null root for anything else. A free variable only:
+  /// one bound inside the terms unified (an instance binder of a Π) has
+  /// competitors [competingInstance] cannot see. `searchedClass` is the
+  /// class the innermost projection projects from (`Preorder`), which a hole
+  /// there is an instance of; null with no projection. For [_searchFinds].
+  ({IrTerm? root, String? searchedClass}) _instanceRoot(IrTerm instance) {
     var t = whnf(meta.instantiate(instance));
+    String? searchedClass;
     while (true) {
-      if (t is IrFVar) return t;
+      if (t is IrFVar || t is IrHole) {
+        return (root: t, searchedClass: searchedClass);
+      }
+      const none = (root: null, searchedClass: null);
       final (head, args) = appSpine(t);
-      if (head is! IrConst || args.isEmpty) return null;
+      if (head is! IrConst || args.isEmpty) return none;
       final lean = leanNameOf?.call(head.ref);
-      if (lean == null) return null;
-      if (!_parentProjectionName.hasMatch(lean.split('.').last)) return null;
+      if (lean == null) return none;
+      final dot = lean.lastIndexOf('.');
+      if (dot < 0 || !_parentProjectionName.hasMatch(lean.substring(dot + 1))) {
+        return none;
+      }
+      searchedClass = lean.substring(0, dot);
       t = whnf(args.last);
     }
   }
 
   /// The last part of a class's parent projection's Lean name (`toLE`,
-  /// `toPreorder`). For [_localInstanceRoot].
+  /// `toPreorder`). For [_instanceRoot].
   static final _parentProjectionName = RegExp(r'^to[A-Z]');
 
   /// [negation] (`¬p`) as the arrow `p → False` in [other]'s form — an
@@ -1547,7 +1584,34 @@ final class Unifier {
   /// Only against a `⊆`: two `≤`s compare as they are. For [_unify]'s
   /// fallbacks: `OrderIso(Set(α), β)` unfolds to a `RelIso` of `≤` at
   /// `Set(α)`, which `Set.memOrderIso_apply`'s `RelIso` of `⊆` meets.
+  ///
+  /// Also `le{i}(a, b)` at `Set(T)` whose `i` is left to search (since
+  /// 0.129.0: `Monotone(f)` of an `f: Set(α) → Set(α)`, which unfolds to
+  /// `le{PreorderToLE{_}}(a, b)`), while no local instance may provide the
+  /// `≤` there ([competingInstance], asked with no root).
   IrTerm? _setOrderAsSubset(IrTerm relation, IrTerm other) {
+    if (other is IrBinary && other.op == IrBinaryOp.subset) {
+      final (form, args) = appSpine(relation);
+      // {α} [self] (a) (b)
+      if (form is IrConst &&
+          args.length == 4 &&
+          _operatorForms[form.ref] == IrBinaryOp.le &&
+          _instanceRoot(args[1]).root is IrHole) {
+        final type = meta.instantiate(args[0]);
+        final (head, typeArgs) = appSpine(whnf(type));
+        if (head is IrConst &&
+            head.ref == _set &&
+            typeArgs.length == 1 &&
+            !(competingInstance?.call(null, type, 'LE') ?? false)) {
+          return IrBinary(
+            IrBinaryOp.subset,
+            args[2],
+            args[3],
+            span: relation.span,
+          );
+        }
+      }
+    }
     if (relation
         case IrBinary(
           op: IrBinaryOp.le,

@@ -439,6 +439,7 @@ final class _ModuleElaborator {
       // An operator's form meets the operator only at the instance search
       // finds (since 0.102.0).
       competingInstance: _competingInstance,
+      searchAgrees: _searchAgrees,
     );
     _locals.clear();
     _localTypesCache.clear();
@@ -3963,10 +3964,20 @@ final class _ModuleElaborator {
   /// would (a class unrelated to the operator), never less. A null [root]
   /// (since 0.103.0: search's own instance at `OrderDual(α)`) excludes no
   /// local.
-  bool _competingInstance(IrFVar? root, IrTerm carrier, String operatorClass) {
+  bool _competingInstance(IrFVar? root, IrTerm carrier, String operatorClass) =>
+      _operatorInstances(
+        carrier,
+        operatorClass,
+      ).any((candidate) => candidate.local.fvar.id != root?.id);
+
+  /// The local instances that may provide [operatorClass] at [carrier], as
+  /// [_competingInstance] describes them, each with its class and the type
+  /// it is at. For [_competingInstance] and [_searchAgrees].
+  Iterable<({_Local local, ConstRef instanceClass, IrTerm at})>
+  _operatorInstances(IrTerm carrier, String operatorClass) sync* {
     final providers = _operatorProviders[operatorClass] ?? const <String>{};
     for (final local in _locals) {
-      if (local.fvar.id == root?.id || !_isClassApp(local.type)) continue;
+      if (!_isClassApp(local.type)) continue;
       final (head, args) = appSpine(
         _unifier.whnf(_meta.instantiate(local.type)),
       );
@@ -3976,14 +3987,46 @@ final class _ModuleElaborator {
       final at = args.single;
       if (at != carrier && !containsMVar(at)) continue;
       final prelude = Prelude.byRef(head.ref);
-      if (prelude != null) {
-        if (providers.contains(prelude.leanName)) return true;
-        continue;
-      }
-      if (_operatorFreeClasses.contains(env.leanName(head.ref))) continue;
-      if (!_isPropositionClass(head.ref)) return true;
+      final mayProvide = prelude != null
+          ? providers.contains(prelude.leanName)
+          : !_operatorFreeClasses.contains(env.leanName(head.ref)) &&
+                !_isPropositionClass(head.ref);
+      if (mayProvide) yield (local: local, instanceClass: head.ref, at: at);
     }
-    return false;
+  }
+
+  /// The prelude classes whose instances provide each order class, by Lean
+  /// name; any other class is provided by itself alone. For
+  /// [_searchAgrees].
+  static const _orderClassProviders = {
+    'Preorder': {'Preorder', 'PartialOrder', 'LinearOrder'},
+    'PartialOrder': {'PartialOrder', 'LinearOrder'},
+  };
+
+  /// Whether Lean's search takes for an instance of [instanceClass] (a Lean
+  /// name) at [carrier] left to it the one it takes for [operatorClass]'s
+  /// operator there: the [Unifier]'s `searchAgrees` (since 0.129.0), so
+  /// `Monotone(f)`, its `Preorder(α)` left to search, meets the plain `≤`.
+  ///
+  /// With no local instance that may provide the operator, both are the
+  /// type's own. With one, both are that one: where its class is known to
+  /// provide [instanceClass] too, or [carrier] is a type variable, which
+  /// has no instances but local ones (`[Lattice α]`, whose ancestors are
+  /// not tracked). With more, which one each takes depends on where it was
+  /// written (`h: IsTop(a)` before a second `LE(α)`): never.
+  bool _searchAgrees(
+    IrTerm carrier,
+    String operatorClass,
+    String instanceClass,
+  ) {
+    final candidates = _operatorInstances(carrier, operatorClass).toList();
+    if (candidates.isEmpty) return true;
+    if (candidates.length > 1) return false;
+    final only = candidates.single;
+    if (only.at != carrier) return false;
+    if (instanceClass == operatorClass || carrier is IrFVar) return true;
+    final providers = _orderClassProviders[instanceClass] ?? {instanceClass};
+    return providers.contains(env.leanName(only.instanceClass));
   }
 
   /// Lean classes outside the prelude whose instances provide no order or
@@ -4448,16 +4491,31 @@ final class _ModuleElaborator {
     }
     final has = _pp(t.type);
     final wanted = _pp(expected);
+    // Printed alike, the two differ in what no form prints: an implicit or
+    // instance argument (since 0.129.0: `IsTop(a)` at two orders of one
+    // type), or, equal otherwise, the type an order relation compares at
+    // (since 0.115.0, [IrBinary.at], which `==` leaves out).
+    final alike = has == wanted;
+    final sameTerms =
+        alike && _meta.instantiate(t.type) == _meta.instantiate(expected);
     _fail(
       TypeCodes.typeMismatch,
       source.span,
       "type mismatch: '${source.span.text}' has type $has, "
       'but $wanted is expected'
-      // Printed alike, the two differ in the type an order relation
-      // compares at (since 0.115.0, [IrBinary.at]), which no form prints.
-      '${has == wanted ? ': its order relations compare at another type, '
-                'whose order the order dual reverses' : ''}',
-      hints: [if (has == wanted) 'convert the arguments with toDual or ofDual'],
+      '${!alike
+          ? ''
+          : sameTerms
+          ? ': its order relations compare at another type, '
+                'whose order the order dual reverses'
+          : ': the two differ in an implicit or instance argument, '
+                'which is not printed'}',
+      hints: [
+        if (sameTerms)
+          'convert the arguments with toDual or ofDual'
+        else if (alike)
+          'state the instance in braces, as in f{i}(a), to see which is used',
+      ],
     );
   }
 

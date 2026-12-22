@@ -1,3 +1,50 @@
+## 0.129.0
+
+Imported definitions keep their order, two importer fixes, and the 64th to
+74th modules, basic algebra among them: 10761 theorems across 74 modules
+(8561 across 63), each verified by Lean.
+
+- **An imported definition's `≤` states its order** (the importer): `IsTop`
+  is `∀ b: α: le{x}(b, a)`, at its own `x: LE(α)`, and `Monotone`
+  `le{PreorderToLE{x}}(a, b) → …`; `<`, `≥`, `>`, `max` and `min` likewise.
+  As `b ≤ a`, which drops `x`, the definition at two orders of one type
+  unfolded to one term, and ProofLang's checker took a proof about one
+  order for a proof about the other. Lean rejected it, so nothing false was
+  verified. The definitions of modules imported again read differently and
+  have new hashes.
+  Mathlib constants that stay externs (`OrderIso`) unfold as before.
+- **An order left to search meets the plain `≤`** (the checker): `h:
+  Monotone(f)` is still accepted where `a ≤ b → f(a) ≤ f(b)` is expected,
+  or `a ⊆ b → f(a) ⊆ f(b)` for a function of sets, while no second instance
+  in scope may provide the `≤`.
+- **`verify --offline` links a definition that states its order**: Lean's
+  term is converted back both ways its author may have written it.
+- **A mismatch between two types printed alike says what differs**: an
+  implicit or instance argument, or, as before, the order dual.
+- **An instance that is not registered is stated** (the importer): Lean's
+  search does not find `IsSimpleOrder.linearOrder`, which was left to it, so
+  the generated Lean of `Mathlib.Order.Atoms` failed.
+- **Definitions that a module's instances assume something about stay
+  Mathlib's** (the importer): `SuccOrder (WithTop α)` needs `[∀ a, Decidable
+  (succ a = a)]`, which is not found about a copy of `succ`. 8 theorems of
+  `Mathlib.Order.SuccPred.Basic` failed in Lean.
+- **Eleven modules join the round-trip suite**, 2200 theorems and 21
+  definitions:
+  - `Mathlib.Order.SuccPred.Basic` (successors and predecessors), 239
+    theorems;
+  - `Mathlib.Order.Atoms` (atoms and coatoms), 177, with 4 refused;
+  - `Mathlib.Algebra.Group.Defs`, 30;
+  - `Mathlib.Algebra.Group.Basic`, 443;
+  - `Mathlib.Algebra.Group.Hom.Defs` (homomorphisms of monoids and groups),
+    264, with 6 refused;
+  - `Mathlib.Algebra.Ring.Parity` (even and odd elements), 105, with 6
+    refused;
+  - `Mathlib.Algebra.Order.Monoid.Unbundled.Basic` (ordered monoids), 396;
+  - `Mathlib.Algebra.Order.Group.Unbundled.Basic` (ordered groups), 277;
+  - `Mathlib.Data.Nat.ModEq` (congruence of naturals), 110, with 4 refused;
+  - `Mathlib.Data.Nat.Log` (logarithms of naturals), 73;
+  - `Mathlib.Data.Int.ModEq` (congruence of integers), 86, with 5 refused.
+
 ## 0.128.0
 
 A soundness fix in the generated Lean, and the 54th to 63rd modules: 8561

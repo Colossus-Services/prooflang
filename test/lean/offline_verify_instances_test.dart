@@ -45,6 +45,46 @@ proof searched: by: exact Nat.le_refl n
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
 
+  // A definition whose `≤` states its own order, as imports write one since
+  // 0.129.0 (`IsTop`, `Monotone`): Lean's body, converted back, gives a
+  // plain `b ≤ a` first, another hash, and the theorems using it were not
+  // linked. `PreorderToLE` as an import declares it, Mathlib's universe name
+  // (`u_2`) included: an extern's hash has its levels by name.
+  group(
+    'offline verification, a definition at its own order',
+    skip: f.skip,
+    () {
+      f.certifiedProject('''
+module Off
+
+extern PreorderToLE({α: Type(u_2)}, self: Preorder(α)) → LE(α) = Preorder.toLE from Mathlib.Order.Defs.PartialOrder
+
+definition Top({α: Type(u)}, x: LE(α), a: α) → Prop: ∀ b: α: le{x}(b, a)
+
+definition Mono({α: Type(u)}, x: Preorder(α), f: α → α) → Prop: ∀ ⦃a: α⦄: ∀ ⦃b: α⦄: le{PreorderToLE{x}}(a, b) → le{PreorderToLE{x}}(f(a), f(b))
+
+definition Plain({α: Type(u)}, x: LE(α), a: α) → Prop: ∀ b: α: b ≤ a
+
+theorem top(α: Type, x: LE(α), a: α, h: Top(a)): Top(a)
+proof top: by: exact h
+
+theorem mono(α: Type, x: Preorder(α), f: α → α, h: Mono(f)): Mono(f)
+proof mono: by: exact h
+
+theorem plain(α: Type, x: LE(α), a: α, h: Plain(a)): Plain(a)
+proof plain: by: exact h
+''', 3);
+
+      test('is linked, stated or plain', () async {
+        final r = await f.offlineRecords(f.tmp.path);
+        for (final name in ['top', 'mono', 'plain']) {
+          expect(r[name]!['status'], 'verified', reason: '${r[name]}');
+          expect(r[name]!['link'], 'hash', reason: '${r[name]}');
+        }
+      }, timeout: const Timeout(Duration(minutes: 10)));
+    },
+  );
+
   // `\` at a local `SDiff` beside an instance of a class outside the
   // prelude (since 0.126.0): an import states the instance there, but Lean's
   // statement of a theorem written `a \ b` must not read back as another.

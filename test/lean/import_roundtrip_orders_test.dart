@@ -38,5 +38,14 @@ void main() {
     // `IsWeakAntichain.eq`'s hypothesis `StrongLT a b` is ascribed in the
     // generated Lean, which read it as a binder before 0.128.0.
     'Mathlib.Order.Antichain': (theorems: 94, definitions: 4),
+    // Since 0.129.0. No definitions: the module's instances are keyed on
+    // them (`Order.succ` by an instance hypothesis, `[∀ a, Decidable (succ a
+    // = a)]`, without which 8 theorems failed in Lean).
+    'Mathlib.Order.SuccPred.Basic': (theorems: 239, definitions: 0),
+    // `lattice`'s body states `IsSimpleOrder.linearOrder`, which is not
+    // registered as an instance: left to search, the module failed in Lean.
+    // 4 refused: `SetLike.covBy_iff`, its primed form, `isAtom_iff` and
+    // `isCoatom_iff` (`∈` where two instances may provide it).
+    'Mathlib.Order.Atoms': (theorems: 177, definitions: 3),
   });
 }
