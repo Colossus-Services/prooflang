@@ -379,9 +379,17 @@ The steps:
      argument before it: an extern's or a definition's by its parameter,
      `≤`, `<`, `max` and `min` as `le{i}(a, b)`, `lt`, `max`, `min`, and
      (since 0.126.0) `\` at a local `[i : SDiff α]` as the extern's
-     `SDiffSdiff{i}(a, b)`, always so in a definition's body or an
-     unfolding. Still refused: one after an explicit parameter (braces fill the leading
-     ones), and the other operators' (they have no form at an instance).
+     `SDiffSdiff{i}(a, b)`. In a definition's body, an operator that has
+     such a form always states a local instance (`\` since 0.126.0, in an
+     unfolding too; `≤`, `<`, `max` and `min` since 0.129.0):
+     `IsTop({α}, x: LE(α), a: α)` is `∀ b: α: le{x}(b, a)`, and `a ≥ b`,
+     which has no form of its own, is `le{x}(b, a)`. The plain operator
+     drops `x`, so the definition at two orders of one type would unfold to
+     one term. An instance that is not registered as one
+     (`IsSimpleOrder.linearOrder`; the exporter marks it
+     `"unregisteredInstance": true`) is stated too since 0.129.0, as search
+     does not find it. Still refused: the other operators', which have no
+     form at an instance.
    - **Universes** (since 0.5.0). Levels convert to `Type(u)` and
      `Sort(max(u, v))`. Lean infers each universe-polymorphic use, so no
      explicit instantiation is printed. A non-concrete `imax` is

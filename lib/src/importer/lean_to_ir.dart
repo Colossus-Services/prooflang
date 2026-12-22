@@ -274,15 +274,16 @@ final class LeanToIr {
   /// it off: an imported theorem takes every parameter explicitly.
   final bool keepImplicitTheoremBinders;
 
-  /// Whether `\` at a local `SDiff` instance may convert to the extern
-  /// `SDiff.sdiff` with that instance stated (since 0.126.0,
-  /// [_sdiffAtInstance]), as imports do. Offline verification turns it off:
-  /// it converts Lean's statement back to compare its hash with the
-  /// ProofLang theorem's, whose author may have written `a \ b` where
-  /// another instance is in scope. Stated, a correct theorem would hash
-  /// otherwise and be reported as another statement; refused, it is linked
-  /// by source, as before.
-  final bool stateSdiffInstances;
+  /// Whether an operator may state a local instance that Lean's search would
+  /// find or that has no other spelling, as imports do: `\` at a local
+  /// `SDiff` as the extern `SDiff.sdiff` (since 0.126.0,
+  /// [_sdiffAtInstance]), and since 0.129.0 `≤`, `<`, `max` and `min` in a
+  /// definition's body ([_bodyStatesInstance]). Offline verification turns
+  /// it off: it converts Lean's terms back to compare their hashes with the
+  /// ProofLang declarations', whose author may have written the plain
+  /// operator. Stated, a correct one would hash otherwise and be reported as
+  /// another statement; refused, it is linked by source, as before.
+  final bool stateLocalInstances;
 
   /// Projection functions by Lean name (since 0.85.0), beside the
   /// exporter's marks (`LeanDecl.projection`), which a certificate's
@@ -306,7 +307,7 @@ final class LeanToIr {
     this.knownParentProjections = const {},
     this.knownImplicitArguments = const {},
     this.keepImplicitTheoremBinders = false,
-    this.stateSdiffInstances = true,
+    this.stateLocalInstances = true,
     this.opaqueDefinitions = const {},
     this.knownLeanProjections = const {},
   });
@@ -398,8 +399,8 @@ final class LeanToIr {
   /// here is a global constant of the export's module
   /// ([LeanDecl.instanceReducible]) whose declared type concludes in a
   /// class ([_exportedClasses]; not `Nat.add`, instance-reducible too). It
-  /// is keyed on what that conclusion mentions, not its hypotheses (Lean's
-  /// search indexes the conclusion), followed through reducible
+  /// is keyed on what that conclusion mentions and, since 0.129.0, its
+  /// instance hypotheses (not its other ones), followed through reducible
   /// definitions' values, as search unfolds them
   /// (`Complementeds.instBoundedOrder : BoundedOrder (Complementeds α)`,
   /// `Complementeds α := {a // IsComplemented a}`: `IsComplemented`).
@@ -444,6 +445,13 @@ final class LeanToIr {
         continue;
       }
       visit(conclusion);
+      // And its instance hypotheses (since 0.129.0), which search must find
+      // in turn: `SuccOrder (WithTop α)` needs `[∀ a, Decidable (succ a =
+      // a)]`, and a theorem's own such binder, about the copy `Imported.succ`,
+      // is none.
+      for (var t = c.type; t is LeanPi; t = t.body) {
+        if (t.info == LeanBinderInfo.instImplicit) visit(t.type);
+      }
     }
     // Closed over the own definitions a keyed one's value mentions.
     final work = [...keyed];
@@ -1017,6 +1025,35 @@ final class LeanToIr {
     }
   }
 
+  /// The definition in the instance term [instance] that builds an instance
+  /// but is not registered as one ([LeanDecl.unregisteredInstance]), or null
+  /// when it holds none (since 0.129.0): Lean's search finds no term built
+  /// with it. `IsSimpleOrder.lattice`'s body, `@LinearOrder.toLattice α
+  /// IsSimpleOrder.linearOrder`, was printed with its instance left to
+  /// search, which Lean rejected. Followed through instance arguments only:
+  /// a type the instance is at may mention one harmlessly. For
+  /// [_operatorInstanceMissed] and [_externInstanceMissed].
+  String? _unregisteredInstance(LeanExpr instance) {
+    var term = instance;
+    while (term is LeanLam) {
+      term = term.body;
+    }
+    final (head, args) = _leanSpine(term);
+    if (head is! LeanConst) return null;
+    final constant = export.constants[head.name];
+    if (constant == null) return null;
+    if (constant.unregisteredInstance) return head.name;
+    var type = constant.type;
+    for (final a in args) {
+      if (type is! LeanPi) return null;
+      if (type.info == LeanBinderInfo.instImplicit) {
+        if (_unregisteredInstance(a) case final name?) return name;
+      }
+      type = type.body;
+    }
+    return null;
+  }
+
   /// Why search may not find [instance], the instance argument of the
   /// operator [lean] at [carrier], or null when it finds it: the checks
   /// of [_refuseOperatorInstance], which refuses on them, and
@@ -1033,6 +1070,9 @@ final class LeanToIr {
     Set<String>? providers,
     bool fromCarrier = false,
   }) {
+    if (_unregisteredInstance(instance) case final name?) {
+      return '$lean at $name, which is not registered as an instance';
+    }
     if (!fromCarrier && _builtFromArguments(instance, s)) {
       return '$lean at an instance built from the arguments';
     }
@@ -1327,7 +1367,9 @@ final class LeanToIr {
     // Not `max`, `min`: calls, whose arguments are ascribed the type they
     // are at (`min((a: Complementeds(α)), …)`).
     final relation = head == 'LE.le' || head == 'LT.lt';
-    if (missed == null && !(relation && _readsAtAnotherType(args, s))) {
+    if (missed == null &&
+        !(relation && _readsAtAnotherType(args, s)) &&
+        !_bodyStatesInstance(args[1])) {
       return null;
     }
     return mkApps(IrConst(form.ref), [
@@ -1335,6 +1377,85 @@ final class LeanToIr {
       for (final a in args.skip(1)) _term(a, s),
     ]);
   }
+
+  /// Whether an operator at [instance] states it for being in a definition's
+  /// body (since 0.129.0 for `≤`, `<`, `max` and `min`, as `\` since
+  /// 0.126.0): always at a local instance, a binder or one a class's parent
+  /// projections reach (`Preorder.toLE x`). The plain operator drops it, so
+  /// `IsTop` at two orders of one type unfolded to one term, and the
+  /// checker took the two for equal. Never with [stateLocalInstances] off.
+  /// For [_atStatedInstance] and [_statedInstances].
+  ///
+  /// Not in an extern's unfolding: `OrderIso`'s is met at instances the
+  /// checker does not read as search's (`SubtypeInstLE`) and at `⊆`, and
+  /// stating there cost 16 theorems of `Order.Hom.Basic` and
+  /// `Order.Hom.Set`.
+  bool _bodyStatesInstance(LeanExpr instance) {
+    if (!stateLocalInstances ||
+        !_convertingDefinitionBody ||
+        _convertingUnfolding) {
+      return false;
+    }
+    var root = instance;
+    while (true) {
+      final (head, args) = _leanSpine(root);
+      if (head is LeanBVar) return true;
+      if (head is! LeanConst ||
+          args.isEmpty ||
+          !_isParentProjection(head.name)) {
+        return false;
+      }
+      root = args.last;
+    }
+  }
+
+  /// [relation] (`le{i}`, on [carrier]) with its arguments swapped, applied to
+  /// [operands], those Lean gives the `≥` or `>` it stands for: `le{i}(b, a)`
+  /// for `a ≥ b`. Lacking some, a λ over them (`@GE.ge α i` given as a
+  /// relation is `λ x: α ↦ λ y: α ↦ le{i}(y, x)`), equal to Lean's by η.
+  /// For [_app].
+  IrTerm _reversed(
+    IrTerm relation,
+    IrTerm carrier,
+    List<IrTerm> operands,
+    _Scope s,
+  ) {
+    switch (operands) {
+      case [final a, final b]:
+        return mkApps(relation, [b, a]);
+      case [final a]:
+        final y = s.child('y', carrier).innermost;
+        return IrLam(
+          IrBinder(y, carrier),
+          mkApps(shiftLooseBVars(relation, 1), [
+            IrBVar(0, y),
+            shiftLooseBVars(a, 1),
+          ]),
+        );
+      default:
+        final xScope = s.child('x', carrier);
+        final x = xScope.innermost;
+        final inner = shiftLooseBVars(carrier, 1);
+        final y = xScope.child('y', inner).innermost;
+        return IrLam(
+          IrBinder(x, carrier),
+          IrLam(
+            IrBinder(y, inner),
+            mkApps(shiftLooseBVars(relation, 2), [IrBVar(0, y), IrBVar(1, x)]),
+          ),
+        );
+    }
+  }
+
+  /// Whether [lean] names a class's parent projection (`Preorder.toLE`),
+  /// told by its last part, `to` and a class name, as the checker tells
+  /// one. For [_bodyStatesInstance] and [_statedInstances].
+  static bool _isParentProjection(String lean) =>
+      _parentProjectionName.hasMatch(lean.split('.').last);
+
+  /// The last part of a class's parent projection's name. For
+  /// [_isParentProjection].
+  static final _parentProjectionName = RegExp(r'^to[A-Z]');
 
   /// Whether Lean would read the order relation applied to [args] (`α`, its
   /// instance, then its operands) at another type than `α` once written
@@ -1617,7 +1738,8 @@ final class LeanToIr {
 
   /// Whether a definition's body is being converted ([_definition]), which
   /// the checker unfolds as it does an extern's unfolding
-  /// ([_convertingUnfolding]). For [_sdiffAtInstance].
+  /// ([_convertingUnfolding]); not the type of a constant it mentions
+  /// ([_extern]). For [_sdiffAtInstance] and [_bodyStatesInstance].
   bool _convertingDefinitionBody = false;
 
   /// Undoes the externs created since [_externs] had [length] entries: a
@@ -2200,6 +2322,21 @@ final class LeanToIr {
   ConstRef _extern(String lean, {LeanDecl? decl}) {
     final existing = _externByLean[lean];
     if (existing != null) return existing;
+    // Its type is no part of the definition whose body mentions it first
+    // (since 0.129.0): read as one, its `≤` would state its instance there
+    // and not elsewhere, one constant with two signatures.
+    final inDefinitionBody = _convertingDefinitionBody;
+    _convertingDefinitionBody = false;
+    try {
+      return _newExtern(lean, decl);
+    } finally {
+      _convertingDefinitionBody = inDefinitionBody;
+    }
+  }
+
+  /// Creates the extern for [lean], of [decl]'s type when given: [_extern]'s
+  /// first use of it.
+  ConstRef _newExtern(String lean, LeanDecl? decl) {
     final c = decl ?? export.constants[lean];
     // An unfolding adds no definition the import does not otherwise have
     // ([_unfolding]): a reducible one it meets is inlined there
@@ -2877,6 +3014,20 @@ final class LeanToIr {
         return _atStatedInstance(head.name, args, s) ?? bin(IrBinaryOp.le, 4);
       case 'LT.lt':
         return _atStatedInstance(head.name, args, s) ?? bin(IrBinaryOp.lt, 4);
+      // In a definition's body, `a ≥ b` is `le{i}(b, a)`, what Lean's `GE.ge`
+      // unfolds to (since 0.129.0): `≥` has no form at an instance.
+      case 'GE.ge' || 'GT.gt'
+          when args.length >= 2 &&
+              args.length <= 4 &&
+              _bodyStatesInstance(args[1]):
+        final relation = _atStatedInstance(
+          head.name == 'GE.ge' ? 'LE.le' : 'LT.lt',
+          args.sublist(0, 2),
+          s,
+        )!;
+        return _reversed(relation, arg(0), [
+          for (var i = 2; i < args.length; i++) arg(i),
+        ], s);
       // No form at an explicit instance, so refused where Lean would read
       // the written relation at another type (since 0.124.0).
       case 'GE.ge' || 'GT.gt' when _readsAtAnotherType(args, s):
@@ -3408,6 +3559,10 @@ final class LeanToIr {
         _subsingletonClasses.contains(classHead.name)) {
       return null;
     }
+    // Nor does it find one that is not registered, whatever its class.
+    if (_unregisteredInstance(args[i]) case final name?) {
+      return '$lean at $name, which is not registered as an instance';
+    }
     // Search builds no instance from the arguments, whatever its class: a
     // proposition's too (since 0.71.0, when `Nonempty` binders first read
     // back as instances: `apply_invFun_apply`'s `@invFun _ _ ⟨a⟩ f`).
@@ -3516,9 +3671,12 @@ final class LeanToIr {
   /// instance argument before it in its run (the parameters between two
   /// explicit ones), since braces fill a run's instance parameters in
   /// order (one search finds, stated, is the Lean term itself, so means
-  /// the same). A run after an explicit parameter too (since 0.80.0;
-  /// refused before): `DecidableLE(α){i}`, braces after the call. Another
-  /// run's instances stay holes. For [_app].
+  /// the same). Also a parent projection's local instance in a definition's
+  /// body (since 0.129.0, [_bodyStatesInstance]): `le{PreorderToLE{x}}`, as
+  /// the checker unfolds no definition whose value holds a hole. A run
+  /// after an explicit parameter too (since 0.80.0; refused before):
+  /// `DecidableLE(α){i}`, braces after the call. Another run's instances
+  /// stay holes. For [_app].
   Set<int> _statedInstances(
     String lean,
     ConstRef ref,
@@ -3529,7 +3687,10 @@ final class LeanToIr {
     final stated = <int>{};
     for (var i = 0; i < args.length && i < infos.length; i++) {
       if (infos[i] != BinderInfo.instance) continue;
-      if (_externInstanceMissed(lean, ref, args, i, s) == null) continue;
+      if (_externInstanceMissed(lean, ref, args, i, s) == null &&
+          !(_isParentProjection(lean) && _bodyStatesInstance(args[i]))) {
+        continue;
+      }
       // This one, and the instances before it in its run.
       for (var j = i; j >= 0 && infos[j] != BinderInfo.explicit; j--) {
         if (infos[j] == BinderInfo.instance) stated.add(j);
@@ -3876,9 +4037,9 @@ final class LeanToIr {
   ///   and `i` is a binder itself. A family's member (`x j`) there is still
   ///   refused.
   ///
-  /// Never with [stateSdiffInstances] off. For [_app]'s `SDiff.sdiff`.
+  /// Never with [stateLocalInstances] off. For [_app]'s `SDiff.sdiff`.
   IrTerm? _sdiffAtInstance(List<LeanExpr> args, _Scope s) {
-    if (!stateSdiffInstances ||
+    if (!stateLocalInstances ||
         args.length < 2 ||
         _isSetOrFunctionType(args[0]) ||
         _leanSpine(args[1]).$1 is! LeanBVar) {

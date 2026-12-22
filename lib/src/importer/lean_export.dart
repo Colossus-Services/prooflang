@@ -492,6 +492,13 @@ final class LeanDecl {
   /// does not say a constant is an instance.
   final bool instanceReducible;
 
+  /// A definition that builds an instance of a class but is not registered
+  /// as one (since 0.129.0, `IsSimpleOrder.linearOrder`): Lean's instance
+  /// search does not find it, so a use of it is stated or refused, never
+  /// left to search. False too where the exporter did not say (a
+  /// certificate's constants).
+  final bool unregisteredInstance;
+
   /// A structure's projection function (since 0.85.0, `PLift.down`): its
   /// constructor's Lean name, the structure's parameter count, and the
   /// field's index from 0. Null for any other constant, a class's
@@ -515,6 +522,7 @@ final class LeanDecl {
     this.reducible = false,
     this.irreducible = false,
     this.instanceReducible = false,
+    this.unregisteredInstance = false,
     this.projection,
     this.equations,
   }) : levelParams = List.unmodifiable(levelParams);
@@ -549,6 +557,7 @@ final class LeanDecl {
       reducible: j['reducible'] == true,
       irreducible: j['irreducible'] == true,
       instanceReducible: j['instanceReducible'] == true,
+      unregisteredInstance: j['unregisteredInstance'] == true,
       projection: p == null
           ? null
           : (

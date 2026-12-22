@@ -449,6 +449,34 @@ void main() {
       ),
       isTrue,
     );
+    // By an instance hypothesis (0.129.0, `SuccOrder (WithTop α)`'s `[∀ a,
+    // Decidable (succ a = a)]`): `[C D] → C ℕ`, whose `C D` search must
+    // find in turn, at the Lean constant.
+    Object needing(String binderInfo) => pi(
+      'i',
+      app(c('Foo.C'), [c('Foo.D')]),
+      app(c('Foo.C'), [c('Nat')]),
+      binderInfo,
+    );
+    expect(
+      copied(
+        convert([
+          d,
+          theorem(c('Nat')),
+        ], constants(c('Nat'), instanceType: needing('instImplicit'))),
+      ),
+      isFalse,
+    );
+    // Not by an explicit one, which search does not fill.
+    expect(
+      copied(
+        convert([
+          d,
+          theorem(c('Nat')),
+        ], constants(c('Nat'), instanceType: needing('default'))),
+      ),
+      isTrue,
+    );
   });
 
   test('a definition the module\'s own instances are keyed on is the Lean '

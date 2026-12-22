@@ -85,6 +85,15 @@ def rangeToJson (r : DeclarationRange) : Json :=
   Json.mkObj [("line", toJson r.pos.line), ("column", toJson r.pos.column),
     ("endLine", toJson r.endPos.line), ("endColumn", toJson r.endPos.column)]
 
+/-- The class [type] concludes in, past its binders (`LinearOrder` of `∀ {α}
+[DecidableEq α], LinearOrder α`), or none. For `declToJson`. -/
+partial def classConclusion? (env : Environment) : Expr → Option Name
+  | .forallE _ _ b _ => classConclusion? env b
+  | .mdata _ e => classConclusion? env e
+  | e => match e.getAppFn with
+    | .const n _ => if isClass env n then some n else none
+    | _ => none
+
 def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json :=
   let base : List (String × Json) := [
     ("name", toJson c.name.toString),
@@ -135,7 +144,21 @@ def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json 
         ("params", toJson p.numParams),
         ("field", toJson p.i)])]
     | none => []
-  Json.mkObj (base ++ value ++ module ++ range ++ reducibility ++ projection)
+  -- A definition that builds a class's instance but is not registered as one
+  -- (since ProofLang 0.129.0, `IsSimpleOrder.linearOrder`, "not an instance
+  -- to prevent loops"): instance search does not find it, so ProofLang must
+  -- state it. Not a class's own projection (`Preorder.toLE`).
+  let unregistered : List (String × Json) :=
+    match c with
+    | .defnInfo _ =>
+      if (env.getProjectionFnInfo? c.name).isNone
+          && (classConclusion? env c.type).isSome
+          && !Meta.isInstanceCore env c.name then
+        [("unregisteredInstance", toJson true)]
+      else []
+    | _ => []
+  Json.mkObj (base ++ value ++ module ++ range ++ reducibility ++ projection
+    ++ unregistered)
 
 /-- The largest value (in compressed JSON characters) exported for a
 constant the requested declarations mention: small definitions such as
