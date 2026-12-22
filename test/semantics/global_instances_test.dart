@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 import 'support.dart';
 
 /// Since 0.83.0 `∈` finds Lean's global `Membership` instances (`Option`,
-/// `List`, `Array`), and `\` is read at any type with an `SDiff` instance:
+/// `List`, `Array`; `Multiset` since 0.127.0), and `\` is read at any type with an `SDiff` instance:
 /// one in scope, or Lean's pointwise one at a function type.
 void main() {
   group('∈ at a Lean collection', () {
@@ -32,6 +32,40 @@ ${option}theorem t(α: Type, o: Option(α)): ∀ b ∈ o: b = b
     test('a ∈ l at the prelude List', () {
       expectClean(
         compileOne('theorem t(α: Type, l: List(α), a: α, h: a ∈ l): a ∈ l\n'),
+      );
+    });
+
+    test('a ∈ s at a Multiset, bounded too (0.127.0)', () {
+      // `Multiset.finite_toSet`'s `{x | x ∈ s}`: refused before.
+      const multiset =
+          'extern Multiset(α: Type) → Type = Multiset '
+          'from Mathlib.Data.Multiset.Defs\n';
+      expectClean(
+        compileOne('''
+${multiset}theorem t(α: Type, s: Multiset(α)): {x: α | x ∈ s} = {x: α | x ∈ s}
+theorem u(α: Type, s: Multiset(α)): ∀ b ∈ s: b = b
+'''),
+      );
+      // Lean's `∪` there is another instance, not read.
+      final c = compileOne('''
+${multiset}theorem t(α: Type, s: Multiset(α)): s ∪ s = s
+''');
+      expect(errorCodes(c), contains('PL3010'));
+    });
+
+    test('a set image over a collection that is no set is refused '
+        '(0.127.0)', () {
+      // `Set.image f l` at a list `l` does not type-check in Lean.
+      final c = compileOne(
+        'theorem t(l: List(ℕ)): {x + 1 | x ∈ l} = {x + 1 | x ∈ l}\n',
+      );
+      expect(errorCodes(c), contains('PL3010'));
+      // Over the set of its elements, as the hint says.
+      expectClean(
+        compileOne(
+          'theorem t(l: List(ℕ)): '
+          '{x + 1 | x ∈ {y | y ∈ l}} = {x + 1 | x ∈ {y | y ∈ l}}\n',
+        ),
       );
     });
 

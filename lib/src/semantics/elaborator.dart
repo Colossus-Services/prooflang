@@ -171,6 +171,11 @@ final class _Local {
   /// elaborates to `Finset.filter` and the big operators require it.
   bool boundIsFinite = false;
 
+  /// Whether [bound] is a `Set` or a `Finset`, not another collection `∈`
+  /// reads (an `Option`, a `List`, a `Multiset`; since 0.127.0): a set
+  /// image is Lean's `Set.image`, which takes no such collection.
+  bool boundIsSet = false;
+
   /// A declaration parameter written `{α: Type}`, or an auto-bound type
   /// variable: its telescope binder is implicit, so callers never pass it.
   /// Since 0.77.0 also a `∀ {x: α}:` binder.
@@ -3621,7 +3626,7 @@ final class _ModuleElaborator {
     final pushed = <_Local>[];
     switch (b.kind) {
       case BinderKind.membership:
-        final (:type, :bound, :finite) = _membershipDomain(b.domain!);
+        final (:type, :bound, :finite, :isSet) = _membershipDomain(b.domain!);
         for (final n in b.names) {
           final v = _push(
             n.name,
@@ -3629,7 +3634,10 @@ final class _ModuleElaborator {
             ContextKind.variable,
             span: n.span,
             bound: hypothesesForSets ? null : bound,
-          )..boundIsFinite = finite;
+          );
+          v
+            ..boundIsFinite = finite
+            ..boundIsSet = isSet;
           pushed.add(v);
           if (bound != null && hypothesesForSets) {
             pushed.add(
@@ -3729,17 +3737,23 @@ final class _ModuleElaborator {
   /// `D` (`doc/semantic_model.md` §3).
   ///
   /// [finite] says the bound is a `Finset`, which set builders over it need
-  /// (they become `Finset.filter`, keeping the result finite).
-  ({IrTerm type, IrTerm? bound, bool finite}) _membershipDomain(Expr domain) {
+  /// (they become `Finset.filter`, keeping the result finite); [isSet] that
+  /// it is a `Set` or a `Finset`, which a set image needs
+  /// ([_Local.boundIsSet]).
+  ({IrTerm type, IrTerm? bound, bool finite, bool isSet}) _membershipDomain(
+    Expr domain,
+  ) {
     final d = _elab(domain);
     final dt = _unifier.whnf(_meta.instantiate(d.type));
-    if (dt is IrSort) return (type: d.term, bound: null, finite: false);
+    if (dt is IrSort) {
+      return (type: d.term, bound: null, finite: false, isSet: false);
+    }
     if (_collection(dt) case (:final element, :final finite)) {
-      return (type: element, bound: d.term, finite: finite);
+      return (type: element, bound: d.term, finite: finite, isSet: true);
     }
     if (_membershipElement(dt) ?? _globalMembershipElement(dt)
         case final element?) {
-      return (type: element, bound: d.term, finite: false);
+      return (type: element, bound: d.term, finite: false, isSet: false);
     }
     _fail(
       TypeCodes.notASetOrType,
@@ -3805,8 +3819,14 @@ final class _ModuleElaborator {
 
   /// The Lean collections with a global `Membership α (C α)` instance
   /// (`Option.instMembership`, `List.instMembership`,
-  /// `Array.instMembership`), by Lean name. For [_globalMembershipElement].
-  static const _globalMembershipCollections = {'Option', 'List', 'Array'};
+  /// `Array.instMembership`, and since 0.127.0 `Multiset.instMembership`),
+  /// by Lean name. For [_globalMembershipElement].
+  static const _globalMembershipCollections = {
+    'Option',
+    'List',
+    'Array',
+    'Multiset',
+  };
 
   /// `α` if [type] is `C(α)` for a `C` that is one of Lean's
   /// [_globalMembershipCollections] (since 0.83.0: `b ∈ g(x)` at `g: β →
@@ -4239,7 +4259,8 @@ final class _ModuleElaborator {
   }
 
   /// Resolves a dotted chain `A.B.name` as a qualified constant, if its
-  /// prefix names this module or an imported one.
+  /// prefix names this module or an imported one, or (since 0.127.0) the
+  /// chain is a prelude constructor's name, `List.cons` or `List.nil`.
   _Resolved? _resolveQualified(FieldAccessExpr e) {
     final parts = <String>[];
     Expr cur = e;
@@ -4259,6 +4280,20 @@ final class _ModuleElaborator {
     }
     final moduleName = parts.sublist(0, parts.length - 1).join('.');
     if (moduleName != _moduleName && !module.imports.contains(moduleName)) {
+      // `List.cons(a, List.nil)`, as the import prints the prelude's list
+      // constructors: before 0.127.0 read as a field `cons` of the type
+      // `List`. Not where the module or an import declares a `List` of its
+      // own, which the chain then starts from.
+      final std = Prelude.lookup(joined);
+      final first = parts.first;
+      final shadowed =
+          _own.containsKey(first) ||
+          module.imports.any((m) => env.exportsOf(m).containsKey(first));
+      if (std != null &&
+          !shadowed &&
+          Prelude.inductiveConstructors.containsKey(std.ref)) {
+        return _ResolvedConst(std.ref, flexibleLevels(std.type));
+      }
       return null;
     }
     final name = parts.last;
@@ -6243,6 +6278,20 @@ final class _ModuleElaborator {
             "a set image ranges over a set, but '${binder.domain!.span.text}' "
             'is a type',
             hints: ['write `{f(x) | x ∈ S}` with S : Set(α) or Finset(α)'],
+          );
+        }
+        // Another collection `∈` reads (a `List`): `Set.image` takes a set,
+        // so the generated Lean would not type-check (since 0.127.0).
+        if (!local.boundIsSet) {
+          _fail(
+            TypeCodes.notASet,
+            binder.domain!.span,
+            "a set image ranges over a set, but '${binder.domain!.span.text}' "
+            'is another collection',
+            hints: [
+              'write `{f(x) | x ∈ {y | y ∈ S}}`, over the set of its '
+                  'elements',
+            ],
           );
         }
         final v = _elab(value);

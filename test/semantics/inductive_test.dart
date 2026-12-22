@@ -205,6 +205,32 @@ void main() {
       expect(leanOf(c), contains('M.len (List.cons 1 (List.cons 2 List.nil))'));
     });
 
+    test('are read by their qualified names too (0.127.0)', () {
+      // As imports print them; before, a field `cons` of the type `List`.
+      final c = compileOne(
+        '${len}theorem two: len(List.cons(1, List.cons(2, List.nil))) = 2\n'
+        'theorem same: List.cons(1, List.nil) = cons(1, nil)\n',
+      );
+      expectClean(c);
+      expect(leanOf(c), contains('M.len (List.cons 1 (List.cons 2 List.nil))'));
+      expect(
+        leanOf(c),
+        contains('List.cons 1 List.nil = List.cons 1 List.nil'),
+      );
+    });
+
+    test(
+      'by a qualified name, not where the module declares its own `List`',
+      () {
+        final c = compileOne(
+          'inductive List:\n'
+          '    empty\n'
+          'theorem bad: List.nil = List.nil\n',
+        );
+        expect(errorCodes(c), isNotEmpty);
+      },
+    );
+
     test('are the prelude inductive `List`, with its constructors', () {
       final env = compileOne(len).environment;
       const list = ConstRef.std('List');
