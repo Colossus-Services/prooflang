@@ -171,6 +171,11 @@ machine with a warm cache:
 - `import Mathlib` costs about 40 s per Lean run.
 - The targeted set (`baseLeanImports` plus each std entry's `leanImports`)
   costs about 1.5 s.
+- A module that uses a constant taking a type's topology (`nhds`,
+  `Continuous`, an extern's or a definition's `TopologicalSpace(X)`) also
+  imports the topology of each number type it mentions (ℕ, ℤ, ℚ, ℝ, ℂ), and
+  those of pairs and functions (since 0.131.0): the notions' own modules
+  declare no instance.
 
 Two Mathlib v4.36.0 details matter:
 - `Mathlib.Logic.Basic` has no `.olean`; `Mathlib.Order.Basic` covers it.

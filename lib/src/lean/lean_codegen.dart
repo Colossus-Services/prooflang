@@ -500,10 +500,46 @@ final class _ModuleWriter {
     }
   }
 
+  /// Whether the constant [ref] takes a type's topology: the prelude's
+  /// `nhds` and `Continuous`, an extern's or a definition's
+  /// `[TopologicalSpace(X)]`. Where a module uses one, at ℝ say, Lean
+  /// searches the topology there, so [_imports] imports it. Read off its
+  /// type, as a definition of another module may be the only one to name
+  /// `nhds`.
+  bool _takesTopology(ConstRef ref) {
+    final type = gen.typeOf(ref) ?? Prelude.byRef(ref)?.type;
+    return type != null &&
+        referencedConstants(type).contains(_topologicalSpace);
+  }
+
+  /// The prelude's topology class. For [_takesTopology].
+  static final ConstRef _topologicalSpace = Prelude.lookup('TopologicalSpace')!
+      .ref;
+
+  /// The Mathlib module that gives each number type its topology (since
+  /// 0.131.0). The notion's own module declares none, so a limit in ℝ failed
+  /// in Lean for want of a `TopologicalSpace ℝ`. The smallest module that
+  /// has it, so the generated file stays quick to compile. For [_imports].
+  static final Map<ConstRef, String> _topologyImports = {
+    Prelude.nat.ref: 'Mathlib.Topology.Order',
+    Prelude.int_.ref: 'Mathlib.Topology.Order',
+    Prelude.rat.ref: 'Mathlib.Topology.Instances.Rat',
+    Prelude.real.ref: 'Mathlib.Topology.MetricSpace.Pseudo.Defs',
+    Prelude.complex.ref: 'Mathlib.Analysis.Complex.Basic',
+  };
+
+  /// The modules of the topologies on function types, subtypes and pairs
+  /// (`ℝ × ℝ`, `ℕ → ℝ`), since 0.131.0. For [_imports].
+  static const _topologyConstructionImports = [
+    'Mathlib.Topology.Constructions',
+    'Mathlib.Topology.Constructions.SumProd',
+  ];
+
   /// Base imports, the Mathlib modules of every std constant and extern
-  /// used (and of this module's own externs), the configured extras, then
-  /// the generated modules this one imports — sorted and de-duplicated, so
-  /// the header is deterministic.
+  /// used (and of this module's own externs), the topologies of the types a
+  /// limit or continuity may be at ([_topologyImports]), the configured
+  /// extras, then the generated modules this one imports — sorted and
+  /// de-duplicated, so the header is deterministic.
   List<String> _imports() {
     final mathlib = <String>{
       ...baseLeanImports,
@@ -513,10 +549,19 @@ final class _ModuleWriter {
     for (final d in module.decls) {
       if (d case IrExtern(:final leanModule?)) mathlib.add(leanModule);
     }
+    final used = <ConstRef>{};
     for (final t in _allTerms()) {
       for (final ref in referencedConstants(t)) {
+        used.add(ref);
         mathlib.addAll(Prelude.byRef(ref)?.leanImports ?? const []);
         if (gen.externOf(ref)?.leanModule case final m?) mathlib.add(m);
+      }
+    }
+    if (used.any(_takesTopology)) {
+      mathlib.addAll(_topologyConstructionImports);
+      for (final MapEntry(key: type, value: import)
+          in _topologyImports.entries) {
+        if (used.contains(type)) mathlib.add(import);
       }
     }
     return [

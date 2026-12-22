@@ -179,6 +179,11 @@ OfflineVerification verifyOffline({
     typeOf,
     projectionOf: projectionOf,
   );
+  linker.hasCollectionInstance = modules.any(
+    (m) => m.decls.whereType<IrInstance>().any(
+      (d) => ir.referencedConstants(d.target).any(_collectionTypes.contains),
+    ),
+  );
   // An extern of a polymorphic constant ProofLang knows (since 0.36.0,
   // [polymorphicExterns]: `extern Sup(S: Set(ℝ)) → ℝ = sSup`): the
   // certificate states `@SupSet.sSup ℝ Real.instSupSet S`, which converts
@@ -368,7 +373,7 @@ OfflineVerification verifyOffline({
     String? weak;
     switch (a.obligation.origin) {
       case TheoremOrigin(:final theorem):
-        final r = linker.link(decl, hashes[theorem]);
+        final r = linker.link(decl, hashes[theorem], theorems[theorem]);
         // A stated instance (`le{x}(a, b)`, since 0.75.0) cannot be told
         // from one search finds in Lean's statement, where every instance
         // is a term: converted back, `a ≤ b` at the only `x` in scope is
@@ -406,20 +411,21 @@ OfflineVerification verifyOffline({
         // hashes a theorem).
         // As the elaborator hashes, a projection at its constructor as its
         // field (since 0.85.0).
-        final expected = SemanticHasher(identity, projectionOf: projectionOf)
-            .hashDecl(
-              IrTheorem(
-                ConstRef(instance.module, '${instance.name}.$law'),
-                context: a.obligation.context,
-                statement: a.obligation.goal,
-              ),
-            );
+        final lawTheorem = IrTheorem(
+          ConstRef(instance.module, '${instance.name}.$law'),
+          context: a.obligation.context,
+          statement: a.obligation.goal,
+        );
+        final expected = SemanticHasher(
+          identity,
+          projectionOf: projectionOf,
+        ).hashDecl(lawTheorem);
         // Unlike a theorem's, a differing hash is not a hard failure: the
         // law at the instance's fields is ProofLang's own instantiation,
         // which Lean may write in another form (a field given through a
         // definition, a numeral, η/β forms). It stays unlinked, as before
         // 0.12.0: strict mode refuses it, --trust-elaboration accepts it.
-        final r = linker.link(decl, expected);
+        final r = linker.link(decl, expected, lawTheorem);
         link = r == _Link.hash ? StatementLink.hash : StatementLink.source;
         if (r == _Link.mismatch) {
           weak =
@@ -917,7 +923,7 @@ final class _MeaningChecker {
         def,
       ),
       (final IrDefinition ourDef, final DefinitionDecl def) =>
-        linker.linkDefinition(def, identity(ref)) ||
+        linker.linkDefinition(def, identity(ref), ourDef) ||
             _nativeLinked(ourDef, def) ||
             _provedLinked(ourDef, def),
       (final IrAxiom ax, final AxiomDecl theirAx) => linker.linkAxiom(
@@ -1051,6 +1057,10 @@ void _constants(k.Expr e, List<KName> out) {
 
 enum _Link { hash, source, mismatch }
 
+/// The types whose `≤`, `max` and `min` are `⊆`, `∪` and `∩`. For
+/// [_StatementLinker]'s comparison in set notation.
+final Set<ConstRef> _collectionTypes = {Prelude.set.ref, Prelude.finset.ref};
+
 /// The names of [d]'s parent subobject fields as Lean declares them
 /// (`toBase` for `extends Base`), as [NativeElaborator.structure] compiles
 /// them. Used by [verifyOffline] (the linker's parent projections) and
@@ -1128,39 +1138,152 @@ final class _StatementLinker {
   Map<String, ConstRef> get _knownConstants =>
       externConstants.isEmpty ? known : {...known, ...externConstants};
 
-  _Link link(TheoremDecl decl, String? expected) {
+  /// How the certified theorem [decl] links to the ProofLang one [ours],
+  /// whose hash is [expected].
+  _Link link(TheoremDecl decl, String? expected, IrTheorem? ours) {
     if (expected == null) return _Link.source;
     final export = LeanExport(
       module: 'Offline',
       declarations: [_leanDecl(decl)],
       constants: _closure(decl),
     );
-    final ImportedModule imported;
-    try {
-      imported = LeanToIr(
-        export,
-        module: 'Offline',
-        knownConstants: _knownConstants,
-        knownHash: identity,
-        knownInstancePositions: _instancePositions,
-        knownType: typeOf,
-        knownProjections: projections,
-        knownStructureFields: structureFields,
-        knownParentProjections: parentProjections,
-        knownImplicitArguments: implicitArguments,
-        knownLeanProjections: leanProjections,
-        keepImplicitTheoremBinders: true,
-        stateLocalInstances: false,
-      ).convert();
-    } on Object {
-      return _Link.source;
+    // The certified statement converted back, null when it does not convert.
+    ImportedModule? convert({required bool readSetOperators}) {
+      try {
+        final imported = LeanToIr(
+          export,
+          module: 'Offline',
+          knownConstants: _knownConstants,
+          knownHash: identity,
+          knownInstancePositions: _instancePositions,
+          knownType: typeOf,
+          knownProjections: projections,
+          knownStructureFields: structureFields,
+          knownParentProjections: parentProjections,
+          knownImplicitArguments: implicitArguments,
+          knownLeanProjections: leanProjections,
+          keepImplicitTheoremBinders: true,
+          stateLocalInstances: false,
+          readSetOperators: readSetOperators,
+        ).convert();
+        return imported.theorems.length == 1 ? imported : null;
+      } on Object {
+        return null;
+      }
     }
-    if (imported.theorems.length != 1) return _Link.source;
+
+    final imported = convert(readSetOperators: true);
+    if (imported == null) return _Link.source;
     final t = imported.theorems.single;
     final h = imported.hashes[t.ref];
     if (h == null) return _Link.source;
     lastStatement = const IrPrinter().sequent(t.context, t.statement);
-    return h == expected ? _Link.hash : _Link.mismatch;
+    if (h == expected) return _Link.hash;
+    final linked =
+        ours != null &&
+        _linksInSetNotation(
+          t,
+          () => convert(readSetOperators: false)?.theorems.single,
+          ours,
+        );
+    return linked ? _Link.hash : _Link.mismatch;
+  }
+
+  /// Whether the project declares an instance at a set or finite set type
+  /// (`instance … : LE(Set(ℕ))`), which a plain `≤` there may then mean:
+  /// [_linksInSetNotation] never links one. Filled by [verifyOffline].
+  bool hasCollectionInstance = false;
+
+  /// Whether the certified declaration, converted back as [read] (its set
+  /// operators read as `⊆`, `∪`, `∩`), means [ours] once both write a set's
+  /// or a finite set's `≤`, `max` and `min` as those operators (since
+  /// 0.131.0). Lean's term is one for `s ⊆ t` and `s ≤ t`, so a source that
+  /// writes `≤` has another hash than [read], and was taken for another
+  /// statement.
+  ///
+  /// In the source, though, `≤` is whichever instance search finds: with `o:
+  /// LE(Set(ℕ))` in scope it is `o`'s, not `⊆`, and a certificate about `⊆`
+  /// must not pass for it. So only where nothing else may provide it, told
+  /// on the certified side, whose binders are the source's (both hash
+  /// alike): [convertPlain] converts the same term with
+  /// [LeanToIr.readSetOperators] off, which states or refuses the instance
+  /// (`le{SetInstLE}(s, t)`) where another may compete. Rewritten, it equals
+  /// [read] exactly when every such operator is a set's own, and is the one
+  /// search finds.
+  ///
+  /// For [link], [linkDefinition] and [linkAxiom], where the declaration's
+  /// own hash differs.
+  bool _linksInSetNotation(
+    IrDecl read,
+    IrDecl? Function() convertPlain,
+    IrDecl ours,
+  ) {
+    if (hasCollectionInstance) return false;
+    final meaning = _hasher.hashDecl(read);
+    if (_hashInSetNotation(ours) != meaning) return false;
+    final plain = convertPlain();
+    return plain != null && _hashInSetNotation(plain) == meaning;
+  }
+
+  /// The hash of [decl] with `≤`, `max` and `min` at a `Set` or a `Finset`
+  /// written as `⊆`, `∪` and `∩`. For [_linksInSetNotation], which tells
+  /// when that keeps the meaning.
+  String _hashInSetNotation(IrDecl decl) {
+    bool isCollection(IrTerm type) {
+      final (head, args) = ir.appSpine(type);
+      return head is IrConst &&
+          args.length == 1 &&
+          _collectionTypes.contains(head.ref);
+    }
+
+    IrTerm rewrite(IrTerm term) => ir.transformTerm(term, (t, _) {
+      if (t
+          case IrBinary(
+            op: IrBinaryOp.le,
+            :final left,
+            :final right,
+            at: final at?,
+          )
+          when isCollection(at)) {
+        return IrBinary(IrBinaryOp.subset, rewrite(left), rewrite(right));
+      }
+      if (t is! IrApp) return null;
+      final (head, args) = ir.appSpine(t);
+      if (head is! IrConst || args.length != 3 || !isCollection(args[0])) {
+        return null;
+      }
+      final op = switch (Prelude.byRef(head.ref)?.leanName) {
+        'max' => IrBinaryOp.union,
+        'min' => IrBinaryOp.inter,
+        _ => null,
+      };
+      return op == null
+          ? null
+          : IrBinary(op, rewrite(args[1]), rewrite(args[2]));
+    });
+    List<IrContextEntry> entries(List<IrContextEntry> context) => [
+      for (final e in context)
+        IrContextEntry(
+          IrBinder(e.binder.name, rewrite(e.binder.type), info: e.binder.info),
+          e.kind,
+          span: e.span,
+        ),
+    ];
+    return _hasher.hashDecl(switch (decl) {
+      IrTheorem() => IrTheorem(
+        decl.ref,
+        context: entries(decl.context),
+        statement: rewrite(decl.statement),
+      ),
+      IrDefinition() => IrDefinition(
+        decl.ref,
+        params: entries(decl.params),
+        type: rewrite(decl.type),
+        value: rewrite(decl.value),
+        recursive: decl.recursive,
+      ),
+      _ => decl,
+    });
   }
 
   /// The last linked statement, printed (for explaining a mismatch).
@@ -1174,6 +1297,7 @@ final class _StatementLinker {
     LeanDecl d,
     Decl source, {
     bool stateLocalInstances = false,
+    bool readSetOperators = true,
   }) {
     try {
       return LeanToIr(
@@ -1194,6 +1318,7 @@ final class _StatementLinker {
         knownImplicitArguments: implicitArguments,
         knownLeanProjections: leanProjections,
         stateLocalInstances: stateLocalInstances,
+        readSetOperators: readSetOperators,
       ).convert();
     } on Object {
       return null;
@@ -1209,7 +1334,8 @@ final class _StatementLinker {
   /// (recursion, `match`) does not convert back: false. Converted both ways
   /// an author may write its operators (since 0.129.0): plain (`b ≤ a`), or
   /// at the definition's own instance, as imports do (`le{x}(b, a)`).
-  bool linkDefinition(DefinitionDecl d, String expected) {
+  /// [ours] is the ProofLang definition, for [_hashInSetNotation].
+  bool linkDefinition(DefinitionDecl d, String expected, IrDefinition ours) {
     final lean = _leanDecl(d, value: d.value);
     for (final stated in const [false, true]) {
       final imported = _convert(lean, d, stateLocalInstances: stated);
@@ -1217,7 +1343,18 @@ final class _StatementLinker {
       final hash = imported.hashes[imported.definitions.single.ref];
       if (hash == expected) return true;
     }
-    return false;
+    final read = _convert(lean, d)?.definitions;
+    return read != null &&
+        read.length == 1 &&
+        _linksInSetNotation(
+          read.single,
+          () => _convert(
+            lean,
+            d,
+            readSetOperators: false,
+          )?.definitions.singleOrNull,
+          ours,
+        );
   }
 
   /// Whether the certified axiom [d] states the ProofLang axiom [ours]
@@ -1231,10 +1368,22 @@ final class _StatementLinker {
     );
     final imported = _convert(asTheorem, d);
     if (imported == null || imported.theorems.length != 1) return false;
-    final expected = _hasher.hashDecl(
-      IrTheorem(ours.ref, context: ours.context, statement: ours.statement),
+    final asOurs = IrTheorem(
+      ours.ref,
+      context: ours.context,
+      statement: ours.statement,
     );
-    return imported.hashes[imported.theorems.single.ref] == expected;
+    final read = imported.theorems.single;
+    return imported.hashes[read.ref] == _hasher.hashDecl(asOurs) ||
+        _linksInSetNotation(
+          read,
+          () => _convert(
+            asTheorem,
+            d,
+            readSetOperators: false,
+          )?.theorems.singleOrNull,
+          asOurs,
+        );
   }
 
   List<bool> _instancePositions(ConstRef ref) {

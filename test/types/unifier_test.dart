@@ -359,6 +359,66 @@ void main() {
       );
     });
 
+    test('at a `Finset(T)` too, whose order is `⊆` (0.131.0)', () {
+      // `Finset.mapEmbedding`'s order embedding is of `≤`; its uses, as the
+      // importer reads `Finset.instPartialOrder`, are of `⊆`.
+      const finsetOfAlpha = IrApp(IrConst(ConstRef.std('Finset')), alpha);
+      final u = Unifier(MetaContext());
+      expect(
+        u.unify(IrBinary(IrBinaryOp.le, s, t, at: finsetOfAlpha), subset),
+        isTrue,
+      );
+      expect(
+        u.unify(IrBinary(IrBinaryOp.le, t, s, at: finsetOfAlpha), subset),
+        isFalse,
+      );
+      // A `Multiset`'s `≤` counts repetitions: no `⊆`.
+      const multisetOfAlpha = IrApp(IrConst(ConstRef.std('Multiset')), alpha);
+      expect(
+        u.unify(IrBinary(IrBinaryOp.le, s, t, at: multisetOfAlpha), subset),
+        isFalse,
+      );
+    });
+
+    test('nor where a local instance may provide the `≤` (0.131.0)', () {
+      final u = Unifier(
+        MetaContext(),
+        competingInstance: (root, carrier, operatorClass) =>
+            carrier == setOfAlpha && operatorClass == 'LE',
+      );
+      expect(
+        u.unify(IrBinary(IrBinaryOp.le, s, t, at: setOfAlpha), subset),
+        isFalse,
+      );
+    });
+
+    test('`max` and `min` there are `∪` and `∩` (0.131.0)', () {
+      IrTerm lattice(String name, IrTerm type) =>
+          IrApp(IrApp(IrApp(IrConst(ConstRef.std(name)), type), s), t);
+      const union = IrBinary(IrBinaryOp.union, s, t);
+      const inter = IrBinary(IrBinaryOp.inter, s, t);
+      const finsetOfAlpha = IrApp(IrConst(ConstRef.std('Finset')), alpha);
+      final u = Unifier(MetaContext());
+      for (final type in [setOfAlpha, finsetOfAlpha]) {
+        expect(u.unify(lattice('max', type), union), isTrue);
+        expect(u.unify(inter, lattice('min', type)), isTrue);
+        expect(u.unify(lattice('max', type), inter), isFalse);
+      }
+      // `max` at `α` is whatever `α`'s is; a `Multiset`'s `∪` is its own.
+      const multisetOfAlpha = IrApp(IrConst(ConstRef.std('Multiset')), alpha);
+      for (final type in [alpha, multisetOfAlpha]) {
+        expect(u.unify(lattice('max', type), union), isFalse);
+      }
+      // A local `Max(Set(α))` may be the one `max` takes.
+      final local = Unifier(
+        MetaContext(),
+        competingInstance: (root, carrier, operatorClass) =>
+            carrier == setOfAlpha && operatorClass == 'Max',
+      );
+      expect(local.unify(lattice('max', setOfAlpha), union), isFalse);
+      expect(local.unify(lattice('min', setOfAlpha), inter), isTrue);
+    });
+
     test('not of other operands, nor at another type, nor unrecorded', () {
       final u = Unifier(MetaContext());
       expect(
