@@ -1003,12 +1003,30 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   the arguments); the 2 equations of `Finset.strongDownwardInduction`; and
   12 of `Data.List.Basic`, 11 of them about `l[i]`, `l[i]?` or `l[i]!`.
 
+**Done in 0.131.0:**
+- Generated Lean imports the topology of each number type a module takes a
+  limit or continuity at, and those of pairs and functions.
+- `verify --offline` links `⊆`, `∪` and `∩` between finite sets, and `≤`,
+  `max` and `min` between sets or finite sets; an import writes the former
+  between finite sets too, and the checker reads a finite set's `≤` as `⊆`
+  where the two meet (`Finset.mapEmbedding`'s order embedding).
+- An imported constant named like a prelude one it is not is renamed
+  (`rootPrime`, `rootNhds`).
+- The 80th to 87th modules: `Topology.Basic` (44 theorems),
+  `Topology.Neighborhoods` (80), `Topology.Closure` (145),
+  `Topology.Continuous` (65), `Topology.ContinuousOn` (170),
+  `Topology.NhdsWithin` (129), `Topology.ClusterPt` (78) and
+  `Data.Nat.Prime.Defs` (64). 12485 theorems across 87 modules.
+- Left out, 14: 6 of `Topology.ContinuousOn` about `Fin.cons`, `snoc` and
+  `insertNth` (a numeral at an instance built from the arguments), and 8 of
+  `Topology.NhdsWithin`, 6 about membership at a subtype's coercion and 2
+  with `inferInstance`.
+
 **Remaining:**
-- `verify --offline` refuses a theorem that writes `⊆` between Finsets as
-  another statement: Lean's term, converted back, reads `s ≤ t`. Lean's own
-  check accepts it
-- a limit at ℝ (`Tendsto(a, atTop, nhds(L))` at `L: ℝ`) does not verify
-  alone: the generated file imports no module with ℝ's topology
+- `verify --offline` accepts a limit at ℚ or ℂ only with
+  `--trust-elaboration`: their topologies come from a norm, which the
+  library pins do not hold. Pinning them means regenerating the pins over a
+  larger part of Mathlib
 - `det` keeps its parameters in an order of its own, so it takes no braces
 - `\` at a set, a `Finset` or a function type where a local binder may
   provide it, or at a member of a local family (`x i`) beside another

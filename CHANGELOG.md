@@ -1,3 +1,40 @@
+## 0.131.0
+
+Limits at number types, finite sets offline, and topology: the 80th to 87th
+modules, 12485 theorems across 87 modules (11710 across 79), each verified
+by Lean.
+
+- **Limits and continuity at ℕ, ℤ, ℚ, ℝ and ℂ verify in Lean** (the code
+  generator): where a module uses `nhds`, `Continuous` or another constant
+  that takes a type's topology, the generated file imports the topology of
+  each number type it mentions, and those of pairs and functions. `Tendsto(a, atTop, nhds(L))` at `L: ℝ`
+  failed before, for want of a `TopologicalSpace ℝ`.
+- **`⊆`, `∪` and `∩` on finite sets link offline**: `verify --offline` took
+  a theorem written with them for another statement, as Lean's term is that
+  of `≤`, `max` and `min`. Either spelling links now, at a `Set` too, where
+  `≤` was refused; not where the theorem has its own order on those sets
+  (`o: LE(Set(ℕ))`), which `≤` then is.
+- **`s ≤ t` is not taken for `s ⊆ t` under a local order** (the type
+  checker): with `o: LE(Set(α))` in scope the `≤` is `o`'s, not the
+  inclusion a constant such as an imported theorem states.
+- **An import writes `s ⊆ t`, `s ∪ t` and `s ∩ t` between finite sets**, as
+  between sets, instead of `s ≤ t`, `max(s, t)` and `min(s, t)`. The
+  semantic hashes of such imported theorems change. `max` and `min` stay,
+  with their instance, where search may find another `DecidableEq`.
+- **An imported constant no longer takes a prelude name** (the importer):
+  Mathlib's general `Prime` is `rootPrime` beside the prelude's `Prime`
+  (`Nat.Prime`), and a bare `nhds` is `rootNhds`. Under its own name it
+  shadowed the prelude's in the whole module, whose theorems were then
+  refused: 68 of `Topology.Neighborhoods` and 49 of `Nat.Prime.Defs`.
+- **Eight modules join the round-trip suite**, 775 theorems and 9
+  definitions:
+  - `Mathlib.Topology.Basic`, 44 theorems, `Topology.Neighborhoods`, 80,
+    `Topology.Closure`, 145, `Topology.Continuous`, 65, and
+    `Topology.ClusterPt`, 78, none refused;
+  - `Mathlib.Topology.ContinuousOn`, 170, with 6 refused;
+  - `Mathlib.Topology.NhdsWithin`, 129, with 8 refused;
+  - `Mathlib.Data.Nat.Prime.Defs`, 64; `Nat.Prime` is the prelude's.
+
 ## 0.130.0
 
 Filters, finite sets and lists: the 75th to 79th modules, 11710 theorems

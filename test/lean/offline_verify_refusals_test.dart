@@ -5,8 +5,11 @@
 @Tags(['lean'])
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:prooflang/src/cli/cli.dart';
+import 'package:prooflang/src/lean/certificate_export.dart';
 import 'package:test/test.dart';
 
 import 'offline_fixture.dart';
@@ -16,6 +19,104 @@ import 'offline_fixture.dart';
 /// store. On a certificate of `Init` alone (see `offline_fixture.dart`).
 void main() {
   final f = OfflineFixture();
+
+  // `s ≤ t` between sets links to Lean's `⊆` (since 0.131.0), but not where
+  // the theorem has its own order on them, which `≤` then is: about that
+  // order, `s ≤ s` need not hold.
+  group(
+    'offline verification refuses, sets under a local order',
+    skip: f.skip,
+    () {
+      // The theorem as certified: `s ⊆ s`, beside an order of another type.
+      const honest = 'theorem own(s: Set(ℕ), o: LE(Set(ℤ))): s ⊆ s';
+      const proof = 'proof own: by: exact fun x hx => hx';
+      f.certifiedProject('module Off\n\n$honest\n$proof\n', 1);
+
+      /// Restates the theorem of the certified project as [theorem], and makes
+      /// the manifest accept the new source, as a forger would. When
+      /// [localOrder], the certificate's `o` becomes an order on `Set ℕ`.
+      Future<Map<String, Object?>> restated(
+        String theorem, {
+        required bool localOrder,
+      }) async {
+        final source = File('${f.tmp.path}/Off.prooflang')
+          ..writeAsStringSync('module Off\n\n$theorem\n$proof\n');
+        final directory = '${f.tmp.path}/generated/certificate';
+        if (localOrder) {
+          final cert = File('$directory/certificate.plcert');
+          final lines = cert.readAsLinesSync();
+          // `E <id> c <name> …`: the constant of the root namespace, once for
+          // each level it is used at.
+          Set<String> constants(String name) {
+            final n = lines
+                .firstWhere((l) => RegExp('^N \\d+ 0 s "$name"\$').hasMatch(l))
+                .split(' ')[1];
+            return {
+              for (final l in lines)
+                if (RegExp('^E \\d+ c $n( |\$)').hasMatch(l)) l.split(' ')[1],
+            };
+          }
+
+          // `E <id> a <function> <argument>`: the one line of `Set ℤ`,
+          // pointed at `ℕ` instead.
+          final sets = constants('Set');
+          final ints = constants('Int');
+          final integers = lines.indexWhere((l) {
+            final parts = l.split(' ');
+            return l.startsWith('E ') &&
+                parts[2] == 'a' &&
+                sets.contains(parts[3]) &&
+                ints.contains(parts[4]);
+          });
+          expect(integers, isNonNegative);
+          final parts = lines[integers].split(' ');
+          parts[4] = constants('Nat').single;
+          lines[integers] = parts.join(' ');
+          cert.writeAsStringSync('${lines.join('\n')}\n');
+        }
+        final lean = StringBuffer();
+        expect(
+          await runCli(
+            ['compile', source.path],
+            out: lean,
+            err: StringBuffer(),
+          ),
+          0,
+        );
+        final before = (await f.offlineRecords(f.tmp.path))['own']!;
+        final manifestFile = File('$directory/manifest.json');
+        final manifest = jsonDecode(manifestFile.readAsStringSync()) as Map;
+        (manifest['modules'] as Map).updateAll(
+          (_, _) => moduleTextHash(lean.toString()),
+        );
+        (manifest['obligations'] as Map).updateAll(
+          (_, _) => before['obligation'],
+        );
+        manifestFile.writeAsStringSync(jsonEncode(manifest));
+        return (await f.offlineRecords(f.tmp.path))['own']!;
+      }
+
+      test('`≤` at a local order is not the certified `⊆`', () async {
+        final r = await restated(
+          'theorem own(s: Set(ℕ), o: LE(Set(ℕ))): s ≤ s',
+          localOrder: true,
+        );
+        expect(r['status'], 'failed', reason: '$r');
+        expect(r['reason'], contains('something else'));
+      }, timeout: const Timeout(Duration(minutes: 10)));
+
+      test('`≤` beside an order of another type is', () async {
+        // Shows that [restated] forges what it must: only the local order
+        // tells this one from the last.
+        final r = await restated(
+          'theorem own(s: Set(ℕ), o: LE(Set(ℤ))): s ≤ s',
+          localOrder: false,
+        );
+        expect(r['status'], 'verified', reason: '$r');
+        expect(r['link'], 'hash');
+      }, timeout: const Timeout(Duration(minutes: 10)));
+    },
+  );
 
   group('offline verification refuses', skip: f.skip, () {
     f.certifiedProject(offlineInitOnly, 4);

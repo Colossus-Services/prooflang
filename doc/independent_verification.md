@@ -59,7 +59,13 @@ An obligation is verified offline iff:
    same semantic hash). `sorryAx` fails it.
 5. **The statement means the ProofLang theorem** (`link: hash`):
    - Converted back to ProofLang by the importer (`LeanToIr`, as
-     `import-lean` does), it has the theorem's semantic hash.
+     `import-lean` does), it has the theorem's semantic hash. Lean has one
+     term for `s ⊆ t` and `s ≤ t` between sets or finite sets (as for `∪`
+     and `max`, `∩` and `min`), so the theorem's hash with `⊆`, `∪` and `∩`
+     in place of the other spelling counts too (since 0.131.0). Not where
+     another instance may be the one `≤` means, a binder's
+     (`o: LE(Set(ℕ))`) or one the project declares: a certificate about `⊆`
+     would then pass for a theorem about that order.
    - Every declaration its meaning depends on is genuine. The meaning
      closure is every non-theorem reachable through types, definition
      bodies, constructors and recursors; a proof can never change a

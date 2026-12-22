@@ -639,8 +639,12 @@ final class Unifier {
     // `a ≤ b` at `Set(T)` is `a ⊆ b` (since 0.116.0, [_setOrderAsSubset]):
     // `OrderIso(Set(α), β)` unfolds to a `RelIso` of `≤` at `Set(α)`, where
     // an imported statement has `⊆` (`Set.memOrderIso_apply`).
-    final xSubset = _setOrderAsSubset(x, y);
-    final ySubset = xSubset == null ? _setOrderAsSubset(y, x) : null;
+    // And `max(a, b)` there is `a ∪ b`, `min(a, b)` `a ∩ b` (since 0.131.0,
+    // [_latticeAsSetOperator]).
+    final xSubset = _setOrderAsSubset(x, y) ?? _latticeAsSetOperator(x, y);
+    final ySubset = xSubset == null
+        ? _setOrderAsSubset(y, x) ?? _latticeAsSetOperator(y, x)
+        : null;
     if (xSubset != null || ySubset != null) {
       if (_unify(xSubset ?? x, ySubset ?? y)) return true;
       meta.rollback(mark);
@@ -1535,6 +1539,9 @@ final class Unifier {
   /// and [_isSetValued].
   static const _set = ConstRef.std('Set');
 
+  /// `Finset`'s std reference, for [_setOrderAsSubset].
+  static const _finset = ConstRef.std('Finset');
+
   /// Whether [t] is shown to be a `Set` (since 0.91.0): a set builder
   /// with no bound, a set literal (`{a, b}` is always a `Set`), a
   /// coercion to `Set(T)`, a `∪`/`∩`/`\` either operand of which is one
@@ -1576,8 +1583,8 @@ final class Unifier {
     }
   }
 
-  /// [relation] as `⊆` when it is `a ≤ b` recorded at `Set(T)`
-  /// ([IrBinary.at]) and [other] is a `⊆` (since 0.116.0); null otherwise.
+  /// [relation] as `⊆` when it is `a ≤ b` recorded at `Set(T)` or
+  /// `Finset(T)` ([IrBinary.at]) and [other] is a `⊆` (since 0.116.0); null otherwise.
   /// Mathlib's `Set.instLE` is `Set.Subset`, and `≤` leaves its instance to
   /// Lean's search, which finds that one (the importer reads `≤` at
   /// `Set.instLE` as `⊆`, and `≤` at any other instance as `le{i}(a, b)`).
@@ -1589,7 +1596,14 @@ final class Unifier {
   /// 0.129.0: `Monotone(f)` of an `f: Set(α) → Set(α)`, which unfolds to
   /// `le{PreorderToLE{_}}(a, b)`), while no local instance may provide the
   /// `≤` there ([competingInstance], asked with no root).
+  ///
+  /// The same at `Finset(T)` since 0.131.0, when the importer began to read
+  /// its `≤` (`Finset.instPartialOrder`'s, which is `⊆`) as `⊆` too:
+  /// `Finset.mapEmbedding`'s order embedding is of `≤`, and its uses are
+  /// stated with `⊆`.
   IrTerm? _setOrderAsSubset(IrTerm relation, IrTerm other) {
+    bool isCollection(IrTerm head) =>
+        head is IrConst && (head.ref == _set || head.ref == _finset);
     if (other is IrBinary && other.op == IrBinaryOp.subset) {
       final (form, args) = appSpine(relation);
       // {α} [self] (a) (b)
@@ -1599,8 +1613,7 @@ final class Unifier {
           _instanceRoot(args[1]).root is IrHole) {
         final type = meta.instantiate(args[0]);
         final (head, typeArgs) = appSpine(whnf(type));
-        if (head is IrConst &&
-            head.ref == _set &&
+        if (isCollection(head) &&
             typeArgs.length == 1 &&
             !(competingInstance?.call(null, type, 'LE') ?? false)) {
           return IrBinary(
@@ -1620,12 +1633,50 @@ final class Unifier {
           at: final at?,
         )
         when other is IrBinary && other.op == IrBinaryOp.subset) {
-      final (head, args) = appSpine(whnf(meta.instantiate(at)));
-      if (head is IrConst && head.ref == _set && args.length == 1) {
+      final type = whnf(meta.instantiate(at));
+      final (head, args) = appSpine(type);
+      // Not where a local instance may provide the `≤` (since 0.131.0): with
+      // `o: LE(Set(α))` in scope, `h: s ≤ t` is `o`'s, not the inclusion
+      // that an imported constant's `s ⊆ t` is.
+      if (isCollection(head) &&
+          args.length == 1 &&
+          !(competingInstance?.call(null, type, 'LE') ?? false)) {
         return IrBinary(IrBinaryOp.subset, left, right, span: relation.span);
       }
     }
     return null;
+  }
+
+  /// [t], `max(a, b)` (or `min`) at `Set(T)` or `Finset(T)`, as `a ∪ b` (or
+  /// `a ∩ b`) when [other] is that operator; null otherwise (since 0.131.0).
+  /// Beside [_setOrderAsSubset]: the importer reads both collections' `max`
+  /// and `min` as `∪` and `∩`, and a constant's generic parameter
+  /// (`SupHom.mk`'s `∀ a b: f(max(a, b)) = …`) used at one has `max`. Also
+  /// `max{i}(a, b)` whose `i` is left to search. Only while no local
+  /// instance may provide it there ([competingInstance]). For [_unify].
+  IrTerm? _latticeAsSetOperator(IrTerm t, IrTerm other) {
+    if (other is! IrBinary) return null;
+    final (head, args) = appSpine(t);
+    if (head is! IrConst) return null;
+    // {α} (a) (b), or the form at an instance: {α} [self] (a) (b).
+    final form = _functionForms[head.ref];
+    if (args.length != (form == null ? 3 : 4)) return null;
+    if (form != null && _instanceRoot(args[1]).root is! IrHole) return null;
+    final (op, operatorClass) = switch ((form ?? head.ref).name) {
+      'max' => (IrBinaryOp.union, 'Max'),
+      'min' => (IrBinaryOp.inter, 'Min'),
+      _ => (null, null),
+    };
+    if (op == null || other.op != op || !(form ?? head.ref).isStd) return null;
+    final type = whnf(meta.instantiate(args[0]));
+    final (typeHead, typeArgs) = appSpine(type);
+    if (typeHead is! IrConst ||
+        (typeHead.ref != _set && typeHead.ref != _finset) ||
+        typeArgs.length != 1 ||
+        (competingInstance?.call(null, type, operatorClass!) ?? false)) {
+      return null;
+    }
+    return IrBinary(op, args[args.length - 2], args.last, span: t.span);
   }
 
   /// What [element] `∈` [collection] is by definition when [collection] is

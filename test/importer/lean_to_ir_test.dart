@@ -3664,6 +3664,203 @@ void main() {
         expect(outcome.source, isNot(contains('extern')));
       });
 
+      test('a constant named like a prelude one it is not is renamed '
+          '(0.131.0)', () {
+        // ∀ (n : Nat), Nat.Prime n → Prime n: the prelude's `Prime` is
+        // `Nat.Prime`; Mathlib's root `Prime`, under that name, shadowed it
+        // (`Prime(n) → Prime(n)`), in every theorem of the module.
+        final predicate = pi('n', c('Nat'), prop);
+        final r = LeanToIr(
+          exportOf(
+            'X.t',
+            pi(
+              'n',
+              c('Nat'),
+              pi(
+                'h',
+                app(c('Nat.Prime'), [bvar(0)]),
+                app(c('Prime'), [bvar(1)]),
+              ),
+            ),
+            [constant('Nat.Prime', predicate), constant('Prime', predicate)],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        expect(outcome.source, contains('extern rootPrime'));
+        expect(outcome.source, contains('h: Prime(n)'));
+        expect(outcome.source, contains(': rootPrime(n)'));
+      });
+
+      group("a Finset's own order and lattice are its set operators "
+          '(0.131.0)', () {
+        Object finset(Object element) => app(c('Finset'), [element]);
+        final decidable = app(c('DecidableEq'), [bvar(0)]);
+        // `Finset.instMax : {α : Type} → [DecidableEq α] → Max (Finset α)`.
+        Map<String, Object?> lattice(String name, String cls) => constant(
+          name,
+          pi(
+            'α',
+            type,
+            pi('d', decidable, app(c(cls), [finset(bvar(1))]), 'instImplicit'),
+            'implicit',
+          ),
+        );
+        final constants = [
+          maxClass,
+          maxMax,
+          lattice('Finset.instMax', 'Max'),
+          constant('Classical.decEq', pi('α', type, decidable)),
+        ];
+
+        // ∀ (α : Type) [d : DecidableEq α] [d' …, with two] (s t : Finset
+        // α), s ≤ max s t, the instance of `max` holding `union`'s
+        // DecidableEq, and `≤` at `Finset.instPartialOrder`.
+        ImportedModule imported({
+          bool two = false,
+          bool classical = false,
+          bool stateLocalInstances = true,
+        }) {
+          final alpha = bvar(two ? 4 : 3);
+          final order = app(c('Preorder.toLE', [one]), [
+            finset(alpha),
+            app(c('PartialOrder.toPreorder', [one]), [
+              finset(alpha),
+              app(c('Finset.instPartialOrder'), [alpha]),
+            ]),
+          ]);
+          final equality = classical
+              ? app(c('Classical.decEq'), [alpha])
+              : bvar(2);
+          final union = app(c('Max.max'), [
+            finset(alpha),
+            app(c('Finset.instMax'), [alpha, equality]),
+            bvar(1),
+            bvar(0),
+          ]);
+          final statement = pi(
+            's',
+            finset(bvar(two ? 2 : 1)),
+            pi(
+              't',
+              finset(bvar(two ? 3 : 2)),
+              app(c('LE.le', [one]), [finset(alpha), order, bvar(1), union]),
+            ),
+          );
+          return LeanToIr(
+            exportOf(
+              'X.t',
+              pi(
+                'α',
+                type,
+                pi(
+                  'd',
+                  decidable,
+                  two
+                      ? pi(
+                          "d'",
+                          app(c('DecidableEq'), [bvar(1)]),
+                          statement,
+                          'instImplicit',
+                        )
+                      : statement,
+                  'instImplicit',
+                ),
+              ),
+              constants,
+            ),
+            module: 'X',
+            stateLocalInstances: stateLocalInstances,
+          ).convert();
+        }
+
+        test('read as `⊆` and `∪`', () {
+          final r = imported();
+          expect(r.problems, isEmpty);
+          final outcome = importAndCheck(r);
+          expect(outcome.mismatches, isEmpty, reason: outcome.source);
+          expect(outcome.source, contains('s ⊆ s ∪ t'));
+        });
+
+        test('`⊆` not at a synonym of its operand\'s type', () {
+          // ∀ (α : Type) (x y : Foo α), @LE.le (Finset α) … x y, with `Foo α
+          // := Finset α`: written `x ⊆ y`, it is read at `Foo α`.
+          final foo = app(c('Foo'), [bvar(0)]);
+          final alpha = bvar(2);
+          final r = LeanToIr(
+            exportOf(
+              'X.t',
+              pi(
+                'α',
+                type,
+                pi(
+                  'x',
+                  foo,
+                  pi(
+                    'y',
+                    app(c('Foo'), [bvar(1)]),
+                    app(c('LE.le', [one]), [
+                      finset(alpha),
+                      app(c('Preorder.toLE', [one]), [
+                        finset(alpha),
+                        app(c('PartialOrder.toPreorder', [one]), [
+                          finset(alpha),
+                          app(c('Finset.instPartialOrder'), [alpha]),
+                        ]),
+                      ]),
+                      bvar(1),
+                      bvar(0),
+                    ]),
+                  ),
+                ),
+              ),
+              [
+                {
+                  'name': 'Foo',
+                  'kind': 'definition',
+                  'module': 'Foo.Defs',
+                  'levelParams': <String>[],
+                  'type': pi('α', type, type),
+                  'value': {
+                    'k': 'lam',
+                    'n': 'α',
+                    'bi': 'default',
+                    't': type,
+                    'b': finset(bvar(0)),
+                  },
+                },
+              ],
+            ),
+            module: 'X',
+          ).convert();
+          expect(importAndCheck(r).source, isNot(contains('x ⊆ y')));
+        });
+
+        test('`∪` not where search may take another DecidableEq', () {
+          final outcome = importAndCheck(imported(two: true));
+          expect(outcome.source, isNot(contains('∪')));
+          expect(outcome.source, contains('max{'));
+        });
+
+        test('`∪` not at a classical DecidableEq', () {
+          final r = imported(classical: true);
+          expect(importAndCheck(r).source, isNot(contains('∪')));
+        });
+
+        test('`∪` at any of them for offline verification', () {
+          for (final two in [false, true]) {
+            final r = imported(two: two, stateLocalInstances: false);
+            expect(
+              importAndCheck(r).source,
+              contains('s ⊆ s ∪ t'),
+              reason: 'two: $two',
+            );
+          }
+        });
+      });
+
       // ∀ (α : Type) (a : α), @X.pickC α inst a = a, with `inst` a classical
       // instance (`Classical.dec…`, which Lean's search does not find
       // outside `open Classical`) itself, or inside another instance:

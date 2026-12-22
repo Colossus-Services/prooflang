@@ -120,6 +120,91 @@ proof partly: by: exact h
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
 
+  // The lattice operators at a set or a finite set (since 0.131.0): Lean has
+  // one term for `s ⊆ t` and `s ≤ t`, so either spelling, and a mix, must
+  // link. A `Finset`'s `⊆`, `∪` and `∩` were taken for another statement,
+  // and so was a `Set`'s `≤`.
+  group('offline verification, set operators', skip: f.skip, () {
+    f.certifiedProject(r'''
+module Off
+
+definition Within(s: Finset(ℕ), t: Finset(ℕ)) → Prop: s ≤ t
+
+theorem finsets(α: Type, d: DecidableEq(α), s: Finset(α), t: Finset(α)): s ∩ t ⊆ s ∪ t
+proof finsets: by: exact fun x hx => Finset.mem_union_left t (Finset.mem_of_mem_inter_left hx)
+
+theorem difference(s: Finset(ℕ), t: Finset(ℕ)): s \ t ⊆ s
+proof difference: by: exact Finset.sdiff_subset
+
+theorem orders(s: Finset(ℕ), t: Finset(ℕ)): s ≤ max(s, t)
+proof orders: by: exact le_sup_left
+
+theorem mixed(s: Finset(ℕ), t: Finset(ℕ), h: s ≤ t): s ⊆ t
+proof mixed: by: exact h
+
+theorem sets(s: Set(ℕ), t: Set(ℕ), h: s ≤ t): s ⊆ max(s, t)
+proof sets: by: exact le_sup_left
+
+theorem defined(s: Finset(ℕ), t: Finset(ℕ), h: Within(s, t)): s ⊆ t
+proof defined: by: exact h
+''', 6);
+
+    test('link in either spelling', () async {
+      final r = await f.offlineRecords(f.tmp.path);
+      for (final name in [
+        'finsets',
+        'difference',
+        'orders',
+        'mixed',
+        'sets',
+        'defined',
+      ]) {
+        expect(r[name]!['link'], 'hash', reason: '${r[name]}');
+        expect(r[name]!['status'], 'verified', reason: '${r[name]}');
+      }
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  });
+
+  // Limits and continuity at concrete types (since 0.131.0): each needs its
+  // type's topology, which no module of the generated file declared, so none
+  // verified in Lean ([OfflineFixture.certifiedProject] checks they do).
+  group('offline verification, limits at number types', skip: f.skip, () {
+    f.certifiedProject('''
+module Off
+
+theorem naturals(a: ℕ → ℕ, L: ℕ, h: Tendsto(a, atTop, nhds(L))): Tendsto(a, atTop, nhds(L))
+proof naturals: by: exact h
+
+theorem integers(a: ℕ → ℤ, L: ℤ, h: Tendsto(a, atTop, nhds(L))): Tendsto(a, atTop, nhds(L))
+proof integers: by: exact h
+
+theorem rationals(a: ℕ → ℚ, L: ℚ, h: Tendsto(a, atTop, nhds(L))): Tendsto(a, atTop, nhds(L))
+proof rationals: by: exact h
+
+theorem reals(f: ℝ → ℝ, h: Continuous(f)): ContinuousAt(f, 0)
+proof reals: by: exact h.continuousAt
+
+theorem complexes(a: ℕ → ℂ, L: ℂ, h: Tendsto(a, atTop, nhds(L))): Tendsto(a, atTop, nhds(L))
+proof complexes: by: exact h
+
+theorem pairs(f: ℝ × ℝ → ℕ → ℝ, h: Continuous(f)): Continuous(f)
+proof pairs: by: exact h
+''', 6);
+
+    test('link: strictly, but for ℚ and ℂ', () async {
+      final r = await f.offlineRecords(f.tmp.path);
+      for (final name in ['naturals', 'integers', 'reals', 'pairs']) {
+        expect(r[name]!['status'], 'verified', reason: '${r[name]}');
+      }
+      // The topologies of ℚ and ℂ come from a norm, which the library pins
+      // do not hold: refused strictly, with that reason.
+      for (final name in ['rationals', 'complexes']) {
+        expect(r[name]!['reason'], contains('not fully linked'));
+        expect(r[name]!['reason'], isNot(contains('something else')));
+      }
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  });
+
   // `\` at a local `SDiff` beside an instance of a class outside the
   // prelude (since 0.126.0): an import states the instance there, but Lean's
   // statement of a theorem written `a \ b` must not read back as another.

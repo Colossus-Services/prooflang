@@ -285,6 +285,14 @@ final class LeanToIr {
   /// another statement; refused, it is linked by source, as before.
   final bool stateLocalInstances;
 
+  /// Whether `≤`, `max` and `min` at a set's or a finite set's own instance
+  /// are read as `⊆`, `∪` and `∩` (since 0.131.0; always before). Offline
+  /// verification also converts with it off, to learn whether the source may
+  /// have written the term as `s ≤ t`: read as any order is, stated or
+  /// refused where another instance in scope may provide it
+  /// ([_operatorInstanceMissed]).
+  final bool readSetOperators;
+
   /// Projection functions by Lean name (since 0.85.0), beside the
   /// exporter's marks (`LeanDecl.projection`), which a certificate's
   /// constants lack: offline verification gives its project's projection
@@ -308,6 +316,7 @@ final class LeanToIr {
     this.knownImplicitArguments = const {},
     this.keepImplicitTheoremBinders = false,
     this.stateLocalInstances = true,
+    this.readSetOperators = true,
     this.opaqueDefinitions = const {},
     this.knownLeanProjections = const {},
   });
@@ -638,6 +647,15 @@ final class LeanToIr {
         for (final p in parts.skip(1))
           p.isEmpty ? p : p[0].toUpperCase() + p.substring(1),
       ].join();
+      // A constant named like a prelude one it is not (since 0.131.0):
+      // Mathlib's general `Prime` beside `Nat.Prime`, which the prelude
+      // calls `Prime`, or the bare `nhds` of `pure ≤ nhds`, which stays an
+      // extern. Its name would shadow the prelude's in every statement of
+      // the module (`Prime(p) ↔ Prime(p)`), and the self-check refused them
+      // all: `rootPrime`, `rootNhds`.
+      if (Prelude.provides(base) || Prelude.instanceForms.containsKey(base)) {
+        base = 'root${base[0].toUpperCase()}${base.substring(1)}';
+      }
     } else {
       base = parts.last;
       // A theorem named like a prelude constant (`Monotone.max`) would
@@ -2974,14 +2992,20 @@ final class LeanToIr {
       });
     }
 
-    // Mathlib elaborates `A ⊆ B`, `A ∪ B`, `A ∩ B` on sets as the lattice
-    // operations `A ≤ B`, `max A B`, `min A B` — at exactly the set
-    // instances (`Set.instLE α`, …), which are those relations. Read back
-    // as the set operators, so a statement written with them (and imported
-    // or certified theorems about sets) keeps its meaning.
-    final setOp = _setLatticeOp(head.name, args);
-    if (setOp != null) {
+    // Mathlib elaborates `A ⊆ B`, `A ∪ B`, `A ∩ B` on sets, and on finite
+    // sets, as the lattice operations `A ≤ B`, `max A B`, `min A B` — at
+    // exactly the collection's instances (`Set.instLE α`, …), which are those
+    // relations. Read back as the set operators, so a statement written with
+    // them (and imported or certified theorems about sets) keeps its meaning.
+    final setOp =
+        _setLatticeOp(head.name, args) ?? _finsetLatticeOp(head.name, args, s);
+    if (setOp != null && readSetOperators) {
       return IrBinary(setOp, arg(args.length - 2), arg(args.length - 1));
+    }
+    // Read as an order's below, stated or refused where a binder may provide
+    // it; the checks there do not see an instance family (`∀ β, LE β`).
+    if (setOp != null && _unusedInstanceFamily(args[1], s)) {
+      throw _Unsupported('${head.name} beside an instance family');
     }
     switch (head.name) {
       case 'And':
@@ -4044,6 +4068,64 @@ final class LeanToIr {
       return null;
     }
     return op;
+  }
+
+  /// `LE.le` / `Max.max` / `Min.min` applied (under [s]) at `Finset α` with
+  /// Mathlib's own instance, `Finset.instPartialOrder` (whose `≤` is `⊆`),
+  /// `Finset.instMax` or `Finset.instMin`: the set operator it is, since
+  /// 0.131.0. Read as `≤`, `max` and `min` before, so `verify --offline` took
+  /// a theorem written with `⊆`, `∪` or `∩` for another statement. For
+  /// [_app], beside [_setLatticeOp].
+  ///
+  /// `∪` and `∩` have no form at an instance, and theirs holds a
+  /// `DecidableEq α`: where search may find another ([_operatorInstanceMissed]:
+  /// two `DecidableEq α` in scope) or cannot find it (a classical one), null,
+  /// and the operator's own form states or refuses it, as before. Not with
+  /// [stateLocalInstances] off: every decidability instance means the same,
+  /// and offline verification compares what the source wrote.
+  IrBinaryOp? _finsetLatticeOp(String head, List<LeanExpr> args, _Scope s) {
+    if (args.length != 4) return null;
+    final (type, typeArgs) = _leanSpine(args[0]);
+    if (type is! LeanConst || type.name != 'Finset' || typeArgs.length != 1) {
+      return null;
+    }
+    var (instance, instanceArgs) = _leanSpine(args[1]);
+    // `Preorder.toLE (PartialOrder.toPreorder (Finset.instPartialOrder α))`:
+    // each parent projection's last argument is the instance it projects.
+    if (head == 'LE.le') {
+      for (final projection in const [
+        'Preorder.toLE',
+        'PartialOrder.toPreorder',
+      ]) {
+        if (instance is! LeanConst ||
+            instance.name != projection ||
+            instanceArgs.length != 2) {
+          return null;
+        }
+        (instance, instanceArgs) = _leanSpine(instanceArgs.last);
+      }
+    }
+    if (instance is! LeanConst) return null;
+    final op = switch ((head, instance.name)) {
+      ('LE.le', 'Finset.instPartialOrder') => IrBinaryOp.subset,
+      ('Max.max', 'Finset.instMax') => IrBinaryOp.union,
+      ('Min.min', 'Finset.instMin') => IrBinaryOp.inter,
+      _ => null,
+    };
+    if (op == null || !stateLocalInstances) return op;
+    // `⊆` is read at the first operand's own type, as `≤` is: stated instead
+    // where that is another (`x : Foo α`, `Foo α` a synonym of `Finset α`).
+    if (head == 'LE.le' && _readsAtAnotherType(args, s)) return null;
+    final classical = _leanConstantNames(args[1])
+        .any((n) => n.startsWith('Classical.'));
+    final missed = _operatorInstanceMissed(
+      head,
+      args[1],
+      _term(args[0], s),
+      s,
+      providers: _instanceFormsByLean[head]?.$2,
+    );
+    return classical || missed != null ? null : op;
   }
 
   /// `@SDiff.sdiff α i a b`, given as its arguments [args] (under [s]), as
