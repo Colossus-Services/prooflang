@@ -750,6 +750,14 @@ max{f(0)}(a, a) = a
   `@Eq.ndrec α a C x b h`, since Lean's elaborator, too, infers no motive
   there.
 
+  One after an explicit argument goes in braces between the groups:
+  `LinearEquiv(σ){σ' := σ'}(M, M₂)`, whose `σ'` only an instance relates to
+  `σ`. Imports write it so since 0.137.0, and they also name a class's
+  implicit that nothing else gives, `AddEquivToIntLinearEquiv{modM := modM,
+  modM₂ := modM₂}(e)`. The generated Lean leaves out one that instance
+  search finds, `LinearEquiv σ M M₂`, and gives any other that Lean could
+  not infer with every argument by position, `@f …`.
+
 ## 6. Proof declarations
 
 ```

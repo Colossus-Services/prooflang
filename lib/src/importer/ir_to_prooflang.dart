@@ -408,14 +408,23 @@ final class ImportPrinter {
   /// the application's arguments fix (some argument is a hole), or it has
   /// no ProofLang spelling. For [_expr]'s applications: a call, and an
   /// application to implicit arguments only (printed as its head).
-  Expr? _ascribed(Expr call, IrTerm head, List<IrTerm> args, _Scope scope) {
+  ///
+  /// [named] are the positions of the implicit arguments [call] gives by name
+  /// (since 0.137.0, [_unfixedAfterExplicit]), fixed as explicit ones are.
+  Expr? _ascribed(
+    Expr call,
+    IrTerm head,
+    List<IrTerm> args,
+    _Scope scope, {
+    Set<int> named = const {},
+  }) {
     if (head is! IrConst) return null;
     final declared = _typeForImplicits(head.ref, scope);
     if (declared == null) return null;
     // A stated instance (`f{i}`, since 0.75.0) fixes the implicits its
     // type mentions, as an explicit argument does: `PreorderToLE{x}`'s
     // `α`, from `x: Preorder(α)`.
-    final type = _statedAsExplicit(declared, args);
+    final type = _statedAsExplicit(declared, args, named: named);
     if (!hasUndeterminedImplicit(type, args.length)) return null;
     var t = type;
     for (final a in args) {
@@ -517,14 +526,64 @@ final class ImportPrinter {
             Prelude.byRef(head.ref)?.kind == StdKind.typeClass);
   }
 
-  /// [type] with the instance binders [args] give a value (not a hole)
-  /// made explicit: what fixes the implicits for [hasUndeterminedImplicit]
-  /// when the instances are stated. For [_ascribed].
-  static IrTerm _statedAsExplicit(IrTerm type, List<IrTerm> args) {
+  /// The positions of the implicit [args] of [ref] that neither its other
+  /// arguments nor its result type fix and that come after an explicit one
+  /// (since 0.137.0): `σ'` of `LinearEquiv(σ){σ' := σ'}(M, M₂)`, which only
+  /// an instance's class relates to `σ`. No ascription tells one, so
+  /// [_segmented] gives it by name, or the statement read back would leave it
+  /// to Lean. Empty when two parameters share a name, which could not tell
+  /// them apart. For [_expr]'s applications.
+  static Set<int> _unfixedAfterExplicit(
+    ConstRef ref,
+    List<IrTerm> args,
+    _Scope scope,
+  ) {
+    final declared = scope.declaredType(ref);
+    // An eliminator's application states its motive another way ([_motive]).
+    if (declared == null || _motiveOf(ref, scope) != null) return const {};
+    final unfixed = undeterminedImplicits(
+      _statedAsExplicit(declared, args),
+      args.length,
+      resultFixes: true,
+    );
+    if (unfixed.isEmpty) return const {};
+    final names = <String>{};
+    final positions = <int>{};
+    var explicitSeen = false;
+    var t = declared;
+    for (var i = 0; i < args.length && t is IrPi; i++) {
+      if (!names.add(t.binder.name)) return const {};
+      if (t.binder.info == BinderInfo.explicit) explicitSeen = true;
+      if (explicitSeen && unfixed.contains(i) && args[i] is! IrHole) {
+        positions.add(i);
+      }
+      t = t.body;
+    }
+    return positions;
+  }
+
+  /// [type] with the instance binders [args] give a value (not a hole), and
+  /// the binders at the positions [named], made explicit: what fixes the
+  /// implicits for [hasUndeterminedImplicit] when the instances are stated.
+  /// For [_ascribed] and [_unfixedAfterExplicit].
+  static IrTerm _statedAsExplicit(
+    IrTerm type,
+    List<IrTerm> args, {
+    Set<int> named = const {},
+  }) {
     if (args.isEmpty || type is! IrPi) return type;
     final binder = type.binder;
-    final body = _statedAsExplicit(type.body, args.sublist(1));
-    final stated = binder.info == BinderInfo.instance && args.first is! IrHole;
+    final body = _statedAsExplicit(
+      type.body,
+      args.sublist(1),
+      named: {
+        for (final i in named)
+          if (i > 0) i - 1,
+      },
+    );
+    final stated =
+        named.contains(0) ||
+        binder.info == BinderInfo.instance && args.first is! IrHole;
     return IrPi(
       stated ? IrBinder(binder.name, binder.type) : binder,
       body,
@@ -720,10 +779,14 @@ final class ImportPrinter {
         ];
         // An instance given after an explicit argument (since 0.80.0):
         // `DecidableLE(α){i}`, each group of arguments and of instances in
-        // order.
+        // order. Since 0.137.0 also an implicit after one that nothing fixes,
+        // by name: `LinearEquiv(σ){σ' := σ'}(M, M₂)`.
         if (head is IrConst) {
-          if (_segmented(head, args, scope) case final segmented?) {
-            return _ascribed(segmented, head, args, scope) ?? segmented;
+          final named = _unfixedAfterExplicit(head.ref, args, scope);
+          if (_segmented(head, args, scope, named: named)
+              case final segmented?) {
+            return _ascribed(segmented, head, args, scope, named: named) ??
+                segmented;
           }
         }
         // Instances given, not left to search (since 0.75.0): `f{i}`.
@@ -733,9 +796,12 @@ final class ImportPrinter {
         // An eliminator's motive, which no unification infers, by name
         // (since 0.82.0): `EqRec{motive := λ b, h ↦ C(b)}(c, h)`.
         final motive = head is IrConst ? _motive(head.ref, args, scope) : null;
-        final implicits = head is IrConst && stated.isNotEmpty && shown.isEmpty
+        var implicits = head is IrConst && stated.isNotEmpty && shown.isEmpty
             ? _implicitsStatedOtherwise(head.ref, args, scope)
             : const <NamedArgument>[];
+        if (head is IrConst && stated.isNotEmpty && implicits.isEmpty) {
+          implicits = _untoldClassImplicits(head.ref, args, scope);
+        }
         final callee = stated.isEmpty && motive == null
             ? _callee(head, scope)
             : InstanceArgsExpr(
@@ -1274,6 +1340,56 @@ final class ImportPrinter {
     return differs ? named : const [];
   }
 
+  /// The implicit arguments of [ref]'s application to [args], one that
+  /// states instances by position, at class-typed parameters before the first
+  /// explicit one that neither a stated instance's type nor an explicit
+  /// parameter's mentions (since 0.137.0): `LinearEquivInstEquivLike{x, x,
+  /// x', i, modM := x'', modM₂ := …}`. Read without them, each is left to
+  /// Lean's search, where the import found that search may miss it. Empty
+  /// where a name is given twice or one has no spelling. For [_expr]'s
+  /// applications.
+  List<NamedArgument> _untoldClassImplicits(
+    ConstRef ref,
+    List<IrTerm> args,
+    _Scope scope,
+  ) {
+    var type = scope.declaredType(ref);
+    final params = <IrBinder>[];
+    for (var i = 0; i < args.length; i++) {
+      if (type is! IrPi) return const [];
+      params.add(type.binder);
+      type = type.body;
+    }
+    if ({for (final p in params) p.name}.length != params.length) {
+      return const [];
+    }
+    final named = <NamedArgument>[];
+    for (var i = 0; i < args.length; i++) {
+      final p = params[i];
+      if (p.info == BinderInfo.explicit) break;
+      if (p.info == BinderInfo.instance ||
+          args[i] is IrHole ||
+          !_isClassTyped(p.type, scope)) {
+        continue;
+      }
+      final told = [
+        for (var j = i + 1; j < args.length; j++)
+          if ((params[j].info == BinderInfo.explicit ||
+                  params[j].info == BinderInfo.instance &&
+                      args[j] is! IrHole) &&
+              hasLooseBVar(params[j].type, j - 1 - i))
+            j,
+      ].isNotEmpty;
+      if (told) continue;
+      try {
+        named.add(NamedArgument(_s, _id(p.name), _expr(args[i], scope)));
+      } on UnprintableIrError {
+        return const [];
+      }
+    }
+    return named;
+  }
+
   /// [Prelude.instanceForms]' constants → their ProofLang names (`LE.le`
   /// → `le`), and the finite filter's (since 0.130.0) and big operators'
   /// (since 0.132.0), whose names in the source are not their constants'.
@@ -1364,21 +1480,31 @@ final class ImportPrinter {
   /// Null when every given instance is a leading one (`f{i}(a)`, printed
   /// as before).
   ///
+  /// The implicit arguments at the positions [named] are given by name in the
+  /// braces of their run (since 0.137.0, [_unfixedAfterExplicit]).
+  ///
   /// Throws [UnprintableIrError] where braces cannot say it: a hole before
   /// a given instance of the same run (the braces would fill it first).
   /// For [_expr]'s applications.
-  Expr? _segmented(IrConst head, List<IrTerm> args, _Scope scope) {
+  Expr? _segmented(
+    IrConst head,
+    List<IrTerm> args,
+    _Scope scope, {
+    Set<int> named = const {},
+  }) {
     var type = scope.declaredType(head.ref) ?? Prelude.byRef(head.ref)?.type;
     final infos = <BinderInfo>[];
+    final names = <String>[];
     for (var i = 0; i < args.length; i++) {
       if (type is! IrPi) break;
       infos.add(type.binder.info);
+      names.add(type.binder.name);
       type = type.body;
     }
     BinderInfo infoAt(int i) =>
         i < infos.length ? infos[i] : BinderInfo.explicit;
     var explicitSeen = false;
-    var trailing = false;
+    var trailing = named.isNotEmpty;
     for (var i = 0; i < args.length; i++) {
       final info = infoAt(i);
       if (info == BinderInfo.explicit) explicitSeen = true;
@@ -1397,6 +1523,7 @@ final class ImportPrinter {
     Expr current = _callee(head, scope);
     final call = <Expr>[];
     final braces = <Expr>[];
+    final namedBraces = <NamedArgument>[];
     var holeInRun = false;
     void flushCall() {
       if (call.isEmpty) return;
@@ -1405,9 +1532,15 @@ final class ImportPrinter {
     }
 
     void flushBraces() {
-      if (braces.isEmpty) return;
-      current = InstanceArgsExpr(_s, current, [...braces]);
+      if (braces.isEmpty && namedBraces.isEmpty) return;
+      current = InstanceArgsExpr(
+        _s,
+        current,
+        [...braces],
+        named: [...namedBraces],
+      );
       braces.clear();
+      namedBraces.clear();
     }
 
     for (var i = 0; i < args.length; i++) {
@@ -1429,6 +1562,12 @@ final class ImportPrinter {
             flushCall();
             braces.add(_expr(args[i], scope));
           }
+        case BinderInfo.implicit || BinderInfo.strictImplicit
+            when named.contains(i):
+          flushCall();
+          namedBraces.add(
+            NamedArgument(_s, _id(names[i]), _expr(args[i], scope)),
+          );
         case BinderInfo.implicit:
           break;
         // Filled by the elaborator only before an explicit argument: one

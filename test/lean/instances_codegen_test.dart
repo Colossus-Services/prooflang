@@ -101,6 +101,72 @@ void main() {
     );
   });
 
+  group('0.137.0', () {
+    // `Act M A`, a class with no output, and `Pair s s'`, one of proofs.
+    const classes = '''
+extern class Act(M: Type, A: Type) → Type = Act from Foo
+
+extern class Pair(s: ℕ, s': outParam(ℕ)) → Prop = Pair from Foo
+
+extern Holds({α: Type}, a: α) → Prop = Holds from Foo
+
+extern Hom(A: Type, B: Type) → Type = Hom from Foo
+
+extern Equiv(s: ℕ, {s': ℕ}, i: Pair(s, s'), M: Type) → Type = Equiv from Foo
+
+''';
+
+    test('a type its result does not fix is not ascribed', () {
+      // `(Equiv s M : Type)` tells Lean nothing of `s'`, which search finds.
+      final text = lean(
+        '${classes}theorem t(s: ℕ, r: ℕ, i: Pair(s, r), M: Type, '
+        "e: Equiv(s){s' := r}(M)): Holds(e)\n",
+      );
+      expect(text, contains('(e : Equiv s M)'));
+    });
+
+    test('a function given no explicit argument has its type', () {
+      // Its class's implicit is a hole, so no `@` form states it.
+      final text = lean(
+        '${classes}extern class Sg(A: Type) → Type = Sg from Foo\n\n'
+        'extern conv({A: Type}, {a: Sg(A)}, f: Hom(A, A)) → Hom(A, A) = conv '
+        'from Foo\n\n'
+        'theorem t(A: Type, i: Sg(A)): Injective(conv{A := A})\n',
+      );
+      expect(text, contains('(conv : Hom A A → Hom A A)'));
+    });
+
+    test("an implicit only a class's input has is given", () {
+      // `[Act M A]` does not tell Lean its `M`; `A` alone is given.
+      final text = lean(
+        '${classes}extern act({M: Type}, A: Type, i: Act(M, A), m: M) → '
+        'A = act from Foo\n\n'
+        'extern toHom({M: Type}, A: Type, i: Act(M, A)) → Hom(A, A) = toHom '
+        'from Foo\n\n'
+        'theorem t(M: Type, A: Type, i: Act(M, A), m: M): '
+        'Holds(toHom{M := M}(A)) ∧ Holds(act(A, m))\n',
+      );
+      expect(text, contains('@toHom M A _'));
+      expect(text, contains('act A m'));
+      expect(text, isNot(contains('@act')));
+    });
+
+    test('a proof a type only builds on is not told by it', () {
+      // `h`'s type has `re` inside another proof, which Lean does not
+      // compare: `ofMap`'s `re` is given. `e: Equiv s M` has it itself.
+      final text = lean(
+        '${classes}extern comp({s: ℕ}, {r: ℕ}, {re: Pair(s, r)}, n: ℕ) → '
+        'ℕ = comp from Foo\n\n'
+        'extern ofMap({s: ℕ}, {r: ℕ}, {re: Pair(s, r)}, '
+        'h: comp{s := s, r := r, re := re}(s) = r) → ℕ = ofMap from Foo\n\n'
+        'theorem t(s: ℕ, r: ℕ, re: Pair(s, r), '
+        'h: comp{s := s, r := r, re := re}(s) = r): '
+        'Holds(ofMap{s := s, r := r, re := re}(h))\n',
+      );
+      expect(text, contains('@ofMap s r re h'));
+    });
+  });
+
   test("a proof of an unfolding's `∀ ⦃x⦄` is applied with `@`", () {
     // `h a ha`, with every argument, is an error in Lean, which fills `⦃x⦄`.
     expect(

@@ -1,3 +1,43 @@
+## 0.137.0
+
+Linear algebra: the 169th to 192nd modules, 23808 theorems across 192 modules
+(21695 across 168), each verified by Lean.
+
+- **An import writes linear equivalences**, `LinearEquiv(σ){σ' := σ'}(M,
+  M₂)`: an implicit argument after an explicit one, which nothing else gives,
+  is given by name. Without it the import read back with another meaning and
+  was refused.
+- **A class's implicit argument is left out where an argument's type gives
+  it** (the importer), as `LinearMap.comp`'s `{module_M₂}`, and named where
+  nothing does: `AddEquivToIntLinearEquiv{modM := modM, modM₂ := modM₂}(e)`.
+- **An instance a statement gives by `let` is stated** (the importer).
+  `RingHom.smul_toAlgebra` was printed with it left to search, which finds
+  another or none. One that is a proof is refused, since ProofLang cannot
+  state it, as is one at `DomMulAct M`, where Lean itself does not see that
+  two instances are equal.
+- **More of Mathlib's functions verify when used as values** (the code
+  generator): one that takes no explicit argument there states its type,
+  `(RingHomClass.toRingHom : AlgHom R A B → RingHom A B)`, and one whose
+  implicit argument only a class's input mentions is written `@f …`. A type
+  whose own type tells Lean nothing, such as `LinearEquiv σ M M₂`, is no longer
+  ascribed.
+- **Twenty-four modules join the round-trip suite**, 2080 theorems and 46
+  definitions, and four of those already there gain 33 theorems, 27 of them in
+  `Data.Matrix.Basic`. 92 declarations are refused (`doc/roadmap.md` lists
+  why):
+  - linear maps and equivalences, of `Mathlib.Algebra.Module`:
+    `LinearMap.Defs`, 117 theorems, `LinearMap.End`, 46, `Equiv.Defs`, 101,
+    and `Equiv.Basic`, 115;
+  - submodules, of `Mathlib.Algebra.Module.Submodule`: `Defs`, 54, `Lattice`,
+    61, `Ker`, 45, `Map`, 109, `LinearMap`, 27, and `Range`, 64;
+  - of `Mathlib.LinearAlgebra`: `Span.Defs`, 98, `Span.Basic`, 123, `Pi`, 66,
+    `Prod`, 138, `Quotient.Basic`, 43, `Basis.Defs`, 84,
+    `LinearIndependent.Defs`, 106, and `LinearIndependent.Basic`, 50;
+  - algebras, of `Mathlib.Algebra.Algebra`: `Defs`, 43, `Basic`, 60, `Hom`,
+    99, and `Equiv`, 173;
+  - actions: `Mathlib.Algebra.Group.Action.Defs`, 151, and
+    `Mathlib.GroupTheory.GroupAction.Defs`, 107.
+
 ## 0.136.0
 
 Numbers in any ring, and matrices: the 151st to 168th modules, 21695 theorems

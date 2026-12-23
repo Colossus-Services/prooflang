@@ -1159,10 +1159,47 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   2 at a numeral or a product applied to more arguments
   (`Matrix.two_mul_expl`).
 
+**Done in 0.137.0:**
+- The importer names an implicit argument that comes after an explicit one
+  and that nothing else gives, `LinearEquiv(σ){σ' := σ'}(M, M₂)`
+  (`language_spec.md` §5.3), and a class's implicit beside the instances
+  stated by position. It leaves a class's implicit out where an explicit
+  argument's type gives it.
+- An implicit parameter that is a proof is a hypothesis in an import, as the
+  elaborator reads it (`LinearEquiv.symm`'s `{re₁}`).
+- An instance bound by a statement's `let` or `have` is stated; a proof so
+  bound, and a theorem that proves a class but is not registered as an
+  instance, are no longer left to search.
+- The generated Lean ascribes a function used as a value with no explicit
+  argument, writes `@f …` where only an input of a class mentions an
+  implicit, and does not ascribe a type whose own type fixes nothing.
+- The 169th to 192nd modules: of `Algebra.Module`, `LinearMap.Defs` (117
+  theorems), `LinearMap.End` (46), `Equiv.Defs` (101) and `Equiv.Basic`
+  (115); of `Algebra.Module.Submodule`, `Defs` (54), `Lattice` (61), `Ker`
+  (45), `Map` (109), `LinearMap` (27) and `Range` (64); of `LinearAlgebra`,
+  `Span.Defs` (98), `Span.Basic` (123), `Pi` (66), `Prod` (138),
+  `Quotient.Basic` (43), `Basis.Defs` (84), `LinearIndependent.Defs` (106)
+  and `LinearIndependent.Basic` (50); of `Algebra.Algebra`, `Defs` (43),
+  `Basic` (60), `Hom` (99) and `Equiv` (173); `Algebra.Group.Action.Defs`
+  (151) and `GroupTheory.GroupAction.Defs` (107). 23808 theorems across 192
+  modules, 33 of them new in four modules already there.
+- Left out, 92: 44 read back with another meaning, most of them stated through
+  a coercion's unfolding (see Remaining); 35 at an operator, a numeral or a
+  sum whose instance is built from the arguments (`f + g` of linear maps); 6 at
+  one that is not registered (`Set.neg`); 3 at `DomMulAct`'s instances; 2 with
+  a local applied to an implicit argument alone; 1 where two instances may
+  provide `*`; and 1 at a numeral that is a variable.
+
 **Remaining:**
-- a named implicit after an explicit argument (`LinearEquiv(σ){σ' := …}(M,
-  M₂)`) has no form the importer writes, so what mentions linear equivalences
-  is refused
+- a statement Lean reads by unfolding a homomorphism's coercion (`↑(g.comp f)
+  x` as `g (f x)`, or a submodule's `comap` along a composition), or by
+  applying a proof of `p ≤ p'` between submodules, is refused: ProofLang's
+  checker does not unfold these (`LinearMap.comp_codRestrict`,
+  `Submodule.mapQ_comp`, `Submodule.inclusion_apply`)
+- an operator at an instance built from the arguments is refused, though
+  search may find it: `f + g`, `-f` and `0` of linear maps, whose instance
+  takes their ring map (`LinearMap.add_apply`), and `+` of a submodule's
+  elements, whose instance takes the submodule
 - a numeral that is a variable (`OfNat.ofNat n`, of `Nat.cast_ofNat` and the
   like) has no spelling
 - a cast from ℚ into a field, `(q: K)`, is refused
