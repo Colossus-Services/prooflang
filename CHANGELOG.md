@@ -1,3 +1,44 @@
+## 0.136.0
+
+Numbers in any ring, and matrices: the 151st to 168th modules, 21695 theorems
+across 168 modules (19804 across 150), each verified by Lean.
+
+- **`(n: R)` casts a natural number or an integer into any ring**, Lean's `↑n`:
+  where an instance in scope gives the cast (`i: Ring(R)`, `Field`, an extern
+  of `Semiring` or `AddMonoidWithOne`, …), at externs of `ENat`, `NNReal`,
+  `ENNReal`, `EReal`, `NNRat`, `ZMod`, `Cardinal` and `Ordinal`, and at a
+  function type or a square matrix whose values have one. It is written, never
+  inserted: `x * n` at `x: R` is still an error. Arithmetic states its own
+  type, `((n - 1: ℕ): R)`. A declared `coercion` between the two types is used
+  instead of the cast.
+- **A cast of numerals means the same in Lean** (the code generator):
+  `((max(2, 3) - 5: ℕ): ℝ)`, 0, would be -2 as `↑(max 2 3 - 5)`, which Lean
+  reads as a real difference. Such an operand now states its type.
+- **Matrices take types of any universe**, `Matrix(m, n, α)` and `transpose`,
+  and a matrix applies to its indices, `M(i, j)`. `det` takes its instances in
+  braces, `det{d}(M)`; its arguments are now in Lean's order, so the semantic
+  hash of a statement about `det` changes.
+- **An imported constant whose implicit argument nothing tells verifies** (the
+  code generator): it is written `@f …`, with every argument, where Lean could
+  not infer one that only the result mentions.
+- **An import refuses `\`, `|x|` and a matrix's `1` only beside a true rival**
+  (the importer): a `Fintype` was taken for a rival of the decidable equality
+  these use, and an unrelated instance for one of `|x|`'s.
+- **Eighteen modules join the round-trip suite**, 1821 theorems and 19
+  definitions, and thirteen of those already there gain 70 theorems. 178
+  declarations are refused (`doc/roadmap.md` lists why):
+  - numbers in a ring, of `Mathlib.Data`: `Nat.Cast.Basic`, 19 theorems,
+    `Nat.Cast.Defs`, 19, `Nat.Cast.Order.Basic`, 14, `Nat.Cast.Order.Ring`, 6,
+    `Int.Cast.Basic`, 16, and `Int.Cast.Lemmas`, 58;
+  - order, of `Mathlib.Algebra.Order`: `Floor.Ring`, 162, `Floor.Semiring`,
+    74, `Field.Basic`, 148, and `GroupWithZero.Basic`, 298;
+  - matrices: `Mathlib.Data.Matrix.Basic`, 119, `Mathlib.Data.Matrix.Mul`,
+    177, and `Mathlib.LinearAlgebra.Matrix.Determinant.Basic`, 85;
+  - algebra, of `Mathlib.Algebra`: `BigOperators.Fin`, 152,
+    `GroupWithZero.Associated`, 117, and `Ring.Equiv`, 154;
+  - numbers: `Mathlib.NumberTheory.Divisors`, 121, and
+    `Mathlib.Data.Nat.Factorization.Basic`, 82.
+
 ## 0.135.0
 
 Subgroups and multisets: the 136th to 150th modules, 19804 theorems across 150

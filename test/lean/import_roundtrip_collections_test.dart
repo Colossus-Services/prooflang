@@ -16,10 +16,10 @@ void main() {
   roundTripSuite(const {
     // None refused: `s ∈ f` at a filter, and filters at any universe.
     'Mathlib.Order.Filter.Basic': (theorems: 335, definitions: 0),
-    // 7 refused: `Finset.cons` and `disjUnion` (6), and
-    // `filter_notMem_eq_sdiff`. 128 before 0.135.0: `toFinset` of a list's or
-    // a multiset's `∩` and `∪`.
-    'Mathlib.Data.Finset.Basic': (theorems: 132, definitions: 1),
+    // 6 refused: `Finset.cons` and `disjUnion`. 128 before 0.135.0:
+    // `toFinset` of a list's or a multiset's `∩` and `∪`; 132 before 0.136.0,
+    // without `filter_notMem_eq_sdiff`.
+    'Mathlib.Data.Finset.Basic': (theorems: 133, definitions: 1),
     // 7 refused, `Finset.cons`'s.
     'Mathlib.Data.Finset.Insert': (theorems: 122, definitions: 1),
     // 3 refused: `exists_of_one_lt_card_pi` and the equations of the

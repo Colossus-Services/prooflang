@@ -22,8 +22,9 @@ void main() {
     // 1 refused: `fold_bind`, an instance parameter whose class cannot be
     // named.
     'Mathlib.Data.Multiset.Bind': (theorems: 68, definitions: 4),
-    // 19 refused: a natural number read as one of `ℕ∞`.
-    'Mathlib.Data.Set.Card': (theorems: 261, definitions: 2),
+    // None refused. 261 before 0.136.0, without a natural number read as one
+    // of `ℕ∞`.
+    'Mathlib.Data.Set.Card': (theorems: 280, definitions: 2),
     'Mathlib.Data.Finset.Sups': (theorems: 178, definitions: 3),
     'Mathlib.Data.Finset.NAry': (theorems: 96, definitions: 1),
   });

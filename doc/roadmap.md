@@ -1129,7 +1129,43 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `HasMemOrInvMem`, `SubgroupClass.inclusion`, `Subgroup.closure_induction`
   and equations of equivalences.
 
+**Done in 0.136.0:**
+- `(n: R)` casts a natural number or an integer into any type Lean casts it
+  to (`language_spec.md` §5.2): at an ascription only, by closed lists of the
+  classes and types that give the cast. A cast's operand states its type in
+  the generated Lean wherever its own text does not tell it.
+- `Matrix(m, n, α)` and `transpose` at any universes, a matrix applied to its
+  indices, and `det` in Lean's argument order, so that it takes braces.
+- An imported constant whose implicit argument no explicit one tells is
+  written `@f …` in the generated Lean.
+- The importer's check of instances no longer takes a `Fintype` for a rival
+  of a decidable equality, and compares `|x|`'s with lattices and additive
+  groups alone.
+- The 151st to 168th modules: of `Data.Nat.Cast`, `Basic` (19 theorems),
+  `Defs` (19), `Order.Basic` (14) and `Order.Ring` (6); of `Data.Int.Cast`,
+  `Basic` (16) and `Lemmas` (58); of `Algebra.Order`, `Floor.Ring` (162),
+  `Floor.Semiring` (74), `Field.Basic` (148) and `GroupWithZero.Basic` (298);
+  of `Algebra`, `BigOperators.Fin` (152), `GroupWithZero.Associated` (117)
+  and `Ring.Equiv` (154); `NumberTheory.Divisors` (121) and
+  `Data.Nat.Factorization.Basic` (82); of matrices, `Data.Matrix.Basic`
+  (119), `Data.Matrix.Mul` (177) and
+  `LinearAlgebra.Matrix.Determinant.Basic` (85). 21695 theorems across 168
+  modules, 70 of them new in thirteen modules already there.
+- Left out, 178: 77 read back with another meaning, most of them about linear
+  maps and equivalences (`LinearEquiv`), a list's elements by index, `Fin(n +
+  1)` and `Quotient`s; 39 at a numeral that is a variable (`OfNat.ofNat n`);
+  57 where two instances may provide an operator (`0`, `1`, `*`, `-`, `+`,
+  `^`, `|x|`, a cast, a sum); 3 at an instance built from the arguments; and
+  2 at a numeral or a product applied to more arguments
+  (`Matrix.two_mul_expl`).
+
 **Remaining:**
+- a named implicit after an explicit argument (`LinearEquiv(σ){σ' := …}(M,
+  M₂)`) has no form the importer writes, so what mentions linear equivalences
+  is refused
+- a numeral that is a variable (`OfNat.ofNat n`, of `Nat.cast_ofNat` and the
+  like) has no spelling
+- a cast from ℚ into a field, `(q: K)`, is refused
 - a constant's result applied past the constant's own parameters where it
   hides an argument (a proof of `s ⊆ t` applied to one of `x ∈ s`, as
   `Subgroup.closure_induction` and `Finset.disjiUnion_cons` do) reads back
@@ -1145,7 +1181,6 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `--trust-elaboration`: their topologies come from a norm, which the
   library pins do not hold. Pinning them means regenerating the pins over a
   larger part of Mathlib
-- `det` keeps its parameters in an order of its own, so it takes no braces
 - `\` at a set, a `Finset` or a function type where a local binder may
   provide it, or at a member of a local family (`x i`) beside another
   family, is still refused; none in the suite

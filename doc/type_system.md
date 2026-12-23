@@ -45,7 +45,7 @@ T ::= Sort u | Type u | Prop                    -- universes (Prop = Sort 0)
 | Implicit arguments | inserted for std signatures (`max`, `inv`: `{α : Type} → …`). Since 0.4.0, also `{α: Type}` parameters in ProofLang, inferred at every use | — |
 | Typeclass constraints | yes, for std classes (`Group`, `Field`, `LinearOrder` …) via `[inst]` in generated Lean. Since 0.4.0, also user classes (`class Name(…):`), found by Lean's instance search | — |
 | Subtypes | yes | — |
-| Coercions | ℕ → ℤ → ℚ → ℝ → ℂ, inserted as `↑`. Since 0.5.0, also user coercions (`coercion f`), applied explicitly as `f(x)` and chained into the tower | — |
+| Coercions | ℕ → ℤ → ℚ → ℝ → ℂ, inserted as `↑`. Since 0.5.0, also user coercions (`coercion f`), applied explicitly as `f(x)` and chained into the tower. Since 0.136.0, `(n: R)` from ℕ or ℤ to a ring | from ℚ to a field |
 | Inductive types | used (ℕ, lists, from std). Since 0.4.0, also `inductive` declarations, with constructor patterns in `match`; positivity and termination are checked by Lean. Since 0.5.0, indexed families (`→ ℕ → Type`, constructor result types) and `mutual inductive` groups | mutually recursive definitions |
 | Propositions as types | yes. Hypotheses are binders of `Prop` type; since 0.79.0 one of a `∀` or `→` type applies as the function it is (`h(a)`), and a term meets an expected implicit `∀ {a}:` under an introduced λ, as in Lean | — |
 | Structures | yes, as Lean `structure`s whose laws are `Prop` fields. A `class` is a structure found by instance search | — |
@@ -80,6 +80,18 @@ over metavariables. That is enough for what the surface syntax needs:
   operand was cast whole. Two forms Lean rejects are errors here too: `∣`
   between different number types (it is no `binrel%`; ascribe a side), and
   `|·|` on ℕ (no additive group; ascribe the operand to ℤ or ℝ).
+- a cast from ℕ or ℤ to a type off the tower, `(n: R)` (since 0.136.0): the
+  same `IrCoe`, but only at an ascription, whose operand is no arithmetic.
+  The checker searches for `NatCast R` or `IntCast R` as Lean does, over
+  closed lists of the classes and types that give one, read off Lean's own
+  instance search (`lib/src/std/number_casts.dart`): a local instance at `R`,
+  or a family's (`[∀ i, Ring (π i)]`); a function type by its codomain, a
+  square matrix by its entries, with a zero for them and decidable equality
+  of its indices. A declared `coercion f` between the two types comes first.
+  Anything else is a type mismatch, whose hint gives the cast where there is
+  one. In the generated Lean, an operand whose text does not tell its type
+  states it, as in `(↑(max (2 : ℕ) (3 : ℕ) - (5 : ℕ)) : ℝ)`: Lean would read
+  `↑(max 2 3 - 5)` as a real difference
 - coercion through a visible user coercion `f: A → B` where a `B` (or a
   type above `B` in the tower) is expected and an `A` is given. The
   inserted call is an ordinary `f(x)` in the IR, so it hashes exactly as if

@@ -420,6 +420,22 @@ Notes:
   smaller part is cast on its own. `1 / (n + 1) = x` with `n ∈ ℕ`, `x ∈ ℝ`
   is real division, `1 / (↑n + 1)`. For natural division cast afterwards,
   write `(1 / (n + 1) : ℕ)`. Details are in `doc/type_system.md`.
+- **A number in a ring** (since 0.136.0). `(n: R)` at `n ∈ ℕ` or `n ∈ ℤ`
+  is Lean's cast `↑n`, where `R` has an instance in scope of a class that
+  gives it (`i: Ring(R)`, `Field`, an extern of Mathlib's `Semiring` or
+  `AddMonoidWithOne`, …), or is a type with a cast of its own: externs of
+  `ENat`, `NNReal`, `ENNReal`, `EReal`, `NNRat`, `ZMod`, `Cardinal` and
+  `Ordinal`, a function type or a square matrix whose values have one (a
+  matrix's indices need decidable equality too, and its values a zero). A
+  `coercion f` declared from ℕ or ℤ to `R` is used instead. A cast is
+  never inserted unasked: `x * n` at `x: R` is an error. Arithmetic states
+  its own type, `((n - 1: ℕ): R)`, since Lean reads `(n - 1 : R)` as `↑n -
+  1`, which is `(n: R) - 1`. `(3: R)` is the numeral of `R`, as before.
+- **Matrices.** `Matrix(m, n, α)` takes types of any universes since 0.136.0
+  (`Type` alone before), and a matrix is a function of its indices: `M(i, j)`
+  is its entry, `M(i)` its row. `det(M)` takes its instances in braces,
+  `det{d}(M)`. `*` is of one type, so of square matrices; a product `m × n`
+  by `n × o` is Lean's `HMul.hMul`, declared as an extern.
 - **`coercion f`** makes a one-argument function `f: A → B` apply
   automatically wherever a `B` is expected and an `A` is given, as the
   number tower ℕ → ℤ → ℚ → ℝ → ℂ does. It chains with the tower (an `A`

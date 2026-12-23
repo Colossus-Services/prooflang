@@ -19,8 +19,9 @@ void main() {
     // 6 refused: the `mk.sizeOf_spec` of its morphism structures (a numeral
     // at an instance built from the arguments).
     'Mathlib.Algebra.Group.Hom.Defs': (theorems: 264, definitions: 9),
-    // 6 refused: `Even.mul_left`, `Even.mul_right` and 4 casts of naturals.
-    'Mathlib.Algebra.Ring.Parity': (theorems: 105, definitions: 0),
+    // 2 refused: `Even.mul_left` and `Even.mul_right`. 105 before 0.136.0,
+    // without the casts of naturals.
+    'Mathlib.Algebra.Ring.Parity': (theorems: 109, definitions: 0),
     'Mathlib.Algebra.Order.Monoid.Unbundled.Basic': (
       theorems: 396,
       definitions: 2,
@@ -29,11 +30,10 @@ void main() {
       theorems: 277,
       definitions: 0,
     ),
-    // 4 refused: `Nat.ModEq` itself, which the prelude provides, and 3
-    // casts.
-    'Mathlib.Data.Nat.ModEq': (theorems: 110, definitions: 0),
+    // `Nat.ModEq` itself is the prelude's. 110 before 0.136.0: 3 casts.
+    'Mathlib.Data.Nat.ModEq': (theorems: 113, definitions: 0),
     'Mathlib.Data.Nat.Log': (theorems: 73, definitions: 2),
-    // 5 refused: casts, and `Int.gcd_a_modEq`.
-    'Mathlib.Data.Int.ModEq': (theorems: 86, definitions: 1),
+    // None refused. 86 before 0.136.0, without its casts.
+    'Mathlib.Data.Int.ModEq': (theorems: 91, definitions: 1),
   });
 }

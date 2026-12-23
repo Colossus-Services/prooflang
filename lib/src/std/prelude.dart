@@ -54,6 +54,13 @@ final class StdEntry {
   /// rejects.
   final IrTerm? unfolding;
 
+  /// Lean's definition of this entry where it is a plain `def` that
+  /// instance search does not see through (since 0.136.0), as a ProofLang
+  /// definition's (`Environment.definitionUnfolding`): a [Prelude.matrix] is
+  /// a function of its indices, so `M(i, j)` is its entry, but its `+` is no
+  /// function type's. Null for any other entry.
+  final IrTerm? definition;
+
   const StdEntry({
     required this.ref,
     required this.aliases,
@@ -63,6 +70,7 @@ final class StdEntry {
     this.numericRank,
     this.leanImports = const [],
     this.unfolding,
+    this.definition,
   });
 
   /// The Lean *constant* behind [leanName]: the number types are written
@@ -93,12 +101,14 @@ final class StdEntry {
 abstract final class Prelude {
   static const _type = IrSort.type;
 
-  /// `Type(u)` and `Type(v)`: the element types of the functions over
-  /// [set] and [finset] (`card`, `filter`, the images and big operators),
-  /// at any universe as the collections are (since 0.60.0). Their `u` and
-  /// `v` are flexible at each use, as a used constant's.
+  /// `Type(u)`, `Type(v)` and `Type(w)`: the element types of the functions
+  /// over [set] and [finset] (`card`, `filter`, the images and big
+  /// operators), at any universe as the collections are (since 0.60.0), and
+  /// a [matrix]'s indices and entries. Their `u`, `v` and `w` are flexible at
+  /// each use, as a used constant's.
   static const _typeU = IrSort(LevelSucc(LevelParam('u')));
   static const _typeV = IrSort(LevelSucc(LevelParam('v')));
+  static const _typeW = IrSort(LevelSucc(LevelParam('w')));
 
   /// `{α : Type} → α → … → α` with [arity] explicit arguments.
   static IrTerm _polymorphic(int arity) {
@@ -712,17 +722,46 @@ abstract final class Prelude {
     ),
   );
 
-  /// `Matrix(m, n, α)`: m × n matrices over α, indexed by the types m, n.
+  /// `Matrix(m, n, α)`: m × n matrices over α, indexed by the types m, n,
+  /// each at a universe of its own (since 0.136.0; all in `Type` before), as
+  /// Mathlib's `Type u → Type v → Type w → Type (max u v w)`.
   static final StdEntry matrix = StdEntry(
     ref: const ConstRef.std('Matrix'),
     aliases: const ['Matrix'],
     type: const IrPi(
-      IrBinder('m', _type),
-      IrPi(IrBinder('n', _type), IrPi(IrBinder('α', _type), _type)),
+      IrBinder('m', _typeU),
+      IrPi(
+        IrBinder('n', _typeV),
+        IrPi(
+          IrBinder('α', _typeW),
+          IrSort(
+            LevelSucc(
+              LevelMax(
+                LevelMax(LevelParam('u'), LevelParam('v')),
+                LevelParam('w'),
+              ),
+            ),
+          ),
+        ),
+      ),
     ),
     leanName: 'Matrix',
     kind: StdKind.typeFormer,
     leanImports: const ['Mathlib.LinearAlgebra.Matrix.Defs'],
+    // λ m n α ↦ m → n → α.
+    definition: const IrLam(
+      IrBinder('m', _typeU),
+      IrLam(
+        IrBinder('n', _typeV),
+        IrLam(
+          IrBinder('α', _typeW),
+          IrPi(
+            IrBinder('_', IrBVar(2, 'm')),
+            IrPi(IrBinder('_', IrBVar(2, 'n')), IrBVar(2, 'α')),
+          ),
+        ),
+      ),
+    ),
   );
 
   /// Combinatorics, functions and laws, topology, linear algebra (Phase 6).
@@ -834,11 +873,11 @@ abstract final class Prelude {
       ref: const ConstRef.std('transpose'),
       aliases: const ['transpose'],
       type: IrPi(
-        const IrBinder('m', _type, info: _implicitType),
+        const IrBinder('m', _typeU, info: _implicitType),
         IrPi(
-          const IrBinder('n', _type, info: _implicitType),
+          const IrBinder('n', _typeV, info: _implicitType),
           IrPi(
-            const IrBinder('α', _type, info: _implicitType),
+            const IrBinder('α', _typeW, info: _implicitType),
             IrPi(
               IrBinder(
                 'M',
@@ -861,34 +900,32 @@ abstract final class Prelude {
       kind: StdKind.function,
       leanImports: const ['Mathlib.LinearAlgebra.Matrix.Defs'],
     ),
-    // det : {n R} [DecidableEq n] [Fintype n] [CommRing R] → Matrix n n R
-    // → R. Binders n(0) R(1) dec(2) fin(3) ring(4) M(5).
+    // det : {n} [DecidableEq n] [Fintype n] {R} [CommRing R] → Matrix n n R
+    // → R, in Lean's order (since 0.136.0; `R` came second before, so `det`
+    // took no braces). Binders n(0) dec(1) fin(2) R(3) ring(4) M(5).
     StdEntry(
       ref: const ConstRef.std('det'),
       aliases: const ['det'],
       type: IrPi(
-        const IrBinder('n', _type, info: _implicitType),
+        const IrBinder('n', _typeU, info: _implicitType),
         IrPi(
-          const IrBinder('R', _type, info: _implicitType),
+          IrBinder(
+            'dec',
+            IrApp(decidableEq.term, const IrBVar(0, 'n')),
+            info: BinderInfo.instance,
+          ),
           IrPi(
             IrBinder(
-              'dec',
-              IrApp(decidableEq.term, const IrBVar(1, 'n')),
+              'fin',
+              IrApp(fintype.term, const IrBVar(1, 'n')),
               info: BinderInfo.instance,
             ),
             IrPi(
-              IrBinder(
-                'fin',
-                IrApp(fintype.term, const IrBVar(2, 'n')),
-                info: BinderInfo.instance,
-              ),
+              const IrBinder('R', _typeV, info: _implicitType),
               IrPi(
-                IrBinder(
+                const IrBinder(
                   'ring',
-                  IrApp(
-                    const IrConst(ConstRef.std('CommRing')),
-                    const IrBVar(2, 'R'),
-                  ),
+                  IrApp(IrConst(ConstRef.std('CommRing')), IrBVar(0, 'R')),
                   info: BinderInfo.instance,
                 ),
                 IrPi(
@@ -897,10 +934,10 @@ abstract final class Prelude {
                     _app(matrix.term, const [
                       IrBVar(4, 'n'),
                       IrBVar(4, 'n'),
-                      IrBVar(3, 'R'),
+                      IrBVar(1, 'R'),
                     ]),
                   ),
-                  const IrBVar(4, 'R'),
+                  const IrBVar(2, 'R'),
                 ),
               ),
             ),
@@ -986,10 +1023,16 @@ abstract final class Prelude {
   /// The functions that take an explicit instance under their own name
   /// (since 0.130.0): `nhds{t}(x)`, at one of two topologies. Their
   /// parameters are the Lean constant's, in its order, so the generated
-  /// `@nhds _ t x` gives each by position. Not `det`, whose order differs
-  /// from Lean's. For [takesInstance].
+  /// `@nhds _ t x` gives each by position. `det` too since 0.136.0, whose
+  /// order differed from Lean's before. For [takesInstance].
   static final Set<ConstRef> _instanceFunctions = {
-    for (final name in const ['atTop', 'nhds', 'Continuous', 'ContinuousAt'])
+    for (final name in const [
+      'atTop',
+      'nhds',
+      'Continuous',
+      'ContinuousAt',
+      'det',
+    ])
       ConstRef.std(name),
   };
 

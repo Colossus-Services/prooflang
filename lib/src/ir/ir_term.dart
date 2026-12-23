@@ -591,7 +591,10 @@ final class IrTuple extends IrTerm {
   List<Object?> get props => [elements];
 }
 
-/// A numeric coercion `↑term : targetType` inserted along ℕ → ℤ → ℚ → ℝ → ℂ.
+/// A numeric coercion `↑term : targetType`: inserted along ℕ → ℤ → ℚ → ℝ → ℂ,
+/// or, since 0.136.0, ascribed from ℕ or ℤ to a type with a cast from it
+/// (`(n: R)` at a ring). It is Lean's `Nat.cast` or `Int.cast` by the type of
+/// [term]; the instance is left to search.
 final class IrCoe extends IrTerm {
   final IrTerm term;
   final IrTerm targetType;

@@ -35,7 +35,8 @@ void main() {
     'Mathlib.Data.Finset.Prod': (theorems: 71, definitions: 1),
     // 4 refused: `max` and `min` under `toDual` and `ofDual`.
     'Mathlib.Data.Finset.Max': (theorems: 104, definitions: 4),
-    // 2 refused: `\` beside another instance.
-    'Mathlib.Data.Finset.BooleanAlgebra': (theorems: 62, definitions: 0),
+    // None refused. 62 before 0.136.0: `\` beside a `Fintype`, which was
+    // taken for a rival of the decidable equality.
+    'Mathlib.Data.Finset.BooleanAlgebra': (theorems: 64, definitions: 0),
   });
 }

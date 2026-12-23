@@ -27,10 +27,10 @@ void main() {
       theorems: 330,
       definitions: 5,
     ),
-    // 25 refused: 13 where `x ∈ powers a` reads as `∃ n, a ^ n = x`, 7 at an
-    // instance that search does not find or that is built from the arguments,
-    // 3 at a number read as one of any ring, and `|x|` (2).
-    'Mathlib.GroupTheory.OrderOfElement': (theorems: 360, definitions: 5),
+    // 20 refused: 13 where `x ∈ powers a` reads as `∃ n, a ^ n = x`, and 7 at
+    // an instance that search does not find or that is built from the
+    // arguments. 360 before 0.136.0, without its casts and `|x|`.
+    'Mathlib.GroupTheory.OrderOfElement': (theorems: 365, definitions: 5),
     'Mathlib.GroupTheory.Index': (theorems: 291, definitions: 6),
   });
 }

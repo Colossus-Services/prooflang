@@ -1509,11 +1509,23 @@ final class LeanToIr {
   /// [_mayProvideInnerInstance].
   static const _operatorFreeExternClasses = {'Unique', 'Inhabited'};
 
+  /// The other prelude classes that may provide decidable equality or
+  /// finiteness, each asked of Lean's instance search (since 0.136.0): a
+  /// linear order the first, none the second. The matrix `1` over `[Fintype
+  /// n] [DecidableEq n]` uses the second alone. For
+  /// [_mayProvideInnerInstance].
+  static const _finitenessProviders = {
+    'DecidableEq': {'LinearOrder'},
+    'Fintype': <String>{},
+  };
+
   /// Whether an instance of the class [competitor] may provide what an
   /// instance of the class [used] does at the same type (since 0.117.0),
   /// decided on the pair:
   /// - the same class always;
   /// - a proposition class never (no data);
+  /// - beside a used `DecidableEq` or `Fintype`, a prelude class of
+  ///   [_finitenessProviders]' alone (since 0.136.0), and any extern class;
   /// - beside a used class outside the prelude's families (an extern, whose
   ///   hierarchy is not known here, or another prelude class), any other;
   /// - beside a used class of a prelude family (the order and lattice
@@ -1532,6 +1544,10 @@ final class LeanToIr {
       return false;
     }
     final u = Prelude.byRef(used);
+    if (c != null) {
+      final providers = _finitenessProviders[u?.leanName];
+      if (providers != null) return providers.contains(c.leanName);
+    }
     final family = u == null ? null : _preludeClassFamily(u.leanName);
     if (family == null) return true;
     if (c == null) {
@@ -3361,7 +3377,11 @@ final class LeanToIr {
         return bin(IrBinaryOp.add, 6);
       case 'HSub.hSub':
         return bin(IrBinaryOp.sub, 6);
-      case 'HMul.hMul':
+      // ProofLang's `*` is of one type. A product of three (matrices `M: m ×
+      // n` and `N: n × o`) stays Lean's constant, an extern applied, as
+      // `HSMul.hSMul` does (since 0.136.0; read back as `*`, it was refused).
+      case 'HMul.hMul'
+          when args.length < 3 || (arg(0) == arg(1) && arg(1) == arg(2)):
         return bin(IrBinaryOp.mul, 6);
       case 'HDiv.hDiv':
         return bin(IrBinaryOp.div, 6);
@@ -3385,13 +3405,26 @@ final class LeanToIr {
       // `@abs α lattice addGroup x`: `|x|`. Fully applied only: a bare or
       // partial `abs` (`Monotone abs`) is a constant like any other.
       case 'abs' when args.length == 4:
-        for (final i in [args[1], args[2]]) {
-          _refuseOperatorInstance(head.name, i, arg(0), s);
+        // Each instance with what may provide it (since 0.136.0): a field's
+        // `[Field α] [LinearOrder α]` are no rivals, the order giving the
+        // lattice and the field the group.
+        for (final (instance, providers) in [
+          (args[1], _latticeClasses),
+          (args[2], _additiveClasses),
+        ]) {
+          _refuseOperatorInstance(
+            head.name,
+            instance,
+            arg(0),
+            s,
+            providers: providers,
+          );
         }
         return IrUnary(IrUnaryOp.abs, arg(3));
       // `@Nat.cast R inst n` and `@Int.cast R inst z`, as Lean elaborates
-      // `↑n`: the numeric coercion to `R` (fully applied only, as `abs`).
-      case 'Nat.cast' || 'Int.cast' when args.length == 3:
+      // `↑n`: the numeric coercion to `R`, and since 0.136.0 one to a
+      // function or a matrix applied, `(n: ι → R)(i)`.
+      case 'Nat.cast' || 'Int.cast' when args.length >= 3:
         _refuseOperatorInstance(
           head.name,
           args[1],
@@ -3399,7 +3432,9 @@ final class LeanToIr {
           s,
           providers: {..._additiveClasses, ..._multiplicativeClasses},
         );
-        return IrCoe(arg(2), arg(0));
+        return mkApps(IrCoe(arg(2), arg(0)), [
+          for (var i = 3; i < args.length; i++) arg(i),
+        ]);
       case 'HasSubset.Subset':
         return bin(IrBinaryOp.subset, 4);
       case 'Union.union':
@@ -4261,6 +4296,16 @@ final class LeanToIr {
     'DecidableEq',
   };
 
+  /// Whether the prelude's [entry] returns a matrix, a function of its
+  /// indices (`transpose`). For [_stdWithImplicits].
+  static bool _givesMatrix(StdEntry entry) {
+    var type = entry.type;
+    while (type is IrPi) {
+      type = type.body;
+    }
+    return appSpine(type).$1 == Prelude.matrix.term;
+  }
+
   /// A fully applied std constant with implicit parameters, as its std
   /// entry: the Lean binders are aligned with the entry's — Lean's
   /// instance arguments the entry leaves to Lean are dropped, any the entry
@@ -4289,6 +4334,16 @@ final class LeanToIr {
     // for another statement. Only explicit arguments may be missing, so
     // every instance is there to be checked.
     final missing = leanInfos.length - args.length;
+    // A matrix applied to its indices (since 0.136.0): `Mᵀ j i` is
+    // `transpose(M)(j, i)`, the entry's own application applied on.
+    if (missing < 0 && _givesMatrix(std)) {
+      final own = _stdWithImplicits(head, args.sublist(0, leanInfos.length), s);
+      return own == null
+          ? null
+          : mkApps(own, [
+              for (final a in args.skip(leanInfos.length)) _term(a, s),
+            ]);
+    }
     if (missing != 0) {
       final partial =
           missing > 0 &&
