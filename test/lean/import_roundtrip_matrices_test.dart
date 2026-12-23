@@ -29,10 +29,7 @@ void main() {
     // 11 refused, among them products over a list's elements by index.
     'Mathlib.Algebra.BigOperators.Fin': (theorems: 152, definitions: 2),
     // 4 refused: a quotient's representative (3), and a `0`.
-    'Mathlib.Algebra.GroupWithZero.Associated': (
-      theorems: 117,
-      definitions: 1,
-    ),
+    'Mathlib.Algebra.GroupWithZero.Associated': (theorems: 117, definitions: 1),
     // 13 refused: `*` and `+` beside another instance, the structure's own.
     'Mathlib.Algebra.Ring.Equiv': (theorems: 154, definitions: 3),
     // 5 refused: `Nat.divisors` itself, which the prelude provides, a numeral
