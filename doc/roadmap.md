@@ -1102,11 +1102,45 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   of a class that cannot be named); and one that applies a local to a hidden
   argument alone (`Fintype.induction_subsingleton_or_nontrivial`).
 
+**Done in 0.135.0:**
+- `∈` through Mathlib's `SetLike`: at a type with an instance of it in scope,
+  and at an extern of one of its types of subobjects, told by a list of Lean
+  names (`language_spec.md` §5.2). `∪` and `∩` at a multiset and a list.
+- `x ∈ ↑s` is `x ∈ s`, and an unknown finite set met with `↑s` is `s`: not
+  beside a local `Membership`, or a second `SetLike`, at the type of `s`.
+- The importer's check of `∈`'s instance compares it with `Membership` and
+  `SetLike` instances alone, and takes one the collection's type fixes.
+- A local whose type is a definition that unfolds to a `∀` with a hidden
+  variable is applied with `@` in the generated Lean.
+- The 136th to 150th modules: of `Data.Multiset`, `ZeroCons` (99 theorems),
+  `AddSub` (83), `MapFold` (77), `UnionInter` (73), `Filter` (74) and `Bind`
+  (68); of `Data`, `Set.Card` (261), `Finset.Sups` (178) and `Finset.NAry`
+  (96); of `Algebra.Group`, `Subgroup.Defs` (141), `Subgroup.Basic` (290),
+  `Subgroup.Lattice` (155) and `Submonoid.Operations` (330); of
+  `GroupTheory`, `OrderOfElement` (360) and `Index` (291). 19804 theorems
+  across 150 modules, 33 of them new in ten modules already there.
+- Left out, 87: 22 at a natural number read as one of `ℕ∞` or of any ring; 21
+  at an instance built from the arguments or that search does not find, most
+  of them a subgroup's own arithmetic (`Subgroup.coe_mul`); 4 where two
+  instances may provide an operator (`|x|`, `-`, `⁻¹`);
+  `Multiset.fold_bind` (an instance parameter of a class that cannot be
+  named); and 39 read back with another meaning: 13 where `x ∈ powers a` reads
+  as `∃ n, a ^ n = x` (`finEquivPowers_apply`), the rest most of them about
+  `HasMemOrInvMem`, `SubgroupClass.inclusion`, `Subgroup.closure_induction`
+  and equations of equivalences.
+
 **Remaining:**
-- a hypothesis whose type is a definition written in ProofLang that unfolds
-  to `∀ ⦃x⦄, …`, applied in a statement (`h(hx)`), is generated without the
-  `@` that Lean needs, and Lean rejects it. An extern's unfolding has it
-  since 0.134.0
+- a constant's result applied past the constant's own parameters where it
+  hides an argument (a proof of `s ⊆ t` applied to one of `x ∈ s`, as
+  `Subgroup.closure_induction` and `Finset.disjiUnion_cons` do) reads back
+  with another meaning, and is refused
+- an extern's identity includes the names of its universes: one written by
+  hand as `Subgroup(G: Type(u), …)`, where Mathlib has `Type(u_3)`, verifies
+  in Lean, and `verify --offline` refuses what uses it (the semantic hashes
+  differ)
+- `verify --offline` links a type's instance beside a class it does not know
+  (`Subgroup(G)` beside `Compl(G)`) only when the source states it,
+  `Subgroup(G){i}`
 - `verify --offline` accepts a limit at ℚ or ℂ only with
   `--trust-elaboration`: their topologies come from a norm, which the
   library pins do not hold. Pinning them means regenerating the pins over a

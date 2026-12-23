@@ -329,10 +329,11 @@ bool hasUndeterminedImplicit(IrTerm type, int n, {bool resultFixes = false}) {
 /// fills, as Lean does. Shorter than [count] where [type] is no function.
 ///
 /// Since 0.134.0 through [unfolding] ([unfoldingAsFunction] of a transparent
-/// extern, null for any other constant), as the elaborator reads the type:
-/// `h: SetPairwiseDisjoint(s, f)` is a `∀ ⦃x⦄: x ∈ s → …`, so Lean's `@h x
-/// hx` is `h(hx)`. Nothing is unfolded past the arguments. For the
-/// importer's printer and the Lean code generator, which must agree.
+/// extern and, since 0.135.0, [definitionAsFunction] of a definition; null
+/// for any other constant), as the elaborator reads the type: `h:
+/// SetPairwiseDisjoint(s, f)` is a `∀ ⦃x⦄: x ∈ s → …`, so Lean's `@h x hx`
+/// is `h(hx)`. Nothing is unfolded past the arguments. For the importer's
+/// printer and the Lean code generator, which must agree.
 List<bool> hiddenArguments(
   IrTerm type,
   int count,
@@ -366,6 +367,35 @@ IrTerm? unfoldingAsFunction(IrExtern extern) {
     value,
     (body, p) => IrLam(p.binder, body),
   );
+}
+
+/// What [definition] unfolds to, as a function of its parameters; null when
+/// the elaborator does not unfold it: recursive or mutual (it unfolds to
+/// itself), or its value holds a hole, which would match anything. For
+/// [hiddenArguments] in the importer's printer (since 0.135.0), which has no
+/// environment; the generator is given `Environment.definitionUnfolding`,
+/// which decides alike ([holdsHole]).
+IrTerm? definitionAsFunction(IrDefinition definition) {
+  if (definition.recursive ||
+      definition.mutual ||
+      holdsHole(definition.value)) {
+    return null;
+  }
+  return definition.params.reversed.fold<IrTerm>(
+    definition.value,
+    (body, p) => IrLam(p.binder, body),
+  );
+}
+
+/// Whether [term] holds an `IrHole` (an instance left to Lean, a type left
+/// to infer). For [definitionAsFunction] and
+/// `Environment.definitionUnfolding`.
+bool holdsHole(IrTerm term) {
+  var found = false;
+  visitTerm(term, (t, _) {
+    if (t is IrHole) found = true;
+  });
+  return found;
 }
 
 /// Whether some implicit parameter of the Π type [type] (a constant's) is

@@ -95,6 +95,12 @@ final class LeanCodegen {
   /// The extern declaration behind [ref], if it is one: references to it are
   /// written as its Lean name, and its Lean module is imported.
   final IrExtern? Function(ConstRef ref) externOf;
+
+  /// What a constant unfolds to as the elaborator reads the type of an
+  /// applied local (`Environment.anyUnfolding`, since 0.135.0): an extern's
+  /// unfolding or a definition's. When not given, an extern's alone, from
+  /// [externOf].
+  final IrTerm? Function(ConstRef ref) unfoldingOf;
   final ProofPlanner planner;
 
   /// Extra Mathlib imports from `prooflang.toml` (`[lean] imports`).
@@ -120,10 +126,16 @@ final class LeanCodegen {
     required this.structureOf,
     required this.externOf,
     required this.planner,
+    IrTerm? Function(ConstRef ref)? unfoldingOf,
     this.extraImports = const [],
     this.knownSearchScripts = const {},
     this.stubbedTheorems = const {},
-  });
+  }) : unfoldingOf =
+           unfoldingOf ??
+           ((ref) {
+             final extern = externOf(ref);
+             return extern == null ? null : unfoldingAsFunction(extern);
+           });
 
   List<Diagnostic> get diagnostics => planner.diagnostics;
 
@@ -2322,14 +2334,12 @@ final class _ModuleWriter {
 
   /// Whether a local of type [type] (null: not known) applied to [count]
   /// arguments has one Lean would fill itself, read through the unfoldings
-  /// of externs ([hiddenArguments], since 0.134.0). For [_term]'s
+  /// of externs (since 0.134.0) and of definitions (since 0.135.0,
+  /// [hiddenArguments], [LeanCodegen.unfoldingOf]). For [_term]'s
   /// applications of a local.
   bool _hidesArgument(IrTerm? type, int count) =>
       type != null &&
-      hiddenArguments(type, count, (ref) {
-        final extern = gen.externOf(ref);
-        return extern == null ? null : unfoldingAsFunction(extern);
-      }).contains(true);
+      hiddenArguments(type, count, gen.unfoldingOf).contains(true);
 
   /// How many parameters [ref]'s type declares (its leading Πs), or null
   /// when its type is unknown. For [_term]'s over-applied calls.

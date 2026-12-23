@@ -25,6 +25,7 @@ void main() {
       typeOf: (r) => env[r]?.type,
       structureOf: env.structure,
       externOf: env.extern,
+      unfoldingOf: env.anyUnfolding,
       planner: ProofPlanner(),
     ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
   }
@@ -111,6 +112,21 @@ extern Holds({p: Prop}, h: p) → Prop = Holds
 theorem t(α: Type, s: Set(α), r: α → Prop, h: Within(s, r), a: α, ha: a ∈ s): Holds(h(ha))
 '''),
       contains('Holds (@h a ha)'),
+    );
+  });
+
+  test("and of a definition's (0.135.0)", () {
+    expect(
+      lean('''
+definition Within(α: Type, s: Set(α), r: α → Prop) → Prop: ∀ ⦃x: α⦄: x ∈ s → r(x)
+
+definition Weak(α: Type, s: Set(α), r: α → Prop) → Prop: ∀ x: α: x ∈ s → r(x)
+
+extern Holds({p: Prop}, h: p) → Prop = Holds
+
+theorem t(α: Type, s: Set(α), r: α → Prop, h: Within(α, s, r), k: Weak(α, s, r), a: α, ha: a ∈ s): Holds(h(ha)) ∧ Holds(k(a, ha))
+'''),
+      allOf(contains('Holds (@h a ha)'), contains('Holds (k a ha)')),
     );
   });
 

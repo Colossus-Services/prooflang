@@ -108,6 +108,7 @@ final class ImportPrinter {
     };
     final unfoldings = {
       for (final e in m.externs) e.ref: ?unfoldingAsFunction(e),
+      for (final d in m.definitions) d.ref: ?definitionAsFunction(d),
     };
     return () => _Scope(
       hidden,
@@ -1643,9 +1644,9 @@ final class _Scope {
   /// proofs need no ascription). For [ImportPrinter._argument].
   final bool Function(ConstRef ref) isSynonym;
 
-  /// What an extern of the module unfolds to, as a function of its
-  /// parameters (since 0.134.0); null when it is opaque, or any other
-  /// constant. For [hiddenArguments].
+  /// What an extern of the module (since 0.134.0) or a definition of it
+  /// (since 0.135.0) unfolds to, as a function of its parameters; null when
+  /// it does not, or for any other constant. For [hiddenArguments].
   final IrTerm? Function(ConstRef ref) unfolding;
 
   _Scope(

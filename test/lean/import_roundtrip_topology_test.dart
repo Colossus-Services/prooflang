@@ -23,9 +23,9 @@ void main() {
     // 6 refused, about `Fin.cons`, `snoc` and `insertNth`: a numeral at an
     // instance built from the arguments.
     'Mathlib.Topology.ContinuousOn': (theorems: 170, definitions: 0),
-    // 8 refused: membership at a subtype's coercion (6), and `inferInstance`
-    // (2).
-    'Mathlib.Topology.NhdsWithin': (theorems: 129, definitions: 0),
+    // 2 refused, `inferInstance`'s. 129 before 0.135.0: membership at a
+    // subtype's coercion.
+    'Mathlib.Topology.NhdsWithin': (theorems: 135, definitions: 0),
     'Mathlib.Topology.ClusterPt': (theorems: 78, definitions: 0),
     // 15 before 0.131.0, as Mathlib's general `Prime` shadowed `Nat.Prime`.
     'Mathlib.Data.Nat.Prime.Defs': (theorems: 64, definitions: 6),

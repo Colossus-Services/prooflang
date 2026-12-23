@@ -244,6 +244,6 @@ void main() {
     // i` for `x ∈ t`, not `Set.instMembership (β i)`.
     final m = convert(theorem(competingFamily: true));
     expect(m.theorems, isEmpty);
-    expect(m.problems.join(), contains('built from the arguments'));
+    expect(m.problems.join(), contains('two instances may provide it (inst'));
   });
 }

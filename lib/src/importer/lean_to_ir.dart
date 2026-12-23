@@ -899,37 +899,147 @@ final class LeanToIr {
         !(export.constants[head.name]?.instanceReducible ?? false)) {
       return false;
     }
-    // The declaration's variables [e] mentions, as indices at depth 0.
-    Set<int> loose(LeanExpr e) {
-      final found = <int>{};
-      void go(LeanExpr x, int depth) {
-        switch (x) {
-          case LeanBVar(:final index) when index >= depth:
-            found.add(index - depth);
-          case LeanApp(:final fn, :final arg):
-            go(fn, depth);
-            go(arg, depth);
-          case LeanLam(:final type, :final body) ||
-              LeanPi(:final type, :final body):
-            go(type, depth);
-            go(body, depth + 1);
-          case LeanLet(:final type, :final value, :final body):
-            go(type, depth);
-            go(value, depth);
-            go(body, depth + 1);
-          case LeanProj(:final target):
-            go(target, depth);
-          default:
-        }
-      }
-
-      go(e, 0);
-      return found;
-    }
-
-    final extra = loose(instance).difference(loose(carrier));
+    final extra = _variablesOf(instance).difference(_variablesOf(carrier));
     if (instancesFrom == null) return extra.isEmpty;
     return extra.every((k) => _soleInstanceAtItsType(k, instancesFrom));
+  }
+
+  /// The declaration's variables the Lean term [e] mentions, as indices at
+  /// depth 0. For [_mentionsOnlyCarrier] and [_membershipMissed].
+  static Set<int> _variablesOf(LeanExpr e) {
+    final found = <int>{};
+    void go(LeanExpr x, int depth) {
+      switch (x) {
+        case LeanBVar(:final index) when index >= depth:
+          found.add(index - depth);
+        case LeanApp(:final fn, :final arg):
+          go(fn, depth);
+          go(arg, depth);
+        case LeanLam(:final type, :final body) ||
+            LeanPi(:final type, :final body):
+          go(type, depth);
+          go(body, depth + 1);
+        case LeanLet(:final type, :final value, :final body):
+          go(type, depth);
+          go(value, depth);
+          go(body, depth + 1);
+        case LeanProj(:final target):
+          go(target, depth);
+        default:
+      }
+    }
+
+    go(e, 0);
+    return found;
+  }
+
+  /// Mathlib's global `SetLike` instances whose own arguments are instances
+  /// too, by Lean name (Mathlib v4.36.0's, as `#synth` gives them): those
+  /// of the subobjects the elaborator reads `∈` at. For
+  /// [_isMathlibSetLike].
+  static const _mathlibSetLikes = {
+    'Subsemigroup.instSetLike',
+    'AddSubsemigroup.instSetLike',
+    'Submonoid.instSetLike',
+    'AddSubmonoid.instSetLike',
+    'Subgroup.instSetLike',
+    'AddSubgroup.instSetLike',
+    'Subsemiring.instSetLike',
+    'Subring.instSetLike',
+    // `Ideal R`'s too.
+    'Submodule.setLike',
+    'UpperSet.instSetLike',
+    'LowerSet.instSetLike',
+    'TopologicalSpace.Opens.instSetLike',
+    'TopologicalSpace.Closeds.instSetLike',
+  };
+
+  /// Whether [instance] is `SetLike.instMembership` at one of
+  /// [_mathlibSetLikes], and mentions no variable [collection] does not:
+  /// what [_mentionsOnlyCarrier] tells of any registered instance. A
+  /// certificate does not say which constants are registered, so offline
+  /// verification, which converts from one, knows these by name; without
+  /// it, `x ∈ H` beside `[Group G] [MeasurableSpace G]` was linked by no
+  /// hash. For [_membershipMissed].
+  bool _isMathlibSetLike(LeanExpr instance, LeanExpr collection) {
+    final (head, args) = _leanSpine(instance);
+    if (head is! LeanConst ||
+        head.name != 'SetLike.instMembership' ||
+        args.length != 3) {
+      return false;
+    }
+    final (setLike, _) = _leanSpine(args[2]);
+    return setLike is LeanConst &&
+        _mathlibSetLikes.contains(setLike.name) &&
+        _variablesOf(instance).difference(_variablesOf(collection)).isEmpty;
+  }
+
+  /// Why search may not find [instance], `∈`'s at the collection type
+  /// [collection] (Lean terms, under [s]; [carrier] is [collection]
+  /// converted), or null when it finds it (since 0.135.0; before,
+  /// [_operatorInstanceMissed] alone). For [_app]'s `Membership.mem`.
+  ///
+  /// Only a `Membership` or a `SetLike` at the collection type gives `∈`:
+  /// another one in scope that [instance] does not use is a competitor
+  /// (`Membership α γ` is at its second argument, which the general check
+  /// does not compare), and an order there (`[LE S]` beside `[SetLike S
+  /// G]`) is none. An instance the collection's type fixes
+  /// ([_mentionsOnlyCarrier], [_isMathlibSetLike]: `Subgroup.instSetLike`,
+  /// at the `Group G` that `Subgroup G` itself is at) has no other
+  /// competitor: whatever search takes inside it, the type has already.
+  String? _membershipMissed(
+    LeanExpr instance,
+    LeanExpr collection,
+    IrTerm carrier,
+    _Scope s,
+  ) {
+    const lean = 'Membership.mem';
+    final used = _variablesOf(instance);
+    final (carrierHead, _) = appSpine(carrier);
+    for (var k = 0; k < s.length; k++) {
+      if (used.contains(k) || !_isInstanceLike(k, s)) continue;
+      var type = s.typeOf(k);
+      var depth = 0;
+      while (type is IrPi) {
+        type = type.body;
+        depth++;
+      }
+      final (head, classArgs) = appSpine(type);
+      if (head is! IrConst || classArgs.length != 2) continue;
+      final at = switch (_leanNameOfExtern(head.ref)) {
+        'Membership' => classArgs[1],
+        'SetLike' => classArgs[0],
+        _ => null,
+      };
+      if (at == null) continue;
+      // A family of them (`[∀ i, Membership (α i) (γ i)]`) may be at any
+      // collection its head allows: `γ`'s, or any where the head is one of
+      // the family's own binders.
+      final atIt = depth == 0
+          ? at == carrier
+          : switch (appSpine(at).$1) {
+              IrBVar(:final index) when index < depth => true,
+              final atHead => atHead == shiftLooseBVars(carrierHead, depth),
+            };
+      if (atIt) {
+        return '$lean where two instances may provide it (${s.nameOf(k)} '
+            'and the one used)';
+      }
+    }
+    if (_unregisteredInstance(instance) == null &&
+        _unsearchableFamily(instance, s) == null &&
+        (_mentionsOnlyCarrier(instance, collection) ||
+            _isMathlibSetLike(instance, collection))) {
+      return null;
+    }
+    // No prelude class provides `∈`.
+    return _operatorInstanceMissed(
+      lean,
+      instance,
+      carrier,
+      s,
+      providers: const {},
+    );
   }
 
   /// Whether an order relation's [instance] at [carrier] (Lean terms,
@@ -3319,7 +3429,10 @@ final class LeanToIr {
         // Lean 4: `@Membership.mem α γ inst s a` — the collection first.
         // The carrier is the collection's type `γ`.
         return need(5, () {
-          _refuseOperatorInstance(head.name, args[2], arg(1), s);
+          final missed = _membershipMissed(args[2], args[1], arg(1), s);
+          if (missed != null) {
+            throw _Unsupported('$missed: which one is not stated in ProofLang');
+          }
           return IrBinary(IrBinaryOp.mem, arg(4), arg(3));
         });
       case 'OfNat.ofNat':

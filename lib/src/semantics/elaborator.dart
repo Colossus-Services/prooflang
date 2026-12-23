@@ -443,6 +443,9 @@ final class _ModuleElaborator {
       // `≤`, `max` and `min` at a set are its `⊆`, `∪` and `∩` only while no
       // local instance provides them (since 0.132.0).
       setOperatorCompetes: _setOperatorCompetes,
+      // `a ∈ ↑s` is `a ∈ s` only while both are at the one `SetLike` (since
+      // 0.135.0).
+      membershipCompetes: _membershipCompetes,
       searchAgrees: _searchAgrees,
     );
     _locals.clear();
@@ -3818,7 +3821,7 @@ final class _ModuleElaborator {
       return null;
     }
     for (final l in _locals.reversed) {
-      if (l.kind != ContextKind.instance) continue;
+      // However it is bound (since 0.135.0), as in [_setLikeElement].
       final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(l.type)));
       if (head is! IrConst || args.length != 2) continue;
       final extern = env.extern(head.ref);
@@ -3835,6 +3838,33 @@ final class _ModuleElaborator {
     return null;
   }
 
+  /// The element type `A` of [type] when an instance of Mathlib's
+  /// `SetLike(type, A)` is in scope (since 0.135.0), as in its theorems over
+  /// any kind of subobject (`[SetLike S G] [SubgroupClass S G] (K : S)`, `a
+  /// ∈ K`): `SetLike.instMembership` then gives Lean its `∈`. It gives no
+  /// `⊆ ∪ ∩ \`, so apart from [_membershipElement], whose instances come
+  /// first in Lean's search too (this one goes through a global one). The
+  /// latest such instance first; null if none. For [_globalMembershipElement].
+  IrTerm? _setLikeElement(IrTerm type) {
+    // As in [_membershipElement]: a type not known yet matches any instance.
+    if (appSpine(_unifier.whnf(_meta.instantiate(type))).$1 is IrMVar) {
+      return null;
+    }
+    for (final l in _locals.reversed) {
+      // However it is bound: Lean takes any local of a class type as an
+      // instance (`∀ {x: SetLike(S, G)}`, `InvMemClass.inv_mem`'s), though
+      // ProofLang's kind for an implicit one is a variable's.
+      final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(l.type)));
+      if (head is! IrConst || args.length != 2) continue;
+      final extern = env.extern(head.ref);
+      if (extern == null || !extern.isClass || extern.leanName != 'SetLike') {
+        continue;
+      }
+      if (_unifier.unifyReducible(args[0], type)) return args[1];
+    }
+    return null;
+  }
+
   /// The Lean collections with a global `Membership α (C α)` instance
   /// (`Option.instMembership`, `List.instMembership`,
   /// `Array.instMembership`, and since 0.127.0 `Multiset.instMembership`),
@@ -3846,14 +3876,40 @@ final class _ModuleElaborator {
     'Multiset',
   };
 
-  /// Those of [_globalMembershipCollections] with a global `HasSubset (C α)`
-  /// instance too (`List.instHasSubset`, `Multiset.instHasSubset`), by Lean
-  /// name: `l₁ ⊆ l₂` (since 0.130.0). For [_globalSubsetElement].
-  static const _globalSubsetCollections = {'List', 'Multiset'};
+  /// Mathlib's types of subobjects with a global `SetLike` instance, which
+  /// gives them `∈` (since 0.135.0), by Lean name, with the position of the
+  /// type of their elements among their arguments: `Subgroup G`'s `G`,
+  /// `Submodule R M`'s `M`. Not every such type: another is refused as a
+  /// collection until it is listed. For [_globalMembershipElement].
+  static const _setLikeCollections = {
+    'Subsemigroup': 0,
+    'AddSubsemigroup': 0,
+    'Submonoid': 0,
+    'AddSubmonoid': 0,
+    'Subgroup': 0,
+    'AddSubgroup': 0,
+    'Subsemiring': 0,
+    'Subring': 0,
+    'Ideal': 0,
+    'Submodule': 1,
+    'UpperSet': 0,
+    'LowerSet': 0,
+    'TopologicalSpace.Opens': 0,
+    'TopologicalSpace.Closeds': 0,
+    'Sym2': 0,
+  };
+
+  /// Those of [_globalMembershipCollections] with global `HasSubset (C α)`,
+  /// `Union (C α)` and `Inter (C α)` instances too, by Lean name: `l₁ ⊆ l₂`
+  /// (`List.instHasSubset`, `Multiset.instHasSubset`, since 0.130.0), `s ∪
+  /// t` and `s ∩ t` (`Multiset.instUnion`, `Multiset.instInter` and
+  /// Batteries' for `List`, since 0.135.0; they need `DecidableEq α`, which
+  /// Lean checks, as for a `Finset`'s). For [_globalSetOperatorElement].
+  static const _globalSetOperatorCollections = {'List', 'Multiset'};
 
   /// The Lean name of `C` and `α` if [type] is `C(α)` for a constant `C`, an
   /// extern or the prelude's. For [_globalMembershipElement] and
-  /// [_globalSubsetElement].
+  /// [_globalSetOperatorElement].
   ({String? collection, IrTerm argument})? _collectionOf(IrTerm type) {
     final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(type)));
     if (head is! IrConst || args.length != 1) return null;
@@ -3866,25 +3922,33 @@ final class _ModuleElaborator {
   /// Option(α)`, `Function.injective_of_isPartialInv_right`): an extern of
   /// that Lean name, or the prelude's `List`. `Set(α)` if it is `Filter(α)`
   /// (since 0.130.0): a filter's members are sets, Mathlib's `Membership
-  /// (Set α) (Filter α)`. Lean finds the global instance by instance search;
-  /// no local one is needed. Only past [_membershipElement]'s local
-  /// instances, which Lean tries first. For `∈` and `∉` alone
-  /// ([_membershipDomain], and [_requireSet] with `membership`): Lean has no
-  /// `∪ ∩ \` on all of these, and `⊆` only on [_globalSubsetElement]'s.
+  /// (Set α) (Filter α)`. Since 0.135.0 also through `SetLike`: at a local
+  /// instance of it ([_setLikeElement]), or at one of [_setLikeCollections]
+  /// (`x ∈ H` at `H: Subgroup(G)`). Lean finds the global instance by
+  /// instance search; no local one is needed. Only past
+  /// [_membershipElement]'s local instances, which Lean tries first. For
+  /// `∈` and `∉` alone ([_membershipDomain], and [_requireSet] with
+  /// `membership`): Lean has no `\` on these, and `⊆`, `∪` and `∩` only on
+  /// [_globalSetOperatorElement]'s.
   IrTerm? _globalMembershipElement(IrTerm type) {
-    final c = _collectionOf(type);
-    if (c == null) return null;
-    if (c.collection == Prelude.filterType.leanName) return _setOf(c.argument);
-    return _globalMembershipCollections.contains(c.collection)
-        ? c.argument
-        : null;
+    // A type's own `Membership` before any `SetLike`, a local one too:
+    // `SetLike.instMembership` has a low priority in Lean's search (100).
+    if (_collectionOf(type) case (:final collection, :final argument)) {
+      if (collection == Prelude.filterType.leanName) return _setOf(argument);
+      if (_globalMembershipCollections.contains(collection)) return argument;
+    }
+    if (_setLikeElement(type) case final element?) return element;
+    final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(type)));
+    if (head is! IrConst) return null;
+    final position = _setLikeCollections[env.leanName(head.ref)];
+    return position != null && position < args.length ? args[position] : null;
   }
 
-  /// `α` if [type] is `C(α)` for a `C` of [_globalSubsetCollections]. For
-  /// [_requireSet] with `subset`.
-  IrTerm? _globalSubsetElement(IrTerm type) {
+  /// `α` if [type] is `C(α)` for a `C` of [_globalSetOperatorCollections].
+  /// For [_requireSet] with `setOperator`.
+  IrTerm? _globalSetOperatorElement(IrTerm type) {
     final c = _collectionOf(type);
-    return c != null && _globalSubsetCollections.contains(c.collection)
+    return c != null && _globalSetOperatorCollections.contains(c.collection)
         ? c.argument
         : null;
   }
@@ -4027,6 +4091,64 @@ final class _ModuleElaborator {
             (_isUnknownHead(candidate.at) ||
                 appSpine(candidate.at).$1 == appSpine(collection).$1),
       );
+
+  /// Whether a local instance may give `∈` at the collection type
+  /// [collection] another meaning than the `SetLike` that `↑s` is at: the
+  /// [Unifier]'s `membershipCompetes` (since 0.135.0). A local
+  /// `Membership(α, collection)`, which Lean's `∈` takes first
+  /// ([_membershipElement]); or two `SetLike(collection, β)`, a global one
+  /// (`Finset.instSetLike`) included, as `↑s` and `∈` may each be at either,
+  /// by where they were written. So does the type's own `Membership`, a
+  /// list's. A family of them, one at a type still unsolved, or one at a
+  /// type that unfolds (or where [collection] does) may be at any type:
+  /// refused rather than unified, as the unifier that asks is mid-way.
+  bool _membershipCompetes(IrTerm collection) {
+    final (collectionHead, _) = appSpine(_unifier.whnf(collection));
+    bool unfolds(IrTerm head) =>
+        head is IrConst && env.anyUnfolding(head.ref) != null;
+    var setLikes = 0;
+    if (collectionHead is IrConst) {
+      final name = env.leanName(collectionHead.ref);
+      if (_globalMembershipCollections.contains(name) ||
+          name == Prelude.filterType.leanName) {
+        return true;
+      }
+      if (collectionHead.ref == Prelude.finset.ref ||
+          _setLikeCollections.containsKey(name)) {
+        setLikes = 1;
+      }
+    }
+    for (final local in _locals) {
+      if (!_isClassApp(local.type)) continue;
+      var type = _unifier.whnf(_meta.instantiate(local.type));
+      while (type is IrPi) {
+        type = type.body;
+      }
+      final (head, args) = appSpine(type);
+      if (head is! IrConst || args.length != 2) continue;
+      // Neither class is the prelude's.
+      final className = env.extern(head.ref)?.leanName;
+      final at = switch (className) {
+        'Membership' => args[1],
+        'SetLike' => args[0],
+        _ => null,
+      };
+      if (at == null) continue;
+      final (atHead, _) = appSpine(at);
+      final mayBeAtIt =
+          at == collection ||
+          containsMVar(at) ||
+          _isUnknownHead(at) ||
+          unfolds(atHead) ||
+          unfolds(collectionHead) ||
+          // A family over the elements (`(β: Type) → Membership(β, F(β))`).
+          (hasLooseBVars(at) && atHead == collectionHead);
+      if (!mayBeAtIt) continue;
+      if (className == 'Membership') return true;
+      if (++setLikes > 1) return true;
+    }
+    return false;
+  }
 
   /// The local instances that may provide [operatorClass] at [carrier], as
   /// [_competingInstance] describes them, each with its class and the type
@@ -5959,13 +6081,13 @@ final class _ModuleElaborator {
 
   /// The element type of [s], which must be a set. [membership] (`∈`, `∉`)
   /// also accepts Lean's collections with a global `Membership` instance
-  /// ([_globalMembershipElement]), and [subset] (`⊆`) those with a global
-  /// `HasSubset` one ([_globalSubsetElement]).
+  /// ([_globalMembershipElement]), and [setOperator] (`⊆`, `∪`, `∩`) those
+  /// with a global instance of these ([_globalSetOperatorElement]).
   IrTerm _requireSet(
     _Typed s,
     Expr source, {
     bool membership = false,
-    bool subset = false,
+    bool setOperator = false,
   }) {
     var ty = _unifier.whnf(_meta.instantiate(s.type));
     if (ty is IrMVar) {
@@ -5977,7 +6099,7 @@ final class _ModuleElaborator {
         _setElement(ty) ??
         _membershipElement(ty) ??
         (membership ? _globalMembershipElement(ty) : null) ??
-        (subset ? _globalSubsetElement(ty) : null);
+        (setOperator ? _globalSetOperatorElement(ty) : null);
     if (element != null) return element;
     _fail(
       TypeCodes.notASet,
@@ -6291,7 +6413,7 @@ final class _ModuleElaborator {
 
       case BinaryOperator.subset:
         final l = _elab(e.left);
-        _requireSet(l, e.left, subset: true);
+        _requireSet(l, e.left, setOperator: true);
         // The right side has the left's collection type (Set, Finset, List).
         final r = _elab(e.right, expected: _meta.instantiate(l.type));
         return _prop(IrBinary(IrBinaryOp.subset, l.term, r.term, span: s));
@@ -6307,7 +6429,7 @@ final class _ModuleElaborator {
             leftType is! IrMVar &&
             _setElement(leftType) == null &&
             _hasSDiffInstance(leftType))) {
-          _requireSet(l, e.left);
+          _requireSet(l, e.left, setOperator: e.op != BinaryOperator.setMinus);
         }
         // Both operands and the result share the left's collection type.
         final collectionType = _meta.instantiate(l.type);

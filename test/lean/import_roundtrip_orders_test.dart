@@ -44,8 +44,8 @@ void main() {
     'Mathlib.Order.SuccPred.Basic': (theorems: 239, definitions: 0),
     // `lattice`'s body states `IsSimpleOrder.linearOrder`, which is not
     // registered as an instance: left to search, the module failed in Lean.
-    // 4 refused: `SetLike.covBy_iff`, its primed form, `isAtom_iff` and
-    // `isCoatom_iff` (`∈` where two instances may provide it).
-    'Mathlib.Order.Atoms': (theorems: 177, definitions: 3),
+    // 177 before 0.135.0: `SetLike.covBy_iff`, its primed form, `isAtom_iff`
+    // and `isCoatom_iff`, whose order was taken for a rival of their `∈`.
+    'Mathlib.Order.Atoms': (theorems: 181, definitions: 3),
   });
 }

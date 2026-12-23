@@ -260,6 +260,13 @@ final class Unifier {
   final bool Function(IrTerm collection, String operatorClass)?
   setOperatorCompetes;
 
+  /// Whether a local instance may give `∈` at the collection type
+  /// [collection] another meaning than its `SetLike`'s, by which `a ∈ ↑s` is
+  /// `a ∈ s` (since 0.135.0): a local `Membership`, or a second `SetLike`,
+  /// of which `↑s` may be at the other. Supplied by the elaborator from its
+  /// locals; null (the IR validator) is no. For [_coercedCollection].
+  final bool Function(IrTerm collection)? membershipCompetes;
+
   /// Whether Lean's search takes for an instance of [instanceClass] (a Lean
   /// name, `Preorder`) at [carrier] left to it (`_` in `Preorder.toLE _`)
   /// the one it takes for [operatorClass]'s operator there (since 0.129.0).
@@ -283,6 +290,7 @@ final class Unifier {
     this.typeOfTerm,
     this.competingInstance,
     this.setOperatorCompetes,
+    this.membershipCompetes,
     this.searchAgrees,
   });
 
@@ -492,6 +500,14 @@ final class Unifier {
     // `max` at `OrderDual(α)` is not `max` at `α` (since 0.103.0,
     // [_dualParityDiffers]), though the type arguments unify by unfolding.
     if (_dualParityDiffers(x, y)) return false;
+    // `a ∈ ↑s` against `a ∈ ?t`, `?t` no set (since 0.135.0): `a ∈ s`, which
+    // the structural comparison would take for `?t := ↑s`.
+    if (_coercedMembershipAgainst(x, y) case final read?) {
+      return _unify(read, y);
+    }
+    if (_coercedMembershipAgainst(y, x) case final read?) {
+      return _unify(x, read);
+    }
     final mark = meta.assignmentCount;
     if (_structural(x, y)) return true;
     // The fallbacks below (since 0.65.0) each start from the state before
@@ -1170,6 +1186,12 @@ final class Unifier {
   /// `f(a) ∈ SetRange(f)` is `∃ y: f(y) = f(a)`), and a `Set` class
   /// operation is its defining predicate ([_memberOfSetOperation]), as
   /// Lean unfolds both at default transparency.
+  ///
+  /// Since 0.135.0 `a ∈ ↑s`, the coercion `SetLike.coe` of a finite set, a
+  /// subgroup or the like to a set, is `a ∈ s`: Mathlib's
+  /// `SetLike.instMembership` is defined so (`SetLike.mem_coe` is
+  /// `Iff.rfl`). Only at an instance left to search, which is the one `∈`
+  /// takes, unless something in scope competes ([membershipCompetes]).
   IrTerm? _memberOfBuilder(IrTerm t) {
     if (t case IrBinary(
       op: final op && (IrBinaryOp.mem || IrBinaryOp.notMem),
@@ -1179,12 +1201,107 @@ final class Unifier {
       final collection = _headUnfolded(right);
       final p = switch (collection) {
         IrSetOf(bound: null, :final predicate) => instantiate(predicate, left),
-        _ => _memberOfSetOperation(left, collection),
+        _ =>
+          _memberOfSetOperation(left, collection) ??
+              switch (_coercedCollection(collection)) {
+                final s? => IrBinary(IrBinaryOp.mem, left, s),
+                null => null,
+              },
       };
       if (p == null) return null;
       return op == IrBinaryOp.mem ? p : IrUnary(IrUnaryOp.not, p);
     }
     return null;
+  }
+
+  /// `s` when [collection] is `↑s`, Mathlib's `SetLike.coe {A} {B} [SetLike A
+  /// B] (s: A)` at an instance left to search, told by Lean name
+  /// ([leanNameOf]), and nothing in scope gives `∈` at `A` another meaning
+  /// ([membershipCompetes]); null otherwise. `a ∈ ↑s` is then `a ∈ s`. For
+  /// [_memberOfBuilder] and [_coercedCollectionAgainst].
+  IrTerm? _coercedCollection(IrTerm collection) {
+    final (head, args) = appSpine(collection);
+    if (head is! IrConst ||
+        args.length != 4 ||
+        args[2] is! IrHole ||
+        leanNameOf?.call(head.ref) != 'SetLike.coe' ||
+        _binderTypes.any(_givesMembership) ||
+        (membershipCompetes?.call(meta.instantiate(args[0])) ?? false)) {
+      return null;
+    }
+    return args[3];
+  }
+
+  /// Whether a binder of type [type], one [unify] is under, is an instance
+  /// that may give `∈` (`∀ {m: Membership(G, S)}: a ∈ K`), or a family of
+  /// them, at whatever type. [membershipCompetes] knows only the elaborator's
+  /// locals, not these. For [_coercedCollection].
+  bool _givesMembership(IrTerm type) {
+    var t = whnf(type);
+    while (t is IrPi) {
+      t = whnf(t.body);
+    }
+    final (head, _) = appSpine(t);
+    return head is IrConst &&
+        const {'Membership', 'SetLike'}.contains(leanNameOf?.call(head.ref));
+  }
+
+  /// `s` when [collection] is `↑s` ([_coercedCollection]) and [other], the
+  /// collection it is compared with, is unassigned and known to be no `Set`
+  /// (`?t`, made for a parameter `{s: Finset(α)}`,
+  /// `Finset.mem_cons_of_mem`'s): `↑s` is a set, so `?t` cannot be it, and
+  /// the unifier checks no types when it assigns. Null otherwise. For
+  /// [_coercedMembershipAgainst] and [_unifyBounds].
+  IrTerm? _coercedCollectionAgainst(IrTerm collection, IrTerm other) {
+    final t = whnf(other);
+    final type = t is IrMVar ? meta.typeOf(t.id) : null;
+    if (type == null) return null;
+    final known = whnf(meta.instantiate(type));
+    final (head, _) = appSpine(known);
+    final isNoSet = switch (head) {
+      // A synonym may be a `Set`.
+      IrConst(:final ref) => ref != _set && _unfoldableHead(known) == null,
+      // A type variable (`S` of `[SetLike S G]`) is none.
+      IrFVar() => true,
+      // A type not known yet may be one.
+      _ => false,
+    };
+    return isNoSet ? _coercedCollection(whnf(collection)) : null;
+  }
+
+  /// [member] (`a ∈ ↑s`, `a ∉ ↑s`) as `a ∈ s`, `a ∉ s` when [other] is the
+  /// same relation to a collection that cannot be the set `↑s`
+  /// ([_coercedCollectionAgainst]); null otherwise. For [_unify], before the
+  /// structural comparison.
+  IrTerm? _coercedMembershipAgainst(IrTerm member, IrTerm other) {
+    if (member is! IrBinary || other is! IrBinary || member.op != other.op) {
+      return null;
+    }
+    if (member.op != IrBinaryOp.mem && member.op != IrBinaryOp.notMem) {
+      return null;
+    }
+    final s = _coercedCollectionAgainst(member.right, other.right);
+    return s == null ? null : IrBinary(member.op, member.left, s);
+  }
+
+  /// Unifies the bounds of two bounded quantifiers. `∀ x ∈ ↑s` is `∀ x ∈ s`,
+  /// as `x ∈ ↑s` is `x ∈ s`: at once where the other bound is unknown and no
+  /// set ([_coercedCollectionAgainst]), as [_coercedMembershipAgainst] does
+  /// for `∈`, and otherwise once the bounds do not meet as written, as
+  /// [_memberOfBuilder] does. For [_structural].
+  bool _unifyBounds(IrTerm a, IrTerm b) {
+    final mark = meta.assignmentCount;
+    if (unify(
+      _coercedCollectionAgainst(a, b) ?? a,
+      _coercedCollectionAgainst(b, a) ?? b,
+    )) {
+      return true;
+    }
+    meta.rollback(mark);
+    final uncoercedA = _coercedCollection(whnf(a));
+    final uncoercedB = _coercedCollection(whnf(b));
+    if (uncoercedA == null && uncoercedB == null) return false;
+    return unify(uncoercedA ?? a, uncoercedB ?? b);
   }
 
   /// [t]'s weak-head normal form with what heads it unfolded, as
@@ -1885,7 +2002,7 @@ final class Unifier {
       case (final IrQuant a, final IrQuant b) when a.kind == b.kind:
         return (a.bound == null) == (b.bound == null) &&
             unify(a.binder.type, b.binder.type) &&
-            (a.bound == null || unify(a.bound!, b.bound!)) &&
+            (a.bound == null || _unifyBounds(a.bound!, b.bound!)) &&
             _under(a.binder.type, b.binder.type, () => unify(a.body, b.body));
       // An unbounded `∀` is Lean's Π, as a theorem's `(b: T) → P` is
       // (since 0.65.0: `LeftInverse g f` unfolds to the one, and

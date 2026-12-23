@@ -272,10 +272,10 @@ void main() {
     // (`insert_symm_apply_inl`, `_inr`).
     // 91 since 0.103.0: two proofs of one proposition meet, and an
     // argument whose declared type is a synonym is ascribed at a variable
-    // implicit too (`sigmaPreimageEquiv_symm_apply_fst`, `_snd_coe`). Not
-    // (2): `rangeSplittingImageEquiv`'s, `∈` at an instance built from the
-    // arguments.
-    'Mathlib.Logic.Equiv.Set': (theorems: 91, definitions: 10),
+    // implicit too (`sigmaPreimageEquiv_symm_apply_fst`, `_snd_coe`). 93
+    // since 0.135.0: `rangeSplittingImageEquiv`'s, `∈` at an instance its
+    // collection's type fixes.
+    'Mathlib.Logic.Equiv.Set': (theorems: 93, definitions: 10),
     // Since 0.90.0 (0.88.0 imported 152 of its theorems): as Equiv.Set
     // (`setImage`, membership in set operations), and a constant a prelude
     // entry stands for, declared as an extern where it is applied short
