@@ -132,10 +132,11 @@ void main() {
       expect(errorCodes(c), [TypeCodes.notASet.id]);
     });
 
-    test('leaves `∪` and `∩` of lists refused', () {
+    test('leaves `∪` and `∩` of options refused', () {
       for (final op in ['∪', '∩']) {
         final c = compileOne(
-          'theorem t(α: Type(u), l: List(α), m: List(α)): '
+          'extern Option(α: Type(u)) → Type(u) = Option\n'
+          'theorem t(α: Type(u), l: Option(α), m: Option(α)): '
           '(l $op m) = (l $op m)\n',
         );
         expect(errorCodes(c), contains(TypeCodes.notASet.id), reason: op);

@@ -115,6 +115,8 @@ Future<LeanBuildResult> buildLean({
   required IrTerm? Function(ConstRef ref) typeOf,
   required IrStructure? Function(ConstRef ref) structureOf,
   required IrExtern? Function(ConstRef ref) externOf,
+  // As [LeanCodegen.unfoldingOf]: externs' unfoldings alone when not given.
+  IrTerm? Function(ConstRef ref)? unfoldingOf,
   required LeanBuildOptions options,
 }) async {
   final searchCache = options.searchScriptsFrom != null
@@ -129,6 +131,7 @@ Future<LeanBuildResult> buildLean({
       typeOf: typeOf,
       structureOf: structureOf,
       externOf: externOf,
+      unfoldingOf: unfoldingOf,
       planner: ProofPlanner(),
       extraImports: options.extraImports,
       knownSearchScripts: searchCache.scripts,

@@ -216,6 +216,7 @@ theorem t(ι: Sort(u), inst: Inh(ι), β: ι → Sort(v)): Elim{ι := ι, α := 
         ImportedModule(
           module: 'M',
           externs: m.decls.whereType<IrExtern>().toList(),
+          definitions: m.decls.whereType<IrDefinition>().toList(),
           theorems: [t.withProof(const IrTacticProof('rfl'))],
           hashes: m.hashes,
           problems: const [],
@@ -258,6 +259,17 @@ extern Within({α: Type(u)}, s: Set(α), r: α → Prop) → Prop = Within unfol
 extern Holds({p: Prop}, h: p) → Prop = Holds
 
 theorem t(α: Type, s: Set(α), r: α → Prop, h: Within(s, r), a: α, ha: a ∈ s): Holds(h(ha))
+''');
+      expect(printed, contains('Holds(h(ha))'));
+    });
+
+    test("and of a definition's (0.135.0)", () {
+      final printed = printedBack('''
+definition Within(α: Type, s: Set(α), r: α → Prop) → Prop: ∀ ⦃x: α⦄: x ∈ s → r(x)
+
+extern Holds({p: Prop}, h: p) → Prop = Holds
+
+theorem t(α: Type, s: Set(α), r: α → Prop, h: Within(α, s, r), a: α, ha: a ∈ s): Holds(h(ha))
 ''');
       expect(printed, contains('Holds(h(ha))'));
     });

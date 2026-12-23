@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.134.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.135.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -66,7 +66,7 @@ Version 0.134.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   - Phase 3, Lean 4 code generation and **kernel verification**.
 - **Phase 4, the Lean importer:** theorems, definitions and whole modules,
   universe-polymorphic ones included, each import self-checked, with a
-  Lean → ProofLang → Lean round-trip suite (135 Mathlib modules,
+  Lean → ProofLang → Lean round-trip suite (150 Mathlib modules,
   order, its bounds and extremal elements, intervals, bounded orders,
   orders with a bottom or top added, directed orders, covering, antichains,
   Galois connections, comparison,
@@ -75,14 +75,14 @@ Version 0.134.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   homomorphisms, disjointness and complements, monotonicity,
   Heyting and Boolean algebras, the symmetric difference,
   Boolean theory, equivalences and their constructions, equivalences of
-  `Fin`, embeddings, sets, finite sets, their
+  `Fin`, embeddings, sets, finite sets, multisets, their
   images, products, indexed unions and intersections and functions on
-  them, options, sums, sigma types, successors, atoms, groups and their
-  homomorphisms, ordered monoids and groups, units, divisibility, finite
-  sums and products, parity, congruences, logarithms, square roots, primes,
+  them, options, sums, sigma types, successors, atoms, groups, their
+  homomorphisms, subgroups and the order of an element, ordered monoids
+  and groups, units, divisibility, finite sums and products, parity, congruences, logarithms, square roots, primes,
   binomial coefficients, the totient, filters, topology (neighborhoods,
   closure and continuity, bases, constructions, order and separation),
-  lists, iteration and logic included, 17195
+  lists, iteration and logic included, 19804
   theorems, each
   kernel-verified through the generated Lean).
 - **Phase 5, proof automation:** structured `have` proofs, `calc` chains,

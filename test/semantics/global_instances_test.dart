@@ -46,11 +46,42 @@ ${multiset}theorem t(α: Type, s: Multiset(α)): {x: α | x ∈ s} = {x: α | x 
 theorem u(α: Type, s: Multiset(α)): ∀ b ∈ s: b = b
 '''),
       );
-      // Lean's `∪` there is another instance, not read.
-      final c = compileOne('''
-${multiset}theorem t(α: Type, s: Multiset(α)): s ∪ s = s
-''');
-      expect(errorCodes(c), contains('PL3010'));
+    });
+
+    test('∪ and ∩ at a Multiset and a List (0.135.0)', () {
+      const multiset =
+          'extern Multiset(α: Type(u)) → Type(u) = Multiset '
+          'from Mathlib.Data.Multiset.Defs\n';
+      for (final collection in ['Multiset', 'List']) {
+        expectClean(
+          compileOne(
+            '${multiset}theorem t(α: Type, d: DecidableEq(α), '
+            's: $collection(α), t: $collection(α), a: α): '
+            'a ∈ (s ∪ t) ∩ s ↔ a ∈ (s ∪ t) ∩ s\n',
+          ),
+        );
+        // Lean has no `\` at a multiset, and a list's is Mathlib's alone.
+        expect(
+          errorCodes(
+            compileOne(
+              '${multiset}theorem t(α: Type, s: $collection(α)): '
+              '(s \\ s) = s\n',
+            ),
+          ),
+          contains('PL3010'),
+          reason: collection,
+        );
+      }
+      // Both sides are of one collection.
+      expect(
+        errorCodes(
+          compileOne(
+            '${multiset}theorem t(α: Type, s: Multiset(α), l: List(α)): '
+            '(s ∪ l) = s\n',
+          ),
+        ),
+        contains('PL3001'),
+      );
     });
 
     test('a set image over a collection that is no set is refused '

@@ -127,6 +127,7 @@ abstract base class _LeanCommand extends SourceCommand {
     typeOf: (r) => c.environment[r]?.type,
     structureOf: c.environment.structure,
     externOf: c.environment.extern,
+    unfoldingOf: c.environment.anyUnfolding,
     options: LeanBuildOptions(
       outputDir: leanOutputDir(c.graph.root),
       sharedPackages: mathlib?.packagesDir,
@@ -496,6 +497,7 @@ final class CompileCommand extends _LeanCommand {
       typeOf: (r) => c.environment[r]?.type,
       structureOf: c.environment.structure,
       externOf: c.environment.extern,
+      unfoldingOf: c.environment.anyUnfolding,
       planner: ProofPlanner(),
       extraImports: c.graph.config?.leanImports ?? const [],
     );
@@ -681,6 +683,7 @@ final class ExplainCommand extends _LeanCommand {
       typeOf: (r) => c.environment[r]?.type,
       structureOf: c.environment.structure,
       externOf: c.environment.extern,
+      unfoldingOf: c.environment.anyUnfolding,
       planner: ProofPlanner(),
     );
     LeanModuleOutput? generated;

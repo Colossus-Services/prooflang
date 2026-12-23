@@ -86,8 +86,7 @@ ImportOutcome importAndCheck(
       projectionOf: c.environment.projection,
     ),
     reducible: imported.reducible,
-    unfoldingOf: (ref) =>
-        c.environment.unfolding(ref) ?? c.environment.definitionUnfolding(ref),
+    unfoldingOf: c.environment.anyUnfolding,
   );
   for (final d in [
     ...imported.externs,

@@ -194,23 +194,21 @@ final class Environment {
   IrTerm? definitionUnfolding(ConstRef ref) {
     final d = _consts[ref]?.decl;
     if (d is! IrDefinition || d.recursive || d.mutual) return null;
-    if (_holesCache[ref] ??= _hasHole(d.value)) return null;
+    if (_holesCache[ref] ??= holdsHole(d.value)) return null;
     return _closed(ref, d.params, d.value);
   }
+
+  /// What [ref] unfolds to by either: an extern's or prelude entry's
+  /// [unfolding], or a definition's ([definitionUnfolding]). What the
+  /// elaborator reads the type of an applied local through; for the code
+  /// generator, which must agree, and the importer's self-check.
+  IrTerm? anyUnfolding(ConstRef ref) =>
+      unfolding(ref) ?? definitionUnfolding(ref);
 
   /// Whether each definition's value holds a hole, by constant, for
   /// [definitionUnfolding]: computed once, as the unifier asks at every
   /// failed attempt.
   final Map<ConstRef, bool> _holesCache = {};
-
-  /// Whether [t] holds an `IrHole`. For [definitionUnfolding].
-  static bool _hasHole(IrTerm t) {
-    var found = false;
-    visitTerm(t, (x, _) {
-      if (x is IrHole) found = true;
-    });
-    return found;
-  }
 
   /// [value] closed over [params] (`λ params, value`), cached by [ref] in
   /// [_unfoldingsCache]. For [unfolding] and [definitionUnfolding].

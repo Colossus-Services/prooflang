@@ -14,9 +14,11 @@ import 'roundtrip_suite.dart';
 /// 0.133.0.
 void main() {
   roundTripSuite(const {
-    // 1 refused: `image_coe_mem_of_mem_comap`. `Filter.monad` is an extern,
-    // not a definition, as `Filter.lawfulMonad` gives it as an instance.
-    'Mathlib.Order.Filter.Map': (theorems: 196, definitions: 0),
+    // `Filter.monad` is an extern, not a definition, as `Filter.lawfulMonad`
+    // gives it as an instance. 196 before 0.135.0:
+    // `image_coe_mem_of_mem_comap`, membership at an instance its
+    // collection's type fixes.
+    'Mathlib.Order.Filter.Map': (theorems: 197, definitions: 0),
     'Mathlib.Order.Filter.Tendsto': (theorems: 68, definitions: 0),
     // 5 refused: a `FilterBasis`'s members.
     'Mathlib.Order.Filter.Bases.Basic': (theorems: 130, definitions: 1),

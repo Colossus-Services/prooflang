@@ -606,10 +606,21 @@ How the parser decides ambiguous forms:
   `Array(α)` and (since 0.127.0) `Multiset(α)`, whose global instances Lean
   finds itself. Since 0.130.0 they work on a filter too, whose members are
   sets (`s ∈ f` at `s: Set(α)`, `f: Filter(α)`), and `⊆` works between two
-  lists or two multisets. A list's constructors are `nil` and `cons`, or since 0.127.0
-  by their qualified names, `List.cons(a, List.nil)`. `\` also works on a type with an `SDiff` instance in
-  scope, and pointwise on a function type whose codomain has one (Lean's
+  lists or two multisets, as `∪` and `∩` do since 0.135.0 (at a type with
+  decidable equality, which Lean checks). A list's constructors are `nil` and
+  `cons`, or since 0.127.0 by their qualified names, `List.cons(a,
+  List.nil)`. `\` also works on a type with an `SDiff` instance in scope, and
+  pointwise on a function type whose codomain has one (Lean's
   `Pi.instSDiff`): `(x \ y)(i) = x(i) \ y(i)`.
+- **Subobjects.** Since 0.135.0 `∈` and bounded binders work through
+  Mathlib's `SetLike`: on a type with an instance of it in scope (`K: S` with
+  `i: SetLike(S, G)`, whose elements are of type `G`), and on an extern of
+  one of Mathlib's own such types: `Subsemigroup`, `Submonoid`, `Subgroup`
+  and their additive forms, `Subsemiring`, `Subring`, `Ideal`, `Submodule`
+  (`m ∈ N` at `m: M`, `N: Submodule(R, M)`), `UpperSet`, `LowerSet`,
+  `TopologicalSpace.Opens` and `Closeds`, and `Sym2`. An extern is known by
+  its Lean name. Lean gives these no `⊆`, `∪`, `∩` or `\`, so neither does
+  ProofLang: `H ≤ K` is inclusion.
 - **`|`.** In prefix position, `|` opens an absolute value. In infix position it closes
   one or separates a set builder. Since `|` is never a binary operator, the reading
   is unambiguous: `{x ∈ S | |x| > 1}` parses as intended.

@@ -1,3 +1,38 @@
+## 0.135.0
+
+Subgroups and multisets: the 136th to 150th modules, 19804 theorems across 150
+modules (17195 across 135), each verified by Lean.
+
+- **`∈` works on subgroups and the like**, `x ∈ H` and `∀ x ∈ H: …`, through
+  Mathlib's `SetLike`: at a type with an instance of it in scope (`K: S` with
+  `i: SetLike(S, G)`), and at an extern of `Subsemigroup`, `Submonoid`,
+  `Subgroup` and their additive forms, `Subsemiring`, `Subring`, `Ideal`,
+  `Submodule`, `UpperSet`, `LowerSet`, `TopologicalSpace.Opens` and
+  `Closeds`, and `Sym2`. An instance of `Membership` or `SetLike` counts
+  however it is bound.
+- **`∪` and `∩` work on multisets and lists**, as `⊆` does.
+- **`x ∈ ↑s` is `x ∈ s`**, for the coercion of a finite set, a subgroup or the
+  like to a set, as Mathlib defines it. An unknown finite set is then `s`, not
+  the set `↑s`.
+- **An import refuses `∈` only beside a true rival** (the importer): another
+  `Membership` or `SetLike` at the collection's type. An order there was taken
+  for one, and `∈` was refused at an instance the collection's own type fixes.
+  A second `Membership` was not seen, and is.
+- **A proof of a definition that unfolds to `∀ ⦃x⦄, …` is applied without
+  `x`** in the generated Lean too, `h(hx)` as `@h x hx`: an extern's was since
+  0.134.0, and a definition's failed in Lean.
+- **Fifteen modules join the round-trip suite**, 2576 theorems and 40
+  definitions, and ten of those already there gain 33 theorems. 87
+  declarations are refused (`doc/roadmap.md` lists why):
+  - multisets, of `Mathlib.Data.Multiset`: `ZeroCons`, 99 theorems, `AddSub`,
+    83, `MapFold`, 77, `UnionInter`, 73, `Filter`, 74, and `Bind`, 68;
+  - `Mathlib.Data`: `Set.Card`, 261, `Finset.Sups`, 178, and `Finset.NAry`,
+    96;
+  - groups, of `Mathlib.Algebra.Group`: `Subgroup.Defs`, 141,
+    `Subgroup.Basic`, 290, `Subgroup.Lattice`, 155, and
+    `Submonoid.Operations`, 330; of `Mathlib.GroupTheory`: `OrderOfElement`,
+    360, and `Index`, 291.
+
 ## 0.134.0
 
 Topological spaces: the 121st to 135th modules, 17195 theorems across 135

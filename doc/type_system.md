@@ -175,6 +175,15 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     operation is read only when its left operand is so shown to be a
     `Set`, or is a set builder or another such operation. Under a binder,
     where no such type is known, it is not read.
+    Since 0.135.0 `a ∈ ↑s`, the coercion of a finite set, a subgroup or the
+    like to a set (`SetLike.coe` at an instance left to search), is `a ∈ s`,
+    as Mathlib defines `∈` there (`SetLike.mem_coe` is `Iff.rfl`). Against
+    `a ∈ ?t`, with `?t` known to be no set (made for a parameter `{t:
+    Finset(α)}`), it is read so at once: `?t` is `s`, not the set `↑s`; so
+    are `a ∉ ↑s` and the bound of `∀ x ∈ ↑s`. Not while a local
+    `Membership`, or a second `SetLike`, is at the type of `s` (or bound
+    inside the terms compared): `∈` there may be at another instance than
+    `↑s`.
   - (Since 0.78.0) *Negation*: `¬p` is `p → False` (Lean's `Not`), so a
     hypothesis `h: p → False` meets `¬p`, and the converse.
 
@@ -216,7 +225,12 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   with `s` neither a set nor a Finset are accepted when an instance of
   Lean's `Membership(α, T)` (an `extern class`) with `T` the type of `s` is
   in scope; `a` is then of type `α`. Lean finds the same instance for `∈`.
-  A collection whose type is not known yet picks no instance.
+  A collection whose type is not known yet picks no instance. Since 0.135.0
+  an instance counts however it is bound (`∀ {i: Membership(α, T)}`), as
+  Lean takes any local of a class type. After these come a list's, a
+  multiset's, an option's, an array's or a filter's own instance, then one of
+  Mathlib's `SetLike(T, α)` in scope, then its global ones
+  (`language_spec.md` §5.2), in the order Lean's search tries them.
 - **Instances of propositions and families of instances** (since 0.71.0).
   A binder whose type is a class's is an instance even when the class is a
   proposition (`h: Fact(p)`, `Nonempty(α)`), and when the class is at the

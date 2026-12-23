@@ -20,8 +20,9 @@ void main() {
     // Its theorems are named `infix`, `prefix` and `suffix`, words of Lean's.
     // 2 refused: an element at an index, and an iterate.
     'Mathlib.Data.List.Chain': (theorems: 82, definitions: 0),
-    // 6 refused, about `∪` and `∩` of lists and an element at an index.
-    'Mathlib.Data.List.Nodup': (theorems: 71, definitions: 0),
+    // 4 refused, about an element at an index and a list's tail. 71 before
+    // 0.135.0: `∪` and `∩` of lists.
+    'Mathlib.Data.List.Nodup': (theorems: 73, definitions: 0),
     // 8 refused, about an element at an index and the empty list.
     'Mathlib.Data.List.Rotate': (theorems: 88, definitions: 0),
     'Mathlib.Order.Filter.Extr': (theorems: 155, definitions: 6),
