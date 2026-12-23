@@ -85,6 +85,35 @@ proof plain: by: exact h
     },
   );
 
+  // `finsetSum` and `finsetProd` (since 0.132.0) with, and short of, their
+  // arguments: without them Lean's term was read as another constant.
+  group('offline verification, big operators by name', skip: f.skip, () {
+    f.certifiedProject('''
+module Off
+
+theorem applied(s: Finset(ℕ), f: ℕ → ℕ): finsetSum(s, f) = ∑ x ∈ s: f(x)
+proof applied: by: rfl
+
+theorem bare(op: Finset(ℕ) → (ℕ → ℕ) → ℕ, h: op = finsetSum): op = finsetSum
+proof bare: by: exact h
+
+theorem partly(s: Finset(ℕ), op: (ℕ → ℕ) → ℕ, h: op = finsetProd(s)): op = finsetProd(s)
+proof partly: by: exact h
+
+theorem ascribed(s: Finset(ℕ), h: Injective((finsetSum(s): (ℕ → ℕ) → ℕ))): Injective((finsetSum(s): (ℕ → ℕ) → ℕ))
+proof ascribed: by: exact h
+''', 4);
+
+    // `ascribed`: nothing but the ascription tells Lean what is summed.
+    test('are linked', () async {
+      final r = await f.offlineRecords(f.tmp.path);
+      for (final name in ['applied', 'bare', 'partly', 'ascribed']) {
+        expect(r[name]!['link'], 'hash', reason: '${r[name]}');
+        expect(r[name]!['status'], 'verified', reason: '${r[name]}');
+      }
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  });
+
   // The prelude's filters (since 0.130.0): `nhds` at one of two topologies,
   // which Lean's statement cannot tell from search's, and `finsetFilter`
   // short of its arguments, whose Lean term has a decidability instance

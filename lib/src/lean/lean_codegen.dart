@@ -2285,7 +2285,11 @@ final class _ModuleWriter {
   /// [_term]'s applications.
   IrTerm? _ascriptionOf(IrTerm t) {
     final (head, args) = appSpine(t);
-    if (head is! IrConst || args.isEmpty || gen.externOf(head.ref) == null) {
+    // A big operator short of its function too (since 0.132.0): `Finset.sum
+    // s` alone leaves Lean the summands' type, and its instance, unknown.
+    if (head is! IrConst ||
+        args.isEmpty ||
+        (gen.externOf(head.ref) == null && !Prelude.isBigOperator(head.ref))) {
       return null;
     }
     final type = gen.typeOf(head.ref);

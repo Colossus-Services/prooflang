@@ -440,6 +440,9 @@ final class _ModuleElaborator {
       // An operator's form meets the operator only at the instance search
       // finds (since 0.102.0).
       competingInstance: _competingInstance,
+      // `≤`, `max` and `min` at a set are its `⊆`, `∪` and `∩` only while no
+      // local instance provides them (since 0.132.0).
+      setOperatorCompetes: _setOperatorCompetes,
       searchAgrees: _searchAgrees,
     );
     _locals.clear();
@@ -4010,6 +4013,21 @@ final class _ModuleElaborator {
         operatorClass,
       ).any((candidate) => candidate.local.fvar.id != root?.id);
 
+  /// Whether a local instance may provide [operatorClass] at [collection],
+  /// a set or finite set type: the [Unifier]'s `setOperatorCompetes` (since
+  /// 0.132.0). One at that very type ([_competingInstance]), or a family
+  /// that may be at it: at any type (`(β: Type) → LE(β)`), or at every set
+  /// (`(β: Type) → LE(Set(β))`). One at a component (`LE(α)`) does not
+  /// count: a set's order is not built from its elements'.
+  bool _setOperatorCompetes(IrTerm collection, String operatorClass) =>
+      _competingInstance(null, collection, operatorClass) ||
+      _componentInstances(collection, operatorClass).any(
+        (candidate) =>
+            candidate.family &&
+            (_isUnknownHead(candidate.at) ||
+                appSpine(candidate.at).$1 == appSpine(collection).$1),
+      );
+
   /// The local instances that may provide [operatorClass] at [carrier], as
   /// [_competingInstance] describes them, each with its class and the type
   /// it is at. For [_competingInstance] and [_searchAgrees].
@@ -4051,7 +4069,8 @@ final class _ModuleElaborator {
   /// at `α × α`, which Lean's `Prod.instLE` takes), and families of them
   /// (`(i: ι) → LE(π(i))`, at `π(j)` or `(i: ι) → π(i)`), told by the head
   /// of the type they are at. Not those at [carrier] itself
-  /// ([_operatorInstances]). For [_searchAgrees].
+  /// ([_operatorInstances]). For [_searchAgrees] and
+  /// [_setOperatorCompetes].
   Iterable<({IrTerm at, bool family})> _componentInstances(
     IrTerm carrier,
     String operatorClass,

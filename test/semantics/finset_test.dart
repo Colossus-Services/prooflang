@@ -50,6 +50,32 @@ void main() {
     expectClean(c);
   });
 
+  group('finsetProd(s, f) and finsetSum(s, f) (0.132.0)', () {
+    test('take a function that is no λ', () {
+      expectClean(
+        compileOne(
+          'theorem t(s: Finset(ℕ), f: ℕ → ℕ): finsetSum(s, f) = finsetSum(s, f)\n'
+          'proof t: by: rfl\n'
+          'theorem u(s: Finset(ℕ), f: ℕ → ℤ): '
+          'finsetProd(s, f) = finsetProd(s, f)\n'
+          'proof u: by: rfl\n',
+        ),
+      );
+    });
+
+    test('at a λ are the notation, with its hash', () {
+      for (final (symbol, name) in [('∏', 'finsetProd'), ('∑', 'finsetSum')]) {
+        expect(
+          hashOf('theorem t: $name(range(3), (λ i: ℕ ↦ i)) = 0\n', 't'),
+          hashOf('theorem t: ($symbol i ∈ range(3): i) = 0\n', 't'),
+        );
+      }
+      // The references every such hash holds stay the symbols.
+      expect(Prelude.bigProd.ref, const ConstRef.std('∏'));
+      expect(Prelude.bigSum.ref, const ConstRef.std('∑'));
+    });
+  });
+
   group('finsetFilter(p, s) (0.130.0)', () {
     const builder =
         'theorem t(s: Finset(ℕ)): {x ∈ s | x > 1} = {x ∈ s | x > 1}\n';

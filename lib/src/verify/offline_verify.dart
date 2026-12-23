@@ -179,11 +179,6 @@ OfflineVerification verifyOffline({
     typeOf,
     projectionOf: projectionOf,
   );
-  linker.hasCollectionInstance = modules.any(
-    (m) => m.decls.whereType<IrInstance>().any(
-      (d) => ir.referencedConstants(d.target).any(_collectionTypes.contains),
-    ),
-  );
   // An extern of a polymorphic constant ProofLang knows (since 0.36.0,
   // [polymorphicExterns]: `extern Sup(S: Set(ℝ)) → ℝ = sSup`): the
   // certificate states `@SupSet.sSup ℝ Real.instSupSet S`, which converts
@@ -1189,11 +1184,6 @@ final class _StatementLinker {
     return linked ? _Link.hash : _Link.mismatch;
   }
 
-  /// Whether the project declares an instance at a set or finite set type
-  /// (`instance … : LE(Set(ℕ))`), which a plain `≤` there may then mean:
-  /// [_linksInSetNotation] never links one. Filled by [verifyOffline].
-  bool hasCollectionInstance = false;
-
   /// Whether the certified declaration, converted back as [read] (its set
   /// operators read as `⊆`, `∪`, `∩`), means [ours] once both write a set's
   /// or a finite set's `≤`, `max` and `min` as those operators (since
@@ -1218,7 +1208,6 @@ final class _StatementLinker {
     IrDecl? Function() convertPlain,
     IrDecl ours,
   ) {
-    if (hasCollectionInstance) return false;
     final meaning = _hasher.hashDecl(read);
     if (_hashInSetNotation(ours) != meaning) return false;
     final plain = convertPlain();

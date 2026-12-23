@@ -1,3 +1,35 @@
+## 0.132.0
+
+Finite sums and products, and the natural numbers' functions: the 88th to
+103rd modules, 13719 theorems across 103 modules (12485 across 87), each
+verified by Lean.
+
+- **An import writes `∏ x ∈ s: f(x)` and `∑ x ∈ s: f(x)`** (the importer's
+  printer) for Lean's `Finset.prod` and `Finset.sum`. They had no spelling
+  that parsed, and one such theorem kept its whole module from importing.
+- **`finsetProd(s, f)` and `finsetSum(s, f)`** name the same at a function
+  that is no λ, which the notation cannot write. At a λ they are the
+  notation, with its semantic hash. Without their function
+  (`(finsetSum(s): (ℕ → ℕ) → ℕ)`) they keep their type in the generated
+  Lean, which could not infer it.
+- **A sum at one of two instances is not imported** (the importer): beside a
+  second `AddCommMonoid(M)`, `∑ x ∈ s: f(x)` does not tell which one it sums
+  with, so a theorem that the two sums agree would have read as `a = a`.
+- **`s ≤ t` is not taken for `s ⊆ t` beside a family of orders** (the type
+  checker), `o: (β: Type) → LE(β)`, as beside one of those sets since
+  0.131.0.
+- **Sixteen modules join the round-trip suite**, 1234 theorems and 8
+  definitions, with 43 theorems refused (`doc/roadmap.md` lists why):
+  - finite sums and products, of `Mathlib.Algebra`:
+    `BigOperators.Group.Finset.Basic`, 283 theorems,
+    `Order.BigOperators.Group.Finset`, 178, `BigOperators.Ring.Finset`, 36,
+    and `BigOperators.Intervals`, 55; and `Data.Nat.Choose.Sum`, 16;
+  - natural numbers: `Mathlib.Data.Nat.Totient`, 44, `Nat.GCD.Basic`, 57,
+    `Nat.Prime.Basic`, 55, `Nat.Choose.Basic`, 57, and `Nat.Sqrt`, 34;
+  - algebra: `Mathlib.Algebra.Divisibility.Basic`, 55, `Ring.Basic`, 46,
+    `GroupWithZero.Basic`, 80, `Group.Units.Basic`, 146, `Group.Even`, 42,
+    and `Group.Commute.Basic`, 50.
+
 ## 0.131.0
 
 Limits at number types, finite sets offline, and topology: the 80th to 87th
@@ -7,8 +39,9 @@ by Lean.
 - **Limits and continuity at ℕ, ℤ, ℚ, ℝ and ℂ verify in Lean** (the code
   generator): where a module uses `nhds`, `Continuous` or another constant
   that takes a type's topology, the generated file imports the topology of
-  each number type it mentions, and those of pairs and functions. `Tendsto(a, atTop, nhds(L))` at `L: ℝ`
-  failed before, for want of a `TopologicalSpace ℝ`.
+  each number type it mentions, and those of pairs and functions.
+  `Tendsto(a, atTop, nhds(L))` at `L: ℝ` failed before, for want of a
+  `TopologicalSpace ℝ`.
 - **`⊆`, `∪` and `∩` on finite sets link offline**: `verify --offline` took
   a theorem written with them for another statement, as Lean's term is that
   of `≤`, `max` and `min`. Either spelling links now, at a `Set` too, where

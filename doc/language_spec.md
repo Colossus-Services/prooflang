@@ -591,9 +591,11 @@ How the parser decides ambiguous forms:
   binders and `⊆ ∪ ∩ \` work on a `Finset` as on a `Set`, and each keeps its
   operand's type. `{x ∈ S | P}` with S a `Finset` is again a `Finset`
   (Mathlib's `Finset.filter`), and since 0.130.0 `finsetFilter(p, S)` is that
-  filter at a predicate `p` that is no λ. `∏ x ∈ S: f(x)` and `∑ x ∈ S: f(x)` need S to
-  be a `Finset` (`PL3010` otherwise) and map to `Finset.prod` and
-  `Finset.sum`. Set literals `{a, b}` are always `Set`s.
+  filter at a predicate `p` that is no λ. `∏ x ∈ S: f(x)` and
+  `∑ x ∈ S: f(x)` need S to be a `Finset` (`PL3010` otherwise) and map to
+  `Finset.prod` and `Finset.sum`; since 0.132.0 `finsetProd(S, f)` and
+  `finsetSum(S, f)` are those at a function `f` that is no λ. Set
+  literals `{a, b}` are always `Set`s.
 - **Images.** `{f(x) | x ∈ S}` is Mathlib's `Set.image` (or `Finset.image`
   for a `Finset` S). Since 0.89.0 the same constants are also functions,
   `setImage(f, s)` and `finsetImage(f, s)`, for an image of a function

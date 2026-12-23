@@ -1022,6 +1022,28 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Topology.NhdsWithin`, 6 about membership at a subtype's coercion and 2
   with `inferInstance`.
 
+**Done in 0.132.0:**
+- An import writes Lean's `Finset.prod` and `Finset.sum` as `∏ x ∈ s: f(x)`
+  and `∑ x ∈ s: f(x)`, and by name at a function that is no λ
+  (`finsetProd(s, f)`, `finsetSum(s, f)`).
+- The 88th to 103rd modules: `Algebra.BigOperators.Group.Finset.Basic` (283
+  theorems), `Algebra.Order.BigOperators.Group.Finset` (178),
+  `Algebra.BigOperators.Ring.Finset` (36), `Algebra.BigOperators.Intervals`
+  (55), `Data.Nat.Choose.Sum` (16), `Data.Nat.Totient` (44),
+  `Data.Nat.GCD.Basic` (57), `Data.Nat.Prime.Basic` (55),
+  `Data.Nat.Choose.Basic` (57), `Data.Nat.Sqrt` (34),
+  `Algebra.Divisibility.Basic` (55), `Algebra.Ring.Basic` (46),
+  `Algebra.GroupWithZero.Basic` (80), `Algebra.Group.Units.Basic` (146),
+  `Algebra.Group.Even` (42) and `Algebra.Group.Commute.Basic` (50). 13719
+  theorems across 103 modules.
+- Left out, 43: 21 casts of ℕ or ℤ into any ring (`Nat.cast_sum`,
+  `add_pow`), and 4 casts of a term whose type the importer does not find
+  (`Int.alternating_sum_range_choose`); 14 where two instances may provide
+  an operator that cannot state its own (`+`, `*`, `^`, `-`, `|x|`, `0`,
+  `1`); `Finset.prod_eq_fold` and its sum (an instance parameter of a class
+  that cannot be named); `Finset.prod_congr_set` and its sum (read back with
+  another meaning).
+
 **Remaining:**
 - `verify --offline` accepts a limit at ℚ or ℂ only with
   `--trust-elaboration`: their topologies come from a norm, which the
