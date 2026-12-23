@@ -1,0 +1,28 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@Tags(['lean'])
+@TestOn('vm')
+library;
+
+import 'package:test/test.dart';
+
+import 'roundtrip_suite.dart';
+
+/// The round trip ([roundTripSuite]) of the modules on filters, added in
+/// 0.133.0.
+void main() {
+  roundTripSuite(const {
+    // 1 refused: `image_coe_mem_of_mem_comap`. `Filter.monad` is an extern,
+    // not a definition, as `Filter.lawfulMonad` gives it as an instance.
+    'Mathlib.Order.Filter.Map': (theorems: 196, definitions: 0),
+    'Mathlib.Order.Filter.Tendsto': (theorems: 68, definitions: 0),
+    // 5 refused: a `FilterBasis`'s members.
+    'Mathlib.Order.Filter.Bases.Basic': (theorems: 130, definitions: 1),
+    // 10 refused: `atTop` and `atBot` at an interval as a type, and
+    // `atTop_neBot`.
+    'Mathlib.Order.Filter.AtTopBot.Basic': (theorems: 82, definitions: 0),
+    'Mathlib.Order.Filter.Prod': (theorems: 100, definitions: 0),
+  });
+}

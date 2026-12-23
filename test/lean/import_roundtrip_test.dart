@@ -418,8 +418,10 @@ void main() {
     'Mathlib.Data.Set.Lattice.Image': (theorems: 118, definitions: 0),
     // Since 0.119.0, the 32nd module: upper and lower bounds, least and
     // greatest elements, `IsLUB`, `IsGLB`. Every theorem
-    // (`isLeast_sdiff`'s co-Heyting `\` stays `SDiff.sdiff`).
-    'Mathlib.Order.Bounds.Basic': (theorems: 306, definitions: 3),
+    // (`isLeast_sdiff`'s co-Heyting `\` stays `SDiff.sdiff`). 3 definitions
+    // until 0.133.0: `OrderInfSet.chooseTop` and `OrderSupSet.chooseBot`,
+    // which theorems give as instances, are externs since.
+    'Mathlib.Order.Bounds.Basic': (theorems: 306, definitions: 1),
     // Since 0.119.0, the 33rd module: maximal and minimal elements,
     // `NoMaxOrder`. Every theorem written (Lean has 104: 4 generated
     // `inst…` instances of proposition classes, which the exporter leaves
