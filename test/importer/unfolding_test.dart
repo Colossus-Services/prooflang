@@ -1811,6 +1811,64 @@ void main() {
       expect(m.definitions.map((d) => d.ref.name), ['cites']);
     });
 
+    test("a theorem's level its constants tie to a sort is refused "
+        '(0.134.0)', () {
+      // theorem Foo.tied.{r, s} {α : Sort s} (β : Sort r) (a : α) :
+      //   Foo.U.{r, s} α = Foo.U.{r, s} α — as `ContinuousMap.uliftEquiv.
+      // _proof_2`: `ULift(X)` does not say that its universe is `Y`'s, and
+      // Lean generalizes it.
+      final tied = decl(
+        'Foo.tied',
+        'theorem',
+        pi(
+          'α',
+          sort('s'),
+          pi(
+            'β',
+            sort('r'),
+            pi('a', bvar(1), app(c('Eq', ['s']), [sort('s'), uOf(2), uOf(2)])),
+          ),
+          'implicit',
+        ),
+        levels: const ['r', 's'],
+      );
+      // def Foo.citesTied {α} (β) (a : α) : U α = U α := Foo.tied β a
+      final cites = decl(
+        'Foo.citesTied',
+        'definition',
+        pi(
+          'α',
+          sort('s'),
+          pi(
+            'β',
+            sort('r'),
+            pi('a', bvar(1), app(c('Eq', ['s']), [sort('s'), uOf(2), uOf(2)])),
+          ),
+          'implicit',
+        ),
+        value: lam(
+          'α',
+          sort('s'),
+          lam(
+            'β',
+            sort('r'),
+            lam(
+              'a',
+              bvar(1),
+              app(c('Foo.tied', ['r', 's']), [bvar(2), bvar(1), bvar(0)]),
+            ),
+          ),
+          'implicit',
+        ),
+        levels: const ['r', 's'],
+      );
+      final m = convert([cites, trivial], [u, tied]);
+      expect(m.definitions, isEmpty);
+      expect(m.externs.map((e) => e.leanName), isNot(contains('Foo.tied')));
+      // As a theorem of its own it is stated, and Lean checks the proof.
+      expect(convert([tied, trivial], [u]).theorems, hasLength(2));
+    });
+
     test("another constant's such level is left to its use", () {
       // `Foo.up a` (as `PUnit.unit`): its use beside `p`'s binder fixes it.
       final m = convert([theorem('Foo.t', usesUp: true)], [u, up]);

@@ -552,7 +552,7 @@ Map<ConstRef, String> _theoremKeys(
   // Every theorem's key (since 0.70.0 a mutual group's members share one).
   final keys = <ConstRef, String>{};
   // The theorems keyed so far (earlier ones), by the names a proof may
-  // write: the Lean name's last component and the full Lean name.
+  // write: the Lean name's last component and the full Lean name, unquoted.
   final earlier = <(String, String, ConstRef)>[];
   for (var i = 0; i < modules.length; i++) {
     final module = modules[i];
@@ -624,11 +624,14 @@ Map<ConstRef, String> _theoremKeys(
       final texts = [for (final x in group) textOf(x)];
       if (texts.contains(null)) continue;
       final text = texts.join('\n');
-      // The names written: whole tokens, and their dotted components.
+      // The names written: whole tokens, and their dotted components. With
+      // no quotes, as in [earlier] (since 0.134.0): a proof may cite
+      // `theorem «lemma»` as `M.lemma` or `M.«lemma»`.
       final tokens = <String>{
-        for (final token in text.split(
-          RegExp(r"[\s()\[\]{},;:⟨⟩@!←→=+*\-<>]+"),
-        ))
+        for (final token
+            in text
+                .replaceAll(RegExp('[«»]'), '')
+                .split(RegExp(r"[\s()\[\]{},;:⟨⟩@!←→=+*\-<>]+")))
           if (token.isNotEmpty) ...[token, ...token.split('.')],
       };
       final key = digest([
@@ -639,11 +642,7 @@ Map<ConstRef, String> _theoremKeys(
       ]);
       for (final x in group) {
         keys[x.ref] = key;
-        earlier.add((
-          LeanNames.component(x.ref.name),
-          LeanNames.declaration(x.ref),
-          x.ref,
-        ));
+        earlier.add((x.ref.name, LeanNames.inEnvironment(x.ref), x.ref));
       }
     }
   }

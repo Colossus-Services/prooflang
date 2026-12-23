@@ -13,65 +13,159 @@ import 'toolchain.dart';
 /// called `at` or `calc` — which are escaped with Lean's `«…»` quotes.
 abstract final class LeanNames {
   /// Lean 4 keywords and command words that cannot be bare identifiers.
+  ///
+  /// Since 0.134.0 these include the words that are tokens of Lean 4.36.0
+  /// with Mathlib v4.36.0 imported (read from its token table), but those of
+  /// Lean's own development (`builtin_simproc`, `register_option`): Mathlib
+  /// names a theorem `List.IsChain.infix`, whose reprint `theorem infix`
+  /// Lean could not parse. Escaping a word that some file's imports leave
+  /// free is harmless: `«infix»` is the same name.
   static const _reserved = {
     'abbrev',
+    'alias',
     'at',
     'attribute',
     'axiom',
+    'bif',
+    'binder_predicate',
+    'break',
     'by',
+    'by_elab',
     'calc',
+    'catch',
     'class',
+    'coinductive',
+    'coinductive_fixpoint',
+    'continue',
     'decreasing_by',
     'def',
+    'deprecate',
     'deriving',
+    'distTriang',
     'do',
+    'dsimproc',
+    'elab',
+    'elab_rules',
     'else',
     'end',
     'example',
     'exists',
-    'fun',
+    'export',
+    'extends',
+    'finally',
+    'for',
     'forall',
     'from',
+    'fun',
+    'generalizing',
+    'GL',
     'have',
+    'haveI',
+    'hiding',
+    'idbg',
     'if',
     'import',
     'in',
+    'include',
+    'include_str',
     'inductive',
+    'inductive_fixpoint',
+    'inferInstanceAs',
+    'infix',
+    'infixl',
+    'infixr',
+    'initialize',
     'instance',
+    'irreducible_def',
+    'kerodon',
+    'leading_parser',
+    'lemma',
     'let',
+    'letI',
+    'let_expr',
+    'let_fun',
+    'library_note',
     'local',
     'macro',
+    'macro_rules',
     'match',
+    'match_expr',
+    'matches',
+    'max_prec',
+    'meta',
+    'mod_cast',
+    'mut',
     'mutual',
     'namespace',
+    'nat_lit',
+    'no_index',
+    'nofun',
+    'nomatch',
     'noncomputable',
+    'nonrec',
     'notation',
+    'notation3',
     'obtain',
-    'open',
+    'omit',
     'opaque',
+    'open',
+    'over',
     'partial',
-    'private',
-    'protected',
+    'partial_fixpoint',
+    'PiType',
+    'postfix',
     'prefix',
+    'private',
     'Prop',
+    'protected',
+    'public',
+    'recall',
+    'renaming',
+    'repeat',
+    'return',
+    'run_cmd',
+    'run_elab',
+    'run_meta',
+    'says',
+    'scoped',
+    'seal',
     'section',
     'set_option',
     'show',
+    'show_term',
+    'simproc',
+    'sorry',
     'Sort',
+    'stacks',
+    'StateRefT',
     'structure',
+    'sudo',
     'suffices',
     'syntax',
     'termination_by',
     'then',
     'theorem',
-    'Type',
-    'universe',
-    'unsafe',
-    'variable',
-    'where',
-    'with',
-    'λ',
     'this',
+    'throwError',
+    'to',
+    'trailing_parser',
+    'try',
+    'Type',
+    'unif_hint',
+    'universe',
+    'unless',
+    'unsafe',
+    'unseal',
+    'until',
+    'using',
+    'variable',
+    'variables',
+    'whatsnew',
+    'where',
+    'while',
+    'with',
+    'without_expected_type',
+    'λ',
   };
 
   /// One name component, escaped if needed.
@@ -80,6 +174,12 @@ abstract final class LeanNames {
 
   /// A dotted name, escaping each component.
   static String dotted(String name) => name.split('.').map(component).join('.');
+
+  /// [name] as this class writes it, given as Lean prints it in a message:
+  /// Lean quotes only a part that could not be an identifier at all, not a
+  /// reserved word (`Imported.infix`, declared as `Imported.«infix»`).
+  static String fromLeanMessage(String name) =>
+      dotted(name.replaceAll(RegExp('[«»]'), ''));
 
   /// The Lean namespace holding ProofLang module [module]'s declarations.
   static String namespaceOf(String module) => dotted(module);
@@ -108,6 +208,10 @@ abstract final class LeanNames {
   /// name; each part is escaped on its own.
   static String declaration(ConstRef ref) =>
       '${namespaceOf(ref.module)}.${dotted(ref.name)}';
+
+  /// [declaration]'s name in Lean's environment, so in a certificate: with
+  /// no quotes, which only Lean source needs (`N.at`, written `N.«at»`).
+  static String inEnvironment(ConstRef ref) => '${ref.module}.${ref.name}';
 
   /// Lean name of the theorem generated for an instance law obligation.
   static String instanceLaw(ConstRef instance, String law) =>

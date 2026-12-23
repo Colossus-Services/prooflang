@@ -106,11 +106,15 @@ final class ImportPrinter {
         if (e.value != null && e.type is IrSort && !(e.type as IrSort).isProp)
           e.ref,
     };
+    final unfoldings = {
+      for (final e in m.externs) e.ref: ?unfoldingAsFunction(e),
+    };
     return () => _Scope(
       hidden,
       (ref) => types[ref],
       classes.contains,
       synonyms.contains,
+      (ref) => unfoldings[ref],
     );
   }
 
@@ -671,7 +675,11 @@ final class ImportPrinter {
           // A local of a `∀` or Π type led by implicit binders (since
           // 0.79.0: `Psup: ∀ ⦃x, y⦄: P(x) → …` applied to `x y hx hy`):
           // those arguments are filled by the elaborator, so not written.
-          IrBVar(:final index) => _implicitMask(scope.typeOf(index)),
+          IrBVar(:final index) => hiddenArguments(
+            scope.typeOf(index),
+            args.length,
+            scope.unfolding,
+          ),
           _ => const <bool>[],
         };
         // A local's hidden argument is filled by the elaborator only before
@@ -710,13 +718,16 @@ final class ImportPrinter {
         // An eliminator's motive, which no unification infers, by name
         // (since 0.82.0): `EqRec{motive := λ b, h ↦ C(b)}(c, h)`.
         final motive = head is IrConst ? _motive(head.ref, args, scope) : null;
+        final implicits = head is IrConst && stated.isNotEmpty && shown.isEmpty
+            ? _implicitsStatedOtherwise(head.ref, args, scope)
+            : const <NamedArgument>[];
         final callee = stated.isEmpty && motive == null
             ? _callee(head, scope)
             : InstanceArgsExpr(
                 _s,
                 _callee(head, scope),
                 [for (final i in stated) _expr(i, scope)],
-                named: [?motive],
+                named: [?motive, ...implicits],
               );
         if (shown.isEmpty) {
           // Only implicit arguments (`OrderDual.toDual {α}`): ascribed too
@@ -1023,7 +1034,9 @@ final class ImportPrinter {
   Expr _argument(IrTerm head, List<IrTerm> args, int i, _Scope scope) {
     final printed = _expr(args[i], scope);
     if (head is! IrConst) return printed;
-    var type = scope.declaredType(head.ref) ?? Prelude.byRef(head.ref)?.type;
+    final declared =
+        scope.declaredType(head.ref) ?? Prelude.byRef(head.ref)?.type;
+    var type = declared;
     final infos = <BinderInfo>[];
     for (var k = 0; k < i; k++) {
       if (type is! IrPi) return printed;
@@ -1078,6 +1091,15 @@ final class ImportPrinter {
       if ((parameterHead is IrConst &&
               _unfoldsDeclaredSynonym(parameterHead.ref, args[i], scope)) ||
           _synonymDeclaredOtherwise(parameter, args[i], scope)) {
+        try {
+          return AscriptionExpr(_s, printed, _expr(parameter, scope));
+        } on UnprintableIrError {
+          return printed;
+        }
+      }
+      // `FilterNeBot((atTop: Filter(α)))` (since 0.134.0): nothing else
+      // tells its type, as the function of `Tendsto(u, atTop, …)` does.
+      if (Prelude.isAtTop(args[i]) && fixesImplicitAlone(declared!, i)) {
         try {
           return AscriptionExpr(_s, printed, _expr(parameter, scope));
         } on UnprintableIrError {
@@ -1192,20 +1214,42 @@ final class ImportPrinter {
         Canonical.term(parameter) != Canonical.term(declared);
   }
 
-  /// For each binder of [type] read as a function (`∀`, Π, `→`, since
-  /// 0.79.0 applicable alike), whether it is implicit, strict implicit or
-  /// an instance: an argument the elaborator fills, as Lean does, before
-  /// an explicit one (an instance as a hole). For [_expr]'s applications
-  /// of a local.
-  static List<bool> _implicitMask(IrTerm type) {
-    final mask = <bool>[];
-    var t = type;
-    while (true) {
-      final f = t is IrPi ? t : propositionAsFunction(t);
-      if (f is! IrPi) return mask;
-      mask.add(f.binder.info != BinderInfo.explicit);
-      t = f.body;
+  /// The implicit arguments of [ref]'s application to [args], one of
+  /// implicit and instance arguments only, when an instance it states is
+  /// declared at another type than Lean's term has (since 0.134.0):
+  /// `atTop{SubtypePreorder(…), α := SetElem(SetIci(a))}`, whose instance
+  /// is a `Preorder(Subtype(…))`. Read without them, the elaborator takes
+  /// the type from the instance, equal but hashed apart. Empty otherwise,
+  /// and as [_namedImplicits] where one has no spelling. For [_expr]'s
+  /// applications.
+  List<NamedArgument> _implicitsStatedOtherwise(
+    ConstRef ref,
+    List<IrTerm> args,
+    _Scope scope,
+  ) {
+    var type = scope.declaredType(ref) ?? Prelude.byRef(ref)?.type;
+    final named = <NamedArgument>[];
+    var differs = false;
+    for (var i = 0; i < args.length; i++) {
+      if (type is! IrPi) return const [];
+      final b = type.binder;
+      if (b.info == BinderInfo.instance) {
+        if (args[i] is! IrHole) {
+          final parameter = _parameterTypeAt(ref, args, i, scope);
+          differs |=
+              parameter != null &&
+              _declaredOtherwise(parameter, args[i], scope);
+        }
+      } else if (args[i] is! IrHole) {
+        try {
+          named.add(NamedArgument(_s, _id(b.name), _expr(args[i], scope)));
+        } on UnprintableIrError {
+          return const [];
+        }
+      }
+      type = type.body;
     }
+    return differs ? named : const [];
   }
 
   /// [Prelude.instanceForms]' constants → their ProofLang names (`LE.le`
@@ -1599,11 +1643,17 @@ final class _Scope {
   /// proofs need no ascription). For [ImportPrinter._argument].
   final bool Function(ConstRef ref) isSynonym;
 
+  /// What an extern of the module unfolds to, as a function of its
+  /// parameters (since 0.134.0); null when it is opaque, or any other
+  /// constant. For [hiddenArguments].
+  final IrTerm? Function(ConstRef ref) unfolding;
+
   _Scope(
     this.hiddenParameters,
     this.declaredType,
     this.isClass,
-    this.isSynonym, [
+    this.isSynonym,
+    this.unfolding, [
     List<String>? names,
     List<IrTerm>? types,
   ]) : _names = names ?? [],
@@ -1632,6 +1682,7 @@ final class _Scope {
     declaredType,
     isClass,
     isSynonym,
+    unfolding,
     [..._names],
     [..._types],
   );

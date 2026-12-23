@@ -675,6 +675,12 @@ max{f(0)}(a, a) = a
   four prelude names above, or since 0.130.0 `atTop`, `nhds`, `Continuous`
   or `ContinuousAt` (`nhds{t}(x)`, at one of two topologies). Another
   prelude function, or a local, is `PL2017`.
+- **Many instances of one class** (since 0.134.0), as Mathlib's lattice of
+  topologies has them. A parameter `t: ι → TopologicalSpace(α)` is a family
+  whose members search cannot choose between, so it is no instance in Lean
+  (`{t : …}`), and a member is stated: `Continuous{t(i), u}(f)`. The
+  variable of `∀ t ∈ T` and `∃ t ∈ T`, over a set of instances, is an
+  instance inside, as that of `∀ t: TopologicalSpace(α)` is.
 - **Meaning.** An explicit instance is part of the term: `le{i}(a, b)` and
   `a ≤ b` have different semantic hashes, even where search would find `i`.
   Write it where search finds another instance or none: an instance built

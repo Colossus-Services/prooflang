@@ -5,6 +5,7 @@
 import 'package:meta/meta.dart';
 
 import '../ir/ir_decl.dart';
+import '../ir/ir_ops.dart';
 import '../ir/ir_term.dart';
 
 /// What a prelude entry is.
@@ -340,6 +341,15 @@ abstract final class Prelude {
   /// Whether [ref] is `∏` or `∑`.
   static bool isBigOperator(ConstRef ref) =>
       ref == bigProd.ref || ref == bigSum.ref;
+
+  /// Whether [t] is `atTop`, at an instance or not: the prelude's one name
+  /// for a value that no argument tells the type of, so where nothing else
+  /// does it is ascribed it ([fixesImplicitAlone], since 0.134.0). An
+  /// extern of the kind (`atBot`) always is.
+  static bool isAtTop(IrTerm t) {
+    final (head, _) = appSpine(t);
+    return head is IrConst && head.ref == const ConstRef.std('atTop');
+  }
 
   /// `ℕ → … → T` with [arity] natural-number arguments.
   static IrTerm _natFunction(int arity, IrTerm result) {

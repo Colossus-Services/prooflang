@@ -15,11 +15,12 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     // None of this module parsed before 0.132.0: `s.prod f`, at an `f` that
-    // is no λ, had no spelling. 6 refused: `Finset.fold` (2), a truncated
-    // subtraction beside another instance (2) and `prod_congr_set` with its
-    // sum.
+    // is no λ, had no spelling. 283 before 0.134.0, without `prod_congr_set`
+    // and its sum (`Finset.univ` on a set's elements). 4 refused:
+    // `Finset.fold` (2) and a truncated subtraction beside another instance
+    // (2).
     'Mathlib.Algebra.BigOperators.Group.Finset.Basic': (
-      theorems: 283,
+      theorems: 285,
       definitions: 0,
     ),
     // 3 refused: `|∑ …|` beside another instance.

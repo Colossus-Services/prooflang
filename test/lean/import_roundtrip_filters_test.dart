@@ -20,9 +20,9 @@ void main() {
     'Mathlib.Order.Filter.Tendsto': (theorems: 68, definitions: 0),
     // 5 refused: a `FilterBasis`'s members.
     'Mathlib.Order.Filter.Bases.Basic': (theorems: 130, definitions: 1),
-    // 10 refused: `atTop` and `atBot` at an interval as a type, and
-    // `atTop_neBot`.
-    'Mathlib.Order.Filter.AtTopBot.Basic': (theorems: 82, definitions: 0),
+    // 82 before 0.134.0: `atTop` and `atBot` at an interval as a type, and
+    // `atTop` alone, whose type was not written.
+    'Mathlib.Order.Filter.AtTopBot.Basic': (theorems: 92, definitions: 0),
     'Mathlib.Order.Filter.Prod': (theorems: 100, definitions: 0),
   });
 }

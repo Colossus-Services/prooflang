@@ -323,6 +323,74 @@ bool hasUndeterminedImplicit(IrTerm type, int n, {bool resultFixes = false}) {
   return false;
 }
 
+/// For each of the first [count] arguments of a value of type [type], read
+/// as a function (`∀`, Π, `→`, since 0.79.0 applicable alike), whether its
+/// binder is implicit, strict implicit or an instance: one the elaborator
+/// fills, as Lean does. Shorter than [count] where [type] is no function.
+///
+/// Since 0.134.0 through [unfolding] ([unfoldingAsFunction] of a transparent
+/// extern, null for any other constant), as the elaborator reads the type:
+/// `h: SetPairwiseDisjoint(s, f)` is a `∀ ⦃x⦄: x ∈ s → …`, so Lean's `@h x
+/// hx` is `h(hx)`. Nothing is unfolded past the arguments. For the
+/// importer's printer and the Lean code generator, which must agree.
+List<bool> hiddenArguments(
+  IrTerm type,
+  int count,
+  IrTerm? Function(ConstRef ref) unfolding,
+) {
+  final hidden = <bool>[];
+  var t = type;
+  while (hidden.length < count) {
+    final f = t is IrPi ? t : propositionAsFunction(t);
+    if (f is IrPi) {
+      hidden.add(f.binder.info != BinderInfo.explicit);
+      t = f.body;
+      continue;
+    }
+    final (head, args) = appSpine(t);
+    final value = head is IrConst ? unfolding(head.ref) : null;
+    if (value == null) return hidden;
+    // This ends: a recursive extern's unfolding is a `match`, no constant
+    // applied, and any other mentions only earlier definitions.
+    t = betaReduce(args.fold(value, IrApp.new));
+  }
+  return hidden;
+}
+
+/// What [extern] unfolds to, as a function of its parameters; null when it
+/// is opaque. For [hiddenArguments] (since 0.134.0).
+IrTerm? unfoldingAsFunction(IrExtern extern) {
+  final value = extern.value;
+  if (value == null) return null;
+  return extern.params.reversed.fold<IrTerm>(
+    value,
+    (body, p) => IrLam(p.binder, body),
+  );
+}
+
+/// Whether some implicit parameter of the Π type [type] (a constant's) is
+/// fixed by its parameter [i] and by no other (since 0.134.0):
+/// `FilterNeBot`'s `{α}` by `f: Filter(α)`, not `Tendsto`'s by its first
+/// filter, which its function's type gives too. An argument there that does
+/// not say its own type (`atTop`) is then ascribed it, by the importer's
+/// printer and the Lean code generator. Told by reading parameter [i] as an
+/// instance one, which fixes nothing ([hasUndeterminedImplicit]).
+bool fixesImplicitAlone(IrTerm type, int i) {
+  var count = 0;
+  IrTerm withoutParameter(IrTerm t) {
+    if (t is! IrPi) return t;
+    final own = count++;
+    final binder = own == i
+        ? IrBinder(t.binder.name, t.binder.type, info: BinderInfo.instance)
+        : t.binder;
+    return IrPi(binder, withoutParameter(t.body), span: t.span);
+  }
+
+  final others = withoutParameter(type);
+  return hasUndeterminedImplicit(others, count) &&
+      !hasUndeterminedImplicit(type, count);
+}
+
 /// Whether [info] is filled by unification: implicit, or (since 0.77.0)
 /// strict implicit. For [hasUndeterminedImplicit].
 bool _isImplicit(BinderInfo info) =>

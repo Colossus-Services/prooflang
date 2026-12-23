@@ -203,4 +203,78 @@ theorem t(ι: Sort(u), inst: Inh(ι), β: ι → Sort(v)): Elim{ι := ι, α := 
     expectClean(again);
     expect(moduleNamed(again, 'M').hashes[t.ref], m.hashes[t.ref]);
   });
+
+  group('since 0.134.0', () {
+    // The import printer's text of [src]'s one theorem, which must read back
+    // with its hash.
+    String printedBack(String src) {
+      final c = compileOne(src);
+      expectClean(c);
+      final m = moduleNamed(c, 'M');
+      final t = m.decls.whereType<IrTheorem>().single;
+      final printed = const ImportPrinter().print(
+        ImportedModule(
+          module: 'M',
+          externs: m.decls.whereType<IrExtern>().toList(),
+          theorems: [t.withProof(const IrTacticProof('rfl'))],
+          hashes: m.hashes,
+          problems: const [],
+          origins: const {},
+        ),
+      );
+      final again = compileSources({'proj/M.prooflang': printed});
+      expectClean(again);
+      expect(
+        moduleNamed(again, 'M').hashes[t.ref],
+        m.hashes[t.ref],
+        reason: printed,
+      );
+      return printed;
+    }
+
+    test('atTop alone has its type, where nothing else gives it', () {
+      const proper =
+          'extern FilterNeBot({α: Type(u)}, f: Filter(α)) → Prop = '
+          'Filter.NeBot\n\n';
+      expect(
+        printedBack(
+          '${proper}theorem t(α: Type, x: Preorder(α)): '
+          'FilterNeBot((atTop: Filter(α)))\n',
+        ),
+        contains('FilterNeBot((atTop: Filter(α)))'),
+      );
+      // A limit's function gives it.
+      expect(
+        printedBack('theorem t(a: ℕ → ℝ, L: ℝ): Tendsto(a, atTop, nhds(L))\n'),
+        contains('Tendsto(a, atTop, nhds(L))'),
+      );
+    });
+
+    test("a proof of an unfolding's `∀ ⦃x⦄` is applied without x", () {
+      // `h: SetPairwiseDisjoint(s, f)` applied as Lean's `h x hx`.
+      final printed = printedBack('''
+extern Within({α: Type(u)}, s: Set(α), r: α → Prop) → Prop = Within unfolds to ∀ ⦃x: α⦄: x ∈ s → r(x)
+
+extern Holds({p: Prop}, h: p) → Prop = Holds
+
+theorem t(α: Type, s: Set(α), r: α → Prop, h: Within(s, r), a: α, ha: a ∈ s): Holds(h(ha))
+''');
+      expect(printed, contains('Holds(h(ha))'));
+    });
+
+    test("a stated instance's type is named where it is written otherwise", () {
+      // `atTop` on the elements of `s`: its instance is on `Sub(…)`, which
+      // `Elem(s)` unfolds to.
+      final printed = printedBack('''
+extern Sub({α: Type}, p: α → Prop) → Type = Subtype
+
+extern Elem({α: Type}, s: Set(α)) → Type = Set.Elem unfolds to Sub((λ x: α ↦ x ∈ s))
+
+extern SubOrder({α: Type}, a: Preorder(α), p: α → Prop) → Preorder(Sub(p)) = Subtype.preorder
+
+theorem t(α: Type, x: Preorder(α), s: Set(α), β: Type, f: β → Elem(s), l: Filter(β)): Tendsto(f, l, atTop{SubOrder((λ y: α ↦ y ∈ s)), α := Elem(s)})
+''');
+      expect(printed, contains(', α := Elem(s)}'));
+    });
+  });
 }
