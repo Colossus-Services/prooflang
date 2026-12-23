@@ -1068,7 +1068,45 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   private Mathlib theorem; and `Finset.fold_disjiUnion` (an instance
   parameter of a class that cannot be named).
 
+**Done in 0.134.0:**
+- An instance search cannot find is stated: one an operation on instances
+  gives (`t₁ ⊓ t₂`, `⊤`, `⨅ i, t i` of topologies), or a member of a family
+  whose class does not mention its index (`t i`). An instance parameter that
+  is itself a family (`[∀ i, TopologicalSpace (Y i)]`, given `fun i =>
+  generateFrom (g i)`) is checked too.
+- In the generated Lean, such a family is an implicit parameter, and a
+  quantifier over a set of instances types its variable.
+- Every word of Lean 4.36.0's and Mathlib v4.36.0's grammar is quoted as a
+  name, and a quoted name is found by the axiom audit and offline.
+- `atTop` is ascribed its type where nothing else gives it, and a stated
+  instance's implicit is named where the instance's type is written
+  otherwise.
+- A local whose type unfolds to a `∀` with a hidden variable is applied
+  without it. `Finset.disjiUnion`'s theorems are still refused: next they
+  need `x ∈ ↑s` read as `x ∈ s` for a finite set.
+- An extern in `Sort(max(u, v + 1))` is checked at its universes, and an
+  auxiliary theorem that ties two universes is refused.
+- The 121st to 135th modules: of `Topology`, `Bases` (131 theorems),
+  `Constructions` (228), `Inseparable` (168), `Order` (182),
+  `Order.IntermediateValue` (126), `Order.OrderClosed` (184),
+  `Separation.Basic` (186) and `Separation.Hausdorff` (96); of
+  `Order.Filter`, `Extr` (155), `Lift` (71) and `IsBounded` (104); of
+  `Data`, `Fintype.Card` (87), `List.Chain` (82), `List.Nodup` (71) and
+  `List.Rotate` (88). 17195 theorems across 135 modules.
+- Left out, 62: 23 read back with another meaning, most of them about an
+  element of a list at an index, `∪` and `∩` of lists, the empty list and
+  `Quotient`s; 15 about `Fin.cons` and the like, whose numerals are at an
+  instance built from the arguments; 9 at a `∈` whose instance is; 12 where
+  two instances may provide an operator that cannot state its own (`+`, `0`,
+  `1`, `\`, `|x|`, `∈`); 2 that give `inferInstance` (an instance parameter
+  of a class that cannot be named); and one that applies a local to a hidden
+  argument alone (`Fintype.induction_subsingleton_or_nontrivial`).
+
 **Remaining:**
+- a hypothesis whose type is a definition written in ProofLang that unfolds
+  to `∀ ⦃x⦄, …`, applied in a statement (`h(hx)`), is generated without the
+  `@` that Lean needs, and Lean rejects it. An extern's unfolding has it
+  since 0.134.0
 - `verify --offline` accepts a limit at ℚ or ℂ only with
   `--trust-elaboration`: their topologies come from a norm, which the
   library pins do not hold. Pinning them means regenerating the pins over a

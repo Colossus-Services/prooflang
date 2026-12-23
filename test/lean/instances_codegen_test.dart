@@ -1,0 +1,135 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+import 'package:prooflang/prooflang.dart';
+import 'package:test/test.dart';
+
+import '../semantics/support.dart';
+
+/// The Lean text of statements about several instances of one class (since
+/// 0.134.0), as Mathlib's lattice of topologies has them. Lean itself checks
+/// these forms on `Mathlib.Topology.Order` and `Mathlib.Topology.Bases`
+/// (`import_roundtrip_topology_test.dart`).
+void main() {
+  // With [shadows], [source] is warned about, and compiles.
+  String lean(String source, {bool shadows = false}) {
+    final c = compileOne(source);
+    if (shadows) {
+      expect(c.diagnostics.where((d) => d.isError), isEmpty);
+    } else {
+      expectClean(c);
+    }
+    final env = c.environment;
+    return LeanCodegen(
+      typeOf: (r) => env[r]?.type,
+      structureOf: env.structure,
+      externOf: env.extern,
+      planner: ProofPlanner(),
+    ).generate(moduleNamed(c, 'M'), sourcePath: 'M.prooflang').text;
+  }
+
+  test('a family of instances search cannot choose from is `{t : …}`', () {
+    // `[t : ι → TopologicalSpace α]` is an error in Lean: "invalid binder
+    // annotation" for a class whose argument nothing determines.
+    final text = lean(
+      'theorem t(ι: Type, α: Type, t: ι → TopologicalSpace(α), a: α): a = a\n',
+    );
+    expect(text, contains('{t : ι → TopologicalSpace α}'));
+  });
+
+  test('…and one whose class mentions its argument stays an instance', () {
+    final text = lean(
+      'theorem t(ι: Type, X: ι → Type, t: (i: ι) → TopologicalSpace(X(i)), '
+      'i: ι, a: X(i)): a = a\n',
+    );
+    expect(text, contains('[t : '));
+    expect(text, isNot(contains('{t : ')));
+  });
+
+  test('a quantifier over a set of instances types its variable', () {
+    // `∀ t ∈ T, …` leaves `t` a plain variable, which search does not see;
+    // with its class it is an instance in the body.
+    final forAll = lean(
+      'theorem t(α: Type, T: Set(TopologicalSpace(α)), f: α → α): '
+      '∀ t ∈ T: Continuous{t, t}(f)\n',
+    );
+    expect(forAll, contains('∀ t : TopologicalSpace α, t ∈ T → '));
+    final exists = lean(
+      'theorem t(α: Type, T: Set(TopologicalSpace(α)), f: α → α): '
+      '∃ t ∈ T: Continuous{t, t}(f)\n',
+    );
+    expect(exists, contains('∃ t : TopologicalSpace α, t ∈ T ∧ '));
+  });
+
+  test("an extern's universe under `max … (v + 1)` is given", () {
+    // Lean is "stuck at solving universe constraint" on `HasEquiv α`.
+    expect(
+      lean(
+        'extern class HasEquiv(α: Sort(u)) → Sort(max(u, v + 1)) = HasEquiv '
+        'from Init.Core\n',
+      ),
+      contains('HasEquiv.{u, v} α'),
+    );
+    // `max s r =?= max s ?r` it solves; `ULift` declares its levels in the
+    // other order, so written ones would be wrong.
+    expect(
+      lean(
+        'extern ULift(α: Type(s)) → Type(max(s, r)) = ULift from '
+        'Init.Prelude\n',
+      ),
+      isNot(contains('ULift.{')),
+    );
+  });
+
+  test('atTop has its type where nothing else gives it', () {
+    // "typeclass instance problem is stuck" on `Filter.NeBot Filter.atTop`.
+    expect(
+      lean(
+        'extern FilterNeBot({α: Type(u)}, f: Filter(α)) → Prop = '
+        'Filter.NeBot from Mathlib.Order.Filter.Defs\n'
+        'theorem t(α: Type, x: Preorder(α)): '
+        'FilterNeBot((atTop: Filter(α)))\n',
+      ),
+      contains('Filter.NeBot (Filter.atTop : Filter α)'),
+    );
+    // A limit's function gives it.
+    expect(
+      lean('theorem t(a: ℕ → ℝ, L: ℝ): Tendsto(a, atTop, nhds(L))\n'),
+      contains('Filter.Tendsto a Filter.atTop (nhds L)'),
+    );
+  });
+
+  test("a proof of an unfolding's `∀ ⦃x⦄` is applied with `@`", () {
+    // `h a ha`, with every argument, is an error in Lean, which fills `⦃x⦄`.
+    expect(
+      lean('''
+extern Within({α: Type(u)}, s: Set(α), r: α → Prop) → Prop = Within unfolds to ∀ ⦃x: α⦄: x ∈ s → r(x)
+
+extern Holds({p: Prop}, h: p) → Prop = Holds
+
+theorem t(α: Type, s: Set(α), r: α → Prop, h: Within(s, r), a: α, ha: a ∈ s): Holds(h(ha))
+'''),
+      contains('Holds (@h a ha)'),
+    );
+  });
+
+  test('a shadowing variable is primed before it is quoted', () {
+    // `«over»'` is no identifier; `over'` is no reserved word.
+    final text = lean(
+      'theorem t(over: ℕ): ∀ over: ℕ: over = over\n',
+      shadows: true,
+    );
+    expect(text, contains("∀ over' : ℕ, over' = over'"));
+    expect(text, contains('(«over» : ℕ)'));
+  });
+
+  test('a theorem named by a word of Lean or Mathlib is quoted', () {
+    for (final name in ['infix', 'prefix', 'lemma']) {
+      expect(
+        lean('theorem $name(n ∈ ℕ): n = n\n'),
+        contains('theorem «$name»'),
+      );
+    }
+  });
+}

@@ -715,7 +715,8 @@ final class _ModuleWriter {
                 ' ${scope.nameAt(i)}',
           ].join();
           final applied =
-              '${explicitForm ? '@' : ''}${LeanNames.dotted(leanName)}$args';
+              '${explicitForm ? '@' : ''}${LeanNames.dotted(leanName)}'
+              '${_levelsOfSort(params, type)}$args';
           final typeText = _term(type, scope);
           _line('-- extern $name = $leanName');
           _line('example$binders : $typeText :=');
@@ -840,6 +841,12 @@ final class _ModuleWriter {
       final n = scope.push(e.binder.name);
       scope.noteType(n, e.binder.type);
       parts.add(switch (e) {
+        // As Mathlib writes one (since 0.134.0): Lean rejects `[t : ι →
+        // TopologicalSpace α]`. No argument of it is explicit in either
+        // form, so the uses read the same.
+        IrContextEntry(kind: ContextKind.instance)
+            when _isUnsearchableFamily(e.binder.type) =>
+          '{$n : $type}',
         IrContextEntry(kind: ContextKind.instance) => '[$n : $type]',
         IrContextEntry(binder: IrBinder(info: BinderInfo.implicit)) =>
           '{$n : $type}',
@@ -847,6 +854,61 @@ final class _ModuleWriter {
       });
     }
     return parts.isEmpty ? '' : ' ${parts.join(' ')}';
+  }
+
+  /// The universe arguments (`.{u, v}`) an extern's signature check gives
+  /// its constant, or nothing when Lean infers them (since 0.134.0): where
+  /// the constant is a type in a `max` with the successor of a universe its
+  /// parameters do not mention (`HasEquiv(α: Sort(u)) → Sort(max(u, v +
+  /// 1))`), Lean cannot solve `max u (v + 1) =?= max u (?v + 1)`; it does
+  /// solve `max s r =?= max s ?r` (`ULift`). In the order they are first
+  /// mentioned, which is most often the order Lean declares them in; were
+  /// it another, the check would fail, as without them. For [_decl]'s
+  /// externs.
+  static String _levelsOfSort(List<IrContextEntry> params, IrTerm type) {
+    if (type is! IrSort) return '';
+    final names = <String>{};
+    var stuck = false;
+    void level(IrLevel l, {bool inMax = false, bool succOfMax = false}) {
+      switch (l) {
+        case LevelNat():
+          break;
+        case LevelSucc(:final of):
+          level(of, inMax: inMax, succOfMax: inMax);
+        case LevelMax(:final a, :final b):
+          level(a, inMax: true);
+          level(b, inMax: true);
+        case LevelParam(:final name):
+          // New here, so no parameter mentions it.
+          if (names.add(name) && succOfMax) stuck = true;
+      }
+    }
+
+    for (final p in params) {
+      visitTerm(p.binder.type, (t, _) {
+        if (t is IrSort) level(t.level);
+      });
+    }
+    // Only the result's own: a parameter's are Lean's to infer from it.
+    stuck = false;
+    level(type.level);
+    return stuck ? '.{${names.join(', ')}}' : '';
+  }
+
+  /// Whether [type] is a family of instances with an argument that nothing
+  /// after it mentions (`ι → TopologicalSpace(α)`, not `(i: ι) →
+  /// TopologicalSpace(X(i))`): search could not tell which to take, so Lean
+  /// allows no `[…]` binder of it. An instance argument is searched for in
+  /// turn. For [_binders].
+  static bool _isUnsearchableFamily(IrTerm type) {
+    var t = type;
+    while (t is IrPi) {
+      if (t.binder.info != BinderInfo.instance && !hasLooseBVar(t.body, 0)) {
+        return true;
+      }
+      t = t.body;
+    }
+    return false;
   }
 
   void _structure(IrStructure s, String name) {
@@ -2258,6 +2320,17 @@ final class _ModuleWriter {
     return false;
   }
 
+  /// Whether a local of type [type] (null: not known) applied to [count]
+  /// arguments has one Lean would fill itself, read through the unfoldings
+  /// of externs ([hiddenArguments], since 0.134.0). For [_term]'s
+  /// applications of a local.
+  bool _hidesArgument(IrTerm? type, int count) =>
+      type != null &&
+      hiddenArguments(type, count, (ref) {
+        final extern = gen.externOf(ref);
+        return extern == null ? null : unfoldingAsFunction(extern);
+      }).contains(true);
+
   /// How many parameters [ref]'s type declares (its leading Πs), or null
   /// when its type is unknown. For [_term]'s over-applied calls.
   int? _arity(ConstRef ref) {
@@ -2493,7 +2566,11 @@ final class _ModuleWriter {
         // A local whose type has an implicit binder (since 0.79.0: `motive:
         // {a} → {b} → R(a, b) → Prop`): the IR gives every argument, so
         // `@motive a b h`, as Lean reads `@` on a local too.
-        if (head case IrBVar(:final index) when s.implicitTypedBVar(index)) {
+        // Since 0.134.0 also where an extern's unfolding has it: `h:
+        // SetPairwiseDisjoint s f`, a `∀ ⦃x⦄, x ∈ s → …`, is `@h x hx`.
+        if (head case IrBVar(:final index)
+            when s.implicitTypedBVar(index) ||
+                _hidesArgument(s.typeOfBVar(index), args.length)) {
           return '@${s.bvar(index)} ${args.map((a) => _arg(a, s)).join(' ')}';
         }
         final shown = head is IrConst
@@ -2581,6 +2658,17 @@ final class _ModuleWriter {
         final inner = s.child(binder.name, type: binder.type);
         final x = inner.last;
         final b = _term(body, inner);
+        // Over a set of instances (since 0.134.0: `∀ t ∈ T: IsOpen(s)`, `T`
+        // a set of topologies), written out: Lean takes `t` as the instance
+        // `IsOpen s` is at only where the binder states its type, which `∀ t
+        // ∈ T` leaves to be found. The terms are the same.
+        final ofInstances = boundText != null && _isClassTyped(binder.type);
+        if (ofInstances && kind == IrQuantKind.forall) {
+          return '∀ $x : $type, $x ∈ $boundText → ($b)';
+        }
+        if (ofInstances && kind == IrQuantKind.exists) {
+          return '∃ $x : $type, $x ∈ $boundText ∧ ($b)';
+        }
         return switch ((kind, boundText)) {
           // Lean's binder information (since 0.77.0): `∀ {x : α}, P`,
           // `∀ ⦃x : α⦄, P`, as the statement was elaborated (a premise
@@ -2686,6 +2774,13 @@ final class _ModuleWriter {
             _mentionsImplicitBefore(binder.type, infos) &&
             _differsBySynonym(parameter, _leanTypeOf(a, s))) {
           printed.add('(show ${_term(parameter, s)} from ${_arg(a, s)})');
+        } else if (parameter != null &&
+            !_mentionsHole(parameter) &&
+            Prelude.isAtTop(a) &&
+            fixesImplicitAlone(gen.typeOf(ref)!, infos.length)) {
+          // `Filter.NeBot (Filter.atTop : Filter α)` (since 0.134.0): Lean,
+          // as ProofLang, has nothing else to tell the type from.
+          printed.add('(${_term(a, s)} : ${_term(parameter, s)})');
         } else {
           printed.add(_arg(a, s));
         }
@@ -2841,12 +2936,13 @@ final class _Scope {
   }
 
   String _fresh(String name) {
-    final base = name == '_' || name.isEmpty ? 'x' : LeanNames.component(name);
-    var n = base;
-    while (_names.contains(n)) {
-      n = "$n'";
+    var raw = name == '_' || name.isEmpty ? 'x' : name;
+    // Primed before it is quoted (since 0.134.0): `over'` is a name, `«over»'`
+    // is not.
+    while (_names.contains(LeanNames.component(raw))) {
+      raw = "$raw'";
     }
-    return n;
+    return LeanNames.component(raw);
   }
 
   /// Pushes a binder (mutating; for telescopes) and returns its Lean name.

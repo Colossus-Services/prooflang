@@ -1101,6 +1101,11 @@ final class LeanToIr {
     }
   }
 
+  /// The constants of any type (`α`) that only pass on the instance search
+  /// finds, or one given: no sign that search misses it. For
+  /// [_unregisteredInstance].
+  static const _instanceWrappers = {'inferInstance', 'inferInstanceAs', 'id'};
+
   /// The definition in the instance term [instance] that builds an instance
   /// but is not registered as one ([LeanDecl.unregisteredInstance]), or null
   /// when it holds none (since 0.129.0): Lean's search finds no term built
@@ -1119,6 +1124,15 @@ final class LeanToIr {
     final constant = export.constants[head.name];
     if (constant == null) return null;
     if (constant.unregisteredInstance) return head.name;
+    // Nor one an operation on a class's instances gives (since 0.134.0),
+    // whose own type names no class: `t₁ ⊓ t₂`, `⊤` and `⨅ i, t i` of
+    // topologies (`Min.min : α → α → α`, at `α := TopologicalSpace X`).
+    // Left to search, `continuous_iInf_dom` read `Continuous(f) →
+    // Continuous(f)`.
+    if (_leanPiBody(constant.type) is LeanBVar &&
+        !_instanceWrappers.contains(head.name)) {
+      return head.name;
+    }
     var type = constant.type;
     for (final a in args) {
       if (type is! LeanPi) return null;
@@ -1128,6 +1142,50 @@ final class LeanToIr {
       type = type.body;
     }
     return null;
+  }
+
+  /// The name of a binder of [s] the instance term [instance] takes a member
+  /// of, a family whose class does not mention its argument (`t i` of `t :
+  /// ι → TopologicalSpace α`), or null when it takes none (since 0.134.0):
+  /// search finds no `i` for it, so the member is stated. An argument that
+  /// is an instance is searched for in turn. Followed, as
+  /// [_unregisteredInstance], through instance arguments only. For
+  /// [_externInstanceMissed] and [_operatorInstanceMissed].
+  String? _unsearchableFamily(LeanExpr instance, _Scope s) {
+    String? visit(LeanExpr e, int depth) {
+      var term = e;
+      var locals = depth;
+      while (term is LeanLam) {
+        term = term.body;
+        locals++;
+      }
+      final (head, args) = _leanSpine(term);
+      if (head is LeanBVar) {
+        final binder = head.index - locals;
+        if (binder < 0 || !_isInstanceLike(binder, s)) return null;
+        var type = s.typeOf(binder);
+        while (type is IrPi) {
+          if (type.binder.info != BinderInfo.instance &&
+              !hasLooseBVar(type.body, 0)) {
+            return s.nameOf(binder);
+          }
+          type = type.body;
+        }
+        return null;
+      }
+      if (head is! LeanConst) return null;
+      var type = export.constants[head.name]?.type;
+      for (final a in args) {
+        if (type is! LeanPi) return null;
+        if (type.info == LeanBinderInfo.instImplicit) {
+          if (visit(a, locals) case final name?) return name;
+        }
+        type = type.body;
+      }
+      return null;
+    }
+
+    return visit(instance, 0);
   }
 
   /// Why search may not find [instance], the instance argument of the
@@ -1148,6 +1206,9 @@ final class LeanToIr {
   }) {
     if (_unregisteredInstance(instance) case final name?) {
       return '$lean at $name, which is not registered as an instance';
+    }
+    if (_unsearchableFamily(instance, s) case final name?) {
+      return '$lean at a member of $name, which search cannot choose';
     }
     if (!fromCarrier && _builtFromArguments(instance, s)) {
       return '$lean at an instance built from the arguments';
@@ -2471,6 +2532,12 @@ final class LeanToIr {
           'determines',
         );
       }
+      if (_tiedLevel(c.type) case (:final constant, :final level)?) {
+        throw _Unsupported(
+          '$lean uses $constant at the universe $level, which its ProofLang '
+          'form does not state',
+        );
+      }
     }
     final scope = _Scope();
     final params = <IrContextEntry>[];
@@ -2560,6 +2627,63 @@ final class LeanToIr {
     // so every declaration reads its binders alike (since 0.60.0).
     if (_instanceClassesResolved.contains(lean)) _classExterns.add(ref);
     return ref;
+  }
+
+  /// A constant the theorem's statement [type] uses at a universe that the
+  /// constant's own parameters do not fix, and that a sort of [type] also
+  /// mentions, or null (since 0.134.0): `ULift.{u_2, u_1} X` beside `Y :
+  /// Type u_2` (`ContinuousMap.uliftEquiv._proof_2`). Printed `ULift(X)`,
+  /// Lean gives that universe a name of its own, and the constant does not
+  /// have the more general type claimed for it. One no sort mentions stays
+  /// general in Lean's statement too. For [_extern].
+  ({String constant, String level})? _tiedLevel(LeanExpr type) {
+    final named = <String>{};
+    _collectLevelParams(type, named, constants: false);
+    ({String constant, String level})? tied;
+    void walk(LeanExpr x) {
+      if (tied != null) return;
+      switch (x) {
+        case LeanConst(:final name, :final levels):
+          final c = export.constants[name];
+          if (c == null || c.levelParams.length != levels.length) return;
+          final fixed = <String>{};
+          for (var t = c.type; t is LeanPi; t = t.body) {
+            _collectLevelParams(t.type, fixed, constants: true);
+          }
+          // Only a constant whose result shows the universe: another's
+          // (`PUnit.unit.{u}`) its type fixes at the use.
+          final shown = <String>{};
+          _collectLevelParams(_leanPiBody(c.type), shown, constants: false);
+          for (var i = 0; i < levels.length; i++) {
+            final parameter = c.levelParams[i];
+            final level = levels[i];
+            if (!fixed.contains(parameter) &&
+                shown.contains(parameter) &&
+                level is LeanLevelParam &&
+                named.contains(level.name)) {
+              tied = (constant: name, level: level.name);
+              return;
+            }
+          }
+        case LeanApp(:final fn, :final arg):
+          walk(fn);
+          walk(arg);
+        case LeanLam(:final type, :final body) ||
+            LeanPi(:final type, :final body):
+          walk(type);
+          walk(body);
+        case LeanLet(:final type, :final value, :final body):
+          walk(type);
+          walk(value);
+          walk(body);
+        case LeanProj(:final target):
+          walk(target);
+        default:
+      }
+    }
+
+    walk(type);
+    return tied;
   }
 
   /// The level parameters of [levelParams] (a Lean theorem's, of type
@@ -3636,7 +3760,9 @@ final class LeanToIr {
     }
     if (leanBinders.length <= i) return null;
     final binderType = leanBinders[i].type;
-    final (classHead, classArgs) = _leanSpine(binderType);
+    // A parameter may be a family of instances (since 0.134.0: `[t : ∀ i,
+    // TopologicalSpace (Y i)]`, given `fun i => generateFrom (g i)`).
+    final (classHead, classArgs) = _leanSpine(_leanPiBody(binderType));
     if (classHead is! LeanConst ||
         _subsingletonClasses.contains(classHead.name)) {
       return null;
@@ -3645,6 +3771,11 @@ final class LeanToIr {
     if (_unregisteredInstance(args[i]) case final name?) {
       return '$lean at $name, which is not registered as an instance';
     }
+    if (_unsearchableFamily(args[i], s) case final name?) {
+      return '$lean at a member of $name, which search cannot choose';
+    }
+    // The checks below compare the class at one type.
+    if (binderType is LeanPi) return null;
     // Search builds no instance from the arguments, whatever its class: a
     // proposition's too (since 0.71.0, when `Nonempty` binders first read
     // back as instances: `apply_invFun_apply`'s `@invFun _ _ ⟨a⟩ f`).

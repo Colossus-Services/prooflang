@@ -57,6 +57,13 @@ void main() {
     ),
   );
 
+  test('a quoted component is the name inside the quotes (0.134.0)', () {
+    // As Lean reads `N.«at»`: names are interned, so equal is identical.
+    expect(KName.parse('N.«at».x'), same(KName.parse('N.at.x')));
+    expect('${KName.parse('«infix»')}', 'infix');
+    expect('${KName.parse('N.«»')}', 'N.«»');
+  });
+
   group('a real certificate', () {
     test('is accepted, down to Init', () {
       final c = checkCertificate(fixture);

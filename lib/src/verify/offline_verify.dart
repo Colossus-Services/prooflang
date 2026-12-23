@@ -146,13 +146,13 @@ OfflineVerification verifyOffline({
   for (final m in modules) {
     for (final d in m.decls) {
       if (d is IrTheorem) theorems[d.ref] = d;
-      known[LeanNames.declaration(d.ref)] = d.ref;
+      known[LeanNames.inEnvironment(d.ref)] = d.ref;
       if (m.hashes[d.ref] case final h?) hashes[d.ref] = h;
       // Constructors are constants too (`Off.Tree.leaf`).
       if (d is IrInductive) {
         for (final c in d.constructors) {
           final ref = ConstRef(d.ref.module, '${d.ref.name}.${c.name}');
-          known[LeanNames.declaration(ref)] = ref;
+          known[LeanNames.inEnvironment(ref)] = ref;
         }
       }
       // So are a structure's constructor (`S.mk`) and projections (`S.f`).
@@ -163,10 +163,10 @@ OfflineVerification verifyOffline({
           ..._parentFieldNames(d),
         ]) {
           final ref = ConstRef(d.ref.module, '${d.ref.name}.$part');
-          known[LeanNames.declaration(ref)] = ref;
+          known[LeanNames.inEnvironment(ref)] = ref;
         }
       }
-      if (d is IrAxiom) declaredAxioms.add(LeanNames.declaration(d.ref));
+      if (d is IrAxiom) declaredAxioms.add(LeanNames.inEnvironment(d.ref));
     }
   }
   // Constants are identified exactly as the elaborator identifies them
@@ -211,21 +211,21 @@ OfflineVerification verifyOffline({
       if (d.isClass) continue;
       for (final f in d.fields) {
         final ref = ConstRef(d.ref.module, '${d.ref.name}.${f.name}');
-        linker.projections[LeanNames.declaration(ref)] = (
+        linker.projections[LeanNames.inEnvironment(ref)] = (
           d.ref,
           f.name,
           d.params.length,
         );
       }
       if (d.parents.isEmpty) {
-        linker.structureFields[LeanNames.declaration(d.ref)] = (
+        linker.structureFields[LeanNames.inEnvironment(d.ref)] = (
           d.ref,
           [for (final f in d.fields) f.name],
         );
       }
       for (final name in _parentFieldNames(d)) {
         final ref = ConstRef(d.ref.module, '${d.ref.name}.$name');
-        linker.parentProjections[LeanNames.declaration(ref)] = (
+        linker.parentProjections[LeanNames.inEnvironment(ref)] = (
           d.ref,
           d.params.length,
         );
@@ -235,7 +235,7 @@ OfflineVerification verifyOffline({
   final definitions = {
     for (final m in modules)
       for (final d in m.decls)
-        if (d is IrDefinition) LeanNames.declaration(d.ref): d.params.length,
+        if (d is IrDefinition) LeanNames.inEnvironment(d.ref): d.params.length,
   };
   linker.arityOf = (n) => definitions[n];
   // The project's projection externs, by Lean name (since 0.85.0): the
@@ -657,7 +657,7 @@ final class _MeaningChecker {
   bool _provedLinkedMutual(IrDefinition ours) {
     // A sibling's link already linked this member (all at once): not
     // compiled and proved again.
-    final their = cert.env[cert.name(LeanNames.declaration(ours.ref))];
+    final their = cert.env[cert.name(LeanNames.inEnvironment(ours.ref))];
     if (their != null && _provedMeaningsCache.containsKey(their.name)) {
       return true;
     }
@@ -667,7 +667,7 @@ final class _MeaningChecker {
       final theirs = <DefinitionDecl>[];
       final natives = <DefinitionDecl>[];
       for (final (i, d) in component.indexed) {
-        final their = cert.env[cert.name(LeanNames.declaration(d.ref))];
+        final their = cert.env[cert.name(LeanNames.inEnvironment(d.ref))];
         if (their is! DefinitionDecl) return false;
         theirs.add(their);
         final (type, value) = compiled[i];
@@ -756,7 +756,7 @@ final class _MeaningChecker {
       // The whole mutual group, in source order, as Lean declares it.
       final group = _mutualGroup(ours);
       final (types, allCtors) = _nativeElaborator().inductiveBlock(group, [
-        for (final d in group) cert.name(LeanNames.declaration(d.ref)),
+        for (final d in group) cert.name(LeanNames.inEnvironment(d.ref)),
       ]);
       final compiled = types.firstWhere((t) => identical(t.name, theirs.name));
       // The derived flags as the certificate has them: the kernel computed
@@ -838,9 +838,9 @@ final class _MeaningChecker {
     for (final d in projectDecls.values)
       if (d is IrInductive)
         for (final c in d.constructors)
-          LeanNames.declaration(
+          LeanNames.inEnvironment(
             ConstRef(d.ref.module, '${d.ref.name}.${c.name}'),
-          ): LeanNames.declaration(
+          ): LeanNames.inEnvironment(
             d.ref,
           )
       // A structure's constructor and projections (its parent ones too),
@@ -851,8 +851,11 @@ final class _MeaningChecker {
           for (final f in d.fields) f.name,
           ..._parentFieldNames(d),
         ])
-          LeanNames.declaration(ConstRef(d.ref.module, '${d.ref.name}.$part')):
-              LeanNames.declaration(d.ref),
+          LeanNames.inEnvironment(
+            ConstRef(d.ref.module, '${d.ref.name}.$part'),
+          ): LeanNames.inEnvironment(
+            d.ref,
+          ),
   };
 
   /// Whether the certified structure [theirs] (its type, constructor and

@@ -131,6 +131,31 @@ ${aLast ? a : ''}''';
       expect(second['b']!['reused'], isTrue);
     }, timeout: const Timeout(Duration(minutes: 10)));
 
+    test('…cited unquoted by a reserved word too (0.134.0)', () async {
+      // Declared `«lemma»`; `Inc.lemma` in a proof is the same name, which
+      // the key of `citing` has to follow.
+      String text(String proof) =>
+          '''
+module Inc
+
+theorem lemma(n ∈ ℕ): n + 0 = n
+
+proof lemma:
+    by: $proof
+
+theorem citing(n ∈ ℕ): n + 0 = n
+
+proof citing:
+    by: exact Inc.lemma n
+''';
+      final (first, ok1) = await verify(text('simp'));
+      expect(ok1, isTrue, reason: '$first');
+      final (second, ok2) = await verify(text('sorry'));
+      expect(ok2, isFalse);
+      expect(second['citing']!['reused'], isNull);
+      expect(second['citing']!['status'], 'failed');
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
     test('moving a theorem proves again what may cite it', () async {
       final (_, ok1) = await verify(source());
       expect(ok1, isTrue);

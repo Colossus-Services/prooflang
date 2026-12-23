@@ -2288,6 +2288,88 @@ void main() {
       expect(source(unregistered: false), contains('a ≤ b'));
     });
 
+    group('≤ at an instance search cannot choose states it (0.134.0)', () {
+      // ∀ (β ι : Type) [x : ⟨given⟩] (i : ι) (a b : β), @LE.le β ⟨order⟩ a b.
+      const zero = {'k': 'zero'};
+      Object leOf(int carrier) => app(c('LE', [zero]), [bvar(carrier)]);
+      String source(Object given, Object order) {
+        final r = LeanToIr(
+          export(
+            pi(
+              'β',
+              type,
+              pi(
+                'ι',
+                type,
+                pi(
+                  'x',
+                  given,
+                  pi(
+                    'i',
+                    bvar(1),
+                    pi(
+                      'a',
+                      bvar(3),
+                      pi(
+                        'b',
+                        bvar(4),
+                        app(c('LE.le', [zero]), [
+                          bvar(5),
+                          order,
+                          bvar(1),
+                          bvar(0),
+                        ]),
+                      ),
+                    ),
+                  ),
+                  'instImplicit',
+                ),
+              ),
+            ),
+            [
+              // Foo.meet : {α : Type} → α → α → α, as `Min.min`: its type
+              // names no class, whatever it is at.
+              {
+                'name': 'Foo.meet',
+                'kind': 'definition',
+                'module': 'Foo.Defs',
+                'levelParams': ['u'],
+                'type': pi(
+                  'α',
+                  type,
+                  pi('a', bvar(0), pi('b', bvar(1), bvar(2))),
+                  'implicit',
+                ),
+              },
+            ],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final outcome = importAndCheck(r);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        return outcome.source;
+      }
+
+      test('a member of a family (`t i` of `t : ι → LE β`)', () {
+        // Its class does not mention `i`, so search has none to try.
+        final s = source(pi('j', bvar(0), leOf(2)), app(bvar(3), [bvar(2)]));
+        expect(s, contains('le{x(i)}(a, b)'));
+      });
+
+      test('what an operation on instances gives (`s ⊓ t`)', () {
+        final s = source(
+          leOf(1),
+          app(c('Foo.meet', [zero]), [leOf(5), bvar(3), bvar(3)]),
+        );
+        expect(s, contains('le{FooMeet(x, x)}(a, b)'));
+      });
+
+      test('…and not the instance in scope itself', () {
+        expect(source(leOf(1), bvar(3)), contains('a ≤ b'));
+      });
+    });
+
     group("a prelude constant's own instance (0.130.0)", () {
       // ∀ (α : Type) [t₁ t₂ : TopologicalSpace α] (a : α),
       //   @nhds α t₁ a = @nhds α t₂ a, or with [second] false `t₁` alone, on

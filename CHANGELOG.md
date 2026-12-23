@@ -1,3 +1,47 @@
+## 0.134.0
+
+Topological spaces: the 121st to 135th modules, 17195 theorems across 135
+modules (15224 across 120), each verified by Lean.
+
+- **An import states an instance made from other instances** (the importer):
+  `t₁ ⊓ t₂`, `⊤` and `⨅ i, t i` of topologies, or a member `t i` of a family
+  of them. Search finds none of these, so `continuous_iInf_dom` read
+  `Continuous(f) → Continuous(f)`, and Lean rejected its module. It is now
+  `Continuous{t₁(i)}(f) → Continuous{iInf(t₁)}(f)`.
+- **A family of instances, and a quantifier over a set of them, verify in
+  Lean** (the code generator): `t: ι → TopologicalSpace(α)` is no instance
+  parameter there, as search could not choose a member, and the `t` of `∀ t ∈
+  T` and `∃ t ∈ T` is one inside.
+- **A theorem may be named by any word of Lean's or Mathlib's**, `infix`,
+  `prefix`, `lemma` or `to`. The list of those the code generator quotes was
+  incomplete, and a quoted one failed all the same: Lean's axiom report names
+  it unquoted, so the audit missed it, and `verify --offline` did not find it
+  in the certificate. That was so of `at` too. `verify --incremental` follows
+  a citation of one written with or without quotes, and a variable that
+  shadows one named so is generated as `over'`, not `«over»'`.
+- **`atTop` has its type where nothing else gives it** (the importer's printer
+  and the code generator), `FilterNeBot((atTop: Filter(α)))`, and a stated
+  instance's implicit argument is named where the instance's own type is
+  written otherwise (`atTop{SubtypePreorder(…), α := SetElem(SetIci(a))}`).
+  Twelve theorems of modules already in the suite import now.
+- **A proof of an extern that unfolds to `∀ ⦃x⦄, …` is applied without `x`**
+  (the importer's printer), `h(hx)` for `h: SetPairwiseDisjoint(s, f)`, and
+  as `@h x hx` in the generated Lean, which had `h x hx`.
+- **An extern whose universe Lean cannot infer verifies** (the code
+  generator): `HasEquiv`, in `Sort(max(u, v + 1))`. An auxiliary theorem that
+  ties a constant's universe to another type's (`ContinuousMap.uliftEquiv`'s)
+  is not imported, as ProofLang does not state it.
+- **Fifteen modules join the round-trip suite**, 1959 theorems and 25
+  definitions, with 62 theorems refused (`doc/roadmap.md` lists why):
+  - topology, of `Mathlib.Topology`: `Bases`, 131 theorems, `Constructions`,
+    228, `Inseparable`, 168, `Order`, 182, `Order.IntermediateValue`, 126,
+    `Order.OrderClosed`, 184, `Separation.Basic`, 186, and
+    `Separation.Hausdorff`, 96;
+  - filters, of `Mathlib.Order.Filter`: `Extr`, 155, `Lift`, 71, and
+    `IsBounded`, 104;
+  - `Mathlib.Data`: `Fintype.Card`, 87, `List.Chain`, 82, `List.Nodup`, 71,
+    and `List.Rotate`, 88.
+
 ## 0.133.0
 
 Finite sets and filters: the 104th to 120th modules, 15224 theorems across

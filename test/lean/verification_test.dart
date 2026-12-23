@@ -80,8 +80,13 @@ void main() {
           axioms('bad', []),
           axioms('open_one', ['sorryAx']),
         ],
+        // Keyed as `buildLean` keys it: `lemma` is a word of Mathlib's, so
+        // the stub is declared `«lemma»`, and Lean reports it unquoted.
         stubbedAxioms: {
-          'M.lemma': ['propext', 'Classical.choice'],
+          LeanNames.declaration(const ConstRef('M', 'lemma')): [
+            'propext',
+            'Classical.choice',
+          ],
         },
       );
       expect(r['good']!.status, VerificationStatus.verified);
@@ -95,7 +100,7 @@ void main() {
         axioms('open_one', ['sorryAx']),
       ]);
       expect(r['good']!.status, VerificationStatus.failed);
-      expect(r['good']!.reason, contains('undeclared axioms: M.lemma'));
+      expect(r['good']!.reason, contains('undeclared axioms: M.«lemma»'));
     });
 
     test('a stubbed theorem is an axiom of its statement, with no audit', () {
@@ -542,6 +547,22 @@ void main() {
       expect(none.$1, 'A.b');
       expect(none.$2, isEmpty);
       expect(parseAxiomReport('something else'), isNull);
+    });
+
+    test('axiom reports name a reserved word as it is declared (0.134.0)', () {
+      // Lean 4.36.0 prints `theorem «infix»` of namespace `N` unquoted; the
+      // audit then "did not report on this declaration".
+      expect(
+        parseAxiomReport("'N.infix' does not depend on any axioms")!.$1,
+        LeanNames.declaration(const ConstRef('N', 'infix')),
+      );
+      final (name, axioms) = parseAxiomReport(
+        "'N.at' depends on axioms: [propext, N.to]",
+      )!;
+      expect(name, 'N.«at»');
+      expect(axioms, ['propext', 'N.«to»']);
+      // Quoted already: the same name.
+      expect(LeanNames.fromLeanMessage('N.«at»'), 'N.«at»');
     });
   });
 

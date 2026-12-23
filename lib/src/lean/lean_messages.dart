@@ -6,6 +6,8 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
+import 'lean_names.dart';
+
 /// One message from `lean --json` (one JSON object per output line).
 ///
 /// Shape observed with Lean 4.36.0:
@@ -80,7 +82,10 @@ final class LeanMessage {
 /// - `'A.b' depends on axioms: [propext, Classical.choice, Quot.sound]`
 /// - `'A.b' does not depend on any axioms`
 ///
-/// Returns the declaration name and its axioms, or null for other messages.
+/// Returns the declaration name and its axioms, or null for other messages:
+/// each name as [LeanNames] writes it (since 0.134.0). Unquoted, as Lean
+/// prints it, a theorem named by a reserved word (`infix`, `at`) was taken
+/// for one the audit had not reported on.
 (String, List<String>)? parseAxiomReport(String text) {
   final depends = RegExp(
     r"^'(.+)' depends on axioms: \[(.*)\]\s*$",
@@ -89,12 +94,18 @@ final class LeanMessage {
   if (depends != null) {
     final list = depends.group(2)!.trim();
     return (
-      depends.group(1)!,
-      list.isEmpty ? <String>[] : list.split(',').map((s) => s.trim()).toList(),
+      LeanNames.fromLeanMessage(depends.group(1)!),
+      [
+        if (list.isNotEmpty)
+          for (final axiom in list.split(','))
+            LeanNames.fromLeanMessage(axiom.trim()),
+      ],
     );
   }
   final none = RegExp(r"^'(.+)' does not depend on any axioms\s*$")
       .firstMatch(text.trim());
-  if (none != null) return (none.group(1)!, <String>[]);
+  if (none != null) {
+    return (LeanNames.fromLeanMessage(none.group(1)!), <String>[]);
+  }
   return null;
 }
