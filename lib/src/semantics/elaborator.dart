@@ -15,6 +15,7 @@ import '../ir/ir_ops.dart';
 import '../ir/ir_printer.dart';
 import '../ir/ir_term.dart';
 import '../source/source_file.dart';
+import '../std/number_casts.dart';
 import '../std/prelude.dart';
 import '../syntax/parser.dart';
 import '../types/unifier.dart';
@@ -3976,22 +3977,7 @@ final class _ModuleElaborator {
     // A set's or a Finset's, Lean's `Set.instSDiff`/`Finset.instSDiff`
     // (a codomain's: `ι → Set(α)`).
     if (_setElement(t) != null) return true;
-    for (final l in _locals.reversed) {
-      if (l.kind != ContextKind.instance) continue;
-      // A family's binders become fresh metavariables, solved by unifying
-      // its class argument with [t].
-      var instance = _unifier.whnf(_meta.instantiate(l.type));
-      while (instance is IrPi) {
-        instance = _unifier.whnf(instantiate(instance.body, _meta.fresh()));
-      }
-      final (head, args) = appSpine(instance);
-      if (head is! IrConst || args.length != 1) continue;
-      final extern = env.extern(head.ref);
-      if (extern == null || !extern.isClass || extern.leanName != 'SDiff') {
-        continue;
-      }
-      if (_unifier.unifyReducible(args.single, t)) return true;
-    }
+    if (_hasLocalInstance(t, const {'SDiff'})) return true;
     // `Pi.instSDiff` needs `∀ i, SDiff (π i)`: the codomain at a fresh
     // variable, as Lean's search introduces `i`, which only an instance
     // for every `i` (a family) matches. A metavariable would match an
@@ -4752,6 +4738,15 @@ final class _ModuleElaborator {
     final alike = has == wanted;
     final sameTerms =
         alike && _meta.instantiate(t.type) == _meta.instantiate(expected);
+    // A number where a cast exists but is not written ([_elabAscribed]).
+    final castFrom = _integerCastSource(t.type);
+    final castable =
+        castFrom != null && _hasNumberCast(expected, fromInteger: castFrom);
+    final written = source.span.text;
+    final operand = switch (source) {
+      NameExpr() => written,
+      _ => '($written: $has)',
+    };
     _fail(
       TypeCodes.typeMismatch,
       source.span,
@@ -4765,12 +4760,166 @@ final class _ModuleElaborator {
           : ': the two differ in an implicit or instance argument, '
                 'which is not printed'}',
       hints: [
-        if (sameTerms)
+        if (castable)
+          'write ($operand: $wanted) to cast it'
+        else if (sameTerms)
           'convert the arguments with toDual or ofDual'
         else if (alike)
           'state the instance in braces, as in f{i}(a), to see which is used',
       ],
     );
+  }
+
+  /// `(inner: type)`: [inner] against [type], as [_elab]; and since 0.136.0
+  /// a number of ℕ or ℤ at a type off the number tower with a cast from it
+  /// ([_hasNumberCast]), `(n: R)` at a ring, is Lean's `↑n` there.
+  ///
+  /// Only as ascribed: elsewhere a `ℕ` where an `R` is expected stays a
+  /// mismatch, so a cast into a ring is always visible. And not of
+  /// arithmetic, which Lean casts at its leaves (`(n - 1 : R)` is `↑n - 1`):
+  /// `((n - 1: ℕ): R)` and `(n: R) - 1` say which is meant.
+  _Typed _elabAscribed(Expr inner, IrTerm type) {
+    if (_isArithmetic(inner) || _numericRank(type) != null) {
+      return _elab(inner, expected: type);
+    }
+    if (_implicitLambda(inner, type) case final t?) return t;
+    final t = _elabCore(inner, type);
+    final fromInteger = _integerCastSource(t.type);
+    final have = _meta.instantiate(t.type);
+    final goal = _meta.instantiate(type);
+    // A `coercion f` between the two is the user's own choice, before Lean's
+    // cast, as where no type is ascribed ([_coerceTo]).
+    final declared = _visibleCoercions.any(
+      (c) => c.source == have && c.target == goal,
+    );
+    if (fromInteger != null &&
+        !declared &&
+        !_unifier.unify(t.type, type) &&
+        _hasNumberCast(type, fromInteger: fromInteger)) {
+      final target = _meta.instantiate(type);
+      return (term: IrCoe(t.term, target, span: inner.span), type: target);
+    }
+    return _coerceTo(t, type, inner);
+  }
+
+  /// Whether a number of [type] is cast by `Int.cast` (ℤ, true) or by
+  /// `Nat.cast` (ℕ, false); null at any other type. For [_elabAscribed] and
+  /// [_coerceTo]'s hint.
+  bool? _integerCastSource(IrTerm type) => switch (_numericRank(type)) {
+    0 => false,
+    1 => true,
+    _ => null,
+  };
+
+  /// Whether Lean's instance search finds a cast from ℤ ([fromInteger]),
+  /// else from ℕ, to [type] ([NumberCasts], since 0.136.0). Decides only:
+  /// the assignments it makes are undone. For [_elabAscribed] and
+  /// [_coerceTo]'s hint.
+  bool _hasNumberCast(IrTerm type, {required bool fromInteger}) {
+    final mark = _meta.assignmentCount;
+    final found = _findNumberCast(type, fromInteger: fromInteger, depth: 0);
+    _meta.rollback(mark);
+    return found;
+  }
+
+  /// [_hasNumberCast]'s search, through at most a few nested types (a bound,
+  /// as instance search has). With [needsZero], a matrix's entries, [type]
+  /// must have a zero too, which a bare `NatCast` does not give.
+  bool _findNumberCast(
+    IrTerm type, {
+    required bool fromInteger,
+    required int depth,
+    bool needsZero = false,
+  }) {
+    if (depth > 4) return false;
+    bool found(IrTerm entry, {bool? zero}) => _findNumberCast(
+      entry,
+      fromInteger: fromInteger,
+      depth: depth + 1,
+      needsZero: zero ?? needsZero,
+    );
+    final t = _unifier.whnf(_meta.instantiate(type));
+    final (head, args) = appSpine(t);
+    // A type not known yet would unify with any instance's.
+    if (head is IrMVar) return false;
+    // A number type, below another (`ι → ℝ`): any at least the source's.
+    if (_numericRank(t) case final rank?) return rank >= (fromInteger ? 1 : 0);
+    if (_hasLocalInstance(t, NumberCasts.classes(fromInteger: fromInteger))) {
+      return !needsZero || _hasLocalInstance(t, NumberCasts.zeroClasses);
+    }
+    // `Pi.instNatCast`: the codomain at a fresh variable, as in
+    // [_findSDiffInstance].
+    if (t is IrPi) {
+      return found(instantiate(t.body, IrFVar(_nextFVarId++, t.binder.name)));
+    }
+    if (head is! IrConst) return false;
+    // `Matrix.instNatCastOfZero`: a square matrix's, by its entries, with
+    // decidable equality of its indices.
+    if (head.ref == Prelude.matrix.ref) {
+      return args.length == 3 &&
+          _unifier.unifyReducible(args[0], args[1]) &&
+          _hasDecidableEquality(args[0]) &&
+          found(args[2], zero: true);
+    }
+    final lean = env.leanName(head.ref);
+    if (NumberCasts.isCastWrapper(lean)) {
+      return args.length == 1 && found(args.single);
+    }
+    return NumberCasts.isCastType(lean, fromInteger: fromInteger);
+  }
+
+  /// Whether Lean's instance search finds `DecidableEq(type)`: an instance in
+  /// scope that gives it, ℕ, ℤ or ℚ (not ℝ or ℂ), `Fin(n)` or `Bool`, or a
+  /// pair of such types. For [_findNumberCast]'s matrices, which undo what it
+  /// assigns.
+  bool _hasDecidableEquality(IrTerm type) {
+    final t = _unifier.whnf(_meta.instantiate(type));
+    if (_numericRank(t) case final rank?) return rank <= 2;
+    if (t case IrBinary(op: IrBinaryOp.prod, :final left, :final right)) {
+      return _hasDecidableEquality(left) && _hasDecidableEquality(right);
+    }
+    final (head, _) = appSpine(t);
+    if (head is IrMVar) return false;
+    return head is IrConst &&
+            NumberCasts.decidableTypes.contains(env.leanName(head.ref)) ||
+        _hasLocalInstance(t, NumberCasts.decidableClasses);
+  }
+
+  /// Whether an instance at [type] of one of the [classes] (Lean names of
+  /// classes over one type) is in scope, or a family of them (`[∀ i, SDiff
+  /// (π i)]`) at an instance of its argument. However it is bound: Lean
+  /// takes any local of a class type as an instance. For
+  /// [_findSDiffInstance], [_findNumberCast] and [_hasDecidableEquality],
+  /// whose callers undo what it assigns.
+  bool _hasLocalInstance(IrTerm type, Set<String> classes) {
+    for (final l in _locals.reversed) {
+      // A family's binders become fresh metavariables, solved by unifying
+      // its class argument with [type].
+      final arguments = <IrMVar>[];
+      var instance = _unifier.whnf(_meta.instantiate(l.type));
+      while (instance is IrPi) {
+        final argument = _meta.fresh();
+        // An instance argument is searched for in turn, which Lean does.
+        if (instance.binder.info != BinderInfo.instance) {
+          arguments.add(argument);
+        }
+        instance = _unifier.whnf(instantiate(instance.body, argument));
+      }
+      final (head, args) = appSpine(instance);
+      if (head is! IrConst || args.length != 1) continue;
+      // An extern that is no class gives none, whatever its Lean name.
+      if (!(env.extern(head.ref)?.isClass ?? true)) continue;
+      if (!classes.contains(env.leanName(head.ref))) continue;
+      final mark = _meta.assignmentCount;
+      // One whose argument the type does not tell (`mk: ℕ → Ring(R)`) is no
+      // instance: Lean's search cannot choose it.
+      if (_unifier.unifyReducible(args.single, type) &&
+          arguments.every((a) => _meta.isAssigned(a.id))) {
+        return true;
+      }
+      _meta.rollback(mark);
+    }
+    return false;
   }
 
   int? _numericRank(IrTerm type) {
@@ -5034,8 +5183,7 @@ final class _ModuleElaborator {
       case MatchExpr():
         return _elabMatch(e, expected);
       case AscriptionExpr(expr: final inner, :final type):
-        final ty = _elabType(type).term;
-        return _elab(inner, expected: ty);
+        return _elabAscribed(inner, _elabType(type).term);
       case DependentTypeExpr(:final kind, :final binder, :final body):
         return _scoped(() {
           final locals = _pushBinder(binder, hypothesesForSets: false);

@@ -10,6 +10,7 @@ import '../ir/ir_ops.dart';
 import '../ir/ir_term.dart';
 import '../proof/proof_planner.dart';
 import '../source/source_file.dart';
+import '../std/number_casts.dart';
 import '../std/prelude.dart';
 import '../version.dart';
 import 'lean_names.dart';
@@ -155,6 +156,12 @@ final class _ModuleWriter {
 
   /// The declaration being written, for self-references in recursion.
   ConstRef? _current;
+
+  /// Whether the term being written is inside a cast's operand that does not
+  /// tell its own type ([_tellsNatural]), so each natural numeral states its
+  /// own, `(3 : ℕ)` (since 0.136.0). Set by [_term] at a cast, and restored
+  /// after it.
+  bool _ascribesNaturals = false;
 
   /// The first name component of each of the module's declarations
   /// (`id`, of `OrderHom.id` imported as `Imported.id`), resolved once from
@@ -547,11 +554,32 @@ final class _ModuleWriter {
     'Mathlib.Topology.Constructions.SumProd',
   ];
 
+  /// The Mathlib modules of the instances a cast to [target] takes
+  /// ([NumberCasts.instanceModules]), its entries' too (`ι → Matrix(n, n,
+  /// R)`): none for a number type, or a type whose class or module gives
+  /// them. For [_imports].
+  Iterable<String> _castImports(IrTerm target) sync* {
+    if (target case IrPi(:final body)) {
+      yield* NumberCasts.instanceModules['']!;
+      yield* _castImports(body);
+      return;
+    }
+    final (head, args) = appSpine(target);
+    if (head is! IrConst) return;
+    final lean =
+        gen.externOf(head.ref)?.leanName ?? Prelude.byRef(head.ref)?.leanName;
+    final modules = NumberCasts.instanceModules[lean];
+    if (modules == null || args.isEmpty) return;
+    yield* modules;
+    yield* _castImports(args.last);
+  }
+
   /// Base imports, the Mathlib modules of every std constant and extern
-  /// used (and of this module's own externs), the topologies of the types a
-  /// limit or continuity may be at ([_topologyImports]), the configured
-  /// extras, then the generated modules this one imports — sorted and
-  /// de-duplicated, so the header is deterministic.
+  /// used (and of this module's own externs), the instances a cast takes
+  /// ([_castImports]), the topologies of the types a limit or continuity may
+  /// be at ([_topologyImports]), the configured extras, then the generated
+  /// modules this one imports — sorted and de-duplicated, so the header is
+  /// deterministic.
   List<String> _imports() {
     final mathlib = <String>{
       ...baseLeanImports,
@@ -568,6 +596,11 @@ final class _ModuleWriter {
         mathlib.addAll(Prelude.byRef(ref)?.leanImports ?? const []);
         if (gen.externOf(ref)?.leanModule case final m?) mathlib.add(m);
       }
+      // The instances of a cast off the number tower (since 0.136.0), which
+      // the target's own module need not reach.
+      visitTerm(t, (x, _) {
+        if (x is IrCoe) mathlib.addAll(_castImports(x.targetType));
+      });
     }
     if (used.any(_takesTopology)) {
       mathlib.addAll(_topologyConstructionImports);
@@ -2244,7 +2277,14 @@ final class _ModuleWriter {
         _givesLambdaFamily(head.ref, args)) {
       return true;
     }
-    if (_explicitArgs(head.ref, args).isNotEmpty) return false;
+    if (_explicitArgs(head.ref, args).isNotEmpty) {
+      // The same constants as the last rule below, whose `@` form is always
+      // the term (since 0.136.0).
+      final extern = gen.externOf(head.ref);
+      return (extern == null || extern.leanModule != null) &&
+          !_isClassField(head.ref) &&
+          _hasUndeterminedImplicit(head.ref, args);
+    }
     var type = gen.typeOf(head.ref);
     var instanceHole = false;
     var family = false;
@@ -2281,6 +2321,60 @@ final class _ModuleWriter {
       return true;
     }
     return !instanceHole || family || appliedFurther;
+  }
+
+  /// Whether [args], some of them explicit, give [ref] an implicit that no
+  /// explicit one tells Lean, and no implicit hole (since 0.136.0):
+  /// `AddEquiv.mapMatrix : {m n α β} → [Add α] → [Add β] → α ≃+ β → Matrix
+  /// m n α ≃+ Matrix m n β`, whose `m` and `n` only its result mentions.
+  /// Lean then needs the expected type, which is not there in `f.mapMatrix =
+  /// g.mapMatrix`: "don't know how to synthesize implicit argument `m`".
+  ///
+  /// An implicit is told by a parameter whose type mentions it: an explicit
+  /// one, or an implicit one itself told (`{f: α → β}` by `h: Injective(f)`),
+  /// or an instance's, once it mentions one that is told (an output, as `α`
+  /// and `β` of `[FunLike F α β]` by `f: F`). For [_needsExplicitForm].
+  bool _hasUndeterminedImplicit(ConstRef ref, List<IrTerm> args) {
+    final params = <IrBinder>[];
+    var type = gen.typeOf(ref);
+    for (final a in args) {
+      if (type is! IrPi) break;
+      final info = type.binder.info;
+      if (a is IrHole &&
+          info != BinderInfo.instance &&
+          info != BinderInfo.explicit) {
+        return false;
+      }
+      params.add(type.binder);
+      type = type.body;
+    }
+    final told = [for (final p in params) p.info == BinderInfo.explicit];
+    // The type of parameter `j` mentions parameter `i` as the variable `j -
+    // 1 - i`. Until nothing more is told.
+    var changed = true;
+    while (changed) {
+      changed = false;
+      for (var j = 0; j < params.length; j++) {
+        final mentioned = [
+          for (var i = 0; i < j; i++)
+            if (hasLooseBVar(params[j].type, j - 1 - i)) i,
+        ];
+        final tells =
+            told[j] ||
+            (params[j].info == BinderInfo.instance &&
+                mentioned.any((i) => told[i]));
+        if (!tells) continue;
+        for (final i in mentioned) {
+          if (told[i]) continue;
+          told[i] = true;
+          changed = true;
+        }
+      }
+    }
+    return [
+      for (var i = 0; i < params.length; i++)
+        !told[i] && params[i].info != BinderInfo.instance,
+    ].contains(true);
   }
 
   /// Whether [args] give [ref] a family implicit (a parameter of a
@@ -2637,6 +2731,9 @@ final class _ModuleWriter {
         final inner = s.child(binder.name);
         return '(${inner.last} : $type) × ${_term(body, inner)}';
       case IrNatLit(:final value, :final type):
+        if (_ascribesNaturals && type == Prelude.nat.term) {
+          return '($value : ℕ)';
+        }
         return _isNat(type) ? '$value' : '($value : ${_term(type, s)})';
       case IrDecLit(:final text, :final type):
         return '($text : ${_term(type, s)})';
@@ -2723,10 +2820,53 @@ final class _ModuleWriter {
       case IrTuple(:final elements):
         return '(${elements.map((e) => _term(e, s)).join(', ')})';
       case IrCoe(:final term, :final targetType):
-        return '(↑${_arg(term, s)} : ${_term(targetType, s)})';
+        // `(↑3 : ℝ)` is no cast to Lean: it reads the untyped `3` at ℝ, and
+        // `↑(max 2 3 - 5)` is a real difference, not a natural one's cast.
+        final outer = _ascribesNaturals;
+        _ascribesNaturals = outer || !_tellsNatural(term);
+        final String operand;
+        try {
+          operand = _arg(term, s);
+        } finally {
+          _ascribesNaturals = outer;
+        }
+        return '(↑$operand : ${_term(targetType, s)})';
       case IrBoolProp(:final value):
         return value ? 'True' : 'False';
     }
+  }
+
+  /// Whether the text of [t], a cast's operand, tells Lean its type whatever
+  /// type is expected around it (since 0.136.0): a variable, a function in
+  /// scope applied, a constant declared to give a number type (`card(s)`),
+  /// or arithmetic with such an operand, which gives the others its type (`n
+  /// - 1`; a power by its base alone). Not a numeral, nor a constant of any
+  /// type at numerals (`max 2 3`), which Lean reads at the expected type.
+  /// For [_term]'s casts: any other operand ascribes its natural numerals
+  /// ([_ascribesNaturals]).
+  bool _tellsNatural(IrTerm t) => switch (t) {
+    IrBVar() => true,
+    IrBinary(op: IrBinaryOp.pow, :final left) => _tellsNatural(left),
+    IrBinary(:final op, :final left, :final right) =>
+      op.opClass == IrOpClass.arithmetic &&
+          (_tellsNatural(left) || _tellsNatural(right)),
+    IrConst() || IrApp() => switch (appSpine(t)) {
+      (IrBVar(), _) => true,
+      (IrConst(:final ref), final args) => _givesNumberType(ref, args.length),
+      _ => false,
+    },
+    _ => false,
+  };
+
+  /// Whether [ref] applied to [arity] arguments is declared to give one of
+  /// the number types, by name. For [_tellsNatural].
+  bool _givesNumberType(ConstRef ref, int arity) {
+    var type = gen.typeOf(ref) ?? Prelude.byRef(ref)?.type;
+    for (var i = 0; i < arity; i++) {
+      if (type is! IrPi) return false;
+      type = type.body;
+    }
+    return type is IrConst && Prelude.byRef(type.ref)?.numericRank != null;
   }
 
   /// Drops arguments for non-explicit parameters of [ref] (implicit type

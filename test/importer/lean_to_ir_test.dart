@@ -1407,6 +1407,26 @@ void main() {
         expect(plain.source, isNot(contains('le{')));
       });
 
+      test('at a predicate beside a `Fintype α`: it does not provide a used '
+          '`DecidableEq α`, as a `LinearOrder α` may (0.136.0, the matrix '
+          '`1`)', () {
+        String sourceBeside(String competitor) {
+          final r = imported(
+            competitor: competitor,
+            predicate: true,
+            usedClass: 'DecidableEq',
+          );
+          expect(r.problems, isEmpty);
+          final outcome = importAndCheck(r);
+          expect(outcome.mismatches, isEmpty, reason: outcome.source);
+          return outcome.source;
+        }
+
+        expect(sourceBeside('Fintype'), isNot(contains('le{')));
+        expect(sourceBeside('LinearOrder'), contains('le{(FooInstLE'));
+        expect(sourceBeside('Foo.Ord'), contains('le{(FooInstLE'));
+      });
+
       test('at a predicate beside an instance family `∀ m, Preorder α`: '
           'its members are at `α` too, so the instance is stated (review '
           'of 0.117.0)', () {

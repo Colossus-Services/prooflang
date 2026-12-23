@@ -14,9 +14,9 @@ import 'roundtrip_suite.dart';
 /// a finite type and on filters' extrema and bounds, added in 0.134.0.
 void main() {
   roundTripSuite(const {
-    // 4 refused: `\` where two instances may provide it (2), a local applied
-    // to an implicit argument alone, and `Fin.cast_eq_cast'`.
-    'Mathlib.Data.Fintype.Card': (theorems: 87, definitions: 4),
+    // 2 refused: a local applied to an implicit argument alone, and
+    // `Fin.cast_eq_cast'`. 87 before 0.136.0: `\` beside a `Fintype`.
+    'Mathlib.Data.Fintype.Card': (theorems: 89, definitions: 4),
     // Its theorems are named `infix`, `prefix` and `suffix`, words of Lean's.
     // 2 refused: an element at an index, and an iterate.
     'Mathlib.Data.List.Chain': (theorems: 82, definitions: 0),
@@ -26,8 +26,9 @@ void main() {
     // 8 refused, about an element at an index and the empty list.
     'Mathlib.Data.List.Rotate': (theorems: 88, definitions: 0),
     'Mathlib.Order.Filter.Extr': (theorems: 155, definitions: 6),
-    // 7 refused: `+`, `|x|` and `0` where two instances may provide them.
-    'Mathlib.Order.Filter.IsBounded': (theorems: 104, definitions: 0),
+    // 6 refused: `+` and `0` where two instances may provide them. 104 before
+    // 0.136.0, without `|x|`.
+    'Mathlib.Order.Filter.IsBounded': (theorems: 105, definitions: 0),
     'Mathlib.Order.Filter.Lift': (theorems: 71, definitions: 0),
   });
 }

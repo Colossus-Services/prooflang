@@ -578,7 +578,22 @@ final class ImportPrinter {
     IrBinary(:final left) => _sourceType(left, scope),
     IrUnary(:final operand) => _sourceType(operand, scope),
     IrCoe(:final targetType) => targetType,
-    _ => _declaredTypeAt(term, scope),
+    // A choice's (since 0.136.0): its branches share one type.
+    IrIte(:final thenBranch) => _sourceType(thenBranch, scope),
+    _ => switch (appSpine(term)) {
+      // A local function applied (since 0.136.0): `f(i)` under `∑ i ∈ s`,
+      // `f: ι → ℕ`.
+      (IrBVar(:final index), final args) => _typeApplied(
+        scope.typeOf(index),
+        args,
+      ),
+      // A constant's, the prelude's too (since 0.136.0): `card(s)`, `∑`.
+      (IrConst(:final ref), final args) => _typeApplied(
+        scope.declaredType(ref) ?? Prelude.byRef(ref)?.type,
+        args,
+      ),
+      _ => null,
+    },
   };
 
   // ===================================================================
@@ -623,13 +638,12 @@ final class ImportPrinter {
       // keeps its own type, `((n - 1: ℕ): ℤ)`, `((3: ℕ): ℝ)`: an ascribed
       // sum or difference is elaborated at the target, its leaves coerced
       // (`↑n - ↑1`, another value at ℕ's truncated subtraction), and a
-      // numeral would be the numeral at the target. Only up the tower, and
-      // only where that type is found ([_sourceType]): otherwise no
-      // spelling, refused as before.
+      // numeral would be the numeral at the target. Only where that type is
+      // found ([_sourceType]): otherwise no spelling, refused as before.
+      // Off the tower too since 0.136.0 (`(n: R)` at a ring): the
+      // elaborator casts there where it finds an instance that gives the
+      // cast, and refuses the rest, which the self-check reports.
       case IrCoe(:final term, :final targetType):
-        if (!_isNumberType(targetType)) {
-          throw UnprintableIrError('a coercion to a type off the number tower');
-        }
         if (term is IrBVar) {
           return AscriptionExpr(
             _s,
@@ -1173,14 +1187,21 @@ final class ImportPrinter {
   IrTerm? _declaredTypeAt(IrTerm argument, _Scope scope) {
     final (head, args) = appSpine(argument);
     if (head is! IrConst) return null;
-    var type = scope.declaredType(head.ref);
-    if (type == null) return null;
+    return _typeApplied(scope.declaredType(head.ref), args);
+  }
+
+  /// The type of a term of [type], a function's, applied to [args],
+  /// β-reduced; null when a binder is missing or [type] is null. For
+  /// [_declaredTypeAt] and [_sourceType].
+  static IrTerm? _typeApplied(IrTerm? type, List<IrTerm> args) {
+    var rest = type;
+    if (rest == null) return null;
     for (final a in args) {
-      if (type is! IrPi) type = betaReduce(type!);
-      if (type is! IrPi) return null;
-      type = instantiate(type.body, a);
+      if (rest is! IrPi) rest = betaReduce(rest!);
+      if (rest is! IrPi) return null;
+      rest = instantiate(rest.body, a);
     }
-    return betaReduce(type!);
+    return betaReduce(rest!);
   }
 
   /// Whether [argument]'s declared type at its arguments

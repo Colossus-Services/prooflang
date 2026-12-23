@@ -1,0 +1,129 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+/// Where Lean's instance search finds a cast from ℕ (`NatCast`) or from ℤ
+/// (`IntCast`), so `(n: R)` is Lean's `↑n` (since 0.136.0). Read off Lean
+/// itself: each class of one type in Mathlib was asked for `NatCast R` and
+/// `IntCast R`, and `(↑n : T)` elaborated at each type below. For the
+/// elaborator's ascriptions.
+///
+/// Closed lists, by Lean name: a class or a type missing here refuses the
+/// cast, which Lean would accept, and never the other way round.
+abstract final class NumberCasts {
+  /// The classes over one type that give it `NatCast` but not `IntCast`.
+  static const _naturalOnlyClasses = {
+    'NatCast',
+    'AddMonoidWithOne',
+    'AddCommMonoidWithOne',
+    'NonAssocSemiring',
+    'NonAssocCommSemiring',
+    'Semiring',
+    'CommSemiring',
+    'IdemSemiring',
+    'IdemCommSemiring',
+    'KleeneAlgebra',
+    'DivisionSemiring',
+    'Semifield',
+  };
+
+  /// The classes over one type that give it `IntCast`; all but `IntCast`
+  /// itself give it `NatCast` too.
+  static const _integerClasses = {
+    'IntCast',
+    'AddGroupWithOne',
+    'AddCommGroupWithOne',
+    'NonAssocRing',
+    'NonAssocCommRing',
+    'Ring',
+    'CommRing',
+    'BooleanRing',
+    'EuclideanDomain',
+    'DivisionRing',
+    'Field',
+    'SeminormedRing',
+    'SeminormedCommRing',
+    'NormedRing',
+    'NormedCommRing',
+    'NormedDivisionRing',
+    'NormedField',
+    'NontriviallyNormedField',
+    'DenselyNormedField',
+    'CStarAlgebra',
+    'CommCStarAlgebra',
+  };
+
+  static final Set<String> _naturalClasses = {
+    ..._naturalOnlyClasses,
+    ..._integerClasses.where((c) => c != 'IntCast'),
+  };
+
+  /// The classes that give their type a cast from ℤ ([fromInteger]), else
+  /// from ℕ.
+  static Set<String> classes({required bool fromInteger}) =>
+      fromInteger ? _integerClasses : _naturalClasses;
+
+  /// The types with a cast from ℕ, whatever their arguments; of these, only
+  /// [_integerTypes] have one from ℤ.
+  static const _naturalTypes = {
+    'ENat',
+    'NNReal',
+    'ENNReal',
+    'EReal',
+    'NNRat',
+    'ZMod',
+    'Cardinal',
+    'Ordinal',
+  };
+
+  static const _integerTypes = {'ZMod'};
+
+  /// The types with a cast wherever their last argument has one, from ℕ and
+  /// from ℤ (`OrderDual.instNatCast`, `MulOpposite.instIntCast`).
+  static const _wrappers = {'OrderDual', 'MulOpposite'};
+
+  /// The classes over one type, beside [_naturalClasses] and
+  /// [_integerClasses] but the bare `NatCast` and `IntCast`, that give it a
+  /// zero.
+  static const _zeroClasses = {
+    'Zero',
+    'AddZeroClass',
+    'AddMonoid',
+    'AddCommMonoid',
+    'AddGroup',
+    'AddCommGroup',
+    'MulZeroClass',
+    'NonUnitalNonAssocSemiring',
+  };
+
+  /// The classes that give their type a zero, which a matrix's cast needs of
+  /// its entries (`Matrix.instNatCastOfZero`).
+  static final Set<String> zeroClasses = {
+    ..._zeroClasses,
+    ..._naturalClasses.where((c) => c != 'NatCast'),
+  };
+
+  /// The classes that give their type decidable equality, which a matrix's
+  /// cast needs of its indices.
+  static const decidableClasses = {'DecidableEq', 'LinearOrder'};
+
+  /// The type constants with decidable equality, but the number types.
+  static const decidableTypes = {'Fin', 'Bool'};
+
+  /// The Mathlib modules of the cast instances of the types that are no
+  /// class's: a matrix, a function type (`''`) and the [_wrappers], by the
+  /// Lean name of the type. The generated Lean imports them for a cast there.
+  static const instanceModules = {
+    'Matrix': ['Mathlib.Data.Matrix.Diagonal'],
+    '': ['Mathlib.Data.Int.Cast.Pi', 'Mathlib.Data.Nat.Cast.Pi'],
+    'OrderDual': ['Mathlib.Algebra.Order.Ring.Synonym'],
+    'MulOpposite': ['Mathlib.Algebra.Ring.Opposite'],
+  };
+
+  /// Whether the type constant [lean] has a cast of its own.
+  static bool isCastType(String? lean, {required bool fromInteger}) =>
+      (fromInteger ? _integerTypes : _naturalTypes).contains(lean);
+
+  /// Whether the type constant [lean] has the casts its argument has.
+  static bool isCastWrapper(String? lean) => _wrappers.contains(lean);
+}

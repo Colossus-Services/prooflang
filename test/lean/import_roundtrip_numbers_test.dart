@@ -23,19 +23,20 @@ void main() {
       theorems: 285,
       definitions: 0,
     ),
-    // 3 refused: `|∑ …|` beside another instance.
+    // None refused. 178 before 0.136.0, without `|∑ …|`.
     'Mathlib.Algebra.Order.BigOperators.Group.Finset': (
-      theorems: 178,
+      theorems: 181,
       definitions: 0,
     ),
-    // 16 refused: casts of ℕ and ℤ into any ring.
-    'Mathlib.Algebra.BigOperators.Ring.Finset': (theorems: 36, definitions: 0),
+    // None refused. 36 before 0.136.0, without casts of ℕ and ℤ into any
+    // ring.
+    'Mathlib.Algebra.BigOperators.Ring.Finset': (theorems: 52, definitions: 0),
     // 2 refused: `+` beside another instance.
     'Mathlib.Algebra.BigOperators.Intervals': (theorems: 55, definitions: 0),
-    // 8 refused: casts, into any ring (5) or of a term of unknown type (3).
-    'Mathlib.Data.Nat.Choose.Sum': (theorems: 16, definitions: 0),
-    // 1 refused: a cast of a term of unknown type.
-    'Mathlib.Data.Nat.Totient': (theorems: 44, definitions: 0),
+    // None refused. 16 before 0.136.0, without its casts.
+    'Mathlib.Data.Nat.Choose.Sum': (theorems: 24, definitions: 0),
+    // `Nat.totient` itself is the prelude's. 44 before 0.136.0: a cast.
+    'Mathlib.Data.Nat.Totient': (theorems: 45, definitions: 0),
     'Mathlib.Data.Nat.GCD.Basic': (theorems: 57, definitions: 0),
     'Mathlib.Data.Nat.Prime.Basic': (theorems: 55, definitions: 0),
     'Mathlib.Data.Nat.Choose.Basic': (theorems: 57, definitions: 1),

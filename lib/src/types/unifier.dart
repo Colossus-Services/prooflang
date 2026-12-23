@@ -1048,6 +1048,38 @@ final class Unifier {
     return dualParityDiffers(xAt, yAt);
   }
 
+  /// Whether two casts' operands, [x] and [y], are or may be of two number
+  /// types (since 0.136.0), so solving one's metavariable by the other could
+  /// give a natural number an integer's value. Where a type is not known,
+  /// only operands with nothing to solve are compared. For [_unify]'s
+  /// structural case.
+  bool _castOperandsDiffer(IrTerm x, IrTerm y) {
+    final a = meta.instantiate(x);
+    final b = meta.instantiate(y);
+    final aType = _castOperandType(a);
+    final bType = _castOperandType(b);
+    return aType == null || bType == null
+        ? containsMVar(a) || containsMVar(b)
+        : aType != bType;
+  }
+
+  /// The number type of a cast's operand [t], as far as its form tells it;
+  /// null otherwise. For [_castOperandsDiffer].
+  IrTerm? _castOperandType(IrTerm t) {
+    final type = switch (t) {
+      IrMVar(:final id) => meta.typeOf(id),
+      IrNatLit(:final type) => type,
+      IrCoe(:final targetType) => targetType,
+      IrBinary(:final op, :final left)
+          when op.opClass == IrOpClass.arithmetic =>
+        _castOperandType(left),
+      IrUnary(:final operand) => _castOperandType(operand),
+      _ => typeOfTerm?.call(t),
+    };
+    final known = type == null ? null : whnf(meta.instantiate(type));
+    return known is IrConst ? known : null;
+  }
+
   /// Whether [x] and [y], equal as written (`==`, which leaves
   /// [IrBinary.at] out), have order relations at the same positions whose
   /// types differ ([_orderTypesDiffer]): `a ≤ c` at `α` against `a ≤ c` at
@@ -2020,6 +2052,13 @@ final class Unifier {
             !_orderTypesDiffer(a, b);
       case (final IrUnary a, final IrUnary b) when a.op == b.op:
         return unify(a.operand, b.operand);
+      // Two casts to one type (since 0.136.0): `(?n: R)`, of a constant's
+      // implicit `n`, against `(k: R)`. Of numbers of one type: a cast does
+      // not record its operand's, and `Nat.cast ?n` is no `Int.cast z`.
+      case (final IrCoe a, final IrCoe b):
+        return !_castOperandsDiffer(a.term, b.term) &&
+            unify(a.targetType, b.targetType) &&
+            unify(a.term, b.term);
       // Pair literals component by component (since 0.100.0; before, only
       // when equal as they were): an equivalence's function applied
       // (`(p.2, p.1)` at `(a, b)`) has redexes where the other has the

@@ -191,7 +191,10 @@ final class Environment {
   /// Never a recursive or mutual definition (it unfolds to itself), nor one
   /// whose value holds a hole (`_`: an instance left to Lean, a type left
   /// to infer), which would match anything once unfolded.
+  ///
+  /// A prelude entry's own ([StdEntry.definition], since 0.136.0) likewise.
   IrTerm? definitionUnfolding(ConstRef ref) {
+    if (ref.isStd) return Prelude.byRef(ref)?.definition;
     final d = _consts[ref]?.decl;
     if (d is! IrDefinition || d.recursive || d.mutual) return null;
     if (_holesCache[ref] ??= holdsHole(d.value)) return null;
