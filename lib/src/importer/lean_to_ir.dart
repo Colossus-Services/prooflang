@@ -1930,9 +1930,19 @@ final class LeanToIr {
     ).toSet();
     final arguments = args.map((a) => ' $a').join();
     final cite = 'exact @_root_.${d.name}$arguments';
-    final proof = undetermined.isEmpty
-        ? cite
-        : 'first | exact @_root_.${d.name}.{${d.levelParams.map((u) => undetermined.contains(u) ? '0' : '_').join(', ')}}$arguments | $cite';
+    // With two such levels, the statement may keep one and lose the other
+    // (`AlgHom.ulift_apply`'s: `ULift(S)`'s stays, the ring's goes), so
+    // after both at `0`, each alone is tried (since 0.137.0).
+    final proof = [
+      if (undetermined.isNotEmpty)
+        for (final zero in [
+          undetermined,
+          if (undetermined.length > 1)
+            for (final u in undetermined) {u},
+        ])
+          'exact @_root_.${d.name}.{${d.levelParams.map((u) => zero.contains(u) ? '0' : '_').join(', ')}}$arguments',
+      cite,
+    ].join(' | ');
     return IrTheorem(
       ref,
       context: context,
@@ -1942,7 +1952,7 @@ final class LeanToIr {
       // `_root_.`: the generated theorem lives in the module's namespace and
       // may share the original's last name segment, which would otherwise
       // resolve to itself (Lean then reports a non-terminating recursion).
-      proof: IrTacticProof(proof),
+      proof: IrTacticProof(undetermined.isEmpty ? proof : 'first | $proof'),
     );
   }
 
@@ -2558,7 +2568,11 @@ final class LeanToIr {
     if (!info.isExplicit) {
       return IrContextEntry(
         IrBinder(name, domain, info: BinderInfo.implicit),
-        ContextKind.variable,
+        // An implicit proof is a hypothesis too (since 0.137.0), as the
+        // elaborator reads it: `{re₁: RingHomInvPair(σ, σ')}` of
+        // `LinearEquiv.symm`. A declaration's hash tells the kinds apart, so
+        // an extern with one was refused.
+        isProp ? ContextKind.hypothesis : ContextKind.variable,
       );
     }
     return IrContextEntry(
@@ -3060,6 +3074,21 @@ final class LeanToIr {
         // Zeta: the body with the value substituted — exactly how ProofLang
         // elaborates `let`, so the hashes agree.
         final t = _term(type, s);
+        // An instance's value is substituted before the body is converted
+        // (since 0.137.0): `have x := i.toAlgebra; r • s = …` uses one built
+        // from an argument, which search does not find. As a variable of a
+        // class, `x` was taken for a local instance, and left to search.
+        if (_isClassDomain(t)) {
+          // One of a proposition's class is a proof, which no ProofLang term
+          // states, and search does not find what the statement had to give
+          // (`letI := SMulCommClass.symm R Sˣ M`, `LinearEquiv.smul_refl`).
+          if (_isProp(t, s) && leanHasLooseBVar(body, 0)) {
+            throw const _Unsupported(
+              'an instance the statement itself gives, a proof',
+            );
+          }
+          return _term(leanInstantiate(body, [value]), s);
+        }
         return instantiate(_term(body, s.child(name, t)), _term(value, s));
       case LeanProj(:final structure, :final index, :final target):
         // A kernel projection on a known structure (without parents).
@@ -3854,6 +3883,24 @@ final class LeanToIr {
     }
   }
 
+  /// Whether [instance] is one class's by way of another
+  /// (`Semiring.toNonAssocSemiring`) at `DomMulAct M` (since 0.137.0).
+  /// Mathlib gives that synonym each class directly, by `‹_›` at `Mᵐᵒᵖ`:
+  /// search finds that one, and Lean does not see that the two are equal at
+  /// the transparency it compares instances with
+  /// (`LinearEquiv.domMulActCongrRight`'s `RingHom.id Sᵈᵐᵃ`, for which
+  /// Mathlib sets `backward.isDefEq.respectTransparency false`). Stated, it
+  /// is still beside the other one, which Lean rejects. For
+  /// [_externInstanceMissed], which refuses it.
+  bool _isShadowedAtSynonym(LeanExpr instance) {
+    final (head, args) = _leanSpine(instance);
+    if (head is! LeanConst || args.isEmpty) return false;
+    final (carrier, _) = _leanSpine(args.first);
+    return carrier is LeanConst &&
+        carrier.name == 'DomMulAct' &&
+        _isParentProjection(head.name);
+  }
+
   /// Why the extern [lean]'s instance argument [i], at its application to
   /// [args], may not be the one instance search finds, or null when it is
   /// (since 0.63.0, as for operators since 0.57.0,
@@ -3921,6 +3968,9 @@ final class LeanToIr {
     }
     if (_unsearchableFamily(args[i], s) case final name?) {
       return '$lean at a member of $name, which search cannot choose';
+    }
+    if (_isShadowedAtSynonym(args[i])) {
+      throw _Unsupported('$lean at an instance search finds another before');
     }
     // The checks below compare the class at one type.
     if (binderType is LeanPi) return null;
@@ -4097,9 +4147,12 @@ final class LeanToIr {
     final definitionParams = _definitionParams[ref];
     final extern = _externs.where((e) => e.ref == ref).firstOrNull;
     final params = definitionParams ?? extern?.params;
-    // The result type, under every parameter; not known for a definition
-    // here, whose implicits then stay stated, as before.
-    final result = definitionParams == null ? extern?.type : null;
+    // The result type, under every parameter; a definition's too since
+    // 0.137.0 (`LinearEquiv.toEquiv`'s `{modM₂}`, stated before, which its
+    // reprint leaves out).
+    final result = definitionParams == null
+        ? extern?.type
+        : _definitionTypes[ref];
     final leanType = export.constants[lean]?.type;
     if (params == null || result == null || leanType == null) {
       return const {};
@@ -4113,6 +4166,19 @@ final class LeanToIr {
     }
     if (leanBinders.length != params.length) return const {};
     final fixed = _fixedParameters(params, result);
+    // Whether the constant's result is a proposition: its calls are proofs.
+    // Read only where the rule below asks.
+    late final isProof = () {
+      final resultScope = _Scope();
+      for (final p in params) {
+        resultScope.push(
+          p.binder.name,
+          p.binder.type,
+          instance: p.kind == ContextKind.instance,
+        );
+      }
+      return _isProp(result, resultScope);
+    }();
     final found = <int, bool>{};
     for (var i = 0; i < args.length && i < params.length; i++) {
       final p = params[i];
@@ -4127,12 +4193,38 @@ final class LeanToIr {
           !_exportedClasses.contains(classHead.name)) {
         continue;
       }
-      // Lean recovers it: a later instance binder's type, or the result,
-      // mentions it (its bound variable there is `j - 1 - i`).
-      var recovered = leanHasLooseBVar(leanResult, params.length - 1 - i);
-      // By a stated instance's type: exactly, not by search ([given]); in
-      // the IR too, when the type there has it ([solved]).
-      var given = false;
+      // Lean recovers it: an explicit argument's type gives it, though the
+      // IR's leaves it out (since 0.137.0: `LinearMap.comp`'s `{module_M₂}`,
+      // in `g : M₂ →ₛₗ[σ₂₃] M₃` and not in the result; its bound variable
+      // there is `j - 1 - i`), or the result does; not where the result
+      // alone does and the argument is a local (since 0.137.0):
+      // `AddEquiv.toIntLinearEquiv {modM : Module ℤ M} … (e : M ≃+ M₂) : M
+      // ≃ₗ[ℤ] M₂` in an equation leaves `modM` to no one, and it is stated,
+      // `{modM := modM}`. Where the call is a proof, its implicits are not
+      // named, and the proposition it proves gives it to Lean.
+      final byArgument = [
+        for (var j = i + 1; j < params.length && j < args.length; j++)
+          if (leanBinders[j].info.isExplicit &&
+              leanHasLooseBVar(leanBinders[j].type, j - 1 - i) &&
+              // A proof only where it is itself an argument of the type
+              // (`{re₁}` of `e : M ≃ₛₗ[σ] M₂`): two proofs are equal to
+              // Lean without a look inside, so one built with it
+              // (`LinearEquiv.ofLinearMap`'s `h₁ : f.comp g = id`, whose
+              // `comp` takes `RingHomInvPair.triples₂ re₁₂`) gives nothing.
+              (!_isPropClassNamed(classHead.name) ||
+                  _leanSpine(leanBinders[j].type).$2
+                      .any((a) => a is LeanBVar && a.index == j - 1 - i)))
+            j,
+      ].isNotEmpty;
+      var recovered =
+          byArgument ||
+          leanHasLooseBVar(leanResult, params.length - 1 - i) &&
+              (args[i] is! LeanBVar || isProof);
+      // By an explicit argument's type (since 0.137.0: `Submodule.module p`
+      // of `p.subtype.comp f`, which search may also miss), or by a stated
+      // instance's: exactly, not by search ([given]); in the IR too, when
+      // the type there has it ([solved]).
+      var given = byArgument;
       var solved = false;
       for (var j = i + 1; j < params.length; j++) {
         if (leanBinders[j].info != LeanBinderInfo.instImplicit ||

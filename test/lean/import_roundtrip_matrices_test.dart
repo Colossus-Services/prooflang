@@ -15,9 +15,10 @@ import 'roundtrip_suite.dart';
 /// divisors, added in 0.136.0.
 void main() {
   roundTripSuite(const {
-    // 51 refused, most of them about linear maps and equivalences, whose
-    // named implicit (`σ'`) comes after an explicit argument.
-    'Mathlib.Data.Matrix.Basic': (theorems: 119, definitions: 2),
+    // 11 refused: `+`, `-` and `0` beside another instance (5), and 6 that
+    // read back with another meaning. 119 before 0.137.0, without linear and
+    // algebra equivalences.
+    'Mathlib.Data.Matrix.Basic': (theorems: 146, definitions: 2),
     // 16 refused: arithmetic beside another instance, and a numeral that is
     // a variable.
     'Mathlib.Data.Matrix.Mul': (theorems: 177, definitions: 3),

@@ -119,4 +119,29 @@ void main() {
     expect(hasUndeterminedImplicit(empty, 1, resultFixes: true), isFalse);
     expect(hasUndeterminedImplicit(empty, 1), isTrue);
   });
+
+  test('undeterminedImplicits gives their positions (since 0.137.0)', () {
+    // LinearEquiv-like: (a : ℕ) → {b : ℕ} → [L a b] → (M : Type) → Type,
+    // whose `b` only the instance mentions.
+    const nat = IrConst(ConstRef('M', 'N'));
+    final link = IrApp(
+      IrApp(const IrConst(ConstRef('M', 'L')), const IrBVar(1, 'a')),
+      const IrBVar(0, 'b'),
+    );
+    final t = IrPi(
+      const IrBinder('a', nat),
+      IrPi(
+        implicit('b', nat),
+        IrPi(instance('i', link), const IrPi(IrBinder('M', type), type)),
+      ),
+    );
+    expect(undeterminedImplicits(t, 4), {1});
+    expect(undeterminedImplicits(t, 4, resultFixes: true), {1});
+    // Not one an explicit argument's type mentions.
+    final fixed = IrPi(
+      implicit('α', type),
+      const IrPi(IrBinder('a', IrBVar(0, 'α')), IrBVar(1, 'α')),
+    );
+    expect(undeterminedImplicits(fixed, 2), isEmpty);
+  });
 }

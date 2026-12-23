@@ -2332,17 +2332,22 @@ final class _ModuleWriter {
   ///
   /// An implicit is told by a parameter whose type mentions it: an explicit
   /// one, or an implicit one itself told (`{f: α → β}` by `h: Injective(f)`),
-  /// or an instance's, once it mentions one that is told (an output, as `α`
-  /// and `β` of `[FunLike F α β]` by `f: F`). For [_needsExplicitForm].
+  /// or an instance's, once its class's inputs are told, for the outputs (`α`
+  /// and `β` of `[FunLike F α β]` by `f: F`, [_classInputs]). Not `M` by
+  /// `[MulSemiringAction M A]` and `A` (since 0.137.0): an input, which
+  /// Lean's search waits for. For [_needsExplicitForm].
   bool _hasUndeterminedImplicit(ConstRef ref, List<IrTerm> args) {
     final params = <IrBinder>[];
     var type = gen.typeOf(ref);
     for (final a in args) {
       if (type is! IrPi) break;
       final info = type.binder.info;
+      // One at a class-typed implicit (`{module_M : Module R M}`, which `f :
+      // M →ₗ[R] M₂` gives) Lean solves as well written `_` (since 0.137.0).
       if (a is IrHole &&
           info != BinderInfo.instance &&
-          info != BinderInfo.explicit) {
+          info != BinderInfo.explicit &&
+          !_isClassTyped(type.binder.type)) {
         return false;
       }
       params.add(type.binder);
@@ -2362,10 +2367,22 @@ final class _ModuleWriter {
         final tells =
             told[j] ||
             (params[j].info == BinderInfo.instance &&
-                mentioned.any((i) => told[i]));
+                _classInputs(params[j].type, j).every(
+                  (i) => told[i] || params[i].info == BinderInfo.instance,
+                ));
         if (!tells) continue;
         for (final i in mentioned) {
           if (told[i]) continue;
+          // A proof of a class (`{re₁₂ : RingHomInvPair σ₁₂ σ₂₁}`) is told
+          // only where it is itself an argument of the type (since
+          // 0.137.0): two proofs are equal to Lean without a look inside,
+          // so one built with it (`comp`'s `RingHomInvPair.triples₂ re₁₂`
+          // in `LinearEquiv.ofLinearMap`'s `h₁`) tells nothing.
+          if (_isPropClassTyped(params[i].type) &&
+              !appSpine(params[j].type).$2
+                  .any((a) => a is IrBVar && a.index == j - 1 - i)) {
+            continue;
+          }
           told[i] = true;
           changed = true;
         }
@@ -2373,8 +2390,40 @@ final class _ModuleWriter {
     }
     return [
       for (var i = 0; i < params.length; i++)
-        !told[i] && params[i].info != BinderInfo.instance,
+        !told[i] && params[i].info != BinderInfo.instance && args[i] is! IrHole,
     ].contains(true);
+  }
+
+  /// The parameters, by position, that the inputs of the class [type] (the
+  /// type of the instance parameter at [position]) mention: its arguments but
+  /// those at a parameter the class marks `outParam`, which instance search
+  /// finds. For [_hasUndeterminedImplicit].
+  Set<int> _classInputs(IrTerm type, int position) {
+    // A family of instances (`[∀ i, Ring (π i)]`), past its own binders.
+    var depth = 0;
+    var body = type;
+    while (body is IrPi) {
+      body = body.body;
+      depth++;
+    }
+    final (head, args) = appSpine(body);
+    var classType = head is IrConst ? gen.typeOf(head.ref) : null;
+    final inputs = <int>{};
+    for (final a in args) {
+      final parameter = classType;
+      if (parameter is IrPi) {
+        classType = parameter.body;
+        final isOutput = !identical(
+          _withoutOutParam(parameter.binder.type),
+          parameter.binder.type,
+        );
+        if (isOutput) continue;
+      }
+      for (var i = 0; i < position; i++) {
+        if (hasLooseBVar(a, depth + position - 1 - i)) inputs.add(i);
+      }
+    }
+    return inputs;
   }
 
   /// Whether [args] give [ref] a family implicit (a parameter of a
@@ -2470,21 +2519,87 @@ final class _ModuleWriter {
       return null;
     }
     final type = gen.typeOf(head.ref);
-    if (type == null || !hasUndeterminedImplicit(type, args.length)) {
+    if (type == null) return null;
+    final unfixed = undeterminedImplicits(type, args.length);
+    if (unfixed.isEmpty) return null;
+    // A result type that mentions none of them tells Lean nothing (since
+    // 0.137.0): `LinearEquiv σ M M₂`, whose `σ'` instance search finds, is a
+    // `Type (max u v)` in the declaration's own universes, which conflict
+    // with the application's. One that only applies a family (`α i`) does
+    // mention it. Kept where an argument's type has a pattern Lean solves
+    // (`a : ∀ i, π i`), which [undeterminedImplicits] counts as unfixed
+    // here and as fixed with `resultFixes`.
+    var declaredResult = type;
+    for (var i = 0; i < args.length; i++) {
+      if (declaredResult is! IrPi) return null;
+      declaredResult = declaredResult.body;
+    }
+    final fixedByNothing = undeterminedImplicits(
+      type,
+      args.length,
+      resultFixes: true,
+    );
+    if (fixedByNothing.length == unfixed.length &&
+        !unfixed.any(
+          (i) => hasLooseBVar(declaredResult, args.length - 1 - i),
+        )) {
       return null;
     }
     var rest = type;
+    var statesInstance = false;
     for (final a in args) {
       if (rest is! IrPi) return null;
-      if (a is IrHole &&
-          rest.binder.info != BinderInfo.instance &&
-          !_isClassTyped(rest.binder.type)) {
-        return null;
-      }
+      final isInstance =
+          rest.binder.info == BinderInfo.instance ||
+          rest.binder.info != BinderInfo.explicit &&
+              _isClassTyped(rest.binder.type);
+      if (a is IrHole && !isInstance) return null;
+      if (a is! IrHole && isInstance) statesInstance = true;
       rest = instantiate(rest.body, a);
     }
     final result = betaReduce(rest);
-    return _mentionsHole(result) ? null : result;
+    // A function given no explicit argument, used as a value (since 0.137.0:
+    // `Injective(RingHomClassToRingHom{…})`), also at a type whose instances
+    // are left to search (`AlgHom R A B → RingHom A B`), written without
+    // them: its arguments' types never come to tell Lean its implicits. Not
+    // where an instance is stated: search would put another in that type.
+    final holes = _explicitArgs(head.ref, args).isEmpty && !statesInstance
+        ? _mentionsHoleButInstances(result)
+        : _mentionsHole(result);
+    return holes ? null : result;
+  }
+
+  /// Whether [t] holds a hole that is not a constant's instance argument
+  /// (or one at a class-typed implicit), which the Lean text leaves out. For
+  /// [_ascriptionOf].
+  bool _mentionsHoleButInstances(IrTerm t) {
+    // Holes are counted, not collected: `const IrHole()` is one object
+    // everywhere, so one at an instance argument cannot be told from another.
+    var instances = 0;
+    var all = 0;
+    // The applications that are another's `fn`: only a whole one is read.
+    final innerApps = Set<IrApp>.identity();
+    visitTerm(t, (x, _) {
+      if (x is IrHole) all++;
+      if (x is! IrApp) return;
+      if (x.fn case final IrApp fn) innerApps.add(fn);
+      if (innerApps.contains(x)) return;
+      final (head, args) = appSpine(x);
+      if (head is! IrConst) return;
+      var type = gen.typeOf(head.ref) ?? Prelude.byRef(head.ref)?.type;
+      for (final a in args) {
+        if (type is! IrPi) return;
+        final binder = type.binder;
+        if (a is IrHole &&
+            (binder.info == BinderInfo.instance ||
+                binder.info != BinderInfo.explicit &&
+                    _isClassTyped(binder.type))) {
+          instances++;
+        }
+        type = type.body;
+      }
+    });
+    return all > instances;
   }
 
   /// Whether an extern's signature check (`example params : type := c
@@ -2515,6 +2630,15 @@ final class _ModuleWriter {
     return head is IrConst &&
         ((gen.externOf(head.ref)?.isClass ?? false) ||
             Prelude.byRef(head.ref)?.kind == StdKind.typeClass);
+  }
+
+  /// Whether [type] is an extern class applied whose instances are proofs
+  /// (`RingHomInvPair(σ, σ')`). For [_hasUndeterminedImplicit].
+  bool _isPropClassTyped(IrTerm type) {
+    final (head, _) = appSpine(type);
+    if (head is! IrConst) return false;
+    final e = gen.externOf(head.ref);
+    return e != null && e.isClass && e.type == IrSort.prop;
   }
 
   /// Whether [t] holds a hole. For [_ascriptionOf].

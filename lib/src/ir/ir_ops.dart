@@ -276,7 +276,13 @@ bool hasLooseBVar(IrTerm term, int index) {
 /// printer's, and the generator's at a use), and ProofLang's checker,
 /// solving the pattern, may leave its family unreduced
 /// (`Function.update`'s `β`).
-bool hasUndeterminedImplicit(IrTerm type, int n, {bool resultFixes = false}) {
+bool hasUndeterminedImplicit(IrTerm type, int n, {bool resultFixes = false}) =>
+    undeterminedImplicits(type, n, resultFixes: resultFixes).isNotEmpty;
+
+/// The positions of the parameters [hasUndeterminedImplicit] finds, among the
+/// first [n] of [type] (since 0.137.0): the importer's printer names one that
+/// comes after an explicit parameter (`LinearEquiv(σ){σ' := σ'}(M, M₂)`).
+Set<int> undeterminedImplicits(IrTerm type, int n, {bool resultFixes = false}) {
   final binders = <IrBinder>[];
   var result = type;
   for (; result is IrPi && binders.length < n; result = result.body) {
@@ -315,12 +321,10 @@ bool hasUndeterminedImplicit(IrTerm type, int n, {bool resultFixes = false}) {
       }
     }
   }
-  for (var i = 0; i < binders.length; i++) {
-    if (_isImplicit(binders[i].info) && !determined.contains(i)) {
-      return true;
-    }
-  }
-  return false;
+  return {
+    for (var i = 0; i < binders.length; i++)
+      if (_isImplicit(binders[i].info) && !determined.contains(i)) i,
+  };
 }
 
 /// For each of the first [count] arguments of a value of type [type], read

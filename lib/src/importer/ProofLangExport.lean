@@ -147,11 +147,16 @@ def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json 
   -- A definition that builds a class's instance but is not registered as one
   -- (since ProofLang 0.129.0, `IsSimpleOrder.linearOrder`, "not an instance
   -- to prevent loops"): instance search does not find it, so ProofLang must
-  -- state it. Not a class's own projection (`Preorder.toLE`).
+  -- state it. Not a class's own projection (`Preorder.toLE`). A theorem too
+  -- (since 0.137.0), of a class that is a proposition: `SMulCommClass.symm`,
+  -- which `LinearEquiv.smul_refl` gives by `letI`. Not a proof Lean itself
+  -- set apart (`piFinTwoEquiv._proof_2 : NeZero 2`): search finds another,
+  -- and any two are equal.
   let unregistered : List (String × Json) :=
     match c with
-    | .defnInfo _ =>
+    | .defnInfo _ | .thmInfo _ =>
       if (env.getProjectionFnInfo? c.name).isNone
+          && !(c matches .thmInfo _ && c.name.isInternalDetail)
           && (classConclusion? env c.type).isSome
           && !Meta.isInstanceCore env c.name then
         [("unregisteredInstance", toJson true)]
