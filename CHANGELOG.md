@@ -1,3 +1,31 @@
+## 0.133.0
+
+Finite sets and filters: the 104th to 120th modules, 15224 theorems across
+120 modules (13719 across 103), each verified by Lean.
+
+- **A finite filter or image at a decidability instance that Lean's search
+  does not find is not imported** (the importer), as ProofLang does not
+  state one: the earlier of two that decide the same
+  (`Finset.filter_congr_decidable`, which would have read as `a = a`),
+  whether used itself, applied or inside another instance, or one of a
+  constant predicate (`Finset.filter_true`, `Finset.filter_false`). Lean
+  rejected all three. `verify --offline` reads such theorems as before,
+  since any two such instances are equal.
+- **An imported definition that a theorem gives as an instance, and that
+  Lean's search does not find, is Mathlib's own** (the importer), an
+  `extern` instead of a copy: `Filter.lawfulMonad` is about `Filter.monad`.
+  Lean does not unfold a copy where it compares instances, and rejected the
+  theorem. So are `OrderInfSet.chooseTop` and `OrderSupSet.chooseBot`, whose
+  theorems verified before too.
+- **Seventeen modules join the round-trip suite**, 1505 theorems and 11
+  definitions, with 48 theorems refused (`doc/roadmap.md` lists why):
+  - finite sets, of `Mathlib.Data.Finset`: `Image`, 155 theorems, `Filter`,
+    26, `Lattice.Basic`, 78, `Lattice.Fold`, 221, `SDiff`, 60, `Disjoint`,
+    33, `Range`, 25, `Union`, 46, `Powerset`, 48, `Prod`, 71, `Max`, 104,
+    and `BooleanAlgebra`, 62;
+  - filters, of `Mathlib.Order.Filter`: `Map`, 196, `Tendsto`, 68,
+    `Bases.Basic`, 130, `AtTopBot.Basic`, 82, and `Prod`, 100.
+
 ## 0.132.0
 
 Finite sums and products, and the natural numbers' functions: the 88th to

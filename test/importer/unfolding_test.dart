@@ -573,6 +573,75 @@ void main() {
     expect(plain.definitions.map((d) => d.ref.name), contains('P'));
   });
 
+  test('a definition given as an instance is the Lean constant (0.133.0)', () {
+    // `Filter.lawfulMonad : @LawfulMonad Filter Filter.monad`: Lean does not
+    // unfold a copy of `Filter.monad`, a plain `def`, where it compares
+    // instances.
+    final type0 = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    final cClass = decl('Foo.C', 'inductive', pi('α', type0, type0));
+    final anyC = decl('Foo.anyC', 'axiom', app(c('Foo.C'), [c('Nat')]));
+    // Foo.Law : (α : Type) → [C α] → Prop, and Foo.Of, `C α` a value.
+    Map<String, Object?> law(String name, String info) => decl(
+      name,
+      'axiom',
+      pi('α', type0, pi('inst', app(c('Foo.C'), [bvar(0)]), prop, info)),
+    );
+    // def own : C Nat := anyC, one of the module's own.
+    Map<String, Object?> own({
+      required bool reducible,
+      required bool registered,
+    }) => {
+      ...decl(
+        'Foo.own',
+        'definition',
+        app(c('Foo.C'), [c('Nat')]),
+        value: c('Foo.anyC'),
+        levels: const [],
+      ),
+      if (reducible) 'instanceReducible': true,
+      if (!registered) 'unregisteredInstance': true,
+    };
+    // theorem t : law Nat own
+    ImportedModule imported(
+      String law_, {
+      bool reducible = true,
+      bool registered = false,
+    }) => convert(
+      [
+        own(reducible: reducible, registered: registered),
+        decl('Foo.t', 'theorem', app(c(law_), [c('Nat'), c('Foo.own')])),
+      ],
+      [
+        decl('Nat', 'inductive', type0, levels: const []),
+        cClass,
+        anyC,
+        law('Foo.Law', 'instImplicit'),
+        law('Foo.Of', 'default'),
+      ],
+    );
+
+    final m = imported('Foo.Law');
+    expect(m.problems, isEmpty);
+    expect(m.definitions, isEmpty);
+    expect(externOf(m, 'Foo.own').leanName, 'Foo.own');
+    expect(importAndCheck(m).mismatches, isEmpty);
+    // Given as a value, never unfolded as an instance, or left to Lean's
+    // search, which finds the original: a checked definition.
+    for (final other in [
+      imported('Foo.Of'),
+      imported('Foo.Law', reducible: false),
+      imported('Foo.Law', registered: true),
+    ]) {
+      expect(other.definitions.map((d) => d.ref.name), ['own']);
+    }
+  });
+
   test('the definition using the unfolding reads back', () {
     final m = convert([packed, trivial], [leftInverse, rightInverse, pack]);
     final outcome = checkDroppingMismatches(m, importAndCheck, bulk: true);

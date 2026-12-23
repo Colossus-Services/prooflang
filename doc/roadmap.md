@@ -1044,6 +1044,30 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   that cannot be named); `Finset.prod_congr_set` and its sum (read back with
   another meaning).
 
+**Done in 0.133.0:**
+- A finite filter or image at a decidability instance that Lean's search
+  does not find is refused with the reason: the earlier of two that decide
+  the same, itself, applied or inside another instance, or one of a
+  constant predicate. An `if` and an extern at such an instance are still
+  left to Lean's check.
+- An imported definition that a theorem's statement gives as an instance
+  argument, not registered as an instance (`Filter.monad`), stays the Lean
+  constant, an extern.
+- The 104th to 120th modules: of `Data.Finset`, `Image` (155 theorems),
+  `Filter` (26), `Lattice.Basic` (78), `Lattice.Fold` (221), `SDiff` (60),
+  `Disjoint` (33), `Range` (25), `Union` (46), `Powerset` (48), `Prod` (71),
+  `Max` (104) and `BooleanAlgebra` (62); of `Order.Filter`, `Map` (196),
+  `Tendsto` (68), `Bases.Basic` (130), `AtTopBot.Basic` (82) and `Prod`
+  (100). 15224 theorems across 120 modules.
+- Left out, 48: 33 read back with another meaning, most of them about
+  `Finset.disjiUnion` and `Finset.cons`, `atTop` and `atBot` at an interval
+  as a type, a `FilterBasis`'s members, and `Finset.max` and `min` under
+  `toDual` and `ofDual`; 6 where two instances may provide an operator that
+  cannot state its own (`\`, `0`, `1`); 3 at a `∈` whose instance is built
+  from the arguments; 3 at a decidability instance, above; 2 that mention a
+  private Mathlib theorem; and `Finset.fold_disjiUnion` (an instance
+  parameter of a class that cannot be named).
+
 **Remaining:**
 - `verify --offline` accepts a limit at ℚ or ℂ only with
   `--trust-elaboration`: their topologies come from a norm, which the

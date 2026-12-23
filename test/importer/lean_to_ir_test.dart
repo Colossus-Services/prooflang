@@ -4151,6 +4151,353 @@ void main() {
         expect(outcome.source, contains('finsetFilter(p, s) = s'));
       });
 
+      group('a decidability instance search does not find (0.133.0)', () {
+        Object decides(Object at, Object predicate) =>
+            app(c('DecidablePred'), [at, predicate]);
+        final constants = [
+          constant('Finset', pi('α', type, type)),
+          constant(
+            'DecidablePred',
+            pi('α', type, pi('p', pi('a', bvar(0), prop), type), 'implicit'),
+          ),
+          constant(
+            'Finset.filter',
+            pi(
+              'α',
+              type,
+              pi(
+                'p',
+                pi('a', bvar(0), prop),
+                pi(
+                  'inst',
+                  decides(bvar(1), bvar(0)),
+                  pi(
+                    's',
+                    app(c('Finset'), [bvar(2)]),
+                    app(c('Finset'), [bvar(3)]),
+                  ),
+                  'instImplicit',
+                ),
+              ),
+              'implicit',
+            ),
+          ),
+        ];
+        ImportedModule imported(
+          Object statement, {
+          bool stateLocalInstances = true,
+        }) => LeanToIr(
+          exportOf('X.t', statement, constants),
+          module: 'X',
+          stateLocalInstances: stateLocalInstances,
+        ).convert();
+
+        // ∀ (α : Type) (p : α → Prop) (h d : DecidablePred p)
+        //   (s : Finset α), @Finset.filter α p _ s = s, at `h` or `d`.
+        Object ofTwo({required bool latest}) => pi(
+          'α',
+          type,
+          pi(
+            'p',
+            pi('a', bvar(0), prop),
+            pi(
+              'h',
+              decides(bvar(1), bvar(0)),
+              pi(
+                'd',
+                decides(bvar(2), bvar(1)),
+                pi(
+                  's',
+                  app(c('Finset'), [bvar(3)]),
+                  app(c('Eq', [one]), [
+                    app(c('Finset'), [bvar(4)]),
+                    app(c('Finset.filter'), [
+                      bvar(4),
+                      bvar(3),
+                      bvar(latest ? 1 : 2),
+                      bvar(0),
+                    ]),
+                    bvar(0),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        test('is refused: the earlier of two', () {
+          // `Finset.filter_congr_decidable`, whose sides read alike.
+          final r = imported(ofTwo(latest: false));
+          expect(r.theorems, isEmpty);
+          expect('${r.problems}', contains('where search takes d'));
+        });
+
+        test('but not the latest, nor for offline verification', () {
+          expect(imported(ofTwo(latest: true)).theorems, hasLength(1));
+          // Any of them means the same, and nothing is checked by Lean.
+          final offline = imported(
+            ofTwo(latest: false),
+            stateLocalInstances: false,
+          );
+          expect(offline.theorems, hasLength(1));
+        });
+
+        // ∀ (α : Type) (r : α → α → Prop) (h : …) (d : …) (a : α)
+        //   (s : Finset α), @Finset.filter α p inst s = s, with the types
+        // of `h` and `d`, `p` and `inst` given: `α`, `r`, `h`, `d`, `a` and
+        // `s` are the variables 5 to 0 in the last two.
+        Object ofRelation({
+          required Object h,
+          required Object d,
+          required Object p,
+          required Object inst,
+        }) => pi(
+          'α',
+          type,
+          pi(
+            'r',
+            pi('x', bvar(0), pi('y', bvar(1), prop)),
+            pi(
+              'h',
+              h,
+              pi(
+                'd',
+                d,
+                pi(
+                  'a',
+                  bvar(3),
+                  pi(
+                    's',
+                    app(c('Finset'), [bvar(4)]),
+                    app(c('Eq', [one]), [
+                      app(c('Finset'), [bvar(5)]),
+                      app(c('Finset.filter'), [bvar(5), p, inst, bvar(0)]),
+                      bvar(0),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        // (x y : α) → Decidable (r x y), `r` and `α` at these indices.
+        Object everyPair(int r, int alpha) => pi(
+          'x',
+          bvar(alpha),
+          pi(
+            'y',
+            bvar(alpha + 1),
+            app(c('Decidable'), [
+              app(bvar(r + 2), [bvar(1), bvar(0)]),
+            ]),
+          ),
+        );
+        Object lam(Object body) => {
+          'k': 'lam',
+          'n': 'x',
+          'bi': 'default',
+          't': bvar(5),
+          'b': body,
+        };
+
+        test('is refused: the earlier of two, applied', () {
+          // `h a` decides `r a`, as `d a` does.
+          final r = imported(
+            ofRelation(
+              h: everyPair(0, 1),
+              d: everyPair(1, 2),
+              p: app(bvar(4), [bvar(1)]),
+              inst: app(bvar(3), [bvar(1)]),
+            ),
+          );
+          expect(r.theorems, isEmpty);
+          expect('${r.problems}', contains('where search takes d'));
+        });
+
+        test('is refused: the earlier of two, applied under a λ', () {
+          // `fun x => h x a` decides `fun x => r x a`.
+          final r = imported(
+            ofRelation(
+              h: everyPair(0, 1),
+              d: everyPair(1, 2),
+              p: lam(app(bvar(5), [bvar(0), bvar(2)])),
+              inst: lam(app(bvar(4), [bvar(0), bvar(2)])),
+            ),
+          );
+          expect(r.theorems, isEmpty);
+          expect('${r.problems}', contains('where search takes d'));
+        });
+
+        test('is refused: the earlier of two whose types differ in form', () {
+          // `h : DecidablePred (r y)` for each `y`, and `d` for each pair.
+          final h = pi('y', bvar(1), decides(bvar(2), app(bvar(1), [bvar(0)])));
+          final r = imported(
+            ofRelation(
+              h: h,
+              d: everyPair(1, 2),
+              p: app(bvar(4), [bvar(1)]),
+              inst: app(bvar(3), [bvar(1)]),
+            ),
+          );
+          expect(r.theorems, isEmpty);
+          expect('${r.problems}', contains('where search takes d'));
+        });
+
+        test('but not where the later one decides something else', () {
+          // `d` decides `r x x` only, which `r a` is not in general.
+          final r = imported(
+            ofRelation(
+              h: everyPair(0, 1),
+              d: pi(
+                'x',
+                bvar(2),
+                app(c('Decidable'), [
+                  app(bvar(2), [bvar(0), bvar(0)]),
+                ]),
+              ),
+              p: app(bvar(4), [bvar(1)]),
+              inst: app(bvar(3), [bvar(1)]),
+            ),
+          );
+          expect(r.theorems, hasLength(1), reason: '${r.problems}');
+        });
+
+        // ∀ (α β : Type) (h : α's equality) (d : β's or α's) (a : α)
+        //   (s : Finset α), @Finset.filter α (fun x => x = a)
+        //     (fun x => h x a) s = s, as `Finset.image_biUnion` has two.
+        for (final (form, equality) in [
+          ('DecidableEq', (int of) => app(c('DecidableEq', [one]), [bvar(of)])),
+          (
+            'a Π',
+            (int of) => pi(
+              'x',
+              bvar(of),
+              pi(
+                'y',
+                bvar(of + 1),
+                app(c('Decidable'), [
+                  app(c('Eq', [one]), [bvar(of + 2), bvar(1), bvar(0)]),
+                ]),
+              ),
+            ),
+          ),
+        ]) {
+          for (final same in [false, true]) {
+            test('equality at ${same ? 'the same type' : 'another type'}, '
+                'as $form, ${same ? 'is refused' : 'is not'}', () {
+              final r = imported(
+                pi(
+                  'α',
+                  type,
+                  pi(
+                    'β',
+                    type,
+                    pi(
+                      'h',
+                      equality(1),
+                      pi(
+                        'd',
+                        equality(same ? 2 : 1),
+                        pi(
+                          'a',
+                          bvar(3),
+                          pi(
+                            's',
+                            app(c('Finset'), [bvar(4)]),
+                            app(c('Eq', [one]), [
+                              app(c('Finset'), [bvar(5)]),
+                              app(c('Finset.filter'), [
+                                bvar(5),
+                                lam(
+                                  app(c('Eq', [one]), [
+                                    bvar(6),
+                                    bvar(0),
+                                    bvar(2),
+                                  ]),
+                                ),
+                                lam(app(bvar(4), [bvar(0), bvar(2)])),
+                                bvar(0),
+                              ]),
+                              bvar(0),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+              expect(
+                r.theorems,
+                hasLength(same ? 0 : 1),
+                reason: '${r.problems}',
+              );
+              if (same) {
+                expect('${r.problems}', contains('where search takes d'));
+              }
+            });
+          }
+        }
+
+        test('is refused: the earlier of two inside another instance', () {
+          // `fun x => instNot (r a x) (h a x)` decides `fun x => ¬r a x`.
+          final atX = app(bvar(5), [bvar(2), bvar(0)]);
+          final r = imported(
+            ofRelation(
+              h: everyPair(0, 1),
+              d: everyPair(1, 2),
+              p: lam(app(c('Not'), [atX])),
+              inst: lam(
+                app(c('instNot'), [
+                  atX,
+                  app(bvar(4), [bvar(2), bvar(0)]),
+                ]),
+              ),
+            ),
+          );
+          expect(r.theorems, isEmpty);
+          expect('${r.problems}', contains('where search takes d'));
+        });
+
+        test('is refused: one of a constant predicate', () {
+          // ∀ (α : Type) (h : DecidablePred fun _ : α => True)
+          //   (s : Finset α), @Finset.filter α (fun _ => True) h s = s
+          Object always(int alpha) => {
+            'k': 'lam',
+            'n': 'x',
+            'bi': 'default',
+            't': bvar(alpha),
+            'b': c('True'),
+          };
+          final r = imported(
+            pi(
+              'α',
+              type,
+              pi(
+                'h',
+                decides(bvar(0), always(0)),
+                pi(
+                  's',
+                  app(c('Finset'), [bvar(1)]),
+                  app(c('Eq', [one]), [
+                    app(c('Finset'), [bvar(2)]),
+                    app(c('Finset.filter'), [
+                      bvar(2),
+                      always(2),
+                      bvar(1),
+                      bvar(0),
+                    ]),
+                    bvar(0),
+                  ]),
+                ),
+              ),
+            ),
+          );
+          expect(r.theorems, isEmpty);
+          expect('${r.problems}', contains('of a constant predicate'));
+        });
+      });
+
       for (final (lean, symbol, name) in [
         ('Finset.prod', '∏', 'finsetProd'),
         ('Finset.sum', '∑', 'finsetSum'),

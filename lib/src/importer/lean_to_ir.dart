@@ -462,6 +462,7 @@ final class LeanToIr {
         if (t.info == LeanBinderInfo.instImplicit) visit(t.type);
       }
     }
+    keyed.addAll(_definitionsUsedAsInstances(declarations));
     // Closed over the own definitions a keyed one's value mentions.
     final work = [...keyed];
     while (work.isNotEmpty) {
@@ -472,6 +473,63 @@ final class LeanToIr {
       }
     }
     return keyed;
+  }
+
+  /// The Lean names of those of [declarations], the module's own definitions
+  /// by name, that a theorem's statement gives as an instance argument
+  /// (since 0.133.0: `Filter.lawfulMonad : @LawfulMonad Filter Filter.monad`,
+  /// `Filter.monad` being `@[instance_reducible]`). Lean compares instance
+  /// arguments unfolding only such definitions, so a copy, `Imported.monad`,
+  /// an ordinary `def`, does not match the original there, though the two
+  /// are equal. Only those not registered as instances: a registered one is
+  /// left to Lean's search, which finds the original, and stays a checked
+  /// definition. For [_instanceKeyedDefinitions].
+  Set<String> _definitionsUsedAsInstances(Map<String, LeanDecl> declarations) {
+    final used = <String>{};
+    // Shared subterms are visited once.
+    final visited = Set<LeanExpr>.identity();
+    void visit(LeanExpr e) {
+      if (!visited.add(e)) return;
+      switch (e) {
+        case LeanApp():
+          final (head, args) = _leanSpine(e);
+          visit(head);
+          var type = head is LeanConst
+              ? (declarations[head.name] ?? export.constants[head.name])?.type
+              : null;
+          for (final a in args) {
+            visit(a);
+            if (type is! LeanPi) continue;
+            final (instance, _) = _leanSpine(a);
+            if (type.info == LeanBinderInfo.instImplicit &&
+                instance is LeanConst) {
+              final definition = declarations[instance.name];
+              if (definition != null &&
+                  definition.instanceReducible &&
+                  definition.unregisteredInstance) {
+                used.add(instance.name);
+              }
+            }
+            type = type.body;
+          }
+        case LeanLam(:final type, :final body) ||
+            LeanPi(:final type, :final body):
+          visit(type);
+          visit(body);
+        case LeanLet(:final type, :final value, :final body):
+          visit(type);
+          visit(value);
+          visit(body);
+        case LeanProj(:final target):
+          visit(target);
+        default:
+      }
+    }
+
+    for (final d in export.declarations) {
+      if (d.kind == 'theorem') visit(d.type);
+    }
+    return used;
   }
 
   ImportedModule convert() {
@@ -4022,6 +4080,14 @@ final class LeanToIr {
         final (classHead, _) = _leanSpine(leanBinderTypes[i]);
         if (classHead is LeanConst &&
             _subsingletonClasses.contains(classHead.name)) {
+          // The same meaning, but not the same term: Lean's check compares
+          // terms, and a theorem about the choice itself
+          // (`Finset.filter_congr_decidable`) would say `a = a`.
+          if (stateLocalInstances) {
+            if (_decidabilityMissed(args[i], s) case final missed?) {
+              throw _Unsupported('${head.name} at $missed');
+            }
+          }
           continue;
         }
         if (_latticeFunctions.contains(head.name)) {
@@ -4065,6 +4131,247 @@ final class LeanToIr {
       fn = IrApp(fn, hole ? const IrHole() : _term(args[kept[j]], s));
     }
     return fn;
+  }
+
+  /// Why Lean's search does not find the decidability instance [instance]
+  /// (under [s]), or null when it may (since 0.133.0): it uses a binder of
+  /// the theorem, itself (`h`), applied (`fun x => h x a`) or inside
+  /// another instance (`instDecidableAnd (h x) …`), where
+  /// - a later binder decides the same (`Finset.filter_congr_decidable`'s
+  ///   `(h : DecidablePred p) [DecidablePred p]`): search takes the latest;
+  /// - or the binder's proposition does not mention one of its arguments
+  ///   (`Finset.filter_true`'s `{h : DecidablePred fun _ => True}`): search
+  ///   cannot tell which argument to give it.
+  ///
+  /// Any other instance is taken for the one search finds, as before. For
+  /// [_stdWithImplicits], whose entries have no parameter to state it at.
+  String? _decidabilityMissed(LeanExpr instance, _Scope s) {
+    String? missed;
+    // [locals] are the types of the λs of [instance] passed, outermost first.
+    void visit(LeanExpr e, List<LeanExpr> locals) {
+      if (missed != null) return;
+      switch (e) {
+        case LeanLam(:final type, :final body):
+          visit(body, [...locals, type]);
+        case LeanBVar() || LeanApp():
+          final (head, args) = _leanSpine(e);
+          if (head is LeanBVar) {
+            final binder = head.index - locals.length;
+            if (binder >= 0) {
+              missed = _decidingBinderMissed(binder, args, locals, s);
+            }
+          }
+          for (final a in args) {
+            visit(a, locals);
+          }
+        default:
+      }
+    }
+
+    visit(instance, const []);
+    return missed;
+  }
+
+  /// [_decidabilityMissed] for one use of a binder of the theorem: [binder]
+  /// (an index of [s]) applied to [args], under λs of the types [locals].
+  /// Null too when it is no decidability instance.
+  String? _decidingBinderMissed(
+    int binder,
+    List<LeanExpr> args,
+    List<LeanExpr> locals,
+    _Scope s,
+  ) {
+    final own = _decidedBy(s.typeOf(binder));
+    if (own == null || args.length > own.searched.length) return null;
+    final arity = own.searched.length;
+    for (var i = 0; i < arity; i++) {
+      if (!own.searched[i] && !hasLooseBVar(own.proposition, arity - 1 - i)) {
+        return 'the decidability instance ${s.nameOf(binder)}, of a constant '
+            'predicate, which search does not find';
+      }
+    }
+    // Binders count from the innermost: the lower ones are later.
+    final later = [
+      for (var k = 0; k < binder; k++)
+        if (_decidedBy(s.typeOf(k)) case final family?) (k, family),
+    ];
+    // Only now, as converting an argument may add an extern to the import.
+    if (later.isEmpty) return null;
+    var inner = s;
+    for (final type in locals) {
+      inner = inner.child('x', _term(type, inner));
+    }
+    // The proposition decided here: at [args], and at unknowns of its own
+    // (negative ids) for the arguments not given (`h` as a whole family).
+    final given = [
+      for (final a in args)
+        _openProposition(_term(a, inner), const [], locals: 0),
+      for (var i = args.length; i < arity; i++) IrFVar(-1 - i, '_'),
+    ];
+    IrTerm decided(IrTerm t) =>
+        _openProposition(t, given, locals: locals.length);
+    final proposition = decided(own.proposition);
+    for (final (k, family) in later) {
+      final unknowns = [
+        for (var i = 0; i < family.searched.length; i++) IrMVar(i),
+      ];
+      IrTerm pattern(IrTerm t) =>
+          _openProposition(t, unknowns, locals: locals.length);
+      final found = <int, IrTerm?>{};
+      final sameType = switch ((family.at, own.at)) {
+        (final theirs?, final ours?) => _instanceMatches(
+          pattern(theirs),
+          decided(ours),
+          found,
+        ),
+        // Told by the propositions, or not at all.
+        _ => true,
+      };
+      if (sameType &&
+          _instanceMatches(pattern(family.proposition), proposition, found) &&
+          // Search must find every argument: from the proposition, or, an
+          // instance, by itself.
+          [
+            for (var i = 0; i < family.searched.length; i++)
+              family.searched[i] || found.containsKey(i),
+          ].every((known) => known)) {
+        return 'the decidability instance ${s.nameOf(binder)}, where search '
+            'takes ${s.nameOf(k)}: which one is not stated in ProofLang';
+      }
+    }
+    return null;
+  }
+
+  /// What an instance of [type] decides, or null when [type] is no
+  /// decidability class nor a family of one: the `proposition`, under one
+  /// variable per argument the family takes, and for each whether search
+  /// finds it as an instance (`searched`). `DecidablePred p`, `(x : α) →
+  /// Decidable (p x)` and `DecidablePred fun x => p x` all decide `p(x)`,
+  /// as Lean's search unfolds the first and last. A relation between
+  /// arguments does not show their type (`a = b` for `DecidableEq α` and
+  /// `DecidableEq β` alike): `at` is that type, under the same variables,
+  /// or null where the proposition is no such relation. For
+  /// [_decidingBinderMissed].
+  ({List<bool> searched, IrTerm proposition, IrTerm? at})? _decidedBy(
+    IrTerm type,
+  ) {
+    final searched = <bool>[];
+    // Each argument's type, under the arguments before it.
+    final domains = <IrTerm>[];
+    var t = type;
+    while (t is IrPi) {
+      searched.add(t.binder.info == BinderInfo.instance);
+      domains.add(t.binder.type);
+      t = t.body;
+    }
+    final (head, args) = appSpine(t);
+    if (head is! IrConst || args.isEmpty) return null;
+    final name =
+        Prelude.byRef(head.ref)?.leanName ?? _leanNameOfExtern(head.ref);
+    // The arguments the class itself adds: `DecidableRel r` decides `r a b`.
+    final added = switch (name) {
+      'Decidable' => 0,
+      'DecidablePred' => 1,
+      'DecidableRel' || 'DecidableEq' || 'DecidableLE' || 'DecidableLT' => 2,
+      _ => null,
+    };
+    if (added == null) return null;
+    searched.addAll(List.filled(added, false));
+    final relation = switch (name) {
+      'DecidableEq' => IrBinaryOp.eq,
+      'DecidableLE' => IrBinaryOp.le,
+      'DecidableLT' => IrBinaryOp.lt,
+      _ => null,
+    };
+    if (relation != null) {
+      return (
+        searched: searched,
+        proposition: IrBinary(
+          relation,
+          const IrBVar(1, 'a'),
+          const IrBVar(0, 'b'),
+        ),
+        at: shiftLooseBVars(args.first, added),
+      );
+    }
+    final proposition = betaReduce(
+      mkApps(shiftLooseBVars(args.last, added), [
+        for (var i = added - 1; i >= 0; i--) IrBVar(i, 'x'),
+      ]),
+    );
+    // `(a b : α) → Decidable (a = b)`: the type of `a`, the variable that
+    // many arguments from the last.
+    IrTerm? at;
+    if (proposition case IrBinary(left: IrBVar(:final index))) {
+      final position = searched.length - 1 - index;
+      if (position >= 0 && position < domains.length) {
+        at = shiftLooseBVars(domains[position], index + 1);
+      }
+    }
+    return (searched: searched, proposition: proposition, at: at);
+  }
+
+  /// [term], under one variable for each of [values] (outermost first), at
+  /// those values, β-reduced, with every variable of the scope free: named
+  /// by its index in the scope that has [locals] more binders than [term]'s.
+  /// Free, a variable reads the same under any binder of a term, as
+  /// [_instanceMatches] needs. [values] have no loose variable. For
+  /// [_decidingBinderMissed].
+  static IrTerm _openProposition(
+    IrTerm term,
+    List<IrTerm> values, {
+    required int locals,
+  }) => betaReduce(
+    transformTerm(term, (t, depth) {
+      if (t is! IrBVar || t.index < depth) return null;
+      final i = t.index - depth;
+      return i < values.length
+          ? values[values.length - 1 - i]
+          : IrFVar(i - values.length + locals, t.name);
+    }),
+  );
+
+  /// Whether [pattern] is [target] for some value of its metavariables, as
+  /// Lean's search matches an instance's conclusion with its goal; [found]
+  /// collects them. One applied to arguments (`?q(x)`) is taken to match
+  /// anything, its value null: it then only refuses more. [pattern] and
+  /// [target] are terms or parts of them ([IrTerm.props]). For
+  /// [_decidingBinderMissed].
+  static bool _instanceMatches(
+    Object? pattern,
+    Object? target,
+    Map<int, IrTerm?> found,
+  ) {
+    if (pattern is IrTerm) {
+      if (target is! IrTerm) return false;
+      if (pattern is IrMVar) {
+        // A value that mentions a variable bound inside [target] is none.
+        if (hasLooseBVars(target)) return false;
+        final known = found.putIfAbsent(pattern.id, () => target);
+        return known == null || known == target;
+      }
+      final (head, args) = appSpine(pattern);
+      if (head is IrMVar && args.isNotEmpty) {
+        visitTerm(pattern, (t, _) {
+          if (t is IrMVar) found.putIfAbsent(t.id, () => null);
+        });
+        return true;
+      }
+      return pattern.runtimeType == target.runtimeType &&
+          _instanceMatches(pattern.props, target.props, found);
+    }
+    if (pattern is List) {
+      if (target is! List || pattern.length != target.length) return false;
+      for (var i = 0; i < pattern.length; i++) {
+        if (!_instanceMatches(pattern[i], target[i], found)) return false;
+      }
+      return true;
+    }
+    if (pattern is IrBinder) {
+      return target is IrBinder &&
+          _instanceMatches(pattern.type, target.type, found);
+    }
+    return pattern == target;
   }
 
   /// `LE.le` / `Max.max` / `Min.min` applied at `Set α` with exactly
