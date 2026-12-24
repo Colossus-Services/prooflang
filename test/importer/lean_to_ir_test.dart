@@ -1300,7 +1300,7 @@ void main() {
                 'name': 'Foo.Ord',
                 'kind': 'inductive',
                 'module': 'Foo.Defs',
-                'levelParams': <String>['u'],
+                'levelParams': <String>[],
                 'type': pi('α', type, type),
               },
               // Unique : Type → Type, Mathlib's, whose instances are data
@@ -1309,7 +1309,7 @@ void main() {
                 'name': 'Unique',
                 'kind': 'inductive',
                 'module': 'Mathlib.Logic.Unique',
-                'levelParams': <String>['u'],
+                'levelParams': <String>[],
                 'type': pi('α', type, type),
               },
             ],
@@ -1632,7 +1632,7 @@ void main() {
               'name': 'SDiff',
               'kind': 'inductive',
               'module': 'Init.Core',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi('α', type, type),
             },
           ],
@@ -1688,7 +1688,7 @@ void main() {
               'name': 'SDiff',
               'kind': 'inductive',
               'module': 'Init.Core',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi('α', type, type),
             },
             // Foo.CoHeyting : Type → Type, a class providing `SDiff`.
@@ -1696,7 +1696,7 @@ void main() {
               'name': 'Foo.CoHeyting',
               'kind': 'inductive',
               'module': 'Foo.Defs',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi('α', type, type),
             },
             // Foo.CoHeyting.toSDiff : {α : Type} → [self : Foo.CoHeyting
@@ -1723,7 +1723,7 @@ void main() {
               'name': 'SDiff.sdiff',
               'kind': 'definition',
               'module': 'Init.Core',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi(
                 'α',
                 type,
@@ -1789,7 +1789,7 @@ void main() {
                 'name': name,
                 'kind': 'inductive',
                 'module': module,
-                'levelParams': ['u'],
+                'levelParams': <String>[],
                 'type': pi('α', type, type),
               },
             // SDiff.sdiff : {α : Type} → [self : SDiff α] → α → α → α
@@ -1797,7 +1797,7 @@ void main() {
               'name': 'SDiff.sdiff',
               'kind': 'definition',
               'module': 'Init.Core',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi(
                 'α',
                 type,
@@ -1914,14 +1914,14 @@ void main() {
               'name': 'SDiff',
               'kind': 'inductive',
               'module': 'Init.Core',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi('α', type, type),
             },
             {
               'name': 'SDiff.sdiff',
               'kind': 'definition',
               'module': 'Init.Core',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi(
                 'α',
                 type,
@@ -2020,7 +2020,7 @@ void main() {
                   'name': through,
                   'kind': 'definition',
                   'module': 'Foo.Order',
-                  'levelParams': ['u'],
+                  'levelParams': <String>[],
                   'type': pi(
                     'α',
                     type,
@@ -2208,7 +2208,7 @@ void main() {
               'name': 'Foo.q',
               'kind': 'definition',
               'module': 'Foo.Order',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi(
                 'α',
                 type,
@@ -2272,14 +2272,14 @@ void main() {
                 'name': 'Foo.S',
                 'kind': 'inductive',
                 'module': 'Foo.Defs',
-                'levelParams': ['u'],
+                'levelParams': <String>[],
                 'type': pi('α', type, type),
               },
               {
                 'name': 'Foo.order',
                 'kind': 'definition',
                 'module': 'Foo.Defs',
-                'levelParams': ['u'],
+                'levelParams': <String>[],
                 'type': pi(
                   'α',
                   type,
@@ -2353,7 +2353,7 @@ void main() {
                 'name': 'Foo.meet',
                 'kind': 'definition',
                 'module': 'Foo.Defs',
-                'levelParams': ['u'],
+                'levelParams': <String>[],
                 'type': pi(
                   'α',
                   type,
@@ -2429,7 +2429,7 @@ void main() {
                 'name': 'nhds',
                 'kind': 'definition',
                 'module': 'Mathlib.Topology.Defs.Filter',
-                'levelParams': ['u'],
+                'levelParams': <String>[],
                 'type': pi(
                   'X',
                   type,
@@ -2525,7 +2525,7 @@ void main() {
               'name': 'Bot',
               'kind': 'inductive',
               'module': 'Mathlib.Order.Notation',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi('α', type, type),
             },
             // Bot.bot : {α : Type} → [self : Bot α] → α
@@ -2533,7 +2533,7 @@ void main() {
               'name': 'Bot.bot',
               'kind': 'definition',
               'module': 'Mathlib.Order.Notation',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi(
                 'α',
                 type,
@@ -2735,7 +2735,7 @@ void main() {
               'name': 'Bot',
               'kind': 'inductive',
               'module': 'Mathlib.Order.Notation',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi('α', type, type),
             },
             // Bot.bot : {α : Type} → [self : Bot α] → α
@@ -2743,7 +2743,7 @@ void main() {
               'name': 'Bot.bot',
               'kind': 'definition',
               'module': 'Mathlib.Order.Notation',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi(
                 'α',
                 type,
@@ -3435,7 +3435,7 @@ void main() {
               'name': 'Neg',
               'kind': 'inductive',
               'module': 'Init.Prelude',
-              'levelParams': ['u'],
+              'levelParams': <String>[],
               'type': pi('α', type, type),
             },
           ],

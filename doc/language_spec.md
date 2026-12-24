@@ -426,7 +426,10 @@ Notes:
   `AddMonoidWithOne`, …), or is a type with a cast of its own: externs of
   `ENat`, `NNReal`, `ENNReal`, `EReal`, `NNRat`, `ZMod`, `Cardinal` and
   `Ordinal`, a function type or a square matrix whose values have one (a
-  matrix's indices need decidable equality too, and its values a zero). A
+  matrix's indices need decidable equality too, and its values a zero). Since
+  0.138.0 also a `Polynomial(R)`, from ℤ where `R` is a ring, and a
+  `WithBot(R)` or `WithTop(R)`, from ℕ alone, where `R` has one: `(n:
+  WithBot(ℕ))`, a polynomial's degree. A
   `coercion f` declared from ℕ or ℤ to `R` is used instead. A cast is
   never inserted unasked: `x * n` at `x: R` is an error. Arithmetic states
   its own type, `((n - 1: ℕ): R)`, since Lean reads `(n - 1 : R)` as `↑n -
@@ -634,9 +637,13 @@ How the parser decides ambiguous forms:
   one of Mathlib's own such types: `Subsemigroup`, `Submonoid`, `Subgroup`
   and their additive forms, `Subsemiring`, `Subring`, `Ideal`, `Submodule`
   (`m ∈ N` at `m: M`, `N: Submodule(R, M)`), `UpperSet`, `LowerSet`,
-  `TopologicalSpace.Opens` and `Closeds`, and `Sym2`. An extern is known by
-  its Lean name. Lean gives these no `⊆`, `∪`, `∩` or `\`, so neither does
-  ProofLang: `H ≤ K` is inclusion.
+  `TopologicalSpace.Opens` and `Closeds`, and `Sym2`; since 0.138.0 also
+  `Subalgebra` (`a ∈ S` at `a: A`, `S: Subalgebra(R, A)`),
+  `NonUnitalSubalgebra`, `StarSubalgebra`, `IntermediateField`, `Subfield`,
+  `NonUnitalSubsemiring`, `NonUnitalSubring`, `TwoSidedIdeal`,
+  `SubMulAction` and `Sylow`. An extern is known by its Lean name. Lean
+  gives these no `⊆`, `∪`, `∩` or `\`, so neither does ProofLang: `H ≤ K` is
+  inclusion.
 - **`|`.** In prefix position, `|` opens an absolute value. In infix position it closes
   one or separates a set builder. Since `|` is never a binary operator, the reading
   is unambiguous: `{x ∈ S | |x| > 1}` parses as intended.

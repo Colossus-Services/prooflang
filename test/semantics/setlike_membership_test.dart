@@ -134,6 +134,34 @@ ${subgroup}theorem t(G: Type, i: Group(G), H: Subgroup(G), K: Subgroup(G), x: G,
       );
     });
 
+    test('a subalgebra and the like, by the position of their elements '
+        '(0.138.0)', () {
+      for (final type in [
+        'Subalgebra',
+        'NonUnitalSubalgebra',
+        'IntermediateField',
+        'SubMulAction',
+      ]) {
+        final extern = 'extern $type(R: Type, A: Type) → Type = $type\n';
+        expectClean(
+          compileOne(
+            '${extern}theorem t(R: Type, A: Type, S: $type(R, A), '
+            'a: A): a ∈ S → a ∈ S\n',
+          ),
+        );
+        expect(
+          errorCodes(
+            compileOne(
+              '${extern}theorem t(R: Type, A: Type, S: $type(R, A), r: R): '
+              'r ∈ S\n',
+            ),
+          ),
+          contains('PL3001'),
+          reason: type,
+        );
+      }
+    });
+
     test('has no ∪, which Lean has not', () {
       final c = compileOne(
         '${subgroup}theorem t(G: Type, i: Group(G), H: Subgroup(G)): '

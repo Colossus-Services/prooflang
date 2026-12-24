@@ -584,13 +584,24 @@ void main() {
         'l': {'k': 'zero'},
       },
     };
-    final cClass = decl('Foo.C', 'inductive', pi('α', type0, type0));
-    final anyC = decl('Foo.anyC', 'axiom', app(c('Foo.C'), [c('Nat')]));
+    final cClass = decl(
+      'Foo.C',
+      'inductive',
+      pi('α', type0, type0),
+      levels: const [],
+    );
+    final anyC = decl(
+      'Foo.anyC',
+      'axiom',
+      app(c('Foo.C'), [c('Nat')]),
+      levels: const [],
+    );
     // Foo.Law : (α : Type) → [C α] → Prop, and Foo.Of, `C α` a value.
     Map<String, Object?> law(String name, String info) => decl(
       name,
       'axiom',
       pi('α', type0, pi('inst', app(c('Foo.C'), [bvar(0)]), prop, info)),
+      levels: const [],
     );
     // def own : C Nat := anyC, one of the module's own.
     Map<String, Object?> own({

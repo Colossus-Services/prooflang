@@ -1190,7 +1190,49 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   a local applied to an implicit argument alone; 1 where two instances may
   provide `*`; and 1 at a numeral that is a variable.
 
+**Done in 0.138.0:**
+- `∈` at a `Subalgebra` and nine more of Mathlib's types with a global
+  `SetLike` instance (`language_spec.md` §5).
+- `(n: R)` at a `Polynomial(R)`, from ℤ only where the semiring it is over is
+  a ring's, and at a `WithBot(R)` or `WithTop(R)`, from ℕ alone.
+- An instance beside another of a class it passes through is compared by the
+  class's inputs, not its output parameters, so `r • x` at one of two
+  algebras is stated (`IsScalarTower.Algebra.ext`).
+- A constant with a universe level its type does not mention
+  (`Small.{w, v} (α : Type v) : Prop`) is refused.
+- The 193rd to 228th modules: of `RingTheory.Ideal`, `Defs` (20 theorems),
+  `Basic` (24), `Lattice` (13), `Span` (74), `Maximal` (28), `Prime` (27),
+  `Operations` (200), `Maps` (190), `Quotient.Defs` (20), `Quotient.Basic`
+  (14) and `Quotient.Operations` (100); of `RingTheory`,
+  `PrincipalIdealDomain` (67), `Finiteness.Basic` (61), `Noetherian.Basic`
+  (44) and `Coprime.Basic` (140); of `Algebra`, `Ring.Hom.Defs` (99),
+  `Ring.Subring.Basic` (151), `Ring.Subsemiring.Basic` (147),
+  `Algebra.Subalgebra.Basic` (151), `Algebra.Subalgebra.Lattice` (128),
+  `Algebra.Tower` (54), `Field.Basic` (45), `CharP.Defs` (60),
+  `Polynomial.Basic` (213), `Polynomial.Eval.Defs` (141),
+  `Polynomial.Degree.Defs` (115), `Group.Equiv.Defs` (178),
+  `Group.Units.Defs` (162), `Group.Submonoid.Defs` (85),
+  `Group.Submonoid.Basic` (61), `Group.Prod` (130),
+  `GroupWithZero.Units.Basic` (114) and `BigOperators.Group.Finset.Defs`
+  (122); `GroupTheory.Coset.Basic` (86), `GroupTheory.QuotientGroup.Defs`
+  (89) and `LinearAlgebra.BilinearMap` (66). 27227 theorems across 228
+  modules.
+- Left out, 226: 154 read back with another meaning (see Remaining); 33 at an
+  operator or numeral whose instance is built from the arguments (a quotient
+  group's own `*`); 14 at a numeral that is a variable; 12 where two
+  instances may provide one; 11 at one that is not registered (`Set.mul`);
+  and 2 about `Small`.
+
 **Remaining:**
+- a type or a carrier Lean sees through by unfolding a Mathlib definition is
+  refused: a coset space `α ⧸ s` as the `Quotient` it is
+  (`GroupTheory.Coset.Basic`), a subalgebra's elements as those of its
+  subsemiring (`Subalgebra.copy_toSubsemiring`), a quotient by an ideal of a
+  quotient at another spelling of its ring (`DoubleQuot`)
+- a constant with a universe its type does not mention (`Small.{w}`,
+  `UnivLE.{u, v}`) has no spelling, as ProofLang states no universe level of
+  a constant
+- a cast into a quotient ring, or into an `AddMonoidAlgebra`, is refused
 - a statement Lean reads by unfolding a homomorphism's coercion (`↑(g.comp f)
   x` as `g (f x)`, or a submodule's `comap` along a composition), or by
   applying a proof of `p ≤ p'` between submodules, is refused: ProofLang's

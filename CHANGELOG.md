@@ -1,3 +1,43 @@
+## 0.138.0
+
+Rings and ideals, subalgebras and polynomials: the 193rd to 228th modules,
+27227 theorems across 228 modules (23808 across 192), each verified by Lean.
+
+- **`a ∈ S` works at a subalgebra**, `S: Subalgebra(R, A)`, and at Mathlib's
+  `NonUnitalSubalgebra`, `StarSubalgebra`, `IntermediateField`, `Subfield`,
+  `NonUnitalSubsemiring`, `NonUnitalSubring`, `TwoSidedIdeal`,
+  `SubMulAction` and `Sylow`. It was an error, "expected a set".
+- **`(n: R)` casts into more types**: a natural number into a
+  `Polynomial(R)`, a `WithBot(R)` or a `WithTop(R)`, as a polynomial's degree
+  needs (`(n: WithBot(ℕ))`), and an integer into a polynomial over a ring.
+- **An import states which of two instances an operation is at where the
+  class has an output** (the importer). `IsScalarTower.Algebra.ext` compares
+  `r • x` at two algebras; both sides were printed alike, which Lean rejected.
+- **A constant with a universe its type does not mention is refused** (the
+  importer), as Mathlib's `Small.{w}`, which ProofLang cannot state. It was
+  imported, and made its whole module fail in Lean.
+- **Thirty-six modules join the round-trip suite**, 3419 theorems and 75
+  definitions. 226 declarations are refused (`doc/roadmap.md` lists why):
+  - ideals, of `Mathlib.RingTheory.Ideal`: `Defs`, 20 theorems, `Basic`, 24,
+    `Lattice`, 13, `Span`, 74, `Maximal`, 28, `Prime`, 27, `Operations`,
+    200, `Maps`, 190, `Quotient.Defs`, 20, `Quotient.Basic`, 14, and
+    `Quotient.Operations`, 100;
+  - of `Mathlib.RingTheory`: `PrincipalIdealDomain`, 67,
+    `Finiteness.Basic`, 61, `Noetherian.Basic`, 44, and `Coprime.Basic`, 140;
+  - rings and algebras, of `Mathlib.Algebra`: `Ring.Hom.Defs`, 99,
+    `Ring.Subring.Basic`, 151, `Ring.Subsemiring.Basic`, 147,
+    `Algebra.Subalgebra.Basic`, 151, `Algebra.Subalgebra.Lattice`, 128,
+    `Algebra.Tower`, 54, `Field.Basic`, 45, and `CharP.Defs`, 60;
+  - polynomials, of `Mathlib.Algebra.Polynomial`: `Basic`, 213, `Eval.Defs`,
+    141, and `Degree.Defs`, 115;
+  - groups, of `Mathlib.Algebra`: `Group.Equiv.Defs`, 178,
+    `Group.Units.Defs`, 162, `Group.Submonoid.Defs`, 85,
+    `Group.Submonoid.Basic`, 61, `Group.Prod`, 130,
+    `GroupWithZero.Units.Basic`, 114, and
+    `BigOperators.Group.Finset.Defs`, 122; and of `Mathlib.GroupTheory`,
+    `Coset.Basic`, 86, and `QuotientGroup.Defs`, 89;
+  - `Mathlib.LinearAlgebra.BilinearMap`, 66.
+
 ## 0.137.0
 
 Linear algebra: the 169th to 192nd modules, 23808 theorems across 192 modules

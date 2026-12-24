@@ -146,6 +146,70 @@ theorem t(z: ℤ, x: ENat): (z: ENat) = x
 ''');
     });
 
+    test('a type with a bottom or a top added, from ℕ only (0.138.0)', () {
+      for (final type in ['WithBot', 'WithTop']) {
+        final extern = 'extern $type(α: Type) → Type = $type\n\n';
+        expect(
+          castsOf('${extern}theorem t(n: ℕ, x: $type(ℕ)): (n: $type(ℕ)) = x'),
+          ['n: $type(ℕ)'],
+        );
+        // Lean has no `IntCast (WithBot ℤ)`.
+        expectMismatch(
+          '${extern}theorem t(z: ℤ, x: $type(ℤ)): (z: $type(ℤ)) = x',
+        );
+        expectMismatch(
+          '${extern}theorem t(A: Type, n: ℕ, x: $type(A)): (n: $type(A)) = x',
+        );
+      }
+    });
+
+    test('a polynomial, from ℤ only over a ring (0.138.0)', () {
+      const polynomial =
+          'extern class Semiring(R: Type) → Type = Semiring\n'
+          'extern Polynomial(R: Type, i: Semiring(R)) → Type = Polynomial\n'
+          'extern RingToSemiring({R: Type}, self: Ring(R)) → Semiring(R) = '
+          'Ring.toSemiring\n\n';
+      expect(
+        castsOf(
+          '${polynomial}theorem t(R: Type, i: Semiring(R), n: ℕ, '
+          'p: Polynomial(R)): (n: Polynomial(R)) = p',
+        ),
+        hasLength(1),
+      );
+      expect(
+        castsOf(
+          '${polynomial}theorem t(R: Type, i: Ring(R), z: ℤ, '
+          'p: Polynomial(R)): (z: Polynomial(R)) = p',
+        ),
+        hasLength(1),
+      );
+      expectMismatch(
+        '${polynomial}theorem t(R: Type, i: Semiring(R), z: ℤ, '
+        'p: Polynomial(R)): (z: Polynomial(R)) = p',
+      );
+      // `[Semiring R] [IntCast R]` gives `R` the cast, but not `R[X]`.
+      expectMismatch(
+        '${polynomial}extern class IntCast(R: Type) → Type = IntCast\n\n'
+        'theorem t(R: Type, i: Semiring(R), j: IntCast(R), z: ℤ, '
+        'p: Polynomial(R)): (z: Polynomial(R)) = p',
+      );
+      // Nor does a ring beside the semiring the polynomials are over.
+      for (final type in ['Polynomial(R){i}', 'Polynomial(R)']) {
+        expectMismatch(
+          '${polynomial}theorem t(R: Type, i: Semiring(R), j: Ring(R), z: ℤ, '
+          'p: $type): (z: $type) = p',
+        );
+      }
+      const ring = 'Polynomial(R){RingToSemiring{j}}';
+      expect(
+        castsOf(
+          '${polynomial}theorem t(R: Type, i: Semiring(R), j: Ring(R), z: ℤ, '
+          'p: $ring): (z: $ring) = p',
+        ),
+        hasLength(1),
+      );
+    });
+
     test('matrices and functions, by their entries', () {
       expect(
         castsOf(

@@ -43,24 +43,30 @@ void main() {
     'b': body,
   };
 
-  const zero = {'k': 'zero'};
-  const one = {'k': 'succ', 'l': zero};
   const r = {'k': 'param', 'n': 'r'};
   const s = {'k': 'param', 'n': 's'};
-  final nat = leanConst('Nat');
-
-  // `K.{r} : ℕ`, a constant whose level its type does not mention.
+  // `T.{r} : Type r` and `K.{r} : T.{r}`, as `PUnit` and `PUnit.unit`.
+  final typeConstant = {
+    'name': 'T',
+    'kind': 'definition',
+    'module': 'Foo',
+    'levelParams': const ['r'],
+    'type': const {
+      'k': 'sort',
+      'l': {'k': 'succ', 'l': r},
+    },
+  };
   final k = {
     'name': 'K',
     'kind': 'definition',
     'module': 'Foo',
     'levelParams': const ['r'],
-    'type': nat,
+    'type': leanConst('T', [r]),
   };
 
   /// The proof text of the one theorem `Foo.t` of type [type], at the
-  /// level parameters [levels], imported with `K` as the only constant the
-  /// export describes besides the prelude's.
+  /// level parameters [levels], imported with `T` and `K` as the only
+  /// constants the export describes besides the prelude's.
   String citeOf(Object type, List<String> levels) {
     final m = LeanToIr(
       LeanExport.fromJson({
@@ -75,7 +81,7 @@ void main() {
             'type': type,
           },
         ],
-        'constants': [k],
+        'constants': [typeConstant, k],
       }),
       module: 'Imported',
     ).convert();
@@ -90,11 +96,16 @@ void main() {
       pi(
         'α',
         const {'k': 'sort', 'l': s},
-        app(leanConst('Eq', [one]), [
-          nat,
-          leanConst('K', [r]),
-          leanConst('K', [r]),
-        ]),
+        app(
+          leanConst('Eq', const [
+            {'k': 'succ', 'l': r},
+          ]),
+          [
+            leanConst('T', [r]),
+            leanConst('K', [r]),
+            leanConst('K', [r]),
+          ],
+        ),
       ),
       const ['s', 'r'],
     );
@@ -130,13 +141,6 @@ void main() {
   test('a level an implicit parameter fixes is the named argument\'s', () {
     // `Foo.t.{r} : ∀ {a : T.{r}}, a = a`: the cite passes `a` by name, so
     // `r` is `a`'s; `.{0}` would contradict it.
-    final type = {
-      'name': 'T',
-      'kind': 'definition',
-      'module': 'Foo',
-      'levelParams': const ['r'],
-      'type': const {'k': 'sort', 'l': one},
-    };
     final m = LeanToIr(
       LeanExport.fromJson({
         'version': 1,
@@ -152,15 +156,20 @@ void main() {
               'n': 'a',
               'bi': 'implicit',
               't': leanConst('T', [r]),
-              'b': app(leanConst('Eq', [one]), [
-                leanConst('T', [r]),
-                const {'k': 'bvar', 'i': 0},
-                const {'k': 'bvar', 'i': 0},
-              ]),
+              'b': app(
+                leanConst('Eq', const [
+                  {'k': 'succ', 'l': r},
+                ]),
+                [
+                  leanConst('T', [r]),
+                  const {'k': 'bvar', 'i': 0},
+                  const {'k': 'bvar', 'i': 0},
+                ],
+              ),
             },
           },
         ],
-        'constants': [type],
+        'constants': [typeConstant],
       }),
       module: 'Imported',
     ).convert();
