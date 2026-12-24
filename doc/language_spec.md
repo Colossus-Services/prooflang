@@ -702,7 +702,19 @@ max{f(0)}(a, a) = a
   `le{i}(a, b)` is `a ≤ b`, `lt{i}(a, b)` is `a < b`, `max{i}(a, b)` and
   `min{i}(a, b)` (Mathlib's `⊔` and `⊓`) at instance `i` (of `LE(α)`,
   `LT(α)`, `Max(α)`, `Min(α)`). `le` and `lt` take braces only; without
-  them, write `a ≤ b`.
+  them, write `a ≤ b`. An arithmetic operator, a numeral or a cast is
+  stated with an extern of its Lean constant, as `import-lean` does since
+  0.139.0 (it also writes an instance's type, `(SetMul: Mul(Set(α)))`). The
+  product of two sets, by an instance Mathlib only opens in its `Pointwise`
+  scope:
+
+  ```
+  -- `Mul` an `extern class`, so `i` is an instance parameter:
+  extern SetMul({α: Type(u)}, i: Mul(α)) → Mul(Set(α)) = Set.mul
+
+  HMulHMul{instHMul{SetMul}}(s, t)      -- Lean's `s * t`
+  OfNatOfNat(1){OneToOfNat1{SetOne}}    -- Lean's `(1 : Set α)`
+  ```
 - **Lean.** `f{i}(a, b)` is `@f _ i a b`, every argument given by position.
   So the callee's parameters must be Lean's: an `extern` imported from Lean
   or written to match its constant, a ProofLang definition, one of the

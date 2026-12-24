@@ -2016,30 +2016,33 @@ void main() {
       expect(outcome.source, contains('(0: FooT(n))'));
     });
 
-    test('not one that mentions what the type does not', () {
+    // Where search may miss it, the instance is stated (since 0.139.0;
+    // refused before).
+    void expectStated(ImportedModule m, String numeral) {
+      expect(m.problems, isEmpty);
+      final outcome = importAndCheck(m);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('$numeral = $numeral'));
+    }
+
+    test('states one that mentions what the type does not', () {
       // `Foo.zero n m`: search at `T n` would not build it from `m`.
-      final m = imported(0);
-      expect(
-        m.problems.map((p) => p.message).join('\n'),
-        contains('built from the arguments'),
-      );
+      expectStated(imported(0), 'OfNatOfNat(0){FooZero(n, m)}');
     });
 
-    test('not one that is no instance', () {
+    test('states one that is no instance', () {
       // A plain axiom, which search would not take.
-      final m = imported(1, instance: false);
-      expect(
-        m.problems.map((p) => p.message).join('\n'),
-        contains('built from the arguments'),
+      expectStated(
+        imported(1, instance: false),
+        'OfNatOfNat(0){FooZero(n, n)}',
       );
     });
 
-    test('not beside a competing local instance', () {
+    test('states one beside a competing local instance', () {
       // `z : OfNat (T n) 0`, which search at `T n` may take instead.
-      final m = imported(1, competing: true);
-      expect(
-        m.problems.map((p) => p.message).join('\n'),
-        contains('two instances may provide it'),
+      expectStated(
+        imported(1, competing: true),
+        'OfNatOfNat(0){FooZero(n, n)}',
       );
     });
   });

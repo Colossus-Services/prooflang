@@ -21,9 +21,9 @@ void main() {
     'Mathlib.Algebra.Ring.Subsemiring.Basic': (theorems: 147, definitions: 2),
     // 9 refused.
     'Mathlib.Algebra.Ring.Hom.Defs': (theorems: 99, definitions: 1),
-    // 28 refused, most of them through a subalgebra's subsemiring, whose
+    // 23 refused, most of them through a subalgebra's subsemiring, whose
     // elements ProofLang's checker does not see as the subalgebra's.
-    'Mathlib.Algebra.Algebra.Subalgebra.Basic': (theorems: 151, definitions: 1),
+    'Mathlib.Algebra.Algebra.Subalgebra.Basic': (theorems: 156, definitions: 1),
     // 5 refused.
     'Mathlib.Algebra.Algebra.Subalgebra.Lattice': (
       theorems: 128,

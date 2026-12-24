@@ -22,21 +22,21 @@ void main() {
     'Mathlib.Data.Nat.Cast.Defs': (theorems: 19, definitions: 2),
     // 12 refused: such numerals (11), and `castOrderEmbedding_apply`.
     'Mathlib.Data.Nat.Cast.Order.Basic': (theorems: 14, definitions: 1),
-    // 6 refused: such numerals (3), and `|x|` and a cast beside another
-    // instance (3).
-    'Mathlib.Data.Nat.Cast.Order.Ring': (theorems: 6, definitions: 0),
+    // 5 refused: such numerals (3), and `|x|` beside another instance (2).
+    'Mathlib.Data.Nat.Cast.Order.Ring': (theorems: 7, definitions: 0),
     // 1 refused: `ext_int'`.
     'Mathlib.Data.Int.Cast.Lemmas': (theorems: 58, definitions: 2),
     'Mathlib.Data.Int.Cast.Basic': (theorems: 16, definitions: 0),
     // 12 refused, all such numerals.
     'Mathlib.Algebra.Order.Floor.Ring': (theorems: 162, definitions: 0),
-    // 10 refused: such numerals (4), and `-` beside another instance (6).
-    'Mathlib.Algebra.Order.Floor.Semiring': (theorems: 74, definitions: 0),
+    // 6 refused, all such numerals.
+    'Mathlib.Algebra.Order.Floor.Semiring': (theorems: 78, definitions: 0),
     // None refused.
     'Mathlib.Algebra.Order.Field.Basic': (theorems: 148, definitions: 0),
-    // 25 refused: `0`, `1` and `*` beside another instance.
+    // None refused. 298 before 0.139.0, without `0`, `1` and `*` beside
+    // another instance.
     'Mathlib.Algebra.Order.GroupWithZero.Basic': (
-      theorems: 298,
+      theorems: 323,
       definitions: 0,
     ),
   });

@@ -16,12 +16,12 @@ void main() {
   roundTripSuite(const {
     'Mathlib.Algebra.Group.Defs': (theorems: 30, definitions: 4),
     'Mathlib.Algebra.Group.Basic': (theorems: 443, definitions: 0),
-    // 6 refused: the `mk.sizeOf_spec` of its morphism structures (a numeral
-    // at an instance built from the arguments).
+    // 6 refused: the `mk.sizeOf_spec` of its morphism structures, which read
+    // back with another meaning.
     'Mathlib.Algebra.Group.Hom.Defs': (theorems: 264, definitions: 9),
-    // 2 refused: `Even.mul_left` and `Even.mul_right`. 105 before 0.136.0,
-    // without the casts of naturals.
-    'Mathlib.Algebra.Ring.Parity': (theorems: 109, definitions: 0),
+    // None refused. 105 before 0.136.0, without the casts of naturals; 109
+    // before 0.139.0, without `Even.mul_left` and `Even.mul_right`.
+    'Mathlib.Algebra.Ring.Parity': (theorems: 111, definitions: 0),
     'Mathlib.Algebra.Order.Monoid.Unbundled.Basic': (
       theorems: 396,
       definitions: 2,

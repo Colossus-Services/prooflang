@@ -19,20 +19,21 @@ void main() {
     'Mathlib.RingTheory.Ideal.Defs': (theorems: 20, definitions: 0),
     'Mathlib.RingTheory.Ideal.Basic': (theorems: 24, definitions: 0),
     'Mathlib.RingTheory.Ideal.Lattice': (theorems: 13, definitions: 0),
-    // 2 refused: `0` and `1` of a set, whose instances are not registered.
-    'Mathlib.RingTheory.Ideal.Span': (theorems: 74, definitions: 1),
+    // None refused. 74 before 0.139.0, without `0` and `1` of a set, whose
+    // instances are not registered.
+    'Mathlib.RingTheory.Ideal.Span': (theorems: 76, definitions: 1),
     // None refused.
     'Mathlib.RingTheory.Ideal.Maximal': (theorems: 28, definitions: 0),
     // 1 refused.
     'Mathlib.RingTheory.Ideal.Prime': (theorems: 27, definitions: 1),
-    // 5 refused.
-    'Mathlib.RingTheory.Ideal.Operations': (theorems: 200, definitions: 1),
+    // 2 refused.
+    'Mathlib.RingTheory.Ideal.Operations': (theorems: 203, definitions: 1),
     // 2 refused.
     'Mathlib.RingTheory.Ideal.Maps': (theorems: 190, definitions: 2),
     // 2 refused.
     'Mathlib.RingTheory.Ideal.Quotient.Defs': (theorems: 20, definitions: 1),
-    // 8 refused.
-    'Mathlib.RingTheory.Ideal.Quotient.Basic': (theorems: 14, definitions: 0),
+    // 7 refused.
+    'Mathlib.RingTheory.Ideal.Quotient.Basic': (theorems: 15, definitions: 0),
     // 32 refused, most of them a quotient by an ideal of a quotient.
     'Mathlib.RingTheory.Ideal.Quotient.Operations': (
       theorems: 100,

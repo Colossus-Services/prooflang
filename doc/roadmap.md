@@ -1223,6 +1223,36 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   instances may provide one; 11 at one that is not registered (`Set.mul`);
   and 2 about `Small`.
 
+**Done in 0.139.0:**
+- An operator, a written numeral or a cast at an instance search may miss is
+  imported with the instance stated (`language_spec.md` §5.3): one that is
+  not registered (`Set.mul`), one built from the arguments, or one beside a
+  rival. It was refused, and still is by `verify --offline` without
+  `--trust-elaboration`.
+- Beside a rival, every instance inside the stated one is stated too, as
+  `instHMul`'s own `Mul(G)` does not show that a `Group(G)` provides it; and
+  so is `inv(a)`'s beside a second group.
+- A definition of the project is given its family of types in Lean, as an
+  extern is (`Fin.insertNth_rev`).
+- The 229th to 258th modules: of `Algebra`, `Group.Pointwise.Set.Basic` (340
+  theorems), `Group.Pointwise.Set.Scalar` (140),
+  `Group.Pointwise.Finset.Basic` (438), `Group.Action.Pointwise.Set.Basic`
+  (124), `Group.Submonoid.Pointwise` (73), `Group.Subgroup.Pointwise` (122),
+  `Order.Group.Pointwise.Bounds` (50), `Order.Group.Pointwise.Interval`
+  (250), `Module.Submodule.Pointwise` (46), `Module.Submodule.Bilinear`
+  (21), `Algebra.Operations` (117), `Group.TypeTags.Basic` (64), `Group.End`
+  (138), `Group.Conj` (62), `Group.Subgroup.Map` (172), `Group.Subgroup.Ker`
+  (200), `Group.Submonoid.Membership` (100), `Ring.Prod` (33), `Star.Basic`
+  (93), `Order.Module.Defs` (178), `Polynomial.Coeff` (59),
+  `Polynomial.Eval.Coeff` (31), `Polynomial.AlgebraMap` (125),
+  `Polynomial.Monic` (76), `Polynomial.Div` (93) and `Polynomial.Roots`
+  (157); of `Data`, `ZMod.Basic` (189), `Fin.Basic` (80), `Fin.Tuple.Basic`
+  (145) and `ENat.Basic` (104). 31211 theorems across 258 modules, 164 of
+  the new ones in modules added before.
+- Left out, 135: 115 read back with another meaning (see below); 14 at a
+  numeral that is a variable; 4 private to Mathlib (`Equiv.Perm.inv_aux`);
+  and 2 at an instance the statement itself gives, a proof.
+
 **Remaining:**
 - a type or a carrier Lean sees through by unfolding a Mathlib definition is
   refused: a coset space `α ⧸ s` as the `Quotient` it is
@@ -1238,10 +1268,12 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   applying a proof of `p ≤ p'` between submodules, is refused: ProofLang's
   checker does not unfold these (`LinearMap.comp_codRestrict`,
   `Submodule.mapQ_comp`, `Submodule.inclusion_apply`)
-- an operator at an instance built from the arguments is refused, though
-  search may find it: `f + g`, `-f` and `0` of linear maps, whose instance
-  takes their ring map (`LinearMap.add_apply`), and `+` of a submodule's
-  elements, whose instance takes the submodule
+- an operator at an instance stated since 0.139.0 has no shorter notation:
+  the product of two sets is `HMulHMul{instHMul{SetMul}}(s, t)`, and so is
+  one search may find after all, as `f + g` of linear maps, whose instance
+  takes their ring map (`LinearMap.add_apply`). `≥` and `>` at such an
+  instance, and `|x|`, are still refused, and `verify --offline` accepts a
+  theorem that states one only with `--trust-elaboration`
 - a numeral that is a variable (`OfNat.ofNat n`, of `Nat.cast_ofNat` and the
   like) has no spelling
 - a cast from ℚ into a field, `(q: K)`, is refused
@@ -1265,9 +1297,9 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   family, is still refused; none in the suite
 - an imported definition's or unfolding's arithmetic drops the definition's
   own instance (`MulLECancellable`'s `a * b`, at its `[Mul α]`), as `*`, `+`
-  and the like have no form at an instance: the definition at two
-  multiplications of one type unfolds alike, and ProofLang's checker takes
-  the two for equal; Lean's check rejects it. In a definition, `≤`, `<`,
+  and the like state theirs only where search may miss it: the definition
+  at two multiplications of one type unfolds alike, and ProofLang's checker
+  takes the two for equal; Lean's check rejects it. In a definition, `≤`, `<`,
   `max` and `min` state theirs since 0.129.0, `\` since 0.126.0 (in an
   unfolding too). An extern's unfolding still drops an order (`OrderIso`'s
   `x ≤ x'`, at its `LE(α)`): stated there, measured in 0.129.0, 16 theorems

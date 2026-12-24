@@ -1,3 +1,43 @@
+## 0.139.0
+
+Pointwise algebra, and operators at an instance the source states: the 229th
+to 258th modules, 31211 theorems across 258 modules (27227 across 228), each
+verified by Lean.
+
+- **An import states the instance of an operator Lean's search may miss**
+  (the importer): `+`, `-`, `*`, `/`, `^`, `∣`, a written numeral or a cast
+  of ℕ or ℤ, at an instance that is not registered (the product of two sets,
+  which Mathlib only opens in its `Pointwise` scope), that is built from the
+  arguments (a submonoid's own `*`), or beside another that may provide it.
+  It writes Lean's constant with the instance in braces,
+  `HMulHMul{instHMul{…}}(s, t)`, longer than `s * t`. These theorems were
+  refused; 164 of the 228 modules' now import, with 2 definitions. `verify
+  --offline` accepts them only with `--trust-elaboration`.
+- **An instance beside a rival is stated in full** (the importer): with two
+  groups on one type, `inv(a)` did not say which it was at, so an equation
+  between the two printed both sides alike.
+- **A project's definition taking a family, `{β: ι → Type}`, is given it in
+  Lean** where Lean cannot infer it, as an extern already was.
+  `Fin.insertNth_rev` failed there with a type mismatch.
+- **Thirty modules join the round-trip suite**, 3820 theorems and 40
+  definitions. 135 declarations are refused (`doc/roadmap.md` lists why):
+  - pointwise operations, of `Mathlib.Algebra`: `Group.Pointwise.Set.Basic`,
+    340, `Group.Pointwise.Set.Scalar`, 140, `Group.Pointwise.Finset.Basic`,
+    438, `Group.Action.Pointwise.Set.Basic`, 124,
+    `Group.Submonoid.Pointwise`, 73, `Group.Subgroup.Pointwise`, 122,
+    `Order.Group.Pointwise.Bounds`, 50, `Order.Group.Pointwise.Interval`,
+    250, `Module.Submodule.Pointwise`, 46, `Module.Submodule.Bilinear`, 21,
+    and `Algebra.Operations`, 117;
+  - groups, of `Mathlib.Algebra.Group`: `TypeTags.Basic`, 64, `End`, 138,
+    `Conj`, 62, `Subgroup.Map`, 172, `Subgroup.Ker`, 200, and
+    `Submonoid.Membership`, 100;
+  - rings and modules, of `Mathlib.Algebra`: `Ring.Prod`, 33, `Star.Basic`,
+    93, and `Order.Module.Defs`, 178;
+  - polynomials, of `Mathlib.Algebra.Polynomial`: `Coeff`, 59, `Eval.Coeff`,
+    31, `AlgebraMap`, 125, `Monic`, 76, `Div`, 93, and `Roots`, 157;
+  - numbers and tuples, of `Mathlib.Data`: `ZMod.Basic`, 189, `Fin.Basic`,
+    80, `Fin.Tuple.Basic`, 145, and `ENat.Basic`, 104.
+
 ## 0.138.0
 
 Rings and ideals, subalgebras and polynomials: the 193rd to 228th modules,

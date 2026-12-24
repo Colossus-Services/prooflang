@@ -277,12 +277,14 @@ final class LeanToIr {
   /// Whether an operator may state a local instance that Lean's search would
   /// find or that has no other spelling, as imports do: `\` at a local
   /// `SDiff` as the extern `SDiff.sdiff` (since 0.126.0,
-  /// [_sdiffAtInstance]), and since 0.129.0 `≤`, `<`, `max` and `min` in a
-  /// definition's body ([_bodyStatesInstance]). Offline verification turns
-  /// it off: it converts Lean's terms back to compare their hashes with the
-  /// ProofLang declarations', whose author may have written the plain
-  /// operator. Stated, a correct one would hash otherwise and be reported as
-  /// another statement; refused, it is linked by source, as before.
+  /// [_sdiffAtInstance]), since 0.129.0 `≤`, `<`, `max` and `min` in a
+  /// definition's body ([_bodyStatesInstance]), and since 0.139.0 the
+  /// arithmetic operators and numerals ([_operatorAtInstance]). Offline
+  /// verification turns it off: it converts Lean's terms back to compare
+  /// their hashes with the ProofLang declarations', whose author may have
+  /// written the plain operator. Stated, a correct one would hash otherwise
+  /// and be reported as another statement; refused, it is linked by source,
+  /// as before.
   final bool stateLocalInstances;
 
   /// Whether `≤`, `max` and `min` at a set's or a finite set's own instance
@@ -803,6 +805,21 @@ final class LeanToIr {
     'Field',
   };
 
+  /// The classes of one operator, none of them the prelude's, with the
+  /// prelude classes that may provide each (since 0.139.0): `Inv(G)` beside
+  /// `[g₁ g₂ : Group G]`, where `inv(a)` does not say which. For
+  /// [_externInstanceMissed].
+  static const _operatorClassProviders = {
+    'Add': _additiveClasses,
+    'Sub': _additiveClasses,
+    'Neg': _additiveClasses,
+    'Zero': _additiveClasses,
+    'Mul': _multiplicativeClasses,
+    'Div': _multiplicativeClasses,
+    'Inv': _multiplicativeClasses,
+    'One': _multiplicativeClasses,
+  };
+
   /// Whether the Lean term [e] (under [s]) mentions a bound variable that is
   /// neither a type (its type a sort, or a family of them: `β : ι → Type`)
   /// nor an instance ([_isInstanceLike]): an instance argument built from
@@ -1221,6 +1238,82 @@ final class LeanToIr {
     }
   }
 
+  /// The operator [lean] applied to [args] (under [s]), whose instance is the
+  /// argument [instance], as Lean's constant with every argument by position,
+  /// the instance in braces (since 0.139.0; refused before):
+  /// `HMulHMul{instHMul{SetMul}}(s, t)`, the product of two sets by
+  /// Mathlib's `Set.mul`, an instance only in its `Pointwise` scope. Null
+  /// where search finds the instance ([_operatorInstanceMissed], with its
+  /// [providers] and [fromCarrier]), so the operator says it.
+  ///
+  /// The instances inside the one stated are read as any extern's: a hole
+  /// where search finds them, stated where it may not ([_statedInstances]).
+  /// Beside a rival ([_rivalInstance], an instance family among them) each is
+  /// stated ([_statesEveryInstance]): with `[g₁ g₂ : Group G]`, the product
+  /// at `g₁` is `HMulHMul{instHMul{…{g₁}}}(a, b)`, as `instHMul`'s own
+  /// `Mul(G)` does not show that a `Group(G)` provides it.
+  /// Still refused with [stateLocalInstances] off. For [_app]'s operators
+  /// but the order relations, `max` and `min` ([_atStatedInstance]) and `\`
+  /// ([_sdiffAtInstance]).
+  IrTerm? _operatorAtInstance(
+    String lean,
+    List<LeanExpr> args,
+    int instance,
+    _Scope s, {
+    required Set<String>? providers,
+    bool fromCarrier = false,
+  }) {
+    final carrier = _term(args[0], s);
+    final missed = _operatorInstanceMissed(
+      lean,
+      args[instance],
+      carrier,
+      s,
+      providers: providers,
+      fromCarrier: fromCarrier,
+    );
+    if (missed == null) return null;
+    if (!stateLocalInstances) {
+      throw _Unsupported('$missed: which one is not stated in ProofLang');
+    }
+    final hasRival =
+        _unusedInstanceFamily(args[instance], s) ||
+        _rivalInstance(
+              lean,
+              args[instance],
+              carrier,
+              s,
+              providers: providers,
+            ) !=
+            null;
+    return mkApps(IrConst(_extern(lean)), [
+      for (var i = 0; i < args.length; i++)
+        _statingEveryInstance(
+          hasRival && i == instance,
+          () => _term(args[i], s),
+        ),
+    ]);
+  }
+
+  /// Whether the instance term being converted states every instance inside
+  /// it, for [_operatorAtInstance] beside a rival; set by
+  /// [_statingEveryInstance] and read by [_statedInstances].
+  bool _statesEveryInstance = false;
+
+  /// [convert]'s result, with [_statesEveryInstance] as [every] meanwhile. For
+  /// [_operatorAtInstance], and for what is no part of the instance it
+  /// states: an extern's own type ([_extern]) and an argument that is no
+  /// instance ([_app]), such as the type the instance is at.
+  T _statingEveryInstance<T>(bool every, T Function() convert) {
+    final outer = _statesEveryInstance;
+    _statesEveryInstance = every;
+    try {
+      return convert();
+    } finally {
+      _statesEveryInstance = outer;
+    }
+  }
+
   /// The constants of any type (`α`) that only pass on the instance search
   /// finds, or one given: no sign that search misses it. For
   /// [_unregisteredInstance].
@@ -1340,6 +1433,21 @@ final class LeanToIr {
     if (fromCarrier && _unusedInstanceFamily(instance, s)) {
       return '$lean at an instance built from the arguments';
     }
+    return _rivalInstance(lean, instance, carrier, s, providers: providers);
+  }
+
+  /// That another binder of [s] may provide the operator [lean] at
+  /// [carrier], or an instance inside its [instance], as the reason to
+  /// refuse or state it, or null when none does. For
+  /// [_operatorInstanceMissed], and [_operatorAtInstance], which then states
+  /// what is inside the instance too.
+  String? _rivalInstance(
+    String lean,
+    LeanExpr instance,
+    IrTerm carrier,
+    _Scope s, {
+    Set<String>? providers,
+  }) {
     final used = <int>{};
     void collect(LeanExpr x, int depth) {
       switch (x) {
@@ -2615,7 +2723,7 @@ final class LeanToIr {
     final inDefinitionBody = _convertingDefinitionBody;
     _convertingDefinitionBody = false;
     try {
-      return _newExtern(lean, decl);
+      return _statingEveryInstance(false, () => _newExtern(lean, decl));
     } finally {
       _convertingDefinitionBody = inDefinitionBody;
     }
@@ -3207,22 +3315,33 @@ final class LeanToIr {
           op.opClass == IrOpClass.arithmetic ||
           op.opClass == IrOpClass.set;
       if (hasInstance && instance >= 1 && instance < args.length) {
+        final providers = switch (op) {
+          IrBinaryOp.le || IrBinaryOp.ge => _leProviders,
+          IrBinaryOp.lt || IrBinaryOp.gt => _ltProviders,
+          IrBinaryOp.add || IrBinaryOp.sub => _additiveClasses,
+          IrBinaryOp.mul ||
+          IrBinaryOp.div ||
+          IrBinaryOp.pow ||
+          IrBinaryOp.dvd => _multiplicativeClasses,
+          IrBinaryOp.setMinus => _sdiffProviders,
+          _ => null,
+        };
+        if (op.opClass == IrOpClass.arithmetic || op == IrBinaryOp.dvd) {
+          final stated = _operatorAtInstance(
+            head.name,
+            args,
+            instance,
+            s,
+            providers: providers,
+          );
+          if (stated != null) return stated;
+        }
         _refuseOperatorInstance(
           head.name,
           args[instance],
           arg(0),
           s,
-          providers: switch (op) {
-            IrBinaryOp.le || IrBinaryOp.ge => _leProviders,
-            IrBinaryOp.lt || IrBinaryOp.gt => _ltProviders,
-            IrBinaryOp.add || IrBinaryOp.sub => _additiveClasses,
-            IrBinaryOp.mul ||
-            IrBinaryOp.div ||
-            IrBinaryOp.pow ||
-            IrBinaryOp.dvd => _multiplicativeClasses,
-            IrBinaryOp.setMinus => _sdiffProviders,
-            _ => null,
-          },
+          providers: providers,
           // An order relation's instance search at the carrier builds
           // again (since 0.116.0), as [_atStatedInstance] reads it.
           fromCarrier:
@@ -3445,16 +3564,18 @@ final class LeanToIr {
       // These drop their instance arguments too: refused at an instance
       // search may not find ([_refuseOperatorInstance], since 0.57.0).
       case 'Neg.neg':
-        return need(3, () {
-          _refuseOperatorInstance(
-            head.name,
-            args[1],
-            arg(0),
-            s,
-            providers: _additiveClasses,
-          );
-          return IrUnary(IrUnaryOp.neg, arg(2));
-        });
+        return need(
+          3,
+          () =>
+              _operatorAtInstance(
+                head.name,
+                args,
+                1,
+                s,
+                providers: _additiveClasses,
+              ) ??
+              IrUnary(IrUnaryOp.neg, arg(2)),
+        );
       // `@abs α lattice addGroup x`: `|x|`. Fully applied only: a bare or
       // partial `abs` (`Monotone abs`) is a constant like any other.
       case 'abs' when args.length == 4:
@@ -3478,13 +3599,14 @@ final class LeanToIr {
       // `↑n`: the numeric coercion to `R`, and since 0.136.0 one to a
       // function or a matrix applied, `(n: ι → R)(i)`.
       case 'Nat.cast' || 'Int.cast' when args.length >= 3:
-        _refuseOperatorInstance(
+        final stated = _operatorAtInstance(
           head.name,
-          args[1],
-          arg(0),
+          args,
+          1,
           s,
           providers: {..._additiveClasses, ..._multiplicativeClasses},
         );
+        if (stated != null) return stated;
         return mkApps(IrCoe(arg(2), arg(0)), [
           for (var i = 3; i < args.length; i++) arg(i),
         ]);
@@ -3527,10 +3649,10 @@ final class LeanToIr {
         return need(3, () {
           final n = args[1];
           if (n is! LeanNatLit) throw const _Unsupported('non-literal OfNat');
-          _refuseOperatorInstance(
+          final stated = _operatorAtInstance(
             head.name,
-            args[2],
-            arg(0),
+            args,
+            2,
             s,
             providers: {..._additiveClasses, ..._multiplicativeClasses},
             // A numeral's instance built only from what its type mentions
@@ -3538,7 +3660,7 @@ final class LeanToIr {
             // …`, which search at `Fin (n + 1)` builds again.
             fromCarrier: _mentionsOnlyCarrier(args[2], args[0]),
           );
-          return IrNatLit(n.value, arg(0));
+          return stated ?? IrNatLit(n.value, arg(0));
         });
       case 'Exists' || 'ExistsUnique':
         return predicateBinder(
@@ -3678,7 +3800,15 @@ final class LeanToIr {
       if (hole && !(implicitInstances[i] ?? false)) {
         _refuseClassicalInstance(head.name, explicit[i]);
       }
-      fn = IrApp(fn, hole ? const IrHole() : _term(explicit[i], s));
+      fn = IrApp(
+        fn,
+        hole
+            ? const IrHole()
+            : _statingEveryInstance(
+                _statesEveryInstance && isInstance,
+                () => _term(explicit[i], s),
+              ),
+      );
     }
     if (known == null &&
         std == null &&
@@ -4069,12 +4199,14 @@ final class LeanToIr {
             ?(Prelude.byRef(ref)?.leanName ?? _leanNameOfExtern(ref)),
       ..._resultClassNames(args[i]),
     };
-    final family = [
-      _orderClasses,
-      _latticeClasses,
-      _additiveClasses,
-      _multiplicativeClasses,
-    ].where((f) => f.contains(classHead.name)).firstOrNull;
+    final family =
+        [
+          _orderClasses,
+          _latticeClasses,
+          _additiveClasses,
+          _multiplicativeClasses,
+        ].where((f) => f.contains(classHead.name)).firstOrNull ??
+        _operatorClassProviders[classHead.name];
     final outputs = _outputPositions(classHead.name);
     // The class's arguments up to its last input: search looks by these.
     var inputs = carriers.length;
@@ -4151,7 +4283,13 @@ final class LeanToIr {
     final stated = <int>{};
     for (var i = 0; i < args.length && i < infos.length; i++) {
       if (infos[i] != BinderInfo.instance) continue;
-      if (_externInstanceMissed(lean, ref, args, i, s) == null &&
+      // Inside an operator's instance beside a rival, every one (since
+      // 0.139.0), but a decidability instance, which means the same
+      // whichever it is.
+      final byOperator =
+          _statesEveryInstance && !_isSubsingletonParameter(lean, i);
+      if (!byOperator &&
+          _externInstanceMissed(lean, ref, args, i, s) == null &&
           !(_isParentProjection(lean) && _bodyStatesInstance(args[i]))) {
         continue;
       }
@@ -4161,6 +4299,19 @@ final class LeanToIr {
       }
     }
     return stated;
+  }
+
+  /// Whether parameter [i] of the Lean constant [lean] is an instance of one
+  /// of [_subsingletonClasses], or a family of them. For
+  /// [_statedInstances].
+  bool _isSubsingletonParameter(String lean, int i) {
+    var type = export.constants[lean]?.type;
+    for (var j = 0; j < i && type is LeanPi; j++) {
+      type = type.body;
+    }
+    if (type is! LeanPi) return false;
+    final (head, _) = _leanSpine(_leanPiBody(type.type));
+    return head is LeanConst && _subsingletonClasses.contains(head.name);
   }
 
   /// The implicit arguments of [lean]'s application to [args] (at [ref]:
@@ -4547,9 +4698,12 @@ final class LeanToIr {
           // As an extern's (since 0.132.0; only one built from the arguments
           // was before): beside a second `AddCommMonoid(M)`, `∑ x ∈ s: f(x)`
           // does not tell which one it sums with, and a theorem that the two
-          // sums agree read as `finsetSum(s, f) = finsetSum(s, f)`. Refused:
-          // the entry has no parameter to state it at.
-          throw _Unsupported(missed);
+          // sums agree read as `finsetSum(s, f) = finsetSum(s, f)`. The entry
+          // has no parameter to state it at, Lean's constant has: an extern,
+          // which states it (since 0.139.0: `InvInv{SetInv}(s)`; refused
+          // before, and still with [stateLocalInstances] off).
+          if (!stateLocalInstances) throw _Unsupported(missed);
+          return null;
         }
       }
     }

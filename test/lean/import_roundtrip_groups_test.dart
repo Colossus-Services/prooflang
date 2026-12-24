@@ -14,10 +14,10 @@ import 'roundtrip_suite.dart';
 /// submonoids, whose `∈` is through Mathlib's `SetLike`, added in 0.135.0.
 void main() {
   roundTripSuite(const {
-    // 28 refused: arithmetic at the subgroup's own instance (`coe_mul`, 14)
-    // or where two instances may provide it (2), and 12 that read back with
-    // another meaning (`HasMemOrInvMem`'s, `SubgroupClass.inclusion`'s).
-    'Mathlib.Algebra.Group.Subgroup.Defs': (theorems: 141, definitions: 2),
+    // 19 refused, which read back with another meaning (`HasMemOrInvMem`'s,
+    // `SubgroupClass.inclusion`'s). 141 before 0.139.0, without arithmetic at
+    // the subgroup's own instance.
+    'Mathlib.Algebra.Group.Subgroup.Defs': (theorems: 150, definitions: 2),
     'Mathlib.Algebra.Group.Subgroup.Basic': (theorems: 290, definitions: 7),
     // 8 refused: `closure_induction`, its form for two elements, and
     // `topEquiv`'s equations.
@@ -27,10 +27,9 @@ void main() {
       theorems: 330,
       definitions: 5,
     ),
-    // 20 refused: 13 where `x ∈ powers a` reads as `∃ n, a ^ n = x`, and 7 at
-    // an instance that search does not find or that is built from the
-    // arguments. 360 before 0.136.0, without its casts and `|x|`.
-    'Mathlib.GroupTheory.OrderOfElement': (theorems: 365, definitions: 5),
+    // 13 refused, where `x ∈ powers a` reads as `∃ n, a ^ n = x`. 360 before
+    // 0.136.0, without its casts and `|x|`.
+    'Mathlib.GroupTheory.OrderOfElement': (theorems: 368, definitions: 5),
     'Mathlib.GroupTheory.Index': (theorems: 291, definitions: 6),
   });
 }
