@@ -26,9 +26,9 @@ void main() {
     // 8 refused, about an element at an index and the empty list.
     'Mathlib.Data.List.Rotate': (theorems: 88, definitions: 0),
     'Mathlib.Order.Filter.Extr': (theorems: 155, definitions: 6),
-    // 6 refused: `+` and `0` where two instances may provide them. 104 before
-    // 0.136.0, without `|x|`.
-    'Mathlib.Order.Filter.IsBounded': (theorems: 105, definitions: 0),
+    // None refused. 104 before 0.136.0, without `|x|`; 105 before 0.139.0,
+    // without `+` and `0` where two instances may provide them.
+    'Mathlib.Order.Filter.IsBounded': (theorems: 111, definitions: 0),
     'Mathlib.Order.Filter.Lift': (theorems: 71, definitions: 0),
   });
 }

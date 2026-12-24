@@ -22,8 +22,9 @@ void main() {
     'Mathlib.Data.Finset.Filter': (theorems: 26, definitions: 0),
     // 78 before 0.135.0: `(s ∩ t).val` and `(s ∪ t).val`, of multisets.
     'Mathlib.Data.Finset.Lattice.Basic': (theorems: 80, definitions: 0),
-    // 4 refused: `0` and `1` beside another instance.
-    'Mathlib.Data.Finset.Lattice.Fold': (theorems: 221, definitions: 0),
+    // None refused. 221 before 0.139.0, without `0` and `1` beside another
+    // instance.
+    'Mathlib.Data.Finset.Lattice.Fold': (theorems: 225, definitions: 0),
     'Mathlib.Data.Finset.SDiff': (theorems: 60, definitions: 0),
     'Mathlib.Data.Finset.Disjoint': (theorems: 33, definitions: 0),
     // `Finset.range` itself is the prelude's.

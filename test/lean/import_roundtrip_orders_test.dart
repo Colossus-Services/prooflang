@@ -15,11 +15,11 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     // Since 0.128.0, the 54th to 63rd modules. No theorem refused, but
-    // `Order.RelIso.Basic`'s 8: `RelHom.mk.sizeOf_spec` and its two
-    // siblings (a numeral at an instance built from the arguments), and
-    // five coercions of a written-out relation morphism
-    // (`RelIso.coe_fn_mk`, `RelIso.ofBijective_coe`, three
-    // `swapEquiv_symm_apply`) that do not read back.
+    // `Order.RelIso.Basic`'s 5: coercions of a written-out relation
+    // morphism (`RelIso.coe_fn_mk`, `RelIso.ofBijective_coe`, three
+    // `swapEquiv_symm_apply`) that do not read back. Before 0.139.0 also
+    // `RelHom.mk.sizeOf_spec` and its two siblings (a numeral at an
+    // instance built from the arguments).
     'Mathlib.Order.Monotone.Defs': (theorems: 100, definitions: 9),
     'Mathlib.Data.Set.Lattice.Bounded': (theorems: 157, definitions: 0),
     'Mathlib.Order.Cover': (theorems: 179, definitions: 0),
@@ -29,7 +29,7 @@ void main() {
       definitions: 3,
     ),
     'Mathlib.Data.Set.Pairwise.Basic': (theorems: 90, definitions: 1),
-    'Mathlib.Order.RelIso.Basic': (theorems: 195, definitions: 2),
+    'Mathlib.Order.RelIso.Basic': (theorems: 198, definitions: 2),
     'Mathlib.Order.Minimal': (theorems: 175, definitions: 0),
     'Mathlib.Order.ConditionallyCompleteLattice.Basic': (
       theorems: 123,

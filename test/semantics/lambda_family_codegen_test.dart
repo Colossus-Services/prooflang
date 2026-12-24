@@ -37,6 +37,19 @@ void main() {
     expect(lean, contains('@Foo.ins (fun'));
   });
 
+  test('a definition of the project, its family inferred (0.139.0)', () {
+    // `Fin.insertNth_rev`, whose `insertNth i a f (rev j)` Mathlib gives its
+    // `(α := fun _ ↦ α)`: applied past the family's own argument, Lean does
+    // not find it from the expected type.
+    final lean = leanOf(
+      'definition pick({α: (x: ℕ) → Type}, i: ℕ, f: (j: ℕ) → α(j), j: ℕ) '
+      '→ α(j): f(j)\n'
+      '\n'
+      'theorem t(g: (j: ℕ) → ℕ, j: ℕ): (pick(0, g, j + 1): ℕ) = g(j + 1)\n',
+    );
+    expect(lean, contains('@M.pick (fun'));
+  });
+
   test('not a hand-written extern, whose binders need not be Lean\'s', () {
     final lean = leanOf(
       '$ins\n'

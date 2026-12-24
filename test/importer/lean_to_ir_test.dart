@@ -3408,10 +3408,12 @@ void main() {
       expect(r.theorems, hasLength(1));
     });
 
-    test('negation at an explicit instance is refused (0.57.0)', () {
-      // ∀ (α : Type) (x : Neg α) (a : α), @Neg.neg α x a = a: `-a` would
-      // mean the searched instance, not `x`.
-      final r = LeanToIr(
+    test('negation at an explicit instance states it (0.139.0)', () {
+      // ∀ (α : Type) (x y : Neg α) (a : α), @Neg.neg α x a = @Neg.neg α y a:
+      // `-a` would not say which (refused from 0.57.0).
+      Object negationAt(int instance) =>
+          app(c('Neg.neg', [one]), [bvar(3), bvar(instance), bvar(0)]);
+      ImportedModule imported({required bool stateInstances}) => LeanToIr(
         export(
           pi(
             'α',
@@ -3420,13 +3422,13 @@ void main() {
               'x',
               app(c('Neg', [one]), [bvar(0)]),
               pi(
-                'a',
-                bvar(1),
-                app(c('Eq', [one]), [
+                'y',
+                app(c('Neg', [one]), [bvar(1)]),
+                pi(
+                  'a',
                   bvar(2),
-                  app(c('Neg.neg', [one]), [bvar(2), bvar(1), bvar(0)]),
-                  bvar(0),
-                ]),
+                  app(c('Eq', [one]), [bvar(3), negationAt(2), negationAt(1)]),
+                ),
               ),
             ),
           ),
@@ -3438,12 +3440,39 @@ void main() {
               'levelParams': <String>[],
               'type': pi('α', type, type),
             },
+            // Neg.neg : {α : Type} → [self : Neg α] → α → α
+            {
+              'name': 'Neg.neg',
+              'kind': 'definition',
+              'module': 'Init.Prelude',
+              'levelParams': <String>[],
+              'type': pi(
+                'α',
+                type,
+                pi(
+                  'self',
+                  app(c('Neg', [one]), [bvar(0)]),
+                  pi('a', bvar(1), bvar(2)),
+                  'instImplicit',
+                ),
+                'implicit',
+              ),
+            },
           ],
         ),
         module: 'X',
+        stateLocalInstances: stateInstances,
       ).convert();
-      expect(r.theorems, isEmpty);
-      expect('${r.problems}', contains('built from the arguments'));
+      final r = imported(stateInstances: true);
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.source, contains('NegNeg{x}(a) = NegNeg{y}(a)'));
+      // Offline verification still refuses it: its source may say `-a`,
+      // which would then read as another statement.
+      final offline = imported(stateInstances: false);
+      expect(offline.theorems, isEmpty);
+      expect('${offline.problems}', contains('two instances may provide it'));
     });
 
     test('a partial heterogeneous operator takes its own operand type', () {
@@ -4721,7 +4750,7 @@ void main() {
           module: 'X',
         ).convert();
 
-        test('is refused where a second one may provide it', () {
+        test('states it where a second one may provide it', () {
           // ∀ (ι M : Type) [m n : X.C M] (s : Finset ι) (f : ι → M),
           //   @Finset.sum ι M m s f = @Finset.sum ι M n s f
           // Read as `finsetSum(s, f) = finsetSum(s, f)`, it said nothing.
@@ -4761,8 +4790,14 @@ void main() {
               ),
             ),
           );
-          expect(r.theorems, isEmpty);
-          expect('${r.problems}', contains('two instances may provide it'));
+          // Lean's constant states which (since 0.139.0; refused before).
+          expect(r.problems, isEmpty);
+          final outcome = importAndCheck(r);
+          expect(outcome.mismatches, isEmpty, reason: outcome.source);
+          expect(
+            outcome.source,
+            contains('FinsetSum{m}(s, f) = FinsetSum{n}(s, f)'),
+          );
         });
 
         test('short of its function has its type ascribed', () {

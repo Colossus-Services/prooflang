@@ -2271,19 +2271,17 @@ final class _ModuleWriter {
     // `@Fin.insertNth n (fun _ => Option (Fin n)) i none some a`, whose
     // `α` Lean does not recover from the expected type (it postpones `?α
     // a` against `Option (Fin n)` and fails), with explicit arguments too
-    // ([_givesLambdaFamily]).
-    if (gen.externOf(head.ref)?.leanModule != null &&
-        !_isClassField(head.ref) &&
-        _givesLambdaFamily(head.ref, args)) {
-      return true;
-    }
+    // ([_givesLambdaFamily]). A definition of the project too (since 0.139.0:
+    // `Fin.insertNth_rev`'s `insertNth i a f (rev j)`, whose `α` Mathlib
+    // names, `(α := fun _ ↦ α)`): as the last rule below, whose constants'
+    // `@` form is always the term.
+    final extern = gen.externOf(head.ref);
+    final takesEveryArgument =
+        (extern == null || extern.leanModule != null) &&
+        !_isClassField(head.ref);
+    if (takesEveryArgument && _givesLambdaFamily(head.ref, args)) return true;
     if (_explicitArgs(head.ref, args).isNotEmpty) {
-      // The same constants as the last rule below, whose `@` form is always
-      // the term (since 0.136.0).
-      final extern = gen.externOf(head.ref);
-      return (extern == null || extern.leanModule != null) &&
-          !_isClassField(head.ref) &&
-          _hasUndeterminedImplicit(head.ref, args);
+      return takesEveryArgument && _hasUndeterminedImplicit(head.ref, args);
     }
     var type = gen.typeOf(head.ref);
     var instanceHole = false;
@@ -2315,11 +2313,7 @@ final class _ModuleWriter {
     // (no `from`: its ProofLang binders need not be the Lean constant's,
     // and [_ascriptionOf] writes it) nor a class field ([_isClassField],
     // whose carrier its instance gives Lean), which keep the rule below.
-    final extern = gen.externOf(head.ref);
-    if ((extern == null || extern.leanModule != null) &&
-        !_isClassField(head.ref)) {
-      return true;
-    }
+    if (takesEveryArgument) return true;
     return !instanceHole || family || appliedFurther;
   }
 
