@@ -82,6 +82,39 @@ abstract final class NumberCasts {
   /// from ℤ (`OrderDual.instNatCast`, `MulOpposite.instIntCast`).
   static const _wrappers = {'OrderDual', 'MulOpposite'};
 
+  /// The types with a cast from ℕ, but none from ℤ, wherever their argument
+  /// has one from ℕ (since 0.138.0, `WithBot.instNatCast`): a polynomial's
+  /// degree is a `WithBot ℕ`.
+  static const _naturalWrappers = {'WithBot', 'WithTop'};
+
+  /// The types over a semiring, their first argument, that have a cast from
+  /// ℕ always, and one from ℤ where it is a ring ([ringClasses]), since
+  /// 0.138.0.
+  static const _algebras = {'Polynomial'};
+
+  /// The [_integerClasses] that give their type a `Ring`, which the cast from
+  /// ℤ to the [_algebras] needs: with a `Semiring` and one of the others
+  /// (`[Semiring R] [IntCast R]`), Lean finds none.
+  static final Set<String> ringClasses = _integerClasses.difference(const {
+    'IntCast',
+    'AddGroupWithOne',
+    'AddCommGroupWithOne',
+    'NonAssocRing',
+    'NonAssocCommRing',
+  });
+
+  /// The classes that give their type a `Semiring` but no `Ring`: beside one
+  /// of the [ringClasses], either may be the semiring a polynomial is over.
+  static final Set<String> semiringOnlyClasses = _naturalOnlyClasses.difference(
+    const {
+      'NatCast',
+      'AddMonoidWithOne',
+      'AddCommMonoidWithOne',
+      'NonAssocSemiring',
+      'NonAssocCommSemiring',
+    },
+  );
+
   /// The classes over one type, beside [_naturalClasses] and
   /// [_integerClasses] but the bare `NatCast` and `IntCast`, that give it a
   /// zero.
@@ -111,19 +144,28 @@ abstract final class NumberCasts {
   static const decidableTypes = {'Fin', 'Bool'};
 
   /// The Mathlib modules of the cast instances of the types that are no
-  /// class's: a matrix, a function type (`''`) and the [_wrappers], by the
-  /// Lean name of the type. The generated Lean imports them for a cast there.
+  /// class's: a matrix, a function type (`''`), the [_wrappers] and the
+  /// [_naturalWrappers], by the Lean name of the type. The generated Lean
+  /// imports them for a cast there. A polynomial's is in its own module.
   static const instanceModules = {
     'Matrix': ['Mathlib.Data.Matrix.Diagonal'],
     '': ['Mathlib.Data.Int.Cast.Pi', 'Mathlib.Data.Nat.Cast.Pi'],
     'OrderDual': ['Mathlib.Algebra.Order.Ring.Synonym'],
     'MulOpposite': ['Mathlib.Algebra.Ring.Opposite'],
+    'WithBot': ['Mathlib.Algebra.Order.Monoid.Unbundled.WithTop'],
+    'WithTop': ['Mathlib.Algebra.Order.Monoid.Unbundled.WithTop'],
   };
 
   /// Whether the type constant [lean] has a cast of its own.
   static bool isCastType(String? lean, {required bool fromInteger}) =>
       (fromInteger ? _integerTypes : _naturalTypes).contains(lean);
 
-  /// Whether the type constant [lean] has the casts its argument has.
-  static bool isCastWrapper(String? lean) => _wrappers.contains(lean);
+  /// Whether the type constant [lean] has the cast from ℤ ([fromInteger]),
+  /// else from ℕ, that its argument has.
+  static bool isCastWrapper(String? lean, {required bool fromInteger}) =>
+      _wrappers.contains(lean) ||
+      !fromInteger && _naturalWrappers.contains(lean);
+
+  /// Whether the type constant [lean] is one of the [_algebras].
+  static bool isAlgebra(String? lean) => _algebras.contains(lean);
 }

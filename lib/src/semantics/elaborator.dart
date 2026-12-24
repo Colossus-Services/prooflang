@@ -3880,8 +3880,9 @@ final class _ModuleElaborator {
   /// Mathlib's types of subobjects with a global `SetLike` instance, which
   /// gives them `∈` (since 0.135.0), by Lean name, with the position of the
   /// type of their elements among their arguments: `Subgroup G`'s `G`,
-  /// `Submodule R M`'s `M`. Not every such type: another is refused as a
-  /// collection until it is listed. For [_globalMembershipElement].
+  /// `Submodule R M`'s `M`, and since 0.138.0 `Subalgebra R A`'s `A`. Not
+  /// every such type: another is refused as a collection until it is listed.
+  /// For [_globalMembershipElement].
   static const _setLikeCollections = {
     'Subsemigroup': 0,
     'AddSubsemigroup': 0,
@@ -3891,8 +3892,18 @@ final class _ModuleElaborator {
     'AddSubgroup': 0,
     'Subsemiring': 0,
     'Subring': 0,
+    'NonUnitalSubsemiring': 0,
+    'NonUnitalSubring': 0,
+    'Subfield': 0,
     'Ideal': 0,
+    'TwoSidedIdeal': 0,
     'Submodule': 1,
+    'SubMulAction': 1,
+    'Subalgebra': 1,
+    'NonUnitalSubalgebra': 1,
+    'StarSubalgebra': 1,
+    'IntermediateField': 1,
+    'Sylow': 1,
     'UpperSet': 0,
     'LowerSet': 0,
     'TopologicalSpace.Opens': 0,
@@ -4824,19 +4835,22 @@ final class _ModuleElaborator {
 
   /// [_hasNumberCast]'s search, through at most a few nested types (a bound,
   /// as instance search has). With [needsZero], a matrix's entries, [type]
-  /// must have a zero too, which a bare `NatCast` does not give.
+  /// must have a zero too, which a bare `NatCast` does not give; with
+  /// [needsRing], a polynomial's coefficients cast from ℤ, a `Ring`.
   bool _findNumberCast(
     IrTerm type, {
     required bool fromInteger,
     required int depth,
     bool needsZero = false,
+    bool needsRing = false,
   }) {
     if (depth > 4) return false;
-    bool found(IrTerm entry, {bool? zero}) => _findNumberCast(
+    bool found(IrTerm entry, {bool? zero, bool? ring}) => _findNumberCast(
       entry,
       fromInteger: fromInteger,
       depth: depth + 1,
       needsZero: zero ?? needsZero,
+      needsRing: ring ?? needsRing,
     );
     final t = _unifier.whnf(_meta.instantiate(type));
     final (head, args) = appSpine(t);
@@ -4844,7 +4858,10 @@ final class _ModuleElaborator {
     if (head is IrMVar) return false;
     // A number type, below another (`ι → ℝ`): any at least the source's.
     if (_numericRank(t) case final rank?) return rank >= (fromInteger ? 1 : 0);
-    if (_hasLocalInstance(t, NumberCasts.classes(fromInteger: fromInteger))) {
+    final classes = needsRing
+        ? NumberCasts.ringClasses
+        : NumberCasts.classes(fromInteger: fromInteger);
+    if (_hasLocalInstance(t, classes)) {
       return !needsZero || _hasLocalInstance(t, NumberCasts.zeroClasses);
     }
     // `Pi.instNatCast`: the codomain at a fresh variable, as in
@@ -4862,10 +4879,41 @@ final class _ModuleElaborator {
           found(args[2], zero: true);
     }
     final lean = env.leanName(head.ref);
-    if (NumberCasts.isCastWrapper(lean)) {
+    if (NumberCasts.isCastWrapper(lean, fromInteger: fromInteger)) {
       return args.length == 1 && found(args.single);
     }
+    // A polynomial's coefficients are a semiring by its own argument, which
+    // for a cast from ℤ must be their ring's.
+    if (NumberCasts.isAlgebra(lean)) {
+      return args.length == 2 &&
+          (!fromInteger ||
+              found(args[0], ring: true) && _isRingsSemiring(args[1], args[0]));
+    }
     return NumberCasts.isCastType(lean, fromInteger: fromInteger);
+  }
+
+  /// Whether [semiring], the instance a polynomial over [coefficients] is at,
+  /// is a ring's (since 0.138.0): stated, each instance in scope it uses is
+  /// one; left to search, no semiring that is no ring is in scope beside
+  /// one, which search might take. With `[Semiring R] [Ring R]`, the cast
+  /// from ℤ is at the second's polynomials, and Lean refuses it at the
+  /// first's. For [_findNumberCast].
+  bool _isRingsSemiring(IrTerm semiring, IrTerm coefficients) {
+    final instance = _meta.instantiate(semiring);
+    if (instance is IrHole || instance is IrMVar) {
+      return !_hasLocalInstance(coefficients, NumberCasts.semiringOnlyClasses);
+    }
+    final used = <int>{};
+    visitTerm(instance, (x, _) {
+      if (x is IrFVar) used.add(x.id);
+    });
+    return _locals
+        .where((l) => used.contains(l.fvar.id) && _isClassApp(l.type))
+        .every((l) {
+          final (head, _) = appSpine(_unifier.whnf(_meta.instantiate(l.type)));
+          return head is IrConst &&
+              NumberCasts.ringClasses.contains(env.leanName(head.ref));
+        });
   }
 
   /// Whether Lean's instance search finds `DecidableEq(type)`: an instance in

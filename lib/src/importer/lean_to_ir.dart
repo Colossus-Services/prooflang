@@ -946,8 +946,18 @@ final class LeanToIr {
     'AddSubgroup.instSetLike',
     'Subsemiring.instSetLike',
     'Subring.instSetLike',
+    'NonUnitalSubsemiring.instSetLike',
+    'NonUnitalSubring.instSetLike',
+    'Subfield.instSetLike',
+    'TwoSidedIdeal.setLike',
     // `Ideal R`'s too.
     'Submodule.setLike',
+    'SubMulAction.instSetLike',
+    'Subalgebra.instSetLike',
+    'NonUnitalSubalgebra.instSetLike',
+    'StarSubalgebra.setLike',
+    'IntermediateField.instSetLike',
+    'Sylow.instSetLike',
     'UpperSet.instSetLike',
     'LowerSet.instSetLike',
     'TopologicalSpace.Opens.instSetLike',
@@ -2665,6 +2675,20 @@ final class LeanToIr {
     // The module's own theorems cite theirs at such a level instead (since
     // 0.97.0, [_theorem]); an extern's uses are ProofLang terms, where no
     // level can be stated.
+    // A level nothing at all in the type mentions (since 0.138.0:
+    // `Small.{w, v} (α : Type v) : Prop`, "equivalent to a type in `Type
+    // w`") no use fixes, whatever the constant's kind, and `Small(α)` does
+    // not say which is meant. The extern's own signature check failed in
+    // Lean, and its module with it.
+    final mentioned = <String>{};
+    _collectLevelParams(c.type, mentioned, constants: true);
+    for (final u in c.levelParams) {
+      if (!mentioned.contains(u)) {
+        throw _Unsupported(
+          '$lean has the universe level $u, which its type does not mention',
+        );
+      }
+    }
     if (c.kind == 'theorem') {
       for (final u in _undeterminedLevels(c.type, c.levelParams)) {
         throw _Unsupported(
@@ -3901,6 +3925,20 @@ final class LeanToIr {
         _isParentProjection(head.name);
   }
 
+  /// The positions of the parameters the Lean class [name] marks `outParam`
+  /// (`HSMul α β γ`'s `γ`), which instance search finds rather than looks
+  /// by (since 0.138.0). Empty for a class whose type was not exported. For
+  /// [_externInstanceMissed]'s comparison with the binders in scope.
+  Set<int> _outputPositions(String name) {
+    final positions = <int>{};
+    var type = export.constants[name]?.type;
+    for (var i = 0; type is LeanPi; i++, type = type.body) {
+      final (head, _) = _leanSpine(type.type);
+      if (head is LeanConst && head.name == 'outParam') positions.add(i);
+    }
+    return positions;
+  }
+
   /// Why the extern [lean]'s instance argument [i], at its application to
   /// [args], may not be the one instance search finds, or null when it is
   /// (since 0.63.0, as for operators since 0.57.0,
@@ -4037,16 +4075,36 @@ final class LeanToIr {
       _additiveClasses,
       _multiplicativeClasses,
     ].where((f) => f.contains(classHead.name)).firstOrNull;
+    final outputs = _outputPositions(classHead.name);
+    // The class's arguments up to its last input: search looks by these.
+    var inputs = carriers.length;
+    while (inputs > 0 && outputs.contains(inputs - 1)) {
+      inputs--;
+    }
     for (var k = 0; k < s.length; k++) {
       if (used.contains(k) || !_isInstanceLike(k, s)) continue;
       final (head, binderArgs) = appSpine(s.typeOf(k));
-      if (head is! IrConst || binderArgs.length < carriers.length) continue;
+      if (head is! IrConst) continue;
+      final prelude = Prelude.byRef(head.ref);
+      // A binder of a class the instance passes through is compared by the
+      // inputs alone (since 0.138.0), as search compares it: `h₂ : Algebra S
+      // A` beside `r • x` at `h₁`, an `HSMul S A A` whose last argument
+      // `Algebra` does not have. `IsScalarTower.Algebra.ext`'s two sides
+      // were read alike.
+      final passedThrough = usedClasses.contains(
+        prelude?.leanName ?? _leanNameOfExtern(head.ref),
+      );
+      if (binderArgs.length < (passedThrough ? inputs : carriers.length)) {
+        continue;
+      }
       var same = true;
       for (var a = 0; a < carriers.length && same; a++) {
-        same = carriers[a] == null || binderArgs[a] == carriers[a];
+        same =
+            carriers[a] == null ||
+            passedThrough && outputs.contains(a) ||
+            binderArgs[a] == carriers[a];
       }
       if (!same) continue;
-      final prelude = Prelude.byRef(head.ref);
       // A mixin over the same arguments (since 0.120.0: `(A B : OrderBot
       // α)`, `OrderBot α [LE α]`, its `LE α` an argument more) provides
       // its class's parents too (`OrderBot.toBot`): `OrderBot.ext_bot`'s
@@ -4055,12 +4113,7 @@ final class LeanToIr {
       // binder the instance itself is projected from (`B` beside `A`): any
       // longer binder (`DecidableLE α`, beside a `SemilatticeInf α`'s `⊓`)
       // would count classes whose hierarchy is not known here.
-      if (binderArgs.length > carriers.length &&
-          !usedClasses.contains(
-            prelude?.leanName ?? _leanNameOfExtern(head.ref),
-          )) {
-        continue;
-      }
+      if (binderArgs.length > carriers.length && !passedThrough) continue;
       final name = prelude?.leanName ?? _leanNameOfExtern(head.ref);
       final mayProvide =
           name == classHead.name ||

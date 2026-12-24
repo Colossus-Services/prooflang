@@ -87,7 +87,9 @@ over metavariables. That is enough for what the surface syntax needs:
   instance search (`lib/src/std/number_casts.dart`): a local instance at `R`,
   or a family's (`[∀ i, Ring (π i)]`); a function type by its codomain, a
   square matrix by its entries, with a zero for them and decidable equality
-  of its indices. A declared `coercion f` between the two types comes first.
+  of its indices; since 0.138.0 a polynomial, from ℤ by a `Ring` of its
+  coefficients, and `WithBot` and `WithTop` by their argument, from ℕ alone.
+  A declared `coercion f` between the two types comes first.
   Anything else is a type mismatch, whose hint gives the cast where there is
   one. In the generated Lean, an operand whose text does not tell its type
   states it, as in `(↑(max (2 : ℕ) (3 : ℕ) - (5 : ℕ)) : ℝ)`: Lean would read
