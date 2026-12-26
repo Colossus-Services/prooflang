@@ -17,7 +17,13 @@ import 'package:test/test.dart';
 void main() {
   test('CI installs Mathlib with the setup-mathlib command', () {
     final ci = File('.github/workflows/ci.yml').readAsStringSync();
-    expect(ci, contains('bin/prooflang.dart setup-mathlib'));
+    // The action that every job running Lean sets it up with.
+    final setupLean = File('.github/actions/setup-lean/action.yml');
+    expect(ci, contains('uses: ./.github/actions/setup-lean'));
+    expect(
+      setupLean.readAsStringSync(),
+      contains('bin/prooflang.dart setup-mathlib'),
+    );
     expect(ci, isNot(contains('setup_mathlib.sh')));
   });
 }

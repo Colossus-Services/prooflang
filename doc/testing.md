@@ -33,11 +33,20 @@ does: from `PROOFLANG_LEAN_PACKAGES`, or automatically in
 dart test -t lean
 ```
 
-Test files may run in parallel (the default, one per core; CI does the
-same): each builds in its own directory. The offline-verification tests
-are split into three files (`offline_verify_*_test.dart`, sharing
+Test files may run in parallel (by default on half of the cores; CI uses all
+of them): each builds in its own directory. The offline-verification tests
+are split into several files (`offline_verify_*_test.dart`, sharing
 `offline_fixture.dart`) so that their slow checks of Mathlib's reals run
 side by side.
+
+CI also splits each of its two suites, `-x lean` and `-t lean`, over several
+runners (`dart test --total-shards`, `.github/workflows/ci.yml`). Together
+the shards run every test once, and a new test needs no change there. To
+repeat a failed shard here:
+
+```sh
+dart test -x lean --total-shards=5 --shard-index=1
+```
 
 Without a Mathlib they are **skipped, and reported as skipped**, never
 passed. They cover the first-release acceptance (the benchmark and the

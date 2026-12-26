@@ -1,0 +1,46 @@
+name: Set up Lean and Mathlib
+description: >-
+  Installs elan and the pinned Lean and Mathlib, for the CI jobs that run
+  Lean. Expects Dart, with the packages fetched.
+
+runs:
+  using: composite
+  steps:
+    # Mathlib with its prebuilt cache takes ~8 GB. Runners usually have
+    # ~20 GB free; deleting unused toolchains takes time, so delete them
+    # one at a time (largest first), only until 15 GB are free. Each
+    # removal logs what it freed and how long it took, to tune the list.
+    - name: Free disk space (if needed)
+      shell: bash
+      run: |
+        need_mb=$((15 * 1024))
+        avail_mb() { df --output=avail -BM / | tail -1 | tr -dc 0-9; }
+        start_mb=$(avail_mb)
+        echo "available: ${start_mb} MB (need ${need_mb} MB)"
+        for dir in /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; do
+          [ "$(avail_mb)" -ge "$need_mb" ] && break
+          before=$(avail_mb); t0=$(date +%s)
+          sudo rm -rf "$dir"
+          after=$(avail_mb)
+          echo "removed $dir: freed $((after - before)) MB in $(( $(date +%s) - t0 )) s (available: ${after} MB)"
+        done
+        echo "freed $(( $(avail_mb) - start_mb )) MB in total (available: $(avail_mb) MB)"
+        if [ "$(avail_mb)" -lt "$need_mb" ]; then
+          echo "only $(avail_mb) MB free after cleanup" >&2
+        fi
+
+    - name: Install Lean (elan)
+      shell: bash
+      run: |
+        curl -sSfL https://elan.lean-lang.org/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+        sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+    # With the command users run, into its Linux default
+    # (~/.cache/prooflang/mathlib-v4.36.0): the folder build and verify
+    # find automatically, so CI tests the command and that lookup.
+    - name: Set up Mathlib
+      shell: bash
+      run: |
+        dart run bin/prooflang.dart setup-mathlib --list
+        dart run bin/prooflang.dart setup-mathlib
