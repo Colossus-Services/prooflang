@@ -1,8 +1,31 @@
+## 0.141.0
+
+Analysis: the 259th to 288th modules, 36368 theorems across 288 modules (31467
+across 258), each verified by Lean, and 635 definitions (555). The new ones
+are on uniform and metric spaces, compactness, infinite sums, continuous
+linear maps, norms, asymptotics, derivatives, convexity, trigonometry, real
+powers, measure theory and graphs.
+
+- **`|x|` is imported where Lean's search may miss its instances** (the
+  importer): its lattice and its group are both stated, `abs{l, g}(x)`, as
+  `+` and the like state theirs since 0.139.0. It was refused.
+- **`SetRel(α, β)` is a set**: Mathlib's abbreviation of `Set(α × β)`, which
+  uniform spaces are stated with, has a set's `∈`, `⊆`, `∪` and the like. It
+  was an error, "expected a set".
+- **Fixed: an import left to Lean's search an instance built on a hidden
+  one**: of `[ua1 ua2 : UniformSpace α]`, the uniformity of `α × β` built on
+  `ua1` was read as the one built on `ua2`, and Lean rejected the theorem
+  (`uniformContinuous_inf_dom_left₂`). It is stated.
+- **Fixed: a call at a type synonym, given where what the synonym unfolds to
+  is expected**, as the product of a list of `Function.End(α)` where a
+  function `α → α` is, failed in Lean (`LipschitzWith.list_prod`). The
+  generated Lean gives the call the synonym first.
+
 ## 0.140.1
 
 Only the project's own CI changes; the compiler is that of 0.140.0.
 
-- **CI takes about 6 minutes, not 25 to 30**, with the same checks: each test
+- **CI takes 6 to 7 minutes, not 25 to 30**, with the same checks: each test
   suite is split over several runners that use all of their cores, and the
   examples are certified in a job of their own, several at a time, so that the
   offline verification no longer waits for the Lean-backed tests. A test

@@ -1296,34 +1296,56 @@ final class LeanToIr {
     _Scope s, {
     required Set<String>? providers,
     bool fromCarrier = false,
+  }) => _operatorAtInstances(
+    lean,
+    args,
+    {instance: providers},
+    s,
+    fromCarrier: fromCarrier,
+  );
+
+  /// [_operatorAtInstance] for an operator that takes several instances, the
+  /// arguments [instances], each with the prelude classes that may provide it
+  /// (null: any but the operator-free ones). Where search may miss one, all
+  /// are stated: `abs{…, …}(x)`, of a lattice and a group (since 0.141.0;
+  /// refused before). For [_app]'s `|x|`.
+  IrTerm? _operatorAtInstances(
+    String lean,
+    List<LeanExpr> args,
+    Map<int, Set<String>?> instances,
+    _Scope s, {
+    bool fromCarrier = false,
   }) {
     final carrier = _term(args[0], s);
-    final missed = _operatorInstanceMissed(
-      lean,
-      args[instance],
-      carrier,
-      s,
-      providers: providers,
-      fromCarrier: fromCarrier,
-    );
+    String? missed;
+    for (final MapEntry(key: instance, value: providers) in instances.entries) {
+      missed ??= _operatorInstanceMissed(
+        lean,
+        args[instance],
+        carrier,
+        s,
+        providers: providers,
+        fromCarrier: fromCarrier,
+      );
+    }
     if (missed == null) return null;
     if (!stateLocalInstances) {
       throw _Unsupported('$missed: which one is not stated in ProofLang');
     }
-    final hasRival =
+    bool hasRival(int instance) =>
         _unusedInstanceFamily(args[instance], s) ||
         _rivalInstance(
               lean,
               args[instance],
               carrier,
               s,
-              providers: providers,
+              providers: instances[instance],
             ) !=
             null;
     return mkApps(IrConst(_extern(lean)), [
       for (var i = 0; i < args.length; i++)
         _statingEveryInstance(
-          hasRival && i == instance,
+          instances.containsKey(i) && hasRival(i),
           () => _term(args[i], s),
         ),
     ]);
@@ -3616,19 +3638,11 @@ final class LeanToIr {
         // Each instance with what may provide it (since 0.136.0): a field's
         // `[Field α] [LinearOrder α]` are no rivals, the order giving the
         // lattice and the field the group.
-        for (final (instance, providers) in [
-          (args[1], _latticeClasses),
-          (args[2], _additiveClasses),
-        ]) {
-          _refuseOperatorInstance(
-            head.name,
-            instance,
-            arg(0),
-            s,
-            providers: providers,
-          );
-        }
-        return IrUnary(IrUnaryOp.abs, arg(3));
+        return _operatorAtInstances(head.name, args, const {
+              1: _latticeClasses,
+              2: _additiveClasses,
+            }, s) ??
+            IrUnary(IrUnaryOp.abs, arg(3));
       // `@Nat.cast R inst n` and `@Int.cast R inst z`, as Lean elaborates
       // `↑n`: the numeric coercion to `R`, and since 0.136.0 one to a
       // function or a matrix applied, `(n: ι → R)(i)`.
@@ -4138,6 +4152,9 @@ final class LeanToIr {
   /// OrderTop α]` prints no `inst`, so `A : OrderTop α` at one `LE α` and
   /// `B : OrderTop α` at another both fit its `self`
   /// (`OrderTop.ext_top`, whose `⊤`s read alike).
+  ///
+  /// Nor does search find one built on an instance that a later binder hides
+  /// ([_shadowedInnerInstance], since 0.141.0).
   String? _externInstanceMissed(
     String lean,
     ConstRef ref,
@@ -4291,6 +4308,49 @@ final class LeanToIr {
       if (mayProvide) {
         return '$lean where two instances may provide it (${s.nameOf(k)} '
             'and the one used)';
+      }
+    }
+    final hiding = _shadowedInnerInstance(used, carriers.nonNulls.toSet(), s);
+    if (hiding != null) {
+      return '$lean where two instances may provide it (${s.nameOf(hiding)} '
+          'and the one used)';
+    }
+    return null;
+  }
+
+  /// The binder of [s] that search takes instead of one of [used], the
+  /// binders an extern's instance is built on, at a type inside those of
+  /// [carriers] (since 0.141.0), or null: a later one of the same class or
+  /// prelude family ([_sameClassFamily]) at the same type, as search tries
+  /// the latest first. `uniformContinuous_inf_dom_left₂` has `[ua1 ua2 :
+  /// UniformSpace α]`, and the uniformity of `α × β` built on `ua1` was left
+  /// to search, which built it on `ua2`.
+  ///
+  /// Narrower than an operator's check ([_competingInnerInstance]), which
+  /// counts an earlier binder and any class not known here: those are found
+  /// as they are, and stating them would only lengthen the text. For
+  /// [_externInstanceMissed], whose own loop compares at the carriers.
+  int? _shadowedInnerInstance(Set<int> used, Set<IrTerm> carriers, _Scope s) {
+    for (final k in used) {
+      if (k >= s.length || !_isInstanceLike(k, s)) continue;
+      final site = _instanceSite(k, s);
+      if (site == null || site.anyType || carriers.contains(site.type)) {
+        continue;
+      }
+      // Binders count from the innermost: the lower ones are later.
+      for (var j = 0; j < k; j++) {
+        if (!_isInstanceLike(j, s)) continue;
+        final later = _instanceSite(j, s);
+        if (later != null &&
+            !later.anyType &&
+            later.arity == site.arity &&
+            _sameInstanceType(site, later) &&
+            _sameClassFamily(later.cls, site.cls) &&
+            // The type is a class's first argument alone: `Algebra R B` is
+            // no rival of `Algebra R A` (`Ideal.kerLiftAlg`).
+            (site.arity == 1 || s.typeOf(j) == s.typeOf(k))) {
+          return j;
+        }
       }
     }
     return null;

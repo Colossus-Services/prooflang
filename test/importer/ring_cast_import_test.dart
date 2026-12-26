@@ -259,15 +259,24 @@ void main() {
     );
   });
 
-  test('…but not beside a second lattice or a second group', () {
-    for (final rival in [
-      leanConst('Lattice'),
-      leanConst('LinearOrder', [zero]),
-      leanConst('AddGroup', [zero]),
+  test('…and beside a second lattice or a second group, stated at both of '
+      'its own (since 0.141.0)', () {
+    // The instance with the rival names the binder it is built on; the other,
+    // which search finds, only its type where its own text would not tell it.
+    for (final (rival, stated) in [
+      (leanConst('Lattice'), 'FooOrderLattice{o}, FooRingGroup{i}'),
+      (
+        leanConst('LinearOrder', [zero]),
+        'FooOrderLattice{o}, (FooRingGroup: AddGroup(R))',
+      ),
+      (
+        leanConst('AddGroup', [zero]),
+        '(FooOrderLattice: Lattice(R)), FooRingGroup{i}',
+      ),
     ]) {
-      final m = absolute(rival);
-      expect(m.theorems, isEmpty);
-      expect('${m.problems}', contains('two instances may provide it (e'));
+      final source = sourceOf(absolute(rival));
+      expect(source, contains('abs{$stated}(x) = x'));
+      expect(source, isNot(contains('|x|')));
     }
   });
 

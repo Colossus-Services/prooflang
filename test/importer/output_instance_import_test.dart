@@ -159,6 +159,124 @@ void main() {
     expect(outcome.source, contains('FooToHAct{h₂}'));
   });
 
+  test('an instance built on one that a later binder hides is stated '
+      '(since 0.141.0)', () {
+    final constants = [
+      // class Foo.Space (α : Type), as `UniformSpace`; Foo.Pair (α : Type).
+      for (final name in ['Foo.Space', 'Foo.Pair'])
+        decl(name, 'inductive', pis([('α', type, explicit)], type)),
+      // Foo.pairSpace {α : Type} [Space α] : Space (Pair α).
+      decl(
+        'Foo.pairSpace',
+        'definition',
+        pis(
+          [
+            ('α', type, implicit),
+            ('i', app('Foo.Space', [bvar(0)]), instance),
+          ],
+          app('Foo.Space', [
+            app('Foo.Pair', [bvar(1)]),
+          ]),
+        ),
+      ),
+      // Foo.Near {α : Type} [Space α] (a : α) : Prop.
+      decl(
+        'Foo.Near',
+        'definition',
+        pis([
+          ('α', type, implicit),
+          ('i', app('Foo.Space', [bvar(0)]), instance),
+          ('a', bvar(1), explicit),
+        ], prop),
+      ),
+    ];
+    // ∀ α [s₁ s₂ : Space α] (p : Pair α), Near p, at the space of pairs
+    // built on the binder [space].
+    String near(int space) {
+      final m = convert(
+        decl(
+          'Foo.t',
+          'theorem',
+          pis(
+            [
+              ('α', type, explicit),
+              ('s₁', app('Foo.Space', [bvar(0)]), instance),
+              ('s₂', app('Foo.Space', [bvar(1)]), instance),
+              ('p', app('Foo.Pair', [bvar(2)]), explicit),
+            ],
+            app('Foo.Near', [
+              app('Foo.Pair', [bvar(3)]),
+              app('Foo.pairSpace', [bvar(3), bvar(space)]),
+              bvar(0),
+            ]),
+          ),
+        ),
+        constants,
+      );
+      expect(m.problems, isEmpty);
+      final outcome = importAndCheck(m);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      return outcome.source;
+    }
+
+    // Left to search, both were built on `s₂`, the latest.
+    expect(near(2), contains('FooNear{FooPairSpace{s₁}}(p)'));
+    expect(near(1), contains('FooNear(p)'));
+
+    // ∀ R A B [a : Alg R A] [b : Alg R B] (p : Pair A), Near p, at the space
+    // built on `a`: `b` is at the same `R`, but of another algebra, and
+    // hides nothing.
+    final m = convert(
+      decl(
+        'Foo.t',
+        'theorem',
+        pis(
+          [
+            ('R', type, explicit),
+            ('A', type, explicit),
+            ('B', type, explicit),
+            ('a', app('Foo.Alg', [bvar(2), bvar(1)]), instance),
+            ('b', app('Foo.Alg', [bvar(3), bvar(1)]), instance),
+            ('p', app('Foo.Pair', [bvar(3)]), explicit),
+          ],
+          app('Foo.Near', [
+            app('Foo.Pair', [bvar(4)]),
+            app('Foo.algSpace', [bvar(5), bvar(4), bvar(2)]),
+            bvar(0),
+          ]),
+        ),
+      ),
+      [
+        ...constants,
+        // class Foo.Alg (R A : Type), as `Algebra`.
+        decl(
+          'Foo.Alg',
+          'inductive',
+          pis([('R', type, explicit), ('A', type, explicit)], type),
+        ),
+        // Foo.algSpace {R A : Type} [Alg R A] : Space (Pair A).
+        decl(
+          'Foo.algSpace',
+          'definition',
+          pis(
+            [
+              ('R', type, implicit),
+              ('A', type, implicit),
+              ('i', app('Foo.Alg', [bvar(1), bvar(0)]), instance),
+            ],
+            app('Foo.Space', [
+              app('Foo.Pair', [bvar(1)]),
+            ]),
+          ),
+        ),
+      ],
+    );
+    expect(m.problems, isEmpty);
+    final outcome = importAndCheck(m);
+    expect(outcome.mismatches, isEmpty, reason: outcome.source);
+    expect(outcome.source, contains('FooNear(p)'));
+  });
+
   test('a constant whose type does not mention a universe is refused', () {
     // class Foo.Small.{w} (α : Type) : Prop.
     final m = convert(

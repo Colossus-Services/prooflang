@@ -3791,9 +3791,22 @@ final class _ModuleElaborator {
   /// keeps its operand's own collection type.
   IrTerm? _setElement(IrTerm type) => _collection(type)?.element;
 
-  /// The element type of `Set α` / `Finset α`, and whether it is finite.
+  /// Mathlib's `abbrev`s of a set, by Lean name: `SetRel α β` is `Set (α ×
+  /// β)`. Lean's search sees through an `abbrev`, so its `∈`, `⊆` and the
+  /// like are the set's. Named, as an extern does not say whether its
+  /// `unfolds to` is an `abbrev`'s: another type may be a set by definition
+  /// and have a `Membership` of its own (`Language α`). For [_collection].
+  static const _setAbbreviations = {'SetRel'};
+
+  /// The element type of `Set α` / `Finset α`, and whether it is finite;
+  /// since 0.141.0 also of a type that abbreviates a set
+  /// ([_setAbbreviations]), by its unfolding.
   ({IrTerm element, bool finite})? _collection(IrTerm type) {
-    final t = _unifier.whnf(type);
+    var t = _unifier.whnf(type);
+    if (appSpine(t).$1 case IrConst(:final ref)
+        when _setAbbreviations.contains(env.leanName(ref))) {
+      t = _unifier.whnfUnfolded(t);
+    }
     if (t is IrApp) {
       final fn = _unifier.whnf(t.fn);
       if (fn is IrConst && fn.ref == Prelude.set.ref) {
