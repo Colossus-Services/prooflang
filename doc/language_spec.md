@@ -501,6 +501,12 @@ forallBinder ::= binder | '{' IDENT (',' IDENT)* ':' expr '}'
   `hy`. Against an expected type with an implicit binder, `∀ {a: α}: P`,
   a term other than a λ is read under it, as Lean introduces the binder
   (`propext` as `∀ {a, b: Prop}: (a ↔ b) → a = b`).
+  Since 0.140.0 so is a proof of an inclusion or of a negation: `h(hx)`, with
+  `h: s ⊆ t` and `hx: x ∈ s`, proves `x ∈ t`, and with `h: x ∉ s` it proves
+  `false` (so do `h: a ≠ b` at a proof of `a = b`, and `h: ¬p` at one of
+  `p`). `S ≤ T` applies as `S ⊆ T` does at sets and at Mathlib's subobjects
+  (`Subgroup`, `Submodule`, `Ideal`, `Subalgebra` and the like), not at an
+  `UpperSet`, whose order is reversed.
 - **Explicit,** `(s: T)` in a parameter list: passed, even where `T` is a
   class. Without parentheses a binder of a class type is an instance,
   found by search (`[s : C α]` in Lean); with them it is Lean's `(s : C α)`

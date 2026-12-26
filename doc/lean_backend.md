@@ -419,6 +419,12 @@ The steps:
    meaning-preserving.
 4. **Self-check.** The printed source is parsed and elaborated again. Every
    declaration's semantic hash must equal the converted one.
+   - A theorem or definition that reads back otherwise is printed once more
+     with its implicit arguments named (since 0.140.0): `DFunLikeCoe{F :=
+     MulEquiv(G, G), …}(inv(e), x)`, where `F` would be read as the alias
+     `MulAut(G)`. Only the constants whose implicit arguments differ name
+     them where that is enough, else every one does. Any other declaration's
+     text stays as it was.
    - With `--decl`, a mismatch writes nothing, and the command fails with an
      internal error.
    - With `--all` (since 0.5.0), the declarations that do not re-elaborate

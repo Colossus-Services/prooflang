@@ -60,6 +60,14 @@ final class ImportedModule {
   /// for another.
   final Set<ConstRef> reducible;
 
+  /// The theorems and definitions printed with implicit arguments named
+  /// (since 0.140.0), by name, each with the constants whose implicit
+  /// arguments it names, or null for every constant's: what the elaborator
+  /// would infer otherwise than Lean's term has it (`DFunLikeCoe{F :=
+  /// MulEquiv(G, G), …}(inv(e), x)` at `e: MulAut(G)`). The self-check finds
+  /// which (`checkDroppingMismatches`); none at first.
+  final Map<String, Set<ConstRef>?> statedImplicits;
+
   ImportedModule({
     required this.module,
     required List<IrExtern> externs,
@@ -70,7 +78,9 @@ final class ImportedModule {
     required Map<ConstRef, String> origins,
     List<String> leanImports = const [],
     Set<ConstRef> reducible = const {},
+    Map<String, Set<ConstRef>?> statedImplicits = const {},
   }) : reducible = Set.unmodifiable(reducible),
+       statedImplicits = Map.unmodifiable(statedImplicits),
        externs = List.unmodifiable(externs),
        definitions = List.unmodifiable(definitions),
        theorems = List.unmodifiable(theorems),
@@ -96,6 +106,29 @@ final class ImportedModule {
     origins: origins,
     leanImports: leanImports,
     reducible: reducible,
+    statedImplicits: statedImplicits,
+  );
+
+  /// This module with [stated] as its [statedImplicits] and, when [only] is
+  /// given, no theorem but those it names (since 0.140.0): the self-check
+  /// tries the forms of a few theorems without reading the others again.
+  ImportedModule statingImplicits(
+    Map<String, Set<ConstRef>?> stated, {
+    Set<String>? only,
+  }) => ImportedModule(
+    module: module,
+    externs: externs,
+    definitions: definitions,
+    theorems: [
+      for (final t in theorems)
+        if (only == null || only.contains(t.ref.name)) t,
+    ],
+    hashes: hashes,
+    problems: problems,
+    origins: origins,
+    leanImports: leanImports,
+    reducible: reducible,
+    statedImplicits: stated,
   );
 
   /// This module without the declarations named in [drop] and, transitively,
@@ -204,6 +237,7 @@ final class ImportedModule {
       },
       leanImports: leanImports,
       reducible: reducible.difference(removed),
+      statedImplicits: statedImplicits,
     );
   }
 }
@@ -3645,10 +3679,12 @@ final class LeanToIr {
           }
           return IrBinary(IrBinaryOp.mem, arg(4), arg(3));
         });
-      case 'OfNat.ofNat':
+      // A numeral that is a variable (`OfNat.ofNat n`, `Nat.cast_ofNat`'s) is
+      // the extern `OfNatOfNat(n)`, as any constant without a ProofLang
+      // spelling (since 0.140.0; refused before).
+      case 'OfNat.ofNat' when args.length < 2 || args[1] is LeanNatLit:
         return need(3, () {
-          final n = args[1];
-          if (n is! LeanNatLit) throw const _Unsupported('non-literal OfNat');
+          final n = args[1] as LeanNatLit;
           final stated = _operatorAtInstance(
             head.name,
             args,

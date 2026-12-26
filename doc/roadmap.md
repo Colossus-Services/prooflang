@@ -1253,6 +1253,20 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   numeral that is a variable; 4 private to Mathlib (`Equiv.Perm.inv_aux`);
   and 2 at an instance the statement itself gives, a proof.
 
+**Done in 0.140.0:**
+- A theorem or definition that would read back with another meaning is
+  written again with the implicit arguments that differ given by name
+  (`lean_backend.md`), and refused only if that does not read back either.
+- A numeral that is a variable is Lean's constant, `OfNatOfNat(n)`.
+- A proof of `s ⊆ t`, of `S ≤ T` between subobjects, or of a negation applies
+  to a proof, as the function it unfolds to (`language_spec.md` §4.1).
+- In Lean, a structure's applied field leaves its strict-implicit arguments
+  out, and an empty list, and a call Lean would type by a synonym, state
+  their types.
+- No new module: 31467 theorems across the same 258, 256 more, and 555
+  definitions, 16 more. 380 declarations are refused (636), 337 of them
+  because they read back with another meaning.
+
 **Remaining:**
 - a type or a carrier Lean sees through by unfolding a Mathlib definition is
   refused: a coset space `α ⧸ s` as the `Quotient` it is
@@ -1264,23 +1278,21 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   a constant
 - a cast into a quotient ring, or into an `AddMonoidAlgebra`, is refused
 - a statement Lean reads by unfolding a homomorphism's coercion (`↑(g.comp f)
-  x` as `g (f x)`, or a submodule's `comap` along a composition), or by
-  applying a proof of `p ≤ p'` between submodules, is refused: ProofLang's
-  checker does not unfold these (`LinearMap.comp_codRestrict`,
-  `Submodule.mapQ_comp`, `Submodule.inclusion_apply`)
+  x` as `g (f x)`, or a submodule's `comap` along a composition) is refused:
+  ProofLang's checker does not unfold these (`LinearMap.comp_codRestrict`,
+  `Submodule.mapQ_comp`)
 - an operator at an instance stated since 0.139.0 has no shorter notation:
   the product of two sets is `HMulHMul{instHMul{SetMul}}(s, t)`, and so is
   one search may find after all, as `f + g` of linear maps, whose instance
   takes their ring map (`LinearMap.add_apply`). `≥` and `>` at such an
   instance, and `|x|`, are still refused, and `verify --offline` accepts a
   theorem that states one only with `--trust-elaboration`
-- a numeral that is a variable (`OfNat.ofNat n`, of `Nat.cast_ofNat` and the
-  like) has no spelling
 - a cast from ℚ into a field, `(q: K)`, is refused
-- a constant's result applied past the constant's own parameters where it
-  hides an argument (a proof of `s ⊆ t` applied to one of `x ∈ s`, as
-  `Subgroup.closure_induction` and `Finset.disjiUnion_cons` do) reads back
-  with another meaning, and is refused
+- a tuple at another spelling of its length (`Fin(n + 1)` where Lean has
+  `Fin(NatSucc(n))`) is refused, as `Continuous.finCons` and most of what
+  `Fin.Tuple.Basic` still leaves out
+- a value applied to an implicit argument that no explicit one follows has no
+  spelling (`Module.pi_induction`)
 - an extern's identity includes the names of its universes: one written by
   hand as `Subgroup(G: Type(u), …)`, where Mathlib has `Type(u_3)`, verifies
   in Lean, and `verify --offline` refuses what uses it (the semantic hashes

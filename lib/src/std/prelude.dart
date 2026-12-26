@@ -361,6 +361,15 @@ abstract final class Prelude {
     return head is IrConst && head.ref == const ConstRef.std('atTop');
   }
 
+  /// Whether [t] is a value of the prelude that says nothing of its own type:
+  /// `atTop` ([isAtTop]) or, since 0.140.0, the empty list `nil`. Its only
+  /// constants with no explicit parameter and an implicit one. The Lean
+  /// generator states such an argument's type where nothing else tells it:
+  /// `List.rotate ([] : List α) n`, whose `α` the ProofLang may have given by
+  /// name (`ListRotate{α := α}(nil, n)`), which the Lean text leaves out.
+  static bool hidesItsType(IrTerm t) =>
+      isAtTop(t) || appSpine(t).$1 == listNil.term;
+
   /// `ℕ → … → T` with [arity] natural-number arguments.
   static IrTerm _natFunction(int arity, IrTerm result) {
     var type = result;

@@ -5329,10 +5329,14 @@ final class _ModuleElaborator {
   /// With [beforeArgument], a proposition is read as the function it is
   /// (since 0.79.0, [propositionAsFunction]): `h: ∀ ⦃x, y⦄: P(x) →
   /// …` applied to `hx` fills `x` and `y`, then takes `hx`, as in Lean. A
-  /// bare `h` stays the proposition.
+  /// bare `h` stays the proposition. So is an inclusion or a negation (since
+  /// 0.140.0, [relationAsFunction]): `h: s ⊆ t` applied to `hx: x ∈ s`.
   _Typed _instantiateImplicits(_Typed t, {bool beforeArgument = false}) {
-    IrTerm asFunction(IrTerm type) =>
-        beforeArgument ? propositionAsFunction(type) ?? type : type;
+    IrTerm asFunction(IrTerm type) => beforeArgument
+        ? propositionAsFunction(type) ??
+              relationAsFunction(type, leanNameOf: env.leanName) ??
+              type
+        : type;
 
     var term = t.term;
     var type = asFunction(_unifier.whnf(_meta.instantiate(t.type)));
@@ -5928,9 +5932,13 @@ final class _ModuleElaborator {
       // DecidableRel(r)` to two arguments, as Lean's elaborator unfolds it.
       // Its own leading implicit and instance binders are then inserted
       // before the argument is bound, as Lean's `h b` inserts `?y` for an
-      // unfolded `{y} → …`.
+      // unfolded `{y} → …`. Or to an inclusion or a negation (since 0.140.0).
       if (type is! IrPi) {
-        if (_unifier.whnfUnfolded(type) case final IrPi function) {
+        final unfolded = _unifier.whnfUnfolded(type);
+        if (unfolded is IrPi
+                ? unfolded
+                : relationAsFunction(unfolded, leanNameOf: env.leanName)
+            case final IrPi function) {
           final t = _instantiateImplicits((
             term: term,
             type: function,

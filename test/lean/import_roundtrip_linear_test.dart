@@ -14,26 +14,25 @@ import 'roundtrip_suite.dart';
 /// independence, products and quotients of modules, added in 0.137.0.
 void main() {
   roundTripSuite(const {
-    // 4 refused.
-    'Mathlib.LinearAlgebra.Span.Defs': (theorems: 100, definitions: 2),
-    // 1 refused.
-    'Mathlib.LinearAlgebra.Span.Basic': (theorems: 127, definitions: 0),
-    // 11 refused.
-    'Mathlib.LinearAlgebra.Pi': (theorems: 66, definitions: 2),
+    // None refused in these two. 100 and 127 before 0.140.0, without
+    // `Submodule.span_induction` and the like.
+    'Mathlib.LinearAlgebra.Span.Defs': (theorems: 104, definitions: 2),
+    'Mathlib.LinearAlgebra.Span.Basic': (theorems: 128, definitions: 0),
+    // 9 refused, 6 of them about tuples (`Fin.consLinearEquiv`).
+    'Mathlib.LinearAlgebra.Pi': (theorems: 68, definitions: 2),
     // 1 refused.
     'Mathlib.LinearAlgebra.Prod': (theorems: 138, definitions: 4),
-    // 4 refused.
-    'Mathlib.LinearAlgebra.Quotient.Basic': (theorems: 44, definitions: 0),
-    // None refused.
+    // 1 refused.
+    'Mathlib.LinearAlgebra.Quotient.Basic': (theorems: 47, definitions: 0),
+    // None refused in these two.
     'Mathlib.LinearAlgebra.Basis.Defs': (theorems: 84, definitions: 1),
-    // 2 refused.
     'Mathlib.LinearAlgebra.LinearIndependent.Defs': (
-      theorems: 106,
+      theorems: 108,
       definitions: 4,
     ),
-    // 3 refused.
+    // 2 refused.
     'Mathlib.LinearAlgebra.LinearIndependent.Basic': (
-      theorems: 50,
+      theorems: 51,
       definitions: 0,
     ),
   });

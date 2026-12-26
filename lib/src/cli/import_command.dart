@@ -8,6 +8,7 @@ import 'package:args/command_runner.dart';
 
 import '../diagnostics/diagnostic.dart';
 import '../diagnostics/diagnostic_renderer.dart';
+import '../importer/differing_implicits.dart';
 import '../importer/ir_to_prooflang.dart';
 import '../importer/lean_export.dart';
 import '../importer/lean_exporter_runner.dart';
@@ -187,6 +188,15 @@ ImportOutcome checkDroppingMismatches(
     current = reduced;
     outcome = check(current);
   }
+  // Then those that read back once their implicit arguments are named
+  // (since 0.140.0), before a definition loses its body or one is dropped.
+  if (outcome.mismatches.isNotEmpty) {
+    final stated = _statedImplicits(current, outcome, check);
+    if (stated.isNotEmpty) {
+      current = current.statingImplicits(stated);
+      outcome = check(current);
+    }
+  }
   // Mismatched definitions become externs, once each (the set only
   // grows, so this ends), before anything is dropped.
   // Only those whose mismatch is their own: one mentioning another
@@ -234,6 +244,82 @@ ImportOutcome checkDroppingMismatches(
   }
   return outcome;
 }
+
+/// The [ImportedModule.statedImplicits] that make declarations of [module]
+/// read back which did not in [outcome], its [check] (since 0.140.0): empty
+/// when naming implicit arguments helps none. For [checkDroppingMismatches].
+///
+/// Two rounds over the mismatched theorems alone (and every definition, which
+/// they may mention). The first names every constant's implicit arguments,
+/// which tells what naming can do. The second keeps the text short: only the
+/// constants whose arguments read back otherwise ([differingImplicits]), or
+/// none where [outcome] could not read the declaration at all (it may only
+/// mention a definition that failed); one that does not read back so keeps
+/// the first round's form.
+Map<String, Set<ConstRef>?> _statedImplicits(
+  ImportedModule module,
+  ImportOutcome outcome,
+  ImportOutcome Function(ImportedModule) check,
+) {
+  final decls = <String, IrDecl>{
+    for (final d in [...module.definitions, ...module.theorems]) d.ref.name: d,
+  };
+  final mismatched = outcome.mismatches.where(decls.containsKey).toSet();
+  // Those of [stated] that read back so. A form with no ProofLang spelling
+  // does not.
+  Set<String> readBack(Map<String, Set<ConstRef>?> stated) {
+    var trial = module.statingImplicits(stated, only: mismatched);
+    final unprintable = const ImportPrinter().unprintable(trial).keys.toSet();
+    if (unprintable.isNotEmpty) {
+      trial = trial.without(unprintable, 'it has no ProofLang spelling');
+    }
+    final kept = {
+      for (final d in [...trial.definitions, ...trial.theorems]) d.ref.name,
+    };
+    return stated.keys
+        .where(kept.contains)
+        .toSet()
+        .difference(check(trial).mismatches.toSet());
+  }
+
+  final named = readBack({for (final name in mismatched) name: null});
+  if (named.isEmpty) return const {};
+
+  final types = {
+    for (final e in module.externs) e.ref: _asFunctionType(e.params, e.type),
+    for (final d in module.definitions)
+      d.ref: _asFunctionType(d.params, d.type),
+  };
+  final read = {
+    for (final m in outcome.compilation.elaboration.modules)
+      if (m.name == module.module)
+        for (final d in m.decls) d.ref.name: d,
+  };
+  final fewer = {
+    for (final name in named)
+      name: switch (read[name]) {
+        final again? => differingImplicits(
+          decls[name]!,
+          again,
+          (ref) => types[ref],
+        ),
+        null => <ConstRef>{},
+      },
+  };
+  final readBackWithFewer = readBack(fewer);
+  return {
+    for (final name in named)
+      if (!readBackWithFewer.contains(name))
+        name: null
+      else if (fewer[name]!.isNotEmpty)
+        name: fewer[name],
+  };
+}
+
+/// A constant's type, its [params] as Πs over its [result]. For
+/// [_statedImplicits].
+IrTerm _asFunctionType(List<IrContextEntry> params, IrTerm result) =>
+    params.reversed.fold(result, (body, p) => IrPi(p.binder, body));
 
 /// `prooflang import-lean <Lean.Module> --decl <name>... [-o file]`.
 final class ImportLeanCommand extends Command<bool> {

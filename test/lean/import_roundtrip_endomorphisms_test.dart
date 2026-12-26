@@ -17,25 +17,26 @@ void main() {
   roundTripSuite(const {
     // None refused.
     'Mathlib.Algebra.Group.TypeTags.Basic': (theorems: 64, definitions: 8),
-    // 34 refused, most of them on `MulAut` and `AddAut`, whose elements
-    // Lean sees as the isomorphisms these unfold to.
-    'Mathlib.Algebra.Group.End': (theorems: 138, definitions: 2),
+    // 6 refused, 4 of them private to Mathlib. 138 before 0.140.0, without
+    // those on `MulAut` and `AddAut`, whose elements Lean sees as the
+    // isomorphisms these unfold to: they name the type.
+    'Mathlib.Algebra.Group.End': (theorems: 166, definitions: 2),
     // None refused.
     'Mathlib.Algebra.Group.Conj': (theorems: 62, definitions: 5),
     // 8 refused.
     'Mathlib.Algebra.Group.Subgroup.Map': (theorems: 172, definitions: 2),
     // 2 refused.
     'Mathlib.Algebra.Group.Subgroup.Ker': (theorems: 200, definitions: 0),
-    // 5 refused, 4 of them forms of `Submonoid.closure_induction`.
+    // 1 refused. 100 before 0.140.0, without the forms of
+    // `Submonoid.closure_induction`.
     'Mathlib.Algebra.Group.Submonoid.Membership': (
-      theorems: 100,
+      theorems: 104,
       definitions: 2,
     ),
     // None refused.
     'Mathlib.Algebra.Ring.Prod': (theorems: 33, definitions: 2),
-    // 1 refused: `star_ofNat`, about a numeral that is a variable.
-    'Mathlib.Algebra.Star.Basic': (theorems: 93, definitions: 0),
-    // 2 refused.
-    'Mathlib.Algebra.Order.Module.Defs': (theorems: 178, definitions: 0),
+    // None refused in these two. 93 and 178 before 0.140.0.
+    'Mathlib.Algebra.Star.Basic': (theorems: 94, definitions: 0),
+    'Mathlib.Algebra.Order.Module.Defs': (theorems: 180, definitions: 0),
   });
 }

@@ -336,17 +336,23 @@ Set<int> undeterminedImplicits(IrTerm type, int n, {bool resultFixes = false}) {
 /// extern and, since 0.135.0, [definitionAsFunction] of a definition; null
 /// for any other constant), as the elaborator reads the type: `h:
 /// SetPairwiseDisjoint(s, f)` is a `∀ ⦃x⦄: x ∈ s → …`, so Lean's `@h x hx`
-/// is `h(hx)`. Nothing is unfolded past the arguments. For the importer's
-/// printer and the Lean code generator, which must agree.
+/// is `h(hx)`. Since 0.140.0 through an inclusion too ([relationAsFunction],
+/// which takes [leanNameOf]): `h: s ⊆ t` is applied as `h(hx)`. Nothing is
+/// unfolded past the arguments. For the importer's printer and the Lean code
+/// generator, which must agree.
 List<bool> hiddenArguments(
   IrTerm type,
   int count,
-  IrTerm? Function(ConstRef ref) unfolding,
-) {
+  IrTerm? Function(ConstRef ref) unfolding, {
+  required String? Function(ConstRef ref) leanNameOf,
+}) {
   final hidden = <bool>[];
   var t = type;
   while (hidden.length < count) {
-    final f = t is IrPi ? t : propositionAsFunction(t);
+    final f = t is IrPi
+        ? t
+        : propositionAsFunction(t) ??
+              relationAsFunction(t, leanNameOf: leanNameOf);
     if (f is IrPi) {
       hidden.add(f.binder.info != BinderInfo.explicit);
       t = f.body;
@@ -578,6 +584,86 @@ IrTerm? propositionAsFunction(IrTerm t) => switch (t) {
   ),
   _ => null,
 };
+
+/// Mathlib's types of subobjects whose `S ≤ T` is `∀ ⦃x⦄, x ∈ S → x ∈ T` by
+/// unfolding alone, by Lean name, each checked in Lean (since 0.140.0). Not
+/// `UpperSet`, whose order is reversed (`S ≤ T` is `↑T ⊆ ↑S`). For
+/// [relationAsFunction].
+const _orderedByMembers = {
+  'Set',
+  'Subsemigroup',
+  'AddSubsemigroup',
+  'Submonoid',
+  'AddSubmonoid',
+  'Subgroup',
+  'AddSubgroup',
+  'Subsemiring',
+  'Subring',
+  'NonUnitalSubsemiring',
+  'NonUnitalSubring',
+  'Subfield',
+  'Ideal',
+  'TwoSidedIdeal',
+  'Submodule',
+  'SubMulAction',
+  'Subalgebra',
+  'NonUnitalSubalgebra',
+  'StarSubalgebra',
+  'IntermediateField',
+  'LowerSet',
+  'TopologicalSpace.Opens',
+};
+
+/// A relation or a negation as the function type Lean unfolds it to where a
+/// proof of it is applied (since 0.140.0); null for anything else:
+/// - `s ⊆ t` is `⦃x: α⦄ → x ∈ s → x ∈ t`, so `h(hx)` proves `x ∈ t`;
+/// - `S ≤ T` is alike at a type of subobjects ordered so
+///   ([_orderedByMembers], told by the relation's own type, `IrBinary.at`,
+///   and [leanNameOf]);
+/// - `¬p`, `a ∉ s` and `a ≠ b` are `(h: p) → False`.
+///
+/// The element's type is a hole: a relation does not state it, and the proof
+/// given tells the element. Apart from [propositionAsFunction], which reads
+/// what is a function type in Lean as it stands and which the unifier uses.
+/// For the elaborator's calls, the IR validator's applications and
+/// [hiddenArguments].
+IrTerm? relationAsFunction(
+  IrTerm t, {
+  required String? Function(ConstRef ref) leanNameOf,
+}) {
+  IrTerm refutes(IrTerm p) =>
+      IrPi(IrBinder('h', p), const IrBoolProp(false), span: t.span);
+  IrTerm inclusion(IrTerm s, IrTerm u) {
+    IrTerm member(IrTerm collection) => IrBinary(
+      IrBinaryOp.mem,
+      const IrBVar(0, 'x'),
+      shiftLooseBVars(collection, 1),
+    );
+    return IrPi(
+      const IrBinder('x', IrHole(), info: BinderInfo.strictImplicit),
+      IrBinary(IrBinaryOp.implies, member(s), member(u)),
+      span: t.span,
+    );
+  }
+
+  switch (t) {
+    case IrUnary(op: IrUnaryOp.not, :final operand):
+      return refutes(operand);
+    case IrBinary(op: IrBinaryOp.notMem, :final left, :final right):
+      return refutes(IrBinary(IrBinaryOp.mem, left, right));
+    case IrBinary(op: IrBinaryOp.ne, :final left, :final right):
+      return refutes(IrBinary(IrBinaryOp.eq, left, right));
+    case IrBinary(op: IrBinaryOp.subset, :final left, :final right):
+      return inclusion(left, right);
+    case IrBinary(op: IrBinaryOp.le, :final left, :final right, at: final at?):
+      final (head, _) = appSpine(at);
+      return head is IrConst && _orderedByMembers.contains(leanNameOf(head.ref))
+          ? inclusion(left, right)
+          : null;
+    default:
+      return null;
+  }
+}
 
 /// Splits an application spine `f a b c` into `f` and `[a, b, c]`.
 (IrTerm head, List<IrTerm> args) appSpine(IrTerm term) {

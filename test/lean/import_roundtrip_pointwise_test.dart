@@ -37,8 +37,9 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.Algebra.Group.Submonoid.Pointwise': (theorems: 73, definitions: 0),
-    // 8 refused, 6 of them forms of `Subgroup.closure_induction`.
-    'Mathlib.Algebra.Group.Subgroup.Pointwise': (theorems: 122, definitions: 0),
+    // 2 refused. 122 before 0.140.0, without the forms of
+    // `Subgroup.closure_induction`.
+    'Mathlib.Algebra.Group.Subgroup.Pointwise': (theorems: 128, definitions: 0),
     // None refused in these four.
     'Mathlib.Algebra.Order.Group.Pointwise.Bounds': (
       theorems: 50,
@@ -53,7 +54,7 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.Algebra.Module.Submodule.Bilinear': (theorems: 21, definitions: 0),
-    // 3 refused: induction on a proof of `x ∈ M * N` or `x ∈ M ^ n`.
-    'Mathlib.Algebra.Algebra.Operations': (theorems: 117, definitions: 1),
+    // 2 refused: induction on a proof of `x ∈ M ^ n`.
+    'Mathlib.Algebra.Algebra.Operations': (theorems: 118, definitions: 1),
   });
 }

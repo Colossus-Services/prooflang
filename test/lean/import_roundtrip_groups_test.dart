@@ -14,22 +14,22 @@ import 'roundtrip_suite.dart';
 /// submonoids, whose `∈` is through Mathlib's `SetLike`, added in 0.135.0.
 void main() {
   roundTripSuite(const {
-    // 19 refused, which read back with another meaning (`HasMemOrInvMem`'s,
-    // `SubgroupClass.inclusion`'s). 141 before 0.139.0, without arithmetic at
-    // the subgroup's own instance.
-    'Mathlib.Algebra.Group.Subgroup.Defs': (theorems: 150, definitions: 2),
+    // 2 refused: `Subgroup.mk.sizeOf_spec` and its additive form. 141 before
+    // 0.139.0, without arithmetic at the subgroup's own instance; 150 before
+    // 0.140.0 (`HasMemOrInvMem`'s, `SubgroupClass.inclusion`'s).
+    'Mathlib.Algebra.Group.Subgroup.Defs': (theorems: 167, definitions: 2),
     'Mathlib.Algebra.Group.Subgroup.Basic': (theorems: 290, definitions: 7),
-    // 8 refused: `closure_induction`, its form for two elements, and
-    // `topEquiv`'s equations.
-    'Mathlib.Algebra.Group.Subgroup.Lattice': (theorems: 155, definitions: 2),
+    // 4 refused: `topEquiv`'s equations. 155 before 0.140.0, without
+    // `closure_induction` and its form for two elements.
+    'Mathlib.Algebra.Group.Subgroup.Lattice': (theorems: 159, definitions: 2),
     // 6 refused: equations of equivalences between submonoids.
     'Mathlib.Algebra.Group.Submonoid.Operations': (
       theorems: 330,
       definitions: 5,
     ),
-    // 13 refused, where `x ∈ powers a` reads as `∃ n, a ^ n = x`. 360 before
+    // 12 refused, where `x ∈ powers a` reads as `∃ n, a ^ n = x`. 360 before
     // 0.136.0, without its casts and `|x|`.
-    'Mathlib.GroupTheory.OrderOfElement': (theorems: 368, definitions: 5),
+    'Mathlib.GroupTheory.OrderOfElement': (theorems: 369, definitions: 8),
     'Mathlib.GroupTheory.Index': (theorems: 291, definitions: 6),
   });
 }

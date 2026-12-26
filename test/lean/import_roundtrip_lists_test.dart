@@ -18,13 +18,11 @@ void main() {
     // `Fin.cast_eq_cast'`. 87 before 0.136.0: `\` beside a `Fintype`.
     'Mathlib.Data.Fintype.Card': (theorems: 89, definitions: 4),
     // Its theorems are named `infix`, `prefix` and `suffix`, words of Lean's.
-    // 2 refused: an element at an index, and an iterate.
-    'Mathlib.Data.List.Chain': (theorems: 82, definitions: 0),
-    // 4 refused, about an element at an index and a list's tail. 71 before
-    // 0.135.0: `∪` and `∩` of lists.
-    'Mathlib.Data.List.Nodup': (theorems: 73, definitions: 0),
-    // 8 refused, about an element at an index and the empty list.
-    'Mathlib.Data.List.Rotate': (theorems: 88, definitions: 0),
+    // None refused in these three. 82, 73 and 88 before 0.140.0, without an
+    // element at an index (`l[i]`) and a function of the empty list.
+    'Mathlib.Data.List.Chain': (theorems: 84, definitions: 0),
+    'Mathlib.Data.List.Nodup': (theorems: 77, definitions: 0),
+    'Mathlib.Data.List.Rotate': (theorems: 96, definitions: 0),
     'Mathlib.Order.Filter.Extr': (theorems: 155, definitions: 6),
     // None refused. 104 before 0.136.0, without `|x|`; 105 before 0.139.0,
     // without `+` and `0` where two instances may provide them.
