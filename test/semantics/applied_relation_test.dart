@@ -202,4 +202,48 @@ definition plain(α: Type, s: Set(α)) → α: Sup(s)
     expect(lean, contains('(Foo.sup (show Set α from s) : α)'));
     expect(lean, contains('  Foo.sup s\n'));
   });
+
+  test('a relation that abbreviates a set has its `∈` and `⊆`', () {
+    // Mathlib's `SetRel`, an `abbrev` (0.141.0); another type a set by
+    // definition may have a `Membership` of its own, so it has none here.
+    const relation =
+        'extern SetRel(α: Type(u), β: Type(v)) → Type(max(u, v)) = SetRel '
+        'unfolds to Set(α × β)\n\n';
+    final lean = leanOf(
+      '${relation}theorem t(α: Type(u), r: SetRel(α, α), s: SetRel(α, α), '
+      'p: α × α, h: r ⊆ s): p ∈ r → p ∈ s\n',
+    );
+    expect(lean, contains('p ∈ r'));
+    expect(lean, contains('r ⊆ s'));
+
+    final other = compileOne(
+      'extern Lang(α: Type(u)) → Type(u) = Lang unfolds to Set(α)\n\n'
+      'theorem t(α: Type(u), l: Lang(α), x: α): x ∈ l\n',
+    );
+    expect(
+      other.diagnostics.map((d) => d.message),
+      contains("expected a set, but 'l' has type Lang(α)"),
+    );
+  });
+
+  test('a result shown at what its synonym unfolds to says the synonym', () {
+    // `LipschitzWith K (l.map f).prod` (0.141.0): given `α → α` alone, Lean
+    // looked for a product of functions, not of `Function.End α`.
+    final lean = leanOf('''
+extern End(α: Type(u)) → Type(u) = Foo.End unfolds to α → α
+
+extern Product({M: Type(u)}, l: List(M)) → M = Foo.product
+
+extern Good({α: Type(u)}, f: α → α) → Prop = Foo.Good
+
+theorem of_product(α: Type, l: List(End(α))): Good{α := α}(Product(l))
+
+theorem of_variable(α: Type, f: End(α)): Good{α := α}(f)
+''');
+    expect(
+      lean,
+      contains('Foo.Good (show α → α from (Foo.product l : Foo.End α))'),
+    );
+    expect(lean, contains('Foo.Good (show α → α from f)'));
+  });
 }

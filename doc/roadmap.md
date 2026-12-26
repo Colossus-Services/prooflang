@@ -1267,6 +1267,21 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   definitions, 16 more. 380 declarations are refused (636), 337 of them
   because they read back with another meaning.
 
+**Done in 0.141.0:**
+- The 259th to 288th modules, analysis: of `Topology`, five of
+  `UniformSpace` and `Compactness`, six of metric spaces and five of
+  topological algebra; of `Analysis`, nine (norms, asymptotics, derivatives,
+  convexity, trigonometry, real powers); four of `MeasureTheory`, and
+  `SimpleGraph.Basic`. 36368 theorems across 288 modules, 4901 more, and 635
+  definitions, 80 more.
+- `|x|` where search may miss its lattice or its group is stated at both,
+  `abs{l, g}(x)`.
+- An instance built on one that a later binder hides is stated.
+- `SetRel(α, β)`, Mathlib's abbreviation of `Set(α × β)`, has a set's `∈`,
+  `⊆` and the like.
+- In Lean, an argument shown at what its type synonym unfolds to is given the
+  synonym too, where the synonym is one of its implicit arguments.
+
 **Remaining:**
 - a type or a carrier Lean sees through by unfolding a Mathlib definition is
   refused: a coset space `α ⧸ s` as the `Quotient` it is
@@ -1275,7 +1290,9 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   quotient at another spelling of its ring (`DoubleQuot`)
 - a constant with a universe its type does not mention (`Small.{w}`,
   `UnivLE.{u, v}`) has no spelling, as ProofLang states no universe level of
-  a constant
+  a constant. For the same reason Lean rejects the imports of
+  `SetTheory.Cardinal.Basic` and `SetTheory.Ordinal.Basic`, which are not in
+  the suite
 - a cast into a quotient ring, or into an `AddMonoidAlgebra`, is refused
 - a statement Lean reads by unfolding a homomorphism's coercion (`↑(g.comp f)
   x` as `g (f x)`, or a submodule's `comap` along a composition) is refused:
@@ -1285,8 +1302,8 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   the product of two sets is `HMulHMul{instHMul{SetMul}}(s, t)`, and so is
   one search may find after all, as `f + g` of linear maps, whose instance
   takes their ring map (`LinearMap.add_apply`). `≥` and `>` at such an
-  instance, and `|x|`, are still refused, and `verify --offline` accepts a
-  theorem that states one only with `--trust-elaboration`
+  instance are still refused, and `verify --offline` accepts a theorem that
+  states one only with `--trust-elaboration`
 - a cast from ℚ into a field, `(q: K)`, is refused
 - a tuple at another spelling of its length (`Fin(n + 1)` where Lean has
   `Fin(NatSucc(n))`) is refused, as `Continuous.finCons` and most of what

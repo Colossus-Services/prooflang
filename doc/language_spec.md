@@ -710,8 +710,9 @@ max{f(0)}(a, a) = a
   `LT(α)`, `Max(α)`, `Min(α)`). `le` and `lt` take braces only; without
   them, write `a ≤ b`. An arithmetic operator, a numeral or a cast is
   stated with an extern of its Lean constant, as `import-lean` does since
-  0.139.0 (it also writes an instance's type, `(SetMul: Mul(Set(α)))`). The
-  product of two sets, by an instance Mathlib only opens in its `Pointwise`
+  0.139.0 (it also writes an instance's type, `(SetMul: Mul(Set(α)))`), and
+  since 0.141.0 for `|x|`, which has two, a lattice and a group:
+  `abs{l, g}(x)`. The product of two sets, by an instance Mathlib only opens in its `Pointwise`
   scope:
 
   ```

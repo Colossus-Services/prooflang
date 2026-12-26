@@ -3092,7 +3092,16 @@ final class _ModuleWriter {
         final parameter = at == null ? null : betaReduce(at.binder.type);
         if (parameter != null &&
             _statesParameter(binder.type, infos, parameter, a, s)) {
-          printed.add('(show ${_term(parameter, s)} from ${_arg(a, s)})');
+          // `show α → α from (List.prod l : Function.End α)` (since 0.141.0):
+          // where an implicit argument is the application's type, Lean
+          // solves it from the type shown, `α → α`, which has no product.
+          final own = (_ascriptionOf(a) ?? _synonymAscriptionOf(a, s)) == null
+              ? _implicitResultOf(a)
+              : null;
+          final shown = own == null
+              ? _arg(a, s)
+              : '(${_term(a, s)} : ${_term(own, s)})';
+          printed.add('(show ${_term(parameter, s)} from $shown)');
         } else if (parameter != null &&
             !_mentionsHole(parameter) &&
             Prelude.hidesItsType(a) &&
@@ -3153,7 +3162,25 @@ final class _ModuleWriter {
       atArgs = instantiate(atArgs.body, a);
       type = type.body;
     }
-    if (!stated || type is! IrBVar) return null;
+    return stated ? _implicitResultOf(t) : null;
+  }
+
+  /// The implicit argument of the constant's application [t] that is its
+  /// type (`M` of `List.prod {M} l : M`), or null when its type is anything
+  /// else, or the argument mentions a hole. Lean solves such an argument from
+  /// the expected type first. For [_synonymAscriptionOf] and
+  /// [_printedExplicitArgs], which then state it.
+  IrTerm? _implicitResultOf(IrTerm t) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst) return null;
+    var type = gen.typeOf(head.ref);
+    final infos = <BinderInfo>[];
+    for (var i = 0; i < args.length; i++) {
+      if (type is! IrPi) return null;
+      infos.add(type.binder.info);
+      type = type.body;
+    }
+    if (type is! IrBVar) return null;
     final result = args.length - 1 - type.index;
     if (result < 0 || infos[result] == BinderInfo.explicit) return null;
     return _mentionsHole(args[result]) ? null : args[result];

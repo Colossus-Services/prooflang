@@ -22,8 +22,8 @@ void main() {
     'Mathlib.Data.Nat.Cast.Defs': (theorems: 20, definitions: 2),
     // 1 refused: `castOrderEmbedding_apply`.
     'Mathlib.Data.Nat.Cast.Order.Basic': (theorems: 25, definitions: 1),
-    // 2 refused: `|x|` beside another instance.
-    'Mathlib.Data.Nat.Cast.Order.Ring': (theorems: 10, definitions: 0),
+    // None refused. 10 before 0.141.0: `|x|` beside another instance.
+    'Mathlib.Data.Nat.Cast.Order.Ring': (theorems: 12, definitions: 0),
     // 1 refused: `ext_int'`.
     'Mathlib.Data.Int.Cast.Lemmas': (theorems: 58, definitions: 2),
     // None refused in these four.
