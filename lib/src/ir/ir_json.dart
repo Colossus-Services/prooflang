@@ -52,7 +52,12 @@ abstract final class IrJson {
     IrFVar(:final id, :final name) => {'k': 'fvar', 'id': id, 'name': name},
     IrMVar(:final id) => {'k': 'mvar', 'id': id},
     IrHole() => {'k': 'hole'},
-    IrConst(ref: final r) => {'k': 'const', 'ref': ref(r)},
+    IrConst(ref: final r, :final levels) => {
+      'k': 'const',
+      'ref': ref(r),
+      // Only where stated (since 0.142.0), so other terms' JSON is unchanged.
+      if (levels.isNotEmpty) 'levels': [for (final l in levels) level(l)],
+    },
     IrApp(:final fn, :final arg) => {
       'k': 'app',
       'fn': term(fn),
@@ -339,9 +344,11 @@ abstract final class IrJson {
         :final leanModule,
         :final value,
         :final projection,
+        :final levelParams,
       ) =>
         {
           'kind': 'extern',
+          if (levelParams.isNotEmpty) 'levelParams': levelParams,
           'params': telescope(params),
           'type': term(type),
           'lean': leanName,
@@ -483,7 +490,12 @@ abstract final class IrJson {
       'fvar' => IrFVar(m['id'] as int, m['name'] as String),
       'mvar' => IrMVar(m['id'] as int),
       'hole' => const IrHole(),
-      'const' => IrConst(decodeRef(m['ref'])),
+      'const' => IrConst(
+        decodeRef(m['ref']),
+        levels: [
+          for (final l in m['levels'] as List? ?? const []) decodeLevel(l),
+        ],
+      ),
       'app' => IrApp(t('fn'), t('arg')),
       'lam' => IrLam(decodeBinder(m['binder']), t('body')),
       'pi' => IrPi(decodeBinder(m['binder']), t('body')),

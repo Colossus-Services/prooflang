@@ -198,8 +198,9 @@ is Lean's business, and its own indentation is meaningful to Lean.
 declaration ::= definition | theorem | proof | structure | class | inductive
               | instance | law | axiom | extern | coercion
 
-extern     ::= 'extern' 'class'? IDENT params? '→' expr⁶¹ '=' leanName ('from' qualifiedName)? ('projects' 'field' NAT 'of' IDENT)? ('unfolds' 'to' expr)? NEWLINE
+extern     ::= 'extern' 'class'? IDENT ('.' '{' IDENT (',' IDENT)* '}')? params? '→' expr⁶¹ '=' leanName ('from' qualifiedName)? ('projects' 'field' NAT 'of' IDENT)? ('unfolds' 'to' expr)? NEWLINE
                -- expr⁶¹: parsed above the relations, so '=' ends the type
+               -- '.{u, v}' (since 0.142.0): its universe parameters
 leanName   ::= qualifiedName | STRING
                -- STRING (since 0.64.0): a dotted Lean name with a part that
                -- is no ProofLang identifier ("Bool.true"); each part a Lean
@@ -414,6 +415,23 @@ Notes:
   universe variable, bound implicitly by its first use), a natural, `l + n`
   or `max(a, b)`. `Type` is `Type(0)` and `Prop` is `Sort(0)`. The generated
   Lean declares `universe u v` for the names a module uses.
+- **Stated universe levels** (since 0.142.0), as Lean writes them:
+  `Cardinal.{u}`, `Small.{w, v}(α)`. Usually the arguments tell a constant's
+  levels. But `α` does not tell the `w` of `Small.{w, v}(α)` ("`α` is
+  equivalent to a type in `Type(w)`"), and `Cardinal.{u}` has no argument.
+  - An extern declares its universe parameters, all of them, in the order
+    Lean has them: `extern Small.{w, v}(α: Type(v)) → Prop = Small`. The
+    generated Lean checks the declared type at that order.
+  - A use of one states every level, or none; none leaves them all to Lean,
+    as before 0.142.0. The levels stated are part of the statement:
+    `Small.{w, v}(α)`, `Small.{v, v}(α)` and `Small(α)` have different
+    semantic hashes.
+  - Levels for a constant that declares none, another number of them, a
+    parameter declared twice, and one the extern's type mentions and its list
+    leaves out are `PL2021`.
+  - ProofLang's own definitions and theorems declare no levels.
+  - The native prover proves nothing about an extern that declares its
+    levels: that needs Lean.
 - **Numbers of different types** meet as in Lean. An arithmetic
   expression, or the two sides of a comparison, takes the largest number
   type among its parts (ℕ → ℤ → ℚ → ℝ → ℂ) and the expected type, and each
@@ -576,7 +594,8 @@ lambda   ::= 'λ' binder (',' binder)* '↦' expr
 ifExpr   ::= 'if' expr 'then' expr 'else' expr
 matchExpr::= 'match' expr (',' expr)* ':' NEWLINE INDENT (expr '↦' expr NEWLINE)+ DEDENT
 
-postfix  ::= atom ( '(' args? ')' | '{' instArgs '}' | '[' expr ']' | '.' IDENT | '.' NAT | '!' )*
+postfix  ::= atom ( '(' args? ')' | '{' instArgs '}' | '[' expr ']' | '.' IDENT | '.' NAT | '.' '{' level (',' level)* '}' | '!' )*
+level    ::= expr                              -- a universe level, §4 (since 0.142.0)
 args     ::= expr (',' expr)*
 instArgs ::= args (',' named)* | named (',' named)*          -- §5.3
 named    ::= IDENT ':=' expr                                  -- since 0.82.0

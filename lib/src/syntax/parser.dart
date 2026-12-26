@@ -632,6 +632,17 @@ final class Parser {
     final isClass = _atWord('class') && _peek().kind == TokenKind.identifier;
     if (isClass) _advance();
     final name = _expectIdentifier('after extern');
+    // `extern Small.{w, v}(…)` (since 0.142.0): its universe parameters.
+    List<Identifier>? levelParams;
+    if (_at(TokenKind.dot) && _peek().kind == TokenKind.lBrace) {
+      _advance();
+      _advance();
+      levelParams = [_expectIdentifier("after '.{'")];
+      while (_accept(TokenKind.comma)) {
+        levelParams.add(_expectIdentifier('as a universe parameter'));
+      }
+      _expect(TokenKind.rBrace, 'after the universe parameters');
+    }
     final params = _parseOptionalParams();
     _expect(
       TokenKind.implies,
@@ -686,6 +697,7 @@ final class Parser {
     return ExternDecl(
       _spanFrom(start),
       name,
+      levelParams: levelParams,
       params: params,
       type: type,
       leanName: leanName,
@@ -2069,6 +2081,22 @@ final class Parser {
             e,
             Identifier(t.span, t.lexeme),
           );
+        } else if (_accept(TokenKind.lBrace)) {
+          // `Cardinal.{u}`: stated universe levels (since 0.142.0). Nothing
+          // but a name or a number followed a `.` before.
+          final outer = _inCongruenceRight;
+          _inCongruenceRight = false;
+          final levels = _parseExprList(TokenKind.rBrace);
+          _inCongruenceRight = outer;
+          if (levels.isEmpty) {
+            _fail(
+              ParseCodes.expectedExpression,
+              "expected a universe level between '.{' and '}'",
+              hints: ['write `Cardinal.{u}`, or leave the braces out'],
+            );
+          }
+          _expect(TokenKind.rBrace, 'after the universe levels');
+          e = UniverseLevelsExpr(_spanFrom(start), e, levels);
         } else {
           final field = _expectIdentifier("after '.'");
           e = FieldAccessExpr(_spanFrom(start), e, field);

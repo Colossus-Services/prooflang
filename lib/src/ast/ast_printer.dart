@@ -70,7 +70,9 @@ final class AstPrinter {
     // relations), so a function-typed result gets the parentheses that
     // keep `=` from being read as an equation.
     ExternDecl() =>
-      'extern ${d.isClass ? 'class ' : ''}${d.name.name}${_params(d.params)} → '
+      'extern ${d.isClass ? 'class ' : ''}${d.name.name}'
+          '${d.levelParams == null ? '' : '.{${d.levelParams!.map((u) => u.name).join(', ')}}'}'
+          '${_params(d.params)} → '
           '${_expr(d.type, BinaryOperator.relationPower + 1, tail: false, indent: '')}'
           ' = ${d.leanName.quoted ? _quoted(d.leanName.dotted) : d.leanName.dotted}'
           '${d.leanModule == null ? '' : ' from ${d.leanModule!.dotted}'}'
@@ -469,6 +471,9 @@ final class AstPrinter {
       case InstanceArgsExpr(:final target, :final instances, :final named):
         return '${_expr(target, postfixPower, tail: false, indent: indent)}'
             '{${[...instances.map(_list), for (final n in named) '${n.name.name} := ${_list(n.value)}'].join(', ')}}';
+      case UniverseLevelsExpr(:final target, :final levels):
+        return '${_expr(target, postfixPower, tail: false, indent: indent)}'
+            '.{${levels.map(_list).join(', ')}}';
       case IndexExpr(:final target, :final index):
         return '${_expr(target, postfixPower, tail: false, indent: indent)}'
             '[${printExpr(index)}]';

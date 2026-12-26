@@ -176,9 +176,15 @@ final class ExternDecl extends Declaration {
   final int? projectedField;
   final Identifier? projectedConstructor;
 
+  /// `extern Small.{w, v}(…)` (since 0.142.0): the Lean constant's universe
+  /// parameters, in Lean's order, so that a use may state its levels
+  /// ([UniverseLevelsExpr]). Null where none is declared.
+  final List<Identifier>? levelParams;
+
   ExternDecl(
     super.span,
     super.name, {
+    List<Identifier>? levelParams,
     List<Binder>? params,
     required this.type,
     required this.leanName,
@@ -188,6 +194,7 @@ final class ExternDecl extends Declaration {
     this.projectedField,
     this.projectedConstructor,
   }) : assert((projectedField == null) == (projectedConstructor == null)),
+       levelParams = levelParams == null ? null : _frozen(levelParams),
        params = params == null ? null : _frozen(params);
 
   @override
@@ -199,6 +206,7 @@ final class ExternDecl extends Declaration {
     'leanModule': leanModule,
     // Only present when set, so other externs' dumps are unchanged.
     if (isClass) 'class': true,
+    'levelParams': ?levelParams,
     'unfolding': ?unfolding,
     'projectedField': ?projectedField,
     'projectedConstructor': ?projectedConstructor,

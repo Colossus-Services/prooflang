@@ -224,6 +224,13 @@ final class SemanticHasher {
         // 0.85.0) likewise.
         w.tag(_Tag.declExtern);
         w.string(leanName);
+        // Which of its levels a use states first (since 0.142.0); an extern
+        // that declares none keeps its hash.
+        if (decl case IrExtern(:final levelParams)
+            when levelParams.isNotEmpty) {
+          w.tag(_Tag.externLevels);
+          w.list(levelParams, w.string);
+        }
         w.telescope(params);
         w.term(Canonical.term(type));
       case IrInstance(:final target, :final fieldValues):
@@ -314,6 +321,13 @@ abstract final class _Tag {
   /// A constructor's explicit result type (indexed families).
   static const constructorResult = 50;
   static const declCoercion = 51;
+
+  /// A constant at stated universe levels (since 0.142.0). One with none
+  /// stated keeps [constant], so no earlier hash changes.
+  static const constantAtLevels = 52;
+
+  /// An extern's declared universe parameters (since 0.142.0).
+  static const externLevels = 53;
 }
 
 /// Deterministic binary pre-order writer: tags and lengths as unsigned
@@ -455,9 +469,11 @@ final class _Writer {
         );
       case IrHole():
         tag(_Tag.hole);
-      case IrConst(:final ref):
-        tag(_Tag.constant);
+      case IrConst(:final ref, :final levels):
+        tag(levels.isEmpty ? _Tag.constant : _Tag.constantAtLevels);
         string(identity(ref));
+        // Equal levels alike (`max(u, v)` and `max(v, u)`).
+        if (levels.isNotEmpty) list(levels, (l) => level(l.normal));
       case IrApp(:final fn, :final arg):
         // A projection at its constructor is its field (since 0.85.0): no
         // tag of its own, so the redex and its field hash alike.

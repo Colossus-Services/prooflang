@@ -5,6 +5,57 @@
 import 'ir_decl.dart';
 import 'ir_term.dart';
 
+/// [term] with [f] applied to each universe level it mentions: its sorts'
+/// and its constants' stated ones (since 0.142.0). [constant], when given,
+/// makes a constant with stated levels instead.
+IrTerm mapLevels(
+  IrTerm term,
+  IrLevel Function(IrLevel level) f, {
+  IrTerm Function(IrConst constant)? constant,
+}) => transformTerm(term, (t, _) {
+  switch (t) {
+    case IrSort(:final level):
+      return IrSort(f(level), span: t.span);
+    case IrConst(:final ref, :final levels) when levels.isNotEmpty:
+      return constant?.call(t) ??
+          IrConst(ref, levels: [for (final l in levels) f(l)], span: t.span);
+    default:
+      return null;
+  }
+});
+
+/// [term], of an extern with the universe parameters [parameters], at the
+/// stated [levels]: `Cardinal`'s `Type(u + 1)` at `Cardinal.{v}` is `Type(v +
+/// 1)` (since 0.142.0). [term] itself where none is stated.
+IrTerm substituteLevels(
+  IrTerm term,
+  List<String> parameters,
+  List<IrLevel> levels,
+) {
+  if (levels.isEmpty || levels.length != parameters.length) return term;
+  final values = Map.fromIterables(parameters, levels);
+  return mapLevels(term, (l) => l.replacing((name) => values[name]));
+}
+
+/// The declared [type] of [constant], an extern with the universe parameters
+/// [parameters], at this use (since 0.142.0): at the levels it states. Where it
+/// states none, the constants of its type state none either: `Cardinal.sum`'s
+/// `ι → Cardinal.{v}` names the declaration's `v`, no level of the use, which
+/// is inferred. For what writes or reads a constant's type at a use (the
+/// import printer and the Lean generator).
+IrTerm typeAtStatedLevels(
+  IrTerm type,
+  List<String> parameters,
+  IrConst constant,
+) => constant.levels.isEmpty
+    ? withoutConstantLevels(type)
+    : substituteLevels(type, parameters, constant.levels);
+
+/// [term] with no level stated for any of its constants (since 0.142.0). For
+/// what reads a type whatever its constants' levels are.
+IrTerm withoutConstantLevels(IrTerm term) =>
+    mapLevels(term, (l) => l, constant: (c) => IrConst(c.ref, span: c.span));
+
 /// Callback for [transformTerm]: return a replacement for [term] found under
 /// [depth] binders (counting from where the traversal started), or null to
 /// let the traversal rebuild [term] from its transformed children.

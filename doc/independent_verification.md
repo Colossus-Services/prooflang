@@ -65,6 +65,10 @@ An obligation is verified offline iff:
      in place of the other spelling counts too (since 0.131.0). Not where
      a binder's instance may be the one `≤` means (`o: LE(Set(ℕ))`): a
      certificate about `⊆` would then pass for a theorem about that order.
+     Universe levels the source states (`Small.{w, v}(α)`, since 0.142.0) are
+     compared: a certificate at other levels proves something else. Where
+     the source states none, the level Lean chose is not compared, as for
+     every constant before 0.142.0.
    - Every declaration its meaning depends on is genuine. The meaning
      closure is every non-theorem reachable through types, definition
      bodies, constructors and recursors; a proof can never change a

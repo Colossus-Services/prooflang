@@ -193,6 +193,27 @@ proof t:
   });
 
   test(
+    'an extern that declares its universe levels is refused (0.142.0)',
+    () async {
+      // Its uses may state them, and the native build compiles no
+      // universe-polymorphic constant: not even one the snapshot has at ℝ's.
+      await build('''
+module M
+
+extern Sup.{u}(S: Set(ℝ)) → ℝ = sSup from Mathlib.Algebra.Order.Archimedean.Real.Basic
+
+theorem t(S: Set(ℝ)): Sup.{0}(S) = Sup.{0}(S)
+proof t:
+    strategy automatic
+''');
+      expect(
+        '${unproved()['M.t']}',
+        contains('sSup states its universe levels'),
+      );
+    },
+  );
+
+  test(
     'an extern of sSup at another type than ℝ is refused (0.36.0)',
     () async {
       // The snapshot's `extern.sSup` is `@SupSet.sSup ℝ _`: an extern at ℕ

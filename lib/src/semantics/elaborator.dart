@@ -438,6 +438,8 @@ final class _ModuleElaborator {
       leanNameOf: env.leanName,
       // A `Set`'s `∪`, `∩`, `\` told by its operand's type (since 0.91.0).
       typeOfTerm: _shallowType,
+      // An unfolding at the levels its use states (since 0.142.0).
+      levelParamsOf: _levelParamsOf,
       // An operator's form meets the operator only at the instance search
       // finds (since 0.102.0).
       competingInstance: _competingInstance,
@@ -578,8 +580,21 @@ final class _ModuleElaborator {
   /// shrink its argument (`k + 1 ↦ F(k + 1)`) is no error: Lean's check
   /// holds for it, and the unifier's unfolding budget bounds it.
   IrExtern _elabExtern(ExternDecl d, ConstRef ref) {
+    final levelParams = _externLevelParams(d);
     final params = _pushParams(d.params, signature: [d.type]);
     final type = _elabType(d.type).term;
+    // A use that states levels is typed at them alone: a parameter left out
+    // would stay the extern's own there.
+    final undeclared = _unifier.ownLevels.difference(levelParams.toSet());
+    if (levelParams.isNotEmpty && undeclared.isNotEmpty) {
+      _fail(
+        SemanticCodes.invalidLevels,
+        d.name.span,
+        "'${d.name.name}' declares its universe parameters without "
+        '${undeclared.join(', ')}, which its type mentions',
+        hints: ["declare every one, in the Lean constant's order"],
+      );
+    }
     if (d.unfolding is MatchExpr) {
       _selfRef = ref;
       _selfType = closePi(
@@ -618,7 +633,68 @@ final class _ModuleElaborator {
           ? null
           : _finish(_abstractAll(unfolding, ids), d.span),
       projection: _externProjection(d, params.length),
+      levelParams: levelParams,
       span: d.name.span,
+    );
+  }
+
+  /// The universe parameters [d] declares (`extern Small.{w, v}(…)`, since
+  /// 0.142.0), each once. For [_elabExtern].
+  List<String> _externLevelParams(ExternDecl d) {
+    final names = <String>[];
+    for (final u in d.levelParams ?? const <Identifier>[]) {
+      if (names.contains(u.name)) {
+        _fail(
+          SemanticCodes.invalidLevels,
+          u.span,
+          "the universe parameter '${u.name}' is declared twice",
+        );
+      }
+      names.add(u.name);
+    }
+    return names;
+  }
+
+  /// The universe parameters [ref] declares, when it is an extern that
+  /// does ([IrExtern.levelParams]).
+  List<String> _levelParamsOf(ConstRef ref) =>
+      env.extern(ref)?.levelParams ?? const [];
+
+  /// The constant [e] names, at the levels it states (since 0.142.0).
+  _ResolvedConst _resolveAtLevels(UniverseLevelsExpr e) {
+    final target = e.target;
+    final resolved = switch (target) {
+      NameExpr(:final name) => _resolveName(name, target.span),
+      FieldAccessExpr() => _resolveQualified(target),
+      _ => null,
+    };
+    final parameters = resolved is _ResolvedConst
+        ? _levelParamsOf(resolved.ref)
+        : const <String>[];
+    if (resolved is! _ResolvedConst || parameters.isEmpty) {
+      _fail(
+        SemanticCodes.invalidLevels,
+        e.span,
+        "'${target.span.text}' takes no universe level: only an extern that "
+        'declares its universe parameters does',
+        hints: ['declare them: `extern Cardinal.{u} → Type(u + 1) = Cardinal`'],
+      );
+    }
+    if (parameters.length != e.levels.length) {
+      _fail(
+        SemanticCodes.invalidLevels,
+        e.span,
+        "'${target.span.text}' has ${parameters.length} universe "
+        'parameter${parameters.length == 1 ? '' : 's'} '
+        '(${parameters.join(', ')}), but ${e.levels.length} '
+        '${e.levels.length == 1 ? 'level is' : 'levels are'} stated',
+      );
+    }
+    final levels = [for (final l in e.levels) _level(l)];
+    return _ResolvedConst(
+      resolved.ref,
+      substituteLevels(env[resolved.ref]!.type, parameters, levels),
+      levels: levels,
     );
   }
 
@@ -4407,8 +4483,12 @@ final class _ModuleElaborator {
       final before = _meta.assignmentCount;
       for (final id in _meta.typed.toList()) {
         if (!_meta.isAssigned(id)) continue;
-        final type = _meta.instantiate(_meta.typeOf(id)!);
-        if (!containsMVar(type)) continue;
+        IrTerm assignedType() =>
+            _meta.instantiateLevels(_meta.instantiate(_meta.typeOf(id)!));
+        final type = assignedType();
+        // Or a level variable (since 0.142.0): `Cardinal.mk`'s `u`, its `{α:
+        // Type(?u)}` solved as `β: Type(v)`.
+        if (!containsMVar(type) && !hasLevelVariable(type)) continue;
         final valueType = _shallowType(_meta.instantiate(IrMVar(id)));
         if (valueType == null) continue;
         final mark = _meta.assignmentCount;
@@ -4416,9 +4496,7 @@ final class _ModuleElaborator {
         // be a stored term the declaration is then rejected for; one
         // mentioning a local, a variable the terms [_finish] is given were
         // abstracted over before it was solved: undone, the hole stays.
-        final solved = _unifier.unify(type, valueType)
-            ? _meta.instantiate(type)
-            : null;
+        final solved = _unifier.unify(type, valueType) ? assignedType() : null;
         if (solved == null ||
             hasFlexibleLevel(solved) ||
             _mentionsLocalOutside(solved, params)) {
@@ -4458,9 +4536,12 @@ final class _ModuleElaborator {
     switch (t) {
       case IrFVar(:final id):
         return _localTypesCache[id];
-      case IrConst(:final ref):
+      case IrConst(:final ref, :final levels):
         final type = env[ref]?.type;
-        return type == null ? null : flexibleLevels(type);
+        if (type == null) return null;
+        return levels.isEmpty
+            ? _meta.atUse(type)
+            : substituteLevels(type, _levelParamsOf(ref), levels);
       case IrSort(:final level):
         return IrSort(level.succ());
       case IrApp(:final fn, :final arg):
@@ -4477,9 +4558,11 @@ final class _ModuleElaborator {
   /// Lean to infer, with one PL3900 info per declaration.
   IrTerm _finish(IrTerm term, SourceSpan? span) {
     var t = _meta.instantiate(term);
-    if (!containsMVar(t)) return t;
+    if (!containsMVar(t) && !hasLevelVariable(t)) return t;
     _solveByAssignmentTypes();
-    t = _meta.instantiate(term);
+    // The levels solved too (since 0.142.0): a constant's, stated by the
+    // types the terms were given ([MetaContext.instantiateLevels]).
+    t = _meta.instantiateLevels(_meta.instantiate(term));
     if (!containsMVar(t)) return t;
     if (!_deferredReported) {
       _deferredReported = true;
@@ -4562,7 +4645,7 @@ final class _ModuleElaborator {
     if (env.poisoned.contains(ref)) throw const _ElabError();
     // Its universe variables flexible at this use (since 0.52.0): Lean
     // instantiates them, and the declaration may name its own alike.
-    return _ResolvedConst(ref, flexibleLevels(env[ref]!.type));
+    return _ResolvedConst(ref, _meta.atUse(env[ref]!.type));
   }
 
   /// Resolves a dotted chain `A.B.name` as a qualified constant, if its
@@ -5029,6 +5112,8 @@ final class _ModuleElaborator {
         return (term: _meta.fresh(), type: type);
       case NameExpr(:final name):
         return _instantiateImplicits(_resolvedTerm(_resolveName(name, s), s));
+      case UniverseLevelsExpr():
+        return _instantiateImplicits(_resolvedTerm(_resolveAtLevels(e), s));
       case NatLiteral(:final value):
         final type = _meta.fresh(MVarOrigin.numeral);
         return (term: IrNatLit(value, type, span: s), type: type);
@@ -5321,8 +5406,8 @@ final class _ModuleElaborator {
       term: IrFVar(local.fvar.id, local.name, span: span),
       type: local.type,
     ),
-    _ResolvedConst(:final ref, :final type) => (
-      term: IrConst(ref, span: span),
+    _ResolvedConst(:final ref, :final type, :final levels) => (
+      term: IrConst(ref, levels: levels, span: span),
       type: type,
     ),
     _ResolvedSelf(:final ref, :final type) => (
@@ -5374,7 +5459,9 @@ final class _ModuleElaborator {
   /// instances at once: those of a callee wait for the call's arguments
   /// ([_flushInstances]).
   _Typed _elabCallee(Expr callee) => switch (callee) {
-    NameExpr() || FieldAccessExpr() => _elabCore(callee, null),
+    NameExpr() ||
+    FieldAccessExpr() ||
+    UniverseLevelsExpr() => _elabCore(callee, null),
     // Its postponed instances are the call's: they start where the call
     // took its mark, which is where this one's start (nothing is added
     // between them).
@@ -5634,6 +5721,7 @@ final class _ModuleElaborator {
     if (target case CallExpr(:final callee, :final args)
         when callee is NameExpr ||
             callee is FieldAccessExpr ||
+            callee is UniverseLevelsExpr ||
             callee is InstanceArgsExpr) {
       // The constant itself (no operator form: those take no instance
       // after their arguments), or one already at instances, `f{i}(a){j}`.
@@ -5657,11 +5745,7 @@ final class _ModuleElaborator {
       if (callee is InstanceArgsExpr) {
         fn = _elabInstanceArgs(callee, postponedFrom: from);
       } else {
-        final (ref, type) = _instanceCallee(callee, forms: false);
-        fn = _instantiateImplicits((
-          term: IrConst(ref, span: callee.span),
-          type: type,
-        ));
+        fn = _instantiateImplicits(_instanceCallee(callee, forms: false));
       }
       final call = _elabCall(
         fn,
@@ -5673,9 +5757,8 @@ final class _ModuleElaborator {
       );
       return _giveInstances(call, e, target.span.text, expected: expected);
     }
-    final (ref, type) = _instanceCallee(target, forms: true);
     return _giveInstances(
-      (term: IrConst(ref, span: target.span), type: type),
+      _instanceCallee(target, forms: true),
       e,
       target.span.text,
       expected: expected,
@@ -5687,7 +5770,7 @@ final class _ModuleElaborator {
   /// this module or an import, or with [forms] an operator's form at an
   /// instance, [Prelude.instanceForms], or since 0.130.0 a prelude function
   /// of [Prelude.takesInstance]); `PL2017` for anything else.
-  (ConstRef, IrTerm) _instanceCallee(Expr target, {required bool forms}) {
+  _Typed _instanceCallee(Expr target, {required bool forms}) {
     // An operator's name means its form at an instance, unless a local, a
     // declaration of this module or one an import exports takes it: the
     // order of [_resolveName], where these come before the prelude.
@@ -5710,6 +5793,8 @@ final class _ModuleElaborator {
       resolved = _resolveName(target.name, target.span);
     } else if (qualified != null) {
       resolved = qualified;
+    } else if (target is UniverseLevelsExpr) {
+      resolved = _resolveAtLevels(target);
     } else {
       _fail(
         SemanticCodes.unsupportedConstruct,
@@ -5719,11 +5804,9 @@ final class _ModuleElaborator {
       );
     }
     return switch (resolved) {
-      _ResolvedConst(:final ref, :final type) ||
-      _ResolvedSelf(
-        :final ref,
-        :final type,
-      ) when !ref.isStd || Prelude.takesInstance(ref) => (ref, type),
+      _ResolvedConst(:final ref) || _ResolvedSelf(:final ref)
+          when !ref.isStd || Prelude.takesInstance(ref) =>
+        _resolvedTerm(resolved, target.span),
       _ => _fail(
         SemanticCodes.unsupportedConstruct,
         target.span,
@@ -7062,7 +7145,7 @@ final class _ModuleElaborator {
     // ([_const]): `List.cons` is at any `Type(u)` (since 0.61.0).
     final t = _instantiateImplicits((
       term: IrConst(ctor, span: source.span),
-      type: flexibleLevels(env[ctor]!.type),
+      type: _meta.atUse(env[ctor]!.type),
     ));
     var term = t.term;
     var ty = _unifier.whnf(_meta.instantiate(t.type));
@@ -7139,7 +7222,10 @@ final class _ResolvedConst extends _Resolved {
   final ConstRef ref;
   final IrTerm type;
 
-  const _ResolvedConst(this.ref, this.type);
+  /// The universe levels stated for it (since 0.142.0), [type] being at them.
+  final List<IrLevel> levels;
+
+  const _ResolvedConst(this.ref, this.type, {this.levels = const []});
 }
 
 /// A recursive reference to the definition being elaborated.

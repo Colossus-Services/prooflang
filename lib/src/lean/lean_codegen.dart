@@ -737,6 +737,7 @@ final class _ModuleWriter {
         :final leanName,
         :final value,
         :final projection,
+        :final levelParams,
       ):
         // No Lean declaration is created: references print the Lean name.
         // This `example` makes Lean check the extern's claim — that the
@@ -761,7 +762,8 @@ final class _ModuleWriter {
           ].join();
           final applied =
               '${explicitForm ? '@' : ''}${LeanNames.dotted(leanName)}'
-              '${_levelsOfSort(params, type)}$args';
+              '${levelParams.isEmpty ? _levelsOfSort(params, type) : _stated(levelParams.map(LevelParam.new))}'
+              '$args';
           final typeText = _term(type, scope);
           _line('-- extern $name = $leanName');
           _line('example$binders : $typeText :=');
@@ -806,7 +808,7 @@ final class _ModuleWriter {
           final scope = _Scope();
           _line(
             'instance $name : Coe ${_arg(source, scope)} '
-            '${_arg(target, scope)} := ⟨${_const(function, scope)}⟩',
+            '${_arg(target, scope)} := ⟨${_name(function, scope)}⟩',
           );
         });
       case IrInductive(:final params, :final constructors, :final type):
@@ -868,7 +870,10 @@ final class _ModuleWriter {
     final names = [
       for (var i = 0; i < ctor.params.length; i++) scope.nameAt(i),
     ];
-    final built = '(@${LeanNames.dotted(ctor.leanName)} ${names.join(' ')})';
+    final built =
+        '(@${LeanNames.dotted(ctor.leanName)}'
+        '${_stated(ctor.levelParams.map(LevelParam.new))} '
+        '${names.join(' ')})';
     final projected = [
       '@${LeanNames.dotted(projectionLeanName)}',
       ...names.take(structureParams),
@@ -2160,6 +2165,12 @@ final class _ModuleWriter {
     LevelMax(:final a, :final b) => 'max ${_levelArg(a)} ${_levelArg(b)}',
   };
 
+  /// Lean's `.{u, max u v}`, or nothing for no [levels]: the ones stated for
+  /// a constant (since 0.142.0, [IrConst.levels]), and those an extern's
+  /// checks give its Lean constant.
+  static String _stated(Iterable<IrLevel> levels) =>
+      levels.isEmpty ? '' : '.{${levels.map(_level).join(', ')}}';
+
   /// The universe variables the module's terms mention, in first-use
   /// order (declared with `universe` at the top of the generated module).
   List<String> _universeVariables() {
@@ -2181,7 +2192,17 @@ final class _ModuleWriter {
     for (final t in _allTerms()) {
       visitTerm(t, (x, _) {
         if (x is IrSort) level(x.level);
+        if (x is IrConst) x.levels.forEach(level);
       });
+    }
+    // One no term mentions (`Small.{w, v}(α: Type(v))`'s `w`), which its
+    // extern's check names (since 0.142.0).
+    for (final d in module.decls) {
+      if (d is IrExtern) {
+        for (final u in d.levelParams) {
+          level(LevelParam(u));
+        }
+      }
     }
     return names;
   }
@@ -2546,7 +2567,7 @@ final class _ModuleWriter {
         (gen.externOf(head.ref) == null && !Prelude.isBigOperator(head.ref))) {
       return null;
     }
-    final type = gen.typeOf(head.ref);
+    final type = _typeAtLevels(head);
     if (type == null) return null;
     final unfixed = undeterminedImplicits(type, args.length);
     if (unfixed.isEmpty) return null;
@@ -2702,7 +2723,24 @@ final class _ModuleWriter {
       ? '(${_term(t, s)})'
       : _operand(t, s);
 
-  String _const(ConstRef ref, _Scope s) {
+  /// The type of [constant] at this use's levels ([typeAtStatedLevels], since
+  /// 0.142.0), or null when it is not known. For the types [_ascriptionOf],
+  /// [_synonymAscriptionOf] and [_printedExplicitArgs] write and
+  /// [_leanTypeOf] reads.
+  IrTerm? _typeAtLevels(IrConst constant) {
+    final type = gen.typeOf(constant.ref);
+    if (type == null) return null;
+    final parameters = gen.externOf(constant.ref)?.levelParams ?? const [];
+    return typeAtStatedLevels(type, parameters, constant);
+  }
+
+  /// [constant] as Lean writes it, with the levels stated for it (since
+  /// 0.142.0): `Cardinal.{u}`.
+  String _const(IrConst constant, _Scope s) =>
+      '${_name(constant.ref, s)}${_stated(constant.levels)}';
+
+  /// [ref]'s Lean name, read as that constant under [s]. For [_const].
+  String _name(ConstRef ref, _Scope s) {
     // The declaration being generated, recursively: its Lean name, except
     // an extern's (whose recursive unfolding, since 0.88.0, mentions it),
     // which has no declaration of its own but the Lean constant.
@@ -2779,8 +2817,8 @@ final class _ModuleWriter {
         throw StateError('open term reached Lean generation: $t');
       case IrHole():
         return '_';
-      case IrConst(:final ref):
-        return _const(ref, s);
+      case IrConst():
+        return _const(t, s);
       case IrApp():
         final (head, args) = appSpine(t);
         // `finsetFilter` without its predicate (since 0.130.0): Lean's
@@ -2791,7 +2829,7 @@ final class _ModuleWriter {
             head.ref == Prelude.filter.ref &&
             args.length == 1) {
           return '(fun (p : ${_operand(args.single, s)} → Prop) s => '
-              '${_const(head.ref, s)} p s)';
+              '${_const(head, s)} p s)';
         }
         // Applied past its declared parameters (since 0.69.0: `default x`,
         // `default` at `α → β`): Lean elaborates no argument of a function
@@ -2816,7 +2854,7 @@ final class _ModuleWriter {
           final hidesSome = rest.length < args.length - arity;
           if (_needsExplicitForm(own, appliedFurther: true)) {
             final all = [for (final a in ownArgs) _arg(a, s)].join(' ');
-            return ['(@${_const(head.ref, s)} $all)', ...rest].join(' ');
+            return ['(@${_const(head, s)} $all)', ...rest].join(' ');
           }
           if (_ascriptionOf(own) != null || hidesSome) {
             return [_arg(own, s), ...rest].join(' ');
@@ -2825,7 +2863,7 @@ final class _ModuleWriter {
         if (_needsExplicitForm(t)) {
           // Nothing explicit would let Lean infer the implicit arguments
           // (`leaf` of `Tree(ℕ)`): give them all, which the IR knows.
-          return '@${_const((head as IrConst).ref, s)} '
+          return '@${_const(head as IrConst, s)} '
               '${args.map((a) => _arg(a, s)).join(' ')}';
         }
         // A local whose type has an implicit binder (since 0.79.0: `motive:
@@ -2845,7 +2883,7 @@ final class _ModuleWriter {
             ? const <bool>[]
             : _hiddenArguments(fieldType, args.length);
         final shown = head is IrConst
-            ? _printedExplicitArgs(head.ref, args, s)
+            ? _printedExplicitArgs(head, args, s)
             : [
                 for (final (i, a) in args.indexed)
                   if (i >= hiddenByField.length || !hiddenByField[i])
@@ -3057,7 +3095,7 @@ final class _ModuleWriter {
     return shown;
   }
 
-  /// The arguments [_explicitArgs] keeps of [ref]'s application to [args],
+  /// The arguments [_explicitArgs] keeps of [constant] applied to [args],
   /// printed; each stated at its parameter's type (since 0.103.0) where
   /// that type mentions an earlier implicit parameter and the type Lean
   /// reads off the argument ([_leanTypeOf]) differs from it where a type
@@ -3071,11 +3109,15 @@ final class _ModuleWriter {
   /// `(e : T)` elaborates to `e` itself, whose type the application then
   /// reads (checked against Mathlib's `InfHom.dual._proof_1`). Used by
   /// [_term]'s applications.
-  List<String> _printedExplicitArgs(ConstRef ref, List<IrTerm> args, _Scope s) {
+  List<String> _printedExplicitArgs(
+    IrConst constant,
+    List<IrTerm> args,
+    _Scope s,
+  ) {
     // [type] classifies the arguments as [_explicitArgs] does; [atArgs] is
     // the type at the arguments before (null once it is no Π, even
     // reduced).
-    var type = gen.typeOf(ref);
+    var type = _typeAtLevels(constant);
     IrTerm? atArgs = type;
     final infos = <BinderInfo>[];
     final printed = <String>[];
@@ -3105,7 +3147,7 @@ final class _ModuleWriter {
         } else if (parameter != null &&
             !_mentionsHole(parameter) &&
             Prelude.hidesItsType(a) &&
-            fixesImplicitAlone(gen.typeOf(ref)!, infos.length)) {
+            fixesImplicitAlone(gen.typeOf(constant.ref)!, infos.length)) {
           // `Filter.NeBot (Filter.atTop : Filter α)` (since 0.134.0): Lean,
           // as ProofLang, has nothing else to tell the type from. An empty
           // list's too (since 0.140.0).
@@ -3146,7 +3188,7 @@ final class _ModuleWriter {
     final (head, args) = appSpine(t);
     if (head is! IrConst) return null;
     // [type] is the constant's as declared, [atArgs] at the arguments before.
-    var type = gen.typeOf(head.ref);
+    var type = _typeAtLevels(head);
     IrTerm? atArgs = type;
     final infos = <BinderInfo>[];
     var stated = false;
@@ -3196,7 +3238,7 @@ final class _ModuleWriter {
     final (head, args) = appSpine(a);
     var type = switch (head) {
       IrBVar(:final index) => s.typeOfBVar(index),
-      IrConst(:final ref) => gen.typeOf(ref),
+      IrConst() => _typeAtLevels(head),
       _ => null,
     };
     for (final x in args) {
@@ -3224,8 +3266,9 @@ final class _ModuleWriter {
       return found;
     }
 
+    // Levels aside (since 0.142.0), which a synonym does not change.
     return (mentionsSynonym(parameter) || mentionsSynonym(argument)) &&
-        parameter != argument;
+        withoutConstantLevels(parameter) != withoutConstantLevels(argument);
   }
 
   /// Whether [type] (a parameter's, under the [infos] of the parameters

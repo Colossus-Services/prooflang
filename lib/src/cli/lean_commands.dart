@@ -631,6 +631,7 @@ final class ExplainCommand extends _LeanCommand {
         :final leanName,
         :final value,
         :final projection,
+        :final levelParams,
       ) =>
         () {
           final (ctx, names) = printer.context(params);
@@ -641,8 +642,11 @@ final class ExplainCommand extends _LeanCommand {
               ? ''
               : ', projects field ${projection.field + 1} of '
                     '${projection.constructor.name}';
-          return '($ctx) : ${printer.term(type, names)}  = Lean $leanName'
-              '$projects$unfolding';
+          final levels = levelParams.isEmpty
+              ? ''
+              : '.{${levelParams.join(', ')}}';
+          return '($ctx) : ${printer.term(type, names)}  = Lean '
+              '$leanName$levels$projects$unfolding';
         }(),
       IrStructure(:final fields) => fields.map((f) => f.name).join(', '),
       IrInductive(:final constructors) =>

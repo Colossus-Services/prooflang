@@ -25,6 +25,8 @@ String sx(Expr e) => switch (e) {
     '(call ${sx(callee)}${args.map((a) => ' ${sx(a)}').join()})',
   InstanceArgsExpr(:final target, :final instances) =>
     '(inst ${sx(target)}${instances.map((i) => ' ${sx(i)}').join()})',
+  UniverseLevelsExpr(:final target, :final levels) =>
+    '(levels ${sx(target)}${levels.map((l) => ' ${sx(l)}').join()})',
   IndexExpr(:final target, :final index) => '(idx ${sx(target)} ${sx(index)})',
   FieldAccessExpr(:final target, :final field) =>
     '(. ${sx(target)} ${field.name})',

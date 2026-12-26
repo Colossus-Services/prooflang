@@ -42,7 +42,8 @@ types. `Pi` and `Sigma` are the type formers.
 ```
 BVar(index, displayName)            -- de Bruijn
 FVar(id, displayName)               -- a local, only during elaboration (locally nameless)
-Const(ConstRef)                     -- a declared or std constant (universe levels: later)
+Const(ConstRef, levels)             -- a declared or std constant; levels: those stated, none
+                                    -- where Lean infers them (since 0.142.0)
 MVar(id)                            -- only during elaboration
 Hole                                -- `_`: left for Lean to infer (type_system.md §1)
 App(fn, arg)                        -- curried application

@@ -109,11 +109,13 @@ void main() {
       ),
       const ['s', 'r'],
     );
-    // Tried at `0` first, then bare: where the generated statement keeps
-    // the level, `0` fails and the bare cite unifies it.
+    // Since 0.142.0 `K` states its level, so the statement names both: tried
+    // at those first. Then `0`, and bare: where the generated statement
+    // keeps the level, `0` fails and the bare cite unifies it.
     expect(
       cite,
-      'first | exact @_root_.Foo.t.{_, 0} α | exact @_root_.Foo.t α',
+      'first | exact @_root_.Foo.t.{s, r} α '
+      '| exact @_root_.Foo.t.{_, 0} α | exact @_root_.Foo.t α',
     );
   });
 
@@ -140,7 +142,8 @@ void main() {
 
   test('a level an implicit parameter fixes is the named argument\'s', () {
     // `Foo.t.{r} : ∀ {a : T.{r}}, a = a`: the cite passes `a` by name, so
-    // `r` is `a`'s; `.{0}` would contradict it.
+    // `r` is `a`'s; `.{0}` would contradict it. Since 0.142.0 `T` states its
+    // level, so the cite first names that one.
     final m = LeanToIr(
       LeanExport.fromJson({
         'version': 1,
@@ -176,7 +179,7 @@ void main() {
     expect(m.theorems, hasLength(1), reason: '${m.problems}');
     expect(
       (m.theorems.single.proof as IrTacticProof).text,
-      'exact @_root_.Foo.t a',
+      'first | exact @_root_.Foo.t.{r} a | exact @_root_.Foo.t a',
     );
   });
 }

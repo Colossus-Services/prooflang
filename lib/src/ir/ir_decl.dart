@@ -814,6 +814,13 @@ final class IrExtern extends IrDecl {
   /// leaves it out.
   final IrExternProjection? projection;
 
+  /// The Lean constant's universe parameters, in Lean's order, when the
+  /// extern declares them (`extern Small.{w, v}(α: Type(v)) → Prop`, since
+  /// 0.142.0), so that a use may state its levels (`Small.{w, v}(α)`,
+  /// [IrConst.levels]); empty for any other extern, whose levels Lean
+  /// infers at each use.
+  final List<String> levelParams;
+
   IrExtern(
     super.ref, {
     required List<IrContextEntry> params,
@@ -823,8 +830,10 @@ final class IrExtern extends IrDecl {
     this.isClass = false,
     this.value,
     this.projection,
+    List<String> levelParams = const [],
     super.span,
-  }) : params = List.unmodifiable(params);
+  }) : params = List.unmodifiable(params),
+       levelParams = List.unmodifiable(levelParams);
 
   /// This extern without its [value] (opaque): what a bulk import keeps
   /// when the value does not read back (`ImportedModule.withoutUnfoldings`).
@@ -838,6 +847,7 @@ final class IrExtern extends IrDecl {
     leanModule: leanModule,
     isClass: isClass,
     projection: projection,
+    levelParams: levelParams,
     span: span,
   );
 
@@ -857,6 +867,7 @@ final class IrExtern extends IrDecl {
       leanModule: leanModule,
       isClass: isClass,
       value: value,
+      levelParams: levelParams,
       span: span,
     );
   }

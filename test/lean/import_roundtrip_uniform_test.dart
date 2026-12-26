@@ -17,8 +17,9 @@ void main() {
   roundTripSuite(const {
     // 1 refused: `UniformSpace.Core.mkOfBasis`.
     'Mathlib.Topology.UniformSpace.Defs': (theorems: 110, definitions: 4),
-    // None refused.
-    'Mathlib.Topology.UniformSpace.Basic': (theorems: 172, definitions: 5),
+    // None refused. 5 definitions before 0.142.0: `ULift(α)`'s uniformity is
+    // an extern, as it states its universe levels.
+    'Mathlib.Topology.UniformSpace.Basic': (theorems: 172, definitions: 4),
     // 4 refused: a filter's limit or an ultrafilter, read with another
     // meaning.
     'Mathlib.Topology.UniformSpace.Cauchy': (theorems: 135, definitions: 7),

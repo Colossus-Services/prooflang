@@ -172,11 +172,17 @@ OfflineVerification verifyOffline({
   // Constants are identified exactly as the elaborator identifies them
   // (its hash, or `unhashed:…` for constructors), so equal statements
   // hash equally.
+  final externsByRef = {
+    for (final m in modules)
+      for (final d in m.decls)
+        if (d is IrExtern) d.ref: d,
+  };
   final linker = _StatementLinker(
     cert,
     known,
     identity,
     typeOf,
+    externOf: (ref) => externsByRef[ref],
     projectionOf: projectionOf,
   );
   // An extern of a polymorphic constant ProofLang knows (since 0.36.0,
@@ -241,11 +247,6 @@ OfflineVerification verifyOffline({
   // The project's projection externs, by Lean name (since 0.85.0): the
   // certificate's constants carry no projection marks, so the converter
   // learns them here.
-  final externsByRef = {
-    for (final m in modules)
-      for (final d in m.decls)
-        if (d is IrExtern) d.ref: d,
-  };
   // Two externs of one Lean constant that disagree link by neither (as
   // the polymorphic externs above): which one a certificate means is not
   // known.
@@ -1055,6 +1056,13 @@ void _constants(k.Expr e, List<KName> out) {
 
 enum _Link { hash, source, mismatch }
 
+/// A certified declaration converted back, with the hash of its converter
+/// ([LeanToIr.hashDecl]). For [_StatementLinker].
+typedef _Converted = ({
+  ImportedModule module,
+  String Function(IrDecl decl) hash,
+});
+
 /// The types whose `≤`, `max` and `min` are `⊆`, `∪` and `∩`. For
 /// [_StatementLinker]'s comparison in set notation.
 final Set<ConstRef> _collectionTypes = {Prelude.set.ref, Prelude.finset.ref};
@@ -1089,13 +1097,110 @@ final class _StatementLinker {
   final Map<String, ({String constructor, int params, int field})>
   leanProjections = {};
 
+  /// The project's extern of a reference, or null. For [_levelParamsIn].
+  final IrExtern? Function(ConstRef ref) externOf;
+
   _StatementLinker(
     this.cert,
     this.known,
     this.identity,
     this.typeOf, {
+    required this.externOf,
     this.projectionOf,
   });
+
+  /// The universe parameters the externs [terms] mention declare, by Lean
+  /// name (since 0.142.0), those their own types mention too: what the
+  /// converter reads each stated level by ([LeanToIr.knownLevelParams]).
+  /// Those of these very terms, as two modules may declare one Lean constant
+  /// with its levels and without. For [link], [linkDefinition] and
+  /// [linkAxiom].
+  Map<String, List<String>> _levelParamsIn(Iterable<IrTerm> terms) {
+    final found = <String, List<String>>{};
+    final seen = <ConstRef>{};
+    void walk(IrTerm term) {
+      for (final ref in ir.referencedConstants(term)) {
+        if (!seen.add(ref)) continue;
+        final extern = externOf(ref);
+        if (extern == null) continue;
+        if (extern.levelParams.isNotEmpty) {
+          found[extern.leanName] = extern.levelParams;
+        }
+        for (final p in extern.params) {
+          walk(p.binder.type);
+        }
+        walk(extern.type);
+      }
+    }
+
+    terms.forEach(walk);
+    return found;
+  }
+
+  /// [read], a certified term converted back with every declared level stated,
+  /// with the levels dropped that [ours], the ProofLang term, leaves for Lean
+  /// to infer (since 0.142.0): a level the source states is compared, one it
+  /// does not state is not, as none was before. Both in canonical form, whose
+  /// constants are then met in one order where the two mean the same; as it is
+  /// where they do not match up. For [_atSourceLevels].
+  static IrTerm _droppingUnstated(IrTerm read, IrTerm ours) {
+    List<IrConst> constants(IrTerm term) {
+      final found = <IrConst>[];
+      ir.transformTerm(term, (t, _) {
+        if (t is IrConst) found.add(t);
+        return null;
+      });
+      return found;
+    }
+
+    final canonical = Canonical.term(read);
+    final theirs = constants(canonical);
+    final sources = constants(Canonical.term(ours));
+    if (theirs.length != sources.length) return read;
+    var i = 0;
+    return ir.transformTerm(canonical, (t, _) {
+      if (t is! IrConst) return null;
+      return sources[i++].levels.isEmpty ? IrConst(t.ref, span: t.span) : t;
+    });
+  }
+
+  /// [read], a certified theorem or definition converted back, at the levels
+  /// [ours] states ([_droppingUnstated]). Itself where none is stated. For
+  /// [link], [linkDefinition] and [linkAxiom].
+  static IrDecl _atSourceLevels(IrDecl read, IrDecl ours) {
+    switch ((read, ours)) {
+      case (final IrTheorem read, final IrTheorem ours):
+        // Closed: a parameter of one may be a `∀` of the other's statement.
+        return IrTheorem(
+          read.ref,
+          context: const [],
+          statement: _droppingUnstated(
+            Canonical.closeTelescope(read.context, read.statement),
+            Canonical.closeTelescope(ours.context, ours.statement),
+          ),
+        );
+      case (final IrDefinition read, final IrDefinition ours)
+          when read.params.length == ours.params.length:
+        return IrDefinition(
+          read.ref,
+          params: [
+            for (final (i, p) in read.params.indexed)
+              IrContextEntry(
+                p.binder.withType(
+                  _droppingUnstated(p.binder.type, ours.params[i].binder.type),
+                ),
+                p.kind,
+                span: p.span,
+              ),
+          ],
+          type: _droppingUnstated(read.type, ours.type),
+          value: _droppingUnstated(read.value, ours.value),
+          recursive: read.recursive,
+        );
+      default:
+        return read;
+    }
+  }
 
   /// The hasher of the ProofLang side's expected hashes, as the
   /// elaborator's.
@@ -1145,12 +1250,19 @@ final class _StatementLinker {
       declarations: [_leanDecl(decl)],
       constants: _closure(decl),
     );
+    final levelParams = _levelParamsIn([
+      if (ours != null) ...[
+        for (final e in ours.context) e.binder.type,
+        ours.statement,
+      ],
+    ]);
     // The certified statement converted back, null when it does not convert.
-    ImportedModule? convert({required bool readSetOperators}) {
+    _Converted? convert({required bool readSetOperators}) {
       try {
-        final imported = LeanToIr(
+        final converter = LeanToIr(
           export,
           module: 'Offline',
+          knownLevelParams: levelParams,
           knownConstants: _knownConstants,
           knownHash: identity,
           knownInstancePositions: _instancePositions,
@@ -1163,8 +1275,11 @@ final class _StatementLinker {
           keepImplicitTheoremBinders: true,
           stateLocalInstances: false,
           readSetOperators: readSetOperators,
-        ).convert();
-        return imported.theorems.length == 1 ? imported : null;
+        );
+        final imported = converter.convert();
+        return imported.theorems.length == 1
+            ? (module: imported, hash: converter.hashDecl)
+            : null;
       } on Object {
         return null;
       }
@@ -1172,19 +1287,45 @@ final class _StatementLinker {
 
     final imported = convert(readSetOperators: true);
     if (imported == null) return _Link.source;
-    final t = imported.theorems.single;
-    final h = imported.hashes[t.ref];
+    final t = imported.module.theorems.single;
+    final h = imported.module.hashes[t.ref];
     if (h == null) return _Link.source;
     lastStatement = const IrPrinter().sequent(t.context, t.statement);
     if (h == expected) return _Link.hash;
     final linked =
         ours != null &&
-        _linksInSetNotation(
+        _linksOtherwise(
           t,
-          () => convert(readSetOperators: false)?.theorems.single,
+          imported.hash,
+          () => convert(readSetOperators: false)?.module.theorems.single,
           ours,
+          expected,
+          statesLevels: levelParams.isNotEmpty,
         );
     return linked ? _Link.hash : _Link.mismatch;
+  }
+
+  /// Whether [read], the certified declaration converted back, means [ours]
+  /// though its hash is not [expected], [ours]'s: at the levels [ours] states
+  /// ([_atSourceLevels], since 0.142.0, with [statesLevels]: some extern of
+  /// it declares its levels), or in set notation ([_linksInSetNotation], with
+  /// [convertPlain]), or both. [hashOfRead] is the converter's hash, which
+  /// knows the externs it made. For [link], [linkDefinition] and [linkAxiom].
+  bool _linksOtherwise(
+    IrDecl read,
+    String Function(IrDecl decl) hashOfRead,
+    IrDecl? Function() convertPlain,
+    IrDecl ours,
+    String expected, {
+    required bool statesLevels,
+  }) {
+    IrDecl atLevels(IrDecl d) => statesLevels ? _atSourceLevels(d, ours) : d;
+    final leveled = atLevels(read);
+    if (statesLevels && hashOfRead(leveled) == expected) return true;
+    return _linksInSetNotation(leveled, () {
+      final plain = convertPlain();
+      return plain == null ? null : atLevels(plain);
+    }, ours);
   }
 
   /// Whether the certified declaration, converted back as [read] (its set
@@ -1285,20 +1426,22 @@ final class _StatementLinker {
   /// does not convert; with [stateLocalInstances], as an import writes a
   /// definition's body (`le{x}(a, b)`). For [linkDefinition] and
   /// [linkAxiom].
-  ImportedModule? _convert(
+  _Converted? _convert(
     LeanDecl d,
     Decl source, {
+    required Map<String, List<String>> levelParams,
     bool stateLocalInstances = false,
     bool readSetOperators = true,
   }) {
     try {
-      return LeanToIr(
+      final converter = LeanToIr(
         LeanExport(
           module: 'Offline',
           declarations: [d],
           constants: _closure(source),
         ),
         module: 'Offline',
+        knownLevelParams: levelParams,
         knownConstants: _knownConstants,
         knownHash: identity,
         knownInstancePositions: _instancePositions,
@@ -1311,7 +1454,8 @@ final class _StatementLinker {
         knownLeanProjections: leanProjections,
         stateLocalInstances: stateLocalInstances,
         readSetOperators: readSetOperators,
-      ).convert();
+      );
+      return (module: converter.convert(), hash: converter.hashDecl);
     } on Object {
       return null;
     }
@@ -1329,23 +1473,43 @@ final class _StatementLinker {
   /// [ours] is the ProofLang definition, for [_hashInSetNotation].
   bool linkDefinition(DefinitionDecl d, String expected, IrDefinition ours) {
     final lean = _leanDecl(d, value: d.value);
+    final levelParams = _levelParamsIn([
+      for (final e in ours.params) e.binder.type,
+      ours.type,
+      ours.value,
+    ]);
     for (final stated in const [false, true]) {
-      final imported = _convert(lean, d, stateLocalInstances: stated);
-      if (imported == null || imported.definitions.length != 1) continue;
-      final hash = imported.hashes[imported.definitions.single.ref];
-      if (hash == expected) return true;
+      final imported = _convert(
+        lean,
+        d,
+        levelParams: levelParams,
+        stateLocalInstances: stated,
+      );
+      if (imported == null || imported.module.definitions.length != 1) {
+        continue;
+      }
+      final read = imported.module.definitions.single;
+      if (imported.module.hashes[read.ref] == expected) return true;
+      if (levelParams.isNotEmpty &&
+          imported.hash(_atSourceLevels(read, ours)) == expected) {
+        return true;
+      }
     }
-    final read = _convert(lean, d)?.definitions;
-    return read != null &&
-        read.length == 1 &&
-        _linksInSetNotation(
-          read.single,
+    final imported = _convert(lean, d, levelParams: levelParams);
+    return imported != null &&
+        imported.module.definitions.length == 1 &&
+        _linksOtherwise(
+          imported.module.definitions.single,
+          imported.hash,
           () => _convert(
             lean,
             d,
+            levelParams: levelParams,
             readSetOperators: false,
-          )?.definitions.singleOrNull,
+          )?.module.definitions.singleOrNull,
           ours,
+          expected,
+          statesLevels: levelParams.isNotEmpty,
         );
   }
 
@@ -1358,23 +1522,32 @@ final class _StatementLinker {
       levelParams: [for (final l in d.levelParams) '$l'],
       type: _leanExpr(d.type),
     );
-    final imported = _convert(asTheorem, d);
-    if (imported == null || imported.theorems.length != 1) return false;
+    final levelParams = _levelParamsIn([
+      for (final e in ours.context) e.binder.type,
+      ours.statement,
+    ]);
+    final imported = _convert(asTheorem, d, levelParams: levelParams);
+    if (imported == null || imported.module.theorems.length != 1) return false;
     final asOurs = IrTheorem(
       ours.ref,
       context: ours.context,
       statement: ours.statement,
     );
-    final read = imported.theorems.single;
-    return imported.hashes[read.ref] == _hasher.hashDecl(asOurs) ||
-        _linksInSetNotation(
+    final read = imported.module.theorems.single;
+    final expected = _hasher.hashDecl(asOurs);
+    return imported.module.hashes[read.ref] == expected ||
+        _linksOtherwise(
           read,
+          imported.hash,
           () => _convert(
             asTheorem,
             d,
+            levelParams: levelParams,
             readSetOperators: false,
-          )?.theorems.singleOrNull,
+          )?.module.theorems.singleOrNull,
           asOurs,
+          expected,
+          statesLevels: levelParams.isNotEmpty,
         );
   }
 
