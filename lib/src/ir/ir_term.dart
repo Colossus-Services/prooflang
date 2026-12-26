@@ -50,19 +50,96 @@ sealed class IrLevel {
     return LevelMax(a, b);
   }
 
-  /// Whether [a] and [b] are the same level up to the order and grouping of
-  /// their `max` operands (since 0.73.0): `max(max(1, v), u)` is `max(max(1,
-  /// u), v)`, a Π's sort computed binder by binder against the one Lean
-  /// declares (`DecidableRel`'s). `max` is associative and commutative, so
-  /// this is equality. For the unifier's sorts.
-  static bool equivalent(IrLevel a, IrLevel b) {
-    if (a == b) return true;
-    final x = _maxOperands(a), y = _maxOperands(b);
-    return x.length == y.length && x.containsAll(y);
+  /// Whether [a] and [b] are the same level at every value of their
+  /// parameters (since 0.73.0 up to the order and grouping of `max`
+  /// operands: `max(max(1, v), u)` is `max(max(1, u), v)`, a Π's sort
+  /// computed binder by binder against the one Lean declares
+  /// (`DecidableRel`'s); since 0.142.0 exactly, by [normal]: `max(u, v) +
+  /// 1` is `max(u + 1, v + 1)`). For the unifier.
+  static bool equivalent(IrLevel a, IrLevel b) =>
+      a == b || a.normal == b.normal;
+
+  /// The one spelling of this level among its equals (since 0.142.0): its
+  /// parameters, each at its largest offset, in the order of their names,
+  /// after a number none of them reaches, as `max(3, max(u + 1, v))`. Every
+  /// level is such a `max`, and two equal at every value of their
+  /// parameters have the same one. For [equivalent] and the hash of a
+  /// constant's levels.
+  IrLevel get normal {
+    final (:number, :offsets) = _summands;
+    final names = offsets.keys.toList()..sort();
+    final operands = [
+      // `u + k` is at least `k`.
+      if (offsets.values.every((k) => k < number)) LevelNat(number),
+      for (final name in names) _plus(LevelParam(name), offsets[name]!),
+    ];
+    return operands.reversed.reduce((tail, l) => LevelMax(l, tail));
   }
 
-  /// [l]'s operands as a nested `max` (itself when it is none). For [max]
-  /// and [equivalent].
+  /// This level less [n], or null when it is not `l + n` for a level `l`:
+  /// `max(u + 1, 2)` less 1 is `max(u, 1)`, and `u` less 1 is none (it may
+  /// be 0). Since 0.142.0, for the unifier's `?u + n = l`.
+  IrLevel? minus(int n) {
+    final (:number, :offsets) = _summands;
+    if (offsets.values.any((k) => k < n)) return null;
+    // A number the parameters outgrow (`max(0, u + 1)`) says nothing.
+    final outgrown = offsets.values.any((k) => k >= number);
+    if (!outgrown && number < n) return null;
+    return [
+      if (!outgrown) LevelNat(number - n),
+      for (final MapEntry(key: name, value: k) in offsets.entries)
+        _plus(LevelParam(name), k - n),
+    ].reduce(IrLevel.max);
+  }
+
+  /// The parameters this level mentions (since 0.142.0).
+  Set<String> get parameters => _summands.offsets.keys.toSet();
+
+  /// This level with each parameter [of] gives a value for replaced (since
+  /// 0.142.0). For `substituteLevels`.
+  IrLevel replacing(IrLevel? Function(String parameter) of) => switch (this) {
+    LevelNat() => this,
+    LevelParam(:final name) => of(name) ?? this,
+    LevelSucc(of: final l) => l.replacing(of).succ(),
+    LevelMax(:final a, :final b) => max(a.replacing(of), b.replacing(of)),
+  };
+
+  /// This level as the largest of [number] and of each parameter plus its
+  /// offset. For [normal], [minus] and [parameters].
+  ({int number, Map<String, int> offsets}) get _summands => switch (this) {
+    LevelNat(:final value) => (number: value, offsets: const {}),
+    LevelParam(:final name) => (number: 0, offsets: {name: 0}),
+    LevelSucc(:final of) => switch (of._summands) {
+      (:final number, :final offsets) => (
+        number: number + 1,
+        offsets: {for (final e in offsets.entries) e.key: e.value + 1},
+      ),
+    },
+    LevelMax(:final a, :final b) => switch ((a._summands, b._summands)) {
+      (final x, final y) => (
+        number: x.number > y.number ? x.number : y.number,
+        offsets: {
+          ...x.offsets,
+          for (final MapEntry(key: name, value: k) in y.offsets.entries)
+            name: switch (x.offsets[name]) {
+              final j? when j > k => j,
+              _ => k,
+            },
+        },
+      ),
+    },
+  };
+
+  /// [l] plus [n]. For [normal] and [minus].
+  static IrLevel _plus(IrLevel l, int n) {
+    var result = l;
+    for (var i = 0; i < n; i++) {
+      result = result.succ();
+    }
+    return result;
+  }
+
+  /// [l]'s operands as a nested `max` (itself when it is none). For [max].
   static Set<IrLevel> _maxOperands(IrLevel l) => switch (l) {
     LevelMax(:final a, :final b) => {..._maxOperands(a), ..._maxOperands(b)},
     _ => {l},
@@ -293,10 +370,15 @@ final class IrHole extends IrTerm {
 final class IrConst extends IrTerm {
   final ConstRef ref;
 
-  const IrConst(this.ref, {super.span});
+  /// The universe levels stated for it, `Cardinal.{u}` (since 0.142.0), one
+  /// for each of the extern's (`IrExtern.levelParams`); empty where none is
+  /// stated, and Lean infers them.
+  final List<IrLevel> levels;
+
+  const IrConst(this.ref, {this.levels = const [], super.span});
 
   @override
-  List<Object?> get props => [ref];
+  List<Object?> get props => [ref, levels];
 }
 
 /// Curried application `fn arg`.

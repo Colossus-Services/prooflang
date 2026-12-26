@@ -255,6 +255,15 @@ abstract final class SemanticCodes {
     CompilerPhase.semantic,
     'invalid projection clause',
   );
+
+  /// Universe levels stated wrongly (since 0.142.0): for a constant that
+  /// declares none, in another number than it declares, or an extern's own
+  /// that leave one of its type's out or name one twice.
+  static const invalidLevels = DiagnosticCode(
+    'PL2021',
+    CompilerPhase.semantic,
+    'invalid universe levels',
+  );
 }
 
 /// Codes emitted by the proof engine (PL4xxx).

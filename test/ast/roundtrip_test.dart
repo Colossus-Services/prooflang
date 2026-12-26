@@ -48,6 +48,16 @@ void main() {
     }
   });
 
+  test('universe levels, declared and stated (0.142.0)', () {
+    expectRoundTrip(
+      'levels',
+      'extern Small.{w, v}(α: Type(v)) → Prop = Small\n'
+          'extern Card.{u} → Type(u + 1) = Cardinal\n'
+          'theorem t(α: Type(v), c: Card.{u + 1}): '
+          'Small.{max(w, v), v}(α) ∧ c = c\n',
+    );
+  });
+
   final corpora = [
     Directory('example/benchmark'),
     Directory('example/automation'),

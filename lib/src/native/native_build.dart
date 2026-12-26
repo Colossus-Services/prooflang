@@ -252,6 +252,14 @@ NativeBuildResult buildNative({
       if (d is IrExtern && !d.isClass) {
         final name = KName.parse(d.leanName);
         final library = kernel.env[name];
+        // One that declares its levels (since 0.142.0): the native build
+        // compiles no universe-polymorphic constant, and dropping the level a
+        // use states would prove another statement than Lean checks.
+        if (d.levelParams.isNotEmpty) {
+          elaborator.failures[d.ref] =
+              '${d.leanName} states its universe levels, which needs Lean';
+          continue;
+        }
         // A polymorphic constant ProofLang knows at one type (since 0.36.0,
         // [polymorphicExterns]: `sSup` at ℝ): the snapshot's helper,
         // `ProofLang.Native.Real.extern.sSup := @SupSet.sSup ℝ _`, when the

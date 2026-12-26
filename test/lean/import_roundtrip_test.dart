@@ -189,7 +189,10 @@ void main() {
     // type meets the expected one, as Lean postpones it).
     // 31 definitions since 0.112.0 (`Equiv.sigmaCongrRight`): it checks once
     // a definition it mentions is the Lean constant, not a copy.
-    'Mathlib.Logic.Equiv.Defs': (theorems: 188, definitions: 31),
+    // 23 since 0.142.0: 8 whose universe levels their uses state
+    // (`equivPUnit`, at `PUnit.{v}`) are externs that unfold to the same
+    // body, as a ProofLang definition declares no levels.
+    'Mathlib.Logic.Equiv.Defs': (theorems: 188, definitions: 23),
     // Since 0.71.0 (0.70.0 imported 288 of its theorems): a set builder or
     // `∃` over a predicate that is no λ (`setOf p`, `Exists p`) and a bare
     // `setOf` η-expand; `a ∈ {x | p x}` unifies with `p a` (a decidability
@@ -277,7 +280,8 @@ void main() {
     // implicit too (`sigmaPreimageEquiv_symm_apply_fst`, `_snd_coe`). 93
     // since 0.135.0: `rangeSplittingImageEquiv`'s, `∈` at an instance its
     // collection's type fixes.
-    'Mathlib.Logic.Equiv.Set': (theorems: 93, definitions: 10),
+    // 9 definitions since 0.142.0 (`pempty`), as Equiv.Defs.
+    'Mathlib.Logic.Equiv.Set': (theorems: 93, definitions: 9),
     // Since 0.90.0 (0.88.0 imported 152 of its theorems): as Equiv.Set
     // (`setImage`, membership in set operations), and a constant a prelude
     // entry stands for, declared as an extern where it is applied short
@@ -325,7 +329,8 @@ void main() {
     // (`sigmaAssocProd`'s body).
     // Since 0.140.0, implicit arguments named, also `ofFiberEquiv_apply` and
     // the definition `piCongrSigmaFiber`.
-    'Mathlib.Logic.Equiv.Basic': (theorems: 132, definitions: 18),
+    // 16 definitions since 0.142.0 (`natSumPUnitEquivNat`), as Equiv.Defs.
+    'Mathlib.Logic.Equiv.Basic': (theorems: 132, definitions: 16),
     // Since 0.98.0 (0.97.0 imported 216 of its theorems and 16
     // definitions): a coercion of any bundled map (`OrderHom`, `RelIso`,
     // `OrderIso`, …) takes its family from the map's instance, at each
@@ -482,7 +487,8 @@ void main() {
     // refused.
     'Mathlib.Order.GaloisConnection.Defs': (theorems: 62, definitions: 1),
     'Mathlib.Order.GaloisConnection.Basic': (theorems: 71, definitions: 0),
-    'Mathlib.Order.CompleteLattice.Lemmas': (theorems: 44, definitions: 2),
+    // 2 definitions before 0.142.0, of `ULift(α)`, as Equiv.Defs.
+    'Mathlib.Order.CompleteLattice.Lemmas': (theorems: 44, definitions: 0),
     // Since 0.126.0, the 45th to 48th modules: Heyting and Boolean algebras
     // and the symmetric difference. No theorem refused, `symmDiff_def`
     // (`\` at a local `[SDiff α]` beside a `[Max α]`) included.

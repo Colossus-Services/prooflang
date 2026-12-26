@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:prooflang/src/cli/cli.dart';
 import 'package:prooflang/src/cli/lean_commands.dart';
+import 'package:prooflang/src/lean/certificate_export.dart';
 import 'package:prooflang/src/lean/lean_project.dart';
 import 'package:test/test.dart';
 
@@ -135,6 +136,32 @@ final class OfflineFixture {
       for (final r in (json['records'] as List).cast<Map<String, Object?>>())
         (r['declaration'] as String).split('.').last: r,
     };
+  }
+
+  /// Replaces this test's certified source, of one obligation, by [source],
+  /// and makes the manifest accept it, as a forger would: the offline record
+  /// of its theorem [name], which only the certificate's own statement then
+  /// tells from the certified one.
+  Future<Map<String, Object?>> restated(String source, String name) async {
+    final file = File('${tmp.path}/Off.prooflang')..writeAsStringSync(source);
+    final lean = StringBuffer();
+    final errors = StringBuffer();
+    expect(
+      await runCli(['compile', file.path], out: lean, err: errors),
+      0,
+      reason: '$errors',
+    );
+    final before = (await offlineRecords(tmp.path))[name]!;
+    final manifestFile = File(
+      '${tmp.path}/generated/certificate/manifest.json',
+    );
+    final manifest = jsonDecode(manifestFile.readAsStringSync()) as Map;
+    (manifest['modules'] as Map).updateAll(
+      (_, _) => moduleTextHash(lean.toString()),
+    );
+    (manifest['obligations'] as Map).updateAll((_, _) => before['obligation']);
+    manifestFile.writeAsStringSync(jsonEncode(manifest));
+    return (await offlineRecords(tmp.path))[name]!;
   }
 
   /// Sets up, in the enclosing group, one certified build of [src] (with

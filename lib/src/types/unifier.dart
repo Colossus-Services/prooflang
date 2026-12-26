@@ -56,12 +56,14 @@ final class MetaContext {
 
   bool isAssigned(int id) => _assignments.containsKey(id);
 
-  /// The assigned metavariables' ids, in assignment order: what [rollback]
-  /// undoes, last first.
-  final List<int> _assignmentOrder = [];
+  /// The assigned metavariables' ids, and since 0.142.0 the solved level
+  /// variables' names, in assignment order: what [rollback] undoes, last
+  /// first.
+  final List<Object> _assignmentOrder = [];
 
-  /// How many metavariables are assigned: a mark [rollback] returns to.
-  int get assignmentCount => _assignments.length;
+  /// How many metavariables and level variables are assigned: a mark
+  /// [rollback] returns to.
+  int get assignmentCount => _assignmentOrder.length;
 
   void assign(int id, IrTerm value) {
     assert(!isAssigned(id), 'mvar ?m$id assigned twice');
@@ -69,13 +71,87 @@ final class MetaContext {
     _assignmentOrder.add(id);
   }
 
+  /// Solved level variables ([atUse]): name → level, which may mention
+  /// others (since 0.142.0).
+  final Map<String, IrLevel> _levelAssignments = {};
+
+  /// Numbers the uses [atUse] gave level variables of their own.
+  int _nextUse = 0;
+
+  /// [type], a constant's, at one use: its universe parameters flexible
+  /// ([flexibleLevels]); and since 0.142.0 those it states of another
+  /// constant (`Cardinal.mk: (α: Type(u)) → Cardinal.{u}`'s `u`) variables of
+  /// this use alone (`?u#3`, [isLevelVariable]), which the unifier solves:
+  /// what the use's own terms state of that constant depends on it. No type
+  /// had such a parameter before, so other constants' uses are as they were.
+  IrTerm atUse(IrTerm type) {
+    final stated = <String>{};
+    visitTerm(type, (t, _) {
+      if (t is IrConst) {
+        for (final l in t.levels) {
+          stated.addAll(l.parameters);
+        }
+      }
+    });
+    if (stated.isEmpty) return flexibleLevels(type);
+    final use = _nextUse++;
+    return mapLevels(
+      type,
+      (l) => l.replacing(
+        (name) => name.startsWith(flexibleLevelPrefix)
+            ? null
+            : LevelParam(
+                '$flexibleLevelPrefix$name'
+                '${stated.contains(name) ? '$_useMark$use' : ''}',
+              ),
+      ),
+    );
+  }
+
+  /// Solves the level variable [name] as [value], which must not mention it.
+  void assignLevel(String name, IrLevel value) {
+    assert(!_levelAssignments.containsKey(name), '$name solved twice');
+    _levelAssignments[name] = value;
+    _assignmentOrder.add(name);
+  }
+
+  /// [level] with its solved variables replaced by their levels.
+  IrLevel instantiateLevel(IrLevel level) => _levelAssignments.isEmpty
+      ? level
+      : level.replacing((name) {
+          final value = _levelAssignments[name];
+          return value == null ? null : instantiateLevel(value);
+        });
+
+  /// [term] with its solved level variables replaced by their levels. A
+  /// constant with a level still unknown loses them all: stated by nobody,
+  /// they are left for Lean to infer, as an unstated constant's are. For
+  /// what the elaborator stores.
+  IrTerm instantiateLevels(IrTerm term) => mapLevels(
+    term,
+    instantiateLevel,
+    constant: (c) {
+      final levels = [for (final l in c.levels) instantiateLevel(l)];
+      return IrConst(
+        c.ref,
+        levels: levels.any(mentionsFlexibleLevel) ? const [] : levels,
+        span: c.span,
+      );
+    },
+  );
+
   /// Undoes the assignments made since [mark] (an [assignmentCount]), so
   /// [Unifier.unify] tries its next way on the state before a failed one,
   /// as Lean's unifier backtracks (since 0.69.0; before, a failed
   /// attempt's assignments stayed, and stopped the other ways).
   void rollback(int mark) {
     while (_assignmentOrder.length > mark) {
-      _assignments.remove(_assignmentOrder.removeLast());
+      switch (_assignmentOrder.removeLast()) {
+        case final int id:
+          _assignments.remove(id);
+        case final String name:
+          _levelAssignments.remove(name);
+      }
     }
   }
 
@@ -132,6 +208,15 @@ IrTerm _headBeta(IrTerm fn, List<IrTerm> args) {
 /// ([flexibleLevels]): no ProofLang universe name starts with it.
 const flexibleLevelPrefix = '?';
 
+/// Sets off the number of its use in a level variable's name, `?u#3`
+/// ([MetaContext.atUse], since 0.142.0).
+const _useMark = '#';
+
+/// Whether [name] is a level variable the unifier may solve
+/// ([MetaContext.atUse]), not merely a flexible level ([flexibleLevels]).
+bool isLevelVariable(String name) =>
+    name.startsWith(flexibleLevelPrefix) && name.contains(_useMark);
+
 /// [type] (a constant's, at a use) with its level parameters renamed
 /// flexible (`u` to `?u`), so that [Unifier] tells them from the using
 /// declaration's own even when Mathlib names both `u_1`. The elaborator
@@ -145,27 +230,37 @@ IrTerm flexibleLevels(IrTerm type) {
     LevelMax(:final a, :final b) => LevelMax(flex(a), flex(b)),
     _ => l,
   };
-  return transformTerm(type, (t, _) {
-    if (t is IrSort) return IrSort(flex(t.level), span: t.span);
-    return null;
-  });
+  return mapLevels(type, flex);
 }
 
-/// Whether [term] mentions a level renamed by [flexibleLevels]. For the
-/// elaborator's check of what it stores.
-bool hasFlexibleLevel(IrTerm term) {
-  bool flexible(IrLevel l) => switch (l) {
-    LevelParam(:final name) => name.startsWith(flexibleLevelPrefix),
-    LevelSucc(:final of) => flexible(of),
-    LevelMax(:final a, :final b) => flexible(a) || flexible(b),
-    _ => false,
-  };
+/// Whether [level] mentions one renamed by [flexibleLevels] or a level
+/// variable ([MetaContext.atUse]).
+bool mentionsFlexibleLevel(IrLevel level) =>
+    level.parameters.any((name) => name.startsWith(flexibleLevelPrefix));
+
+/// Whether [term] mentions a level [test] holds of, by default one renamed
+/// by [flexibleLevels]. For the elaborator's check of what it stores.
+bool hasFlexibleLevel(
+  IrTerm term, [
+  bool Function(IrLevel level) test = mentionsFlexibleLevel,
+]) {
   var found = false;
   visitTerm(term, (t, _) {
-    if (t is IrSort && flexible(t.level)) found = true;
+    switch (t) {
+      case IrSort(:final level):
+        found = found || test(level);
+      case IrConst(:final levels):
+        found = found || levels.any(test);
+      default:
+    }
   });
   return found;
 }
+
+/// Whether [term] mentions a level variable ([MetaContext.atUse], since
+/// 0.142.0). For the elaborator, which then solves by assignments' types.
+bool hasLevelVariable(IrTerm term) =>
+    hasFlexibleLevel(term, (l) => l.parameters.any(isLevelVariable));
 
 /// Whether [l] is at least 1 whatever its parameters are (`u + 1`,
 /// `max(1, u)`): never `Prop`'s level. For [Unifier._levelsMayUnify].
@@ -236,6 +331,12 @@ final class Unifier {
   /// null: no such operation is read.
   final IrTerm? Function(IrTerm term)? typeOfTerm;
 
+  /// The universe parameters an extern declares (`IrExtern.levelParams`,
+  /// since 0.142.0), empty for any other constant: an unfolding is read at
+  /// the levels the unfolded use states. Supplied by the elaborator; null:
+  /// none is stated.
+  final List<String> Function(ConstRef ref)? levelParamsOf;
+
   /// Whether a local instance other than [root] that Lean's search may take
   /// for [operatorClass] (Lean's `LE`, `LT`, `Min`, `Max`) at [carrier] is
   /// in scope (`o: LinearOrder(α)` beside `l: Lattice(α)`, or a second
@@ -288,6 +389,7 @@ final class Unifier {
     this.projectionOf,
     this.leanNameOf,
     this.typeOfTerm,
+    this.levelParamsOf,
     this.competingInstance,
     this.setOperatorCompetes,
     this.membershipCompetes,
@@ -359,6 +461,46 @@ final class Unifier {
     if (!_flexible(a) && !_flexible(b)) return false;
     if (a.concrete == 0 && _atLeastOne(b)) return false;
     if (b.concrete == 0 && _atLeastOne(a)) return false;
+    return true;
+  }
+
+  /// Whether the levels [a] and [b] are equal, or may be ([_levelsMayUnify]),
+  /// solving a level variable they fix (since 0.142.0, [_solveLevel]). Where
+  /// a solved one then differs from another level, they still may be, as
+  /// before any was solved: this checker rejects no level Lean might take.
+  /// For [unify]'s sorts and stated constants.
+  bool _unifyLevels(IrLevel a, IrLevel b) {
+    final x = meta.instantiateLevel(a);
+    final y = meta.instantiateLevel(b);
+    if (IrLevel.equivalent(x, y)) return true;
+    if (!_levelsMayUnify(x, y)) return _levelsMayUnify(a, b);
+    if (!_solveLevel(x, y)) _solveLevel(y, x);
+    return true;
+  }
+
+  /// Solves [variable], `?u#3 + n` for a level variable, as [level] less `n`,
+  /// the one solution there is; false when it is none, or [level] mentions
+  /// it, is not at least `n`, or has a level never solved (`?u`). For
+  /// [_unifyLevels].
+  bool _solveLevel(IrLevel variable, IrLevel level) {
+    var base = variable;
+    var n = 0;
+    while (base is LevelSucc) {
+      base = base.of;
+      n++;
+    }
+    if (base is! LevelParam || !isLevelVariable(base.name)) return false;
+    final value = level.minus(n);
+    if (value == null) return false;
+    final mentioned = value.parameters;
+    if (mentioned.contains(base.name) ||
+        mentioned.any(
+          (name) =>
+              name.startsWith(flexibleLevelPrefix) && !isLevelVariable(name),
+        )) {
+      return false;
+    }
+    meta.assignLevel(base.name, value);
     return true;
   }
 
@@ -2004,7 +2146,15 @@ final class Unifier {
   bool _structural(IrTerm x, IrTerm y) {
     switch ((x, y)) {
       case (IrSort(level: final l1), IrSort(level: final l2)):
-        return IrLevel.equivalent(l1, l2) || _levelsMayUnify(l1, l2);
+        return _unifyLevels(l1, l2);
+      // A constant at two levels (since 0.142.0). One that states none is at
+      // whichever Lean infers.
+      case (final IrConst a, final IrConst b) when a.ref == b.ref:
+        if (a.levels.length != b.levels.length) return true;
+        for (var i = 0; i < a.levels.length; i++) {
+          if (!_unifyLevels(a.levels[i], b.levels[i])) return false;
+        }
+        return true;
       case (final IrApp a, final IrApp b):
         return unify(a.fn, b.fn) && unify(a.arg, b.arg);
       case (final IrPi a, final IrPi b):
@@ -2163,7 +2313,7 @@ final class Unifier {
     // reduct is kept for [_unfold], which follows on this very term.
     if (args.length >= arity) {
       if (!_isRecursiveUnfolding(head.ref, unfolding)) return head.ref;
-      final reduct = _recursiveReduct(unfolding, args);
+      final reduct = _recursiveReduct(head, unfolding, args);
       if (reduct != null) {
         _recursiveReductResolved = (term: t, reduct: reduct);
         return head.ref;
@@ -2180,17 +2330,29 @@ final class Unifier {
       _recursiveUnfoldingsCache[ref] ??= referencedConstants(unfolding)
           .contains(ref);
 
-  /// A recursive [unfolding] applied to [args], its match reduced at
-  /// them by [matchReduct] (and any further arguments applied to the
+  /// [unfolding], [head]'s, at this use of it: at the levels [head] states
+  /// (since 0.142.0), which are the use's own and so not flexible, or at
+  /// flexible ones ([MetaContext.atUse]). For [_recursiveReduct] and
+  /// [_unfold].
+  IrTerm _atLevelsOf(IrConst head, IrTerm unfolding) => head.levels.isEmpty
+      ? meta.atUse(unfolding)
+      : substituteLevels(
+          unfolding,
+          levelParamsOf?.call(head.ref) ?? const [],
+          head.levels,
+        );
+
+  /// A recursive [unfolding] of [head] applied to [args], its match reduced
+  /// at them by [matchReduct] (and any further arguments applied to the
   /// arm's body), or null when the match does not reduce: what Lean's
   /// unifier unfolds a structurally recursive definition to at a numeral
   /// or a successor (`Nat.iterate f 0 a` to `a`). The elaborator lets
   /// only a `match` mention its extern ([Unifier] docs), and the Lean
   /// backend checks each arm (`split <;> rfl`). For [_unfoldableHead] and
   /// [_unfold].
-  IrTerm? _recursiveReduct(IrTerm unfolding, List<IrTerm> args) {
+  IrTerm? _recursiveReduct(IrConst head, IrTerm unfolding, List<IrTerm> args) {
     final (body, rest) = appSpine(
-      whnf(mkApps(flexibleLevels(unfolding), args)),
+      whnf(mkApps(_atLevelsOf(head, unfolding), args)),
     );
     if (body is! IrMatch) return null;
     final reduct = matchReduct(body, isNat: _isNat, whnf: whnf);
@@ -2282,9 +2444,9 @@ final class Unifier {
     if (_isRecursiveUnfolding(head.ref, unfolding)) {
       final found = _recursiveReductResolved;
       if (found != null && identical(found.term, t)) return found.reduct;
-      return _recursiveReduct(unfolding, args)!;
+      return _recursiveReduct(head, unfolding, args)!;
     }
-    var unfolded = flexibleLevels(unfolding);
+    var unfolded = _atLevelsOf(head, unfolding);
     for (final a in args) {
       unfolded = IrApp(unfolded, a, span: t.span);
     }
@@ -2376,11 +2538,12 @@ final class Unifier {
   }
 
   /// Whether [t], instantiated, is a constant applied to arguments
-  /// (`Fin(2)`, `ℕ` is not one): a type known enough for two numerals at
-  /// it to be compared. For [_structural]'s numerals.
+  /// (`Fin(2)`, `ℕ` is not one), or one at stated levels (since 0.142.0:
+  /// `Ordinal.{u}`, which may be `Ordinal.{?u}`): a type known enough for two
+  /// numerals at it to be compared. For [_structural]'s numerals.
   bool _isConstApplied(IrTerm t) {
     final (head, args) = appSpine(meta.instantiate(t));
-    return head is IrConst && args.isNotEmpty;
+    return head is IrConst && (args.isNotEmpty || head.levels.isNotEmpty);
   }
 
   /// Whether [t] (a call's result type) is a family indexed by `Nat.succ`

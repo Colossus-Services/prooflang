@@ -5,11 +5,8 @@
 @Tags(['lean'])
 library;
 
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:prooflang/src/cli/cli.dart';
-import 'package:prooflang/src/lean/certificate_export.dart';
 import 'package:test/test.dart';
 
 import 'offline_fixture.dart';
@@ -39,11 +36,10 @@ void main() {
         String theorem, {
         required bool localOrder,
       }) async {
-        final source = File('${f.tmp.path}/Off.prooflang')
-          ..writeAsStringSync('module Off\n\n$theorem\n$proof\n');
-        final directory = '${f.tmp.path}/generated/certificate';
         if (localOrder) {
-          final cert = File('$directory/certificate.plcert');
+          final cert = File(
+            '${f.tmp.path}/generated/certificate/certificate.plcert',
+          );
           final lines = cert.readAsLinesSync();
           // `E <id> c <name> …`: the constant of the root namespace, once for
           // each level it is used at.
@@ -74,26 +70,7 @@ void main() {
           lines[integers] = parts.join(' ');
           cert.writeAsStringSync('${lines.join('\n')}\n');
         }
-        final lean = StringBuffer();
-        expect(
-          await runCli(
-            ['compile', source.path],
-            out: lean,
-            err: StringBuffer(),
-          ),
-          0,
-        );
-        final before = (await f.offlineRecords(f.tmp.path))['own']!;
-        final manifestFile = File('$directory/manifest.json');
-        final manifest = jsonDecode(manifestFile.readAsStringSync()) as Map;
-        (manifest['modules'] as Map).updateAll(
-          (_, _) => moduleTextHash(lean.toString()),
-        );
-        (manifest['obligations'] as Map).updateAll(
-          (_, _) => before['obligation'],
-        );
-        manifestFile.writeAsStringSync(jsonEncode(manifest));
-        return (await f.offlineRecords(f.tmp.path))['own']!;
+        return f.restated('module Off\n\n$theorem\n$proof\n', 'own');
       }
 
       test('`≤` at a local order is not the certified `⊆`', () async {

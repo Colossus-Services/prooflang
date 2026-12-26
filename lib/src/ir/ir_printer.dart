@@ -102,8 +102,8 @@ final class IrPrinter {
         return '?m$id';
       case IrHole():
         return '_';
-      case IrConst(:final ref):
-        return ref.name;
+      case IrConst(:final ref, :final levels):
+        return levels.isEmpty ? ref.name : '${ref.name}.{${levels.join(', ')}}';
       case IrApp():
         final (head, allArgs) = appSpine(t);
         final hidden = head is IrConst && implicitArity != null

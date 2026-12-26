@@ -112,6 +112,7 @@ final class ImportPrinter {
       for (final d in m.definitions) d.ref: ?definitionAsFunction(d),
     };
     final leanNames = {for (final e in m.externs) e.ref: e.leanName};
+    final levelParams = {for (final e in m.externs) e.ref: e.levelParams};
     // Which constants' implicit arguments [decl] names: none unless the
     // self-check asked for it, and then those it told, or (null) all.
     bool Function(ConstRef) namesImplicits(IrDecl decl) {
@@ -128,6 +129,7 @@ final class ImportPrinter {
       (ref) => unfoldings[ref],
       (ref) => leanNames[ref] ?? Prelude.byRef(ref)?.leanName,
       namesImplicits(decl),
+      (ref) => levelParams[ref] ?? const [],
     );
   }
 
@@ -281,6 +283,9 @@ final class ImportPrinter {
     return ExternDecl(
       _s,
       _id(e.ref.name),
+      levelParams: e.levelParams.isEmpty
+          ? null
+          : [for (final u in e.levelParams) _id(u)],
       params: e.params.isEmpty ? null : _params(e.params, scope),
       type: _expr(e.type, scope),
       leanName: _leanName(e.leanName),
@@ -431,7 +436,7 @@ final class ImportPrinter {
     Set<int> named = const {},
   }) {
     if (head is! IrConst) return null;
-    final declared = _typeForImplicits(head.ref, scope);
+    final declared = _typeForImplicits(head, scope);
     if (declared == null) return null;
     // A stated instance (`f{i}`, since 0.75.0) fixes the implicits its
     // type mentions, as an explicit argument does: `PreorderToLE{x}`'s
@@ -488,7 +493,7 @@ final class ImportPrinter {
     List<IrTerm> args,
     _Scope scope,
   ) {
-    final declared = _typeForImplicits(ref, scope);
+    final declared = _typeForImplicits(IrConst(ref), scope);
     if (declared == null) return const [];
     final type = _statedAsExplicit(declared, args);
     if (!hasUndeterminedImplicit(type, args.length)) return const [];
@@ -519,14 +524,14 @@ final class ImportPrinter {
     return named;
   }
 
-  /// The type that tells which implicit arguments of [ref] its explicit ones
-  /// leave open: a declared constant's, or a big operator's (since 0.132.0:
+  /// The type that tells which implicit arguments of [head] its explicit ones
+  /// leave open: a declared constant's at this use, or a big operator's (since 0.132.0:
   /// `finsetSum(s)` without its function does not tell what it sums). The
   /// prelude's other entries are written bare, as before. For [_ascribed]
   /// and [_namedImplicits].
-  static IrTerm? _typeForImplicits(ConstRef ref, _Scope scope) =>
-      scope.declaredType(ref) ??
-      (Prelude.isBigOperator(ref) ? Prelude.byRef(ref)!.type : null);
+  static IrTerm? _typeForImplicits(IrConst head, _Scope scope) =>
+      scope.typeAtUse(head) ??
+      (Prelude.isBigOperator(head.ref) ? Prelude.byRef(head.ref)!.type : null);
 
   /// Whether [type] is a class applied (an extern class's, or the
   /// prelude's): a parameter of it is one whose hole the importer leaves
@@ -863,7 +868,7 @@ final class ImportPrinter {
         // (since 0.82.0): `EqRec{motive := λ b, h ↦ C(b)}(c, h)`.
         final motive = head is IrConst ? _motive(head.ref, args, scope) : null;
         var implicits = head is IrConst && stated.isNotEmpty && shown.isEmpty
-            ? _implicitsStatedOtherwise(head.ref, args, scope)
+            ? _implicitsStatedOtherwise(head, args, scope)
             : const <NamedArgument>[];
         if (head is IrConst && stated.isNotEmpty && implicits.isEmpty) {
           implicits = _untoldClassImplicits(head.ref, args, scope);
@@ -1229,7 +1234,7 @@ final class ImportPrinter {
     // The cheap test first: the parameter's type is computed (through every
     // earlier parameter) only when it mentions an implicit.
     if (!_mentionsImplicitBefore(type.binder.type, infos)) return printed;
-    final parameter = _parameterTypeAt(head.ref, args, i, scope);
+    final parameter = _parameterTypeAt(head, args, i, scope);
     if (parameter != null && !_mentionsHole(parameter)) {
       final (parameterHead, _) = appSpine(parameter);
       // Since 0.103.0 also where the argument's declared type mentions a
@@ -1257,16 +1262,16 @@ final class ImportPrinter {
     return printed;
   }
 
-  /// [ref]'s parameter [i]'s type at [args] (its earlier parameters given
+  /// [head]'s parameter [i]'s type at [args] (its earlier parameters given
   /// their values), β-reduced; null when its declared type has no such
   /// parameter. For [_argument].
   IrTerm? _parameterTypeAt(
-    ConstRef ref,
+    IrConst head,
     List<IrTerm> args,
     int i,
     _Scope scope,
   ) {
-    var type = scope.declaredType(ref) ?? Prelude.byRef(ref)?.type;
+    var type = scope.typeAtUse(head) ?? Prelude.byRef(head.ref)?.type;
     for (var k = 0; k < i; k++) {
       // A family at an argument is a Π once reduced, as in [_ascribed].
       if (type != null && type is! IrPi) type = betaReduce(type);
@@ -1309,8 +1314,7 @@ final class ImportPrinter {
   /// only its length. For [_argument].
   bool _declaredOtherwise(IrTerm value, IrTerm argument, _Scope scope) {
     final declared = _declaredTypeAt(argument, scope);
-    return declared != null &&
-        Canonical.term(declared) != Canonical.term(value);
+    return declared != null && _differ(declared, value);
   }
 
   /// The declared type of [argument], a constant applied, at its arguments,
@@ -1319,7 +1323,7 @@ final class ImportPrinter {
   IrTerm? _declaredTypeAt(IrTerm argument, _Scope scope) {
     final (head, args) = appSpine(argument);
     if (head is! IrConst) return null;
-    return _typeApplied(scope.declaredType(head.ref), args);
+    return _typeApplied(scope.typeAtUse(head), args);
   }
 
   /// The type of a term of [type], a function's, applied to [args],
@@ -1365,10 +1369,18 @@ final class ImportPrinter {
     }
 
     return (mentionsSynonym(parameter) || mentionsSynonym(declared)) &&
-        Canonical.term(parameter) != Canonical.term(declared);
+        _differ(parameter, declared);
   }
 
-  /// The implicit arguments of [ref]'s application to [args], one of
+  /// Whether the types [a] and [b] are not one, compared canonically (up to
+  /// bound names) and, since 0.142.0, whatever levels their constants state:
+  /// one read off a use that states none has none. For [_declaredOtherwise]
+  /// and [_synonymDeclaredOtherwise].
+  static bool _differ(IrTerm a, IrTerm b) =>
+      Canonical.term(withoutConstantLevels(a)) !=
+      Canonical.term(withoutConstantLevels(b));
+
+  /// The implicit arguments of [head]'s application to [args], one of
   /// implicit and instance arguments only, when an instance it states is
   /// declared at another type than Lean's term has (since 0.134.0):
   /// `atTop{SubtypePreorder(…), α := SetElem(SetIci(a))}`, whose instance
@@ -1377,11 +1389,11 @@ final class ImportPrinter {
   /// and as [_namedImplicits] where one has no spelling. For [_expr]'s
   /// applications.
   List<NamedArgument> _implicitsStatedOtherwise(
-    ConstRef ref,
+    IrConst head,
     List<IrTerm> args,
     _Scope scope,
   ) {
-    var type = scope.declaredType(ref) ?? Prelude.byRef(ref)?.type;
+    var type = scope.declaredType(head.ref) ?? Prelude.byRef(head.ref)?.type;
     final named = <NamedArgument>[];
     var differs = false;
     for (var i = 0; i < args.length; i++) {
@@ -1389,7 +1401,7 @@ final class ImportPrinter {
       final b = type.binder;
       if (b.info == BinderInfo.instance) {
         if (args[i] is! IrHole) {
-          final parameter = _parameterTypeAt(ref, args, i, scope);
+          final parameter = _parameterTypeAt(head, args, i, scope);
           differs |=
               parameter != null &&
               _declaredOtherwise(parameter, args[i], scope);
@@ -1533,10 +1545,17 @@ final class ImportPrinter {
   /// [head], the head of an application, as its callee: a constant by its
   /// name (an operator's form at an instance by the operator's, `le`,
   /// `max`, which reads back as it with braces), unchecked for a motive
-  /// (its application states it, [_motive]); anything else as itself.
-  Expr _callee(IrTerm head, _Scope scope) => head is IrConst
-      ? NameExpr(_s, _writtenNames[head.ref] ?? head.ref.name)
-      : _expr(head, scope);
+  /// (its application states it, [_motive]) and at the levels it states
+  /// (`Cardinal.{u}`, since 0.142.0); anything else as itself.
+  Expr _callee(IrTerm head, _Scope scope) {
+    if (head is! IrConst) return _expr(head, scope);
+    final name = NameExpr(_s, _writtenNames[head.ref] ?? head.ref.name);
+    return head.levels.isEmpty
+        ? name
+        : UniverseLevelsExpr(_s, name, [
+            for (final l in head.levels) _levelExpr(l),
+          ]);
+  }
 
   /// [head] applied to [args] written in groups (since 0.80.0), when one
   /// of its given instances (not a hole) comes after an explicit argument:
@@ -1890,6 +1909,10 @@ final class _Scope {
   /// [ImportPrinter._implicitsToName].
   final bool Function(ConstRef ref) namesImplicits;
 
+  /// The universe parameters an extern of the module declares (since
+  /// 0.142.0); empty for any other constant. For [typeAtUse].
+  final List<String> Function(ConstRef ref) levelParams;
+
   _Scope(
     this.hiddenParameters,
     this.declaredType,
@@ -1897,7 +1920,8 @@ final class _Scope {
     this.isSynonym,
     this.unfolding,
     this.leanNameOf,
-    this.namesImplicits, [
+    this.namesImplicits,
+    this.levelParams, [
     List<String>? names,
     List<IrTerm>? types,
   ]) : _names = names ?? [],
@@ -1929,9 +1953,20 @@ final class _Scope {
     unfolding,
     leanNameOf,
     namesImplicits,
+    levelParams,
     [..._names],
     [..._types],
   );
+
+  /// [constant]'s [declaredType] at the levels this use of it has
+  /// ([typeAtStatedLevels], since 0.142.0): what is written of it, or compared
+  /// with another type, is at the use.
+  IrTerm? typeAtUse(IrConst constant) {
+    final type = declaredType(constant.ref);
+    return type == null
+        ? null
+        : typeAtStatedLevels(type, levelParams(constant.ref), constant);
+  }
 
   String nameOf(int index) => _names[_names.length - 1 - index];
 

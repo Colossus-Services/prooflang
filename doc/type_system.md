@@ -266,8 +266,21 @@ concrete levels are numbers).
   variable (any name, in its own namespace, so `u` never clashes with a
   term `u`), a natural, `l + n`, or `max(a, b)`. A declaration's universe
   variables are the ones it uses.
+- **Equality** (exact since 0.142.0). Two levels are equal when they are at
+  every value of their variables: `max(u, v) + 1` is `max(v + 1, u + 1)`, and
+  `max(1, u + 1)` is `u + 1`.
+- **A constant's levels** (since 0.142.0). An extern may declare its universe
+  parameters, and a use then states them, `Cardinal.{u}`
+  (`language_spec.md` §4). Stated levels are those of its type, and unify
+  with another use's; where a use states none, unification solves them where
+  it can, and does not compare what it cannot: Lean decides.
 - **Generated Lean.** The module declares `universe u v` for every variable
-  it uses, and prints `Type u` and `Sort (max u v)`.
-- **Importer.** Lean's `imax a b` has no ProofLang spelling. It imports
-  only when concrete, since `imax u 0` is `0` while `max u 0` is `u`. A
-  declaration with a non-concrete `imax` is reported, not approximated.
+  it uses, and prints `Type u` and `Sort (max u v)`, and a constant's stated
+  levels, `Cardinal.{u}`.
+- **Importer.** It states the levels of a constant whose parameters do not fix
+  them all (`Cardinal.{u}`, `Small.{w, v}`, `Cardinal.lift.{v, u}`), and those
+  of a function used without the argument that would, as the `pred` in
+  `Surjective(pred.{u})`. Every other constant is written without. Lean's
+  `imax a b` has no ProofLang spelling. It imports only when concrete, since
+  `imax u 0` is `0` while `max u 0` is `u`. A declaration with a non-concrete
+  `imax` is reported, not approximated.

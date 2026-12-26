@@ -215,6 +215,23 @@ final class InstanceArgsExpr extends Expr {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitInstanceArgs(this);
 }
 
+/// `Cardinal.{u}` (since 0.142.0): a constant at stated universe levels, in
+/// Lean's spelling. Each of [levels] is a level as `Type(…)` takes one: `u`,
+/// `0`, `u + 1` or `max(u, v)`.
+final class UniverseLevelsExpr extends Expr {
+  final Expr target;
+  final List<Expr> levels;
+
+  UniverseLevelsExpr(super.span, this.target, List<Expr> levels)
+    : levels = _frozen(levels);
+
+  @override
+  Map<String, Object?> get fields => {'target': target, 'levels': levels};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitUniverseLevels(this);
+}
+
 /// `a[i]`.
 final class IndexExpr extends Expr {
   final Expr target;

@@ -277,8 +277,8 @@ void main() {
     expect(outcome.source, contains('FooNear(p)'));
   });
 
-  test('a constant whose type does not mention a universe is refused', () {
-    // class Foo.Small.{w} (α : Type) : Prop.
+  test('a constant whose type does not mention a universe states it', () {
+    // class Foo.Small.{w} (α : Type) : Prop. Refused before 0.142.0.
     final m = convert(
       decl(
         'Foo.t',
@@ -308,12 +308,14 @@ void main() {
         ),
       ],
     );
-    expect(m.theorems, isEmpty);
+    expect(m.problems, isEmpty);
+    final outcome = importAndCheck(m);
+    expect(outcome.mismatches, isEmpty, reason: outcome.source);
     expect(
-      '${m.problems.single}',
-      contains(
-        'Foo.Small has the universe level w, which its type does not '
-        'mention',
+      outcome.source,
+      allOf(
+        contains('extern FooSmall.{w}(α: Type) → Prop = Foo.Small'),
+        contains('FooSmall.{w}(α)'),
       ),
     );
   });

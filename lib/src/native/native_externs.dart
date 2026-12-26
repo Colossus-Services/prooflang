@@ -71,14 +71,19 @@ int implicitLeadingBinders(Expr type) {
 }
 
 /// `Set(ℝ) → ℝ`, as an extern declares it: one parameter, a set of reals.
+/// Not one whose uses may state levels (since 0.142.0): this instance is at
+/// the levels ℝ has, whatever a use states.
 bool _setOfRealsToReal(IrExtern e) =>
+    e.levelParams.isEmpty &&
     e.params.length == 1 &&
     e.params.single.binder.type == IrApp(Prelude.set.term, Prelude.real.term) &&
     e.type == Prelude.real.term;
 
 /// `(ℕ → ℝ) → ℝ`, as an extern declares it: one parameter, a real
-/// sequence (`⨆ n, u n` of `extern SupSeq(u: ℕ → ℝ) → ℝ = iSup`).
+/// sequence (`⨆ n, u n` of `extern SupSeq(u: ℕ → ℝ) → ℝ = iSup`). Not one
+/// whose uses may state levels, as [_setOfRealsToReal].
 bool _sequenceToReal(IrExtern e) {
+  if (e.levelParams.isNotEmpty) return false;
   if (e.params.length != 1 || e.type != Prelude.real.term) return false;
   final t = e.params.single.binder.type;
   return t is IrPi &&

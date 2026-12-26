@@ -1282,17 +1282,32 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - In Lean, an argument shown at what its type synonym unfolds to is given the
   synonym too, where the synonym is one of its implicit arguments.
 
+**Done in 0.142.0:**
+- The 289th to 311th modules: 11 on cardinals and 7 on ordinals of
+  `SetTheory`, `Logic.Small` (2) and `LinearAlgebra.Dimension` (3). 38305
+  theorems across 311 modules, 1937 more, and 645 definitions, 10 more: 25 in
+  the new modules, while 15 of the earlier ones are now externs.
+- An extern declares its universe parameters, `extern Small.{w, v}(…)`, and a
+  use states them, `Small.{w, v}(α)` (`language_spec.md` §4). They are part of
+  the semantic hash; what states none keeps its own.
+- The importer states them for a constant whose parameters do not fix them
+  all, and where a function is given without the argument that would.
+- `verify --offline` compares the levels a source states. The native prover
+  leaves what declares them to Lean.
+- Two levels are compared exactly, whatever their spelling.
+
 **Remaining:**
 - a type or a carrier Lean sees through by unfolding a Mathlib definition is
   refused: a coset space `α ⧸ s` as the `Quotient` it is
   (`GroupTheory.Coset.Basic`), a subalgebra's elements as those of its
   subsemiring (`Subalgebra.copy_toSubsemiring`), a quotient by an ideal of a
   quotient at another spelling of its ring (`DoubleQuot`)
-- a constant with a universe its type does not mention (`Small.{w}`,
-  `UnivLE.{u, v}`) has no spelling, as ProofLang states no universe level of
-  a constant. For the same reason Lean rejects the imports of
-  `SetTheory.Cardinal.Basic` and `SetTheory.Ordinal.Basic`, which are not in
-  the suite
+- a ProofLang definition declares no universe levels (only an extern does), so
+  `import-lean` writes one that needs them, as `Cardinal.lift`, as an extern
+  that unfolds to its body
+- an instance an `∃` binds is not one for the statement under it (`∃ _:
+  Fintype(α): Fintype.card α = n`, `Cardinal.mk_eq_nat_iff_fintype`), which is
+  refused
 - a cast into a quotient ring, or into an `AddMonoidAlgebra`, is refused
 - a statement Lean reads by unfolding a homomorphism's coercion (`↑(g.comp f)
   x` as `g (f x)`, or a submodule's `comap` along a composition) is refused:
@@ -1422,10 +1437,6 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `Data.Set.Image` (Done in 0.90.0)
 - `imax` levels that do not reduce (none refused in the suite, measured
   in 0.114.0)
-- an extern theorem whose universe level its use loses (`ULift.down_up`
-  cited in a definition's body): ProofLang constants carry no levels. A
-  module's own such theorem imports since 0.97.0; no module of the suite,
-  nor `Order.Hom.Basic`, refused one for it when measured in 0.97.0
 - fidelity levels 1 and 4
 
 The importer is built in this order:

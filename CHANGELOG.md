@@ -1,3 +1,35 @@
+## 0.142.0
+
+Universe levels a statement needs can be stated, which opens cardinals and
+ordinals: the 289th to 311th modules, 38305 theorems across 311 modules (36368
+across 288), each verified by Lean, and 645 definitions (635). The new ones
+are on cardinals, ordinals, small types and the dimension of a module.
+
+- **Universe levels can be stated**, as in Lean: `Cardinal.{u}`,
+  `Small.{w, v}(α)`. An extern declares its universe parameters, in Lean's
+  order, `extern Small.{w, v}(α: Type(v)) → Prop = Small`, and a use of it
+  then states all of them, or none. The levels are part of the statement.
+  Existing sources mean what they did, and keep their semantic hashes.
+  Levels stated wrongly are the new error `PL2021`.
+- **`import-lean` states the levels Lean may not find**: those of a constant
+  whose parameters do not fix them all (`Cardinal.{u}`,
+  `Cardinal.lift.{v, u}`), and of a function given without the argument that
+  would (`Surjective(OrdinalPred.{u})`). A declaration about a constant with a
+  universe its type does not mention, as `Small.{w}`, was refused, and Lean
+  rejected the imports of cardinals and ordinals.
+- **33 of the 288 earlier imports are written differently**, those that
+  mention such a constant (`ULift`, `PUnit`). 15 of their definitions
+  (`Equiv.equivPUnit`) are now externs that unfold to the same body, as a
+  ProofLang definition declares no levels. No theorem is lost, and
+  `Module.Finite.shrink` is new.
+- **`verify --offline` compares the levels a source states** with the
+  certificate's. A level left out is not compared, as before.
+- **The native prover proves nothing about an extern that declares its
+  levels**: that needs Lean.
+- **Two universe levels are equal when they are at every value of their
+  variables**: `max(u, v) + 1` is `max(u + 1, v + 1)`. Some such pairs were a
+  type error.
+
 ## 0.141.0
 
 Analysis: the 259th to 288th modules, 36368 theorems across 288 modules (31467

@@ -338,9 +338,17 @@ final class LeanToIr {
   final Map<String, ({String constructor, int params, int field})>
   knownLeanProjections;
 
+  /// The universe parameters the project's externs declare, by Lean name
+  /// (since 0.142.0), for offline verification: an extern made here then
+  /// declares just those, each of its uses stating every level, whatever the
+  /// source leaves out. Null for an import, which decides itself
+  /// ([_statedLevelParams]).
+  final Map<String, List<String>>? knownLevelParams;
+
   LeanToIr(
     this.export, {
     required this.module,
+    this.knownLevelParams,
     this.knownConstants = const {},
     this.knownHash,
     this.knownInstancePositions,
@@ -394,6 +402,11 @@ final class LeanToIr {
     // as the elaborator's hash has it once the extern states its clause.
     projectionOf: _projectionInfo,
   );
+
+  /// The semantic hash of [decl], whose constants [convert] made or knew. For
+  /// offline verification, which changes a converted declaration before it
+  /// compares it (since 0.142.0).
+  String hashDecl(IrDecl decl) => _hasher.hashDecl(decl);
 
   /// [ref]'s projection as the hasher reads it: what [_projection] would
   /// state for its extern now. A term holding a projection's redex holds
@@ -608,9 +621,13 @@ final class LeanToIr {
         // `Complementeds.instBoundedOrder : BoundedOrder (Complementeds α)`):
         // the reprint's copy would be another constant, at whose types
         // Lean's search finds none of them.
+        // So is one whose uses must state its levels (since 0.142.0,
+        // [_statedLevelParams]: `Cardinal.aleph0.{u} : Cardinal.{u}`), which
+        // only an extern declares.
         final asExtern =
             opaqueDefinitions.contains(d.name) ||
             instanceKeyed.contains(d.name) ||
+            (knownLevelParams == null && _statedLevelParams(d).isNotEmpty) ||
             (d.reducible &&
                 !_leanConstantNames(d.type).any(
                   // A keyed definition counts as the definition it was
@@ -695,6 +712,7 @@ final class LeanToIr {
                   isClass: _classExterns.contains(e.ref),
                   value: unfoldings[e.ref],
                   projection: projections[e.ref],
+                  levelParams: e.levelParams,
                   span: e.span,
                 )
               : e,
@@ -2107,16 +2125,49 @@ final class LeanToIr {
     // With two such levels, the statement may keep one and lose the other
     // (`AlgHom.ulift_apply`'s: `ULift(S)`'s stays, the ring's goes), so
     // after both at `0`, each alone is tried (since 0.137.0).
+    String atLevels(String Function(String parameter) level) =>
+        'exact @_root_.${d.name}.{${d.levelParams.map(level).join(', ')}}'
+        '$arguments';
+    // A statement that states levels (`Cardinal.{max(u, v)}`, since 0.142.0)
+    // is cited at them, by name: left to Lean, `max ?u ?v =?= max u v` does
+    // not say which is which, and it gives up. A level the statement does not
+    // keep is left as below.
+    final mentioned = <String>{};
+    var statesLevels = false;
+    for (final t in [for (final e in context) e.binder.type, statement]) {
+      mapLevels(
+        t,
+        (l) {
+          mentioned.addAll(l.parameters);
+          return l;
+        },
+        constant: (c) {
+          statesLevels = true;
+          for (final l in c.levels) {
+            mentioned.addAll(l.parameters);
+          }
+          return c;
+        },
+      );
+    }
     final proof = [
+      if (statesLevels && d.levelParams.isNotEmpty)
+        atLevels(
+          (u) => mentioned.contains(u)
+              ? u
+              : undetermined.contains(u)
+              ? '0'
+              : '_',
+        ),
       if (undetermined.isNotEmpty)
         for (final zero in [
           undetermined,
           if (undetermined.length > 1)
             for (final u in undetermined) {u},
         ])
-          'exact @_root_.${d.name}.{${d.levelParams.map((u) => zero.contains(u) ? '0' : '_').join(', ')}}$arguments',
+          atLevels((u) => zero.contains(u) ? '0' : '_'),
       cite,
-    ].join(' | ');
+    ];
     return IrTheorem(
       ref,
       context: context,
@@ -2126,7 +2177,9 @@ final class LeanToIr {
       // `_root_.`: the generated theorem lives in the module's namespace and
       // may share the original's last name segment, which would otherwise
       // resolve to itself (Lean then reports a non-terminating recursion).
-      proof: IrTacticProof(undetermined.isEmpty ? proof : 'first | $proof'),
+      proof: IrTacticProof(
+        proof.length == 1 ? cite : 'first | ${proof.join(' | ')}',
+      ),
     );
   }
 
@@ -2824,48 +2877,13 @@ final class LeanToIr {
     // with every argument (`@Eq.rec α a m …`); `motiveParameter`. It was
     // refused before (since 0.52.0 its type printed, but no use
     // elaborated).
-    // A ProofLang constant carries no universe levels: Lean infers each of
-    // its levels, from the sorts ProofLang prints (its parameters' `{α:
-    // Type(s)}`, its type's `LinOrd → Type(u + 1)`) or from where it is
-    // used. A theorem's level only constants' level arguments mention
-    // (`ULift.down_up.{r, s} : ULift.down.{r} (ULift.up.{r} a) = a`) its
-    // use may not fix: Lean reduces the statement to `a = a`, losing `r`,
-    // and the generated Lean is left with a universe metavariable (since
-    // 0.65.0, when `Equiv.ulift`'s definition first imported; it failed
-    // the module). Other constants' such levels (`PUnit.unit.{u}`) their
-    // use fixes (`a: PUnit` beside it), as before.
-    // An explicit parameter's type fixes its levels however it mentions
-    // them (`(a b : PUnit.{u})`: the arguments at each use have them).
-    // The module's own theorems cite theirs at such a level instead (since
-    // 0.97.0, [_theorem]); an extern's uses are ProofLang terms, where no
-    // level can be stated.
-    // A level nothing at all in the type mentions (since 0.138.0:
-    // `Small.{w, v} (α : Type v) : Prop`, "equivalent to a type in `Type
-    // w`") no use fixes, whatever the constant's kind, and `Small(α)` does
-    // not say which is meant. The extern's own signature check failed in
-    // Lean, and its module with it.
-    final mentioned = <String>{};
-    _collectLevelParams(c.type, mentioned, constants: true);
-    for (final u in c.levelParams) {
-      if (!mentioned.contains(u)) {
-        throw _Unsupported(
-          '$lean has the universe level $u, which its type does not mention',
-        );
-      }
-    }
-    if (c.kind == 'theorem') {
-      for (final u in _undeterminedLevels(c.type, c.levelParams)) {
-        throw _Unsupported(
-          '$lean has the universe level $u, which no sort in its type '
-          'determines',
-        );
-      }
-      if (_tiedLevel(c.type) case (:final constant, :final level)?) {
-        throw _Unsupported(
-          '$lean uses $constant at the universe $level, which its ProofLang '
-          'form does not state',
-        );
-      }
+    final levelParams = knownLevelParams != null
+        ? knownLevelParams![lean] ?? const <String>[]
+        : _usedUnfixedResolved.contains(lean)
+        ? c.levelParams
+        : _statedLevelParams(c);
+    for (final u in levelParams) {
+      if (!isProofLangIdentifier(u)) throw _Unsupported('the universe name $u');
     }
     final scope = _Scope();
     final params = <IrContextEntry>[];
@@ -2939,6 +2957,7 @@ final class LeanToIr {
       type: result,
       leanName: lean,
       leanModule: c.module,
+      levelParams: levelParams,
     );
     _externs.add(ext);
     _externByRef[ref] = ext;
@@ -2955,6 +2974,124 @@ final class LeanToIr {
     // so every declaration reads its binders alike (since 0.60.0).
     if (_instanceClassesResolved.contains(lean)) _classExterns.add(ref);
     return ref;
+  }
+
+  /// The universe parameters the extern of [c] declares (since 0.142.0), each
+  /// of its uses then stating a level for every one: all of [c]'s, in Lean's
+  /// order, when a use would leave one for Lean to find where it may not;
+  /// none otherwise, Lean inferring them from the sorts ProofLang prints or
+  /// from where the constant is used, as before.
+  ///
+  /// One is needed for
+  /// - a level [c]'s type does not mention (`Small.{w, v} (α : Type v) :
+  ///   Prop`, "equivalent to a type in `Type w`"): `Small(α)` does not say
+  ///   which is meant;
+  /// - one no parameter's type fixes ([_fixedLevels]): `Cardinal.{u} : Type
+  ///   (u + 1)`, `Cardinal.lift.{v, u} (c : Cardinal.{u}) :
+  ///   Cardinal.{max u v}`. Between two such constants Lean is left with
+  ///   `max ?u ?v =?= max u v`, "stuck at solving universe constraint";
+  /// - a theorem's level that Lean loses when it reduces the statement
+  ///   ([_undeterminedLevels]), or that ties a constant's to a sort
+  ///   ([_tiedLevel]). What used such a theorem was refused before.
+  ///
+  /// For [_newExtern], the uses ([_term]) and [convert]'s definitions.
+  List<String> _statedLevelParams(LeanDecl c) =>
+      _statedLevelParamsCache[c.name] ??= () {
+        final needed = c.kind == 'theorem'
+            ? _undeterminedLevels(c.type, c.levelParams).isNotEmpty ||
+                  _tiedLevel(c.type) != null ||
+                  !_mentionsEveryLevel(c)
+            : !_fixedLevels(c.type).containsAll(c.levelParams);
+        return needed ? c.levelParams : const <String>[];
+      }();
+
+  /// [_statedLevelParams] by Lean name: asked at every use of a constant, and
+  /// each answer walks its whole type.
+  final Map<String, List<String>> _statedLevelParamsCache = {};
+
+  /// Whether a use of [c] given [arguments] arguments leaves out one that
+  /// would fix a level of its result (since 0.142.0): `Function.Surjective
+  /// Ordinal.pred`, whose `Ordinal.{u}` only an argument of `pred` fixes. For
+  /// [_usedUnfixedResolved] and the uses ([_term]), which then state it. Only
+  /// where [c]'s type is of a constant that states its levels: another's use
+  /// (`Surjective id`) is as it was.
+  bool _leavesLevelUnfixed(LeanDecl c, int arguments) {
+    if (c.levelParams.isEmpty || c.type is! LeanPi) return false;
+    if (_fixedLevels(
+      c.type,
+      parameters: arguments,
+    ).containsAll(c.levelParams)) {
+      return false;
+    }
+    return _leanConstantNames(c.type).any((name) {
+      final mentioned = export.constants[name];
+      return mentioned != null && _statedLevelParams(mentioned).isNotEmpty;
+    });
+  }
+
+  /// The Lean constants with a use that leaves a level unfixed
+  /// ([_leavesLevelUnfixed]) anywhere in the export's declarations: their
+  /// externs declare their levels, for those uses to state. Resolved once,
+  /// before any declaration is converted, so an extern does not depend on
+  /// which use made it. For [_newExtern].
+  late final Set<String> _usedUnfixedResolved = () {
+    final names = <String>{};
+    // [arguments] is how many [e] is applied to.
+    void walk(LeanExpr e, [int arguments = 0]) {
+      switch (e) {
+        case LeanConst(:final name):
+          final c = export.constants[name];
+          if (c != null &&
+              !names.contains(name) &&
+              _leavesLevelUnfixed(c, arguments)) {
+            names.add(name);
+          }
+        case LeanApp(:final fn, :final arg):
+          walk(fn, arguments + 1);
+          walk(arg);
+        case LeanPi(:final type, :final body) ||
+            LeanLam(:final type, :final body):
+          walk(type);
+          walk(body);
+        case LeanLet(:final type, :final value, :final body):
+          walk(type);
+          walk(value);
+          walk(body);
+        case LeanProj(:final target):
+          walk(target);
+        default:
+      }
+    }
+
+    for (final d in export.declarations) {
+      walk(d.type);
+      if (d.value case final v?) walk(v);
+    }
+    return names;
+  }();
+
+  /// Whether [c]'s type mentions each of its universe parameters. For
+  /// [_statedLevelParams].
+  static bool _mentionsEveryLevel(LeanDecl c) {
+    final mentioned = <String>{};
+    _collectLevelParams(c.type, mentioned, constants: true);
+    return mentioned.containsAll(c.levelParams);
+  }
+
+  /// The universe parameters the parameters of a constant of type [type] fix
+  /// at a use: those that are, up to a successor, the level of a sort or of a
+  /// constant in a parameter's type (`Type u`, `Cardinal.{u}`). Not one only
+  /// inside a `max`, which another level may hide. With [parameters], those
+  /// of that many first ones. For [_statedLevelParams] and
+  /// [_leavesLevelUnfixed].
+  static Set<String> _fixedLevels(LeanExpr type, {int? parameters}) {
+    final fixed = <String>{};
+    var i = 0;
+    for (var t = type; t is LeanPi; t = t.body) {
+      if (parameters != null && i++ >= parameters) break;
+      _collectLevelParams(t.type, fixed, constants: true, solvable: true);
+    }
+    return fixed;
   }
 
   /// A constant the theorem's statement [type] uses at a universe that the
@@ -3048,16 +3185,19 @@ final class LeanToIr {
   }
 
   /// Adds the universe level parameters [e]'s sorts mention to [out], and
-  /// with [constants] its constants' level arguments too (which ProofLang
-  /// does not print). For [_extern]'s check that Lean can infer every
-  /// level of a theorem.
+  /// with [constants] its constants' level arguments too. With [solvable],
+  /// not those inside a `max` or an `imax`, which it does not determine. For
+  /// [_statedLevelParams], what Lean can infer at a use.
   static void _collectLevelParams(
     LeanExpr e,
     Set<String> out, {
     required bool constants,
+    bool solvable = false,
   }) {
     void level(LeanLevel l) {
       switch (l) {
+        case LeanLevelMax() || LeanLevelIMax() when solvable:
+          break;
         case LeanLevelParam(:final name):
           out.add(name);
         case LeanLevelSucc(:final of):
@@ -3805,7 +3945,22 @@ final class LeanToIr {
       if (aligned != null) return aligned;
     }
     final ref = known ?? std?.ref ?? definition ?? _extern(head.name);
-    IrTerm fn = IrConst(ref);
+    // At its levels, where its extern declares them for every use or this
+    // one needs them (since 0.142.0).
+    final declared = export.constants[head.name];
+    final states =
+        (_externByRef[ref]?.levelParams.isNotEmpty ?? false) &&
+        (knownLevelParams != null ||
+            declared == null ||
+            _statedLevelParams(declared).isNotEmpty ||
+            _leavesLevelUnfixed(declared, args.length));
+    IrTerm fn = IrConst(
+      ref,
+      levels: [
+        if (states)
+          for (final l in head.levels) _level(l),
+      ],
+    );
     // A known extern of a polymorphic constant (`extern Sup = sSup`, since
     // 0.36.0, is `@SupSet.sSup ℝ Real.instSupSet S`): its implicit leading
     // arguments are not ProofLang's, and must be exactly the expected ones.

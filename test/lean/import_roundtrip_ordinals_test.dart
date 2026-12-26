@@ -1,0 +1,31 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@Tags(['lean'])
+@TestOn('vm')
+library;
+
+import 'package:test/test.dart';
+
+import 'roundtrip_suite.dart';
+
+/// The round trip ([roundTripSuite]) of the modules on ordinals, added in
+/// 0.142.0, which states universe levels (`Ordinal.{u}`).
+void main() {
+  roundTripSuite(const {
+    // 14 refused: an `inferInstance` whose class cannot be named (7),
+    // `liftOnWellOrder` and its lemma, applied to an implicit argument no
+    // explicit one follows, and 5 that read back with another meaning.
+    'Mathlib.SetTheory.Ordinal.Basic': (theorems: 195, definitions: 2),
+    // 2 refused: `enum_succ_eq_top`, at such an `inferInstance`, and
+    // `limitRecOn_succ`, which reads `succ o` as `o + 1`.
+    'Mathlib.SetTheory.Ordinal.Arithmetic': (theorems: 171, definitions: 0),
+    // None refused.
+    'Mathlib.SetTheory.Ordinal.Exponential': (theorems: 80, definitions: 1),
+    'Mathlib.SetTheory.Ordinal.FixedPoint': (theorems: 71, definitions: 3),
+    'Mathlib.SetTheory.Ordinal.Principal': (theorems: 59, definitions: 1),
+    'Mathlib.SetTheory.Ordinal.Family': (theorems: 42, definitions: 0),
+    'Mathlib.SetTheory.Ordinal.Topology': (theorems: 15, definitions: 2),
+  });
+}
