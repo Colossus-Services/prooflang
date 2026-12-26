@@ -2475,8 +2475,42 @@ final class _ModuleWriter {
   /// [hiddenArguments], [LeanCodegen.unfoldingOf]). For [_term]'s
   /// applications of a local.
   bool _hidesArgument(IrTerm? type, int count) =>
-      type != null &&
-      hiddenArguments(type, count, gen.unfoldingOf).contains(true);
+      type != null && _hiddenArguments(type, count).contains(true);
+
+  /// [hiddenArguments] with this generator's constants. For [_hidesArgument],
+  /// and [_term]'s constants applied past their parameters.
+  List<bool> _hiddenArguments(IrTerm type, int count) => hiddenArguments(
+    type,
+    count,
+    gen.unfoldingOf,
+    leanNameOf: (ref) =>
+        gen.externOf(ref)?.leanName ?? Prelude.byRef(ref)?.leanName,
+  );
+
+  /// The type of the field [projection] reads (since 0.140.0), at its
+  /// structure's arguments where the target's type tells them, else at holes
+  /// (which binders it hides is then still told, but for a `≤` at a parameter);
+  /// null when the structure is not known. For [_term]'s applied fields.
+  IrTerm? _projectionType(IrProj projection, _Scope s) {
+    final IrProj(:structure, :field, :target) = projection;
+    final declared = gen.structureOf(structure);
+    if (declared == null) return null;
+    final targetType = target is IrProj
+        ? _projectionType(target, s)
+        : _leanTypeOf(target, s);
+    final (head, args) = appSpine(targetType ?? const IrHole());
+    final values = <IrTerm>[
+      if (head == IrConst(structure) && args.length == declared.params.length)
+        ...args
+      else
+        for (final _ in declared.params) const IrHole(),
+    ];
+    for (final f in declared.fields) {
+      if (f.name == field) return instantiateTelescope(f.type, values);
+      values.add(IrProj(structure, f.name, target));
+    }
+    return null;
+  }
 
   /// How many parameters [ref]'s type declares (its leading Πs), or null
   /// when its type is unknown. For [_term]'s over-applied calls.
@@ -2657,14 +2691,14 @@ final class _ModuleWriter {
       (_isAtomic(t) || t is IrApp) ? _term(t, s) : '(${_term(t, s)})';
 
   /// As what an arrow starts from (`t → …`, since 0.128.0): as [_operand],
-  /// but an application [_term] writes with an ascription ([_ascriptionOf])
-  /// gets parentheses of its own. Lean reads `(StrongLT a b : Prop) → q` as
-  /// the binders `∀ StrongLT a b : Prop, q`, not as the hypothesis
-  /// `StrongLT a b`: the statement lost its hypothesis, and `a` and `b` in
-  /// `q` became propositions, so a false theorem could be verified. For
-  /// [_term]'s two arrows, a Π that binds nothing and `implies`.
+  /// but an application [_term] writes with an ascription ([_ascriptionOf],
+  /// [_synonymAscriptionOf]) gets parentheses of its own. Lean reads
+  /// `(StrongLT a b : Prop) → q` as the binders `∀ StrongLT a b : Prop, q`,
+  /// not as the hypothesis `StrongLT a b`: the statement lost its hypothesis,
+  /// and `a` and `b` in `q` became propositions, so a false theorem could be
+  /// verified. For [_term]'s two arrows, a Π that binds nothing and `implies`.
   String _arrowDomain(IrTerm t, _Scope s) =>
-      t is IrApp && _ascriptionOf(t) != null
+      t is IrApp && (_ascriptionOf(t) ?? _synonymAscriptionOf(t, s)) != null
       ? '(${_term(t, s)})'
       : _operand(t, s);
 
@@ -2766,16 +2800,25 @@ final class _ModuleWriter {
         // every argument when they are all implicit (instance ones holes),
         // `(@default (α → β) _) x`; else ascribed, for an extern
         // ([_ascriptionOf]), `((f a : α → β) x)`.
+        // An argument Lean fills itself is left out of the rest (since
+        // 0.140.0): `(@Subgroup.subset_closure G _ k) hx`, whose `k ⊆ …` is
+        // a `∀ ⦃x⦄, x ∈ k → …`.
         final arity = head is IrConst ? _arity(head.ref) : null;
         if (head is IrConst && arity != null && args.length > arity) {
           final ownArgs = args.sublist(0, arity);
           final own = mkApps(head, ownArgs);
-          final rest = [for (final a in args.sublist(arity)) _arg(a, s)];
+          final hidden = _hiddenArguments(gen.typeOf(head.ref)!, args.length);
+          bool isHidden(int i) => i < hidden.length && hidden[i];
+          final rest = [
+            for (var i = arity; i < args.length; i++)
+              if (!isHidden(i)) _arg(args[i], s),
+          ];
+          final hidesSome = rest.length < args.length - arity;
           if (_needsExplicitForm(own, appliedFurther: true)) {
             final all = [for (final a in ownArgs) _arg(a, s)].join(' ');
             return ['(@${_const(head.ref, s)} $all)', ...rest].join(' ');
           }
-          if (_ascriptionOf(own) != null) {
+          if (_ascriptionOf(own) != null || hidesSome) {
             return [_arg(own, s), ...rest].join(' ');
           }
         }
@@ -2795,12 +2838,22 @@ final class _ModuleWriter {
                 _hidesArgument(s.typeOfBVar(index), args.length)) {
           return '@${s.bvar(index)} ${args.map((a) => _arg(a, s)).join(' ')}';
         }
+        // A structure's field applied (since 0.140.0): an argument its type
+        // hides is Lean's to fill, `H.sub hx` of `sub : s ⊆ k`.
+        final fieldType = head is IrProj ? _projectionType(head, s) : null;
+        final hiddenByField = fieldType == null
+            ? const <bool>[]
+            : _hiddenArguments(fieldType, args.length);
         final shown = head is IrConst
             ? _printedExplicitArgs(head.ref, args, s)
-            : [for (final a in args) _arg(a, s)];
+            : [
+                for (final (i, a) in args.indexed)
+                  if (i >= hiddenByField.length || !hiddenByField[i])
+                    _arg(a, s),
+              ];
         final h = _arg(head, s);
         final call = shown.isEmpty ? h : '$h ${shown.join(' ')}';
-        if (_ascriptionOf(t) case final type?) {
+        if (_ascriptionOf(t) ?? _synonymAscriptionOf(t, s) case final type?) {
           return '($call : ${_term(type, s)})';
         }
         return call;
@@ -3038,16 +3091,15 @@ final class _ModuleWriter {
       if (binder.info == BinderInfo.explicit) {
         final parameter = at == null ? null : betaReduce(at.binder.type);
         if (parameter != null &&
-            !_mentionsHole(parameter) &&
-            _mentionsImplicitBefore(binder.type, infos) &&
-            _differsBySynonym(parameter, _leanTypeOf(a, s))) {
+            _statesParameter(binder.type, infos, parameter, a, s)) {
           printed.add('(show ${_term(parameter, s)} from ${_arg(a, s)})');
         } else if (parameter != null &&
             !_mentionsHole(parameter) &&
-            Prelude.isAtTop(a) &&
+            Prelude.hidesItsType(a) &&
             fixesImplicitAlone(gen.typeOf(ref)!, infos.length)) {
           // `Filter.NeBot (Filter.atTop : Filter α)` (since 0.134.0): Lean,
-          // as ProofLang, has nothing else to tell the type from.
+          // as ProofLang, has nothing else to tell the type from. An empty
+          // list's too (since 0.140.0).
           printed.add('(${_term(a, s)} : ${_term(parameter, s)})');
         } else {
           printed.add(_arg(a, s));
@@ -3058,6 +3110,53 @@ final class _ModuleWriter {
       type = type.body;
     }
     return printed;
+  }
+
+  /// Whether the explicit argument [a] is stated at its parameter's type
+  /// [parameter] (`show … from`, see [_printedExplicitArgs]), [declared]
+  /// being that type as declared, after parameters of kinds [infos]. For
+  /// [_printedExplicitArgs] and [_synonymAscriptionOf], which must agree.
+  bool _statesParameter(
+    IrTerm declared,
+    List<BinderInfo> infos,
+    IrTerm parameter,
+    IrTerm a,
+    _Scope s,
+  ) =>
+      !_mentionsHole(parameter) &&
+      _mentionsImplicitBefore(declared, infos) &&
+      _differsBySynonym(parameter, _leanTypeOf(a, s));
+
+  /// The type to ascribe a constant's application [t] whose type is one of
+  /// its implicit arguments, where an explicit one is stated at its
+  /// parameter's type (since 0.140.0): `(SupSet.sSup (show Set α from s) :
+  /// α)`, for `s : Set αᵒᵈ` and `αᵒᵈ` expected. Lean solves such an implicit
+  /// from the expected type first (`αᵒᵈ`), before it reads the argument.
+  /// Null otherwise. For [_term]'s applications and [_arrowDomain].
+  IrTerm? _synonymAscriptionOf(IrTerm t, _Scope s) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst) return null;
+    // [type] is the constant's as declared, [atArgs] at the arguments before.
+    var type = gen.typeOf(head.ref);
+    IrTerm? atArgs = type;
+    final infos = <BinderInfo>[];
+    var stated = false;
+    for (final a in args) {
+      // A family at the arguments before is a Π once reduced.
+      if (atArgs != null && atArgs is! IrPi) atArgs = betaReduce(atArgs);
+      if (type is! IrPi || atArgs is! IrPi) return null;
+      if (type.binder.info == BinderInfo.explicit && !stated) {
+        final parameter = betaReduce(atArgs.binder.type);
+        stated = _statesParameter(type.binder.type, infos, parameter, a, s);
+      }
+      infos.add(type.binder.info);
+      atArgs = instantiate(atArgs.body, a);
+      type = type.body;
+    }
+    if (!stated || type is! IrBVar) return null;
+    final result = args.length - 1 - type.index;
+    if (result < 0 || infos[result] == BinderInfo.explicit) return null;
+    return _mentionsHole(args[result]) ? null : args[result];
   }
 
   /// The type Lean reads off the argument [a] (under [s]): its

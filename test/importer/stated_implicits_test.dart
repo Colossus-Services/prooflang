@@ -1,0 +1,259 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@TestOn('vm')
+library;
+
+import 'package:prooflang/prooflang.dart';
+import 'package:prooflang/src/cli/import_command.dart';
+import 'package:prooflang/src/importer/differing_implicits.dart';
+import 'package:prooflang/src/importer/lean_export.dart';
+import 'package:prooflang/src/importer/lean_to_ir.dart';
+import 'package:test/test.dart';
+
+import '../semantics/support.dart';
+
+/// What an import writes since 0.140.0 where its text read back otherwise:
+/// the implicit arguments ProofLang would infer otherwise than Lean's term
+/// has them, by name, and a numeral that is a variable.
+void main() {
+  /// [source], a module `M`, as if it were imported from Lean: every theorem
+  /// cites one.
+  ImportedModule asImported(String source) {
+    final c = compileOne(source);
+    expectClean(c);
+    final m = moduleNamed(c, 'M');
+    return ImportedModule(
+      module: 'M',
+      externs: m.decls.whereType<IrExtern>().toList(),
+      definitions: m.decls.whereType<IrDefinition>().toList(),
+      theorems: [
+        for (final t in m.decls.whereType<IrTheorem>())
+          t.withProof(const IrTacticProof('rfl')),
+      ],
+      hashes: m.hashes,
+      problems: const [],
+      origins: {for (final d in m.decls) d.ref: 'Lean.${d.ref.name}'},
+    );
+  }
+
+  // `Coe` is Mathlib's `⇑`, `Aut(M)` its `MulAut M`, an alias of the type of
+  // equivalences `Equiv(M, M)`: ProofLang infers `F := Aut(M)`, the type of
+  // `g(e)`, where Lean's term has `F := Equiv(M, M)`. (A variable or a
+  // constant's application is ascribed there already; not this, nor `e⁻¹`.)
+  const header = '''
+extern Equiv(M: Type(u), N: Type(u)) → Type(u) = Equiv
+
+extern Aut(M: Type(u)) → Type(u) = Aut unfolds to Equiv(M, M)
+
+extern Coe({F: Type(u)}, {M: Type(u)}, f: F, x: M) → M = Coe
+
+''';
+  const plain =
+      'theorem plain(M: Type(u), e: Equiv(M, M), x: M): '
+      'Coe(e, x) = x\n\n';
+  const other =
+      'theorem other(M: Type(u), g: Aut(M) → Aut(M), e: Aut(M), x: M): '
+      'Coe{F := Equiv(M, M)}(g(e), x) = x\n\n';
+
+  group('an implicit argument inferred otherwise', () {
+    for (final bulk in [true, false]) {
+      test('is named, in that declaration only (bulk: $bulk)', () {
+        final outcome = checkDroppingMismatches(
+          asImported('$header$plain$other'),
+          importAndCheck,
+          bulk: bulk,
+        );
+        expect(outcome.ok, isTrue, reason: outcome.source);
+        expect(outcome.imported.theorems.map((t) => t.ref.name), [
+          'plain',
+          'other',
+        ]);
+        expect(outcome.imported.statedImplicits.keys, ['other']);
+        expect(
+          outcome.source,
+          stringContainsInOrder([
+            'theorem plain(M: Type(u), e: Equiv(M, M), x: M): Coe(e, x) = x',
+            'theorem other(',
+            'Coe{F := Equiv(M, M), M := M}(g(e), x) = x',
+          ]),
+        );
+      });
+    }
+
+    test('names only the constants whose arguments differ', () {
+      final outcome = checkDroppingMismatches(
+        asImported(
+          '${header}extern Id({M: Type(u)}, x: M) → M = Id\n\n'
+          'theorem other(M: Type(u), g: Aut(M) → Aut(M), e: Aut(M), x: M): '
+          'Coe{F := Equiv(M, M)}(g(e), Id(x)) = Id(x)\n',
+        ),
+        importAndCheck,
+        bulk: true,
+      );
+      expect(outcome.ok, isTrue, reason: outcome.source);
+      expect(outcome.imported.statedImplicits['other']!.map((r) => r.name), [
+        'Coe',
+      ]);
+      expect(outcome.source, contains('Id(x)'));
+      expect(outcome.source, isNot(contains('Id{')));
+    });
+
+    test('nothing is named where all reads back', () {
+      final outcome = checkDroppingMismatches(
+        asImported('$header$plain'),
+        importAndCheck,
+        bulk: true,
+      );
+      expect(outcome.ok, isTrue);
+      expect(outcome.imported.statedImplicits, isEmpty);
+    });
+
+    test('what naming does not help is dropped, as before', () {
+      final m = asImported('$header$plain$other');
+      final outcome = checkDroppingMismatches(
+        ImportedModule(
+          module: m.module,
+          externs: m.externs,
+          theorems: m.theorems,
+          // A hash no printed form has: another mismatch than an implicit's.
+          hashes: {
+            for (final MapEntry(:key, :value) in m.hashes.entries)
+              key: key.name == 'plain' ? 'none' : value,
+          },
+          problems: m.problems,
+          origins: m.origins,
+        ),
+        importAndCheck,
+        bulk: true,
+      );
+      expect(outcome.imported.theorems.map((t) => t.ref.name), ['other']);
+      expect('${outcome.imported.problems}', contains('Lean.plain'));
+    });
+  });
+
+  test('differingImplicits compares a constant\'s implicits in order', () {
+    // As [other], its implicit left to ProofLang.
+    const inferred =
+        'theorem inferred(M: Type(u), g: Aut(M) → Aut(M), e: Aut(M), x: M): '
+        'Coe(g(e), x) = x\n';
+    final m = moduleNamed(compileOne('$header$other$inferred'), 'M');
+    final byName = {for (final d in m.decls) d.ref.name: d};
+    IrTerm? typeOf(ConstRef ref) {
+      final e = m.decls.whereType<IrExtern>().where((e) => e.ref == ref);
+      return e.isEmpty
+          ? null
+          : e.first.params.reversed.fold<IrTerm>(
+              e.first.type,
+              (t, p) => IrPi(p.binder, t),
+            );
+    }
+
+    final other_ = byName['other']!;
+    expect(differingImplicits(other_, other_, typeOf), isEmpty);
+    expect(
+      differingImplicits(
+        other_,
+        byName['inferred']!,
+        typeOf,
+      ).map((ref) => ref.name),
+      ['Coe'],
+    );
+  });
+
+  test('a numeral that is a variable is Lean\'s constant', () {
+    // `∀ (R : Type) (n : ℕ) [i : OfNat R n], OfNat.ofNat n = OfNat.ofNat n`,
+    // refused before 0.140.0.
+    const zero = {'k': 'zero'};
+    const one = {'k': 'succ', 'l': zero};
+    const type = {'k': 'sort', 'l': one};
+    Map<String, Object?> leanConst(
+      String name, [
+      List<Object> levels = const [],
+    ]) => {'k': 'const', 'n': name, 'ls': levels};
+    Map<String, Object?> app(Object fn, List<Object> args) =>
+        args.fold<Object>(fn, (f, a) => {'k': 'app', 'f': f, 'a': a})
+            as Map<String, Object?>;
+    Map<String, Object?> bvar(int index) => {'k': 'bvar', 'i': index};
+    Map<String, Object?> pi(
+      String name,
+      Object domain,
+      Object body, [
+      String info = 'default',
+    ]) => {'k': 'pi', 'n': name, 'bi': info, 't': domain, 'b': body};
+    final nat = leanConst('Nat');
+    // Under `R`, `n`, `i`.
+    final numeral = app(leanConst('OfNat.ofNat'), [bvar(2), bvar(1), bvar(0)]);
+    Map<String, Object?> constant(String name, String kind, Object of) => {
+      'name': name,
+      'kind': kind,
+      'module': 'Init.Prelude',
+      'levelParams': const <String>[],
+      'type': of,
+    };
+    final outcome = importAndCheck(
+      LeanToIr(
+        LeanExport.fromJson({
+          'version': 1,
+          'module': 'X',
+          'declarations': [
+            {
+              ...constant(
+                'Foo.t',
+                'theorem',
+                pi(
+                  'R',
+                  type,
+                  pi(
+                    'n',
+                    nat,
+                    pi(
+                      'i',
+                      app(leanConst('OfNat'), [bvar(1), bvar(0)]),
+                      app(leanConst('Eq', [one]), [bvar(2), numeral, numeral]),
+                      'instImplicit',
+                    ),
+                  ),
+                ),
+              ),
+            },
+          ],
+          'constants': [
+            {
+              ...constant(
+                'OfNat',
+                'inductive',
+                pi('α', type, pi('n', nat, type)),
+              ),
+              'class': true,
+            },
+            constant(
+              'OfNat.ofNat',
+              'definition',
+              pi(
+                'α',
+                type,
+                pi(
+                  'x',
+                  nat,
+                  pi(
+                    'self',
+                    app(leanConst('OfNat'), [bvar(1), bvar(0)]),
+                    bvar(2),
+                    'instImplicit',
+                  ),
+                ),
+                'implicit',
+              ),
+            ),
+          ],
+        }),
+        module: 'Imported',
+      ).convert(),
+    );
+    expect(outcome.imported.problems, isEmpty);
+    expect(outcome.mismatches, isEmpty, reason: outcome.source);
+    expect(outcome.source, contains('OfNatOfNat(n)'));
+  });
+}

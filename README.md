@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.139.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.140.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -88,7 +88,7 @@ Version 0.139.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   logarithms, square roots, primes, divisors, factorizations, binomial
   coefficients, the totient, filters, topology (neighborhoods,
   closure and continuity, bases, constructions, order and separation),
-  lists, iteration and logic included, 31211 theorems, each
+  lists, iteration and logic included, 31467 theorems, each
   kernel-verified through the generated Lean).
 - **Phase 5, proof automation:** structured `have` proofs, `calc` chains,
   and the `induction`, `simplify`, `rewrite` and `search` strategies. The

@@ -14,13 +14,12 @@ import 'roundtrip_suite.dart';
 /// their bases, constructions, order and separation, added in 0.134.0.
 void main() {
   roundTripSuite(const {
-    // 2 refused: `Quotient`s, which read back with another meaning. 131
-    // before 0.135.0: membership at an instance its collection's type fixes.
-    'Mathlib.Topology.Bases': (theorems: 134, definitions: 4),
-    // 18 refused: about `Fin.cons` and the like, which read back with another
-    // meaning (15), `inferInstance` (2), and `DenseRange.quotient`. 228
-    // before 0.135.0, as `Bases`.
-    'Mathlib.Topology.Constructions': (theorems: 236, definitions: 3),
+    // None refused. 131 before 0.135.0: membership at an instance its
+    // collection's type fixes; 134 before 0.140.0, without its `Quotient`s.
+    'Mathlib.Topology.Bases': (theorems: 136, definitions: 4),
+    // 17 refused: about `Fin.cons` and the like, which read back with another
+    // meaning (15), and `inferInstance` (2). 228 before 0.135.0, as `Bases`.
+    'Mathlib.Topology.Constructions': (theorems: 237, definitions: 3),
     'Mathlib.Topology.Inseparable': (theorems: 168, definitions: 5),
     // Its theorems on `⨅ i, t i` and `sInf T` of topologies state them. 1
     // refused: `nhds_mkOfNhds_filterBasis`.

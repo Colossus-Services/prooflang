@@ -1,3 +1,32 @@
+## 0.140.0
+
+Fewer refusals in the same 258 modules: 31467 theorems (31211 before), each
+verified by Lean, and 555 definitions (539).
+
+- **An import names the implicit arguments ProofLang would infer otherwise**
+  (the importer). Lean's `e⁻¹ x`, of an automorphism `e: MulAut(G)`, takes
+  `e⁻¹` as a `MulEquiv(G, G)`, which `MulAut(G)` abbreviates; ProofLang took it
+  as a `MulAut(G)`, another statement, and refused it. It is written
+  `DFunLikeCoe{F := MulEquiv(G, G), …}(inv(e), x)`. Only a theorem or
+  definition that reads back otherwise is written so; the text of the rest is
+  unchanged.
+- **A numeral that is a variable is imported**, as Lean's constant:
+  `OfNatOfNat(n)`. 68 of the 70 theorems refused for one, as
+  `Nat.cast_ofNat`, now import.
+- **A proof of `s ⊆ t` applies to a member**: `h(hx)` proves `x ∈ t` from
+  `hx: x ∈ s`, as in Lean. So does one of `S ≤ T` between subgroups,
+  submodules, ideals and Mathlib's other subobjects, and a proof of `x ∉ s`,
+  `a ≠ b` or `¬p` applies to one of what it denies, giving `false`. It was an
+  error, "cannot be applied to arguments". `Subgroup.closure_induction` and
+  the like now import.
+- **Fixed: a structure's field stated as `∀ ⦃x⦄: …`, applied, failed in Lean**:
+  `H.sub(hx)` was given `x` too.
+- **Fixed: a function of the empty list whose type is given by name,**
+  `f{α := α}(nil)`, left Lean to infer `α`.
+- **Fixed: a call whose type is an implicit argument, given an argument at a
+  type synonym,** as `sSup(s)` of a set of `OrderDual(α)`, is given its type in
+  Lean, which otherwise took the synonym's.
+
 ## 0.139.0
 
 Pointwise algebra, and operators at an instance the source states: the 229th

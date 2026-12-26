@@ -57,7 +57,9 @@ void main() {
     // body now converts but does not check, stays an extern.
     // 217 since 0.83.0: `∈` at Lean's `Option` instance
     // (`injective_of_isPartialInv_right`).
-    'Mathlib.Logic.Function.Basic': (theorems: 217, definitions: 14),
+    // 15 definitions since 0.140.0: `Function.update`'s body checks, its
+    // implicit arguments named.
+    'Mathlib.Logic.Function.Basic': (theorems: 217, definitions: 15),
     // Since 0.52.0 (0.51.0 imported 139 of its theorems):
     // inductive predicates' motives (`(x: α) → … → Prop`), partially
     // applied `Eq` and `Ne`, and the two above. Not: what uses an eliminator
@@ -321,7 +323,9 @@ void main() {
     // 17 definitions since 0.104.0: a named implicit is β-reduced where
     // its parameter is applied, as an explicit argument is
     // (`sigmaAssocProd`'s body).
-    'Mathlib.Logic.Equiv.Basic': (theorems: 131, definitions: 17),
+    // Since 0.140.0, implicit arguments named, also `ofFiberEquiv_apply` and
+    // the definition `piCongrSigmaFiber`.
+    'Mathlib.Logic.Equiv.Basic': (theorems: 132, definitions: 18),
     // Since 0.98.0 (0.97.0 imported 216 of its theorems and 16
     // definitions): a coercion of any bundled map (`OrderHom`, `RelIso`,
     // `OrderIso`, …) takes its family from the map's instance, at each
@@ -343,7 +347,9 @@ void main() {
     // 21 definitions since 0.112.0 (`OrderHom.comp`, `OrderEmbedding`'s and
     // `OrderIso`'s `id`, `orderEmbeddingCongr`, `orderIsoCongr`): they check
     // once a definition they mention is the Lean constant, not a copy.
-    'Mathlib.Order.Hom.Basic': (theorems: 262, definitions: 21),
+    // Since 0.140.0, implicit arguments named, also
+    // `ofSurjective_symm_apply` and `OrderEmbedding.ofMapLEIff`: every one.
+    'Mathlib.Order.Hom.Basic': (theorems: 263, definitions: 22),
     // Since 0.102.0, the 24th module: `min{i}(a, b)` and `max{i}(a, b)`
     // meet the prelude's `min`, `max` at an instance search finds (the
     // `mk.sizeOf_spec` lemmas of `InfHom`, `SupHom`, `LatticeHom`). Its
@@ -377,8 +383,9 @@ void main() {
     // `Fin.preimage_apply_01_prod'`. Not (4): `Fin 2`'s (`prodEquivPiFinTwo`,
     // an extern in the bulk import, and its lemmas, `Fin.cons` at a numeral
     // and `Fin.elim0`; `Fin.preimage_apply_01_prod`, a motive's `Fin(0 +
-    // 1)` where Lean's has `Fin 1`), self-check mismatches.
-    'Mathlib.Logic.Equiv.Fin.Basic': (theorems: 67, definitions: 4),
+    // 1)` where Lean's has `Fin 1`), self-check mismatches; the last reads
+    // back since 0.140.0, its implicit arguments named.
+    'Mathlib.Logic.Equiv.Fin.Basic': (theorems: 68, definitions: 4),
     // Since 0.111.0, the 26th module: disjointness, codisjointness and
     // complements in lattices. Since 0.112.0, every theorem: a definition
     // the module's own instances are keyed on (`IsComplemented`, under
@@ -387,8 +394,9 @@ void main() {
     // finds no instance; `Complementeds` then unfolds to its subtype, so
     // the 12 coercion lemmas (`coe_inf`, `mk_sup_mk`, …) and `mk_bot`,
     // `mk_top` read back. 2 definitions (3): `IsComplemented` is that
-    // extern.
-    'Mathlib.Order.Disjoint': (theorems: 154, definitions: 2),
+    // extern. 3 since 0.140.0: `Complementeds.hasCoeT`, its implicit
+    // arguments named.
+    'Mathlib.Order.Disjoint': (theorems: 154, definitions: 3),
     // Since 0.113.0, the 27th module: injective functions bundled
     // (`α ↪ β`), their maps on products, sums, sigma and Π types, options
     // and subtypes, and equivalences seen as embeddings. Every theorem (Lean
@@ -436,11 +444,11 @@ void main() {
     // `IsBot.rec`, `IsTop.rec` have no ProofLang spelling.
     'Mathlib.Order.BoundedOrder.Basic': (theorems: 116, definitions: 0),
     // Since 0.120.0, the 35th module: bounded order homomorphisms
-    // (`TopHom`, `BotHom`, `BoundedOrderHom`). 96 of Lean's 97 written
-    // (100 with 3 generated `inst…` instances): not
-    // `BoundedOrderHom.mk.sizeOf_spec`, whose proof fields' sizes do not
-    // read back.
-    'Mathlib.Order.Hom.Bounded': (theorems: 96, definitions: 4),
+    // (`TopHom`, `BotHom`, `BoundedOrderHom`). Lean's 97 written (100 with 3
+    // generated `inst…` instances): before 0.140.0 not
+    // `BoundedOrderHom.mk.sizeOf_spec`, whose proof fields' sizes name their
+    // implicit arguments.
+    'Mathlib.Order.Hom.Bounded': (theorems: 97, definitions: 4),
     // Since 0.121.0, the 36th module: intervals (`Set.Icc`, `Set.Ico`,
     // `Set.Ioi`, …) and their membership, emptiness and inclusions. Every
     // theorem written (Lean's 10 more are generated `inst…` instances,
@@ -458,8 +466,9 @@ void main() {
     // antitone maps, of binary images, products and Π types. Every theorem.
     'Mathlib.Order.Bounds.Image': (theorems: 101, definitions: 0),
     // Since 0.122.0, the 39th module: `sSup`, `sInf`, `iSup`, `iInf` and
-    // complete lattices. Every theorem.
-    'Mathlib.Order.CompleteLattice.Defs': (theorems: 58, definitions: 6),
+    // complete lattices. Every theorem. 8 definitions since 0.140.0:
+    // `OrderDual.supSet` and `infSet`, whose Lean states the type of `sSup s`.
+    'Mathlib.Order.CompleteLattice.Defs': (theorems: 58, definitions: 8),
     // Since 0.124.0, the 40th module: the lemmas of complete lattices
     // (`le_iSup`, `iSup_comm`, `sSup_image`, …). No theorem refused.
     'Mathlib.Order.CompleteLattice.Basic': (theorems: 294, definitions: 4),

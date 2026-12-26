@@ -262,6 +262,13 @@ final class IrValidator {
         // `h: p → q` to `hp`), as the elaborator reads it.
         if (pi is! IrPi) pi = propositionAsFunction(pi) ?? pi;
         if (pi is! IrPi) pi = _unifier.whnfUnfolded(ft);
+        // An inclusion or a negation applied (since 0.140.0: `h: s ⊆ t` to
+        // an element and a proof of `x ∈ s`), as the elaborator reads it.
+        if (pi is! IrPi) {
+          pi =
+              relationAsFunction(pi, leanNameOf: leanNameOf ?? (_) => null) ??
+              pi;
+        }
         if (pi is! IrPi) {
           _problem('applying a non-function of type ${_printer.term(ft)}');
           return null;

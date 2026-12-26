@@ -61,25 +61,26 @@ final class ImportPrinter {
     }
 
     for (final e in m.externs) {
-      attempt(e.ref.name, () => _extern(e, scopeOf()));
+      attempt(e.ref.name, () => _extern(e, scopeOf(e)));
     }
     for (final d in m.definitions) {
-      attempt(d.ref.name, () => _definition(d, scopeOf()));
+      attempt(d.ref.name, () => _definition(d, scopeOf(d)));
     }
     for (final t in m.theorems) {
       attempt(t.ref.name, () {
-        _theorem(t, scopeOf());
+        _theorem(t, scopeOf(t));
         _proof(t);
       });
     }
     return found;
   }
 
-  /// A fresh printing scope for [m]'s declarations: which parameters of its
-  /// externs and definitions, and of std constants, are non-explicit —
-  /// wherever they are (an instance parameter may follow explicit ones).
-  /// For [print] and [unprintable].
-  _Scope Function() _scopes(ImportedModule m) {
+  /// A fresh printing scope for each of [m]'s declarations: which parameters
+  /// of its externs and definitions, and of std constants, are non-explicit —
+  /// wherever they are (an instance parameter may follow explicit ones) — and
+  /// whose implicit arguments that declaration names
+  /// ([ImportedModule.statedImplicits]). For [print] and [unprintable].
+  _Scope Function(IrDecl decl) _scopes(ImportedModule m) {
     final types = <ConstRef, IrTerm>{
       for (final e in m.externs) e.ref: _pi(e.params, e.type),
       for (final d in m.definitions) d.ref: _pi(d.params, d.type),
@@ -110,12 +111,23 @@ final class ImportPrinter {
       for (final e in m.externs) e.ref: ?unfoldingAsFunction(e),
       for (final d in m.definitions) d.ref: ?definitionAsFunction(d),
     };
-    return () => _Scope(
+    final leanNames = {for (final e in m.externs) e.ref: e.leanName};
+    // Which constants' implicit arguments [decl] names: none unless the
+    // self-check asked for it, and then those it told, or (null) all.
+    bool Function(ConstRef) namesImplicits(IrDecl decl) {
+      final stated = m.statedImplicits;
+      if (!stated.containsKey(decl.ref.name)) return (_) => false;
+      return stated[decl.ref.name]?.contains ?? (_) => true;
+    }
+
+    return (decl) => _Scope(
       hidden,
       (ref) => types[ref],
       classes.contains,
       synonyms.contains,
       (ref) => unfoldings[ref],
+      (ref) => leanNames[ref] ?? Prelude.byRef(ref)?.leanName,
+      namesImplicits(decl),
     );
   }
 
@@ -198,11 +210,11 @@ final class ImportPrinter {
     final decls = <Declaration>[
       for (final d in declarationOrder(m))
         switch (d) {
-          IrExtern() => _extern(d, scope()),
-          IrDefinition() => _definition(d, scope()),
+          IrExtern() => _extern(d, scope(d)),
+          IrDefinition() => _definition(d, scope(d)),
           _ => throw StateError('not an extern or a definition: ${d.ref}'),
         },
-      for (final t in m.theorems) ...[_theorem(t, scope()), _proof(t)],
+      for (final t in m.theorems) ...[_theorem(t, scope(t)), _proof(t)],
     ];
     final ast = AstModule(
       _s,
@@ -562,6 +574,37 @@ final class ImportPrinter {
     return positions;
   }
 
+  /// The positions of the implicit [args] of [ref] to give by name: every one
+  /// with a value where the declaration names [ref]'s
+  /// ([_Scope.namesImplicits], since 0.140.0), else those nothing fixes
+  /// ([_unfixedAfterExplicit]). As there, none of an eliminator's or of a
+  /// constant's with two parameters of one name. For [_expr]'s applications.
+  static Set<int> _implicitsToName(
+    ConstRef ref,
+    List<IrTerm> args,
+    _Scope scope,
+  ) {
+    final declared = scope.declaredType(ref);
+    if (declared == null ||
+        !scope.namesImplicits(ref) ||
+        _motiveOf(ref, scope) != null) {
+      return _unfixedAfterExplicit(ref, args, scope);
+    }
+    final names = <String>{};
+    final positions = <int>{};
+    var t = declared;
+    for (var i = 0; i < args.length && t is IrPi; i++) {
+      if (!names.add(t.binder.name)) return const {};
+      final info = t.binder.info;
+      if ((info == BinderInfo.implicit || info == BinderInfo.strictImplicit) &&
+          args[i] is! IrHole) {
+        positions.add(i);
+      }
+      t = t.body;
+    }
+    return positions;
+  }
+
   /// [type] with the instance binders [args] give a value (not a hole), and
   /// the binders at the positions [named], made explicit: what fixes the
   /// implicits for [hasUndeterminedImplicit] when the instances are stated.
@@ -655,6 +698,34 @@ final class ImportPrinter {
     },
   };
 
+  /// Which of the [count] arguments [head] is applied to are not written, as
+  /// the elaborator fills them ([hiddenArguments]): a constant's implicit and
+  /// instance ones, and those of a local of a `∀` or Π type led by implicit
+  /// binders (since 0.79.0: `Psup: ∀ ⦃x, y⦄: P(x) → …` applied to `x y hx
+  /// hy`). Since 0.140.0 also those a constant is applied to past its own
+  /// parameters: the element of `SubgroupSubset_closure(hx)`, whose type is
+  /// `k ⊆ …`. For [_expr]'s applications and [_segmented].
+  static List<bool> _hiddenIn(IrTerm head, int count, _Scope scope) {
+    List<bool> of(IrTerm type) => hiddenArguments(
+      type,
+      count,
+      scope.unfolding,
+      leanNameOf: scope.leanNameOf,
+    );
+    switch (head) {
+      case IrConst(:final ref):
+        final own = scope.hiddenParameters(ref);
+        final type = count > own.length
+            ? scope.declaredType(ref) ?? Prelude.byRef(ref)?.type
+            : null;
+        return type == null ? own : of(type);
+      case IrBVar(:final index):
+        return of(scope.typeOf(index));
+      default:
+        return const [];
+    }
+  }
+
   // ===================================================================
   // Terms
   // ===================================================================
@@ -744,30 +815,25 @@ final class ImportPrinter {
             ]);
           }
         }
-        final mask = switch (head) {
-          IrConst(:final ref) => scope.hiddenParameters(ref),
-          // A local of a `∀` or Π type led by implicit binders (since
-          // 0.79.0: `Psup: ∀ ⦃x, y⦄: P(x) → …` applied to `x y hx hy`):
-          // those arguments are filled by the elaborator, so not written.
-          IrBVar(:final index) => hiddenArguments(
-            scope.typeOf(index),
-            args.length,
-            scope.unfolding,
-          ),
-          _ => const <bool>[],
-        };
+        final mask = _hiddenIn(head, args.length, scope);
         // A local's hidden argument is filled by the elaborator only before
         // an explicit one (`h(a)`; a bare `h` keeps its `⦃x⦄`): one with no
-        // explicit argument after it cannot be written.
-        if (head is IrBVar) {
+        // explicit argument after it cannot be written. Nor can one past a
+        // constant's own parameters (since 0.140.0).
+        final ownParameters = switch (head) {
+          IrBVar() => 0,
+          IrConst(:final ref) => scope.hiddenParameters(ref).length,
+          _ => args.length,
+        };
+        if (args.length > ownParameters) {
           var lastShown = -1;
           for (var i = 0; i < args.length; i++) {
             if (i >= mask.length || !mask[i]) lastShown = i;
           }
           for (var i = lastShown + 1; i < args.length && i < mask.length; i++) {
-            if (mask[i]) {
+            if (mask[i] && i >= ownParameters) {
               throw UnprintableIrError(
-                'a local applied to an implicit argument no explicit one '
+                'a value applied to an implicit argument no explicit one '
                 'follows',
               );
             }
@@ -782,7 +848,7 @@ final class ImportPrinter {
         // order. Since 0.137.0 also an implicit after one that nothing fixes,
         // by name: `LinearEquiv(σ){σ' := σ'}(M, M₂)`.
         if (head is IrConst) {
-          final named = _unfixedAfterExplicit(head.ref, args, scope);
+          final named = _implicitsToName(head.ref, args, scope);
           if (_segmented(head, args, scope, named: named)
               case final segmented?) {
             return _ascribed(segmented, head, args, scope, named: named) ??
@@ -1501,8 +1567,14 @@ final class ImportPrinter {
       names.add(type.binder.name);
       type = type.body;
     }
-    BinderInfo infoAt(int i) =>
-        i < infos.length ? infos[i] : BinderInfo.explicit;
+    // Past the constant's own parameters, an argument the elaborator fills
+    // (the element of an applied `s ⊆ t`, since 0.140.0) is left out.
+    final hidden = _hiddenIn(head, args.length, scope);
+    BinderInfo infoAt(int i) => i < infos.length
+        ? infos[i]
+        : i < hidden.length && hidden[i]
+        ? BinderInfo.implicit
+        : BinderInfo.explicit;
     var explicitSeen = false;
     var trailing = named.isNotEmpty;
     for (var i = 0; i < args.length; i++) {
@@ -1809,12 +1881,23 @@ final class _Scope {
   /// it does not, or for any other constant. For [hiddenArguments].
   final IrTerm? Function(ConstRef ref) unfolding;
 
+  /// The Lean name of an extern of the module or of a prelude constant
+  /// (since 0.140.0), null for any other. For [hiddenArguments].
+  final String? Function(ConstRef ref) leanNameOf;
+
+  /// Whether the declaration printed names the implicit arguments of [ref]
+  /// (since 0.140.0, [ImportedModule.statedImplicits]). For
+  /// [ImportPrinter._implicitsToName].
+  final bool Function(ConstRef ref) namesImplicits;
+
   _Scope(
     this.hiddenParameters,
     this.declaredType,
     this.isClass,
     this.isSynonym,
-    this.unfolding, [
+    this.unfolding,
+    this.leanNameOf,
+    this.namesImplicits, [
     List<String>? names,
     List<IrTerm>? types,
   ]) : _names = names ?? [],
@@ -1844,6 +1927,8 @@ final class _Scope {
     isClass,
     isSynonym,
     unfolding,
+    leanNameOf,
+    namesImplicits,
     [..._names],
     [..._types],
   );
