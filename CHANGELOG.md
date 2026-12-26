@@ -1,3 +1,13 @@
+## 0.140.1
+
+Only the project's own CI changes; the compiler is that of 0.140.0.
+
+- **CI takes about 6 minutes, not 25 to 30**, with the same checks: each test
+  suite is split over several runners that use all of their cores, and the
+  examples are certified in a job of their own, several at a time, so that the
+  offline verification no longer waits for the Lean-backed tests. A test
+  checks that the shards leave no test out.
+
 ## 0.140.0
 
 Fewer refusals in the same 258 modules: 31467 theorems (31211 before), each
