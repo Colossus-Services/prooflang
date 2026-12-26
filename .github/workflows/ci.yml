@@ -23,15 +23,18 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The two test suites are split into shards, each on a runner of its own.
+# `dart test --total-shards` gives each shard a slice of every file's tests:
+# together the shards run every test once, and a new test or file needs no
+# change here. `total` must be the number of `shard`s listed: with more
+# shards than that, the tests of the missing ones would not run
+# (test/meta/ci_shards_test.dart checks it). A failing shard does not cancel
+# the others, so one run shows every failure.
 jobs:
-  test:
-    name: Format, analyze, test (no Lean)
+  static:
+    name: Format, analyze
     runs-on: ubuntu-latest
-    # The native tests load the Mathlib snapshot many times; runners vary
-    # (20 to 25 minutes for the tests by 0.89.0, the same code locally
-    # under 11), so the limit leaves room: 0.89.0's first two runs passed
-    # every test and were cancelled at the 25-minute limit.
-    timeout-minutes: 40
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: dart-lang/setup-dart@v1
@@ -42,55 +45,44 @@ jobs:
         run: dart format --output=none --set-exit-if-changed .
       - name: Analyze
         run: dart analyze --fatal-infos
-      - name: Test
-        run: dart test -x lean
 
-  lean:
-    name: Kernel verification (Lean 4.36.0 + Mathlib v4.36.0)
+  test:
+    name: Test (no Lean), shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The native tests load the Mathlib snapshot many times, and runners
+    # vary by half: the limit leaves room.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+        total: [3]
     steps:
       - uses: actions/checkout@v7
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: 3.14.0
       - run: dart pub get
+      # `dart test` alone would use half of the cores.
+      - name: Test
+        run: dart test -x lean --concurrency=$(nproc) --total-shards=${{ matrix.total }} --shard-index=${{ matrix.shard }}
 
-      # Mathlib with its prebuilt cache takes ~8 GB. Runners usually have
-      # ~20 GB free; deleting unused toolchains takes time, so delete them
-      # one at a time (largest first), only until 15 GB are free. Each
-      # removal logs what it freed and how long it took, to tune the list.
-      - name: Free disk space (if needed)
-        run: |
-          need_mb=$((15 * 1024))
-          avail_mb() { df --output=avail -BM / | tail -1 | tr -dc 0-9; }
-          start_mb=$(avail_mb)
-          echo "available: ${start_mb} MB (need ${need_mb} MB)"
-          for dir in /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; do
-            [ "$(avail_mb)" -ge "$need_mb" ] && break
-            before=$(avail_mb); t0=$(date +%s)
-            sudo rm -rf "$dir"
-            after=$(avail_mb)
-            echo "removed $dir: freed $((after - before)) MB in $(( $(date +%s) - t0 )) s (available: ${after} MB)"
-          done
-          echo "freed $(( $(avail_mb) - start_mb )) MB in total (available: $(avail_mb) MB)"
-          if [ "$(avail_mb)" -lt "$need_mb" ]; then
-            echo "only $(avail_mb) MB free after cleanup" >&2
-          fi
-
-      - name: Install Lean (elan)
-        run: |
-          curl -sSfL https://elan.lean-lang.org/elan-init.sh -o elan-init.sh
-          sh elan-init.sh -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-
-      # With the command users run, into its Linux default
-      # (~/.cache/prooflang/mathlib-v4.36.0): the folder build and verify
-      # find automatically, so this job tests the command and that lookup.
-      - name: Set up Mathlib
-        run: |
-          dart run bin/prooflang.dart setup-mathlib --list
-          dart run bin/prooflang.dart setup-mathlib
+  lean:
+    name: Kernel verification (Lean 4.36.0 + Mathlib v4.36.0), shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+        total: [4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.0
+      - run: dart pub get
+      - uses: ./.github/actions/setup-lean
 
       # Also verifies the benchmark and the example project
       # (test/lean/build_lean_test.dart). Test files run in parallel, one
@@ -99,43 +91,35 @@ jobs:
       - name: Lean-backed tests
         run: |
           echo "cores: $(nproc); memory: $(free -g | awk '/^Mem:/ {print $2 " GB total, " $7 " GB available"}')"
-          dart test -t lean --concurrency=$(nproc)
+          dart test -t lean --concurrency=$(nproc) --total-shards=${{ matrix.total }} --shard-index=${{ matrix.shard }}
 
-      # Certificates for the job below, which verifies them without Lean.
-      - name: Certify the benchmark and the examples
-        run: |
-          for d in example/benchmark example/lean_to_prooflang/euclid example/lean_to_prooflang/euler example/lean_to_prooflang/inequalities example/lean_to_prooflang/limits example/lean_to_prooflang/continuity example/lean_to_prooflang/derivatives example/lean_to_prooflang/integers example/lean_to_prooflang/sums example/lean_to_prooflang/recursion example/lean_to_prooflang/trees example/lean_to_prooflang/completeness example/lean_to_prooflang/sequences example/lean_to_prooflang/series example/lean_to_prooflang/families example/lean_to_prooflang/branching example/lean_to_prooflang/forests example/lean_to_prooflang/roses example/lean_to_prooflang/lists; do
-            dart run bin/prooflang.dart verify "$d" --certify
-          done
+  # Certificates for the job below, which verifies them without Lean. Apart
+  # from the Lean-backed tests, so that job need not wait for them.
+  certify:
+    name: Certify the benchmark and the examples (Lean)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.14.0
+      - run: dart pub get
+      - uses: ./.github/actions/setup-lean
+
+      - name: Certify
+        run: bash .github/scripts/verify_examples.sh --certify
 
       - uses: actions/upload-artifact@v7
         with:
           name: certificates
-          path: |
-            example/benchmark/generated/certificate/
-            example/lean_to_prooflang/euclid/generated/certificate/
-            example/lean_to_prooflang/euler/generated/certificate/
-            example/lean_to_prooflang/inequalities/generated/certificate/
-            example/lean_to_prooflang/limits/generated/certificate/
-            example/lean_to_prooflang/continuity/generated/certificate/
-            example/lean_to_prooflang/derivatives/generated/certificate/
-            example/lean_to_prooflang/integers/generated/certificate/
-            example/lean_to_prooflang/sums/generated/certificate/
-            example/lean_to_prooflang/recursion/generated/certificate/
-            example/lean_to_prooflang/trees/generated/certificate/
-            example/lean_to_prooflang/completeness/generated/certificate/
-            example/lean_to_prooflang/sequences/generated/certificate/
-            example/lean_to_prooflang/series/generated/certificate/
-            example/lean_to_prooflang/families/generated/certificate/
-            example/lean_to_prooflang/branching/generated/certificate/
-            example/lean_to_prooflang/forests/generated/certificate/
-            example/lean_to_prooflang/roses/generated/certificate/
-            example/lean_to_prooflang/lists/generated/certificate/
+          path: example/**/generated/certificate/
+          if-no-files-found: error
           retention-days: 7
 
   offline:
     name: Offline verification (ProofLang kernel, no Lean installed)
-    needs: lean
+    needs: certify
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -159,23 +143,4 @@ jobs:
       # recursive factorial by proof, the benchmark's structure, law and
       # instance laws since 0.12.0), with no --trust-elaboration.
       - name: Verify the certificates with the ProofLang kernel
-        run: |
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/euler --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/euclid --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/inequalities --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/limits --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/continuity --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/derivatives --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/integers --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/sums --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/recursion --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/trees --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/completeness --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/sequences --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/series --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/families --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/branching --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/forests --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/roses --offline
-          dart run bin/prooflang.dart verify example/lean_to_prooflang/lists --offline
-          dart run bin/prooflang.dart verify example/benchmark --offline
+        run: bash .github/scripts/verify_examples.sh --offline
