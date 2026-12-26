@@ -45,7 +45,7 @@ the shards run every test once, and a new test needs no change there. To
 repeat a failed shard here:
 
 ```sh
-dart test -x lean --total-shards=3 --shard-index=1
+dart test -x lean --total-shards=5 --shard-index=1
 ```
 
 Without a Mathlib they are **skipped, and reported as skipped**, never

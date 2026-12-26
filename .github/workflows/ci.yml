@@ -55,8 +55,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
-        total: [3]
+        shard: [0, 1, 2, 3, 4]
+        total: [5]
     steps:
       - uses: actions/checkout@v7
       - uses: dart-lang/setup-dart@v1
@@ -74,8 +74,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
-        total: [4]
+        shard: [0, 1, 2, 3, 4, 5]
+        total: [6]
     steps:
       - uses: actions/checkout@v7
       - uses: dart-lang/setup-dart@v1
