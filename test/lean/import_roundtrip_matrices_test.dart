@@ -20,11 +20,11 @@ void main() {
     'Mathlib.Data.Matrix.Basic': (theorems: 155, definitions: 2),
     // 1 refused: a product applied as a function. 183 before 0.140.0, without
     // hidden arguments by name and a numeral that is a variable.
-    'Mathlib.Data.Matrix.Mul': (theorems: 192, definitions: 4),
+    'Mathlib.Data.Matrix.Mul': (theorems: 192, definitions: 6),
     // 5 refused: the expansions along a row or a column, at `Fin(n + 1)`.
     'Mathlib.LinearAlgebra.Matrix.Determinant.Basic': (
       theorems: 85,
-      definitions: 1,
+      definitions: 2,
     ),
     // 5 refused, 4 of them about `Fin.cons` and `Fin.snoc`.
     'Mathlib.Algebra.BigOperators.Fin': (theorems: 158, definitions: 2),

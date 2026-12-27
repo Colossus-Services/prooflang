@@ -21,7 +21,7 @@ void main() {
       definitions: 5,
     ),
     // 1 refused.
-    'Mathlib.NumberTheory.LegendreSymbol.Basic': (theorems: 28, definitions: 0),
+    'Mathlib.NumberTheory.LegendreSymbol.Basic': (theorems: 28, definitions: 1),
     'Mathlib.NumberTheory.Padics.PadicVal.Basic': (
       theorems: 125,
       definitions: 2,

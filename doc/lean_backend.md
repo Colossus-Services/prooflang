@@ -394,7 +394,18 @@ The steps:
      (`IsSimpleOrder.linearOrder`; the exporter marks it
      `"unregisteredInstance": true`) is stated too since 0.129.0, as search
      does not find it. Still refused: the other operators', which have no
-     form at an instance.
+     form at an instance. A local instance of the same class at other
+     arguments than those wanted is stated too since 0.144.0
+     (`colimit.post_post`'s `h : HasColimit ((F ⋙ G) ⋙ H)` where `HasColimit
+     (F ⋙ (G ⋙ H))` is): search does not unfold `⋙` to see the two equal.
+   - **Category theory's structures** (since 0.144.0). A functor, a natural
+     transformation, an isomorphism, a cone or an object of a comma category
+     written out in a definition's body (`Functor.mk …`) is imported as its
+     constructor applied, so `Functor.op` is an extern that unfolds to it.
+     The generated Lean of a declaration that mentions such a constructor,
+     or a proof Mathlib gave one, writes every argument (`@NatTrans.mk C _ D
+     _ F G …`): Lean's elaborator would otherwise have to find the category
+     and the objects before it knows the arrow's type.
    - **Universes** (since 0.5.0). Levels convert to `Type(u)` and
      `Sort(max(u, v))`. Lean infers each universe-polymorphic use, so no
      explicit instantiation is printed. A non-concrete `imax` is

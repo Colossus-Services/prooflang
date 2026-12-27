@@ -436,6 +436,7 @@ final class _ModuleElaborator {
       projectionOf: env.projection,
       // Lean's definitions the unifier stands for (since 0.87.0).
       leanNameOf: env.leanName,
+      siblingNamed: env.siblingNamed,
       // A `Set`'s `∪`, `∩`, `\` told by its operand's type (since 0.91.0).
       typeOfTerm: _shallowType,
       // An unfolding at the levels its use states (since 0.142.0).
@@ -449,6 +450,9 @@ final class _ModuleElaborator {
       // `a ∈ ↑s` is `a ∈ s` only while both are at the one `SetLike` (since
       // 0.135.0).
       membershipCompetes: _membershipCompetes,
+      // `F ⟶ G` is a `NatTrans` only in Mathlib's own category (since
+      // 0.144.0).
+      categoryCompetes: _categoryCompetes,
       searchAgrees: _searchAgrees,
     );
     _locals.clear();
@@ -632,7 +636,7 @@ final class _ModuleElaborator {
       value: unfolding == null
           ? null
           : _finish(_abstractAll(unfolding, ids), d.span),
-      projection: _externProjection(d, params.length),
+      projection: _externProjection(d, [for (final l in params) l.type]),
       levelParams: levelParams,
       span: d.name.span,
     );
@@ -700,15 +704,16 @@ final class _ModuleElaborator {
 
   /// The projection an extern's `projects field N of Ctor` claims (since
   /// 0.85.0), or null without the clause. For [_elabExtern], whose
-  /// [paramCount] parameters are the structure's then the structure value.
+  /// parameters (of [paramTypes]) are the structure's, the structure value,
+  /// then the field's own arguments, when it is a function (since 0.144.0).
   ///
   /// Only its shape is checked here: `Ctor` is an extern, the extern has a
-  /// structure value to project (a last parameter), and the field is among
-  /// the constructor's fields (its parameters after the structure's, the
-  /// extern's first `paramCount - 1`). That `Ctor` builds the structure
-  /// and this is its field is Lean's to confirm (`lean_codegen.dart` emits
-  /// the `rfl` check), as an unfolding's claim is.
-  IrExternProjection? _externProjection(ExternDecl d, int paramCount) {
+  /// structure value to project, and the field is among the constructor's
+  /// fields (its parameters after the structure's). That `Ctor` builds the
+  /// structure and this is its field is Lean's to confirm
+  /// (`lean_codegen.dart` emits the `rfl` check), as an unfolding's claim is.
+  IrExternProjection? _externProjection(ExternDecl d, List<IrTerm> paramTypes) {
+    final paramCount = paramTypes.length;
     final ctor = d.projectedConstructor;
     final field = d.projectedField;
     if (ctor == null || field == null) return null;
@@ -744,7 +749,20 @@ final class _ModuleElaborator {
         'is the structure value',
       );
     }
-    final structureParams = paramCount - 1;
+    // The structure value is the last parameter, unless one before it is
+    // what the constructor builds, `Functor(C, D)`, at as many parameters as
+    // come before it: the others are then the field's arguments (since
+    // 0.144.0).
+    var structureParams = paramCount - 1;
+    if (appSpine(ctorExtern.type) case (final IrConst built, final own)
+        when own.length < structureParams) {
+      final (head, _) = appSpine(
+        _unifier.whnf(_meta.instantiate(paramTypes[own.length])),
+      );
+      if (head is IrConst && head.ref == built.ref) {
+        structureParams = own.length;
+      }
+    }
     final fields = ctorExtern.params.length - structureParams;
     if (field < 1 || field > fields) {
       _fail(
@@ -755,7 +773,11 @@ final class _ModuleElaborator {
         hints: ['fields count from 1'],
       );
     }
-    return IrExternProjection(resolved.ref, field - 1);
+    return IrExternProjection(
+      resolved.ref,
+      field - 1,
+      arguments: paramCount - 1 - structureParams,
+    );
   }
 
   IrDefinition _elabDefinition(DefinitionDecl d, ConstRef ref) {
@@ -4244,6 +4266,47 @@ final class _ModuleElaborator {
     return false;
   }
 
+  /// The classes whose instance at a type gives its arrows (`X ⟶ Y`), by
+  /// Lean name. For [_categoryCompetes].
+  static const _arrowClasses = {
+    'Quiver',
+    'CategoryTheory.CategoryStruct',
+    'CategoryTheory.Category',
+  };
+
+  /// Whether a local instance may give the arrows of the type [objects]
+  /// another meaning than its global category's: the [Unifier]'s
+  /// `categoryCompetes` (since 0.144.0). One of [_arrowClasses] at that very
+  /// type, at one still unsolved, or a family of them that may be at it; any
+  /// of the same head, while [objects] is itself not fully known.
+  bool _categoryCompetes(IrTerm objects) {
+    final objectsType = _unifier.whnf(_meta.instantiate(objects));
+    final (objectsHead, _) = appSpine(objectsType);
+    final unsolved = containsMVar(objectsType);
+    for (final local in _locals) {
+      if (!_isClassApp(local.type)) continue;
+      var type = _unifier.whnf(_meta.instantiate(local.type));
+      while (type is IrPi) {
+        type = type.body;
+      }
+      final (head, args) = appSpine(type);
+      if (head is! IrConst ||
+          args.length != 1 ||
+          !_arrowClasses.contains(env.leanName(head.ref))) {
+        continue;
+      }
+      final inFamily = hasLooseBVars(args.single);
+      final at = inFamily ? args.single : _unifier.whnf(args.single);
+      if (at == objectsType ||
+          containsMVar(at) ||
+          _isUnknownHead(at) ||
+          ((inFamily || unsolved) && appSpine(at).$1 == objectsHead)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// The local instances that may provide [operatorClass] at [carrier], as
   /// [_competingInstance] describes them, each with its class and the type
   /// it is at. For [_competingInstance] and [_searchAgrees].
@@ -4731,7 +4794,8 @@ final class _ModuleElaborator {
   /// α → α`). Used by [_elab].
   ///
   /// Null — [e] then meets [expected] directly — when the expected type
-  /// has no such binder; when [e] is a local whose own type (unfolded)
+  /// has no such binder; when [e] is a λ that writes it (`λ {x: α} ↦ b`);
+  /// when [e] is a local whose own type, a proposition (unfolded),
   /// starts with one, which needs no λ (`h: ∀ {x}: P(x)` given as `h`, or
   /// `h: Foo` with `Foo` such a `∀`); or when the term under the λ leaves
   /// a metavariable unsolved, which a later step could solve with the λ's
@@ -4760,7 +4824,18 @@ final class _ModuleElaborator {
     }
     if (e case NameExpr(:final name)) {
       final local = _lookupLocal(name);
-      if (local != null && _leadsWithImplicit(local.type)) return null;
+      // Not one whose type is a function's as it is (since 0.144.0, `map: {X,
+      // Y: C} → …`, a structure's field given to its constructor): used by
+      // name, its implicit arguments are filled, so it needs the λ.
+      if (local != null &&
+          _unifier.whnf(_meta.instantiate(local.type)) is! IrPi &&
+          _leadsWithImplicit(local.type)) {
+        return null;
+      }
+    }
+    // `λ {x: α} ↦ b` binds it itself (since 0.144.0).
+    if (e case LambdaExpr(:final binders) when binders.first.implicit) {
+      return null;
     }
     final mark = _meta.assignmentCount;
     final result = _scoped(() {
@@ -4781,6 +4856,51 @@ final class _ModuleElaborator {
     });
     if (result == null) _meta.rollback(mark);
     return result;
+  }
+
+  /// The call [term], of [type], as the function of strict-implicit binders
+  /// that [expected] is (since 0.144.0), or null where it is none: `p(F)` of
+  /// type `{X, Y: C} → …` where `∀ ⦃X, Y⦄: …` is expected is `λ ⦃X⦄ ↦ λ ⦃Y⦄ ↦
+  /// p(F){X}{Y}`, the call itself by η. Filled by metavariables, as a call's
+  /// trailing implicit arguments are elsewhere, it would be of another type
+  /// (`NatTrans.mk`'s `naturality` given as a proof constant). The generated
+  /// Lean writes the λ, which Lean's elaborator does not introduce. As many
+  /// binders as both lead with. For [_elabCall].
+  _Typed? _asStrictImplicit(IrTerm term, IrTerm type, IrTerm expected) {
+    IrBinder? leading(IrTerm t, BinderInfo info) => switch (t) {
+      IrPi(:final binder) ||
+      IrQuant(
+        kind: IrQuantKind.forall,
+        bound: null,
+        :final binder,
+      ) when binder.info == info => binder,
+      _ => null,
+    };
+    IrTerm bodyOf(IrTerm t) => t is IrPi ? t.body : (t as IrQuant).body;
+
+    final binders = <IrBinder>[];
+    var own = _unifier.whnf(_meta.instantiate(type));
+    var want = _unifier.whnf(_meta.instantiate(expected));
+    while (leading(want, BinderInfo.strictImplicit) != null) {
+      final binder = leading(own, BinderInfo.implicit);
+      if (binder == null) break;
+      binders.add(
+        IrBinder(binder.name, binder.type, info: BinderInfo.strictImplicit),
+      );
+      own = bodyOf(own);
+      want = bodyOf(want);
+    }
+    if (binders.isEmpty) return null;
+    var body = shiftLooseBVars(term, binders.length);
+    for (final (i, binder) in binders.indexed) {
+      body = IrApp(body, IrBVar(binders.length - 1 - i, binder.name));
+    }
+    var bodyType = own;
+    for (final binder in binders.reversed) {
+      body = IrLam(binder, body, span: term.span);
+      bodyType = IrPi(binder, bodyType);
+    }
+    return (term: body, type: bodyType);
   }
 
   /// Whether [type], unfolded where it needs to be, starts with an
@@ -6133,7 +6253,14 @@ final class _ModuleElaborator {
     // `DecidableLE(α)`, `DecidableLE (α) [LE α]`) are filled, as Lean fills
     // them: an implicit by unification (a metavariable), an instance by
     // Lean's instance search (a hole). Not a strict-implicit one (`⦃x⦄`,
-    // since 0.77.0): no explicit argument follows it.
+    // since 0.77.0): no explicit argument follows it. Nor where the expected
+    // type binds it (since 0.144.0, [_asStrictImplicit]).
+    if (expected != null && fillTrailing && args.isNotEmpty) {
+      if (_asStrictImplicit(term, type, expected) case final function?) {
+        _pendingOrderChecks.add((type: function.type, span: span));
+        return function;
+      }
+    }
     var rest = _unifier.whnf(_meta.instantiate(type));
     while (fillTrailing &&
         args.isNotEmpty &&
@@ -6199,7 +6326,13 @@ final class _ModuleElaborator {
     // (since 0.107.0, [Unifier.isIndexedBySuccOfMVar]): the expected type
     // gives it as Lean's numeral (`Fin(?n.succ) → α` against `Fin(2) → α`:
     // `?n := 1`), where the arguments' types would give `Nat.succ(0)`.
-    flexible = flexible || _unifier.isIndexedBySuccOfMVar(rest);
+    // An arrow's ends (since 0.144.0, [Unifier.hasEndsFromExpectedType]): given
+    // `λ X ↦ α.app (F.obj X)` first, `NatTrans.mk`'s `(X: C) → ?F.obj X ⟶
+    // ?G.obj X` has no one `?F`; the expected `F ⋙ G ⟶ F ⋙ H` gives it.
+    flexible =
+        flexible ||
+        _unifier.isIndexedBySuccOfMVar(rest) ||
+        _unifier.hasEndsFromExpectedType(rest);
     if (!flexible) return;
     final result = _unifier.whnf(_meta.instantiate(rest));
     // A trailing implicit or instance parameter is filled after the
@@ -6341,8 +6474,10 @@ final class _ModuleElaborator {
   _Typed _elabProjection(FieldAccessExpr e) {
     final target = _elab(e.target);
     final type = _unifier.whnf(_meta.instantiate(target.type));
-    // `p.1` / `p.2` of a pair `A × B`: Lean's `Prod.fst` / `Prod.snd`.
-    if (type case IrBinary(op: IrBinaryOp.prod, :final left, :final right)
+    // `p.1` / `p.2` of a pair `A × B`: Lean's `Prod.fst` / `Prod.snd`. An
+    // arrow of a product category is such a pair (since 0.144.0).
+    if (_unifier.productArrow(type) ?? type
+        case IrBinary(op: IrBinaryOp.prod, :final left, :final right)
         when e.field.name == '1' || e.field.name == '2') {
       final first = e.field.name == '1';
       final entry = first ? Prelude.fst : Prelude.snd;
@@ -6990,7 +7125,14 @@ final class _ModuleElaborator {
     final locals = <_Local>[];
     for (final b in binders) {
       for (final name in b.names) {
-        final single = Binder(b.span, [name], b.kind, b.domain);
+        final single = Binder(
+          b.span,
+          [name],
+          b.kind,
+          b.domain,
+          implicit: b.implicit,
+          strict: b.strict,
+        );
         final pi = expectedType is IrPi ? expectedType : null;
         final local = _pushBinder(
           single,
@@ -7013,15 +7155,85 @@ final class _ModuleElaborator {
         locals.add(local);
       }
     }
-    final b = _elab(body, expected: expectedType);
+    final b = _elabLambdaBody(body, expectedType, locals);
     var term = b.term;
     var type = b.type;
     for (final l in locals.reversed) {
-      final binder = IrBinder(l.name, l.type);
+      // `λ {x: α} ↦ b` (since 0.144.0) is of the type `{x: α} → β`.
+      final binder = IrBinder(
+        l.name,
+        l.type,
+        info: l.strict
+            ? BinderInfo.strictImplicit
+            : l.implicit
+            ? BinderInfo.implicit
+            : BinderInfo.explicit,
+      );
       term = IrLam(binder, _abstractOne(term, l.fvar.id), span: span);
       type = IrPi(binder, _abstractOne(type, l.fvar.id));
     }
     return (term: term, type: type);
+  });
+
+  /// The body of a λ over [locals], against [expected], its codomain there.
+  ///
+  /// A metavariable of [expected] comes from outside the λ, so its value may
+  /// not mention the λ's own variables (since 0.144.0; before, the variable
+  /// escaped into the declaration): `ofHom(λ f ↦ (extend(t, f)).ι)`, whose
+  /// `{X, Y} (h: X → Y)` has a `Y` that is no family over `f`. As Lean
+  /// does, the body's type is then reduced until no such variable is left
+  /// (`pt(extend(t, f))` is the point `f` ends at), and refused when one is.
+  /// For [_elabLambda].
+  _Typed _elabLambdaBody(Expr body, IrTerm? expected, List<_Local> locals) {
+    if (expected == null) return _elab(body);
+    final outer = <IrMVar>[];
+    visitTerm(_meta.instantiate(expected), (t, _) {
+      if (t is IrMVar) outer.add(t);
+    });
+    if (outer.isEmpty) return _elab(body, expected: expected);
+    final ids = {for (final l in locals) l.fvar.id};
+    bool escapes() =>
+        outer.any((m) => _mentionsLocal(_meta.instantiate(m), ids));
+
+    final mark = _meta.assignmentCount;
+    final result = _elab(body, expected: expected);
+    if (!escapes()) return result;
+    _meta.rollback(mark);
+    final own = _elab(body);
+    final type = _reducedWithout(_meta.instantiate(own.type), ids);
+    if (!_unifier.unify(type, expected) || escapes()) {
+      _fail(
+        TypeCodes.typeMismatch,
+        body.span,
+        'the type of this λ\'s result, ${_pp(own.type)}, depends on its '
+        'variable, but a function of one result type is expected',
+      );
+    }
+    return (term: own.term, type: type);
+  }
+
+  /// Whether [t] mentions one of the local variables [ids]. For
+  /// [_elabLambdaBody] and [_reducedWithout].
+  bool _mentionsLocal(IrTerm t, Set<int> ids) {
+    var found = false;
+    visitTerm(t, (x, _) {
+      if (x is IrFVar && ids.contains(x.id)) found = true;
+    });
+    return found;
+  }
+
+  /// [type] with each application in it that mentions one of the locals
+  /// [ids], but whose unfolded form does not, replaced by that form. For
+  /// [_elabLambdaBody].
+  IrTerm _reducedWithout(IrTerm type, Set<int> ids) => transformTerm(type, (
+    t,
+    _,
+  ) {
+    // Not one with a loose variable of a binder around it: the unifier
+    // reduces closed terms.
+    if (t is! IrApp || hasLooseBVars(t) || !_mentionsLocal(t, ids)) return null;
+    final reduced = _unifier.whnfUnfolded(t);
+    return _mentionsLocal(reduced, ids) ? null : reduced;
   });
 
   _Typed _elabMatch(MatchExpr e, IrTerm? expected) {

@@ -164,6 +164,11 @@ final class _ModuleWriter {
   /// after it.
   bool _ascribesNaturals = false;
 
+  /// Whether the declaration being written states every argument of its
+  /// constants, `@f a b` ([_writesCategoryStructure], since 0.144.0). Set
+  /// with [_current], and read by [_needsExplicitForm].
+  bool _statesArguments = false;
+
   /// The first name component of each of the module's declarations
   /// (`id`, of `OrderHom.id` imported as `Imported.id`), resolved once from
   /// [module] (since 0.98.0). Inside the module's namespace, Lean resolves
@@ -261,10 +266,12 @@ final class _ModuleWriter {
         _line('mutual');
       }
       _current = d.ref;
+      _statesArguments = _writesCategoryStructure(d);
       _decl(d, obligations);
       if (closesMutual) _line('end');
     }
     _current = null;
+    _statesArguments = false;
     _line();
     _line('end $ns');
     _line();
@@ -377,70 +384,113 @@ final class _ModuleWriter {
   }
 
   Iterable<IrTerm> _allTerms() sync* {
-    Iterable<IrTerm> tele(List<IrContextEntry> t) =>
-        t.map((e) => e.binder.type);
     for (final d in module.decls) {
-      switch (d) {
-        case IrDefinition(
-          :final params,
-          :final type,
-          :final value,
-          :final terminationBy,
-        ):
-          yield* tele(params);
-          yield type;
-          yield value;
-          if (terminationBy != null) yield terminationBy;
-        case IrTheorem(:final context, :final statement) ||
-            IrAxiom(:final context, :final statement):
-          yield* tele(context);
-          yield statement;
-        case IrLaw(:final params, :final statement):
-          yield* tele(params);
-          yield statement;
-        case IrExtern(
-          :final params,
-          :final type,
-          :final value,
-          :final projection,
-        ):
-          yield* tele(params);
-          yield type;
-          if (value != null) yield value;
-          // Its projection's `rfl` check is over the constructor's
-          // parameters (since 0.85.0), which may be another module's
-          // extern: their universes and imports are this module's too.
-          if (projection != null) {
-            if (gen.externOf(projection.constructor) case final ctor?) {
-              yield* tele(ctor.params);
-              yield IrConst(projection.constructor);
-            }
-          }
-        case IrStructure(:final params, :final parents, :final fields):
-          yield* tele(params);
-          yield* parents;
-          yield* fields.map((f) => f.type);
-        case IrCoercion(:final function, :final source, :final target):
-          yield IrConst(function);
-          yield source;
-          yield target;
-        case IrInductive(:final params, :final constructors, :final type):
-          yield* tele(params);
-          yield type;
-          for (final c in constructors) {
-            yield* tele(c.fields);
-            if (c.result case final r?) yield r;
-          }
-        case IrInstance(:final target, :final fieldValues):
-          yield target;
-          yield* fieldValues.map((f) => f.$2);
-      }
+      yield* _termsOf(d);
     }
     for (final o in module.obligations) {
-      yield* tele(o.context);
+      yield* _typesOf(o.context);
       yield o.goal;
       yield* _proofTerms(o.proof);
     }
+  }
+
+  /// The types of [context]'s entries. For [_allTerms] and [_termsOf].
+  static Iterable<IrTerm> _typesOf(List<IrContextEntry> context) =>
+      context.map((e) => e.binder.type);
+
+  /// The terms [d]'s generated Lean is written from, its proof aside. For
+  /// [_allTerms] and [_writesCategoryStructure].
+  Iterable<IrTerm> _termsOf(IrDecl d) sync* {
+    switch (d) {
+      case IrDefinition(
+        :final params,
+        :final type,
+        :final value,
+        :final terminationBy,
+      ):
+        yield* _typesOf(params);
+        yield type;
+        yield value;
+        if (terminationBy != null) yield terminationBy;
+      case IrTheorem(:final context, :final statement) ||
+          IrAxiom(:final context, :final statement):
+        yield* _typesOf(context);
+        yield statement;
+      case IrLaw(:final params, :final statement):
+        yield* _typesOf(params);
+        yield statement;
+      case IrExtern(
+        :final params,
+        :final type,
+        :final value,
+        :final projection,
+      ):
+        yield* _typesOf(params);
+        yield type;
+        if (value != null) yield value;
+        // Its projection's `rfl` check is over the constructor's
+        // parameters (since 0.85.0), which may be another module's
+        // extern: their universes and imports are this module's too.
+        if (projection != null) {
+          if (gen.externOf(projection.constructor) case final ctor?) {
+            yield* _typesOf(ctor.params);
+            yield IrConst(projection.constructor);
+          }
+        }
+      case IrStructure(:final params, :final parents, :final fields):
+        yield* _typesOf(params);
+        yield* parents;
+        yield* fields.map((f) => f.type);
+      case IrCoercion(:final function, :final source, :final target):
+        yield IrConst(function);
+        yield source;
+        yield target;
+      case IrInductive(:final params, :final constructors, :final type):
+        yield* _typesOf(params);
+        yield type;
+        for (final c in constructors) {
+          yield* _typesOf(c.fields);
+          if (c.result case final r?) yield r;
+        }
+      case IrInstance(:final target, :final fieldValues):
+        yield target;
+        yield* fieldValues.map((f) => f.$2);
+    }
+  }
+
+  /// Whether [d] writes out a structure of Mathlib's category theory
+  /// (`NatTrans.mk …`), gives a proof of one (`Cone.ext._proof_3 …`, whose
+  /// type says which cones), or takes a component of what one of its
+  /// constants gives (`(f ≫ g).1`, an arrow of a product category), so each
+  /// of its constants states every argument ([_statesArguments], since
+  /// 0.144.0).
+  /// There Lean's elaborator meets a `NatTrans F G` where an arrow `F ⟶ G`
+  /// is stated, or an object written out where a name is, before it knows
+  /// the category or the objects, and takes the wrong ones or none.
+  bool _writesCategoryStructure(IrDecl d) {
+    bool isCategoryTheory(IrTerm head) =>
+        head is IrConst &&
+        (gen.externOf(head.ref)?.leanName.startsWith('CategoryTheory.') ??
+            false);
+    var found = false;
+    for (final t in _termsOf(d)) {
+      visitTerm(t, (x, _) {
+        if (x is IrConst && isCategoryTheory(x)) {
+          final lean = gen.externOf(x.ref)!.leanName;
+          found |= lean.endsWith('.mk') || lean.contains('._proof_');
+        } else if (x is IrApp) {
+          final (head, args) = appSpine(x);
+          found |=
+              head is IrConst &&
+              (head.ref == Prelude.fst.ref || head.ref == Prelude.snd.ref) &&
+              args.length == 3 &&
+              args.last is IrApp &&
+              isCategoryTheory(appSpine(args.last).$1);
+        }
+      });
+      if (found) return true;
+    }
+    return false;
   }
 
   /// The terms written inside a proof (claim statements, calculation
@@ -876,7 +926,7 @@ final class _ModuleWriter {
     }
     final scope = _Scope();
     final binders = _binders(ctor.params, scope);
-    final structureParams = params.length - 1;
+    final structureParams = projection.structureParams(params.length);
     final names = [
       for (var i = 0; i < ctor.params.length; i++) scope.nameAt(i),
     ];
@@ -889,8 +939,16 @@ final class _ModuleWriter {
       ...names.take(structureParams),
       built,
     ].join(' ');
+    // A field that takes an implicit argument first (since 0.144.0,
+    // `Functor.map`) is written whole, `@map`: bare, Lean would fill it.
+    final field = structureParams + projection.field;
+    final whole = switch (ctor.params[field].binder.type) {
+      IrPi(:final binder) || IrQuant(kind: IrQuantKind.forall, :final binder) =>
+        binder.info != BinderInfo.explicit,
+      _ => false,
+    };
     _line('example$binders :');
-    _line('    $projected = ${names[structureParams + projection.field]} :=');
+    _line('    $projected = ${whole ? '@' : ''}${names[field]} :=');
     _line('  rfl');
   }
 
@@ -2320,6 +2378,11 @@ final class _ModuleWriter {
         (extern == null || extern.leanModule != null) &&
         !_isClassField(head.ref);
     if (takesEveryArgument && _givesLambdaFamily(head.ref, args)) return true;
+    if (takesEveryArgument &&
+        _statesArguments &&
+        _knowsEveryImplicit(head.ref, args)) {
+      return true;
+    }
     if (_explicitArgs(head.ref, args).isNotEmpty) {
       return takesEveryArgument && _hasUndeterminedImplicit(head.ref, args);
     }
@@ -2492,6 +2555,25 @@ final class _ModuleWriter {
       return arg;
     }
     return type;
+  }
+
+  /// Whether [ref] has an implicit parameter among those [args] are for, and
+  /// each such one is given: an instance may be a hole, which Lean
+  /// synthesizes in the `@` form too, but an implicit one may not. For
+  /// [_needsExplicitForm], in a declaration that states its arguments.
+  bool _knowsEveryImplicit(ConstRef ref, List<IrTerm> args) {
+    var type = gen.typeOf(ref);
+    var anyImplicit = false;
+    for (final a in args) {
+      if (type is! IrPi) break;
+      final info = type.binder.info;
+      if (info == BinderInfo.implicit || info == BinderInfo.strictImplicit) {
+        if (a is IrHole) return false;
+        anyImplicit = true;
+      }
+      type = type.body;
+    }
+    return anyImplicit;
   }
 
   /// Whether [args], applied to [ref], give an instance parameter a value

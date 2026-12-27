@@ -19,11 +19,11 @@ void main() {
     'Mathlib.Algebra.Ring.Subring.Basic': (theorems: 153, definitions: 2),
     // 11 refused.
     'Mathlib.Algebra.Ring.Subsemiring.Basic': (theorems: 149, definitions: 3),
-    // 9 refused.
-    'Mathlib.Algebra.Ring.Hom.Defs': (theorems: 99, definitions: 1),
-    // 18 refused, most of them through a subalgebra's subsemiring, whose
+    // 5 refused. 99 before 0.144.0.
+    'Mathlib.Algebra.Ring.Hom.Defs': (theorems: 103, definitions: 1),
+    // 17 refused, most of them through a subalgebra's subsemiring, whose
     // elements ProofLang's checker does not see as the subalgebra's.
-    'Mathlib.Algebra.Algebra.Subalgebra.Basic': (theorems: 161, definitions: 1),
+    'Mathlib.Algebra.Algebra.Subalgebra.Basic': (theorems: 162, definitions: 1),
     // 2 refused.
     'Mathlib.Algebra.Algebra.Subalgebra.Lattice': (
       theorems: 131,
@@ -39,7 +39,7 @@ void main() {
     'Mathlib.Algebra.Polynomial.Basic': (theorems: 218, definitions: 8),
     // None refused in these two. 141 and 115 before 0.140.0, without a
     // numeral that is a variable.
-    'Mathlib.Algebra.Polynomial.Eval.Defs': (theorems: 146, definitions: 8),
+    'Mathlib.Algebra.Polynomial.Eval.Defs': (theorems: 146, definitions: 10),
     'Mathlib.Algebra.Polynomial.Degree.Defs': (theorems: 116, definitions: 2),
   });
 }

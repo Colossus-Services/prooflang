@@ -1310,11 +1310,28 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   parameter hides an instance, and gives a hypothesis that starts with an
   implicit binder as `@h`.
 
+**Done in 0.144.0:**
+- The 346th to 361st modules, 16 of `CategoryTheory`, and 411 more theorems in
+  the 12 of 0.143.0: 42728 theorems across 361 modules, 1669 more, and 852
+  definitions, 114 more.
+- The checker reads an arrow of a category of functors, cones or comma
+  objects, of a product or of an opposite category as the type that category
+  defines it to be; a composed, identity or constant functor applied to an
+  object; `op (unop X)`; and one structure built twice with other proofs.
+- `λ {x: α} ↦ b`, and `projects field N of Ctor` for a field that is a
+  function, with its arguments after the structure value.
+- A functor, natural transformation, isomorphism or cone written out is
+  imported as its constructor applied, so what is defined so unfolds. The
+  generated Lean of what mentions one writes every argument.
+- A λ's result type may not depend on its variable where one type is expected.
+- A local instance at other arguments than those wanted is stated.
+
 **Remaining:**
-- most of what category theory states is refused, about 900 declarations of
-  the 12 modules imported: ProofLang's checker does not unfold what Lean
-  does, an arrow `F ⟶ G` between functors to `NatTrans F G`, or
-  `(F ⋙ G).obj X` to `G.obj (F.obj X)`
+- about 900 declarations of the 28 category theory modules are refused, as
+  they do not read back with the same meaning. Causes seen: two composed
+  functors that are equal (`(F ⋙ G).op = F.op ⋙ G.op`), which takes more
+  unfolding than the checker does, and arrows it does not read
+  (`Equivalence.Hom`, those of an `InducedCategory`)
 - a type or a carrier Lean sees through by unfolding a Mathlib definition is
   refused: a coset space `α ⧸ s` as the `Quotient` it is
   (`GroupTheory.Coset.Basic`), a subalgebra's elements as those of its

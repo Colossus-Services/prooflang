@@ -390,19 +390,28 @@ final class ImportPrinter {
   }
 
   /// One binder, pushed onto [scope]: `n ∈ ℕ` for number types, `x: T`
-  /// otherwise, `{α: T}` if [implicit], `(s: T)` if [explicit] (since
-  /// 0.77.0). The type is printed in the scope *before* the push.
+  /// otherwise, `{α: T}` if [implicit] (`⦃α: T⦄` if [strict] too, since
+  /// 0.144.0), `(s: T)` if [explicit] (since 0.77.0). The type is printed in
+  /// the scope *before* the push.
   Binder _binder(
     String name,
     IrTerm type,
     _Scope scope, {
     bool implicit = false,
+    bool strict = false,
     bool explicit = false,
   }) {
     final domain = _expr(type, scope);
     final names = [_id(scope.push(name, type))];
     if (implicit) {
-      return Binder(_s, names, BinderKind.typed, domain, implicit: true);
+      return Binder(
+        _s,
+        names,
+        BinderKind.typed,
+        domain,
+        implicit: true,
+        strict: strict,
+      );
     }
     if (explicit) {
       return Binder(_s, names, BinderKind.typed, domain, explicit: true);
@@ -1004,7 +1013,16 @@ final class ImportPrinter {
         return _quantifier(t, scope);
       case IrLam(:final binder, :final body):
         final inner = scope.copy();
-        final b = _binder(binder.name, binder.type, inner);
+        // `λ {x: α} ↦ b` (since 0.144.0), as Lean's `fun {x} => b`.
+        final b = _binder(
+          binder.name,
+          binder.type,
+          inner,
+          implicit:
+              binder.info == BinderInfo.implicit ||
+              binder.info == BinderInfo.strictImplicit,
+          strict: binder.info == BinderInfo.strictImplicit,
+        );
         return LambdaExpr(_s, [b], _expr(body, inner));
       // The set builder (Lean's `{x | P}`, `Set.ofPred`; since 0.61.0):
       // `{x ∈ S | P}` with a bounding set, else `{x: T | P}` (`{n ∈ ℕ |

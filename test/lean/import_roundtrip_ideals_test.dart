@@ -26,7 +26,7 @@ void main() {
     'Mathlib.RingTheory.Ideal.Maximal': (theorems: 28, definitions: 0),
     'Mathlib.RingTheory.Ideal.Prime': (theorems: 28, definitions: 1),
     // 1 refused.
-    'Mathlib.RingTheory.Ideal.Operations': (theorems: 204, definitions: 1),
+    'Mathlib.RingTheory.Ideal.Operations': (theorems: 204, definitions: 2),
     // 2 refused.
     'Mathlib.RingTheory.Ideal.Maps': (theorems: 190, definitions: 2),
     // 2 refused.

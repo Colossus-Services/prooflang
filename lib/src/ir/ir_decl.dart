@@ -875,9 +875,9 @@ final class IrExtern extends IrDecl {
 
 /// What a projection extern projects ([IrExtern.projection], since
 /// 0.85.0): the field at index [field] (from 0) of [constructor]'s fields,
-/// which are its parameters after the structure's. The structure's parameters are the extern's own but its
-/// last (the structure value, `self`), so the constructor's first
-/// `params.length - 1` parameters are the structure's.
+/// which are its parameters after the structure's. The extern's own
+/// parameters are the structure's, the structure value (`self`), then (since
+/// 0.144.0) the field's own [arguments], when it is a function.
 @immutable
 final class IrExternProjection {
   /// The structure's constructor (an extern too: `PLiftUp`).
@@ -886,16 +886,27 @@ final class IrExternProjection {
   /// The field's index among the constructor's fields, from 0.
   final int field;
 
-  const IrExternProjection(this.constructor, this.field);
+  /// How many of the extern's parameters come after the structure value
+  /// (since 0.144.0): the arguments of a field that is a function, which its
+  /// extern takes as parameters (`F.obj X`: one, `X`). 0 for a field that is
+  /// none.
+  final int arguments;
+
+  const IrExternProjection(this.constructor, this.field, {this.arguments = 0});
+
+  /// The structure's parameter count, of an extern that takes [paramCount]
+  /// parameters: all but the structure value and the [arguments].
+  int structureParams(int paramCount) => paramCount - 1 - arguments;
 
   @override
   bool operator ==(Object other) =>
       other is IrExternProjection &&
       other.constructor == constructor &&
-      other.field == field;
+      other.field == field &&
+      other.arguments == arguments;
 
   @override
-  int get hashCode => Object.hash(constructor, field);
+  int get hashCode => Object.hash(constructor, field, arguments);
 }
 
 /// A reusable proposition template.

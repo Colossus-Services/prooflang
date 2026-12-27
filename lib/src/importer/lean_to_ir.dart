@@ -420,7 +420,7 @@ final class LeanToIr {
     if (e == null || p == null) return null;
     return (
       constructor: p.constructor,
-      params: e.params.length - 1,
+      params: p.structureParams(e.params.length),
       field: p.field,
     );
   }
@@ -678,8 +678,8 @@ final class LeanToIr {
       }
     }
     // After everything else: an unfolding mentions only what the
-    // declarations already need. Since 0.100.0 an equivalence written out
-    // may add externs ([_convertingEquivLiteral]), whose own unfoldings are
+    // declarations already need. Since 0.100.0 a structure written out may
+    // add externs ([_convertingStructureLiteral]), whose own unfoldings are
     // computed in turn (`Function.RightInverse`'s, through which the
     // `Equiv.symm` literal's proofs check), until none is added. It ends:
     // only a literal adds a declaration with an unfolding of its own (any
@@ -2343,8 +2343,9 @@ final class LeanToIr {
   /// already (`PLiftUp`, where a statement builds the structure: only
   /// there does the reduction matter, so the import never grows for it).
   /// Null otherwise, or when the extern's parameters are not the
-  /// structure's then the value (its implicit ones are Lean's, so they
-  /// are), or the constructor has no such field. Called by [convert] after
+  /// structure's, the value, then (since 0.144.0, `F.obj X`) the field's own
+  /// arguments (its implicit ones are Lean's, so they are), or the
+  /// constructor has no such field. Called by [convert] after
   /// every declaration is converted.
   IrExternProjection? _projection(IrExtern e) {
     final p = _leanProjection(e.leanName);
@@ -2352,9 +2353,13 @@ final class LeanToIr {
     final ctorRef = _externByLean[p.constructor];
     if (ctorRef == null) return null;
     final ctor = _externByRef[ctorRef];
-    if (ctor == null || e.params.length != p.params + 1) return null;
+    if (ctor == null || e.params.length < p.params + 1) return null;
     if (ctor.params.length <= p.params + p.field) return null;
-    return IrExternProjection(ctorRef, p.field);
+    return IrExternProjection(
+      ctorRef,
+      p.field,
+      arguments: e.params.length - p.params - 1,
+    );
   }
 
   /// Whether an extern's unfolding is being converted ([_unfolding]):
@@ -2362,15 +2367,30 @@ final class LeanToIr {
   /// constants the import already has (it never grows the import).
   bool _convertingUnfolding = false;
 
-  /// Set while [_unfolding] converts an equivalence written out (`Equiv.mk`
-  /// applied to its six arguments, since 0.100.0; the exporter's
-  /// `isEquivLiteral`): [_extern] then also adds a constructor (`Equiv.mk`)
-  /// or a theorem (`Equiv.sigmaEquivProd._proof_1`, the auxiliary proofs
-  /// Lean abstracts from the value), each an opaque extern whose type
-  /// mentions only what the import already has. The checker reduces the
-  /// equivalence's coercion through that unfolding (`⇑(Equiv.sigmaEquivProd
-  /// α β) a` to `(a.1, a.2)`).
-  bool _convertingEquivLiteral = false;
+  /// The constructors of the structures [_unfolding] converts written out,
+  /// by Lean name, each with its number of arguments: `Equiv` (since
+  /// 0.100.0), and category theory's (since 0.144.0). The exporter's
+  /// `structureLiterals` (`ProofLangExport.lean`) lists the same.
+  static const _structureLiterals = {
+    'Equiv.mk': 6,
+    'CategoryTheory.Functor.mk': 8,
+    'CategoryTheory.NatTrans.mk': 8,
+    'CategoryTheory.Iso.mk': 8,
+    'CategoryTheory.Limits.Cone.mk': 7,
+    'CategoryTheory.Limits.Cocone.mk': 7,
+    'CategoryTheory.Comma.mk': 11,
+  };
+
+  /// Set while [_unfolding] converts a structure written out (one of
+  /// [_structureLiterals] applied to all its arguments; the exporter's
+  /// `isStructureLiteral`): [_extern] then also adds a constructor
+  /// (`Equiv.mk`) or a theorem (`Equiv.sigmaEquivProd._proof_1`, the
+  /// auxiliary proofs Lean abstracts from the value), each an opaque extern
+  /// whose type mentions only what the import already has. The checker
+  /// reduces what is applied to the structure through that unfolding
+  /// (`⇑(Equiv.sigmaEquivProd α β) a` to `(a.1, a.2)`, `F.op.obj X` to
+  /// `op (F.obj (unop X))`).
+  bool _convertingStructureLiteral = false;
 
   /// What extern [e]'s Lean constant unfolds to, under its parameters
   /// (since 0.65.0), for `extern … unfolds to body`: its exported value
@@ -2407,26 +2427,26 @@ final class LeanToIr {
       );
       body = body.body;
     }
-    // An equivalence written out (since 0.100.0, [_convertingEquivLiteral]):
+    // A structure written out (since 0.100.0, [_convertingStructureLiteral]):
     // `Equiv.mk` applied to its types, functions and proofs.
     final (head, args) = _leanSpine(body);
-    final equivLiteral =
-        head is LeanConst && head.name == 'Equiv.mk' && args.length == 6;
+    final structureLiteral =
+        head is LeanConst && _structureLiterals[head.name] == args.length;
     // Lean does not unfold an irreducible definition (`rfl` fails on it).
-    // An equivalence's proofs are the auxiliary theorems Lean abstracts
+    // A structure's proofs are the auxiliary theorems Lean abstracts
     // (`Equiv.sigmaEquivProd._proof_1`), cited as they are.
     if (_usesCompilationMachinery(
       value,
       e.leanName,
-      proofAuxiliaries: !equivLiteral,
+      proofAuxiliaries: !structureLiteral,
     )) {
       return null;
     }
-    _convertingEquivLiteral = equivLiteral;
+    _convertingStructureLiteral = structureLiteral;
     try {
       return _convertedUnfolding(() => _term(body, scope));
     } finally {
-      _convertingEquivLiteral = false;
+      _convertingStructureLiteral = false;
     }
   }
 
@@ -2678,12 +2698,12 @@ final class LeanToIr {
     final value = c?.value;
     if (c == null || !c.reducible || value == null) return null;
     if (c.levelParams.length != head.levels.length) return null;
-    // A projection function in an equivalence written out (since 0.100.0,
-    // [_convertingEquivLiteral]): an extern of its own, which projects its
+    // A projection function in a structure written out (since 0.100.0,
+    // [_convertingStructureLiteral]): an extern of its own, which projects its
     // field ([_projection]), as anywhere else. Inlined, its value is a
     // kernel projection (`Prod.fst`'s `self.1`), which converts only for a
     // known structure.
-    if (_convertingEquivLiteral && c.projection != null) return null;
+    if (_convertingStructureLiteral && c.projection != null) return null;
     return leanBeta(
       leanSubstLevels(value, {
         for (var i = 0; i < c.levelParams.length; i++)
@@ -2748,7 +2768,7 @@ final class LeanToIr {
 
   /// Whether [e] mentions [self] or the auxiliary constants Lean compiles
   /// recursion and pattern matching into, or (unless not [proofAuxiliaries],
-  /// since 0.100.0 for [_unfolding]'s equivalence written out) the
+  /// since 0.100.0 for [_unfolding]'s structure written out) the
   /// auxiliary theorems it abstracts proofs into (`._proof_1`).
   static bool _usesCompilationMachinery(
     LeanExpr e,
@@ -2862,14 +2882,14 @@ final class LeanToIr {
     // to convert in turn. Not a constructor or anything else: `Unique.mk`'s
     // signature, for one, did not read back, a warning for an extern no
     // declaration needed.
-    // Since 0.100.0 an equivalence written out may add its constructor and
-    // auxiliary proofs ([_convertingEquivLiteral]), and the definitions
+    // Since 0.100.0 a structure written out may add its constructor and
+    // auxiliary proofs ([_convertingStructureLiteral]), and the definitions
     // their types mention (`Function.LeftInverse`); [convert] then computes
     // their own unfoldings in turn, as for the externs there before. A
     // refused unfolding removes them again ([_convertedUnfolding]).
     final addable = switch (c?.kind) {
       'inductive' => true,
-      'constructor' || 'theorem' || 'definition' => _convertingEquivLiteral,
+      'constructor' || 'theorem' || 'definition' => _convertingStructureLiteral,
       _ => false,
     };
     if (_convertingUnfolding && !addable) {
@@ -3340,7 +3360,20 @@ final class LeanToIr {
           t,
           instance: info == LeanBinderInfo.instImplicit,
         );
-        return IrLam(IrBinder(inner.innermost, t), _term(body, inner));
+        // Its braces kept (since 0.144.0): `Functor.op`'s `map := fun {X Y} f
+        // => …`, against `{X Y : C} → (X ⟶ Y) → …`, read back without them
+        // took `X` for the arrow. The semantic hash includes them, as it did
+        // those of a λ the elaborator introduces (`_implicitLambda`), which
+        // offline verification then found nowhere in Lean's term.
+        final kind = switch (info) {
+          LeanBinderInfo.implicit => BinderInfo.implicit,
+          LeanBinderInfo.strictImplicit => BinderInfo.strictImplicit,
+          _ => BinderInfo.explicit,
+        };
+        return IrLam(
+          IrBinder(inner.innermost, t, info: kind),
+          _term(body, inner),
+        );
       case LeanPi(:final name, :final info, :final type, :final body):
         final t = _term(type, s);
         final inner = s.child(
@@ -4368,6 +4401,9 @@ final class LeanToIr {
     if (_builtFromArguments(args[i], s)) {
       return '$lean at an instance built from the arguments';
     }
+    if (_isAtOtherArguments(ref, args, i, s)) {
+      return '$lean at a local instance of a type written otherwise';
+    }
     if (_isPropClassNamed(classHead.name)) return null;
     // The class's arguments, each the extern's parameter `index` places
     // before the instance, at this application; null where the reprint
@@ -4522,6 +4558,73 @@ final class LeanToIr {
     }
     return null;
   }
+
+  /// Whether [args]'s instance argument [i], at parameter [i] of [ref] (an
+  /// extern or an imported definition), is a local whose class is at an
+  /// argument that is the same constant at other arguments than the
+  /// parameter's, since 0.144.0: `colimit.post_post`'s `h : HasColimit ((F ⋙
+  /// G) ⋙ H)`, which Mathlib gives (`haveI := h`) where a `HasColimit (F ⋙
+  /// (G ⋙ H))` is wanted. The two are equal by unfolding `⋙`, which search
+  /// does not unfold. Only such arguments: others may be equal in a way
+  /// search sees (an abbreviation, a projection of an instance). For
+  /// [_externInstanceMissed].
+  bool _isAtOtherArguments(ConstRef ref, List<LeanExpr> args, int i, _Scope s) {
+    final instance = args[i];
+    final params = _paramsOf(ref);
+    if (instance is! LeanBVar || i >= params.length) return false;
+    final (ownClass, own) = appSpine(
+      _withoutInstances(s.typeOf(instance.index)),
+    );
+    // Only a class at such an argument can differ in it.
+    if (!own.any((a) => a is IrApp)) return false;
+    final infos = _binderInfos(ref);
+    final (wantedClass, wanted) = appSpine(
+      _withoutInstances(
+        instantiateTelescope(params[i].binder.type, [
+          for (var j = 0; j < i; j++)
+            infos[j] == BinderInfo.instance
+                ? const IrHole()
+                : _term(args[j], s),
+        ]),
+      ),
+    );
+    if (ownClass != wantedClass || own.length != wanted.length) return false;
+    for (final (at, a) in own.indexed) {
+      if (a is! IrApp || a == wanted[at]) continue;
+      final (head, _) = appSpine(a);
+      if (head is IrConst &&
+          !head.ref.isStd &&
+          head == appSpine(wanted[at]).$1) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// [t] with every instance argument of its constants a hole, and
+  /// η-reduced: what search compares two types by. The same instance may be
+  /// reached another way (a topology through a norm or a metric), and
+  /// `Subtype p` is `Subtype (fun a => p a)`. For [_isAtOtherArguments].
+  IrTerm _withoutInstances(IrTerm t) => transformTerm(t, (x, _) {
+    if (x is IrApp) {
+      final (head, args) = appSpine(x);
+      final infos = head is IrConst ? _binderInfos(head.ref) : const [];
+      return mkApps(head is IrConst ? head : _withoutInstances(head), [
+        for (final (i, a) in args.indexed)
+          i < infos.length && infos[i] == BinderInfo.instance
+              ? const IrHole()
+              : _withoutInstances(a),
+      ]);
+    }
+    if (x is! IrLam) return null;
+    final body = _withoutInstances(x.body);
+    return body is IrApp &&
+            body.arg is IrBVar &&
+            (body.arg as IrBVar).index == 0 &&
+            !hasLooseBVar(body.fn, 0)
+        ? shiftLooseBVars(body.fn, -1)
+        : IrLam(x.binder.withType(_withoutInstances(x.binder.type)), body);
+  });
 
   /// Which instance arguments of [lean]'s application to [args] (at [ref]:
   /// an extern or an imported definition) are stated, `f{i}`, rather than
@@ -4789,15 +4892,18 @@ final class LeanToIr {
       }
       return infos;
     }
-    final params =
-        _definitionParams[ref] ??
-        _externs.where((e) => e.ref == ref).firstOrNull?.params ??
-        const <IrContextEntry>[];
     return [
-      for (final p in params)
+      for (final p in _paramsOf(ref))
         p.kind == ContextKind.instance ? BinderInfo.instance : p.binder.info,
     ];
   }
+
+  /// The parameters of [ref], an extern or a definition of this import, or
+  /// none for any other. For [_binderInfos] and [_isAtOtherArguments].
+  List<IrContextEntry> _paramsOf(ConstRef ref) =>
+      _definitionParams[ref] ??
+      _externs.where((e) => e.ref == ref).firstOrNull?.params ??
+      const [];
 
   /// The Lean name of the extern [ref] of this import, if it is one. For
   /// [_externInstanceMissed].

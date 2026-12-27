@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.143.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.144.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -66,7 +66,7 @@ Version 0.143.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   - Phase 3, Lean 4 code generation and **kernel verification**.
 - **Phase 4, the Lean importer:** theorems, definitions and whole modules,
   universe-polymorphic ones included, each import self-checked, with a
-  Lean → ProofLang → Lean round-trip suite (345 Mathlib modules,
+  Lean → ProofLang → Lean round-trip suite (361 Mathlib modules,
   order, its bounds and extremal elements, intervals, bounded orders,
   orders with a bottom or top added, directed orders, covering, antichains,
   Galois connections, comparison,
@@ -90,10 +90,10 @@ Version 0.143.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   closure and continuity, bases, constructions, order and separation),
   uniform and metric spaces, compactness, infinite sums, norms, asymptotics,
   convexity, derivatives, trigonometry, real powers, measure theory, graphs,
-  cardinals, ordinals, small types, dimension, categories and functors,
-  integrals, independence, inner products, order ideals, finite fields,
+  cardinals, ordinals, small types, dimension, categories, functors and
+  limits, integrals, independence, inner products, order ideals, finite fields,
   Sylow subgroups, eigenspaces,
-  lists, iteration and logic included, 41059 theorems, each
+  lists, iteration and logic included, 42728 theorems, each
   kernel-verified through the generated Lean).
 - **Phase 5, proof automation:** structured `have` proofs, `calc` chains,
   and the `induction`, `simplify`, `rewrite` and `search` strategies. The

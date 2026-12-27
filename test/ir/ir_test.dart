@@ -38,6 +38,15 @@ void main() {
       expect(instantiateTelescope(t, [x, y]), add(x, y));
     });
 
+    test('a telescope takes open values, each kept at its binder', () {
+      // `x + y` at `x := BVar 0`, `y := BVar 3`: the 0 is no parameter. A
+      // variable of a binder outside the telescope counts from there.
+      const zero = IrBVar(0, 'a'), three = IrBVar(3, 'b');
+      final t = add(const IrBVar(1, 'x'), const IrBVar(0, 'y'));
+      expect(instantiateTelescope(t, [zero, three]), add(zero, three));
+      expect(instantiateTelescope(const IrBVar(2, 'a'), [zero, three]), zero);
+    });
+
     test('abstraction under a binder uses the binder depth', () {
       // ∀ z: x + z  —  abstracting x gives BVar 1 inside the ∀.
       final quant = IrQuant(

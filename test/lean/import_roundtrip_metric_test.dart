@@ -15,7 +15,7 @@ import 'roundtrip_suite.dart';
 /// `import_roundtrip_uniform_test.dart`: test files run in parallel.
 void main() {
   roundTripSuite(const {
-    'Mathlib.Topology.EMetricSpace.Defs': (theorems: 123, definitions: 3),
+    'Mathlib.Topology.EMetricSpace.Defs': (theorems: 123, definitions: 4),
     'Mathlib.Topology.EMetricSpace.Lipschitz': (theorems: 78, definitions: 4),
     'Mathlib.Topology.MetricSpace.Pseudo.Defs': (theorems: 223, definitions: 5),
     // None refused: `|x|` beside another instance is stated.
@@ -25,6 +25,6 @@ void main() {
       definitions: 5,
     ),
     // 3 refused: `IsometryEquiv.piFinTwo` and its two equations.
-    'Mathlib.Topology.MetricSpace.Isometry': (theorems: 153, definitions: 5),
+    'Mathlib.Topology.MetricSpace.Isometry': (theorems: 153, definitions: 6),
   });
 }
