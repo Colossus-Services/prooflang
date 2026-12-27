@@ -581,6 +581,34 @@ final class LeanToIr {
     return used;
   }
 
+  /// The module's definitions, each after those its type and its body mention
+  /// (since 0.146.0), and otherwise in the export's order. For [convert].
+  ///
+  /// A definition mentioned before its turn is made an extern, as any other
+  /// constant is, and then imported as a definition too: two names for one
+  /// Lean constant (`limit` and `CategoryTheoryLimitsLimit`), which nothing
+  /// here sees as equal, so what mentions both does not read back.
+  List<LeanDecl> _definitionsInOrder() {
+    final definitions = {
+      for (final d in export.declarations)
+        if (d.kind == 'definition') d.name: d,
+    };
+    final placed = <String>{};
+    final ordered = <LeanDecl>[];
+    void place(LeanDecl d) {
+      if (!placed.add(d.name)) return;
+      for (final e in [d.type, ?d.value]) {
+        for (final name in _leanConstantNames(e)) {
+          if (definitions[name] case final mentioned?) place(mentioned);
+        }
+      }
+      ordered.add(d);
+    }
+
+    definitions.values.forEach(place);
+    return ordered;
+  }
+
   ImportedModule convert() {
     final definitions = <IrDefinition>[];
     final theorems = <IrTheorem>[];
@@ -589,7 +617,7 @@ final class LeanToIr {
     final leanImports = <String>{};
     final instanceKeyed = _instanceKeyedDefinitions();
     // Definitions first: theorems may mention them.
-    for (final d in export.declarations.where((d) => d.kind == 'definition')) {
+    for (final d in _definitionsInOrder()) {
       if (_stdByLean[d.name] case final std?) {
         // Already in the prelude (statements map it there): nothing to
         // declare, and an extern of it would be a second spelling.
@@ -2445,12 +2473,14 @@ final class LeanToIr {
         head is LeanConst && _structureLiterals[head.name] == args.length;
     // Lean does not unfold an irreducible definition (`rfl` fails on it).
     // A structure's proofs are the auxiliary theorems Lean abstracts
-    // (`Equiv.sigmaEquivProd._proof_1`), cited as they are.
-    if (_usesCompilationMachinery(
-      value,
-      e.leanName,
-      proofAuxiliaries: !structureLiteral,
-    )) {
+    // (`Equiv.sigmaEquivProd._proof_1`), cited as they are. Elsewhere
+    // (since 0.146.0) one is no obstacle either: inside an instance left to
+    // search it is not written (`LinearMap.BilinMap`'s `M →ₗ[R] M →ₗ[R] N`,
+    // whose inner arrow's module takes one), and where it would be, it is not
+    // otherwise imported, which refuses the unfolding ([_newExtern]). One
+    // that is the whole instance is stated ([_externInstanceMissed]), so
+    // refused too.
+    if (_usesCompilationMachinery(value, e.leanName, proofAuxiliaries: false)) {
       return null;
     }
     _convertingStructureLiteral = structureLiteral;
@@ -2566,9 +2596,9 @@ final class LeanToIr {
 
   /// [convert] (an extern's unfolding, [_unfolding]'s or
   /// [_equationsUnfolding]'s) run with [_convertingUnfolding] set, or null
-  /// when it is not given: it does not convert, marks a class among the
-  /// externs already there, or mentions an imported definition. What it
-  /// added to the externs is then removed.
+  /// when it is not given: it does not convert, or marks a class among the
+  /// externs already there (nor, before 0.146.0, when it mentions an imported
+  /// definition). What it added to the externs is then removed.
   IrTerm? _convertedUnfolding(IrTerm Function() convert) {
     final classesBefore = {..._classExterns};
     // An unfolding may add inductive types as externs ([_extern], since
@@ -2593,16 +2623,10 @@ final class LeanToIr {
           .any((r) => !added.contains(r))) {
         return refused();
       }
-      // An unfolding mentioning an imported definition: not given. Until
-      // 0.84.0 every extern was declared first, so it could not be read;
-      // [ImportPrinter.declarationOrder] would now declare the extern
-      // after it, but a definition mentioning this extern would make a
-      // cycle that order cannot break, and lifting the rule is unmeasured
-      // on the suite. Kept, so the extern stays opaque, as before.
-      final definitions = _definitionByLean.values.toSet();
-      if (referencedConstants(converted).any(definitions.contains)) {
-        return refused();
-      }
+      // It may mention an imported definition (since 0.146.0): the printer
+      // declares the extern after it ([ImportPrinter.declarationOrder]), and
+      // no definition before it mentions the extern
+      // ([_definitionsInOrder]).
       return converted;
     } on _Unsupported {
       return refused();
@@ -2791,7 +2815,8 @@ final class LeanToIr {
 
   /// Whether [e] mentions [self] or the auxiliary constants Lean compiles
   /// recursion and pattern matching into, or (unless not [proofAuxiliaries],
-  /// since 0.100.0 for [_unfolding]'s structure written out) the
+  /// since 0.100.0 for [_unfolding]'s structure written out, since 0.146.0
+  /// for all of its bodies) the
   /// auxiliary theorems it abstracts proofs into (`._proof_1`). Not one a
   /// numeral's instance mentions (since 0.145.0: that `2` is at least two,
   /// in `EuclideanSpace 𝕜 n := PiLp 2 …`): ProofLang writes the numeral alone.
@@ -4418,6 +4443,14 @@ final class LeanToIr {
         _subsingletonClasses.contains(classHead.name)) {
       return null;
     }
+    // Nor may it find what a proof Lean abstracted proves, whatever it is of
+    // (since 0.146.0): a lemma that is no instance, as `haveI` gives
+    // (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`). One
+    // inside an instance is part of what search finds.
+    if (_leanSpine(args[i]).$1 case LeanConst(:final name)
+        when name.contains('._proof_')) {
+      return '$lean at an abstracted proof ($name)';
+    }
     // Nor does it find one that is not registered, whatever its class.
     if (_unregisteredInstance(args[i]) case final name?) {
       return '$lean at $name, which is not registered as an instance';
@@ -4445,6 +4478,11 @@ final class LeanToIr {
     // does not tell it (any competitor's argument fits there).
     final fixed = _fixedOf(ref);
     final carriers = <IrTerm?>[];
+    // Whether an argument mentions a constant the import does not have, which
+    // an unfolding does not add: no binder in scope is at it. (Since 0.146.0;
+    // `StrongDual R M := M →L[R] R`, whose `Module R R` is at
+    // `Semiring.toAddCommMonoid`, had no unfolding.)
+    var atUnimported = false;
     for (final a in classArgs) {
       if (a is! LeanBVar) return null;
       final j = i - 1 - a.index;
@@ -4458,7 +4496,13 @@ final class LeanToIr {
               leanBinders[j].info == LeanBinderInfo.strictImplicit) &&
           parameterHead is LeanConst &&
           _exportedClasses.contains(parameterHead.name);
-      carriers.add(untold ? null : _term(args[j], s));
+      try {
+        carriers.add(untold ? null : _term(args[j], s));
+      } on _Unsupported {
+        if (!_convertingUnfolding) rethrow;
+        atUnimported = true;
+        carriers.add(null);
+      }
     }
     // The binders the instance argument itself uses (it is one of them).
     final used = <int>{};
@@ -4520,7 +4564,7 @@ final class LeanToIr {
       if (binderArgs.length < (passedThrough ? inputs : carriers.length)) {
         continue;
       }
-      var same = true;
+      var same = !atUnimported;
       for (var a = 0; a < carriers.length && same; a++) {
         same =
             carriers[a] == null ||

@@ -1,3 +1,30 @@
+## 0.146.0
+
+Algebra, analysis and measure theory: the 398th to 437th modules, and 139 more
+theorems in those imported before. 52788 theorems across 437 modules (46241
+across 397), each verified by Lean, and 1120 definitions (938). The new modules
+are on polynomials and power series in several variables, valuations,
+localization, tensor products, quadratic forms, affine subspaces, free groups,
+derivatives, analytic functions, `Lp` spaces, integrals over sets and
+intervals, extended and irrational numbers, relations and graph cliques.
+
+- **One name per definition:** a module's definitions are imported in dependency
+  order. One mentioned before its turn became an extern as well, and what used
+  both names was refused. `Limits.HasLimits` imports 160 theorems (97 before)
+  and `Comma.Arrow` 62 (24).
+- **An extern may unfold to a body that mentions one of the module's own
+  definitions**, where it was opaque.
+- **Abbreviations of types are seen through:** `StrongDual`,
+  `LinearMap.BilinMap` and `LinearMap.BilinForm` as the linear maps they stand
+  for. `QuadraticForm.Basic` imports 159 theorems and
+  `Trigonometric.Deriv` 148, where 139 and 136 did without this release's
+  changes.
+- **`∈` at an `AffineSubspace`**: `p ∈ s` at a point `p` of it.
+- **222 of the 397 earlier imports are written differently**, most only in the
+  order of their declarations, and no theorem is lost in any module.
+- **1402 declarations of the 437 modules are refused**, 757 of them in the 31
+  on category theory (879 before) and 124 in the 40 new modules.
+
 ## 0.145.0
 
 Analysis, linear algebra and basics: the 362nd to 397th modules, and 86 more

@@ -29,8 +29,8 @@ void main() {
       theorems: 33,
       definitions: 0,
     ),
-    // 2 refused. `Subspace` is seen as the `Submodule` it abbreviates.
-    'Mathlib.LinearAlgebra.Dual.Lemmas': (theorems: 106, definitions: 1),
+    // `Subspace` is seen as the `Submodule` it abbreviates.
+    'Mathlib.LinearAlgebra.Dual.Lemmas': (theorems: 108, definitions: 1),
     // 1 refused.
     'Mathlib.LinearAlgebra.Determinant': (theorems: 87, definitions: 1),
     'Mathlib.LinearAlgebra.Matrix.ToLin': (theorems: 152, definitions: 1),

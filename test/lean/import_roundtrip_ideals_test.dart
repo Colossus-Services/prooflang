@@ -27,12 +27,12 @@ void main() {
     'Mathlib.RingTheory.Ideal.Prime': (theorems: 28, definitions: 1),
     // 1 refused.
     'Mathlib.RingTheory.Ideal.Operations': (theorems: 204, definitions: 2),
-    // 2 refused.
-    'Mathlib.RingTheory.Ideal.Maps': (theorems: 190, definitions: 2),
-    // 2 refused.
-    'Mathlib.RingTheory.Ideal.Quotient.Defs': (theorems: 20, definitions: 1),
-    // 7 refused.
-    'Mathlib.RingTheory.Ideal.Quotient.Basic': (theorems: 15, definitions: 0),
+    // 1 refused.
+    'Mathlib.RingTheory.Ideal.Maps': (theorems: 191, definitions: 2),
+    // 1 refused.
+    'Mathlib.RingTheory.Ideal.Quotient.Defs': (theorems: 21, definitions: 2),
+    // 2 refused. 15 before 0.146.0.
+    'Mathlib.RingTheory.Ideal.Quotient.Basic': (theorems: 19, definitions: 0),
     // 25 refused, most of them a quotient by an ideal of a quotient.
     'Mathlib.RingTheory.Ideal.Quotient.Operations': (
       theorems: 107,

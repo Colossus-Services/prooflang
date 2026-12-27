@@ -15,9 +15,9 @@ import 'roundtrip_suite.dart';
 /// test files run in parallel.
 void main() {
   roundTripSuite(const {
-    // 4 refused, which read back with another meaning. 155 before 0.137.0,
-    // without `attach_cons`.
-    'Mathlib.Data.Finset.Image': (theorems: 156, definitions: 3),
+    // 2 refused, which read back with another meaning. 155 before 0.137.0,
+    // without `attach_cons`; 156 before 0.146.0.
+    'Mathlib.Data.Finset.Image': (theorems: 158, definitions: 3),
     // 3 refused: at a decidability instance that search does not find.
     'Mathlib.Data.Finset.Filter': (theorems: 26, definitions: 0),
     // 78 before 0.135.0: `(s ∩ t).val` and `(s ∪ t).val`, of multisets.

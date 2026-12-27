@@ -225,15 +225,39 @@ def isStructureLiteral (d : DefinitionVal) : Bool :=
   structureLiterals.any fun (constructor, arity) =>
     body.isAppOfArity constructor arity
 
+/-- The largest value exported for an abbreviation of a type
+(`isTypeAbbreviation`, since ProofLang 0.146.0): `LinearMap.BilinMap R M N`'s
+`M →ₗ[R] M →ₗ[R] N` spells the instances of each arrow, and passes
+`maxConstantValueSize`. -/
+def maxTypeAbbreviationSize : Nat := 40000
+
+/-- Whether [type] concludes in a `Type u` or `Sort u`, past its binders. For
+`isTypeAbbreviation`. -/
+partial def concludesInType : Expr → Bool
+  | .forallE _ _ b _ => concludesInType b
+  | .mdata _ e => concludesInType e
+  | .sort l => !l.isZero
+  | _ => false
+
+/-- Whether [d] is an `abbrev` of a type (`LinearMap.BilinMap`, since ProofLang
+0.146.0): Lean's elaborator sees through one everywhere, so a statement may
+use a bilinear map as the linear map it is, which reads back only through the
+unfolding of its extern. For `exportedValue`. -/
+def isTypeAbbreviation (env : Environment) (d : DefinitionVal) : Bool :=
+  getReducibilityStatusCore env d.name == .reducible && concludesInType d.type
+
 /-- Whether a mentioned definition's value of [size] JSON characters is
 exported with it: at most `maxConstantValueSize`, or `maxStructureLiteralSize`
-for a structure written out (`isStructureLiteral`). The size is the
+for a structure written out (`isStructureLiteral`) and
+`maxTypeAbbreviationSize` for an abbreviation of a type
+(`isTypeAbbreviation`). The size is the
 caller's, computed once (serializing a large value is the costly part).
 For `constantToJson` and `main`'s closure, which exports the constants
 such a value mentions. -/
-def exportedValue (d : DefinitionVal) (size : Nat) : Bool :=
+def exportedValue (env : Environment) (d : DefinitionVal) (size : Nat) : Bool :=
   size ≤ maxConstantValueSize
     || (isStructureLiteral d && size ≤ maxStructureLiteralSize)
+    || (isTypeAbbreviation env d && size ≤ maxTypeAbbreviationSize)
 
 /-- [d]'s value's size, in compressed JSON characters: what
 `exportedValue` bounds. -/
@@ -246,7 +270,7 @@ is a definition whose value `exportedValue` admits (since ProofLang
 def constantToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json :=
   let small :=
     match c with
-    | .defnInfo d => withValue && exportedValue d (valueSize d)
+    | .defnInfo d => withValue && exportedValue env d (valueSize d)
     | _ => false
   declToJson env small c
 
@@ -553,7 +577,7 @@ unsafe def main (args : List String) : IO UInt32 := do
             if withValues &&
                 (getReducibilityStatusCore env n == .reducible
                   || isStructureLiteral d) &&
-                exportedValue d (valueSize d) then
+                exportedValue env d (valueSize d) then
               d.value.getUsedConstants
             else #[]
           | _ => #[]

@@ -44,7 +44,7 @@ void main() {
     ),
     // Its order is an instance only where `ComplexOrder` is open, so the
     // theorems on it state it.
-    'Mathlib.Analysis.Complex.Basic': (theorems: 128, definitions: 4),
+    'Mathlib.Analysis.Complex.Basic': (theorems: 128, definitions: 5),
     // 13 refused, some on casts of naturals and integers (`conj_natCast`).
     // The order as in `Complex.Basic`.
     'Mathlib.Analysis.RCLike.Basic': (theorems: 263, definitions: 6),

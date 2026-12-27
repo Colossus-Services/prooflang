@@ -21,12 +21,14 @@ void main() {
     'Mathlib.Algebra.Group.Equiv.Defs': (theorems: 178, definitions: 6),
     // 6 refused.
     'Mathlib.Algebra.Group.Units.Defs': (theorems: 162, definitions: 8),
-    // 8 refused, which read back with another meaning. 85 before 0.139.0,
-    // without a submonoid's own `*` and `1`, built from the submonoid.
-    'Mathlib.Algebra.Group.Submonoid.Defs': (theorems: 100, definitions: 6),
-    // 4 refused. 61 before 0.140.0, without a proof of `s ⊆ t` applied to one
-    // of `x ∈ s` (`Submonoid.closure_induction`).
-    'Mathlib.Algebra.Group.Submonoid.Basic': (theorems: 65, definitions: 2),
+    // 2 refused, which read back with another meaning. 85 before 0.139.0,
+    // without a submonoid's own `*` and `1`, built from the submonoid; 100
+    // before 0.146.0, with a definition of the module under two names.
+    'Mathlib.Algebra.Group.Submonoid.Defs': (theorems: 106, definitions: 6),
+    // None refused. 61 before 0.140.0, without a proof of `s ⊆ t` applied to
+    // one of `x ∈ s` (`Submonoid.closure_induction`); 65 before 0.146.0, as
+    // `Submonoid.Defs`.
+    'Mathlib.Algebra.Group.Submonoid.Basic': (theorems: 69, definitions: 2),
     // None refused in these two.
     'Mathlib.Algebra.Group.Prod': (theorems: 130, definitions: 8),
     'Mathlib.Algebra.GroupWithZero.Units.Basic': (

@@ -134,6 +134,18 @@ ${subgroup}theorem t(G: Type, i: Group(G), H: Subgroup(G), K: Subgroup(G), x: G,
       );
     });
 
+    test('an affine subspace, whose elements are points (0.146.0)', () {
+      // Lean's `AffineSubspace (k) {V} (P)`: its vectors are implicit.
+      const affine =
+          'extern AffineSubspace(k: Type, {V: Type}, P: Type, a: AddCommGroup(V)) → '
+          'Type = AffineSubspace\n';
+      String member(String x) =>
+          '${affine}theorem t(k: Type, V: Type, P: Type, a: AddCommGroup(V), '
+          's: AffineSubspace(k){V := V}(P), v: V, p: P): $x ∈ s → $x ∈ s\n';
+      expectClean(compileOne(member('p')));
+      expect(errorCodes(compileOne(member('v'))), contains('PL3001'));
+    });
+
     test('a subspace, an abbreviation of a submodule (0.145.0)', () {
       expectClean(
         compileOne(
