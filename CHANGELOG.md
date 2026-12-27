@@ -1,3 +1,33 @@
+## 0.143.0
+
+The start of category theory, and integration: the 312th to 345th modules,
+41059 theorems across 345 modules (38305 across 311), each verified by Lean,
+and 738 definitions (645). The new ones are on categories, functors, natural
+transformations, adjunctions and cones, the Lebesgue and Bochner integrals,
+independence, inner products, the mean value theorem, order ideals, Zorn's
+lemma, number theory, finite fields, Sylow subgroups and eigenspaces.
+
+- **`∈` at an order's ideal, filter, flag or cofinal set, and at a connected
+  component of a graph** (`x ∈ I` at `I: Order.Ideal(P)`), as at a subgroup
+  since 0.135.0. It was a type error, and the importer refused 36 theorems of
+  `Order.Ideal` and `Order.Zorn` that state it.
+- **Fixed: the Lean check of an extern failed on correct declarations.** A
+  project that declared one of these did not verify; none was wrongly
+  accepted.
+  - One whose parameters state universe levels, as most of category theory's
+    do (`Prefunctor`, `Equivalence`, `Adjunction`): the check gave the levels
+    in the order of mention, not in Lean's. It leaves them to Lean.
+  - One with two instances of one class at one type
+    (`AEStronglyMeasurable`'s two `MeasurableSpace α`): Lean's search found
+    the later for both. Each is given.
+  - One with a hypothesis that starts with an implicit binder
+    (`Sylow.directProductOfNormal`'s `∀ {p} [Fact p.Prime], …`).
+- **About 900 declarations of the 12 category theory modules are refused**,
+  most for a definition that ProofLang's checker does not unfold: an
+  arrow between functors as a natural transformation, `(F ⋙ G).obj X` as
+  `G.obj (F.obj X)`. `CategoryTheory.Equivalence` imports 18 theorems and
+  refuses 174 declarations.
+
 ## 0.142.0
 
 Universe levels a statement needs can be stated, which opens cardinals and

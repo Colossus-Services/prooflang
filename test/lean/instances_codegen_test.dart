@@ -83,6 +83,51 @@ void main() {
     );
   });
 
+  test('…but not one a parameter states, which Lean takes from it', () {
+    // `Prefunctor.{v₁, v₂, u₁, u₂}` in Lean, not in the order of mention;
+    // `[Quiver.{v, u} V]` gives `v` (0.143.0).
+    final text = lean(
+      'extern class Quiver.{v, u}(V: Type(u)) → Type(max(u, v)) = Quiver '
+      'from Mathlib.Combinatorics.Quiver.Basic\n'
+      'extern Arrows(V: Type(u), a: Quiver.{v, u}(V)) → Type(max(u + 1, v + '
+      '1)) = Arrows from Foo\n',
+    );
+    expect(text, contains('  Arrows V\n'));
+  });
+
+  test("an extern's instance hidden by a later one is given (0.143.0)", () {
+    // `AEStronglyMeasurable [m : MeasurableSpace α] {m₀ : MeasurableSpace
+    // α}`: Lean's search would find `m₀` for both.
+    const space =
+        'extern class Space(α: Type) → Type = Space from Foo\n'
+        'extern class Other(α: Type) → Type = Other from Foo\n';
+    expect(
+      lean(
+        '${space}extern Both(α: Type, m: Space(α), {m₀: Space(α)}, a: α) → '
+        'Prop = Both from Foo\n',
+      ),
+      contains('  @Both α m m₀ a\n'),
+    );
+    // One of another class, or of another type, hides nothing.
+    expect(
+      lean(
+        '${space}extern Two(α: Type, β: Type, m: Space(α), n: Space(β), '
+        'o: Other(α), a: α, b: β) → Prop = Two from Foo\n',
+      ),
+      contains('  Two α β a b\n'),
+    );
+  });
+
+  test("an extern's hypothesis with an implicit binder is given as it is "
+      '(0.143.0)', () {
+    // `Sylow.directProductOfNormal`'s `hn : ∀ {p} [Fact p.Prime], …`.
+    final text = lean(
+      'extern Uses((h: ∀ {p: ℕ}: p = p), (k: ∀ p: ℕ: p = p)) → Prop = Uses '
+      'from Foo\n',
+    );
+    expect(text, contains('  Uses @h k\n'));
+  });
+
   test('atTop has its type where nothing else gives it', () {
     // "typeclass instance problem is stuck" on `Filter.NeBot Filter.atTop`.
     expect(

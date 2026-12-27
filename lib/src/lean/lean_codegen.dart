@@ -5,6 +5,7 @@
 import 'package:meta/meta.dart';
 
 import '../diagnostics/diagnostic.dart';
+import '../ir/ir_canonical.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_ops.dart';
 import '../ir/ir_term.dart';
@@ -752,13 +753,22 @@ final class _ModuleWriter {
           // 0.71.0): then every argument is written, `@hidden α a`. Only
           // then, so a hand-written extern whose implicit parameters are
           // not the constant's (fewer, or in another order) still checks.
-          final explicitForm = _externHasUndeterminedImplicit(params, type);
+          // Also where a later parameter hides an instance from Lean's search
+          // (since 0.143.0, [_hidesInstance]).
+          final explicitForm =
+              _externHasUndeterminedImplicit(params, type) ||
+              _hidesInstance(params);
           final args = [
             for (var i = 0; i < params.length; i++)
               if (explicitForm ||
                   params[i].kind != ContextKind.instance &&
                       params[i].binder.info == BinderInfo.explicit)
-                ' ${scope.nameAt(i)}',
+                // `@hn` of a hypothesis `∀ {p}, ∀ x : Fact p, …` (since
+                // 0.143.0): Lean's own may have it as `∀ {p} [Fact p], …`,
+                // the same type; bare, Lean would first introduce both and
+                // compare what is left.
+                ' ${_startsImplicit(params[i].binder.type) ? '@' : ''}'
+                    '${scope.nameAt(i)}',
           ].join();
           final applied =
               '${explicitForm ? '@' : ''}${LeanNames.dotted(leanName)}'
@@ -937,6 +947,15 @@ final class _ModuleWriter {
     for (final p in params) {
       visitTerm(p.binder.type, (t, _) {
         if (t is IrSort) level(t.level);
+        // One a parameter's constant states, Lean takes from the argument
+        // (since 0.143.0): `Prefunctor`'s `v₁`, from `[Quiver.{v₁, u₁} V]`.
+        // Lean declares it as `Prefunctor.{v₁, v₂, u₁, u₂}`, not in the order
+        // of mention, so the check failed.
+        if (t is IrConst) {
+          for (final l in t.levels) {
+            names.addAll(l.parameters);
+          }
+        }
       });
     }
     // Only the result's own: a parameter's are Lean's to infer from it.
@@ -2671,6 +2690,34 @@ final class _ModuleWriter {
     }
     return hasUndeterminedImplicit(pi, params.length, resultFixes: true);
   }
+
+  /// Whether an instance of [params] has a later parameter of the same type
+  /// (since 0.143.0): `AEStronglyMeasurable`'s `[m : MeasurableSpace α]`
+  /// before `{m₀ : MeasurableSpace α}`. Lean's search takes the latest local
+  /// of a class's type, however it is bound, so it would find `m₀` for both.
+  /// For [_decl]'s externs, which then write every argument.
+  static bool _hidesInstance(List<IrContextEntry> params) {
+    for (var i = 0; i < params.length; i++) {
+      if (params[i].kind != ContextKind.instance) continue;
+      for (var j = i + 1; j < params.length; j++) {
+        // [i]'s type, under the binders between.
+        final type = shiftLooseBVars(params[i].binder.type, j - i);
+        if (Canonical.term(type) == Canonical.term(params[j].binder.type)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Whether [type] is a Π or `∀` whose first binder is implicit or an
+  /// instance, which Lean introduces by itself where it is expected. For
+  /// [_decl]'s externs.
+  static bool _startsImplicit(IrTerm type) => switch (type) {
+    IrPi(:final binder) || IrQuant(:final binder, kind: IrQuantKind.forall) =>
+      binder.info != BinderInfo.explicit,
+    _ => false,
+  };
 
   /// Whether [type] is a class applied (an extern class's or the
   /// prelude's). For [_ascriptionOf].
