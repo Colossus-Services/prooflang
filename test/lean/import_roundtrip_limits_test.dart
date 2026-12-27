@@ -21,20 +21,22 @@ void main() {
       theorems: 52,
       definitions: 1,
     ),
-    'Mathlib.CategoryTheory.Functor.Const': (theorems: 10, definitions: 0),
+    'Mathlib.CategoryTheory.Functor.Const': (theorems: 12, definitions: 0),
     'Mathlib.CategoryTheory.Whiskering': (theorems: 74, definitions: 6),
-    'Mathlib.CategoryTheory.Comma.Basic': (theorems: 122, definitions: 5),
+    // 26 refused. 122 before 0.145.0.
+    'Mathlib.CategoryTheory.Comma.Basic': (theorems: 150, definitions: 5),
     'Mathlib.CategoryTheory.Comma.Arrow': (theorems: 24, definitions: 5),
     'Mathlib.CategoryTheory.Types.Basic': (theorems: 56, definitions: 5),
-    'Mathlib.CategoryTheory.Groupoid': (theorems: 19, definitions: 1),
-    'Mathlib.CategoryTheory.Limits.IsLimit': (theorems: 100, definitions: 14),
+    'Mathlib.CategoryTheory.Groupoid': (theorems: 23, definitions: 1),
+    'Mathlib.CategoryTheory.Limits.IsLimit': (theorems: 100, definitions: 16),
     'Mathlib.CategoryTheory.Limits.HasLimits': (theorems: 97, definitions: 7),
     'Mathlib.CategoryTheory.Limits.Shapes.Products': (
       theorems: 135,
       definitions: 6,
     ),
+    // 64 refused. 105 before 0.145.0, without the arrows of the shape.
     'Mathlib.CategoryTheory.Limits.Shapes.Equalizers': (
-      theorems: 105,
+      theorems: 118,
       definitions: 6,
     ),
     'Mathlib.CategoryTheory.Limits.Shapes.ZeroMorphisms': (
@@ -42,7 +44,20 @@ void main() {
       definitions: 8,
     ),
     'Mathlib.CategoryTheory.Preadditive.Basic': (theorems: 60, definitions: 0),
-    'Mathlib.CategoryTheory.Monoidal.Category': (theorems: 220, definitions: 1),
+    'Mathlib.CategoryTheory.Monoidal.Category': (theorems: 222, definitions: 1),
     'Mathlib.CategoryTheory.Adjunction.Unique': (theorems: 30, definitions: 2),
+    // Added in 0.145.0: 23, 34 and 10 refused.
+    'Mathlib.CategoryTheory.Limits.FunctorCategory.Basic': (
+      theorems: 63,
+      definitions: 2,
+    ),
+    'Mathlib.CategoryTheory.Monoidal.Braided.Basic': (
+      theorems: 104,
+      definitions: 4,
+    ),
+    'Mathlib.CategoryTheory.Preadditive.AdditiveFunctor': (
+      theorems: 32,
+      definitions: 1,
+    ),
   });
 }

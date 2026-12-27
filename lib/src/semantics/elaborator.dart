@@ -4009,6 +4009,8 @@ final class _ModuleElaborator {
     'Ideal': 0,
     'TwoSidedIdeal': 0,
     'Submodule': 1,
+    // An `abbrev` of the submodules of a vector space (since 0.145.0).
+    'Subspace': 1,
     'SubMulAction': 1,
     'Subalgebra': 1,
     'NonUnitalSubalgebra': 1,
@@ -7012,7 +7014,8 @@ final class _ModuleElaborator {
         hints: ['use range(n) or a filter `{x ∈ range(n) | P}`'],
       );
     }
-    final b = _elab(body, expected: expected);
+    final b = _elabLambdaBody(body, expected, [local]);
+    final type = _typeOutside(b.type, {local.fvar.id}, body);
     final fn = IrLam(
       IrBinder(local.name, local.type),
       _abstractOne(b.term, local.fvar.id),
@@ -7021,11 +7024,11 @@ final class _ModuleElaborator {
     return (
       term: _apply(entry.term, [
         local.type,
-        _meta.instantiate(b.type),
+        type,
         local.bound!,
         fn,
       ], span: span),
-      type: b.type,
+      type: type,
     );
   });
 
@@ -7059,7 +7062,7 @@ final class _ModuleElaborator {
           );
         }
         final v = _elab(value);
-        final valueType = _meta.instantiate(v.type);
+        final valueType = _typeOutside(v.type, {local.fvar.id}, value);
         final fn = IrLam(
           IrBinder(local.name, local.type),
           _abstractOne(v.term, local.fvar.id),
@@ -7202,18 +7205,37 @@ final class _ModuleElaborator {
     final own = _elab(body);
     final type = _reducedWithout(_meta.instantiate(own.type), ids);
     if (!_unifier.unify(type, expected) || escapes()) {
-      _fail(
-        TypeCodes.typeMismatch,
-        body.span,
-        'the type of this λ\'s result, ${_pp(own.type)}, depends on its '
-        'variable, but a function of one result type is expected',
-      );
+      _failDependentResult(own.type, body);
     }
     return (term: own.term, type: type);
   }
 
+  /// [type], of [body] under the local variables [ids], as it reads outside
+  /// them: where one type for every value is needed, that of a sum's terms
+  /// (`∑ i ∈ s: f(i)`) or of a set image's elements. Reduced where it
+  /// mentions them only in what reduces away (`(λ i ↦ ℝ)(i)`, which unfolding
+  /// `EuclideanSpace(ℝ, n)` leaves), else refused (since 0.145.0; before,
+  /// the variable escaped and stopped the compiler). For [_elabBigOperator]
+  /// and [_elabSetImage].
+  IrTerm _typeOutside(IrTerm type, Set<int> ids, Expr body) {
+    final known = _meta.instantiate(type);
+    if (!_mentionsLocal(known, ids)) return known;
+    final reduced = _reducedWithout(known, ids);
+    if (_mentionsLocal(reduced, ids)) _failDependentResult(type, body);
+    return reduced;
+  }
+
+  /// Refuses [body], whose type [type] depends on the variable it is under.
+  /// For [_elabLambdaBody] and [_typeOutside].
+  Never _failDependentResult(IrTerm type, Expr body) => _fail(
+    TypeCodes.typeMismatch,
+    body.span,
+    'the type of this result, ${_pp(type)}, depends on the variable it is '
+    'under, but one type for all of its values is expected',
+  );
+
   /// Whether [t] mentions one of the local variables [ids]. For
-  /// [_elabLambdaBody] and [_reducedWithout].
+  /// [_elabLambdaBody], [_typeOutside] and [_reducedWithout].
   bool _mentionsLocal(IrTerm t, Set<int> ids) {
     var found = false;
     visitTerm(t, (x, _) {

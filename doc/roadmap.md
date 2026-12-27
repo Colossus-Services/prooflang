@@ -1326,8 +1326,26 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - A λ's result type may not depend on its variable where one type is expected.
 - A local instance at other arguments than those wanted is stated.
 
+**Done in 0.145.0:**
+- The 362nd to 397th modules, of analysis, linear algebra, rings and finite
+  types, and three of `CategoryTheory`: 46241 theorems across 397 modules, 3513
+  more, 86 of them in the earlier modules, and 938 definitions, 86 more.
+- Mathlib's abbreviations `EuclideanSpace` and `Subspace` are seen through.
+- An equivalence, an adjunction, a limit or a morphism of cones or comma objects
+  written out unfolds, and an arrow of an equalizer's shape is read as the type
+  it is.
+- Lean's own form of a numeral has its value in the checker's arithmetic.
+- The generated Lean binds a class that is a hypothesis, and writes a parameter
+  that gives an instance under a hypothesis as an implicit one. An import states
+  an instance that only an open scope registers.
+- The terms of `∑`, `∏` and a set image are of one type, as a λ's result.
+
 **Remaining:**
-- about 900 declarations of the 28 category theory modules are refused, as
+- 34 declarations of `RingTheory.LocalProperties.Basic` are refused, most
+  because they apply a property of ring homomorphisms to types it leaves
+  implicit, for which ProofLang has no spelling where no explicit argument
+  follows
+- 879 declarations of the 31 category theory modules are refused, as
   they do not read back with the same meaning. Causes seen: two composed
   functors that are equal (`(F ⋙ G).op = F.op ⋙ G.op`), which takes more
   unfolding than the checker does, and arrows it does not read

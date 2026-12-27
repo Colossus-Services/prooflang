@@ -207,6 +207,8 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     ⟶ q.1) × (p.2 ⟶ q.2)` (so `f.1` is its component), and in an opposite
     category `(unop Y ⟶ unop X)ᵒᵖ`. Only at Mathlib's own instance, or one
     left to search: a local `Category(Functor(C, D))` makes another arrow.
+    Since 0.145.0 also in the shape of an equalizer, whose arrows are a
+    `WalkingParallelPairHom`.
   - (Since 0.144.0) *A functor applied to an object*: `(F ⋙ G).obj X` is
     `G.obj (F.obj X)`, `(𝟭 C).obj X` is `X`, and a constant functor's value
     is its constant (Mathlib's `Functor.comp_obj`, `id_obj` and
@@ -215,6 +217,9 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     structures has it, and two applications of one constructor (a Lean name
     ending in `.mk`) are equal when their data are, whatever their proofs:
     Lean's proof irrelevance.
+  - (Since 0.145.0) *A numeral in Lean's own form*: `OfNat.ofNat` at `ℕ` and
+    Lean's own instance (`instOfNatNat(0)`) has the value of its numeral, so
+    `NeZero(0 + 1)` is `NeZero(1)` where a type keeps that form.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where
@@ -251,7 +256,8 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     h: X → Y)`. It is reduced until it does not (`(extend t f).pt` is the
     point `f` ends at), as Lean does, and is a type error when it still
     does. Before, the variable escaped, and the compiler stopped with an
-    internal error.
+    internal error. Since 0.145.0 the same holds of the terms of `∑` and `∏`
+    and of the values of a set image `{f(x) | x ∈ S}`.
   - **A declaration's own parameters** may be what a value's type fixes.
     The types of solved implicits are compared before a theorem's,
     axiom's or law's statement is abstracted over its parameters, so

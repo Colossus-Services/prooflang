@@ -30,9 +30,9 @@ void main() {
     'Mathlib.Data.ZMod.Basic': (theorems: 191, definitions: 0),
     // 2 refused.
     'Mathlib.Data.Fin.Basic': (theorems: 82, definitions: 1),
-    // 40 refused, most of them dependent tuples at another spelling of
+    // 38 refused, most of them dependent tuples at another spelling of
     // their type. `insertNth_rev` has its constant family written out.
-    'Mathlib.Data.Fin.Tuple.Basic': (theorems: 151, definitions: 7),
+    'Mathlib.Data.Fin.Tuple.Basic': (theorems: 153, definitions: 8),
     // 6 refused. 104 before 0.140.0, without a numeral that is a variable.
     'Mathlib.Data.ENat.Basic': (theorems: 110, definitions: 2),
   });

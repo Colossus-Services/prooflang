@@ -2369,8 +2369,10 @@ final class LeanToIr {
 
   /// The constructors of the structures [_unfolding] converts written out,
   /// by Lean name, each with its number of arguments: `Equiv` (since
-  /// 0.100.0), and category theory's (since 0.144.0). The exporter's
-  /// `structureLiterals` (`ProofLangExport.lean`) lists the same.
+  /// 0.100.0), and category theory's (since 0.144.0; those of equivalences,
+  /// adjunctions, limits and arrows of cones and comma objects since
+  /// 0.145.0). The exporter's `structureLiterals` (`ProofLangExport.lean`)
+  /// lists the same.
   static const _structureLiterals = {
     'Equiv.mk': 6,
     'CategoryTheory.Functor.mk': 8,
@@ -2379,6 +2381,15 @@ final class LeanToIr {
     'CategoryTheory.Limits.Cone.mk': 7,
     'CategoryTheory.Limits.Cocone.mk': 7,
     'CategoryTheory.Comma.mk': 11,
+    "CategoryTheory.Equivalence.mk'": 9,
+    'CategoryTheory.Adjunction.mk': 10,
+    'CategoryTheory.Limits.IsLimit.mk': 9,
+    'CategoryTheory.Limits.IsColimit.mk': 9,
+    'CategoryTheory.Limits.LimitCone.mk': 7,
+    'CategoryTheory.Limits.ColimitCocone.mk': 7,
+    'CategoryTheory.Limits.ConeMorphism.mk': 9,
+    'CategoryTheory.Limits.CoconeMorphism.mk': 9,
+    'CategoryTheory.CommaMorphism.mk': 13,
   };
 
   /// Set while [_unfolding] converts a structure written out (one of
@@ -2736,8 +2747,12 @@ final class LeanToIr {
 
   /// The names of the constants [e] mentions. For [convert]'s choice of an
   /// `abbrev`'s form, [_usesCompilationMachinery] and
-  /// [_refuseClassicalInstance].
-  static Set<String> _leanConstantNames(LeanExpr e) {
+  /// [_refuseClassicalInstance]. Without those of a numeral's instance
+  /// (`@OfNat.ofNat ENNReal 2 inst`) unless [numeralInstances].
+  static Set<String> _leanConstantNames(
+    LeanExpr e, {
+    bool numeralInstances = true,
+  }) {
     final names = <String>{};
     void walk(LeanExpr x) {
       switch (x) {
@@ -2746,7 +2761,15 @@ final class LeanToIr {
         case LeanApp():
           final (h, args) = x.spine;
           walk(h);
-          args.forEach(walk);
+          final numeral =
+              !numeralInstances &&
+              h is LeanConst &&
+              h.name == 'OfNat.ofNat' &&
+              args.length > 2 &&
+              args[1] is LeanNatLit;
+          for (final (i, a) in args.indexed) {
+            if (!numeral || i != 2) walk(a);
+          }
         case LeanLam(:final type, :final body) ||
             LeanPi(:final type, :final body):
           walk(type);
@@ -2769,13 +2792,15 @@ final class LeanToIr {
   /// Whether [e] mentions [self] or the auxiliary constants Lean compiles
   /// recursion and pattern matching into, or (unless not [proofAuxiliaries],
   /// since 0.100.0 for [_unfolding]'s structure written out) the
-  /// auxiliary theorems it abstracts proofs into (`._proof_1`).
+  /// auxiliary theorems it abstracts proofs into (`._proof_1`). Not one a
+  /// numeral's instance mentions (since 0.145.0: that `2` is at least two,
+  /// in `EuclideanSpace 𝕜 n := PiLp 2 …`): ProofLang writes the numeral alone.
   static bool _usesCompilationMachinery(
     LeanExpr e,
     String self, {
     bool proofAuxiliaries = true,
   }) {
-    final names = _leanConstantNames(e);
+    final names = _leanConstantNames(e, numeralInstances: false);
     return names.any(
       (n) =>
           n == self ||
@@ -4319,6 +4344,10 @@ final class LeanToIr {
     return positions;
   }
 
+  /// Mathlib's one decidability instance of a priority (10) below that of
+  /// `open Classical`'s (100). For [_externInstanceMissed].
+  static const _belowClassical = 'decidableEq_of_subsingleton';
+
   /// Why the extern [lean]'s instance argument [i], at its application to
   /// [args], may not be the one instance search finds, or null when it is
   /// (since 0.63.0, as for operators since 0.57.0,
@@ -4366,6 +4395,12 @@ final class LeanToIr {
         .where((n) => n.startsWith('Classical.'))
         .firstOrNull;
     if (classical != null) return '$lean at a classical instance ($classical)';
+    // Nor, where the generated Lean opens `Classical`, one of a priority
+    // below its (since 0.145.0): search then takes `propDecidable`
+    // (`FiniteDimensional.orthonormalBasisSingleton_repr_apply`).
+    if (_leanConstantNames(args[i]).contains(_belowClassical)) {
+      return '$lean at $_belowClassical, which search takes last';
+    }
     final c = export.constants[lean];
     // The extern's Lean binders, up to the instance's.
     final leanBinders = <LeanPi>[];

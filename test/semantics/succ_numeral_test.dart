@@ -101,6 +101,24 @@ theorem t(x: Fin(NatSucc(NatSucc(0)))): Last(x) = Last(x)
     );
   });
 
+  test("a numeral in Lean's own form is its value (0.145.0)", () {
+    // `@OfNat.ofNat ℕ 0 (instOfNatNat 0) + 1`, as the type of the instance
+    // `NeZero (0 + 1)` has it, is 1. At another instance it is unknown.
+    String at(String instance, String expected) =>
+        '''
+$externs
+extern class OfNat(α: Type, n ∈ ℕ) → Type = OfNat from Init.Prelude
+extern OfNatOfNat({α: Type}, n ∈ ℕ, self: OfNat(α, n)) → α = OfNat.ofNat from Init.Prelude
+extern instOfNatNat(n ∈ ℕ) → OfNat(ℕ, n) = instOfNatNat from Init.Prelude
+extern other(n ∈ ℕ) → OfNat(ℕ, n) = other from Foo
+theorem t(x: Fin(OfNatOfNat(0){$instance(0)} + 1), k: (y: Fin($expected)) → ℕ): k(x) = 0
+''';
+    expectClean(compileOne(at('instOfNatNat', '1')));
+    for (final wrong in [at('instOfNatNat', '2'), at('other', '1')]) {
+      expect(errorCodes(compileOne(wrong)), contains('PL3001'));
+    }
+  });
+
   group('numerals at Fin types', () {
     /// `k(b)`, `b: β([given])` passed where `β([expected])` is.
     String passed(String given, String expected) =>

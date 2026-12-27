@@ -28,16 +28,16 @@ void main() {
     'Mathlib.CategoryTheory.Functor.Basic': (theorems: 17, definitions: 1),
     // None refused. 7 before 0.144.0.
     'Mathlib.CategoryTheory.NatIso': (theorems: 59, definitions: 0),
-    // 39 refused. 18 before 0.144.0.
-    'Mathlib.CategoryTheory.Equivalence': (theorems: 129, definitions: 10),
-    // 41 refused. 107 before 0.144.0.
-    'Mathlib.CategoryTheory.Opposites': (theorems: 152, definitions: 9),
-    // 43 refused. 33 before 0.144.0.
-    'Mathlib.CategoryTheory.Products.Basic': (theorems: 59, definitions: 3),
+    // 28 refused. 18 before 0.144.0, 129 before 0.145.0.
+    'Mathlib.CategoryTheory.Equivalence': (theorems: 140, definitions: 10),
+    // 39 refused. 107 before 0.144.0.
+    'Mathlib.CategoryTheory.Opposites': (theorems: 154, definitions: 9),
+    // 39 refused. 33 before 0.144.0.
+    'Mathlib.CategoryTheory.Products.Basic': (theorems: 63, definitions: 3),
     // 73 refused. 50 before 0.144.0.
     'Mathlib.CategoryTheory.Yoneda': (theorems: 82, definitions: 20),
-    // 15 refused. 43 before 0.144.0.
-    'Mathlib.CategoryTheory.Adjunction.Basic': (theorems: 115, definitions: 2),
+    // 8 refused. 43 before 0.144.0.
+    'Mathlib.CategoryTheory.Adjunction.Basic': (theorems: 122, definitions: 2),
     // 196 refused. 78 before 0.144.0.
     'Mathlib.CategoryTheory.Limits.Cones': (theorems: 146, definitions: 10),
   });

@@ -1026,16 +1026,18 @@ final class _ModuleWriter {
   /// after it mentions (`ι → TopologicalSpace(α)`, not `(i: ι) →
   /// TopologicalSpace(X(i))`): search could not tell which to take, so Lean
   /// allows no `[…]` binder of it. An instance argument is searched for in
-  /// turn. For [_binders].
+  /// turn. So is an instance under a hypothesis (`a = 0 → Nonempty(ι)`,
+  /// since 0.145.0), an implication between propositions. For [_binders].
   static bool _isUnsearchableFamily(IrTerm type) {
     var t = type;
-    while (t is IrPi) {
+    while (true) {
+      if (t is IrBinary && t.op == IrBinaryOp.implies) return true;
+      if (t is! IrPi) return false;
       if (t.binder.info != BinderInfo.instance && !hasLooseBVar(t.body, 0)) {
         return true;
       }
       t = t.body;
     }
-    return false;
   }
 
   void _structure(IrStructure s, String name) {
@@ -2852,6 +2854,16 @@ final class _ModuleWriter {
       ? '(${_term(t, s)})'
       : _operand(t, s);
 
+  /// An arrow from [domain] that binds nothing: `domain → rest`, or, from a
+  /// class (since 0.145.0), `∀ _ : domain, rest`, the same type to Lean.
+  /// Only a binder makes its type an instance for what follows, as Mathlib
+  /// writes it (`∀ (P : Ideal R) (_ : P.IsMaximal), … P.primeCompl …`, whose
+  /// `[P.IsPrime]` comes from it). [rest] is written by the caller, in its
+  /// own scope. For [_term]'s two arrows.
+  String _arrow(IrTerm domain, _Scope s, String rest) => _isClassTyped(domain)
+      ? '∀ _ : ${_term(domain, s)}, $rest'
+      : '${_arrowDomain(domain, s)} → $rest';
+
   /// The type of [constant] at this use's levels ([typeAtStatedLevels], since
   /// 0.142.0), or null when it is not known. For the types [_ascriptionOf],
   /// [_synonymAscriptionOf] and [_printedExplicitArgs] write and
@@ -3061,7 +3073,7 @@ final class _ModuleWriter {
           return '⦃${inner.last} : $type⦄ → ${_term(body, inner)}';
         }
         if (!hasLooseBVar(body, 0)) {
-          return '${_arrowDomain(binder.type, s)} → ${_operand(body, inner)}';
+          return _arrow(binder.type, s, _operand(body, inner));
         }
         return '(${inner.last} : $type) → ${_term(body, inner)}';
       case IrSigma(:final binder, :final body):
@@ -3133,10 +3145,10 @@ final class _ModuleWriter {
             '∃! $x : $type, $x ∈ $set ∧ ($b)',
         };
       case IrBinary(:final op, :final left, :final right):
-        final first = op == IrBinaryOp.implies
-            ? _arrowDomain(left, s)
-            : _operand(left, s);
-        return '$first ${_leanOp(op)} ${_operand(right, s)}';
+        if (op == IrBinaryOp.implies) {
+          return _arrow(left, s, _operand(right, s));
+        }
+        return '${_operand(left, s)} ${_leanOp(op)} ${_operand(right, s)}';
       case IrUnary(op: IrUnaryOp.abs, :final operand):
         return '|${_term(operand, s)}|';
       case IrUnary(op: IrUnaryOp.not, :final operand):

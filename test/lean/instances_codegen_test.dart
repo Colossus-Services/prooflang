@@ -48,6 +48,33 @@ void main() {
     expect(text, isNot(contains('{t : ')));
   });
 
+  test('…and so is an instance under a hypothesis (0.145.0)', () {
+    // `[h : a = 0 → Ready a]` is "invalid parametric local instance"
+    // (`ENat.iInf_mul'`'s `h₀ : a = 0 → Nonempty ι`).
+    final text = lean(
+      'extern class Ready(n: ℕ) → Prop = Ready from Foo\n'
+      'theorem t(a: ℕ, h: a = 0 → Ready(a)): a = a\n',
+    );
+    expect(text, contains('{h : (a = 0) → Ready a}'));
+  });
+
+  test('an arrow from a class binds it, as an instance (0.145.0)', () {
+    // `Ready a → size a = 0` leaves `size a`'s instance to no one
+    // (`eq_of_localization_maximal`'s `∀ (P) (_ : P.IsMaximal), …`).
+    const ready =
+        'extern class Ready(n: ℕ) → Prop = Ready from Foo\n'
+        'extern size(n: ℕ, i: Ready(n)) → ℕ = size from Foo\n';
+    expect(
+      lean('${ready}theorem t: ∀ a: ℕ: Ready(a) → size(a) = 0\n'),
+      contains('∀ _ : Ready a, (size a = 0)'),
+    );
+    // Any other hypothesis stays an arrow.
+    expect(
+      lean('${ready}theorem t: ∀ a: ℕ: a = 0 → a = a\n'),
+      contains('(a = 0) → (a = a)'),
+    );
+  });
+
   test('a quantifier over a set of instances types its variable', () {
     // `∀ t ∈ T, …` leaves `t` a plain variable, which search does not see;
     // with its class it is an instance in the body.

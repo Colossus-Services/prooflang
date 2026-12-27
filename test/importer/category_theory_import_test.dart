@@ -240,6 +240,50 @@ void main() {
       expectReadsBack(m);
     });
 
+    test(
+      "search takes last, after `open Classical`'s, is stated (0.145.0)",
+      () {
+        // `∀ A : Type, size A = size A`, its instance the constant [instance]
+        // at `A`: `decidableEq_of_subsingleton` has a priority below
+        // `Classical.propDecidable`'s, which the generated Lean may open.
+        ImportedModule given(String instance) {
+          final ready = app(leanConst('Ready'), [bvar(0)]);
+          final size = app(leanConst('size'), [
+            bvar(0),
+            app(leanConst(instance), [bvar(0)]),
+          ]);
+          return convert(
+            binder(
+              'pi',
+              'A',
+              type0,
+              app(leanConst('Eq', [one]), [nat, size, size]),
+            ),
+            [
+              decl('Ready', 'inductive', binder('pi', 'A', type0, type0)),
+              decl(instance, 'definition', binder('pi', 'A', type0, ready)),
+              decl(
+                'size',
+                'definition',
+                binder(
+                  'pi',
+                  'A',
+                  type0,
+                  binder('pi', 'self', ready, nat, 'instImplicit'),
+                ),
+              ),
+            ],
+          );
+        }
+
+        expect(instanceOf(given('Foo.ready')), isA<IrHole>());
+        expect(
+          instanceOf(given('decidableEq_of_subsingleton')),
+          isNot(isA<IrHole>()),
+        );
+      },
+    );
+
     test('of the same constant at other arguments is stated', () {
       // Lean's search does not unfold `join` to see the two are equal.
       expect(instanceOf(sizes(swapped: true)), isA<IrBVar>());

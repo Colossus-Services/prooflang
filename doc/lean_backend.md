@@ -155,6 +155,11 @@ Specific choices:
   precedences. An ascribed application before an arrow has parentheses of
   its own (since 0.128.0), `((StrongLT a b : Prop)) → q`: with one pair,
   Lean reads the binders `∀ StrongLT a b : Prop, q`.
+- **An arrow from a class binds it** (since 0.145.0): `P.IsMaximal → q` is
+  `∀ _ : P.IsMaximal, q`, so that Lean finds the instance `q` needs. A
+  parameter that gives an instance only under a hypothesis (`h₀ : a = 0 →
+  Nonempty ι`) is written `{h₀ : …}`: Lean's search cannot use it, and refuses
+  `[h₀ : …]`.
 - **Binder names** are made unique in scope (`x`, `x'`), so nothing can be
   captured. Std constants that are shadowed by a local are qualified with
   `_root_`.
@@ -398,6 +403,10 @@ The steps:
      arguments than those wanted is stated too since 0.144.0
      (`colimit.post_post`'s `h : HasColimit ((F ⋙ G) ⋙ H)` where `HasColimit
      (F ⋙ (G ⋙ H))` is): search does not unfold `⋙` to see the two equal.
+     Since 0.145.0 so are a class's own projection that is an instance only
+     where a scope is open (`RCLike.toPartialOrder`, of `ComplexOrder`), and
+     `decidableEq_of_subsingleton`, which search tries after the
+     `Classical.propDecidable` that the generated Lean opens.
    - **Category theory's structures** (since 0.144.0). A functor, a natural
      transformation, an isomorphism, a cone or an object of a comma category
      written out in a definition's body (`Functor.mk …`) is imported as its
@@ -405,7 +414,9 @@ The steps:
      The generated Lean of a declaration that mentions such a constructor,
      or a proof Mathlib gave one, writes every argument (`@NatTrans.mk C _ D
      _ F G …`): Lean's elaborator would otherwise have to find the category
-     and the objects before it knows the arrow's type.
+     and the objects before it knows the arrow's type. Since 0.145.0 also an
+     equivalence, an adjunction, a limit or colimit (`IsLimit.mk`,
+     `LimitCone.mk`), and a morphism of cones, cocones or comma objects.
    - **Universes** (since 0.5.0). Levels convert to `Type(u)` and
      `Sort(max(u, v))`. Lean infers each universe-polymorphic use, so no
      explicit instantiation is printed. A non-concrete `imax` is

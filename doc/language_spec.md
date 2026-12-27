@@ -678,8 +678,8 @@ How the parser decides ambiguous forms:
   `NonUnitalSubsemiring`, `NonUnitalSubring`, `TwoSidedIdeal`,
   `SubMulAction` and `Sylow`; since 0.143.0 also `Order.Ideal`,
   `Order.PFilter`, `Order.Cofinal`, `Flag` and
-  `SimpleGraph.ConnectedComponent` (`v ∈ C` at a vertex `v`). An extern is
-  known by its Lean name. Lean
+  `SimpleGraph.ConnectedComponent` (`v ∈ C` at a vertex `v`); since 0.145.0
+  also `Subspace`. An extern is known by its Lean name. Lean
   gives these no `⊆`, `∪`, `∩` or `\`, so neither does ProofLang: `H ≤ K` is
   inclusion.
 - **`|`.** In prefix position, `|` opens an absolute value. In infix position it closes
