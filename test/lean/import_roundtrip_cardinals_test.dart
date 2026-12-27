@@ -16,16 +16,16 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     // None refused, but for the modules that say otherwise.
-    'Mathlib.SetTheory.Cardinal.Defs': (theorems: 84, definitions: 3),
+    'Mathlib.SetTheory.Cardinal.Defs': (theorems: 84, definitions: 2),
     // 2 refused: `exists_wellFoundedLT` and `_GT`, at an order an `∃` binds.
     'Mathlib.SetTheory.Cardinal.Order': (theorems: 109, definitions: 3),
     // 1 refused: `mk_eq_nat_iff_fintype`, at a `Fintype` an `∃` binds.
     'Mathlib.SetTheory.Cardinal.Basic': (theorems: 217, definitions: 1),
     'Mathlib.SetTheory.Cardinal.Arithmetic': (theorems: 135, definitions: 0),
-    'Mathlib.SetTheory.Cardinal.Aleph': (theorems: 200, definitions: 2),
+    'Mathlib.SetTheory.Cardinal.Aleph': (theorems: 200, definitions: 1),
     'Mathlib.SetTheory.Cardinal.Finite': (theorems: 83, definitions: 2),
     'Mathlib.SetTheory.Cardinal.NatCard': (theorems: 49, definitions: 1),
-    'Mathlib.SetTheory.Cardinal.ENat': (theorems: 93, definitions: 1),
+    'Mathlib.SetTheory.Cardinal.ENat': (theorems: 93, definitions: 0),
     'Mathlib.SetTheory.Cardinal.Regular': (theorems: 80, definitions: 0),
     'Mathlib.SetTheory.Cardinal.Continuum': (theorems: 34, definitions: 0),
     'Mathlib.SetTheory.Cardinal.ToNat': (theorems: 40, definitions: 0),

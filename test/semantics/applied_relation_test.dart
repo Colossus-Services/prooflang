@@ -246,4 +246,61 @@ theorem of_variable(α: Type, f: End(α)): Good{α := α}(f)
     );
     expect(lean, contains('Foo.Good (show α → α from f)'));
   });
+
+  test('so does one at a type with an instance left to search (0.147.0)', () {
+    // `GaloisConnection (Submodule.annihilator : … → (Ideal R)ᵒᵈ) …`: Lean
+    // read the function's own type, and so the order not reversed.
+    const externs = '''
+extern OrderDual(α: Type(u)) → Type(u) = OrderDual unfolds to α
+
+extern class Ring(R: Type(u)) → Type(u) = Foo.Ring
+
+extern Ideal(R: Type(u), a: Ring(R)) → Type(u) = Foo.Ideal
+
+extern annihilator({R: Type(u)}, a: Ring(R), I: Ideal(R)) → Ideal(R) = Foo.annihilator
+''';
+    final lean = leanOf('''
+$externs
+extern Connection({α: Type(u)}, {β: Type(u)}, l: α → β) → Prop = Foo.Connection
+
+theorem t(R: Type, a: Ring(R)): Connection{α := Ideal(R), β := OrderDual(Ideal(R))}(annihilator)
+''');
+    expect(lean, contains('(show Foo.Ideal R → OrderDual (Foo.Ideal R) from '));
+
+    // Where the declared type itself leaves an instance to search, only one the
+    // use has too: not where the constant takes it as `{a : Ring R}`
+    // (`Quotient.liftOn' {s₁ : Setoid α} …`'s `Setoid.r a b`).
+    String lifted(String parameter, String given) => leanOf('''
+$externs
+extern related({R: Type(u)}, a: Ring(R), x: R) → Type = Foo.related
+
+extern lift({R: Type(u)}, {β: Type(u)}, $parameter, x: R, h: related(x) → β) → ℕ = Foo.lift
+
+theorem t(R: Type, a: Ring(R), x: R, h: related(x) → R): lift{β := OrderDual(R)$given}(x, h) = 0
+''');
+    const shown = '(show Foo.related x → OrderDual R from h)';
+    expect(lifted('a: Ring(R)', ''), contains(shown));
+    expect(lifted('{a: Ring(R)}', ', a := a'), isNot(contains(shown)));
+  });
+
+  test('but not a proof at one (0.147.0)', () {
+    // `InfHom.mk f (map_sup' f)`: its proposition read again from text puts
+    // `min a b` at the dual type `f` is on, which has no `Min`.
+    String leanWith(String resultType) => leanOf('''
+extern OrderDual(α: Type(u)) → Type(u) = OrderDual unfolds to α
+
+extern class Ring(R: Type(u)) → Type(u) = Foo.Ring
+
+extern Good({R: Type(u)}, a: Ring(R), x: R) → $resultType = Foo.Good
+
+extern use({R: Type(u)}, a: Ring(R), {β: Type(u)}, x: R, h: (y: β) → Good(x)) → ℕ = Foo.use
+
+theorem t(R: Type, a: Ring(R), x: R, h: (y: R) → Good(x)): use{β := OrderDual(R)}(x, h) = 0
+''');
+    expect(
+      leanWith('Type'),
+      contains('(show OrderDual R → Foo.Good x from h)'),
+    );
+    expect(leanWith('Prop'), isNot(contains('(show OrderDual R')));
+  });
 }

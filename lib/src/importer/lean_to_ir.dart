@@ -651,11 +651,14 @@ final class LeanToIr {
         // Lean's search finds none of them.
         // So is one whose uses must state its levels (since 0.142.0,
         // [_statedLevelParams]: `Cardinal.aleph0.{u} : Cardinal.{u}`), which
-        // only an extern declares.
+        // only an extern declares; since 0.147.0 also where only some use
+        // must ([_usedUnfixedResolved]: `Function.Surjective Ordinal.pred`).
         final asExtern =
             opaqueDefinitions.contains(d.name) ||
             instanceKeyed.contains(d.name) ||
-            (knownLevelParams == null && _statedLevelParams(d).isNotEmpty) ||
+            (knownLevelParams == null &&
+                (_statedLevelParams(d).isNotEmpty ||
+                    _usedUnfixedResolved.contains(d.name))) ||
             (d.reducible &&
                 !_leanConstantNames(d.type).any(
                   // A keyed definition counts as the definition it was
@@ -2399,8 +2402,9 @@ final class LeanToIr {
   /// by Lean name, each with its number of arguments: `Equiv` (since
   /// 0.100.0), and category theory's (since 0.144.0; those of equivalences,
   /// adjunctions, limits and arrows of cones and comma objects since
-  /// 0.145.0). The exporter's `structureLiterals` (`ProofLangExport.lean`)
-  /// lists the same.
+  /// 0.145.0; monoid objects, and the arrows of these and of lax monoidal
+  /// functors, since 0.147.0). The exporter's `structureLiterals`
+  /// (`ProofLangExport.lean`) lists the same.
   static const _structureLiterals = {
     'Equiv.mk': 6,
     'CategoryTheory.Functor.mk': 8,
@@ -2418,6 +2422,11 @@ final class LeanToIr {
     'CategoryTheory.Limits.ConeMorphism.mk': 9,
     'CategoryTheory.Limits.CoconeMorphism.mk': 9,
     'CategoryTheory.CommaMorphism.mk': 13,
+    'CategoryTheory.Mon.mk': 5,
+    'CategoryTheory.AddMon.mk': 5,
+    'CategoryTheory.Mon.Hom.mk': 7,
+    'CategoryTheory.AddMon.Hom.mk': 7,
+    'CategoryTheory.LaxMonoidalFunctor.Hom.mk': 10,
   };
 
   /// Set while [_unfolding] converts a structure written out (one of
@@ -3083,9 +3092,36 @@ final class LeanToIr {
             ? _undeterminedLevels(c.type, c.levelParams).isNotEmpty ||
                   _tiedLevel(c.type) != null ||
                   !_mentionsEveryLevel(c)
-            : !_fixedLevels(c.type).containsAll(c.levelParams);
+            : !_fixedLevels(c.type).containsAll(c.levelParams) ||
+                  _onlySearchFixesLevel(c);
         return needed ? c.levelParams : const <String>[];
       }();
+
+  /// Whether a universe parameter of the class or proposition [c] is fixed by
+  /// no parameter but an instance's of a class that states its levels itself
+  /// (since 0.147.0): `WellPowered.{w, v, u} (C : Type u) [Category.{v} C]
+  /// [LocallySmall.{w} C] : Prop`. Lean's search looks for `LocallySmall.{?w}
+  /// C` and settles no `?w`, and the result, a sort, does not show it
+  /// ("stuck at solving universe constraint"). For [_statedLevelParams].
+  bool _onlySearchFixesLevel(LeanDecl c) {
+    final result = _leanPiBody(c.type);
+    if (result is! LeanSort) return false;
+    final fixed = <String>{};
+    _collectLevelParams(result, fixed, constants: true);
+    for (var t = c.type; t is LeanPi; t = t.body) {
+      final (head, arguments) = _leanSpine(t.type);
+      final declared = head is LeanConst ? export.constants[head.name] : null;
+      final searched =
+          t.info == LeanBinderInfo.instImplicit &&
+          declared != null &&
+          declared.name != c.name &&
+          _statedLevelParams(declared).isNotEmpty;
+      for (final e in searched ? arguments : [t.type]) {
+        _collectLevelParams(e, fixed, constants: true, solvable: true);
+      }
+    }
+    return !fixed.containsAll(c.levelParams);
+  }
 
   /// [_statedLevelParams] by Lean name: asked at every use of a constant, and
   /// each answer walks its whole type.

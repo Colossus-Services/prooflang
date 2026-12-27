@@ -139,6 +139,9 @@ in order:
 - the imports, sorted
 - `set_option autoImplicit false`, so an unknown name is an error and never a
   silently introduced variable (brief §17)
+- `set_option maxSynthPendingDepth 3` (since 0.147.0), as Mathlib is built: at
+  Lean's own depth, instance search gives up on some that Mathlib's statements
+  use (the norm of linear maps between spaces of linear maps)
 - `set_option` lines turning off the unused-tactic, unreachable-tactic and
   duplicate-namespace linters (see below)
 - `noncomputable section`, then `namespace <Module>` with the declarations
@@ -430,14 +433,26 @@ The steps:
      _ F G …`): Lean's elaborator would otherwise have to find the category
      and the objects before it knows the arrow's type. Since 0.145.0 also an
      equivalence, an adjunction, a limit or colimit (`IsLimit.mk`,
-     `LimitCone.mk`), and a morphism of cones, cocones or comma objects.
+     `LimitCone.mk`), and a morphism of cones, cocones or comma objects; since
+     0.147.0 also a monoid object, and a morphism of these or of lax monoidal
+     functors. Every argument is written too, since 0.147.0, in a definition
+     that is a construction of category theory (`Comma.map α β`, whose functors
+     Mathlib names) and in the check of a proof Lean abstracted.
+   - **Metaprograms** (since 0.147.0). A `meta def` builds Lean's own syntax
+     (`Matrix.mkLiteralQ`) and states no mathematics: `--all` leaves it out, as
+     it does notation and macros.
    - **Universes** (since 0.5.0). Levels convert to `Type(u)` and
      `Sort(max(u, v))`. Lean infers each universe-polymorphic use, so no
      explicit instantiation is printed. A non-concrete `imax` is
      unsupported (`type_system.md` §5). An extern's own check is written with
      its levels where Lean could not solve for them (`HasEquiv.{u, v} α`),
      but not where one of its parameters states a level (since 0.143.0):
-     Lean takes that one from the argument.
+     Lean takes that one from the argument. A proposition whose level only an
+     instance fixes states it (since 0.147.0: `WellPowered.{w} C`, by
+     `[LocallySmall.{w} C]`), as Lean's search does not solve for one. A
+     module's own definition is imported as an extern where some use of it must
+     state a level (since 0.147.0: `Function.Surjective Ordinal.pred`), which a
+     ProofLang definition cannot declare.
    - **`let`** (since 0.5.0) converts by substituting its value, which is
      how ProofLang's own `let` elaborates, so the hashes agree.
    - A definition whose body converts becomes a ProofLang `definition`, its

@@ -100,6 +100,40 @@ extern Coe({F: Type(u)}, {M: Type(u)}, f: F, x: M) → M = Coe
       expect(outcome.source, isNot(contains('Id{')));
     });
 
+    test('is named once the definition it is stated with reads back '
+        '(0.147.0)', () {
+      // As `lim._proof_4`, on `limMap`: `Last` is at fault itself, but reads
+      // back only once `Used`, by way of the definition, `P` and `Q`, does.
+      // Naming goes from `Q` to `P`, so `Last` is tried again then.
+      const cycle = '(g: Aut(ℕ) → Aut(ℕ), e: Aut(ℕ), x: ℕ';
+      const stated = 'Coe{F := Equiv(ℕ, ℕ)}(g(e), x) = x';
+      final outcome = checkDroppingMismatches(
+        asImported('''
+${header}extern Both({p: Prop}, h: p, q: Prop) → Prop = Both
+
+extern Used({A: Sort(v)}, f: A) → Prop = Used
+
+extern Q$cycle) → ($stated) = Q
+
+extern P$cycle, h: Both(Q(g, e, x), $stated)) → Prop = P unfolds to x = x
+
+definition D(n: ℕ) → Prop: Used(P)
+
+extern Last(d: D(0),${cycle.substring(1)}) → ($stated) = Last
+
+theorem t: 1 = 1
+'''),
+        importAndCheck,
+        bulk: true,
+      );
+      expect(outcome.ok, isTrue, reason: outcome.source);
+      expect(outcome.imported.problems, isEmpty);
+      expect(
+        outcome.imported.statedImplicits.keys,
+        unorderedEquals(['Q', 'P', 'Last']),
+      );
+    });
+
     test('nothing is named where all reads back', () {
       final outcome = checkDroppingMismatches(
         asImported('$header$plain'),

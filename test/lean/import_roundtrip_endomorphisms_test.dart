@@ -22,7 +22,7 @@ void main() {
     // isomorphisms these unfold to: they name the type.
     'Mathlib.Algebra.Group.End': (theorems: 166, definitions: 2),
     // None refused.
-    'Mathlib.Algebra.Group.Conj': (theorems: 62, definitions: 5),
+    'Mathlib.Algebra.Group.Conj': (theorems: 62, definitions: 4),
     // 8 refused.
     'Mathlib.Algebra.Group.Subgroup.Map': (theorems: 172, definitions: 2),
     // 2 refused.
@@ -36,7 +36,7 @@ void main() {
     // None refused.
     'Mathlib.Algebra.Ring.Prod': (theorems: 33, definitions: 2),
     // None refused in these two. 93 and 178 before 0.140.0.
-    'Mathlib.Algebra.Star.Basic': (theorems: 94, definitions: 1),
+    'Mathlib.Algebra.Star.Basic': (theorems: 94, definitions: 2),
     'Mathlib.Algebra.Order.Module.Defs': (theorems: 180, definitions: 0),
   });
 }

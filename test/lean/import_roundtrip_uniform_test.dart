@@ -20,9 +20,8 @@ void main() {
     // None refused. 5 definitions before 0.142.0: `ULift(α)`'s uniformity is
     // an extern, as it states its universe levels.
     'Mathlib.Topology.UniformSpace.Basic': (theorems: 172, definitions: 4),
-    // 4 refused: a filter's limit or an ultrafilter, read with another
-    // meaning.
-    'Mathlib.Topology.UniformSpace.Cauchy': (theorems: 135, definitions: 7),
+    // 1 refused: `isComplete_iff_ultrafilter'`, read with another meaning.
+    'Mathlib.Topology.UniformSpace.Cauchy': (theorems: 138, definitions: 7),
     'Mathlib.Topology.UniformSpace.UniformConvergence': (
       theorems: 78,
       definitions: 5,

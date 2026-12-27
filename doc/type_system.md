@@ -220,6 +220,22 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   - (Since 0.145.0) *A numeral in Lean's own form*: `OfNat.ofNat` at `ℕ` and
     Lean's own instance (`instOfNatNat(0)`) has the value of its numeral, so
     `NeZero(0 + 1)` is `NeZero(1)` where a type keeps that form.
+  - (Since 0.147.0) *Natural numbers by definition*: `Nat.succ(n)` is `n + 1`
+    for any `n` (before, only against a numeral), `Nat.succ(n) - 1` and `n + 1
+    - 1` are `n`, closed subtraction has its value, which stops at 0, and `a <
+    b` at `ℕ` is `a + 1 ≤ b` (`Nat.lt`).
+  - (Since 0.147.0) *`a ≠ b`* is `¬a = b`.
+  - (Since 0.147.0) *Objects over another*: the category of `Over X`, `Under
+    X`, `StructuredArrow` and `CostructuredArrow` is that of the comma objects
+    they are, and their arrows are its. The one object of `Discrete PUnit` is
+    equal to itself however it is written (`X.right`, of an `X` over another),
+    and `(Functor.fromPUnit X).obj j` is `X`. Arrows between monoid objects
+    (`Mon`, `AddMon`) and between lax monoidal functors are their morphisms.
+  - (Since 0.147.0) *A definition that leaves an instance to search* unfolds.
+    The hole is the definition's own instance parameter where one alone has the
+    type needed; any other instance stays a hole, as in an extern's unfolding.
+    One that leaves a type to infer still does not unfold: the hole would match
+    anything.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where
@@ -244,6 +260,8 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     result type is unified with the expected type before the arguments are
     elaborated, as Lean's `propagateExpectedType` does. From `h : a = a`
     alone, `?p a` could be `λ x ↦ x = x`; from `∃ x, x = a` it is Lean's.
+    Since 0.147.0 also for an arrow between objects of a named type
+    (`Over.homMk(f)`, whose `f: U.left ⟶ V.left` does not tell `U`).
     Elsewhere the arguments still come first.
   - **A λ that outruns its expected type** (since 0.94.0): a λ argument
     with more binders than its expected type gives it, that type ending at

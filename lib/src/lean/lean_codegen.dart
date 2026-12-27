@@ -219,6 +219,10 @@ final class _ModuleWriter {
     // No auto-bound implicits: an unknown name must be an error, never a
     // silently introduced variable (brief §17).
     _line('set_option autoImplicit false');
+    // As Mathlib is built (since 0.147.0): at Lean's own depth, 1, search
+    // gives up on instances Mathlib's statements use (the `Norm` of
+    // `(F →L[𝕜] G) →L[𝕜] (E →L[𝕜] F) →L[𝕜] E →L[𝕜] G`).
+    _line('set_option maxSynthPendingDepth 3');
     // The portfolio's `first | (tac; done) | …` is unused/unreachable by
     // design, and a structure named like its module (`Monoid` in
     // `Benchmark.Monoid`) follows from ProofLang's naming, not the author.
@@ -472,6 +476,36 @@ final class _ModuleWriter {
         head is IrConst &&
         (gen.externOf(head.ref)?.leanName.startsWith('CategoryTheory.') ??
             false);
+    // Such a proof's own check (since 0.147.0): its type is one Lean
+    // abstracted, never read from text (`Cocone.whiskering._proof_2`).
+    if (d is IrExtern &&
+        d.leanName.startsWith('CategoryTheory.') &&
+        d.leanName.contains('._proof_')) {
+      return true;
+    }
+    // A definition that is one of its constructions (since 0.147.0):
+    // `CostructuredArrow.map₂` is `Comma.map α (Discrete.natTrans …)`, whose
+    // functor `F₂` only a composition's type mentions, and Mathlib names. So
+    // is one by the module's own definition of such an object:
+    // `isoFunctorOfIsoInverse i` is `isoInverseOfIsoFunctor i` at the
+    // equivalences reversed, which `i` does not tell.
+    if (d is IrDefinition) {
+      IrTerm value = d.value;
+      while (value is IrLam) {
+        value = value.body;
+      }
+      final head = appSpine(value).$1;
+      if (isCategoryTheory(head)) return true;
+      if (head is IrConst && gen.externOf(head.ref) == null) {
+        var result = gen.typeOf(head.ref);
+        while (result is IrPi) {
+          result = result.body;
+        }
+        if (result != null && isCategoryTheory(appSpine(result).$1)) {
+          return true;
+        }
+      }
+    }
     var found = false;
     for (final t in _termsOf(d)) {
       visitTerm(t, (x, _) {
@@ -3274,7 +3308,7 @@ final class _ModuleWriter {
       if (binder.info == BinderInfo.explicit) {
         final parameter = at == null ? null : betaReduce(at.binder.type);
         if (parameter != null &&
-            _statesParameter(binder.type, infos, parameter, a, s)) {
+            _statesParameter(constant, binder.type, infos, parameter, a, s)) {
           // `show α → α from (List.prod l : Function.End α)` (since 0.141.0):
           // where an implicit argument is the application's type, Lean
           // solves it from the type shown, `α → α`, which has no product.
@@ -3306,18 +3340,73 @@ final class _ModuleWriter {
 
   /// Whether the explicit argument [a] is stated at its parameter's type
   /// [parameter] (`show … from`, see [_printedExplicitArgs]), [declared]
-  /// being that type as declared, after parameters of kinds [infos]. For
-  /// [_printedExplicitArgs] and [_synonymAscriptionOf], which must agree.
+  /// being that type as [constant] declares it, after parameters of kinds
+  /// [infos]. For [_printedExplicitArgs] and [_synonymAscriptionOf], which
+  /// must agree.
   bool _statesParameter(
+    IrConst constant,
     IrTerm declared,
     List<BinderInfo> infos,
     IrTerm parameter,
     IrTerm a,
     _Scope s,
   ) =>
-      !_mentionsHole(parameter) &&
+      // An instance hole Lean's search fills in the type shown (since
+      // 0.147.0): `GaloisConnection (show Submodule R M → (Ideal R)ᵒᵈ from
+      // Submodule.annihilator) …`, which Lean read at `Ideal R`. Not one the
+      // declared type leaves to a parameter that is no instance at the use
+      // (`Quotient.liftOn' {s₁ : Setoid α} …`'s `Setoid.r a b`). Nor a
+      // proof's: read again from text, an operator in its proposition is one
+      // at the type its place expects (`f (min a b)`, with `f : αᵒᵈ → βᵒᵈ`,
+      // looks for `Min αᵒᵈ`), where Lean only compares the one it has.
+      !(_mentionsHole(declared) && _takesClassImplicitly(constant)) &&
+      !(_mentionsHole(parameter) && _isProposition(parameter)) &&
+      !_mentionsHoleButInstances(parameter) &&
       _mentionsImplicitBefore(declared, infos) &&
       _differsBySynonym(parameter, _leanTypeOf(a, s));
+
+  /// Whether the type [type] is, by its form, a proposition, under any
+  /// binders (since 0.147.0): a connective, a relation, or a constant declared
+  /// to give one. A variable's application (`p(a)`) is not told. For
+  /// [_statesParameter].
+  bool _isProposition(IrTerm type) {
+    switch (type) {
+      case IrPi(:final body):
+        return _isProposition(body);
+      case IrQuant() || IrUnary(op: IrUnaryOp.not):
+        return true;
+      case IrBinary(:final op):
+        return op.opClass == IrOpClass.logic ||
+            op.opClass == IrOpClass.relation;
+      default:
+        final (head, args) = appSpine(type);
+        if (head is! IrConst) return false;
+        var declared = gen.typeOf(head.ref) ?? Prelude.byRef(head.ref)?.type;
+        for (var i = 0; i < args.length; i++) {
+          if (declared is! IrPi) return false;
+          declared = declared.body;
+        }
+        return declared == IrSort.prop;
+    }
+  }
+
+  /// Whether [constant] takes an implicit argument that is a class's, `{s₁ :
+  /// Setoid α}`, not `[Setoid α]` (since 0.147.0): inside its own type
+  /// instance search finds it, and at a use nothing does. For
+  /// [_statesParameter].
+  bool _takesClassImplicitly(IrConst constant) {
+    var type = gen.typeOf(constant.ref);
+    while (type is IrPi) {
+      final binder = type.binder;
+      if ((binder.info == BinderInfo.implicit ||
+              binder.info == BinderInfo.strictImplicit) &&
+          _isClassTyped(binder.type)) {
+        return true;
+      }
+      type = type.body;
+    }
+    return false;
+  }
 
   /// The type to ascribe a constant's application [t] whose type is one of
   /// its implicit arguments, where an explicit one is stated at its
@@ -3339,7 +3428,14 @@ final class _ModuleWriter {
       if (type is! IrPi || atArgs is! IrPi) return null;
       if (type.binder.info == BinderInfo.explicit && !stated) {
         final parameter = betaReduce(atArgs.binder.type);
-        stated = _statesParameter(type.binder.type, infos, parameter, a, s);
+        stated = _statesParameter(
+          head,
+          type.binder.type,
+          infos,
+          parameter,
+          a,
+          s,
+        );
       }
       infos.add(type.binder.info);
       atArgs = instantiate(atArgs.body, a);
@@ -3398,7 +3494,7 @@ final class _ModuleWriter {
   /// IR has it. A difference that involves no synonym is left to Lean as
   /// before. For [_printedExplicitArgs].
   bool _differsBySynonym(IrTerm parameter, IrTerm? argument) {
-    if (argument == null || _mentionsHole(argument)) return false;
+    if (argument == null || _mentionsHoleButInstances(argument)) return false;
     bool mentionsSynonym(IrTerm t) {
       var found = false;
       visitTerm(t, (x, _) {

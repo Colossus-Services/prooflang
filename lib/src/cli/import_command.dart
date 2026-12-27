@@ -184,13 +184,16 @@ ImportOutcome checkDroppingMismatches(
   // at fault themselves, then, those now reading back, what mentions them.
   // (`Functor.const`'s proofs state squares between functors written out,
   // which their arguments do not tell.) Those it does not help are printed
-  // as before.
+  // as before. One the first pass does not help is tried again in the second
+  // (since 0.147.0): it may mention a definition that itself reads back only
+  // with the second's (`lim._proof_4`, on `limMap`, on `Cone.pt`).
   if (outcome.mismatches.any((n) => _hasUnfolding(current, n))) {
-    final named = <String>{};
     for (final select in [_mismatchRoots, _mismatchedExterns]) {
-      final more = select(current, outcome.mismatches).difference(named);
+      final more = select(
+        current,
+        outcome.mismatches,
+      ).difference(current.statedImplicits.keys.toSet());
       if (more.isEmpty) continue;
-      named.addAll(more);
       final trial = current.statingImplicits({
         ...current.statedImplicits,
         for (final name in more) name: null,

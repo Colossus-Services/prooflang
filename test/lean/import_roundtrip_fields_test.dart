@@ -41,8 +41,8 @@ void main() {
       theorems: 128,
       definitions: 1,
     ),
-    // 9 refused.
-    'Mathlib.LinearAlgebra.Eigenspace.Basic': (theorems: 96, definitions: 4),
+    // 6 refused.
+    'Mathlib.LinearAlgebra.Eigenspace.Basic': (theorems: 99, definitions: 5),
     'Mathlib.LinearAlgebra.Dual.Basis': (theorems: 42, definitions: 1),
     // 1 refused.
     'Mathlib.LinearAlgebra.TensorProduct.Basic': (theorems: 42, definitions: 1),

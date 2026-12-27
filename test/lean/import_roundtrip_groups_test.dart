@@ -25,7 +25,7 @@ void main() {
     // 6 refused: equations of equivalences between submonoids.
     'Mathlib.Algebra.Group.Submonoid.Operations': (
       theorems: 330,
-      definitions: 5,
+      definitions: 4,
     ),
     // 12 refused, where `x ∈ powers a` reads as `∃ n, a ^ n = x`. 360 before
     // 0.136.0, without its casts and `|x|`.

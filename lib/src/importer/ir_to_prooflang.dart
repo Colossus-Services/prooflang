@@ -109,7 +109,11 @@ final class ImportPrinter {
     };
     final unfoldings = {
       for (final e in m.externs) e.ref: ?unfoldingAsFunction(e),
-      for (final d in m.definitions) d.ref: ?definitionAsFunction(d),
+      for (final d in m.definitions)
+        d.ref: ?definitionAsFunction(
+          d,
+          (ref) => types[ref] ?? Prelude.byRef(ref)?.type,
+        ),
     };
     final leanNames = {for (final e in m.externs) e.ref: e.leanName};
     final levelParams = {for (final e in m.externs) e.ref: e.levelParams};
@@ -1537,7 +1541,8 @@ final class ImportPrinter {
   /// The motive [ref]'s application to [args] gives (since 0.82.0), as the
   /// named argument `motive := m` (`EqRec{motive := m}`), when [ref] is an
   /// eliminator ([motiveParameter]) applied that far. Null otherwise. For
-  /// [_expr]'s applications; [_segmented] refuses one.
+  /// [_expr]'s applications whose braces come first; [_segmented] writes a
+  /// motive among its groups itself.
   ///
   /// Throws [UnprintableIrError] when the application does not reach the
   /// motive (`@Eq.rec α a`): no braces could state it, and no checker
@@ -1584,7 +1589,10 @@ final class ImportPrinter {
   /// as before).
   ///
   /// The implicit arguments at the positions [named] are given by name in the
-  /// braces of their run (since 0.137.0, [_unfixedAfterExplicit]).
+  /// braces of their run (since 0.137.0, [_unfixedAfterExplicit]). So is an
+  /// eliminator's motive (since 0.147.0), which is written in groups too when
+  /// it comes after an explicit argument: `isPredLimitRecOn(b){motive :=
+  /// m}(isMax, …)`. Named before `b`, it did not read back.
   ///
   /// Throws [UnprintableIrError] where braces cannot say it: a hole before
   /// a given instance of the same run (the braces would fill it first).
@@ -1612,21 +1620,21 @@ final class ImportPrinter {
         : i < hidden.length && hidden[i]
         ? BinderInfo.implicit
         : BinderInfo.explicit;
+    final motive = _motiveOf(head.ref, scope);
     var explicitSeen = false;
     var trailing = named.isNotEmpty;
     for (var i = 0; i < args.length; i++) {
       final info = infoAt(i);
       if (info == BinderInfo.explicit) explicitSeen = true;
-      if (info == BinderInfo.instance && args[i] is! IrHole && explicitSeen) {
+      if (explicitSeen &&
+          (i == motive || info == BinderInfo.instance && args[i] is! IrHole)) {
         trailing = true;
       }
     }
     if (!trailing) return null;
-    // Groups state no motive; no eliminator of the suite takes an instance
-    // after its arguments.
-    if (_motive(head.ref, args, scope) != null) {
+    if (motive != null && motive >= args.length) {
       throw UnprintableIrError(
-        '${head.ref.name}: a motive with an instance after the arguments',
+        '${head.ref.name}, an eliminator, applied short of its motive',
       );
     }
     Expr current = _callee(head, scope);
@@ -1672,7 +1680,7 @@ final class ImportPrinter {
             braces.add(_expr(args[i], scope));
           }
         case BinderInfo.implicit || BinderInfo.strictImplicit
-            when named.contains(i):
+            when named.contains(i) || i == motive:
           flushCall();
           namedBraces.add(
             NamedArgument(_s, _id(names[i]), _expr(args[i], scope)),

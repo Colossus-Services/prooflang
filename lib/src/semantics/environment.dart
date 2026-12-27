@@ -204,16 +204,23 @@ final class Environment {
   /// leaves these out there ([Unifier.unifyReducible]).
   ///
   /// Never a recursive or mutual definition (it unfolds to itself), nor one
-  /// whose value holds a hole (`_`: an instance left to Lean, a type left
-  /// to infer), which would match anything once unfolded.
+  /// whose value holds a hole (`_`) for a type left to infer, which would
+  /// match anything once unfolded. An instance left to Lean does not stop it
+  /// (since 0.147.0, [valueWithInstances]).
   ///
   /// A prelude entry's own ([StdEntry.definition], since 0.136.0) likewise.
   IrTerm? definitionUnfolding(ConstRef ref) {
     if (ref.isStd) return Prelude.byRef(ref)?.definition;
     final d = _consts[ref]?.decl;
     if (d is! IrDefinition || d.recursive || d.mutual) return null;
-    if (_holesCache[ref] ??= holdsHole(d.value)) return null;
-    return _closed(ref, d.params, d.value);
+    if (_opaqueDefinitionsCache.contains(ref)) return null;
+    if (_unfoldingsCache[ref] case final cached?) return cached;
+    final value = valueWithInstances(d, (r) => _consts[r]?.type);
+    if (value == null) {
+      _opaqueDefinitionsCache.add(ref);
+      return null;
+    }
+    return _closed(ref, d.params, value);
   }
 
   /// What [ref] unfolds to by either: an extern's or prelude entry's
@@ -223,10 +230,10 @@ final class Environment {
   IrTerm? anyUnfolding(ConstRef ref) =>
       unfolding(ref) ?? definitionUnfolding(ref);
 
-  /// Whether each definition's value holds a hole, by constant, for
-  /// [definitionUnfolding]: computed once, as the unifier asks at every
-  /// failed attempt.
-  final Map<ConstRef, bool> _holesCache = {};
+  /// The definitions found not to unfold for a hole in their value
+  /// ([valueWithInstances]), for [definitionUnfolding]: each looked at once,
+  /// as the unifier asks at every failed attempt.
+  final Set<ConstRef> _opaqueDefinitionsCache = {};
 
   /// [value] closed over [params] (`λ params, value`), cached by [ref] in
   /// [_unfoldingsCache]. For [unfolding] and [definitionUnfolding].

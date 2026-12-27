@@ -19,7 +19,7 @@ void main() {
   roundTripSuite(const {
     // 1 refused: `Nat.cast_id`, no cast to ProofLang.
     'Mathlib.Data.Nat.Cast.Basic': (theorems: 24, definitions: 0),
-    'Mathlib.Data.Nat.Cast.Defs': (theorems: 20, definitions: 2),
+    'Mathlib.Data.Nat.Cast.Defs': (theorems: 20, definitions: 1),
     // 1 refused: `castOrderEmbedding_apply`.
     'Mathlib.Data.Nat.Cast.Order.Basic': (theorems: 25, definitions: 1),
     // None refused. 10 before 0.141.0: `|x|` beside another instance.

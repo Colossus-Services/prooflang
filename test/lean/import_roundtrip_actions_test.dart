@@ -24,7 +24,7 @@ void main() {
     // 5 refused.
     'Mathlib.Algebra.Algebra.Equiv': (theorems: 173, definitions: 4),
     // None refused.
-    'Mathlib.Algebra.Group.Action.Defs': (theorems: 151, definitions: 5),
+    'Mathlib.Algebra.Group.Action.Defs': (theorems: 151, definitions: 4),
     // None refused.
     'Mathlib.GroupTheory.GroupAction.Defs': (theorems: 107, definitions: 4),
   });

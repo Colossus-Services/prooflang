@@ -1,3 +1,48 @@
+## 0.147.0
+
+Order, algebra, topology, analysis and more of category theory: the 438th to
+515th modules, and 167 more theorems in those imported before. 60495 theorems
+across 515 modules (52788 across 437), each verified by Lean, and 1388
+definitions (1120). The new modules are on finite intervals, absolute values,
+tensor products, direct sums, torsion, flat and Artinian modules, Galois
+extensions, matrix inverses, homeomorphisms, seminorms, normed rings,
+derivatives of products, the logarithm, Cauchy's integral, and, in category
+theory, objects over another, pullbacks, kernels, biproducts, filtered and
+monoidal categories.
+
+- **A definition that leaves an instance to search unfolds:** the instance is
+  the definition's own parameter where one alone has the type. Before, none did,
+  which is most of a category theory module's. `Limits.Cones` imports 184
+  theorems (146 before), `Limits.HasLimits` 180 (160), `Comma.Arrow` 82 (62) and
+  `Enumerative.Composition` 122 (103).
+- **More of category theory is seen through:** the category of objects over
+  another (`Over`, `Under`, `StructuredArrow`) as the comma category it is, the
+  one object of `Discrete PUnit`, and arrows between monoid objects and between
+  lax monoidal functors.
+- **Natural numbers by definition:** `Nat.succ(n)` is `n + 1` for any `n`, `n + 1
+  - 1` is `n`, `a < b` at `ℕ` is `a + 1 ≤ b`, and Lean's own form of a numeral at
+  a `Fin` type is that numeral. `Fin.Tuple.Basic` imports 167 theorems (153) and
+  `Determinant.Basic` all 90 of its own (85). Also, `a ≠ b` is `¬a = b`.
+- **The generated Lean sets `maxSynthPendingDepth` to 3**, as Mathlib does:
+  Lean's own value is too low for some of its statements.
+- **Fixed: Lean rejected correct statements.** None was wrongly accepted.
+  - A function at a type synonym that has an instance left to search
+    (`GaloisConnection` with a map to an `OrderDual`): its type is stated.
+  - `WellPowered.{w}` and the like, whose level only an instance fixes: it is
+    stated.
+  - A definition that is a construction of category theory, and the check of a
+    proof Lean abstracted: every argument is stated.
+- **`import-lean --all` leaves out a `meta def`**, which states no mathematics:
+  code that builds Lean's syntax, and Mathlib's library notes, which counted as
+  definitions before.
+- **A definition used where its universe level must be stated is imported as an
+  extern** (`Surjective(OrdinalPred.{u})`). Three on cardinals now are.
+- **68 of the 437 earlier imports are written differently**, and no theorem is
+  lost in any module.
+- **2176 declarations of the 515 modules are refused**, 1496 of them in the 48
+  on category theory (638 in the first 31, which refused 757) and 103 in the 61
+  other new modules.
+
 ## 0.146.0
 
 Algebra, analysis and measure theory: the 398th to 437th modules, and 139 more

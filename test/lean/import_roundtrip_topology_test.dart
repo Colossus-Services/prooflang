@@ -19,10 +19,11 @@ void main() {
     // that very name, which shadowed the prelude's in all the others.
     'Mathlib.Topology.Neighborhoods': (theorems: 80, definitions: 0),
     'Mathlib.Topology.Closure': (theorems: 145, definitions: 1),
-    'Mathlib.Topology.Continuous': (theorems: 65, definitions: 2),
-    // 2 refused, about `Fin.cons`: a numeral at an instance built from the
-    // arguments. Those about `snoc` and `insertNth` were before 0.145.0.
-    'Mathlib.Topology.ContinuousOn': (theorems: 174, definitions: 0),
+    'Mathlib.Topology.Continuous': (theorems: 65, definitions: 0),
+    // None refused. Those about `Fin.cons` were before 0.147.0 (a numeral at an
+    // instance built from the arguments), about `snoc` and `insertNth` before
+    // 0.145.0.
+    'Mathlib.Topology.ContinuousOn': (theorems: 176, definitions: 0),
     // 2 refused, `inferInstance`'s. 129 before 0.135.0: membership at a
     // subtype's coercion.
     'Mathlib.Topology.NhdsWithin': (theorems: 135, definitions: 0),

@@ -21,21 +21,22 @@ void main() {
     // 1 refused: a product applied as a function. 183 before 0.140.0, without
     // hidden arguments by name and a numeral that is a variable.
     'Mathlib.Data.Matrix.Mul': (theorems: 192, definitions: 7),
-    // 5 refused: the expansions along a row or a column, at `Fin(n + 1)`.
+    // None refused. 85 before 0.147.0, without the expansions along a row or a
+    // column, at `Fin(n + 1)`.
     'Mathlib.LinearAlgebra.Matrix.Determinant.Basic': (
-      theorems: 85,
+      theorems: 90,
       definitions: 2,
     ),
-    // 5 refused, 4 of them about `Fin.cons` and `Fin.snoc`.
-    'Mathlib.Algebra.BigOperators.Fin': (theorems: 158, definitions: 2),
+    // 1 refused. 158 before 0.147.0, without those about `Fin.cons` and
+    // `Fin.snoc`.
+    'Mathlib.Algebra.BigOperators.Fin': (theorems: 162, definitions: 2),
     // None refused.
     'Mathlib.Algebra.GroupWithZero.Associated': (theorems: 121, definitions: 1),
     // 1 refused: `RingEquiv.symm_mk`. 154 before 0.139.0, without `*` and `+`
     // beside another instance.
     'Mathlib.Algebra.Ring.Equiv': (theorems: 164, definitions: 3),
-    // 2 refused, one of them `Nat.divisors` itself, which the prelude
-    // provides.
-    'Mathlib.NumberTheory.Divisors': (theorems: 124, definitions: 3),
+    // 1 refused: `Nat.divisors` itself, which the prelude provides.
+    'Mathlib.NumberTheory.Divisors': (theorems: 125, definitions: 3),
     // None refused.
     'Mathlib.Data.Nat.Factorization.Basic': (theorems: 82, definitions: 0),
   });

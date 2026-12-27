@@ -653,6 +653,9 @@ final class Unifier {
     final xv = _natValue(x), yv = _natValue(y);
     if (xv != null && yv != null) return xv == yv;
     if (_offset(x, y) ?? _offset(y, x) case final ok?) return ok;
+    if (_successorsMeet(x, y) || _successorsMeet(y, x)) return true;
+    if (_finNumeral(x) case final numeral?) return _unify(numeral, y);
+    if (_finNumeral(y) case final numeral?) return _unify(x, numeral);
     if (_finSuccNumeral(x, y) ?? _finSuccNumeral(y, x) case final ok?) {
       return ok;
     }
@@ -673,6 +676,9 @@ final class Unifier {
     if (_arrowAs(y, x) case final read?) return _unify(x, read);
     final mark = meta.assignmentCount;
     if (_structuresMeet(x, y)) return true;
+    meta.rollback(mark);
+    // `Over X`'s category is that of the comma objects it is (since 0.147.0).
+    if (_commaCategoriesMeet(x, y)) return true;
     meta.rollback(mark);
     if (_structural(x, y)) return true;
     // The fallbacks below (since 0.65.0) each start from the state before
@@ -729,12 +735,23 @@ final class Unifier {
     // statement's `∉` meets the negated membership another side has (`a ∈
     // s \ t` read as `a ∈ s ∧ ¬a ∈ t`, against `h: a ∈ s ∧ a ∉ t`). Ordered
     // against a flex term as [viaMembership] is.
+    //
+    // And `a ≠ b` is `¬a = b` (since 0.147.0), as in `{j // j ≠ i}` against
+    // `{j // ¬j = i}` (`Homeomorph.piSplitAt`). Only against a negation: two
+    // `≠` were compared as they are.
     bool viaNotMem() {
-      IrTerm? negated(IrTerm t) => t is IrBinary && t.op == IrBinaryOp.notMem
-          ? IrUnary(IrUnaryOp.not, IrBinary(IrBinaryOp.mem, t.left, t.right))
-          : null;
-      final xNegated = negated(x);
-      final yNegated = xNegated == null ? negated(y) : null;
+      IrTerm? negated(IrTerm t, IrTerm other) => switch (t) {
+        IrBinary(op: IrBinaryOp.notMem, :final left, :final right) => IrUnary(
+          IrUnaryOp.not,
+          IrBinary(IrBinaryOp.mem, left, right),
+        ),
+        IrBinary(op: IrBinaryOp.ne, :final left, :final right)
+            when other is! IrBinary =>
+          IrUnary(IrUnaryOp.not, IrBinary(IrBinaryOp.eq, left, right)),
+        _ => null,
+      };
+      final xNegated = negated(x, y);
+      final yNegated = xNegated == null ? negated(y, x) : null;
       if (xNegated == null && yNegated == null) return false;
       if (_unify(xNegated ?? x, yNegated ?? y)) return true;
       meta.rollback(mark);
@@ -781,6 +798,11 @@ final class Unifier {
       if (_proofsMeet(x, y)) return true;
       meta.rollback(mark);
     }
+    // A type of one element has no two different ones (since 0.147.0).
+    if (!flex) {
+      if (_onlyElementsMeet(x, y)) return true;
+      meta.rollback(mark);
+    }
     if (!flex && viaMembership()) return true;
     // A bounded quantifier is its unbounded form (since 0.87.0), as the
     // binder notation is defined and the semantic hash reads it
@@ -804,6 +826,14 @@ final class Unifier {
       meta.rollback(mark);
     }
     if (!flex && viaNotMem()) return true;
+    // `a < b` at ℕ is `a + 1 ≤ b` (since 0.147.0), Lean's definition of it
+    // ([_natLessAsSuccessor]).
+    final xSuccessor = _natLessAsSuccessor(x, y);
+    final ySuccessor = xSuccessor == null ? _natLessAsSuccessor(y, x) : null;
+    if (xSuccessor != null || ySuccessor != null) {
+      if (_unify(xSuccessor ?? x, ySuccessor ?? y)) return true;
+      meta.rollback(mark);
+    }
     // An operator meets its form at a stated instance (since 0.101.0):
     // `a ≤ b` leaves its instance to Lean's search, so it meets
     // `le{i}(a, b)` at an `i` search finds from the context
@@ -2555,6 +2585,10 @@ final class Unifier {
                 lean(constant.ref) == 'CategoryTheory.Functor.const'
             ? own[5]
             : null;
+      // {C} [Category C] (X): the constant functor at `X` (since 0.147.0),
+      // whose one object an object over or under another maps to.
+      case 'CategoryTheory.Functor.fromPUnit' when own.length == 3:
+        return own[2];
       default:
         return null;
     }
@@ -2563,32 +2597,108 @@ final class Unifier {
   /// Lean's name of a functor's action on objects. For [_functorObjReduct].
   static const _functorObj = 'CategoryTheory.Functor.obj';
 
+  /// Whether [x] and [y] are of one same type that has a single element by
+  /// Lean's η for structures (since 0.147.0): `PUnit`, or `Discrete PUnit`,
+  /// whose one field is one. `X.right` and `Y.right` of two objects over `S`
+  /// are such, so `𝟙 X.right` is an arrow `X.right ⟶ Y.right` (`Over.homMk`).
+  /// Neither mentions what is still to solve: nothing would be assigned. For
+  /// [_unify].
+  bool _onlyElementsMeet(IrTerm x, IrTerm y) {
+    if (_hasUnsolved(x) || _hasUnsolved(y)) return false;
+    final type = typeOfTerm?.call(meta.instantiate(x));
+    if (type == null || !_hasOneElement(type)) return false;
+    final other = typeOfTerm?.call(meta.instantiate(y));
+    return other != null && unify(type, other);
+  }
+
+  /// Whether [type] is `PUnit`, or `Discrete` of such. For
+  /// [_onlyElementsMeet].
+  bool _hasOneElement(IrTerm type) {
+    final (head, args) = appSpine(whnf(type));
+    if (head is! IrConst) return false;
+    return switch (leanNameOf?.call(head.ref)) {
+      'PUnit' => true,
+      'CategoryTheory.Discrete' when args.length == 1 => _hasOneElement(
+        args[0],
+      ),
+      _ => false,
+    };
+  }
+
+  /// The categories of comma objects, by Lean name (since 0.147.0): `Comma L
+  /// R`'s, and those Mathlib builds from it for the types it defines as one
+  /// (`Over X` is `Comma (𝟭 T) (Functor.fromPUnit X)`), with the same arrows,
+  /// identities and compositions. For [_arrowStructures] and
+  /// [_commaCategoriesMeet].
+  static const _commaCategories = {
+    'CategoryTheory.commaCategory',
+    'CategoryTheory.instCategoryOver',
+    'CategoryTheory.instCategoryUnder',
+    'CategoryTheory.instCategoryStructuredArrow',
+    'CategoryTheory.instCategoryCostructuredArrow',
+  };
+
+  /// Whether [x] and [y] are two different ones of [_commaCategories], at
+  /// types of objects that meet (since 0.147.0): `Comma.preLeft`, a functor
+  /// between comma categories, is `CostructuredArrow.pre`, one between those
+  /// of costructured arrows. The type of objects tells the instance, so only
+  /// the types ([typeOfTerm]: `Category(Over(X))`) are compared. For [_unify].
+  bool _commaCategoriesMeet(IrTerm x, IrTerm y) {
+    final (xHead, _) = appSpine(x);
+    final (yHead, _) = appSpine(y);
+    if (xHead is! IrConst || yHead is! IrConst || xHead.ref == yHead.ref) {
+      return false;
+    }
+    if (!_commaCategories.contains(leanNameOf?.call(xHead.ref)) ||
+        !_commaCategories.contains(leanNameOf?.call(yHead.ref))) {
+      return false;
+    }
+    final xType = typeOfTerm?.call(meta.instantiate(x));
+    final yType = typeOfTerm?.call(meta.instantiate(y));
+    return xType != null && yType != null && unify(xType, yType);
+  }
+
   /// Mathlib's structures of arrows, by Lean name (since 0.144.0): the type
-  /// of objects each is between, and the `Category` instance that takes it
+  /// of objects each is between, and the `Category` instances that take it
   /// for `⟶`. Each takes the arguments of its type of objects, then the two
   /// ends: `NatTrans {C} {D} F G` at `Functor C D`. For [_arrowAs].
   static const _arrowStructures = {
     'CategoryTheory.NatTrans': (
       objects: 'CategoryTheory.Functor',
-      category: 'CategoryTheory.Functor.category',
+      categories: {'CategoryTheory.Functor.category'},
     ),
     'CategoryTheory.Limits.ConeMorphism': (
       objects: 'CategoryTheory.Limits.Cone',
-      category: 'CategoryTheory.Limits.Cone.category',
+      categories: {'CategoryTheory.Limits.Cone.category'},
     ),
     'CategoryTheory.Limits.CoconeMorphism': (
       objects: 'CategoryTheory.Limits.Cocone',
-      category: 'CategoryTheory.Limits.Cocone.category',
+      categories: {'CategoryTheory.Limits.Cocone.category'},
     ),
+    // Since 0.147.0 also between objects over or under one, and (co)structured
+    // arrows.
     'CategoryTheory.CommaMorphism': (
       objects: 'CategoryTheory.Comma',
-      category: 'CategoryTheory.commaCategory',
+      categories: _commaCategories,
     ),
     // The two arrows of the shape an equalizer is a limit of (since
     // 0.145.0): an inductive type, of no arguments but its ends.
     'CategoryTheory.Limits.WalkingParallelPairHom': (
       objects: 'CategoryTheory.Limits.WalkingParallelPair',
-      category: 'CategoryTheory.Limits.walkingParallelPairHomCategory',
+      categories: {'CategoryTheory.Limits.walkingParallelPairHomCategory'},
+    ),
+    // Monoid objects, and lax monoidal functors (since 0.147.0).
+    'CategoryTheory.Mon.Hom': (
+      objects: 'CategoryTheory.Mon',
+      categories: {'CategoryTheory.Mon.instCategory'},
+    ),
+    'CategoryTheory.AddMon.Hom': (
+      objects: 'CategoryTheory.AddMon',
+      categories: {'CategoryTheory.AddMon.instCategory'},
+    ),
+    'CategoryTheory.LaxMonoidalFunctor.Hom': (
+      objects: 'CategoryTheory.LaxMonoidalFunctor',
+      categories: {'CategoryTheory.LaxMonoidalFunctor.instCategory'},
     ),
   };
 
@@ -2622,13 +2732,23 @@ final class Unifier {
     if (lean(structure.ref) == _opposite) return _oppositeArrow(arrow);
     final known = _arrowStructures[lean(structure.ref)];
     if (known == null) return null;
-    final (objects, own) = appSpine(whnf(args[0]));
-    if (objects is! IrConst ||
-        lean(objects.ref) != known.objects ||
-        !_isCategory(args[1], args[0], {known.category})) {
-      return null;
+    if (!_isCategory(args[1], args[0], known.categories)) return null;
+    // `Over X` is `Comma (𝟭 T) (Functor.fromPUnit X)` once unfolded (since
+    // 0.147.0). What that spends is given back where it is another type.
+    final budget = _unfoldingsLeft;
+    var objects = whnf(args[0]);
+    while (true) {
+      final (head, own) = appSpine(objects);
+      if (head is IrConst && lean(head.ref) == known.objects) {
+        return mkApps(structure, [...own, args[2], args[3]]);
+      }
+      if ((_unfoldingsLeft ?? 0) == 0 || _unfoldableHead(objects) == null) {
+        _unfoldingsLeft = budget;
+        return null;
+      }
+      _unfoldingsLeft = _unfoldingsLeft! - 1;
+      objects = whnf(_unfold(objects));
     }
-    return mkApps(structure, [...own, args[2], args[3]]);
   }
 
   /// Whether [type] is one of category theory's structures whose parameters
@@ -2637,10 +2757,18 @@ final class Unifier {
   /// functor. The elaborator solves a call of such a type from the expected
   /// type first: it gives those parameters, where a field (`(X: C) → ?F.obj X
   /// ⟶ ?G.obj X`) leaves many.
+  ///
+  /// Since 0.147.0 also `X ⟶ Y` between objects of a named type (`Over S`,
+  /// `Mon C`): `Over.homMk`'s `f: ?X.left ⟶ ?Y.left` leaves `?X`, where the
+  /// expected `X ⟶ Y` gives it. In a category that is a variable an object has
+  /// no parts, and the arguments' types tell the ends.
   bool hasEndsFromExpectedType(IrTerm type) {
-    final (head, _) = appSpine(type);
+    final (head, args) = appSpine(type);
     if (head is! IrConst) return false;
     final name = leanNameOf?.call(head.ref);
+    if (name == 'Quiver.Hom' && args.length == 4) {
+      return appSpine(whnf(args[0])).$1 is IrConst;
+    }
     return _arrowStructures.containsKey(name) ||
         name == 'CategoryTheory.Functor' ||
         name == 'CategoryTheory.Iso' ||
@@ -2866,6 +2994,12 @@ final class Unifier {
         final a = _natValue(left);
         final b = a == null ? null : _natValue(right);
         return b == null ? null : a! + b;
+      // ℕ's subtraction stops at 0 (since 0.147.0): `ListVector(α, 1 - 1)`.
+      case IrBinary(op: IrBinaryOp.sub, :final left, :final right):
+        final a = _natValue(left);
+        final b = a == null ? null : _natValue(right);
+        if (b == null) return null;
+        return a! < b ? BigInt.zero : a - b;
       case IrBinary(op: IrBinaryOp.mul, :final left, :final right):
         final a = _natValue(left);
         final b = a == null ? null : _natValue(right);
@@ -2885,6 +3019,28 @@ final class Unifier {
       default:
         return null;
     }
+  }
+
+  /// The numeral [t] is, when it is Lean's own form of one at a `Fin` type,
+  /// `@OfNat.ofNat (Fin (n + 1)) 0 Fin.instOfNat` (since 0.147.0): an import
+  /// states that instance, as search has no `NeZero (n + 1)` to find it by,
+  /// where a numeral leaves it out (`Fin.cons`'s first entry, at `0`). Null at
+  /// any other instance, and for any other term. For [_unify].
+  IrNatLit? _finNumeral(IrTerm t) {
+    if (t is! IrApp) return null;
+    final (head, args) = appSpine(t);
+    if (head is! IrConst ||
+        args.length != 3 ||
+        leanNameOf?.call(head.ref) != 'OfNat.ofNat') {
+      return null;
+    }
+    final (instance, _) = appSpine(whnf(args[2]));
+    if (instance is! IrConst ||
+        leanNameOf?.call(instance.ref) != 'Fin.instOfNat') {
+      return null;
+    }
+    final value = _natValue(args[1]);
+    return value == null ? null : IrNatLit(value, args[0]);
   }
 
   /// [succ], Lean's `Fin.succ` applied to a bound `n` and a numeral `v` at
@@ -3018,6 +3174,73 @@ final class Unifier {
     if (c == null || _natValue(s.left) != null) return null;
     if (k < c) return false;
     return unify(s.left, IrNatLit(k - c, _nat));
+  }
+
+  /// Whether [x], `Nat.succ(n)` or `t - 1` at ℕ, is [y] read as Lean defines
+  /// them (since 0.147.0), neither being a closed number ([_offset] has
+  /// those):
+  ///
+  /// - `Nat.succ(n)` is `n + 1`: against `t + c`, `n` is `t + (c - 1)`
+  ///   (`Fin(Nat.succ(n))` against `Fin(n + 1)`, `Fin.cons`'s type). Two
+  ///   `Nat.succ`s are left to structural unification;
+  /// - `Nat.succ(n) - 1` and `(n + 1) - 1` are `n` (`Vector.tail`'s length).
+  ///
+  /// False where it is neither, or they do not meet, with nothing assigned:
+  /// the other rules then decide. For [_unify], both ways round.
+  bool _successorsMeet(IrTerm x, IrTerm y) {
+    final mark = meta.assignmentCount;
+    if (_succArgument(x) case final n?) {
+      final less = _predecessor(y);
+      if (less == null || _succArgument(y) != null) return false;
+      if (unify(n, less)) return true;
+      meta.rollback(mark);
+      return false;
+    }
+    if (x case IrBinary(op: IrBinaryOp.sub, :final left, :final right)
+        when _natValue(right) == BigInt.one) {
+      final less = _predecessor(whnf(left));
+      if (less == null) return false;
+      if (unify(less, y)) return true;
+      meta.rollback(mark);
+    }
+    return false;
+  }
+
+  /// `n` when [t] is `Nat.succ(n)` or `n + 1`, and `n + (c - 1)` when it is `n
+  /// + c` for a numeral `c` above one; null otherwise. For
+  /// [_successorsMeet].
+  IrTerm? _predecessor(IrTerm t) {
+    if (_succArgument(t) case final n?) return n;
+    if (t case IrBinary(op: IrBinaryOp.add, :final left, :final right)) {
+      final c = _natValue(right);
+      if (c == null || c < BigInt.one) return null;
+      return c == BigInt.one
+          ? left
+          : IrBinary(IrBinaryOp.add, left, IrNatLit(c - BigInt.one, _nat));
+    }
+    return null;
+  }
+
+  /// `a + 1 ≤ b` when [less] is `a < b` at ℕ and [other] is a `≤` (since
+  /// 0.147.0), as Lean defines `Nat.lt`: `hi: i < n` given where `i + 1 ≤ n`
+  /// is expected (`ComposableArrows.homMk`). Null otherwise: at any other type
+  /// `<` is not so defined. For [_unify].
+  IrTerm? _natLessAsSuccessor(IrTerm less, IrTerm other) {
+    if (less is! IrBinary ||
+        less.op != IrBinaryOp.lt ||
+        other is! IrBinary ||
+        other.op != IrBinaryOp.le) {
+      return null;
+    }
+    final type =
+        less.at ?? typeOfTerm?.call(less.left) ?? typeOfTerm?.call(less.right);
+    if (type == null || !_isNat(type)) return null;
+    return IrBinary(
+      IrBinaryOp.le,
+      IrBinary(IrBinaryOp.add, less.left, IrNatLit(BigInt.one, _nat)),
+      less.right,
+      at: less.at,
+    );
   }
 
   /// [t] as a Miller pattern: an unassigned metavariable applied to distinct
