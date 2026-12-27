@@ -407,6 +407,20 @@ The steps:
      where a scope is open (`RCLike.toPartialOrder`, of `ComplexOrder`), and
      `decidableEq_of_subsingleton`, which search tries after the
      `Classical.propDecidable` that the generated Lean opens.
+   - **One name per definition** (since 0.146.0). A module's definitions are
+     imported in dependency order, each after those its type and body mention.
+     Before, one mentioned ahead of its turn became an extern too, and what
+     used both names did not read back (`limit(G)` and
+     `CategoryTheoryLimitsLimit(G)`). An extern may now unfold to a body that
+     mentions an imported definition.
+   - **Abbreviations of types** (since 0.146.0). The exporter sends the body of
+     an `abbrev` of a type up to a larger size, and an instance left to search
+     in it need not be imported otherwise, so `StrongDual`,
+     `LinearMap.BilinMap` and `LinearMap.BilinForm` unfold to the linear maps
+     they are. An instance that is as a whole a proof Lean abstracted
+     (`._proof_1`) still keeps an extern opaque: search may not find it
+     (`SMulMemClass.toModule'`, whose `haveI` is by a lemma that is no
+     instance).
    - **Category theory's structures** (since 0.144.0). A functor, a natural
      transformation, an isomorphism, a cone or an object of a comma category
      written out in a definition's body (`Functor.mk …`) is imported as its

@@ -1340,12 +1340,26 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   an instance that only an open scope registers.
 - The terms of `∑`, `∏` and a set image are of one type, as a λ's result.
 
+**Done in 0.146.0:**
+- The 398th to 437th modules, of algebra, analysis and measure theory: 52788
+  theorems across 437 modules, 6547 more, 139 of them in the earlier modules,
+  and 1120 definitions, 182 more.
+- A module's definitions are imported in dependency order, so that each has one
+  name, and an extern may unfold to a body that mentions one.
+- Mathlib's abbreviations `StrongDual`, `LinearMap.BilinMap` and
+  `LinearMap.BilinForm` are seen through.
+- `∈` at an `AffineSubspace`.
+
 **Remaining:**
+- an extern whose body takes an abstracted proof (`._proof_1`) as a whole
+  instance stays opaque: the import cannot tell one that search finds
+  (`Submodule.module`, by `IsScalarTower.left`) from one it does not
+  (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`)
 - 34 declarations of `RingTheory.LocalProperties.Basic` are refused, most
   because they apply a property of ring homomorphisms to types it leaves
   implicit, for which ProofLang has no spelling where no explicit argument
   follows
-- 879 declarations of the 31 category theory modules are refused, as
+- 757 declarations of the 31 category theory modules are refused, as
   they do not read back with the same meaning. Causes seen: two composed
   functors that are equal (`(F ⋙ G).op = F.op ⋙ G.op`), which takes more
   unfolding than the checker does, and arrows it does not read

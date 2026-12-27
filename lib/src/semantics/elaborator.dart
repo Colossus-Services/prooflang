@@ -4030,6 +4030,8 @@ final class _ModuleElaborator {
     'Order.Cofinal': 0,
     'Flag': 0,
     'SimpleGraph.ConnectedComponent': 0,
+    // Since 0.146.0: `AffineSubspace k {V} P`, whose elements are points.
+    'AffineSubspace': 2,
   };
 
   /// Those of [_globalMembershipCollections] with global `HasSubset (C α)`,

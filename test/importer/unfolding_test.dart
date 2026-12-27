@@ -2127,4 +2127,282 @@ void main() {
       );
     });
   });
+
+  group("0.146.0: a module's definitions", () {
+    final type = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    final nat = decl('Nat', 'inductive', type, levels: const []);
+    final natToNat = pi('n', c('Nat'), c('Nat'));
+    // def Foo.b (n : ℕ) : ℕ := n;  def Foo.a (n : ℕ) : ℕ := Foo.b n
+    final b = decl(
+      'Foo.b',
+      'definition',
+      natToNat,
+      value: lam('n', c('Nat'), bvar(0)),
+      levels: const [],
+    );
+    final a = decl(
+      'Foo.a',
+      'definition',
+      natToNat,
+      value: lam('n', c('Nat'), app(c('Foo.b'), [bvar(0)])),
+      levels: const [],
+    );
+
+    /// That [m] reads back as itself, with no error.
+    void expectReadsBack(ImportedModule m) {
+      final outcome = importAndCheck(m);
+      expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      expect(outcome.diagnostics.where((d) => d.isError), isEmpty);
+    }
+
+    test('are each imported after those they mention, under one name', () {
+      // `Foo.a` first, as an export may have it: `Foo.b` was an extern too.
+      final m = convert([a, b, trivial], [nat]);
+      expect(m.definitions.map((d) => d.ref.name), ['b', 'a']);
+      expect(m.externs.map((e) => e.leanName), isNot(contains('Foo.b')));
+      expectReadsBack(m);
+    });
+
+    test('may be what an extern unfolds to', () {
+      // `abbrev Foo.E (n : ℕ) : Type := Foo.T (Foo.b n)`: an `x : E n` is
+      // passed where a `T (b n)` is expected.
+      final e = decl(
+        'Foo.E',
+        'definition',
+        pi('n', c('Nat'), type),
+        value: lam(
+          'n',
+          c('Nat'),
+          app(c('Foo.T'), [
+            app(c('Foo.b'), [bvar(0)]),
+          ]),
+        ),
+        levels: const [],
+        reducible: true,
+      );
+      final m = convert(
+        [
+          e,
+          b,
+          decl(
+            'Foo.t',
+            'theorem',
+            pi(
+              'n',
+              c('Nat'),
+              pi(
+                'x',
+                app(c('Foo.E'), [bvar(0)]),
+                app(c('Foo.P'), [
+                  app(c('Foo.b'), [bvar(1)]),
+                  bvar(0),
+                ]),
+              ),
+            ),
+            levels: const [],
+          ),
+        ],
+        [
+          nat,
+          decl('Foo.T', 'axiom', pi('n', c('Nat'), type), levels: const []),
+          decl(
+            'Foo.P',
+            'axiom',
+            pi('n', c('Nat'), pi('x', app(c('Foo.T'), [bvar(0)]), prop)),
+            levels: const [],
+          ),
+        ],
+      );
+      expect(externOf(m, 'Foo.E').value, isNotNull);
+      expectReadsBack(m);
+    });
+
+    test('do not unfold at an instance that is an abstracted proof', () {
+      // `Foo.At (R) [Law R] : Type`;
+      // `def Foo.Of (R) : Type := @Foo.At R Foo.Of._proof_1`, as
+      // `SMulMemClass.toModule'`: its `haveI` is by a lemma search does not
+      // use, so `Foo.At R` alone is not what Lean has.
+      final m = convert(
+        [
+          decl(
+            'Foo.t',
+            'theorem',
+            // ∀ (R) [Law R], At R → Of R → True: `At` is imported.
+            pi(
+              'R',
+              type,
+              pi(
+                'i',
+                app(c('Foo.Law'), [bvar(0)]),
+                pi(
+                  'y',
+                  app(c('Foo.At'), [bvar(1), bvar(0)]),
+                  pi('x', app(c('Foo.Of'), [bvar(2)]), c('True')),
+                ),
+                'instImplicit',
+              ),
+            ),
+            levels: const [],
+          ),
+        ],
+        [
+          decl(
+            'Foo.Of',
+            'definition',
+            pi('R', type, type),
+            value: lam(
+              'R',
+              type,
+              app(c('Foo.At'), [
+                bvar(0),
+                app(c('Foo.Of._proof_1'), [bvar(0)]),
+              ]),
+            ),
+            levels: const [],
+          ),
+          decl('Foo.Law', 'inductive', pi('R', type, prop), levels: const []),
+          decl(
+            'Foo.At',
+            'axiom',
+            pi(
+              'R',
+              type,
+              pi('i', app(c('Foo.Law'), [bvar(0)]), type, 'instImplicit'),
+            ),
+            levels: const [],
+          ),
+        ],
+      );
+      expect(externOf(m, 'Foo.Of').value, isNull);
+      expectReadsBack(m);
+    });
+
+    test("unfold where only an instance left to search is not imported", () {
+      // `abbrev Foo.Dual (R) [Semi R] : Type := Foo.Map R R`, as
+      // `StrongDual`: `Map`'s module over `R` is at an additive structure
+      // (`Foo.toAdd R`) that nothing else mentions, and takes a proof Lean
+      // abstracted, as `LinearMap.BilinMap`'s does.
+      Map<String, Object?> semi(int r) => app(c('Foo.Semi'), [bvar(r)]);
+      final toAdd = app(c('Foo.toAdd'), [bvar(1), bvar(0)]);
+      final dual = decl(
+        'Foo.Dual',
+        'definition',
+        pi('R', type, pi('i', semi(0), type, 'instImplicit')),
+        value: lam(
+          'R',
+          type,
+          lam(
+            'i',
+            semi(0),
+            app(c('Foo.Map'), [
+              bvar(1),
+              bvar(1),
+              bvar(0),
+              toAdd,
+              app(c('Foo.toMod'), [bvar(1), bvar(0), c('Foo.Dual._proof_1')]),
+            ]),
+            'instImplicit',
+          ),
+        ),
+        levels: const [],
+      );
+      final mod = pi(
+        'R',
+        type,
+        pi(
+          'M',
+          type,
+          pi(
+            'i',
+            semi(1),
+            pi('j', app(c('Foo.Add'), [bvar(1)]), type, 'instImplicit'),
+            'instImplicit',
+          ),
+        ),
+      );
+      final map = pi(
+        'R',
+        type,
+        pi(
+          'M',
+          type,
+          pi(
+            'i',
+            semi(1),
+            pi(
+              'j',
+              app(c('Foo.Add'), [bvar(1)]),
+              pi(
+                'm',
+                app(c('Foo.Mod'), [bvar(3), bvar(2), bvar(1), bvar(0)]),
+                type,
+                'instImplicit',
+              ),
+              'instImplicit',
+            ),
+            'instImplicit',
+          ),
+        ),
+      );
+      // ∀ (R) [Semi R] (M) [Add M] [Mod R M], Map R M → Dual R → True
+      final theorem = decl(
+        'Foo.t',
+        'theorem',
+        pi(
+          'R',
+          type,
+          pi(
+            'i',
+            semi(0),
+            pi(
+              'M',
+              type,
+              pi(
+                'j',
+                app(c('Foo.Add'), [bvar(0)]),
+                pi(
+                  'm',
+                  app(c('Foo.Mod'), [bvar(3), bvar(1), bvar(2), bvar(0)]),
+                  pi(
+                    'f',
+                    app(c('Foo.Map'), [
+                      bvar(4),
+                      bvar(2),
+                      bvar(3),
+                      bvar(1),
+                      bvar(0),
+                    ]),
+                    pi('g', app(c('Foo.Dual'), [bvar(5), bvar(4)]), c('True')),
+                  ),
+                  'instImplicit',
+                ),
+                'instImplicit',
+              ),
+            ),
+            'instImplicit',
+          ),
+        ),
+        levels: const [],
+      );
+      final m = convert(
+        [theorem],
+        [
+          dual,
+          decl('Foo.Semi', 'inductive', pi('R', type, type), levels: const []),
+          decl('Foo.Add', 'inductive', pi('M', type, type), levels: const []),
+          decl('Foo.Mod', 'inductive', mod, levels: const []),
+          decl('Foo.Map', 'axiom', map, levels: const []),
+        ],
+      );
+      expect(externOf(m, 'Foo.Dual').value, isNotNull);
+      expect(m.externs.map((e) => e.leanName), isNot(contains('Foo.toAdd')));
+      expectReadsBack(m);
+    });
+  });
 }

@@ -33,11 +33,11 @@ void main() {
     // 39 refused. 107 before 0.144.0.
     'Mathlib.CategoryTheory.Opposites': (theorems: 154, definitions: 9),
     // 39 refused. 33 before 0.144.0.
-    'Mathlib.CategoryTheory.Products.Basic': (theorems: 63, definitions: 3),
+    'Mathlib.CategoryTheory.Products.Basic': (theorems: 63, definitions: 4),
     // 73 refused. 50 before 0.144.0.
-    'Mathlib.CategoryTheory.Yoneda': (theorems: 82, definitions: 20),
-    // 8 refused. 43 before 0.144.0.
-    'Mathlib.CategoryTheory.Adjunction.Basic': (theorems: 122, definitions: 2),
+    'Mathlib.CategoryTheory.Yoneda': (theorems: 83, definitions: 22),
+    // 7 refused. 43 before 0.144.0.
+    'Mathlib.CategoryTheory.Adjunction.Basic': (theorems: 123, definitions: 2),
     // 196 refused. 78 before 0.144.0.
     'Mathlib.CategoryTheory.Limits.Cones': (theorems: 146, definitions: 10),
   });

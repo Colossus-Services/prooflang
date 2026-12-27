@@ -463,10 +463,9 @@ void main() {
     // `Set.Infinite`, `Set.toFinset`); `toFinset_setOf`'s `Finset.filter`
     // printed as `{x ∈ univ | p(x)}`. Since 0.127.0 also
     // `Multiset.finite_toSet` and `Multiset.finite_toSet_toFinset` (`{x |
-    // x ∈ s}` at a multiset `s`). Not `Set.Finite.
-    // subtypeEquivToFinset_apply_coe` and its `symm` (an `Equiv` between
-    // subtypes, coerced).
-    'Mathlib.Data.Set.Finite.Basic': (theorems: 157, definitions: 10),
+    // x ∈ s}` at a multiset `s`). `Set.Finite.subtypeEquivToFinset_apply_coe`
+    // and its `symm` (an `Equiv` between subtypes, coerced) since 0.146.0.
+    'Mathlib.Data.Set.Finite.Basic': (theorems: 159, definitions: 10),
     // Since 0.122.0, the 38th module: bounds of images under monotone and
     // antitone maps, of binary images, products and Π types. Every theorem.
     'Mathlib.Order.Bounds.Image': (theorems: 101, definitions: 0),
