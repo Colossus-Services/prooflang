@@ -17,7 +17,7 @@ void main() {
   roundTripSuite(const {
     // None refused, but for the modules that say otherwise.
     // 4 refused.
-    'Mathlib.Algebra.MvPolynomial.Basic': (theorems: 176, definitions: 6),
+    'Mathlib.Algebra.MvPolynomial.Basic': (theorems: 176, definitions: 5),
     // 1 refused.
     'Mathlib.Algebra.MvPolynomial.Eval': (theorems: 132, definitions: 5),
     'Mathlib.RingTheory.MvPowerSeries.Basic': (theorems: 113, definitions: 8),

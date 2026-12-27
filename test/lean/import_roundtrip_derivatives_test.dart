@@ -46,7 +46,7 @@ void main() {
     ),
     'Mathlib.MeasureTheory.Function.StronglyMeasurable.AEStronglyMeasurable': (
       theorems: 163,
-      definitions: 3,
+      definitions: 4,
     ),
     'Mathlib.MeasureTheory.Integral.IntegrableOn': (
       theorems: 155,

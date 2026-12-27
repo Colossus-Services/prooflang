@@ -47,12 +47,12 @@ void main() {
     (b, p) => {'k': 'pi', 'n': p.$1, 'bi': p.$3, 't': p.$2, 'b': b},
   );
 
-  const explicit = 'default', implicit = 'implicit';
+  const explicit = 'default', implicit = 'implicit', instance = 'instImplicit';
   const prop = {
     'k': 'sort',
     'l': {'k': 'zero'},
   };
-  final u = level('u'), v = level('v');
+  final u = level('u'), v = level('v'), w = level('w');
 
   /// A constant of [kind] named [name] with the universe parameters [levels]
   /// and Lean type [type].
@@ -96,6 +96,24 @@ void main() {
     decl('Foo.Box', 'inductive', const [
       'u',
     ], pis([('α', typeAt(u), explicit)], typeAt(u))),
+    // class Foo.Tiny.{w, u} (α : Type u) : Prop, as `Small`.
+    {
+      ...decl('Foo.Tiny', 'inductive', const [
+        'w',
+        'u',
+      ], pis([('α', typeAt(u), explicit)], prop)),
+      'class': true,
+    },
+    // Foo.Well.{w, u} (α : Type u) [Tiny.{w, u} α] : Prop, as `WellPowered`.
+    decl(
+      'Foo.Well',
+      'definition',
+      const ['w', 'u'],
+      pis([
+        ('α', typeAt(u), explicit),
+        ('i', app('Foo.Tiny', [w, u], [bvar(0)]), instance),
+      ], prop),
+    ),
   ];
 
   ImportedModule convert(List<Map<String, Object?>> theorems) => LeanToIr(
@@ -173,6 +191,61 @@ void main() {
     expect(source, contains('extern FooPred.{u}(c: FooCard.{u})'));
     expect(source, contains('FooSurj(FooPred.{u})'));
     expect(source, contains('FooPred(c) = c'));
+  });
+
+  test("so is the module's own definition, as an extern (0.147.0)", () {
+    // `def Foo.pred c := c` in the module itself: a ProofLang definition
+    // declares no levels for `Surj pred.{u}` to state.
+    final card = app('Foo.Card', [u]);
+    final own = {
+      ...decl('Foo.pred', 'definition', const [
+        'u',
+      ], pis([('c', card, explicit)], card)),
+      'value': {'k': 'lam', 'n': 'c', 'bi': explicit, 't': card, 'b': bvar(0)},
+    };
+    final surjective = decl(
+      'Foo.surj',
+      'theorem',
+      const ['u'],
+      app(
+        'Foo.Surj',
+        [succ(u), succ(u)],
+        [
+          card,
+          card,
+          app('Foo.pred', [u]),
+        ],
+      ),
+    );
+    final source = readsBack(convert([own, surjective, applied]));
+    expect(source, contains('extern FooPred.{u}(c: FooCard.{u})'));
+    expect(source, contains('FooSurj(FooPred.{u})'));
+    // Used with its argument only, it is a definition as before.
+    expect(
+      readsBack(convert([own, applied])),
+      contains('definition pred(c: FooCard.{u})'),
+    );
+  });
+
+  test('a proposition whose level only an instance fixes states it '
+      '(0.147.0)', () {
+    // Foo.well.{w, u} : ∀ (α : Type u) [Tiny.{w, u} α], Well.{w, u} α. Lean's
+    // search for `Tiny.{?w} α` settles no `?w`.
+    final source = readsBack(
+      convert([
+        decl(
+          'Foo.well',
+          'theorem',
+          const ['w', 'u'],
+          pis([
+            ('α', typeAt(u), explicit),
+            ('i', app('Foo.Tiny', [w, u], [bvar(0)]), instance),
+          ], app('Foo.Well', [w, u], [bvar(1), bvar(0)])),
+        ),
+      ]),
+    );
+    expect(source, contains('extern FooWell.{w, u}('));
+    expect(source, contains('FooWell.{w, u}(α)'));
   });
 
   test('a constant whose arguments fix its levels states none', () {

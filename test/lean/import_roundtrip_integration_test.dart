@@ -40,10 +40,11 @@ void main() {
       theorems: 162,
       definitions: 5,
     ),
-    // 27 refused, which read back with another meaning.
+    // 1 refused. 103 before 0.147.0, without the definitions that leave an
+    // instance to search unfolded.
     'Mathlib.Combinatorics.Enumerative.Composition': (
-      theorems: 103,
-      definitions: 7,
+      theorems: 122,
+      definitions: 9,
     ),
   });
 }

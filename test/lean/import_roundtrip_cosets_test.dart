@@ -38,7 +38,7 @@ void main() {
     // 1 refused.
     'Mathlib.Algebra.BigOperators.Group.Finset.Defs': (
       theorems: 122,
-      definitions: 4,
+      definitions: 2,
     ),
     // 2 refused. 89 before 0.139.0, without a quotient group's own `*` and
     // `1`.

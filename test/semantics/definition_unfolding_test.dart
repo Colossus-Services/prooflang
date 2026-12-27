@@ -45,16 +45,60 @@ definition count(n ∈ ℕ) → ℕ:
     expect(env.unfolding(const ConstRef('M', 'Twice')), isNull);
   });
 
-  test('a definition whose body holds a hole does not unfold', () {
-    // `pick(x)`'s instance is left to Lean (a hole), which would match
-    // anything once the definition unfolded.
-    final c = compileOne('''
+  group('a definition whose body leaves an instance to search (0.147.0)', () {
+    const externs = '''
 extern class C(α: Type) → Type = X.C from X
 extern pick({α: Type}, inst: C(α), x: α) → α = X.pick from X
-definition P(α: Type, i: C(α), x: α) → α: pick(x)
-''');
-    expectClean(c);
-    expect(c.environment.definitionUnfolding(const ConstRef('M', 'P')), isNull);
+''';
+    IrTerm? unfolded(String definition) {
+      final c = compileOne('$externs$definition');
+      expectClean(c);
+      return c.environment.definitionUnfolding(const ConstRef('M', 'P'));
+    }
+
+    test('unfolds at its own instance parameter of that type', () {
+      // Left a hole, it would match any instance.
+      final value = unfolded(
+        'definition P(α: Type, i: C(α), x: α) → α: pick(x)\n',
+      ) as IrLam?;
+      expect(value, isNotNull);
+      expect(holdsHole(value!), isFalse);
+      // λ α, i, x ↦ pick{i}(x): `i` is the second of three binders.
+      final body = ((value.body as IrLam).body as IrLam).body;
+      expect(appSpine(body).$2, const [
+        IrBVar(2, 'α'),
+        IrBVar(1, 'i'),
+        IrBVar(0, 'x'),
+      ]);
+    });
+
+    test('under a binder too', () {
+      final value = unfolded(
+        'definition P(α: Type, i: C(α)) → α → α: λ x: α ↦ pick(x)\n',
+      );
+      expect(value, isNotNull);
+      expect(holdsHole(value!), isFalse);
+    });
+
+    test('keeps the hole where two parameters have the type', () {
+      final value = unfolded(
+        'definition P(α: Type, i: C(α), j: C(α), x: α) → α: pick(x)\n',
+      );
+      expect(value, isNotNull);
+      expect(holdsHole(value!), isTrue);
+    });
+
+    test('and one that leaves something else does not unfold', () {
+      // A hole at a type would match anything once unfolded.
+      const hole = IrHole();
+      final definition = IrDefinition(
+        const ConstRef('M', 'P'),
+        params: const [],
+        type: const IrConst(ConstRef.std('ℕ')),
+        value: const IrApp(IrConst(ConstRef('M', 'f')), hole),
+      );
+      expect(valueWithInstances(definition, (_) => null), isNull);
+    });
   });
 
   test('instance search does not see through a definition', () {

@@ -20,7 +20,7 @@ void main() {
     // None refused in these two; 278 were in the first before 0.139.0.
     'Mathlib.Algebra.Group.Pointwise.Set.Basic': (
       theorems: 340,
-      definitions: 1,
+      definitions: 0,
     ),
     'Mathlib.Algebra.Group.Pointwise.Set.Scalar': (
       theorems: 140,

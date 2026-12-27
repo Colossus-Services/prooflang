@@ -130,7 +130,7 @@ void main() {
     // Since 0.61.0: Lean's `Prod α β` is ProofLang's `α × β`. 41 since
     // 0.63.0, as Function.Basic. 49 since 0.74.0: an unapplied `Prod.fst`
     // (`Injective Prod.fst`, `Prod.fst ∘ f`) is `λ p ↦ p.1`, not an extern.
-    'Mathlib.Data.Prod.Basic': (theorems: 49, definitions: 1),
+    'Mathlib.Data.Prod.Basic': (theorems: 49, definitions: 0),
     // Since 0.64.0 (0.63.0 imported 9 of its theorems): a Lean name with
     // a part that is no ProofLang identifier is quoted (`extern BoolTrue →
     // Bool = "Bool.true"`).
@@ -229,8 +229,9 @@ void main() {
     // (`lawful_beq_subsingleton`), and `DecidableEq`'s unfolding
     // (`decidableEq_of_subsingleton`).
     // 235 since 0.82.0: an eliminator, its motive stated
-    // (`rec_heq_of_heq`).
-    'Mathlib.Basic.Logic.Basic': (theorems: 235, definitions: 9),
+    // (`rec_heq_of_heq`). 9 definitions before 0.147.0, with Mathlib's library
+    // notes (`decidable_namespace`), which are documentation.
+    'Mathlib.Basic.Logic.Basic': (theorems: 235, definitions: 6),
     // Since 0.87.0 (0.86.0 imported 39 of its theorems): `∈` at an
     // `Option` is `x = some a` (`Option.pmap_bind`, `pbind_eq_none`, the
     // `join` ones), and a bounded quantifier its unbounded form

@@ -21,18 +21,17 @@ void main() {
     'Mathlib.Algebra.Polynomial.Eval.Coeff': (theorems: 31, definitions: 0),
     // 1 refused.
     'Mathlib.Algebra.Polynomial.AlgebraMap': (theorems: 126, definitions: 2),
-    // None refused in these two.
+    // None refused in these four.
     'Mathlib.Algebra.Polynomial.Monic': (theorems: 76, definitions: 0),
-    'Mathlib.Algebra.Polynomial.Div': (theorems: 93, definitions: 2),
-    // 1 refused.
-    'Mathlib.Algebra.Polynomial.Roots': (theorems: 157, definitions: 3),
-    // None refused.
+    'Mathlib.Algebra.Polynomial.Div': (theorems: 93, definitions: 3),
+    'Mathlib.Algebra.Polynomial.Roots': (theorems: 158, definitions: 3),
     'Mathlib.Data.ZMod.Basic': (theorems: 191, definitions: 0),
     // 2 refused.
     'Mathlib.Data.Fin.Basic': (theorems: 82, definitions: 1),
-    // 38 refused, most of them dependent tuples at another spelling of
-    // their type. `insertNth_rev` has its constant family written out.
-    'Mathlib.Data.Fin.Tuple.Basic': (theorems: 153, definitions: 8),
+    // 21 refused, most of them dependent tuples at another spelling of
+    // their type; 38 before 0.147.0. `insertNth_rev` has its constant family
+    // written out.
+    'Mathlib.Data.Fin.Tuple.Basic': (theorems: 167, definitions: 8),
     // 6 refused. 104 before 0.140.0, without a numeral that is a variable.
     'Mathlib.Data.ENat.Basic': (theorems: 110, definitions: 2),
   });

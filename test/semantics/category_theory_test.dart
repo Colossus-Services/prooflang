@@ -165,6 +165,127 @@ theorem t(C: Type(u), a: Category.{v, u}(C), X: C, Y: C, f: Hom(X, Y), k: (g: Ho
     });
   });
 
+  group('objects over another (0.147.0)', () {
+    // `Over X` is a type of comma objects, with a category of its own that
+    // Mathlib builds from theirs.
+    const over =
+        '''
+$opposites
+extern PUnit.{u} → Sort(u) = PUnit from Init.Prelude
+
+extern Discrete(α: Type(u₁)) → Type(u₁) = CategoryTheory.Discrete from Mathlib.CategoryTheory.Discrete.Basic
+
+extern discrete(α: Type(u₁)) → Category.{u₁, u₁}(Discrete(α)) = CategoryTheory.discreteCategory from Mathlib.CategoryTheory.Discrete.Basic
+
+extern At({C: Type(u)}, a: Category.{v, u}(C), X: C) → Functor(Discrete(PUnit.{1}), C) = CategoryTheory.Functor.fromPUnit from Mathlib.CategoryTheory.PUnit
+
+extern Comma({A: Type(u₁)}, a: Category.{v₁, u₁}(A), {B: Type(u₂)}, a': Category.{v₂, u₂}(B), {T: Type(u₃)}, a'': Category.{v₃, u₃}(T), L: Functor(A, T), R: Functor(B, T)) → Type(max(u₁, max(u₂, v₃))) = CategoryTheory.Comma from Mathlib.CategoryTheory.Comma.Basic
+
+extern CommaMk({A: Type(u₁)}, a: Category.{v₁, u₁}(A), {B: Type(u₂)}, a': Category.{v₂, u₂}(B), {T: Type(u₃)}, a'': Category.{v₃, u₃}(T), {L: Functor(A, T)}, {R: Functor(B, T)}, left: A, right: B, hom: Hom(Obj(L, left), Obj(R, right))) → Comma(L, R) = CategoryTheory.Comma.mk from Mathlib.CategoryTheory.Comma.Basic
+
+extern Left({A: Type(u₁)}, a: Category.{v₁, u₁}(A), {B: Type(u₂)}, a': Category.{v₂, u₂}(B), {T: Type(u₃)}, a'': Category.{v₃, u₃}(T), {L: Functor(A, T)}, {R: Functor(B, T)}, self: Comma(L, R)) → A = CategoryTheory.Comma.left from Mathlib.CategoryTheory.Comma.Basic projects field 1 of CommaMk
+
+extern Right({A: Type(u₁)}, a: Category.{v₁, u₁}(A), {B: Type(u₂)}, a': Category.{v₂, u₂}(B), {T: Type(u₃)}, a'': Category.{v₃, u₃}(T), {L: Functor(A, T)}, {R: Functor(B, T)}, self: Comma(L, R)) → B = CategoryTheory.Comma.right from Mathlib.CategoryTheory.Comma.Basic projects field 2 of CommaMk
+
+extern CommaCategory({A: Type(u₁)}, a: Category.{v₁, u₁}(A), {B: Type(u₂)}, a': Category.{v₂, u₂}(B), {T: Type(u₃)}, a'': Category.{v₃, u₃}(T), {L: Functor(A, T)}, {R: Functor(B, T)}) → Category.{max(v₁, v₂), max(u₁, max(u₂, v₃))}(Comma(L, R)) = CategoryTheory.commaCategory from Mathlib.CategoryTheory.Comma.Basic
+
+extern CommaMorphism({A: Type(u₁)}, a: Category.{v₁, u₁}(A), {B: Type(u₂)}, a': Category.{v₂, u₂}(B), {T: Type(u₃)}, a'': Category.{v₃, u₃}(T), {L: Functor(A, T)}, {R: Functor(B, T)}, X: Comma(L, R), Y: Comma(L, R)) → Type(max(v₁, v₂)) = CategoryTheory.CommaMorphism from Mathlib.CategoryTheory.Comma.Basic
+
+extern Over({T: Type(u)}, a: Category.{v, u}(T), X: T) → Type(max(u, v)) = CategoryTheory.Over from Mathlib.CategoryTheory.Comma.Over.Basic unfolds to Comma(IdFunctor(T), At(X))
+
+extern OverCategory({T: Type(u)}, a: Category.{v, u}(T), {X: T}) → Category.{v, max(u, v)}(Over(X)) = CategoryTheory.instCategoryOver from Mathlib.CategoryTheory.Comma.Over.Basic
+
+extern Other({T: Type(u)}, a: Category.{v, u}(T), {X: T}) → Category.{v, max(u, v)}(Over(X)) = Foo.other from Foo
+''';
+
+    String functors(String given) =>
+        '''
+$over
+theorem t(T: Type(u), a: Category.{v, u}(T), X: T, F: Functor(Over(X)){$given{X := X}}(T), k: (G: Functor(Comma(IdFunctor(T), At(X))){CommaCategory{L := IdFunctor(T), R := At(X)}}(T)) → ℕ): k(F) = 0
+''';
+
+    test('have the category of the comma objects they are', () {
+      expectClean(compileOne(functors('OverCategory')));
+    });
+
+    test('and an instance not of Mathlib\'s is another', () {
+      expect(errorCodes(compileOne(functors('Other'))), contains('PL3001'));
+    });
+
+    test('their arrows are comma morphisms', () {
+      String given(String ends) =>
+          '''
+$over
+theorem t(T: Type(u), a: Category.{v, u}(T), X: T, Y: Over(X), Z: Over(X), f: Hom(Y, Z), k: (g: CommaMorphism{L := IdFunctor(T), R := At(X)}($ends)) → ℕ): k(f) = 0
+''';
+      expectClean(compileOne(given('Y, Z')));
+      expect(errorCodes(compileOne(given('Z, Y'))), contains('PL3001'));
+    });
+
+    test('have one object on the right, which any two are', () {
+      // `𝟙 Y.right` is an arrow `Y.right ⟶ Z.right` (`Over.homMk`).
+      expectClean(
+        compileOne('''
+$over
+theorem t(T: Type(u), a: Category.{v, u}(T), X: T, Y: Over(X), Z: Over(X), k: (g: Hom(Right(Y), Right(Z))) → ℕ): k(Id(Right(Y))) = 0
+'''),
+      );
+      // Not on the left, whose type has as many as `T`.
+      expect(
+        errorCodes(
+          compileOne('''
+$over
+theorem t(T: Type(u), a: Category.{v, u}(T), X: T, Y: Over(X), Z: Over(X), k: (g: Hom(Left(Y), Left(Z))) → ℕ): k(Id(Left(Y))) = 0
+'''),
+        ),
+        contains('PL3001'),
+      );
+    });
+
+    test('an arrow between them takes its ends from the expected one', () {
+      // `Over.homMk (f : U.left ⟶ V.left) : U ⟶ V` at `f : A ⟶ B`: `A` is
+      // the `left` of many objects, and of the one expected.
+      const object = 'CommaMk{L := IdFunctor(T), R := At(X)}(A, j, p)';
+      expectClean(
+        compileOne('''
+$over
+extern homMk({T: Type(u)}, a: Category.{v, u}(T), {X: T}, {U: Over(X)}, {V: Over(X)}, f: Hom(Left(U), Left(V))) → Hom(U, V) = CategoryTheory.Over.homMk from Mathlib.CategoryTheory.Comma.Over.Basic
+
+theorem t(T: Type(u), a: Category.{v, u}(T), X: T, A: T, j: Discrete(PUnit.{1}), p: Hom(Obj(IdFunctor(T), A), Obj(At(X), j)), f: Hom(A, A), k: (g: Hom(($object: Over(X)), ($object: Over(X)))) → ℕ): k(homMk(f)) = 0
+'''),
+      );
+    });
+
+    test('the constant functor gives its object', () {
+      String given(String object) =>
+          '''
+$over
+theorem t(T: Type(u), a: Category.{v, u}(T), X: T, Y: T, j: Discrete(PUnit.{1}), f: Hom(Y, Obj(At(X), j)), k: (g: Hom(Y, $object)) → ℕ): k(f) = 0
+''';
+      expectClean(compileOne(given('X')));
+      expect(errorCodes(compileOne(given('Y'))), contains('PL3001'));
+    });
+  });
+
+  test('an arrow of monoid objects is a morphism of them (0.147.0)', () {
+    String given(String instance) =>
+        '''
+$categories
+extern MonoidObjects(C: Type(u), a: Category.{v, u}(C)) → Type(max(u, v)) = CategoryTheory.Mon from Mathlib.CategoryTheory.Monoidal.Mon
+
+extern MonoidHom({C: Type(u)}, a: Category.{v, u}(C), M: MonoidObjects(C), N: MonoidObjects(C)) → Type(v) = CategoryTheory.Mon.Hom from Mathlib.CategoryTheory.Monoidal.Mon
+
+extern monoidCategory({C: Type(u)}, a: Category.{v, u}(C)) → Category.{v, max(u, v)}(MonoidObjects(C)) = CategoryTheory.Mon.instCategory from Mathlib.CategoryTheory.Monoidal.Mon
+
+theorem t(C: Type(u), a: Category.{v, u}(C)$instance, M: MonoidObjects(C), N: MonoidObjects(C), f: Hom(M, N), k: (g: MonoidHom(M, N)) → ℕ): k(f) = 0
+''';
+    expectClean(compileOne(given('')));
+    expect(
+      errorCodes(compileOne(given(', b: Category(MonoidObjects(C))'))),
+      contains('PL3001'),
+    );
+  });
+
   group('a functor applied to an object', () {
     test('a composition, a constant functor', () {
       expectClean(
@@ -371,6 +492,42 @@ theorem t($cd, p: C × D, q: C × D, r: C × D, f: Hom(p, q), g: Hom(q, r)): Com
         leanOf(c),
         contains('(@CategoryTheory.CategoryStruct.comp (C × D)'),
       );
+    });
+
+    test('in a definition that is a construction (0.147.0)', () {
+      // `F` only a composition's type mentions, which Lean does not solve.
+      final c = compileOne('''
+$categories
+extern Whisker({C: Type(u₁)}, a: Category.{v₁, u₁}(C), {D: Type(u₂)}, a': Category.{v₂, u₂}(D), {F: Functor(C, D)}, {G: Functor(D, C)}, α: NatTrans(Composed(F, G), Composed(F, G))) → Functor(C, D) = CategoryTheory.Foo.whisker from Mathlib.CategoryTheory.Foo
+
+definition W({C: Type(u₁)}, a: Category.{v₁, u₁}(C), {D: Type(u₂)}, a': Category.{v₂, u₂}(D), {F: Functor(C, D)}, {G: Functor(D, C)}, α: NatTrans(Composed(F, G), Composed(F, G))) → Functor(C, D): Whisker{F := F, G := G}(α)
+''');
+      expectClean(c);
+      final definition = leanOf(c).split('def W').last;
+      expect(definition, contains('@CategoryTheory.Foo.whisker C _ D _ F G α'));
+    });
+
+    test("in one by the module's own construction (0.147.0)", () {
+      // `isoFunctorOfIsoInverse i := isoInverseOfIsoFunctor i`: `V`'s functors
+      // are found in no argument of it.
+      final c = compileOne('''
+$categories
+definition V({C: Type(u₁)}, a: Category.{v₁, u₁}(C), {D: Type(u₂)}, a': Category.{v₂, u₂}(D), {F: Functor(C, D)}, {G: Functor(D, C)}, α: NatTrans(Composed(F, G), Composed(F, G))) → Functor(C, D): F
+
+definition W({C: Type(u₁)}, a: Category.{v₁, u₁}(C), {D: Type(u₂)}, a': Category.{v₂, u₂}(D), {F: Functor(C, D)}, {G: Functor(D, C)}, α: NatTrans(Composed(F, G), Composed(F, G))) → Functor(C, D): V{F := F, G := G}(α)
+''');
+      expectClean(c);
+      final definition = leanOf(c).split('def W').last;
+      expect(definition, contains('@M.V C _ D _ F G α'));
+    });
+
+    test("in the check of a proof Lean abstracted (0.147.0)", () {
+      final c = compileOne('''
+$categories
+extern Proof2($cd, F: Functor(C, D), G: Functor(C, D), α: NatTrans(F, G), X: C) → (App(α, X) = App(α, X)) = CategoryTheory.Foo.bar._proof_2
+''');
+      expectClean(c);
+      expect(leanOf(c), contains('@CategoryTheory.NatTrans.app C _ D _ F G α'));
     });
 
     test('and nowhere else', () {

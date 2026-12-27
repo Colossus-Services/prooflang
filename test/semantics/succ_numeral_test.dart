@@ -119,6 +119,107 @@ theorem t(x: Fin(OfNatOfNat(0){$instance(0)} + 1), k: (y: Fin($expected)) → �
     }
   });
 
+  test("Lean's own form of a numeral at a Fin type is it (0.147.0)", () {
+    // `@OfNat.ofNat (Fin (n + 1)) 0 Fin.instOfNat`, as an import states it.
+    String at(String instance, String expected) =>
+        '''
+$externs
+extern class NeZero(n ∈ ℕ) → Prop = NeZero from Init.Prelude
+extern class OfNat(α: Type, n ∈ ℕ) → Type = OfNat from Init.Prelude
+extern OfNatOfNat({α: Type}, n ∈ ℕ, self: OfNat(α, n)) → α = OfNat.ofNat from Init.Prelude
+extern FinOfNat({n ∈ ℕ}, a: NeZero(n), {i ∈ ℕ}) → OfNat(Fin(n), i) = Fin.instOfNat from Init.Prelude
+extern Other({n ∈ ℕ}, a: NeZero(n), {i ∈ ℕ}) → OfNat(Fin(n), i) = Foo.other from Foo
+theorem t(n: ℕ, z: NeZero(n + 1), β: (x: Fin(n + 1)) → Type, b: β(OfNatOfNat(0){$instance{z, n := n + 1, i := 0}}), k: (c: β(($expected: Fin(n + 1)))) → ℕ): k(b) = 0
+''';
+    expectClean(compileOne(at('FinOfNat', '0')));
+    for (final wrong in [at('FinOfNat', '1'), at('Other', '0')]) {
+      expect(errorCodes(compileOne(wrong)), contains('PL3001'));
+    }
+  });
+
+  group('a successor of what is no numeral (0.147.0)', () {
+    /// `k(x)`, `x: Fin([given])` passed where `Fin([expected])` is.
+    String passed(String given, String expected) =>
+        '''
+$externs
+theorem t(n: ℕ, m: ℕ, x: Fin($given), k: (y: Fin($expected)) → ℕ): k(x) = 0
+''';
+
+    test('is the number plus one', () {
+      for (final (given, expected) in [
+        ('n + 1', 'NatSucc(n)'),
+        ('NatSucc(n)', 'n + 1'),
+        ('NatSucc(n + 1)', 'NatSucc(n) + 1'),
+        ('n + 2', 'NatSucc(NatSucc(n))'),
+      ]) {
+        expectClean(compileOne(passed(given, expected)));
+      }
+    });
+
+    test('less one is the number', () {
+      for (final (given, expected) in [
+        ('n', 'NatSucc(n) - 1'),
+        ('n + 1 - 1', 'n'),
+        ('0', '1 - 1'),
+        ('0', '1 - 2'),
+      ]) {
+        expectClean(compileOne(passed(given, expected)));
+      }
+    });
+
+    test('and not another', () {
+      for (final (given, expected) in [
+        ('m + 1', 'NatSucc(n)'),
+        ('n + 2', 'NatSucc(n)'),
+        ('n', 'NatSucc(n) - 2'),
+        // ℕ's subtraction stops at 0: `n - 1 + 1` is not `n`.
+        ('n - 1 + 1', 'n'),
+        ('1', '2 - 2'),
+      ]) {
+        expect(
+          errorCodes(compileOne(passed(given, expected))),
+          contains('PL3001'),
+          reason: '$given against $expected',
+        );
+      }
+    });
+  });
+
+  group('a < b at ℕ is a + 1 ≤ b (0.147.0)', () {
+    String given(String type, String order) =>
+        'theorem t(α: Type, o: LinearOrder(α), i: $type, n: $type, '
+        'h: i < n, k: (g: $order) → ℕ): k(h) = 0\n';
+
+    test('as Lean defines it', () {
+      expectClean(compileOne(given('ℕ', 'i + 1 ≤ n')));
+      expect(
+        errorCodes(compileOne(given('ℕ', 'i + 2 ≤ n'))),
+        contains('PL3001'),
+      );
+    });
+
+    test('and at no other type', () {
+      expect(
+        errorCodes(compileOne(given('ℤ', 'i + 1 ≤ n'))),
+        contains('PL3001'),
+      );
+    });
+  });
+
+  group('a ≠ b is ¬a = b (0.147.0)', () {
+    String given(String negation) =>
+        'theorem t(α: Type, a: α, b: α, c: α, P: (q: Prop) → Type, '
+        'h: P(a ≠ b), k: (g: P($negation)) → ℕ): k(h) = 0\n';
+
+    test('under a type family too', () {
+      expectClean(compileOne(given('¬a = b')));
+    });
+
+    test('of the same two', () {
+      expect(errorCodes(compileOne(given('¬a = c'))), contains('PL3001'));
+    });
+  });
+
   group('numerals at Fin types', () {
     /// `k(b)`, `b: β([given])` passed where `β([expected])` is.
     String passed(String given, String expected) =>

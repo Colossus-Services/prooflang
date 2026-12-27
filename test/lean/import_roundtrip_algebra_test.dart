@@ -18,7 +18,7 @@ void main() {
     'Mathlib.Algebra.Group.Basic': (theorems: 443, definitions: 0),
     // 6 refused: the `mk.sizeOf_spec` of its morphism structures, which read
     // back with another meaning.
-    'Mathlib.Algebra.Group.Hom.Defs': (theorems: 264, definitions: 9),
+    'Mathlib.Algebra.Group.Hom.Defs': (theorems: 264, definitions: 8),
     // None refused. 105 before 0.136.0, without the casts of naturals; 109
     // before 0.139.0, without `Even.mul_left` and `Even.mul_right`.
     'Mathlib.Algebra.Ring.Parity': (theorems: 111, definitions: 1),

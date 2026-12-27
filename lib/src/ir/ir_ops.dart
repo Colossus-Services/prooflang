@@ -440,25 +440,95 @@ IrTerm? unfoldingAsFunction(IrExtern extern) {
 
 /// What [definition] unfolds to, as a function of its parameters; null when
 /// the elaborator does not unfold it: recursive or mutual (it unfolds to
-/// itself), or its value holds a hole, which would match anything. For
-/// [hiddenArguments] in the importer's printer (since 0.135.0), which has no
-/// environment; the generator is given `Environment.definitionUnfolding`,
-/// which decides alike ([holdsHole]).
-IrTerm? definitionAsFunction(IrDefinition definition) {
-  if (definition.recursive ||
-      definition.mutual ||
-      holdsHole(definition.value)) {
-    return null;
-  }
+/// itself), or its value holds a hole that is no instance, which would match
+/// anything ([valueWithInstances], given each constant's type by [typeOf]).
+/// For [hiddenArguments] in the importer's printer (since 0.135.0), which has
+/// no environment; the generator is given `Environment.definitionUnfolding`,
+/// which decides alike.
+IrTerm? definitionAsFunction(
+  IrDefinition definition,
+  IrTerm? Function(ConstRef) typeOf,
+) {
+  if (definition.recursive || definition.mutual) return null;
+  final value = valueWithInstances(definition, typeOf);
+  if (value == null) return null;
   return definition.params.reversed.fold<IrTerm>(
-    definition.value,
+    value,
     (body, p) => IrLam(p.binder, body),
   );
 }
 
+/// [definition]'s value as it may be unfolded (since 0.147.0): null when it
+/// holds a hole that is no constant's instance argument (a type left to
+/// infer), which would match anything; one that is, an instance left to
+/// Lean's search, does not stop it:
+///
+/// - of the type of one of the definition's own instance parameters, and of no
+///   other, it is that parameter, as search finds it: `Over.mk {T} [x:
+///   Category T] …`'s `[Category T]` is `x`;
+/// - any other stays a hole, as it is where the value is written out in the
+///   definition's place, and in an extern's unfolding.
+///
+/// Before, no definition with an instance left to search unfolded, which is
+/// most of a module of category theory's. [typeOf] gives a constant's type.
+IrTerm? valueWithInstances(
+  IrDefinition definition,
+  IrTerm? Function(ConstRef) typeOf,
+) {
+  final value = definition.value;
+  if (!holdsHole(value)) return value;
+  final params = definition.params;
+
+  // The instance parameter of the type [needed], [depth] binders into the
+  // value; null when none or several are. Its type is stated among the
+  // parameters before it.
+  IrTerm? parameterOf(IrTerm needed, int depth) {
+    final wanted = withoutConstantLevels(needed);
+    IrTerm? found;
+    for (var k = 0; k < params.length; k++) {
+      if (params[k].kind != ContextKind.instance) continue;
+      final outside = params.length - k + depth;
+      final type = shiftLooseBVars(params[k].binder.type, outside);
+      if (withoutConstantLevels(type) != wanted) continue;
+      if (found != null) return null;
+      found = IrBVar(outside - 1, params[k].binder.name);
+    }
+    return found;
+  }
+
+  // Set where a hole is met that is no instance argument.
+  var infersOther = false;
+  late final IrTerm Function(IrTerm, int) fill;
+  IrTerm? rewrite(IrTerm t, int depth) {
+    if (t is IrHole) {
+      infersOther = true;
+      return null;
+    }
+    if (t is! IrApp) return null;
+    final (head, args) = appSpine(t);
+    // `transformTerm` rebuilds `f a` from `f`, itself an application: a
+    // spine is read whole here, and only its parts are left to it.
+    IrTerm? type = head is IrConst ? typeOf(head.ref) : null;
+    final filled = <IrTerm>[];
+    for (final a in args) {
+      final pi = type is IrPi ? type : null;
+      final isInstance = pi?.binder.info == BinderInfo.instance;
+      final argument = a is IrHole && isInstance
+          ? parameterOf(pi!.binder.type, depth) ?? a
+          : fill(a, depth);
+      filled.add(argument);
+      type = pi == null ? null : instantiate(pi.body, argument);
+    }
+    return mkApps(fill(head, depth), filled);
+  }
+
+  fill = (t, depth) => transformTerm(t, rewrite, depth);
+  final result = fill(value, 0);
+  return infersOther ? null : result;
+}
+
 /// Whether [term] holds an `IrHole` (an instance left to Lean, a type left
-/// to infer). For [definitionAsFunction] and
-/// `Environment.definitionUnfolding`.
+/// to infer). For [valueWithInstances].
 bool holdsHole(IrTerm term) {
   var found = false;
   visitTerm(term, (t, _) {

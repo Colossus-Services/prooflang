@@ -3574,6 +3574,53 @@ void main() {
       final elimOutcome = importAndCheck(elim);
       expect(elimOutcome.mismatches, isEmpty, reason: elimOutcome.source);
       expect(elimOutcome.source, contains('XElim{motive := p}(n)'));
+      // The motive after an explicit argument, X.on (n : Nat) {motive : Nat →
+      // Type} (h : motive n) : motive n, as `Order.IsPredLimit.recOn`'s: its
+      // braces come where it does (0.147.0).
+      final on = LeanToIr(
+        export(
+          pi(
+            'p',
+            pi('x', c('Nat'), type),
+            pi(
+              'n',
+              c('Nat'),
+              pi(
+                'h',
+                app(bvar(1), [bvar(0)]),
+                app(c('Eq', [one]), [
+                  app(bvar(2), [bvar(1)]),
+                  app(c('X.on'), [bvar(1), bvar(2), bvar(0)]),
+                  bvar(0),
+                ]),
+              ),
+            ),
+          ),
+          [
+            {
+              'name': 'X.on',
+              'kind': 'definition',
+              'module': 'X.Defs',
+              'levelParams': <String>[],
+              'type': pi(
+                'n',
+                c('Nat'),
+                pi(
+                  'motive',
+                  pi('x', c('Nat'), type),
+                  pi('h', app(bvar(0), [bvar(1)]), app(bvar(1), [bvar(2)])),
+                  'implicit',
+                ),
+              ),
+            },
+          ],
+        ),
+        module: 'X',
+      ).convert();
+      expect(on.problems, isEmpty);
+      final onOutcome = importAndCheck(on);
+      expect(onOutcome.mismatches, isEmpty, reason: onOutcome.source);
+      expect(onOutcome.source, contains('XOn(n){motive := p}(h)'));
       // A motive that heads no result as a family (`X.casesOn {motive :
       // Prop} : motive`) cannot be stated: still refused.
       final unstated = LeanToIr(

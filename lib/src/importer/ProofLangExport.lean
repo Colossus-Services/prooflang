@@ -190,9 +190,11 @@ partial def lambdaBody : Expr → Expr
 /-- The constructors whose structures `isStructureLiteral` exports written
 out, each with its number of arguments: an equivalence, and since ProofLang
 0.144.0 those of category theory (equivalences, adjunctions, limits and arrows
-of cones and comma objects since 0.145.0). The importer's `_structureLiterals`
-(`lean_to_ir.dart`) lists the same. Spelled as plain names: this file
-imports no Mathlib, so the quoted ``Equiv.mk would not resolve. -/
+of cones and comma objects since 0.145.0; monoid objects, and the arrows of
+these and of lax monoidal functors, since 0.147.0). The importer's
+`_structureLiterals` (`lean_to_ir.dart`) lists the same. Spelled as plain
+names: this file imports no Mathlib, so the quoted ``Equiv.mk would not
+resolve. -/
 def structureLiterals : List (Name × Nat) := [
   (`Equiv.mk, 6),
   (`CategoryTheory.Functor.mk, 8),
@@ -209,7 +211,12 @@ def structureLiterals : List (Name × Nat) := [
   (`CategoryTheory.Limits.ColimitCocone.mk, 7),
   (`CategoryTheory.Limits.ConeMorphism.mk, 9),
   (`CategoryTheory.Limits.CoconeMorphism.mk, 9),
-  (`CategoryTheory.CommaMorphism.mk, 13)]
+  (`CategoryTheory.CommaMorphism.mk, 13),
+  (`CategoryTheory.Mon.mk, 5),
+  (`CategoryTheory.AddMon.mk, 5),
+  (`CategoryTheory.Mon.Hom.mk, 7),
+  (`CategoryTheory.AddMon.Hom.mk, 7),
+  (`CategoryTheory.LaxMonoidalFunctor.Hom.mk, 10)]
 
 /-- Whether [d]'s value is a structure written out: one of
 `structureLiterals` applied to all its arguments, under the definition's λs
@@ -509,7 +516,9 @@ def moduleDecls (env : Environment) (m : Name) : Array Name := Id.run do
   for (n, c) in env.constants.map₁.toList do
     if env.getModuleIdxFor? n != some idx || isGenerated n ||
         isDerivedEliminator env n then continue
-    if c.isUnsafe || isMeta c then continue
+    -- A `meta def` (since ProofLang 0.147.0) builds Lean's own syntax, whatever
+    -- its type (`Matrix.mkLiteralQ`, which quotes a matrix).
+    if c.isUnsafe || isMeta c || isMarkedMeta env n then continue
     match c with
     | .thmInfo _ | .defnInfo _ => out := out.push n
     | _ => pure ()

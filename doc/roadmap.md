@@ -1350,6 +1350,20 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `LinearMap.BilinForm` are seen through.
 - `∈` at an `AffineSubspace`.
 
+**Done in 0.147.0:**
+- The 438th to 515th modules, of order, algebra, topology and analysis, and 17
+  of `CategoryTheory`: 60495 theorems across 515 modules, 7707 more, 167 of them
+  in the earlier modules, and 1388 definitions, 268 more.
+- A definition whose value leaves an instance to search unfolds.
+- The categories of objects over another are the comma categories they are, and
+  arrows of monoid objects and of lax monoidal functors are read as their
+  morphisms.
+- `Nat.succ`, `n + 1 - 1`, `<` at `ℕ`, and a numeral's own form at `Fin`, by
+  definition.
+- The generated Lean has Mathlib's `maxSynthPendingDepth`, and states a
+  function's type at a synonym with an instance, and a level only an instance
+  fixes. An import leaves out `meta def`s.
+
 **Remaining:**
 - an extern whose body takes an abstracted proof (`._proof_1`) as a whole
   instance stays opaque: the import cannot tell one that search finds
@@ -1359,11 +1373,17 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   because they apply a property of ring homomorphisms to types it leaves
   implicit, for which ProofLang has no spelling where no explicit argument
   follows
-- 757 declarations of the 31 category theory modules are refused, as
+- 1496 declarations of the 48 category theory modules are refused, most as
   they do not read back with the same meaning. Causes seen: two composed
   functors that are equal (`(F ⋙ G).op = F.op ⋙ G.op`), which takes more
-  unfolding than the checker does, and arrows it does not read
-  (`Equivalence.Hom`, those of an `InducedCategory`)
+  unfolding than the checker does, arrows it does not read
+  (`Equivalence.Hom`, those of an `InducedCategory`), and an implicit argument
+  read back in a reduced form (`X` where Lean has `(Over.mk f).left`)
+- the class of the continuous functional calculus reads back with another path
+  to an instance, and what depends on it is refused (16 declarations of
+  `ContinuousFunctionalCalculus.Order`)
+- a `DirectSum` is not read as the `DFinsupp` it is where Mathlib states an
+  equivalence between them (`Algebra.DirectSum.Module`)
 - a type or a carrier Lean sees through by unfolding a Mathlib definition is
   refused: a coset space `α ⧸ s` as the `Quotient` it is
   (`GroupTheory.Coset.Basic`), a subalgebra's elements as those of its
