@@ -144,13 +144,16 @@ void main() {
     ),
   ];
 
-  /// Imports `Foo.t`, stating [statement].
-  ImportedModule convert(Map<String, Object?> statement) => LeanToIr(
+  /// Imports `Foo.t`, stating [statement], with the constants [more] too.
+  ImportedModule convert(
+    Map<String, Object?> statement, {
+    List<Map<String, Object?>> more = const [],
+  }) => LeanToIr(
     LeanExport.fromJson({
       'version': 1,
       'module': 'Foo',
       'declarations': [constant('Foo.t', statement, kind: 'theorem')],
-      'constants': constants,
+      'constants': [...constants, ...more],
     }),
     module: 'Imported',
   ).convert();
@@ -276,5 +279,72 @@ void main() {
       ),
     );
     expectImported(m);
+  });
+
+  test("a cofinal set's own Membership is known by name (0.143.0)", () {
+    // ∀ (P : Type) [c : C P] [d : D P] (S : @Collection P c) (x : P), x ∈ S,
+    // at an instance the export does not say is registered, as no
+    // certificate does. Only Mathlib's own is known to have no other.
+    ImportedModule ofCollection(String collection) {
+      final parameters = pi(
+        'P',
+        type,
+        pi('c', app(leanConst('Foo.C'), [bvar(0)]), type, 'instImplicit'),
+      );
+      final membership = pi(
+        'P',
+        type,
+        pi(
+          'c',
+          app(leanConst('Foo.C'), [bvar(0)]),
+          app(leanConst('Membership'), [
+            bvar(1),
+            app(leanConst(collection), [bvar(1), bvar(0)]),
+          ]),
+          'instImplicit',
+        ),
+        'implicit',
+      );
+      final instance = '$collection.instMembership';
+      final statement = pi(
+        'P',
+        type,
+        pi(
+          'c',
+          app(leanConst('Foo.C'), [bvar(0)]),
+          pi(
+            'd',
+            app(leanConst('Foo.D'), [bvar(1)]),
+            pi(
+              'S',
+              app(leanConst(collection), [bvar(2), bvar(1)]),
+              pi(
+                'x',
+                bvar(3),
+                app(leanConst('Membership.mem'), [
+                  bvar(4),
+                  app(leanConst(collection), [bvar(4), bvar(3)]),
+                  app(leanConst(instance), [bvar(4), bvar(3)]),
+                  bvar(1),
+                  bvar(0),
+                ]),
+              ),
+            ),
+            'instImplicit',
+          ),
+          'instImplicit',
+        ),
+      );
+      return convert(
+        statement,
+        more: [
+          constant(collection, parameters, kind: 'inductive'),
+          constant(instance, membership),
+        ],
+      );
+    }
+
+    expectImported(ofCollection('Order.Cofinal'));
+    expect(ofCollection('Foo.Cofinal').theorems, isEmpty);
   });
 }

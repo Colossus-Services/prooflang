@@ -1296,7 +1296,25 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   leaves what declares them to Lean.
 - Two levels are compared exactly, whatever their spelling.
 
+**Done in 0.143.0:**
+- The 312th to 345th modules: 12 of `CategoryTheory`, 4 of `MeasureTheory`
+  and `Probability`, 2 of `Analysis`, 2 of `Order`, 2 of `Combinatorics`, 3
+  of `NumberTheory`, 3 of `FieldTheory`, 3 of `GroupTheory` and 3 of
+  `LinearAlgebra`. 41059 theorems across 345 modules, 2754 more, and 738
+  definitions, 93 more.
+- `∈` at `Order.Ideal`, `Order.PFilter`, `Order.Cofinal`, `Flag` and
+  `SimpleGraph.ConnectedComponent`. A `Cofinal`'s is a `Membership` of its
+  own, no `SetLike`'s, and the importer knows it by name.
+- An extern's check in the generated Lean leaves to Lean the universe levels
+  its parameters' constants state, gives every argument where a later
+  parameter hides an instance, and gives a hypothesis that starts with an
+  implicit binder as `@h`.
+
 **Remaining:**
+- most of what category theory states is refused, about 900 declarations of
+  the 12 modules imported: ProofLang's checker does not unfold what Lean
+  does, an arrow `F ⟶ G` between functors to `NatTrans F G`, or
+  `(F ⋙ G).obj X` to `G.obj (F.obj X)`
 - a type or a carrier Lean sees through by unfolding a Mathlib definition is
   refused: a coset space `α ⧸ s` as the `Quotient` it is
   (`GroupTheory.Coset.Basic`), a subalgebra's elements as those of its

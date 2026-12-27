@@ -398,7 +398,10 @@ The steps:
    - **Universes** (since 0.5.0). Levels convert to `Type(u)` and
      `Sort(max(u, v))`. Lean infers each universe-polymorphic use, so no
      explicit instantiation is printed. A non-concrete `imax` is
-     unsupported (`type_system.md` §5).
+     unsupported (`type_system.md` §5). An extern's own check is written with
+     its levels where Lean could not solve for them (`HasEquiv.{u, v} α`),
+     but not where one of its parameters states a level (since 0.143.0):
+     Lean takes that one from the argument.
    - **`let`** (since 0.5.0) converts by substituting its value, which is
      how ProofLang's own `let` elaborates, so the hashes agree.
    - A definition whose body converts becomes a ProofLang `definition`, its

@@ -134,6 +134,44 @@ ${subgroup}theorem t(G: Type, i: Group(G), H: Subgroup(G), K: Subgroup(G), x: G,
       );
     });
 
+    test("an order's ideal, filter, flag or cofinal set, and a graph's "
+        'component (0.143.0)', () {
+      for (final type in [
+        'Order.Ideal',
+        'Order.PFilter',
+        'Order.Cofinal',
+        'Flag',
+      ]) {
+        final extern = 'extern C(P: Type, a: LE(P)) → Type = $type\n';
+        expectClean(
+          compileOne(
+            '${extern}theorem t(P: Type, i: LE(P), I: C(P), x: P): '
+            'x ∈ I → x ∈ I\n',
+          ),
+        );
+      }
+      const component =
+          'extern Graph(V: Type) → Type = SimpleGraph\n'
+          'extern Component({V: Type}, G: Graph(V)) → Type = '
+          'SimpleGraph.ConnectedComponent\n';
+      expectClean(
+        compileOne(
+          '${component}theorem t(V: Type, G: Graph(V), C: Component(G), '
+          'v: V): v ∈ C → v ∈ C\n',
+        ),
+      );
+      // Its elements are vertices.
+      expect(
+        errorCodes(
+          compileOne(
+            '${component}theorem t(V: Type, G: Graph(V), C: Component(G)): '
+            'G ∈ C\n',
+          ),
+        ),
+        contains('PL3001'),
+      );
+    });
+
     test('a subalgebra and the like, by the position of their elements '
         '(0.138.0)', () {
       for (final type in [

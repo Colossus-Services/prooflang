@@ -1005,7 +1005,7 @@ final class LeanToIr {
   /// Mathlib's global `SetLike` instances whose own arguments are instances
   /// too, by Lean name (Mathlib v4.36.0's, as `#synth` gives them): those
   /// of the subobjects the elaborator reads `∈` at. For
-  /// [_isMathlibSetLike].
+  /// [_isMathlibMembership].
   static const _mathlibSetLikes = {
     'Subsemigroup.instSetLike',
     'AddSubsemigroup.instSetLike',
@@ -1031,25 +1031,37 @@ final class LeanToIr {
     'LowerSet.instSetLike',
     'TopologicalSpace.Opens.instSetLike',
     'TopologicalSpace.Closeds.instSetLike',
+    // Since 0.143.0.
+    'Order.Ideal.instSetLike',
+    'Order.PFilter.instSetLike',
+    'Flag.instSetLike',
+    'SimpleGraph.ConnectedComponent.instSetLike',
   };
 
+  /// Mathlib's global `Membership` instance of a collection the elaborator
+  /// reads `∈` at and that is no `SetLike`, by Lean name (since 0.143.0): a
+  /// `Cofinal P`'s. For [_isMathlibMembership].
+  static const _cofinalMembership = 'Order.Cofinal.instMembership';
+
   /// Whether [instance] is `SetLike.instMembership` at one of
-  /// [_mathlibSetLikes], and mentions no variable [collection] does not:
-  /// what [_mentionsOnlyCarrier] tells of any registered instance. A
+  /// [_mathlibSetLikes], or [_cofinalMembership], and mentions no variable
+  /// [collection] does not: what [_mentionsOnlyCarrier] tells of any
+  /// registered instance. A
   /// certificate does not say which constants are registered, so offline
   /// verification, which converts from one, knows these by name; without
   /// it, `x ∈ H` beside `[Group G] [MeasurableSpace G]` was linked by no
   /// hash. For [_membershipMissed].
-  bool _isMathlibSetLike(LeanExpr instance, LeanExpr collection) {
+  bool _isMathlibMembership(LeanExpr instance, LeanExpr collection) {
     final (head, args) = _leanSpine(instance);
-    if (head is! LeanConst ||
-        head.name != 'SetLike.instMembership' ||
-        args.length != 3) {
-      return false;
+    if (head is! LeanConst) return false;
+    final bool known;
+    if (head.name == 'SetLike.instMembership' && args.length == 3) {
+      final (setLike, _) = _leanSpine(args[2]);
+      known = setLike is LeanConst && _mathlibSetLikes.contains(setLike.name);
+    } else {
+      known = head.name == _cofinalMembership;
     }
-    final (setLike, _) = _leanSpine(args[2]);
-    return setLike is LeanConst &&
-        _mathlibSetLikes.contains(setLike.name) &&
+    return known &&
         _variablesOf(instance).difference(_variablesOf(collection)).isEmpty;
   }
 
@@ -1063,7 +1075,7 @@ final class LeanToIr {
   /// (`Membership α γ` is at its second argument, which the general check
   /// does not compare), and an order there (`[LE S]` beside `[SetLike S
   /// G]`) is none. An instance the collection's type fixes
-  /// ([_mentionsOnlyCarrier], [_isMathlibSetLike]: `Subgroup.instSetLike`,
+  /// ([_mentionsOnlyCarrier], [_isMathlibMembership]: `Subgroup.instSetLike`,
   /// at the `Group G` that `Subgroup G` itself is at) has no other
   /// competitor: whatever search takes inside it, the type has already.
   String? _membershipMissed(
@@ -1108,7 +1120,7 @@ final class LeanToIr {
     if (_unregisteredInstance(instance) == null &&
         _unsearchableFamily(instance, s) == null &&
         (_mentionsOnlyCarrier(instance, collection) ||
-            _isMathlibSetLike(instance, collection))) {
+            _isMathlibMembership(instance, collection))) {
       return null;
     }
     // No prelude class provides `∈`.

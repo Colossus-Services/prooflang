@@ -3998,6 +3998,14 @@ final class _ModuleElaborator {
     'TopologicalSpace.Opens': 0,
     'TopologicalSpace.Closeds': 0,
     'Sym2': 0,
+    // Since 0.143.0. A `Cofinal P` has a `Membership` instance of its own,
+    // which gives the same `∈`. A `G.ConnectedComponent`'s elements are
+    // vertices: of its first argument, `V`, which `G` leaves implicit.
+    'Order.Ideal': 0,
+    'Order.PFilter': 0,
+    'Order.Cofinal': 0,
+    'Flag': 0,
+    'SimpleGraph.ConnectedComponent': 0,
   };
 
   /// Those of [_globalMembershipCollections] with global `HasSubset (C α)`,

@@ -666,7 +666,10 @@ How the parser decides ambiguous forms:
   `Subalgebra` (`a ∈ S` at `a: A`, `S: Subalgebra(R, A)`),
   `NonUnitalSubalgebra`, `StarSubalgebra`, `IntermediateField`, `Subfield`,
   `NonUnitalSubsemiring`, `NonUnitalSubring`, `TwoSidedIdeal`,
-  `SubMulAction` and `Sylow`. An extern is known by its Lean name. Lean
+  `SubMulAction` and `Sylow`; since 0.143.0 also `Order.Ideal`,
+  `Order.PFilter`, `Order.Cofinal`, `Flag` and
+  `SimpleGraph.ConnectedComponent` (`v ∈ C` at a vertex `v`). An extern is
+  known by its Lean name. Lean
   gives these no `⊆`, `∪`, `∩` or `\`, so neither does ProofLang: `H ≤ K` is
   inclusion.
 - **`|`.** In prefix position, `|` opens an absolute value. In infix position it closes
