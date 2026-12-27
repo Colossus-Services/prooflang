@@ -268,13 +268,21 @@ IrTerm abstractFVars(IrTerm term, List<int> fvarIds) {
 }
 
 /// Instantiates a term that sits under a telescope with [values] (outermost
-/// first) — the inverse of [abstractFVars]. Values must be closed.
+/// first) — the inverse of [abstractFVars]. All at once (since 0.144.0), so
+/// [values] may have loose bound variables, which keep pointing at the same
+/// binders: one after the other, a later value would replace those of an
+/// earlier one.
 IrTerm instantiateTelescope(IrTerm term, List<IrTerm> values) {
-  var t = term;
-  for (final v in values.reversed) {
-    t = instantiate(t, v);
-  }
-  return t;
+  final count = values.length;
+  if (count == 0) return term;
+  return transformTerm(term, (t, d) {
+    if (t is! IrBVar) return null;
+    if (t.index < d) return t;
+    final k = t.index - d;
+    return k < count
+        ? shiftLooseBVars(values[count - 1 - k], d)
+        : IrBVar(t.index - count, t.name, span: t.span);
+  });
 }
 
 /// Shifts loose bound variables with index >= [cutoff] by [amount] (which may
@@ -866,26 +874,10 @@ IrTerm? matchReduct(
       if (!r) continue arms;
     }
     if (bound.contains(null)) return null;
-    return _instantiateArm(arm.body, bound.cast<IrTerm>());
+    // The pattern variables' values may be open: matched under a binder.
+    return instantiateTelescope(arm.body, bound.cast<IrTerm>());
   }
   return null;
-}
-
-/// [body] (a match arm's, under its [values].length pattern variables,
-/// the last one BVar 0) with every pattern variable replaced by its value
-/// (outermost first) at once: a value with loose bound variables (one
-/// matched under a binder) keeps pointing at its binders, which replacing
-/// them one at a time with [instantiate] would not. For [matchReduct].
-IrTerm _instantiateArm(IrTerm body, List<IrTerm> values) {
-  final n = values.length;
-  return transformTerm(body, (t, d) {
-    if (t is IrBVar && t.index >= d) {
-      final k = t.index - d;
-      if (k < n) return shiftLooseBVars(values[n - 1 - k], d);
-      return IrBVar(t.index - n, t.name, span: t.span);
-    }
-    return null;
-  });
 }
 
 /// `(x₁ : T₁) → … → body` from a telescope (instance entries become

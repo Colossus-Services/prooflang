@@ -1618,10 +1618,11 @@ final class Parser {
   }
 
   /// `{x, y: α}` or `⦃x, y: α⦄` (ASCII `{{x, y: α}}`) after `∀` (since
-  /// 0.77.0): an implicit or strict-implicit binder group, Lean's `∀ {x y
-  /// : α}` / `∀ ⦃x y : α⦄`. Typed always: an implicit binder's type is
-  /// written, as in a parameter list. Used by the quantifier loop.
-  Binder _parseBracedForallBinder() {
+  /// 0.77.0) or `λ` (since 0.144.0): an implicit or strict-implicit binder
+  /// group, Lean's `∀ {x y : α}` / `∀ ⦃x y : α⦄`. Typed always: an implicit
+  /// binder's type is written, as in a parameter list; [hint] says how where
+  /// it is not. Used by the quantifier loop and [_parseLambda].
+  Binder _parseBracedBinder({required String hint}) {
     final start = _current.span.start;
     final unicode = _accept(TokenKind.lStrictBrace);
     final first = unicode ? null : _advance(); // '{'
@@ -1638,10 +1639,7 @@ final class Parser {
     while (_accept(TokenKind.comma)) {
       names.add(_expectIdentifier('in the implicit binder'));
     }
-    _expectColon(
-      'after the implicit binder names',
-      hints: ['write `∀ {x: α}: P` or `∀ ⦃x: α⦄: P`'],
-    );
+    _expectColon('after the implicit binder names', hints: [hint]);
     final domain = _parseExpr();
     if (unicode) {
       _expect(TokenKind.rStrictBrace, "to close the '⦃' binder");
@@ -2398,7 +2396,9 @@ final class Parser {
       // `{` never began a binder before.
       if (quantifier == Quantifier.forall &&
           (_at(TokenKind.lBrace) || _at(TokenKind.lStrictBrace))) {
-        binders.add(_parseBracedForallBinder());
+        binders.add(
+          _parseBracedBinder(hint: 'write `∀ {x: α}: P` or `∀ ⦃x: α⦄: P`'),
+        );
         if (_accept(TokenKind.comma)) continue;
         _expectColon('before the quantifier body');
         break;
@@ -2489,6 +2489,14 @@ final class Parser {
     final start = _advance().span.start;
     final binders = <Binder>[];
     do {
+      // `λ {x: α} ↦` and `λ ⦃x: α⦄ ↦` (since 0.144.0): an implicit binder,
+      // Lean's `fun {x : α} => …`. A `{` never began a binder before.
+      if (_at(TokenKind.lBrace) || _at(TokenKind.lStrictBrace)) {
+        binders.add(
+          _parseBracedBinder(hint: 'write `λ {x: α} ↦ b` or `λ ⦃x: α⦄ ↦ b`'),
+        );
+        continue;
+      }
       final binderStart = _current.span.start;
       final names = [_expectIdentifier('after λ')];
       while (_at(TokenKind.comma) && _peek().kind == TokenKind.identifier) {

@@ -1,3 +1,46 @@
+## 0.144.0
+
+More of category theory: the 346th to 361st modules, and 411 more theorems in
+the 12 imported before. 42728 theorems across 361 modules (41059 across 345),
+each verified by Lean, and 852 definitions (738). The new modules are on
+functor categories, comma categories, whiskering, limits, products, equalizers,
+zero morphisms, groupoids, and preadditive and monoidal categories.
+
+- **Category theory's definitions are seen through, as in Lean:**
+  - An arrow is the type its category defines it to be: between functors a
+    natural transformation (`NatTrans.app(α, X)` with `α: F ⟶ G`), between
+    cones, cocones and objects of a comma category their own morphism, in a
+    product category a pair (so `f.1` is a component), and in an opposite
+    category an arrow the other way. Not at a local `Category` instance.
+  - `(F ⋙ G).obj X` is `G.obj (F.obj X)`, `(𝟭 C).obj X` is `X`, and a
+    constant functor's value is its constant.
+  - `op (unop X)` is `X`, and two structures built from the same data are
+    equal whatever their proofs.
+- **`CategoryTheory.Equivalence` imports 129 theorems (18 before)**,
+  `Adjunction.Basic` 115 (43), `NatIso` 59 (7), `Limits.Cones` 146 (78),
+  `Opposites` 152 (107), `Yoneda` 82 (50) and `Products.Basic` 59 (33).
+- **A λ may bind an implicit argument**: `λ {x: α} ↦ b` and `λ ⦃x: α⦄ ↦ b`, as
+  Lean's `fun {x} => b`. The importer writes the action of a functor on arrows
+  so.
+- **`projects field N of Ctor` takes the arguments of a field that is a
+  function**, as parameters after the structure value: `Functor.obj` at a
+  functor and an object. Such an extern was opaque.
+- **`import-lean` keeps more unfoldings**: those of functors, natural
+  transformations, isomorphisms and cones written out (`Functor.op`). An
+  extern whose unfolding does not read back no longer costs others theirs.
+- **Fixed: a λ whose result type depends on its variable stopped the
+  compiler** with an internal error, where one result type is expected. The
+  type is reduced until it does not depend on it, or is a type error.
+- **Fixed: Lean rejected a statement that uses a local instance of a type
+  written otherwise**, as `colimit.post_post`'s `h : HasColimit ((F ⋙ G) ⋙ H)`
+  where `HasColimit (F ⋙ (G ⋙ H))` is wanted. The import states the instance.
+- **91 of the 333 other earlier imports are written differently**: most state
+  that a function field (`Equiv.toFun`) projects its structure, or keep an
+  unfolding. 9 theorems are new there, and none is lost in any module.
+- **About 900 declarations of the 28 category theory modules are still
+  refused** (about 900 of the first 12 were, now 408), 196 of them in
+  `Limits.Cones`.
+
 ## 0.143.0
 
 The start of category theory, and integration: the 312th to 345th modules,

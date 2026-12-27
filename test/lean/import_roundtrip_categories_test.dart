@@ -11,12 +11,12 @@ import 'package:test/test.dart';
 import 'roundtrip_suite.dart';
 
 /// The round trip ([roundTripSuite]) of the first modules on categories,
-/// added in 0.143.0.
+/// added in 0.143.0. Those of 0.144.0 are in
+/// `import_roundtrip_limits_test.dart`.
 ///
-/// Most of what they refuse reads back with another meaning: Lean sees an
-/// arrow `F ⟶ G` between functors as a natural transformation, and
-/// `(F ⋙ G).obj X` as `G.obj (F.obj X)`, by unfolding a definition or an
-/// instance that ProofLang's checker does not.
+/// Since 0.144.0 an arrow `F ⟶ G` between functors is read as a natural
+/// transformation, and `(F ⋙ G).obj X` as `G.obj (F.obj X)`, as Lean unfolds
+/// them. Most of what is still refused reads back with another meaning.
 void main() {
   roundTripSuite(const {
     // None refused.
@@ -24,21 +24,21 @@ void main() {
     'Mathlib.CategoryTheory.NatTrans': (theorems: 12, definitions: 0),
     'Mathlib.CategoryTheory.Iso': (theorems: 129, definitions: 3),
     'Mathlib.CategoryTheory.EpiMono': (theorems: 60, definitions: 2),
-    // 6 refused.
-    'Mathlib.CategoryTheory.Functor.Basic': (theorems: 12, definitions: 1),
-    // 55 refused.
-    'Mathlib.CategoryTheory.NatIso': (theorems: 7, definitions: 0),
-    // 174 refused.
-    'Mathlib.CategoryTheory.Equivalence': (theorems: 18, definitions: 1),
-    // 89 refused.
-    'Mathlib.CategoryTheory.Opposites': (theorems: 107, definitions: 3),
-    // 74 refused.
-    'Mathlib.CategoryTheory.Products.Basic': (theorems: 33, definitions: 2),
-    // 119 refused.
-    'Mathlib.CategoryTheory.Yoneda': (theorems: 50, definitions: 19),
-    // 100 refused.
-    'Mathlib.CategoryTheory.Adjunction.Basic': (theorems: 43, definitions: 2),
-    // 283 refused.
-    'Mathlib.CategoryTheory.Limits.Cones': (theorems: 78, definitions: 8),
+    // 1 refused. 12 before 0.144.0.
+    'Mathlib.CategoryTheory.Functor.Basic': (theorems: 17, definitions: 1),
+    // None refused. 7 before 0.144.0.
+    'Mathlib.CategoryTheory.NatIso': (theorems: 59, definitions: 0),
+    // 39 refused. 18 before 0.144.0.
+    'Mathlib.CategoryTheory.Equivalence': (theorems: 129, definitions: 10),
+    // 41 refused. 107 before 0.144.0.
+    'Mathlib.CategoryTheory.Opposites': (theorems: 152, definitions: 9),
+    // 43 refused. 33 before 0.144.0.
+    'Mathlib.CategoryTheory.Products.Basic': (theorems: 59, definitions: 3),
+    // 73 refused. 50 before 0.144.0.
+    'Mathlib.CategoryTheory.Yoneda': (theorems: 82, definitions: 20),
+    // 15 refused. 43 before 0.144.0.
+    'Mathlib.CategoryTheory.Adjunction.Basic': (theorems: 115, definitions: 2),
+    // 196 refused. 78 before 0.144.0.
+    'Mathlib.CategoryTheory.Limits.Cones': (theorems: 146, definitions: 10),
   });
 }

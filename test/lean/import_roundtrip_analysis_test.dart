@@ -16,7 +16,7 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     'Mathlib.Analysis.Normed.Group.Basic': (theorems: 510, definitions: 4),
-    'Mathlib.Analysis.Asymptotics.Basic': (theorems: 117, definitions: 0),
+    'Mathlib.Analysis.Asymptotics.Basic': (theorems: 117, definitions: 8),
     'Mathlib.Analysis.Asymptotics.Lemmas': (theorems: 129, definitions: 0),
   });
 }

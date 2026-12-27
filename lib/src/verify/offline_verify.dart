@@ -263,7 +263,7 @@ OfflineVerification verifyOffline({
     }
     final projection = (
       constructor: ctor.leanName,
-      params: e.params.length - 1,
+      params: p.structureParams(e.params.length),
       field: p.field,
     );
     final earlier = linker.leanProjections[e.leanName];

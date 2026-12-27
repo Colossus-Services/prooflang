@@ -88,7 +88,22 @@ final class Environment {
 
   ConstInfo? operator [](ConstRef ref) => _consts[ref];
 
+  /// Each module's externs by Lean name, filled as they are added
+  /// ([add]), for [siblingNamed]: the unifier asks at failed attempts, too
+  /// often to look through a module each time. A declaration never changes
+  /// once added, so entries never go stale.
+  final Map<(String module, String leanName), ConstRef>
+  _externsByLeanNameCache = {};
+
+  /// The extern of Lean name [leanName] that [beside]'s module declares, or
+  /// null (since 0.144.0): the unifier's `siblingNamed`.
+  ConstRef? siblingNamed(ConstRef beside, String leanName) =>
+      _externsByLeanNameCache[(beside.module, leanName)];
+
   void add(ConstInfo info) {
+    if (info.decl case IrExtern(:final leanName)) {
+      _externsByLeanNameCache[(info.ref.module, leanName)] = info.ref;
+    }
     _consts[info.ref] = info;
     (_modules[info.ref.module] ??= {})[info.ref.name] = info.ref;
   }
@@ -168,8 +183,8 @@ final class Environment {
       extern(ref)?.leanName ?? Prelude.byRef(ref)?.leanName;
 
   /// What projection extern [ref] projects (`projects field N of Ctor`,
-  /// since 0.85.0), with its structure's parameter count (the extern's
-  /// parameters but its last); null for any other constant. The
+  /// since 0.85.0), with its structure's parameter count
+  /// ([IrExternProjection.structureParams]); null for any other constant. The
   /// elaborator's unifier reduces it at its constructor.
   ProjectionInfo? projection(ConstRef ref) {
     final e = extern(ref);
@@ -177,7 +192,7 @@ final class Environment {
     if (e == null || p == null) return null;
     return (
       constructor: p.constructor,
-      params: e.params.length - 1,
+      params: p.structureParams(e.params.length),
       field: p.field,
     );
   }

@@ -75,6 +75,8 @@ Map<ConstRef, List<IrTerm>> _implicitsByConstant(
       type,
       value,
     ],
+    // An extern's unfolding (since 0.144.0): the rest of it reads back.
+    IrExtern(:final value?) => [value],
     _ => const <IrTerm>[],
   }) {
     collect(part);

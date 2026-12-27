@@ -362,6 +362,8 @@ abstract final class IrJson {
             'projection': {
               'constructor': ref(projection.constructor),
               'field': projection.field,
+              // Only of a field that is a function (since 0.144.0).
+              if (projection.arguments > 0) 'arguments': projection.arguments,
             },
         },
       IrTheorem(

@@ -20,7 +20,7 @@ void main() {
     // 4 refused.
     'Mathlib.Algebra.Module.LinearMap.End': (theorems: 47, definitions: 0),
     // None refused.
-    'Mathlib.Algebra.Module.LinearMap.Defs': (theorems: 130, definitions: 1),
+    'Mathlib.Algebra.Module.LinearMap.Defs': (theorems: 130, definitions: 2),
     // 4 refused.
     'Mathlib.Algebra.Module.Equiv.Defs': (theorems: 101, definitions: 3),
     // 3 refused, at `Sᵈᵐᵃ`, whose instances Lean does not see as equal.

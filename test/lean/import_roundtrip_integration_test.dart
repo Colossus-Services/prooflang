@@ -19,10 +19,10 @@ void main() {
       theorems: 104,
       definitions: 1,
     ),
-    // 8 refused: a sum, a difference and an opposite of functions, applied
-    // (3), and 5 that read back with another meaning.
+    // 5 refused: a sum, a difference and an opposite of functions, applied
+    // (3), and 2 that read back with another meaning.
     'Mathlib.MeasureTheory.Integral.Bochner.Basic': (
-      theorems: 131,
+      theorems: 132,
       definitions: 1,
     ),
     'Mathlib.MeasureTheory.Function.L1Space.Integrable': (

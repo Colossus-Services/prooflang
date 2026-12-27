@@ -341,6 +341,11 @@ Notes:
       count from 1, as in `p.1`. A clause of any other shape, or one naming
       a parameter or the extern itself, is `PL2020`. An unknown name is
       `PL2006`, as anywhere.
+    - A field that is a function may have its arguments as parameters after
+      the structure value (since 0.144.0), as Lean's `Functor.obj` does:
+      `extern Obj(…, self: Functor(C, D), X: C) → D = CategoryTheory.Functor.obj
+      projects field 1 of FunctorMk`. The structure value is the last
+      parameter whose type is the constructor's result.
     - The type checker reduces the projection applied to its constructor
       to the field, as Lean does: `PLiftDown(PLiftUp(x))` is `x`. It does
       so only once comparing the terms as they are has failed, like an
@@ -517,8 +522,11 @@ forallBinder ::= binder | '{' IDENT (',' IDENT)* ':' expr '}'
 - **Applied:** a hypothesis of a `∀` (or `→`) type is a function, as in
   Lean (since 0.79.0): `Psup(hx, hy)` fills `x` and `y` and takes `hx`,
   `hy`. Against an expected type with an implicit binder, `∀ {a: α}: P`,
-  a term other than a λ is read under it, as Lean introduces the binder
+  a term is read under it, as Lean introduces the binder
   (`propext` as `∀ {a, b: Prop}: (a ↔ b) → a = b`).
+  A λ may write it itself (since 0.144.0): `λ {x: α} ↦ b` is of the type
+  `{x: α} → β`, and `λ ⦃x: α⦄ ↦ b` of `⦃x: α⦄ → β`, as Lean's `fun {x} =>
+  b`. Such a binder states its type.
   Since 0.140.0 so is a proof of an inclusion or of a negation: `h(hx)`, with
   `h: s ⊆ t` and `hx: x ∈ s`, proves `x ∈ t`, and with `h: x ∉ s` it proves
   `false` (so do `h: a ≠ b` at a proof of `a = b`, and `h: ¬p` at one of
@@ -590,7 +598,9 @@ prefixForm ::= quantifier | bigOperator | lambda | letExpr | ifExpr | matchExpr
 letExpr  ::= 'let' IDENT (':' expr)? ':=' expr ':' (expr | NEWLINE INDENT expr NEWLINE DEDENT)
 quantifier ::= ('∀' | '∃' | '∃!') binder (',' binder)* ':' (expr | NEWLINE INDENT expr NEWLINE DEDENT)
 bigOperator ::= ('∏' | '∑') IDENT '∈' expr ':' (expr | NEWLINE INDENT expr NEWLINE DEDENT)
-lambda   ::= 'λ' binder (',' binder)* '↦' expr
+lambda   ::= 'λ' (binder (',' binder)* | bracedBinder) '↦' expr
+bracedBinder ::= '{' IDENT (',' IDENT)* ':' expr '}'                    -- since 0.144.0
+           | ('⦃' | '{{') IDENT (',' IDENT)* ':' expr ('⦄' | '}}')
 ifExpr   ::= 'if' expr 'then' expr 'else' expr
 matchExpr::= 'match' expr (',' expr)* ':' NEWLINE INDENT (expr '↦' expr NEWLINE)+ DEDENT
 

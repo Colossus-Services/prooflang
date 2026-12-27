@@ -41,6 +41,11 @@ final class IrValidator {
   /// Lean definition applies.
   final String? Function(ConstRef ref)? leanNameOf;
 
+  /// A module's extern by Lean name (`Environment.siblingNamed`, since
+  /// 0.144.0), as the elaborator's unifier has it; none: an arrow of an
+  /// opposite category between variables is not read as its definition.
+  final ConstRef? Function(ConstRef beside, String leanName)? siblingNamed;
+
   IrValidator({
     required this.typeOf,
     required this.structureOf,
@@ -48,6 +53,7 @@ final class IrValidator {
     this.definitionUnfoldingOf,
     this.projectionOf,
     this.leanNameOf,
+    this.siblingNamed,
   });
 
   final List<String> _problems = [];
@@ -61,6 +67,7 @@ final class IrValidator {
     definitionUnfoldingOf: definitionUnfoldingOf,
     projectionOf: projectionOf,
     leanNameOf: leanNameOf,
+    siblingNamed: siblingNamed,
     typeOfTerm: _shallowType,
   );
 

@@ -172,40 +172,55 @@ externs as unfoldings; a large body is no unfolding a statement needs, and
 would only grow the export. -/
 def maxConstantValueSize : Nat := 3000
 
-/-- The largest value exported for an equivalence written out
-(`isEquivLiteral`, since ProofLang 0.100.0): its types and two functions
+/-- The largest value exported for a structure written out
+(`isStructureLiteral`, since ProofLang 0.100.0): its types and functions
 are spelled at every use, so the JSON of even a small one
 (`Equiv.sigmaEquivProd`) passes `maxConstantValueSize`. -/
-def maxEquivLiteralSize : Nat := 20000
+def maxStructureLiteralSize : Nat := 20000
 
 /-- [e] under its leading λs (their bound variables left loose): the body
-whose head `isEquivLiteral` reads. -/
+whose head `isStructureLiteral` reads. -/
 partial def lambdaBody : Expr → Expr
   | .lam _ _ b _ => lambdaBody b
   | e => e
 
-/-- Whether [d]'s value is an equivalence written out: `Equiv.mk` applied to
-its two types, two functions and two proofs, under the definition's λs
-(`Equiv.sigmaEquivProd`, `Equiv.sigmaFiberEquiv`), since ProofLang 0.100.0.
-Lean abstracts the proofs into auxiliary theorems (`…._proof_1`), so the
-value is the two functions; the importer gives its extern that unfolding,
-through which ProofLang's checker reduces the equivalence's coercion
-(`⇑(Equiv.sigmaEquivProd α β) a` is `(a.1, a.2)`), as Lean's `rfl` does.
-For `exportedValue` and `main`'s closure. -/
-def isEquivLiteral (d : DefinitionVal) : Bool :=
+/-- The constructors whose structures `isStructureLiteral` exports written
+out, each with its number of arguments: an equivalence, and since ProofLang
+0.144.0 those of category theory. The importer's `_structureLiterals`
+(`lean_to_ir.dart`) lists the same. Spelled as plain names: this file
+imports no Mathlib, so the quoted ``Equiv.mk would not resolve. -/
+def structureLiterals : List (Name × Nat) := [
+  (`Equiv.mk, 6),
+  (`CategoryTheory.Functor.mk, 8),
+  (`CategoryTheory.NatTrans.mk, 8),
+  (`CategoryTheory.Iso.mk, 8),
+  (`CategoryTheory.Limits.Cone.mk, 7),
+  (`CategoryTheory.Limits.Cocone.mk, 7),
+  (`CategoryTheory.Comma.mk, 11)]
+
+/-- Whether [d]'s value is a structure written out: one of
+`structureLiterals` applied to all its arguments, under the definition's λs
+(`Equiv.sigmaEquivProd`, since ProofLang 0.100.0; `CategoryTheory.Functor.op`,
+since 0.144.0). Lean abstracts the proofs among them into auxiliary theorems
+(`…._proof_1`), so the value is its functions; the importer gives its extern
+that unfolding, through which ProofLang's checker reduces what is applied to
+it (`⇑(Equiv.sigmaEquivProd α β) a` is `(a.1, a.2)`, `F.op.obj X` is
+`op (F.obj (unop X))`), as Lean's `rfl` does. For `exportedValue` and
+`main`'s closure. -/
+def isStructureLiteral (d : DefinitionVal) : Bool :=
   let body := lambdaBody d.value
-  -- Spelled as a plain name: this file imports no Mathlib, so the quoted
-  -- ``Equiv.mk would not resolve.
-  body.isAppOfArity `Equiv.mk 6
+  structureLiterals.any fun (constructor, arity) =>
+    body.isAppOfArity constructor arity
 
 /-- Whether a mentioned definition's value of [size] JSON characters is
-exported with it: at most `maxConstantValueSize`, or `maxEquivLiteralSize`
-for an equivalence written out (`isEquivLiteral`). The size is the
+exported with it: at most `maxConstantValueSize`, or `maxStructureLiteralSize`
+for a structure written out (`isStructureLiteral`). The size is the
 caller's, computed once (serializing a large value is the costly part).
 For `constantToJson` and `main`'s closure, which exports the constants
 such a value mentions. -/
 def exportedValue (d : DefinitionVal) (size : Nat) : Bool :=
-  size ≤ maxConstantValueSize || (isEquivLiteral d && size ≤ maxEquivLiteralSize)
+  size ≤ maxConstantValueSize
+    || (isStructureLiteral d && size ≤ maxStructureLiteralSize)
 
 /-- [d]'s value's size, in compressed JSON characters: what
 `exportedValue` bounds. -/
@@ -514,16 +529,17 @@ unsafe def main (args : List String) : IO UInt32 := do
         -- ProofLang 0.73.0): the importer inlines such an abbreviation
         -- where an unfolding meets it (`DecidableLE`'s `DecidableRel`), so
         -- what its value mentions must be exported as well.
-        -- So is an equivalence written out's (since ProofLang 0.100.0,
-        -- `isEquivLiteral`): its extern's unfolding mentions `Equiv.mk` and
-        -- its auxiliary proofs (`Equiv.sigmaEquivProd._proof_1`).
+        -- So is a structure written out's (since ProofLang 0.100.0,
+        -- `isStructureLiteral`): its extern's unfolding mentions `Equiv.mk`
+        -- and its auxiliary proofs (`Equiv.sigmaEquivProd._proof_1`).
         let valueConstants : Array Name :=
           match c with
           | .defnInfo d =>
             -- Serialized (to measure it) only for a reducible definition
             -- or a literal, and once.
             if withValues &&
-                (getReducibilityStatusCore env n == .reducible || isEquivLiteral d) &&
+                (getReducibilityStatusCore env n == .reducible
+                  || isStructureLiteral d) &&
                 exportedValue d (valueSize d) then
               d.value.getUsedConstants
             else #[]

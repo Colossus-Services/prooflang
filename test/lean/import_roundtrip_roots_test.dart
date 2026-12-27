@@ -19,8 +19,8 @@ void main() {
     // None refused in these two.
     'Mathlib.Algebra.Polynomial.Coeff': (theorems: 62, definitions: 0),
     'Mathlib.Algebra.Polynomial.Eval.Coeff': (theorems: 31, definitions: 0),
-    // 3 refused.
-    'Mathlib.Algebra.Polynomial.AlgebraMap': (theorems: 125, definitions: 2),
+    // 1 refused.
+    'Mathlib.Algebra.Polynomial.AlgebraMap': (theorems: 126, definitions: 2),
     // None refused in these two.
     'Mathlib.Algebra.Polynomial.Monic': (theorems: 76, definitions: 0),
     'Mathlib.Algebra.Polynomial.Div': (theorems: 93, definitions: 2),

@@ -323,6 +323,14 @@ final class Unifier {
   /// Supplied by the elaborator and the IR validator; null: none applies.
   final String? Function(ConstRef ref)? leanNameOf;
 
+  /// The extern of Lean name [leanName] that the module of [beside]
+  /// declares, or null (`Environment.siblingNamed`, since 0.144.0): a
+  /// constant a rule's result needs and neither side mentions
+  /// (`Opposite.unop`, beside `Opposite`). Supplied by the elaborator and
+  /// the IR validator; null: such a rule does not apply. For
+  /// [_oppositeArrow].
+  final ConstRef? Function(ConstRef beside, String leanName)? siblingNamed;
+
   /// A term's type where it is cheap to tell (a local's, a constant's, an
   /// application of one: the elaborator's `_shallowType`), or null; since
   /// 0.91.0. The unifier has no types of its own: this tells a `Set`'s
@@ -368,6 +376,13 @@ final class Unifier {
   /// locals; null (the IR validator) is no. For [_coercedCollection].
   final bool Function(IrTerm collection)? membershipCompetes;
 
+  /// Whether a local instance may give the arrows of the type [objects]
+  /// another meaning than its global category's (since 0.144.0): a local
+  /// `Category`, `CategoryStruct` or `Quiver` there. Supplied by the
+  /// elaborator from its locals; null (the IR validator) is no. For
+  /// [_isCategory].
+  final bool Function(IrTerm objects)? categoryCompetes;
+
   /// Whether Lean's search takes for an instance of [instanceClass] (a Lean
   /// name, `Preorder`) at [carrier] left to it (`_` in `Preorder.toLE _`)
   /// the one it takes for [operatorClass]'s operator there (since 0.129.0).
@@ -388,11 +403,13 @@ final class Unifier {
     this.localType,
     this.projectionOf,
     this.leanNameOf,
+    this.siblingNamed,
     this.typeOfTerm,
     this.levelParamsOf,
     this.competingInstance,
     this.setOperatorCompetes,
     this.membershipCompetes,
+    this.categoryCompetes,
     this.searchAgrees,
   });
 
@@ -650,7 +667,13 @@ final class Unifier {
     if (_coercedMembershipAgainst(y, x) case final read?) {
       return _unify(x, read);
     }
+    // `F ⟶ G` against the type Mathlib defines it as (since 0.144.0), as
+    // `NatTrans F G`: their heads differ, so nothing below would meet them.
+    if (_arrowAs(x, y) case final read?) return _unify(read, y);
+    if (_arrowAs(y, x) case final read?) return _unify(x, read);
     final mark = meta.assignmentCount;
+    if (_structuresMeet(x, y)) return true;
+    meta.rollback(mark);
     if (_structural(x, y)) return true;
     // The fallbacks below (since 0.65.0) each start from the state before
     // the failed attempt (since 0.69.0, by [MetaContext.rollback]; before,
@@ -1659,6 +1682,50 @@ final class Unifier {
     return _unify(xType, yType);
   }
 
+  /// Whether [x] and [y] build one structure (`Functor.mk`, told by Lean
+  /// name) from the same data, unifying it (since 0.144.0): their proofs then
+  /// prove the same propositions, so they are equal by Lean's proof
+  /// irrelevance, and nothing unfolds to compare what they state (`(F ⋙
+  /// G).op` against `F.op ⋙ G.op`, whose laws would each unfold both). A
+  /// proof is an argument whose parameter's type is a proposition by its form
+  /// ([_isPropositionForm]); one that still holds a metavariable is compared,
+  /// as elsewhere, to solve it. For [_unify], before the comparison of every
+  /// argument, which decides where this fails.
+  bool _structuresMeet(IrTerm x, IrTerm y) {
+    final (xHead, xs) = appSpine(x);
+    final (yHead, ys) = appSpine(y);
+    if (xHead is! IrConst ||
+        yHead is! IrConst ||
+        xHead.ref != yHead.ref ||
+        xs.length != ys.length ||
+        !(leanNameOf?.call(xHead.ref)?.endsWith('.mk') ?? false)) {
+      return false;
+    }
+    var type = typeOfTerm?.call(xHead);
+    final data = <(IrTerm, IrTerm)>[];
+    var proofs = 0;
+    for (var i = 0; i < xs.length; i++) {
+      if (type is! IrPi) return false;
+      if (_isPropositionForm(type.binder.type) &&
+          !_hasUnsolved(xs[i]) &&
+          !_hasUnsolved(ys[i])) {
+        proofs++;
+      } else {
+        data.add((xs[i], ys[i]));
+      }
+      type = type.body;
+    }
+    return proofs > 0 && data.every((pair) => unify(pair.$1, pair.$2));
+  }
+
+  /// Whether [t] holds a metavariable not yet assigned. For
+  /// [_structuresMeet].
+  bool _hasUnsolved(IrTerm t) {
+    var found = false;
+    visitTerm(meta.instantiate(t), (u, _) => found = found || u is IrMVar);
+    return found;
+  }
+
   /// Whether [type] is a proposition by its form: under its Πs and `∀`s,
   /// a relation (`=`, `≤`, `∈`, …), a connective, a negation, a quantifier
   /// or `True`/`False`. Not a constant applied (`FunctionLeftInverse(…)`,
@@ -1690,9 +1757,8 @@ final class Unifier {
   /// told by Lean name: `F`'s head's and `.toFun`) applied to the same map
   /// and arguments; unifies them if so (since 0.103.0; `F`'s arguments
   /// with the field's leading parameters, as many, then the map and its
-  /// arguments pairwise). Not by [projectionOf]: a field that is a
-  /// function takes its argument too (`SupHomToFun`'s `a''`), so the
-  /// import states no projection clause for it. Mathlib's bundled maps coerce by their `toFun`
+  /// arguments pairwise). Not by [projectionOf], which reads `toFun` only
+  /// at its constructor. Mathlib's bundled maps coerce by their `toFun`
   /// (`instance : FunLike (SupHom α β) α β where coe := SupHom.toFun`),
   /// the instance search finds at `F`, so `f.toFun x = ⇑f x` is `rfl`
   /// (`InfHom.dual`'s proofs: `f.map_sup'` states `f.toFun`, `InfHom.mk`'s
@@ -2372,7 +2438,314 @@ final class Unifier {
     final reduct = lookup == null
         ? null
         : projectionReduct(t, lookup, whnf: _whnfCoercions);
-    return reduct ?? _pairProjectionReduct(t);
+    return reduct ??
+        _pairProjectionReduct(t) ??
+        _functorObjReduct(t) ??
+        _unfoldedProjectionReduct(t) ??
+        _rebuiltStructure(t);
+  }
+
+  /// `s` when [t] is a structure value rebuilt from `s`'s own fields (since
+  /// 0.144.0): `op (unop X)` is `X`, Lean's η for structures. [t] is a
+  /// constructor applied to its parameters and to every field, each the
+  /// projection of that field ([projectionOf]) of one same `s`; null
+  /// otherwise. For [_projectionReduct].
+  IrTerm? _rebuiltStructure(IrTerm t) {
+    final lookup = projectionOf;
+    final (constructor, args) = appSpine(t);
+    if (lookup == null || constructor is! IrConst || args.isEmpty) return null;
+    // The names Lean's structures give their constructors: no other constant
+    // has its arguments unfolded below.
+    final name = leanNameOf?.call(constructor.ref);
+    if (name == null || !_constructorNames.any(name.endsWith)) return null;
+    // A field may be a projection only once unfolded (`op ((𝟭 C).obj (unop
+    // X))`); what that spends is given back where it is none.
+    final budget = _unfoldingsLeft;
+    IrTerm? structureOf(int i) {
+      final (head, own) = appSpine(_headUnfolded(args[i]));
+      final projection = head is IrConst ? lookup(head.ref) : null;
+      return projection != null &&
+              projection.constructor == constructor.ref &&
+              projection.params + projection.field == i &&
+              own.length == projection.params + 1
+          ? whnf(own.last)
+          : null;
+    }
+
+    IrTerm? rebuilt;
+    // The parameters come first, and the structure's own count of them is its
+    // type's arguments' (`Opposite(α)`: one). A partial application, which
+    // lacks its last fields, is a function, no structure.
+    final type = typeOfTerm?.call(t);
+    final structureType = type == null ? null : whnf(type);
+    if (structureType != null && structureType is! IrPi) {
+      final params = appSpine(structureType).$2.length;
+      for (var i = params; i < args.length; i++) {
+        final structure = structureOf(i);
+        if (structure == null || (rebuilt != null && structure != rebuilt)) {
+          rebuilt = null;
+          break;
+        }
+        rebuilt = structure;
+      }
+    }
+    if (rebuilt == null) _unfoldingsLeft = budget;
+    return rebuilt;
+  }
+
+  /// How the Lean names of the structures' constructors [_rebuiltStructure]
+  /// reads end: a structure's default (`Functor.mk`), `Opposite.op`, and
+  /// `ULift.up`, `PLift.up`.
+  static const _constructorNames = ['.mk', '.op', '.up'];
+
+  /// [t]'s field when [t] is a projection extern applied to a constant that
+  /// unfolds to its constructor (since 0.144.0): `F.op.obj X`, `Functor.op`
+  /// unfolding to `Functor.mk (λ X ↦ op (F.obj (unop X))) …`, is `op (F.obj
+  /// (unop X))`. Null otherwise. The unfoldings are spent from [unify]'s
+  /// budget ([_headUnfolded]), and given back when no constructor is found.
+  /// For [_projectionReduct].
+  IrTerm? _unfoldedProjectionReduct(IrTerm t) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst) return null;
+    final projection = projectionOf?.call(head.ref);
+    if (projection == null || args.length <= projection.params) return null;
+    final budget = _unfoldingsLeft;
+    final (constructor, fields) = appSpine(
+      _headUnfolded(args[projection.params]),
+    );
+    final at = projection.params + projection.field;
+    if (constructor is! IrConst ||
+        constructor.ref != projection.constructor ||
+        at >= fields.length) {
+      _unfoldingsLeft = budget;
+      return null;
+    }
+    return mkApps(fields[at], args.sublist(projection.params + 1));
+  }
+
+  /// `F.obj X` ([t]) at a functor Mathlib defines by what it does to objects
+  /// (since 0.144.0): `(F ⋙ G).obj X` is `G.obj (F.obj X)`, `(𝟭 C).obj X` is
+  /// `X`, and `((Functor.const J).obj X).obj j` is `X`. Null at any other.
+  /// Each is a structure instance whose `obj` field Lean projects by `rfl`
+  /// (`Functor.comp_obj`, `Functor.id_obj`, `Functor.const_obj_obj`); the
+  /// importer keeps the functors themselves folded, as Mathlib states them.
+  /// All are told by Lean name ([leanNameOf]). For [_projectionReduct].
+  IrTerm? _functorObjReduct(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null) return null;
+    // {C} [Category C] {D} [Category D] (F) (X)
+    final (obj, args) = appSpine(t);
+    if (obj is! IrConst || args.length != 6 || lean(obj.ref) != _functorObj) {
+      return null;
+    }
+    final (functor, own) = appSpine(whnf(args[4]));
+    if (functor is! IrConst) return null;
+    switch (lean(functor.ref)) {
+      // (C) [Category C]
+      case 'CategoryTheory.Functor.id' when own.length == 2:
+        return args[5];
+      // {C} [Category C] {D} [Category D] {E} [Category E] (F) (G)
+      case 'CategoryTheory.Functor.comp' when own.length == 8:
+        final inner = mkApps(obj, [...own.sublist(0, 4), own[6], args[5]]);
+        return mkApps(obj, [...own.sublist(2, 6), own[7], inner]);
+      // `(Functor.const J).obj X`, itself an `obj` of six arguments.
+      case _functorObj when own.length == 6:
+        final (constant, _) = appSpine(whnf(own[4]));
+        return constant is IrConst &&
+                lean(constant.ref) == 'CategoryTheory.Functor.const'
+            ? own[5]
+            : null;
+      default:
+        return null;
+    }
+  }
+
+  /// Lean's name of a functor's action on objects. For [_functorObjReduct].
+  static const _functorObj = 'CategoryTheory.Functor.obj';
+
+  /// Mathlib's structures of arrows, by Lean name (since 0.144.0): the type
+  /// of objects each is between, and the `Category` instance that takes it
+  /// for `⟶`. Each takes the arguments of its type of objects, then the two
+  /// ends: `NatTrans {C} {D} F G` at `Functor C D`. For [_arrowAs].
+  static const _arrowStructures = {
+    'CategoryTheory.NatTrans': (
+      objects: 'CategoryTheory.Functor',
+      category: 'CategoryTheory.Functor.category',
+    ),
+    'CategoryTheory.Limits.ConeMorphism': (
+      objects: 'CategoryTheory.Limits.Cone',
+      category: 'CategoryTheory.Limits.Cone.category',
+    ),
+    'CategoryTheory.Limits.CoconeMorphism': (
+      objects: 'CategoryTheory.Limits.Cocone',
+      category: 'CategoryTheory.Limits.Cocone.category',
+    ),
+    'CategoryTheory.CommaMorphism': (
+      objects: 'CategoryTheory.Comma',
+      category: 'CategoryTheory.commaCategory',
+    ),
+  };
+
+  /// [arrow], when it is `X ⟶ Y` (Lean's `Quiver.Hom`), as the type its
+  /// category defines it to be, where [other], the type it is compared with,
+  /// is one of that form; else null (since 0.144.0). Lean's elaborator meets
+  /// the two by unfolding the category's instance (`(α : F ⟶ G)` given where
+  /// `NatTrans.app` takes a `NatTrans F G`), which this checker does not
+  /// see through. So it reads:
+  ///
+  /// - one of [_arrowStructures] between its objects: `F ⟶ G` as
+  ///   `NatTrans F G`;
+  /// - `p ⟶ q` in a product category as `(p.1 ⟶ q.1) × (p.2 ⟶ q.2)`
+  ///   ([productArrow]);
+  /// - `X ⟶ Y` in an opposite category as `(unop Y ⟶ unop X)ᵒᵖ`
+  ///   ([_oppositeArrow]).
+  ///
+  /// Only at Mathlib's own instance ([_isCategory]): under a local
+  /// `[Category (C ⥤ D)]` the arrow is another type. For [_unify].
+  IrTerm? _arrowAs(IrTerm arrow, IrTerm other) {
+    final lean = leanNameOf;
+    if (lean == null) return null;
+    // {V} [Quiver V] (X) (Y)
+    final (hom, args) = appSpine(arrow);
+    if (hom is! IrConst || args.length != 4 || lean(hom.ref) != 'Quiver.Hom') {
+      return null;
+    }
+    if (other case IrBinary(op: IrBinaryOp.prod)) return productArrow(arrow);
+    final (structure, _) = appSpine(other);
+    if (structure is! IrConst) return null;
+    if (lean(structure.ref) == _opposite) return _oppositeArrow(arrow);
+    final known = _arrowStructures[lean(structure.ref)];
+    if (known == null) return null;
+    final (objects, own) = appSpine(whnf(args[0]));
+    if (objects is! IrConst ||
+        lean(objects.ref) != known.objects ||
+        !_isCategory(args[1], args[0], {known.category})) {
+      return null;
+    }
+    return mkApps(structure, [...own, args[2], args[3]]);
+  }
+
+  /// Whether [type] is one of category theory's structures whose parameters
+  /// its fields mention only through `obj` or `⟶` (since 0.144.0): an arrow
+  /// of [_arrowStructures] (`NatTrans F G`), an isomorphism, a cone or a
+  /// functor. The elaborator solves a call of such a type from the expected
+  /// type first: it gives those parameters, where a field (`(X: C) → ?F.obj X
+  /// ⟶ ?G.obj X`) leaves many.
+  bool hasEndsFromExpectedType(IrTerm type) {
+    final (head, _) = appSpine(type);
+    if (head is! IrConst) return false;
+    final name = leanNameOf?.call(head.ref);
+    return _arrowStructures.containsKey(name) ||
+        name == 'CategoryTheory.Functor' ||
+        name == 'CategoryTheory.Iso' ||
+        name == 'CategoryTheory.Limits.Cone' ||
+        name == 'CategoryTheory.Limits.Cocone';
+  }
+
+  /// Lean's name of the type of `op X`. For [_arrowAs] and
+  /// [_oppositeArrow].
+  static const _opposite = 'Opposite';
+
+  /// The arrow [arrow] of an opposite category, `X ⟶ Y`, as Mathlib's
+  /// `Quiver.opposite` defines it: `(unop Y ⟶ unop X)ᵒᵖ`, `Opposite` of the
+  /// arrow the other way (since 0.144.0); null at any other instance. An end
+  /// `op A` is read as `A`; of any other the `unop` is written, by the extern
+  /// beside `Opposite` ([siblingNamed]). For [_arrowAs], which checked that
+  /// [arrow] is a `Quiver.Hom`.
+  IrTerm? _oppositeArrow(IrTerm arrow) {
+    // {V} [Quiver V] (X) (Y)
+    final (hom, args) = appSpine(arrow);
+    final (opposite, own) = appSpine(whnf(args[0]));
+    if (opposite is! IrConst ||
+        own.length != 1 ||
+        leanNameOf?.call(opposite.ref) != _opposite ||
+        !_isCategory(args[1], args[0], const {
+          'Quiver.opposite',
+          'CategoryTheory.CategoryStruct.opposite',
+          'CategoryTheory.Category.opposite',
+        })) {
+      return null;
+    }
+    IrTerm? unop(IrTerm end) {
+      final (head, endArgs) = appSpine(whnf(end));
+      if (head is IrConst &&
+          endArgs.length == 2 &&
+          leanNameOf?.call(head.ref) == 'Opposite.op') {
+        return endArgs[1];
+      }
+      final projection = siblingNamed?.call(opposite.ref, 'Opposite.unop');
+      return projection == null
+          ? null
+          : mkApps(IrConst(projection), [own[0], end]);
+    }
+
+    final from = unop(args[3]);
+    final to = unop(args[2]);
+    if (from == null || to == null) return null;
+    return IrApp(
+      opposite,
+      mkApps(hom, [own[0], const IrHole(), from, to]),
+      span: arrow.span,
+    );
+  }
+
+  /// [arrow] as `(p.1 ⟶ q.1) × (p.2 ⟶ q.2)` when it is `p ⟶ q` in Mathlib's
+  /// product of two categories (`CategoryTheory.prod`), else null (since
+  /// 0.144.0). For [_arrowAs], and the elaborator's `f.1` of such an `f`.
+  IrBinary? productArrow(IrTerm arrow) {
+    // {V} [Quiver V] (X) (Y)
+    final (hom, args) = appSpine(whnf(arrow));
+    if (hom is! IrConst ||
+        args.length != 4 ||
+        leanNameOf?.call(hom.ref) != 'Quiver.Hom') {
+      return null;
+    }
+    final objects = whnf(args[0]);
+    if (objects is! IrBinary ||
+        objects.op != IrBinaryOp.prod ||
+        !_isCategory(args[1], objects, const {
+          'CategoryTheory.prod',
+          "CategoryTheory.prod'",
+        })) {
+      return null;
+    }
+    // The components' own categories are the instance's arguments, which
+    // search finds again: `_`.
+    IrTerm component(IrTerm type, ConstRef projection) => mkApps(hom, [
+      type,
+      const IrHole(),
+      for (final end in args.sublist(2))
+        mkApps(IrConst(projection), [objects.left, objects.right, end]),
+    ]);
+    return IrBinary(
+      IrBinaryOp.prod,
+      component(objects.left, _fst),
+      component(objects.right, _snd),
+      span: arrow.span,
+    );
+  }
+
+  /// Whether [instance], an arrow's `Quiver` instance at the type [objects],
+  /// is that of one of Mathlib's categories [names]: written out, through
+  /// `CategoryStruct.toQuiver` and `Category.toCategoryStruct`, or left to
+  /// search (`_`, at any depth) where no local instance may provide it
+  /// ([categoryCompetes]). For [_arrowAs].
+  bool _isCategory(IrTerm instance, IrTerm objects, Set<String> names) {
+    var term = whnf(instance);
+    while (true) {
+      if (term is IrHole) return !(categoryCompetes?.call(objects) ?? false);
+      final (head, args) = appSpine(term);
+      if (head is! IrConst) return false;
+      switch (leanNameOf?.call(head.ref)) {
+        // {C} [self]
+        case 'CategoryTheory.CategoryStruct.toQuiver' ||
+                'CategoryTheory.Category.toCategoryStruct'
+            when args.length == 2:
+          term = whnf(args[1]);
+        case final name:
+          return names.contains(name);
+      }
+    }
   }
 
   /// The prelude's pair projections (`p.1`, `p.2`: Lean's `Prod.fst`,

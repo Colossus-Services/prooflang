@@ -179,11 +179,51 @@ ImportOutcome checkDroppingMismatches(
     }
   }
   var outcome = check(current);
-  // Mismatched transparent externs first lose their unfoldings (an
+  // Mismatched externs that an unfolding needs are first printed with their
+  // implicit arguments named (since 0.144.0), as theorems are below: those
+  // at fault themselves, then, those now reading back, what mentions them.
+  // (`Functor.const`'s proofs state squares between functors written out,
+  // which their arguments do not tell.) Those it does not help are printed
+  // as before.
+  if (outcome.mismatches.any((n) => _hasUnfolding(current, n))) {
+    final named = <String>{};
+    for (final select in [_mismatchRoots, _mismatchedExterns]) {
+      final more = select(current, outcome.mismatches).difference(named);
+      if (more.isEmpty) continue;
+      named.addAll(more);
+      final trial = current.statingImplicits({
+        ...current.statedImplicits,
+        for (final name in more) name: null,
+      });
+      final unprintable = const ImportPrinter().unprintable(trial).keys;
+      final kept = {...trial.statedImplicits}
+        ..removeWhere((name, _) => unprintable.contains(name));
+      final stated = current.statingImplicits(kept);
+      final again = check(stated);
+      // Of this pass's names only: one an earlier pass helped stays stated.
+      final helped = {
+        for (final name in more)
+          if (kept.containsKey(name) && !again.mismatches.contains(name)) name,
+      };
+      if (helped.isEmpty) continue;
+      final all = {
+        ...current.statedImplicits,
+        for (final name in helped) name: null,
+      };
+      current = current.statingImplicits(all);
+      outcome = all.length == kept.length ? again : check(current);
+    }
+  }
+  // Mismatched transparent externs then lose their unfoldings (an
   // unfolding that does not elaborate leaves the extern, and so its
   // dependents, unelaborated): checked again before anything is dropped.
-  while (outcome.mismatches.isNotEmpty) {
-    final reduced = opaqueWhere(outcome.mismatches);
+  // First only those at fault themselves (since 0.144.0), for a few rounds:
+  // `Functor.op` keeps its own when only one of its proofs mentioned one.
+  for (var round = 0; outcome.mismatches.isNotEmpty; round++) {
+    final atFault = round < _unfoldingRounds
+        ? _unfoldingsAtFault(current, outcome.mismatches)
+        : const <String>{};
+    final reduced = opaqueWhere(atFault.isEmpty ? outcome.mismatches : atFault);
     if (identical(reduced, current)) break;
     current = reduced;
     outcome = check(current);
@@ -193,7 +233,10 @@ ImportOutcome checkDroppingMismatches(
   if (outcome.mismatches.isNotEmpty) {
     final stated = _statedImplicits(current, outcome, check);
     if (stated.isNotEmpty) {
-      current = current.statingImplicits(stated);
+      current = current.statingImplicits({
+        ...current.statedImplicits,
+        ...stated,
+      });
       outcome = check(current);
     }
   }
@@ -245,6 +288,85 @@ ImportOutcome checkDroppingMismatches(
   return outcome;
 }
 
+/// How many rounds of [checkDroppingMismatches] take unfoldings only from the
+/// externs at fault ([_unfoldingsAtFault]), each a check of the whole import;
+/// after them every mismatched one loses its own at once, as before 0.144.0.
+const _unfoldingRounds = 6;
+
+/// Whether [module]'s extern [name] has an unfolding. For
+/// [checkDroppingMismatches].
+bool _hasUnfolding(ImportedModule module, String name) =>
+    module.externs.any((e) => e.ref.name == name && e.value != null);
+
+/// The names of [module]'s externs among [mismatches]. For
+/// [checkDroppingMismatches].
+Set<String> _mismatchedExterns(
+  ImportedModule module,
+  Iterable<String> mismatches,
+) {
+  final mismatched = mismatches.toSet();
+  return {
+    for (final e in module.externs)
+      if (mismatched.contains(e.ref.name)) e.ref.name,
+  };
+}
+
+/// The mismatched externs each of [module]'s [mismatches] mentions, itself
+/// left out: in its parameters, type or unfolding, or as the constructor it
+/// projects. For [_mismatchRoots] and [_unfoldingsAtFault].
+Map<String, Set<String>> _mismatchedMentions(
+  ImportedModule module,
+  Iterable<String> mismatches,
+) {
+  final mismatched = _mismatchedExterns(module, mismatches);
+  return {
+    for (final e in module.externs)
+      if (mismatched.contains(e.ref.name))
+        e.ref.name: {
+          for (final r in {
+            for (final p in e.params) ...referencedConstants(p.binder.type),
+            ...referencedConstants(e.type),
+            if (e.value case final value?) ...referencedConstants(value),
+            ?e.projection?.constructor,
+          })
+            if (r != e.ref && mismatched.contains(r.name)) r.name,
+        },
+  };
+}
+
+/// The mismatched externs of [module] whose mismatch is their own: they
+/// mention no other one. For [checkDroppingMismatches].
+Set<String> _mismatchRoots(
+  ImportedModule module,
+  Iterable<String> mismatches,
+) => {
+  for (final MapEntry(key: name, value: mentions) in _mismatchedMentions(
+    module,
+    mismatches,
+  ).entries)
+    if (mentions.isEmpty) name,
+};
+
+/// The mismatched externs of [module] whose unfolding is to go first: those
+/// that mention no other mismatched one, else those that mention one with no
+/// unfolding to lose (a proof that does not read back). Empty when neither
+/// has one. For [checkDroppingMismatches].
+Set<String> _unfoldingsAtFault(
+  ImportedModule module,
+  Iterable<String> mismatches,
+) {
+  final roots = _mismatchRoots(module, mismatches);
+  final own = roots.where((name) => _hasUnfolding(module, name)).toSet();
+  if (own.isNotEmpty) return own;
+  return {
+    for (final MapEntry(key: name, value: mentions) in _mismatchedMentions(
+      module,
+      mismatches,
+    ).entries)
+      if (mentions.any(roots.contains) && _hasUnfolding(module, name)) name,
+  };
+}
+
 /// The [ImportedModule.statedImplicits] that make declarations of [module]
 /// read back which did not in [outcome], its [check] (since 0.140.0): empty
 /// when naming implicit arguments helps none. For [checkDroppingMismatches].
@@ -268,7 +390,10 @@ Map<String, Set<ConstRef>?> _statedImplicits(
   // Those of [stated] that read back so. A form with no ProofLang spelling
   // does not.
   Set<String> readBack(Map<String, Set<ConstRef>?> stated) {
-    var trial = module.statingImplicits(stated, only: mismatched);
+    var trial = module.statingImplicits({
+      ...module.statedImplicits,
+      ...stated,
+    }, only: mismatched);
     final unprintable = const ImportPrinter().unprintable(trial).keys.toSet();
     if (unprintable.isNotEmpty) {
       trial = trial.without(unprintable, 'it has no ProofLang spelling');

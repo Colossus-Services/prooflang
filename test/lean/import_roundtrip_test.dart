@@ -354,7 +354,7 @@ void main() {
     // once a definition they mention is the Lean constant, not a copy.
     // Since 0.140.0, implicit arguments named, also
     // `ofSurjective_symm_apply` and `OrderEmbedding.ofMapLEIff`: every one.
-    'Mathlib.Order.Hom.Basic': (theorems: 263, definitions: 22),
+    'Mathlib.Order.Hom.Basic': (theorems: 263, definitions: 25),
     // Since 0.102.0, the 24th module: `min{i}(a, b)` and `max{i}(a, b)`
     // meet the prelude's `min`, `max` at an instance search finds (the
     // `mk.sizeOf_spec` lemmas of `InfHom`, `SupHom`, `LatticeHom`). Its

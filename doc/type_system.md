@@ -200,10 +200,25 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     `↑s`.
   - (Since 0.78.0) *Negation*: `¬p` is `p → False` (Lean's `Not`), so a
     hypothesis `h: p → False` meets `¬p`, and the converse.
+  - (Since 0.144.0) *Category theory's arrows*: `X ⟶ Y` (Lean's
+    `Quiver.Hom`) meets the type its category defines it to be. Between
+    functors it is `NatTrans F G`, between cones, cocones and objects of a
+    comma category their own morphisms, in a product category the pair `(p.1
+    ⟶ q.1) × (p.2 ⟶ q.2)` (so `f.1` is its component), and in an opposite
+    category `(unop Y ⟶ unop X)ᵒᵖ`. Only at Mathlib's own instance, or one
+    left to search: a local `Category(Functor(C, D))` makes another arrow.
+  - (Since 0.144.0) *A functor applied to an object*: `(F ⋙ G).obj X` is
+    `G.obj (F.obj X)`, `(𝟭 C).obj X` is `X`, and a constant functor's value
+    is its constant (Mathlib's `Functor.comp_obj`, `id_obj` and
+    `const_obj_obj`, each `rfl`).
+  - (Since 0.144.0) *Structures*: `op (unop X)` is `X`, as Lean's η for
+    structures has it, and two applications of one constructor (a Lean name
+    ending in `.mk`) are equal when their data are, whatever their proofs:
+    Lean's proof irrelevance.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
-  last is a guess Lean may not make; it is tried only where unification
-  would fail, so it turns an error into an acceptance that Lean (and the
+  constant approximation is a guess Lean may not make; it is tried only where
+  unification would fail, so it turns an error into an acceptance that Lean (and the
   importer's self-check) then judges, never an acceptance into an error.
 - **η** (since 0.69.0). `λ i: α ↦ f(i)` unifies with `f`, as Lean's
   definitional equality has it, and the semantic hash η-reduces
@@ -231,6 +246,12 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     elaborated after the others and after the call's type has met the
     expected one, as Lean postpones a `fun` it cannot type. `Or.elim`'s
     motive is then the expected `Injective(f)`, not the λ's unfolded type.
+  - **A λ's result type mentions no variable of the λ** (since 0.144.0)
+    where one type is expected for every argument, as `Y` in `ofHom({X, Y},
+    h: X → Y)`. It is reduced until it does not (`(extend t f).pt` is the
+    point `f` ends at), as Lean does, and is a type error when it still
+    does. Before, the variable escaped, and the compiler stopped with an
+    internal error.
   - **A declaration's own parameters** may be what a value's type fixes.
     The types of solved implicits are compared before a theorem's,
     axiom's or law's statement is abstracted over its parameters, so
