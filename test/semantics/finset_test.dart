@@ -209,6 +209,34 @@ void main() {
     expect(errorCodes(c), [TypeCodes.notASet.id]);
   });
 
+  group('terms whose type depends on the index (0.145.0)', () {
+    // The index escaped into the type of the sum, which stopped the compiler
+    // (`EuclideanSpace.ball_zero_eq`, whose `x i` is at `(λ i ↦ ℝ)(i)`).
+    const families =
+        'extern Const(A: Type, n: ℕ) → Type = Const from Foo unfolds to A\n'
+        'extern Fam(n: ℕ) → Type = Fam from Foo\n';
+
+    test('are of the one type it reduces to', () {
+      for (final term in ['(∑ i ∈ range(n): f(i)) = 0', '{f(i) | i ∈ s} = s']) {
+        expectClean(
+          compileOne(
+            '${families}theorem t(n: ℕ, s: Set(ℕ), '
+            'f: (i: ℕ) → Const(ℕ, i)): $term\n',
+          ),
+        );
+      }
+    });
+
+    test('are refused when there is none', () {
+      for (final term in ['(∑ i ∈ range(n): f(i)) = 0', '{f(i) | i ∈ s} = s']) {
+        final c = compileOne(
+          '${families}theorem t(n: ℕ, s: Set(ℕ), f: (i: ℕ) → Fam(i)): $term\n',
+        );
+        expect(errorCodes(c), contains('PL3001'), reason: term);
+      }
+    });
+  });
+
   test('the generated Lean uses Finset.prod, filter and card', () {
     final c = compileOne(
       'theorem t(n ∈ ℕ): '

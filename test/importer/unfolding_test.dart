@@ -2031,6 +2031,81 @@ void main() {
       expect(outcome.source, contains('$numeral = $numeral'));
     }
 
+    test("does not keep its instance's proof out of an unfolding "
+        '(0.145.0)', () {
+      // `abbrev Foo.Two (n : ℕ) : Type := Foo.At n (@OfNat.ofNat (Foo.T n) 0
+      // (Foo.lit n Foo.two._proof_1))`, as `EuclideanSpace 𝕜 n := PiLp 2 …`:
+      // the numeral is written `0`. A proof outside a numeral still does.
+      ImportedModule given({required bool inNumeral}) {
+        Object numeral(Object proof, {int n = 0}) =>
+            app(c('OfNat.ofNat', ['0']), [
+              tOf(bvar(n)),
+              zero,
+              app(c('Foo.zero'), [bvar(n), proof]),
+            ]);
+        final proof = c('Foo.Two._proof_1');
+        final two = decl(
+          'Foo.Two',
+          'definition',
+          pi('n', c('Nat'), type),
+          value: lam(
+            'n',
+            c('Nat'),
+            app(c('Foo.At'), [
+              bvar(0),
+              numeral(inNumeral ? proof : bvar(0)),
+              if (inNumeral) bvar(0) else proof,
+            ]),
+          ),
+          levels: const [],
+        );
+        return convert(
+          [
+            decl(
+              'Foo.t',
+              'theorem',
+              pi(
+                'n',
+                c('Nat'),
+                pi(
+                  'x',
+                  app(c('Foo.Two'), [bvar(0)]),
+                  pi(
+                    'y',
+                    app(c('Foo.At'), [
+                      bvar(1),
+                      numeral(bvar(1), n: 1),
+                      bvar(1),
+                    ]),
+                    c('True'),
+                  ),
+                ),
+              ),
+              levels: const [],
+            ),
+          ],
+          [
+            nat,
+            ofNat,
+            ofNatOfNat,
+            t,
+            zeroInstance(instance: true),
+            two,
+            decl('Foo.Two._proof_1', 'axiom', c('Nat'), levels: const []),
+            decl(
+              'Foo.At',
+              'axiom',
+              pi('n', c('Nat'), pi('x', tOf(bvar(0)), pi('m', c('Nat'), type))),
+              levels: const [],
+            ),
+          ],
+        );
+      }
+
+      expect(externOf(given(inNumeral: true), 'Foo.Two').value, isNotNull);
+      expect(externOf(given(inNumeral: false), 'Foo.Two').value, isNull);
+    });
+
     test('states one that mentions what the type does not', () {
       // `Foo.zero n m`: search at `T n` would not build it from `m`.
       expectStated(imported(0), 'OfNatOfNat(0){FooZero(n, m)}');

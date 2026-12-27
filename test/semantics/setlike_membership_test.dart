@@ -134,6 +134,16 @@ ${subgroup}theorem t(G: Type, i: Group(G), H: Subgroup(G), K: Subgroup(G), x: G,
       );
     });
 
+    test('a subspace, an abbreviation of a submodule (0.145.0)', () {
+      expectClean(
+        compileOne(
+          'extern Subspace(K: Type, V: Type) → Type = Subspace\n'
+          'theorem t(K: Type, V: Type, W: Subspace(K, V), v: V): '
+          'v ∈ W → v ∈ W\n',
+        ),
+      );
+    });
+
     test("an order's ideal, filter, flag or cofinal set, and a graph's "
         'component (0.143.0)', () {
       for (final type in [

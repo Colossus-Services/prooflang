@@ -2584,6 +2584,12 @@ final class Unifier {
       objects: 'CategoryTheory.Comma',
       category: 'CategoryTheory.commaCategory',
     ),
+    // The two arrows of the shape an equalizer is a limit of (since
+    // 0.145.0): an inductive type, of no arguments but its ends.
+    'CategoryTheory.Limits.WalkingParallelPairHom': (
+      objects: 'CategoryTheory.Limits.WalkingParallelPair',
+      category: 'CategoryTheory.Limits.walkingParallelPairHomCategory',
+    ),
   };
 
   /// [arrow], when it is `X ⟶ Y` (Lean's `Quiver.Hom`), as the type its
@@ -2864,6 +2870,18 @@ final class Unifier {
         final a = _natValue(left);
         final b = a == null ? null : _natValue(right);
         return b == null ? null : a! * b;
+      // Lean's own form of a numeral, `@OfNat.ofNat ℕ 1 (instOfNatNat 1)`,
+      // which an instance's type may keep (since 0.145.0): `NeZero (0 + 1)`
+      // is `NeZero 1`.
+      case IrApp(fn: IrApp(fn: IrApp(:final IrConst fn, arg: final type)))
+          when leanNameOf?.call(fn.ref) == 'OfNat.ofNat' && _isNat(type):
+        final [_, numeral, instance] = appSpine(x).$2;
+        return switch (appSpine(instance).$1) {
+          IrHole() => _natValue(numeral),
+          IrConst(:final ref) when leanNameOf?.call(ref) == 'instOfNatNat' =>
+            _natValue(numeral),
+          _ => null,
+        };
       default:
         return null;
     }

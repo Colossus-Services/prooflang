@@ -147,15 +147,17 @@ def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json 
   -- A definition that builds a class's instance but is not registered as one
   -- (since ProofLang 0.129.0, `IsSimpleOrder.linearOrder`, "not an instance
   -- to prevent loops"): instance search does not find it, so ProofLang must
-  -- state it. Not a class's own projection (`Preorder.toLE`). A theorem too
-  -- (since 0.137.0), of a class that is a proposition: `SMulCommClass.symm`,
-  -- which `LinearEquiv.smul_refl` gives by `letI`. Not a proof Lean itself
-  -- set apart (`piFinTwoEquiv._proof_2 : NeZero 2`): search finds another,
-  -- and any two are equal.
+  -- state it. Nor is every projection of a class one (since 0.145.0):
+  -- `Preorder.toLE` is, `RCLike.toPartialOrder` only where the scope
+  -- `ComplexOrder` is open, which the generated Lean does not do. A theorem
+  -- too (since 0.137.0), of a class that is a proposition:
+  -- `SMulCommClass.symm`, which `LinearEquiv.smul_refl` gives by `letI`. Not
+  -- a proof Lean itself set apart (`piFinTwoEquiv._proof_2 : NeZero 2`):
+  -- search finds another, and any two are equal.
   let unregistered : List (String × Json) :=
     match c with
     | .defnInfo _ | .thmInfo _ =>
-      if (env.getProjectionFnInfo? c.name).isNone
+      if ((env.getProjectionFnInfo? c.name).map (·.fromClass)).getD true
           && !(c matches .thmInfo _ && c.name.isInternalDetail)
           && (classConclusion? env c.type).isSome
           && !Meta.isInstanceCore env c.name then
@@ -175,8 +177,9 @@ def maxConstantValueSize : Nat := 3000
 /-- The largest value exported for a structure written out
 (`isStructureLiteral`, since ProofLang 0.100.0): its types and functions
 are spelled at every use, so the JSON of even a small one
-(`Equiv.sigmaEquivProd`) passes `maxConstantValueSize`. -/
-def maxStructureLiteralSize : Nat := 20000
+(`Equiv.sigmaEquivProd`) passes `maxConstantValueSize`. 80000 since ProofLang
+0.145.0, from 20000, for functors between functor categories. -/
+def maxStructureLiteralSize : Nat := 80000
 
 /-- [e] under its leading λs (their bound variables left loose): the body
 whose head `isStructureLiteral` reads. -/
@@ -186,7 +189,8 @@ partial def lambdaBody : Expr → Expr
 
 /-- The constructors whose structures `isStructureLiteral` exports written
 out, each with its number of arguments: an equivalence, and since ProofLang
-0.144.0 those of category theory. The importer's `_structureLiterals`
+0.144.0 those of category theory (equivalences, adjunctions, limits and arrows
+of cones and comma objects since 0.145.0). The importer's `_structureLiterals`
 (`lean_to_ir.dart`) lists the same. Spelled as plain names: this file
 imports no Mathlib, so the quoted ``Equiv.mk would not resolve. -/
 def structureLiterals : List (Name × Nat) := [
@@ -196,7 +200,16 @@ def structureLiterals : List (Name × Nat) := [
   (`CategoryTheory.Iso.mk, 8),
   (`CategoryTheory.Limits.Cone.mk, 7),
   (`CategoryTheory.Limits.Cocone.mk, 7),
-  (`CategoryTheory.Comma.mk, 11)]
+  (`CategoryTheory.Comma.mk, 11),
+  (`CategoryTheory.Equivalence.mk', 9),
+  (`CategoryTheory.Adjunction.mk, 10),
+  (`CategoryTheory.Limits.IsLimit.mk, 9),
+  (`CategoryTheory.Limits.IsColimit.mk, 9),
+  (`CategoryTheory.Limits.LimitCone.mk, 7),
+  (`CategoryTheory.Limits.ColimitCocone.mk, 7),
+  (`CategoryTheory.Limits.ConeMorphism.mk, 9),
+  (`CategoryTheory.Limits.CoconeMorphism.mk, 9),
+  (`CategoryTheory.CommaMorphism.mk, 13)]
 
 /-- Whether [d]'s value is a structure written out: one of
 `structureLiterals` applied to all its arguments, under the definition's λs

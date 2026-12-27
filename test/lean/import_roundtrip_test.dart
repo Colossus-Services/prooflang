@@ -390,7 +390,7 @@ void main() {
     // and `Fin.elim0`; `Fin.preimage_apply_01_prod`, a motive's `Fin(0 +
     // 1)` where Lean's has `Fin 1`), self-check mismatches; the last reads
     // back since 0.140.0, its implicit arguments named.
-    'Mathlib.Logic.Equiv.Fin.Basic': (theorems: 68, definitions: 4),
+    'Mathlib.Logic.Equiv.Fin.Basic': (theorems: 68, definitions: 5),
     // Since 0.111.0, the 26th module: disjointness, codisjointness and
     // complements in lattices. Since 0.112.0, every theorem: a definition
     // the module's own instances are keyed on (`IsComplemented`, under

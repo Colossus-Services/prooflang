@@ -20,9 +20,9 @@ void main() {
     'Mathlib.Topology.Neighborhoods': (theorems: 80, definitions: 0),
     'Mathlib.Topology.Closure': (theorems: 145, definitions: 1),
     'Mathlib.Topology.Continuous': (theorems: 65, definitions: 2),
-    // 6 refused, about `Fin.cons`, `snoc` and `insertNth`: a numeral at an
-    // instance built from the arguments.
-    'Mathlib.Topology.ContinuousOn': (theorems: 170, definitions: 0),
+    // 2 refused, about `Fin.cons`: a numeral at an instance built from the
+    // arguments. Those about `snoc` and `insertNth` were before 0.145.0.
+    'Mathlib.Topology.ContinuousOn': (theorems: 174, definitions: 0),
     // 2 refused, `inferInstance`'s. 129 before 0.135.0: membership at a
     // subtype's coercion.
     'Mathlib.Topology.NhdsWithin': (theorems: 135, definitions: 0),

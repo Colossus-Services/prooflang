@@ -18,7 +18,7 @@ void main() {
     // None refused, but for the modules that say otherwise.
     'Mathlib.SetTheory.Cardinal.Defs': (theorems: 84, definitions: 3),
     // 2 refused: `exists_wellFoundedLT` and `_GT`, at an order an `∃` binds.
-    'Mathlib.SetTheory.Cardinal.Order': (theorems: 109, definitions: 2),
+    'Mathlib.SetTheory.Cardinal.Order': (theorems: 109, definitions: 3),
     // 1 refused: `mk_eq_nat_iff_fintype`, at a `Fintype` an `∃` binds.
     'Mathlib.SetTheory.Cardinal.Basic': (theorems: 217, definitions: 1),
     'Mathlib.SetTheory.Cardinal.Arithmetic': (theorems: 135, definitions: 0),

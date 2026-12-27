@@ -1,3 +1,40 @@
+## 0.145.0
+
+Analysis, linear algebra and basics: the 362nd to 397th modules, and 86 more
+theorems in those imported before. 46241 theorems across 397 modules (42728
+across 361), each verified by Lean, and 938 definitions (852). The new modules
+are on the complex numbers, Euclidean space, normed spaces, limits, square
+roots and powers, integrals over an interval, dual spaces, determinants, linear
+maps as matrices, rings, power series, finite types, and braided categories.
+
+- **Mathlib's abbreviations are seen through:** `EuclideanSpace` as the `PiLp 2`
+  it stands for, and `∈` at a `Subspace`, as at a `Submodule`. `PiL2` imports
+  116 theorems and `LinearAlgebra.Dual.Lemmas` 106, where 74 and 87 did without
+  this release's changes.
+- **More of category theory's definitions unfold:** equivalences, adjunctions,
+  limits and colimits, and morphisms of cones and comma objects that are
+  written out, and the arrows of an equalizer's shape. 73 more theorems in the
+  28 earlier category theory modules: `Comma.Basic` 150 (122), `Equalizers` 118
+  (105), `Equivalence` 140 (129).
+- **`0 + 1` is `1` also where a type keeps Lean's own form of a numeral**
+  (`NeZero (0 + 1)`), which adds 10 theorems on `Fin.snoc` and
+  `Fin.insertNth` in `Topology.Constructions` and `Topology.ContinuousOn`.
+- **Fixed: a `∑`, `∏` or set image whose terms have a type that depends on the
+  index stopped the compiler** with an internal error. The type is reduced
+  until it does not depend on it, or is a type error.
+- **Fixed: Lean rejected correct statements.** None was wrongly accepted.
+  - One with a class as the hypothesis of an implication (`∀ P: IsMaximal(P) →
+    …`): the generated Lean binds it, so that what follows has the instance.
+  - One with a parameter that gives an instance only under a hypothesis (`h: a
+    = 0 → Nonempty(ι)`): `[h : …]` is an error in Lean.
+  - An import that uses an instance Lean's search does not find by itself: the
+    order of `ℂ` and of an `RCLike` field, an instance only where
+    `ComplexOrder` is open, and `decidableEq_of_subsingleton`. It is stated.
+- **44 of the 361 earlier imports are written differently**, and no theorem is
+  lost in any module.
+- **1423 declarations of the 397 modules are refused**, 879 of them in the 31
+  on category theory (812 in the first 28, which refused 895).
+
 ## 0.144.0
 
 More of category theory: the 346th to 361st modules, and 411 more theorems in

@@ -21,7 +21,7 @@ void main() {
     'Mathlib.Algebra.Group.Hom.Defs': (theorems: 264, definitions: 9),
     // None refused. 105 before 0.136.0, without the casts of naturals; 109
     // before 0.139.0, without `Even.mul_left` and `Even.mul_right`.
-    'Mathlib.Algebra.Ring.Parity': (theorems: 111, definitions: 0),
+    'Mathlib.Algebra.Ring.Parity': (theorems: 111, definitions: 1),
     'Mathlib.Algebra.Order.Monoid.Unbundled.Basic': (
       theorems: 396,
       definitions: 2,

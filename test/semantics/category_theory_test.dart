@@ -109,6 +109,29 @@ theorem t($cd, X: C, Y: C, α: Hom(X, Y)): App(α, X) = App(α, X)
       expect(errorCodes(c), contains('PL3001'));
     });
 
+    test("of an equalizer's shape is one of its two (0.145.0)", () {
+      const shape =
+          'extern Shape → Type = CategoryTheory.Limits.WalkingParallelPair\n'
+          'extern Zero → Shape = '
+          'CategoryTheory.Limits.WalkingParallelPair.zero\n'
+          'extern One → Shape = CategoryTheory.Limits.WalkingParallelPair.one\n'
+          'extern ShapeHom(a: Shape, b: Shape) → Type = '
+          'CategoryTheory.Limits.WalkingParallelPairHom\n'
+          'extern Left → ShapeHom(Zero, One) = '
+          'CategoryTheory.Limits.WalkingParallelPairHom.left\n';
+      String mapped(String local) =>
+          '$categories\n${shape}theorem t(D: Type(u₂), '
+          "a': Category.{v₂, u₂}(D)$local, F: Functor(Shape, D), "
+          'k: (X: D) → (Y: D) → Hom(X, Y) → ℕ): '
+          'k(Obj(F, Zero), Obj(F, One), Map(F, Left)) = 0\n';
+      expectClean(compileOne(mapped('')));
+      // Under a local category of the shape it is another arrow.
+      expect(
+        errorCodes(compileOne(mapped(', a: Category.{0, 0}(Shape)'))),
+        contains('PL3001'),
+      );
+    });
+
     test('of a product category is a pair of arrows', () {
       expectClean(
         compileOne('''
