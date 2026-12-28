@@ -71,6 +71,11 @@ void main() {
     }, timeout: const Timeout(Duration(minutes: 10)));
 
     test('a no-op rebuild runs no Lean at all', () async {
+      // Twice: the first build of a fresh checkout finds benchmark 20's search
+      // script, and the second compiles the module that replays it. A test
+      // before this one may have done so, but not where it runs in another
+      // shard.
+      await run(['build', 'example/benchmark']);
       await run(['build', 'example/benchmark']);
       final watch = Stopwatch()..start();
       final (_, out) = await run(['build', 'example/benchmark']);
