@@ -96,6 +96,75 @@ void main() {
     });
   });
 
+  group('what a term holds (0.149.0)', () {
+    const f = IrConst(ConstRef('M', 'f'));
+    // `match s with | p, q => f(p, q, i)`, `q`'s type mentioning `p` and [i]
+    // counted from inside the arm.
+    IrTerm matching(int i) => IrMatch(
+      [x],
+      [
+        IrMatchArm(
+          [
+            const IrBinder('p', nat),
+            const IrBinder('q', IrApp(f, IrBVar(0, 'p'))),
+          ],
+          [
+            mkApps(f, const [IrBVar(1, 'p'), IrBVar(0, 'q')]),
+          ],
+          mkApps(f, [
+            const IrBVar(1, 'p'),
+            const IrBVar(0, 'q'),
+            IrBVar(i, 'i'),
+          ]),
+        ),
+      ],
+      nat,
+    );
+
+    test('its loose variables, metavariables and free variables', () {
+      expect(nat.looseBound, 0);
+      expect(const IrBVar(2, 'a').looseBound, 3);
+      // Bound by the λ, and one outside it.
+      expect(const IrLam(IrBinder('a', nat), IrBVar(0, 'a')).looseBound, 0);
+      expect(const IrLam(IrBinder('a', nat), IrBVar(2, 'b')).looseBound, 2);
+      // A binder's type is outside the binder, a bound of `∈` too.
+      expect(
+        const IrLam(IrBinder('a', IrBVar(0, 'α')), IrBVar(0, 'a')).looseBound,
+        1,
+      );
+      expect(matching(1).looseBound, 0);
+      expect(matching(4).looseBound, 3);
+      expect(matching(1).holdsFVar, isTrue);
+      expect(matching(1).holdsMVar, isFalse);
+      // The same of an application that keeps it and of a `const` one.
+      const parts = [IrMVar(0), x, IrBVar(1, 'a')];
+      for (final t in [
+        mkApps(f, parts),
+        const IrApp(IrApp(IrApp(f, IrMVar(0)), x), IrBVar(1, 'a')),
+      ]) {
+        expect(t.holdsMVar, isTrue);
+        expect(t.holdsFVar, isTrue);
+        expect(t.looseBound, 2);
+      }
+    });
+
+    test('a term nothing is replaced in stays the same object', () {
+      final closed = mkApps(f, [nat, IrNatLit(BigInt.one, nat)]);
+      final body = add(closed, const IrBVar(0, 'a'));
+      final result = instantiate(body, y) as IrBinary;
+      expect(result.left, same(closed));
+      expect(result.right, y);
+      expect(transformTerm(matching(1), (_, _) => null), isA<IrMatch>());
+      final set = IrSetLit(nat, [x]);
+      expect(transformTerm(set, (_, _) => null), same(set));
+      // One part replaced: built again, the others kept.
+      final pair = IrTuple([closed, x]);
+      final changed = abstractFVar(pair, x.id) as IrTuple;
+      expect(changed, IrTuple([closed, const IrBVar(0, 'x')]));
+      expect(changed.elements.first, same(closed));
+    });
+  });
+
   group('canonical form', () {
     test('context hoisting: hypotheses become implications', () {
       final closed = Canonical.closeTelescope(

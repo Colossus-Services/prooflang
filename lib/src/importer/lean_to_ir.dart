@@ -109,15 +109,37 @@ final class ImportedModule {
     statedImplicits: statedImplicits,
   );
 
+  /// This module's externs and definitions alone (since 0.149.0). None of them
+  /// mentions a theorem, so each reads back here as it does beside them, in a
+  /// fraction of the time: what a bulk import checks while it settles which
+  /// externs keep their unfoldings.
+  ImportedModule withoutTheorems() => ImportedModule(
+    module: module,
+    externs: externs,
+    definitions: definitions,
+    theorems: const [],
+    hashes: hashes,
+    problems: problems,
+    origins: origins,
+    leanImports: leanImports,
+    reducible: reducible,
+    statedImplicits: statedImplicits,
+  );
+
   /// This module with the proofs named in [names] left to Lean in every
   /// unfolding that cites one (since 0.148.0): `_` in its place, a hole. What a
   /// bulk import keeps of an unfolding whose proof does not read back
   /// (`Over.post`'s `Over.post._proof_5`): which proof it is does not matter,
   /// and before, the whole unfolding went. The proofs' own externs go where
   /// nothing else mentions them. [names] are proofs' only
-  /// ([proofExterns]): the elaborator refuses `_` for anything else.
-  ImportedModule leavingProofs(Set<String> names) {
+  /// ([proofExterns]): the elaborator refuses `_` for anything else. With
+  /// [within] (since 0.149.0), only in the unfoldings of the externs it names:
+  /// those whose use of a proof does not read back, where the proof does. A λ
+  /// giving such a proof is one itself, of a `∀`, and is left whole (since
+  /// 0.149.0): `_` stands for an argument, not for a λ's body.
+  ImportedModule leavingProofs(Set<String> names, {Set<String>? within}) {
     bool isLeft(IrTerm t) {
+      if (t is IrLam) return isLeft(t.body);
       final (head, _) = appSpine(t);
       return head is IrConst &&
           head.ref.module == module &&
@@ -126,7 +148,8 @@ final class ImportedModule {
 
     final withHoles = [
       for (final e in externs)
-        if (e.value case final value?)
+        if (e.value case final value?
+            when within == null || within.contains(e.ref.name))
           e.withValue(
             transformTerm(value, (t, _) => isLeft(t) ? const IrHole() : null),
           )
@@ -737,7 +760,11 @@ final class LeanToIr {
         // [_statedLevelParams]: `Cardinal.aleph0.{u} : Cardinal.{u}`), which
         // only an extern declares; since 0.147.0 also where only some use
         // must ([_usedUnfixedResolved]: `Function.Surjective Ordinal.pred`).
+        // So is an irreducible one (since 0.149.0,
+        // `Algebra.TensorProduct.mul`): Lean does not unfold the constant, so
+        // it took no theorem about a copy for the one about the constant.
         final asExtern =
+            d.irreducible ||
             opaqueDefinitions.contains(d.name) ||
             instanceKeyed.contains(d.name) ||
             (knownLevelParams == null &&
@@ -2522,7 +2549,8 @@ final class LeanToIr {
   /// 0.100.0), and category theory's (since 0.144.0; those of equivalences,
   /// adjunctions, limits and arrows of cones and comma objects since
   /// 0.145.0; monoid objects, and the arrows of these and of lax monoidal
-  /// functors, since 0.147.0). The exporter's `structureLiterals`
+  /// functors, since 0.147.0; these functors, and a type bundled with its
+  /// structure, since 0.149.0). The exporter's `structureLiterals`
   /// (`ProofLangExport.lean`) lists the same.
   static const _structureLiterals = {
     'Equiv.mk': 6,
@@ -2546,7 +2574,32 @@ final class LeanToIr {
     'CategoryTheory.Mon.Hom.mk': 7,
     'CategoryTheory.AddMon.Hom.mk': 7,
     'CategoryTheory.LaxMonoidalFunctor.Hom.mk': 10,
+    'CategoryTheory.LaxMonoidalFunctor.mk': 8,
+    'CategoryTheory.Bundled.mk': 3,
   };
+
+  /// Whether [lean] is a definition whose value is a structure written out
+  /// ([_structureLiterals]), or an application of one that is
+  /// (`uliftCoyoneda`, a `Functor.comp`; since 0.149.0). An unfolding may add
+  /// such a definition of category theory to the externs (`coyoneda`, which is
+  /// `yoneda.flip`, adds `Functor.flip`): the checker reduces what is applied
+  /// to it only through both. For [_newExtern].
+  bool _givesStructure(String lean) {
+    var name = lean;
+    // A definition's head is one Lean had before it, so this ends.
+    while (name.startsWith('CategoryTheory.')) {
+      var body = export.constants[name]?.value;
+      while (body is LeanLam) {
+        body = body.body;
+      }
+      if (body == null) return false;
+      final (head, args) = _leanSpine(body);
+      if (head is! LeanConst) return false;
+      if (_structureLiterals[head.name] == args.length) return true;
+      name = head.name;
+    }
+    return false;
+  }
 
   /// Set while [_unfolding] converts a structure written out (one of
   /// [_structureLiterals] applied to all its arguments; the exporter's
@@ -3065,8 +3118,11 @@ final class LeanToIr {
     // their types mention (`Function.LeftInverse`); [convert] then computes
     // their own unfoldings in turn, as for the externs there before. A
     // refused unfolding removes them again ([_convertedUnfolding]).
+    // Since 0.149.0 any may add a definition of category theory that gives a
+    // structure ([_givesStructure]).
     final addable = switch (c?.kind) {
       'inductive' => true,
+      'definition' when _givesStructure(lean) => true,
       'constructor' || 'theorem' || 'definition' => _convertingStructureLiteral,
       _ => false,
     };
@@ -3216,17 +3272,25 @@ final class LeanToIr {
         return needed ? c.levelParams : const <String>[];
       }();
 
-  /// Whether a universe parameter of the class or proposition [c] is fixed by
-  /// no parameter but an instance's of a class that states its levels itself
-  /// (since 0.147.0): `WellPowered.{w, v, u} (C : Type u) [Category.{v} C]
-  /// [LocallySmall.{w} C] : Prop`. Lean's search looks for `LocallySmall.{?w}
-  /// C` and settles no `?w`, and the result, a sort, does not show it
-  /// ("stuck at solving universe constraint"). For [_statedLevelParams].
+  /// Whether a universe parameter of [c] is fixed by no parameter but an
+  /// instance's of a class that states its levels itself (since 0.147.0):
+  /// `WellPowered.{w, v, u} (C : Type u) [Category.{v} C] [LocallySmall.{w} C]
+  /// : Prop`. Lean's search looks for `LocallySmall.{?w} C` and settles no
+  /// `?w`, and the result, a sort, does not show it ("stuck at solving
+  /// universe constraint").
+  ///
+  /// Since 0.149.0 also where the result is no sort, whether or not it shows
+  /// the level: `FunctorToTypes.shrink.{w} F [Small.{w} F] : C ⥤ Type w`. Lean
+  /// searches before it compares the result's type, so with two such instances
+  /// at hand it takes the last (`shrink.{w} F ⋙ uliftFunctor ≅ shrink.{max w
+  /// w''} F`). There only for a class of propositions, of which one type may
+  /// have an instance at each level: the levels of a structure on it, its
+  /// `Category.{v}`, come with it. For [_statedLevelParams].
   bool _onlySearchFixesLevel(LeanDecl c) {
     final result = _leanPiBody(c.type);
-    if (result is! LeanSort) return false;
     final fixed = <String>{};
-    _collectLevelParams(result, fixed, constants: true);
+    // A type's own level (`Shrink.{w} α : Type w`) its place gives first.
+    if (result is LeanSort) _collectLevelParams(result, fixed, constants: true);
     for (var t = c.type; t is LeanPi; t = t.body) {
       final (head, arguments) = _leanSpine(t.type);
       final declared = head is LeanConst ? export.constants[head.name] : null;
@@ -3234,6 +3298,7 @@ final class LeanToIr {
           t.info == LeanBinderInfo.instImplicit &&
           declared != null &&
           declared.name != c.name &&
+          (result is LeanSort || _isPropClassNamed(declared.name)) &&
           _statedLevelParams(declared).isNotEmpty;
       for (final e in searched ? arguments : [t.type]) {
         _collectLevelParams(e, fixed, constants: true, solvable: true);
@@ -3721,7 +3786,7 @@ final class LeanToIr {
     if (head is! LeanConst) {
       var t = _term(head, s);
       for (final a in args) {
-        t = IrApp(t, _term(a, s));
+        t = IrApp.indexed(t, _term(a, s));
       }
       return t;
     }
@@ -3860,7 +3925,7 @@ final class LeanToIr {
           args.length > arity) {
         IrTerm t = IrBinary(op, arg(arity - 2), arg(arity - 1));
         for (var i = arity; i < args.length; i++) {
-          t = IrApp(t, arg(i));
+          t = IrApp.indexed(t, arg(i));
         }
         return t;
       }
@@ -4173,7 +4238,7 @@ final class LeanToIr {
       }
       IrTerm access = IrProj(owner, field, _term(target, s));
       for (final a in args.skip(numParams + 1)) {
-        access = IrApp(access, _term(a, s));
+        access = IrApp.indexed(access, _term(a, s));
       }
       return access;
     }
@@ -4255,7 +4320,7 @@ final class LeanToIr {
       if (hole && !(implicitInstances[i] ?? false)) {
         _refuseClassicalInstance(head.name, explicit[i]);
       }
-      fn = IrApp(
+      fn = IrApp.indexed(
         fn,
         hole
             ? const IrHole()
@@ -5370,7 +5435,7 @@ final class LeanToIr {
       final hole =
           irInfos[j] == BinderInfo.instance && !stated.contains(kept[j]);
       if (hole) _refuseClassicalInstance(head.name, args[kept[j]]);
-      fn = IrApp(fn, hole ? const IrHole() : _term(args[kept[j]], s));
+      fn = IrApp.indexed(fn, hole ? const IrHole() : _term(args[kept[j]], s));
     }
     return fn;
   }

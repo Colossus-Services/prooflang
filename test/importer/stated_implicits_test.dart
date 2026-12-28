@@ -135,6 +135,36 @@ extern Coe({F: Type(u)}, {M: Type(u)}, f: F, x: M) → M = Coe
       expect(outcome.imported.theorems, hasLength(1));
     });
 
+    test('a proof is left to Lean in the named unfoldings alone '
+        '(0.149.0)', () {
+      final m = asImported(
+        'extern Pair(n: ℕ, positive: n > 0) → Type = Pair\n\n'
+        'extern Positive → (3 > 0) = Three._proof_1\n\n'
+        'extern Three → Type = Three unfolds to Pair(3, Positive)\n\n'
+        'extern Third → Type = Third unfolds to Pair(3, Positive)\n\n'
+        'theorem plain(p: Three, q: Third): p = p\n',
+      );
+      final source = importAndCheck(
+        m.leavingProofs({'Positive'}, within: {'Three'}),
+      ).source;
+      expect(source, contains('= Three unfolds to Pair(3, _)'));
+      expect(source, contains('= Third unfolds to Pair(3, Positive)'));
+    });
+
+    test('a λ giving a proof is left to Lean whole (0.149.0)', () {
+      // `ConeMorphism.mk f (λ j ↦ …)`: a hole for the body alone is no
+      // argument, and was refused as an unknown name.
+      final m = asImported(
+        'extern Family(positive: (∀ n: ℕ: n + 1 > 0)) → Type = Family\n\n'
+        'extern Positive(n: ℕ) → (n + 1 > 0) = All._proof_1\n\n'
+        'extern All → Type = All unfolds to Family(λ n: ℕ ↦ Positive(n))\n\n'
+        'theorem plain(p: All): p = p\n',
+      );
+      final outcome = importAndCheck(m.leavingProofs({'Positive'}));
+      expect(outcome.source, contains('= All unfolds to Family(_)'));
+      expect(outcome.ok, isTrue, reason: outcome.source);
+    });
+
     test('names only the constants whose arguments differ', () {
       final outcome = checkDroppingMismatches(
         asImported(

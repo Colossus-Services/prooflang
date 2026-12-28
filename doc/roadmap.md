@@ -1378,6 +1378,22 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - The generated Lean names the category an arrow's function is taken at. An
   instance of a class by its abbreviation is stated where search misses it.
 
+**Done in 0.149.0:**
+- The 645th to 824th modules, of algebra, analysis, topology, order and measure
+  theory, 15 of them of `CategoryTheory`: 81145 theorems across 824 modules,
+  12181 more, 424 of them in the earlier modules, and 2112 definitions, 451
+  more.
+- η for functors and pairs, the arrows of an opposite category, and `(F ⋙ G).op`
+  as `F.op ⋙ G.op`. The order of `Fin n` is the one of the values.
+- An unfolding that does not read back is tried with its implicit arguments
+  named and with its proofs left to Lean, after what it mentions is settled. A
+  definition only an unfolding mentions is imported with it.
+- A module's own irreducible definition is the Lean constant.
+- The generated Lean gives an argument that takes an instance first as `@h`, and
+  states the type of an inverse at a type synonym, and a level of a function
+  that only an instance fixes.
+- Terms are shared where a substitution leaves them unchanged.
+
 **Remaining:**
 - an extern whose body takes an abstracted proof (`._proof_1`) as a whole
   instance stays opaque: the import cannot tell one that search finds
@@ -1387,13 +1403,14 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   because they apply a property of ring homomorphisms to types it leaves
   implicit, for which ProofLang has no spelling where no explicit argument
   follows
-- 1508 declarations of the 57 category theory modules are refused, most as
-  they do not read back with the same meaning. Causes seen: two composed
-  functors that are equal (`(F ⋙ G).op = F.op ⋙ G.op`), which takes more
-  unfolding than the checker does, arrows it does not read
-  (`Equivalence.Hom`, those of an `InducedCategory`, the 2-arrows of `Cat`),
-  and an implicit argument read back in a reduced form (`X` where Lean has
-  `(Over.mk f).left`)
+- 1334 declarations of the 72 category theory modules are refused, most as
+  they do not read back with the same meaning. Causes seen: a definition whose
+  body matches on constructors in a structure's field, which has no unfolding
+  (`Fork.ofι`, `multispan`, `parallelPairObj`, `Discrete.functor`), arrows the
+  checker does not read (`Equivalence.Hom`, those of an `InducedCategory`, the
+  2-arrows of `Cat`), tensor products of monoid objects and what is built on
+  them (`Functor.mapMon`, `Mon.mkIso'`), and an implicit argument read back in a
+  reduced form (`X` where Lean has `(Over.mk f).left`)
 - a value of `forget₂`, a functor from one concrete category to another, is not
   seen through, nor are the elements of a module with its scalars restricted
   (`ModuleCat.ChangeOfRings`, 57 refused)

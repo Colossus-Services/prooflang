@@ -179,6 +179,7 @@ final class MetaContext {
         return v == null ? t : instantiate(v);
       }
       if (t is IrApp) {
+        if (!t.holdsMVar) return t;
         final (head, args) = appSpine(t);
         if (head is IrMVar && _assignments[head.id] != null) {
           return _headBeta(instantiate(head), [
@@ -565,7 +566,7 @@ final class Unifier {
           t = t.arg;
           continue;
         }
-        if (!identical(fn, t.fn)) t = IrApp(fn, t.arg, span: t.span);
+        if (!identical(fn, t.fn)) t = IrApp.indexed(fn, t.arg, span: t.span);
       }
       return t;
     }
@@ -809,6 +810,17 @@ final class Unifier {
     // A type of one element has no two different ones (since 0.147.0).
     if (!flex) {
       if (_onlyElementsMeet(x, y)) return true;
+      meta.rollback(mark);
+    }
+    // Structures equal field by field, and an opposite category's arrows (since
+    // 0.149.0). Each reads what it unfolds from the budget, given back where
+    // the two are of no such form.
+    if (!flex) {
+      if (_functorsMeet(x, y) || _pairsMeet(x, y)) return true;
+      meta.rollback(mark);
+      if (_oppositeArrowsMeet(x, y) || _oppositeArrowsMeet(y, x)) return true;
+      meta.rollback(mark);
+      if (_finOrderMeets(x, y) || _finOrderMeets(y, x)) return true;
       meta.rollback(mark);
     }
     if (!flex && viaMembership()) return true;
@@ -1267,7 +1279,7 @@ final class Unifier {
   }
 
   /// The number type of a cast's operand [t], as far as its form tells it;
-  /// null otherwise. For [_castOperandsDiffer].
+  /// null otherwise. For [_castOperandsDiffer] and [_finOrderMeets].
   IrTerm? _castOperandType(IrTerm t) {
     final type = switch (t) {
       IrMVar(:final id) => meta.typeOf(id),
@@ -2261,6 +2273,22 @@ final class Unifier {
         }
         return true;
       case (final IrApp a, final IrApp b):
+        // A constant applied is compared with another argument by argument
+        // (since 0.149.0), not each without its last ones: `op X` meets
+        // `F.op.obj Y` only once a whole side unfolds ([_unfoldAndRetry]), and
+        // unfolding what was left of them spent the budget that needs.
+        final (f, fArgs) = appSpine(a);
+        final (g, gArgs) = appSpine(b);
+        if (f is IrConst && g is IrConst) {
+          if (f.ref != g.ref) return false;
+          if (fArgs.length == gArgs.length) {
+            if (!_structural(f, g)) return false;
+            for (var i = 0; i < fArgs.length; i++) {
+              if (!unify(fArgs[i], gArgs[i])) return false;
+            }
+            return true;
+          }
+        }
         return unify(a.fn, b.fn) && unify(a.arg, b.arg);
       case (final IrPi a, final IrPi b):
         return unify(a.binder.type, b.binder.type) &&
@@ -2627,6 +2655,193 @@ final class Unifier {
     return other != null && unify(type, other);
   }
 
+  /// Whether functors [x] and [y] are equal by Lean's η for structures (since
+  /// 0.149.0): one unfolds to `Functor.mk obj map …`, the other to none, and
+  /// `obj` and `map` are the other's own. `F ⋙ 𝟭 D` is `F`, and an object over
+  /// `X` along the one is one along the other. Both parts are compared: two
+  /// functors may agree on objects alone. (Two written out are compared as any
+  /// structure is, [_structuresMeet].) Neither mentions what is still to
+  /// solve: its projection would be a guess. For [_unify].
+  bool _functorsMeet(IrTerm x, IrTerm y) {
+    if (_hasUnsolved(x) || _hasUnsolved(y)) return false;
+    final budget = _unfoldingsLeft;
+    // [t]'s constructor and its arguments, where it is a functor written out:
+    // {C} [Category C] {D} [Category D] (obj) (map) and two laws.
+    (IrConst, List<IrTerm>)? written(IrTerm t) {
+      final before = _unfoldingsLeft;
+      final (head, args) = appSpine(_headUnfolded(t));
+      if (head is IrConst &&
+          args.length == 8 &&
+          leanNameOf?.call(head.ref) == 'CategoryTheory.Functor.mk') {
+        return (head, args);
+      }
+      _unfoldingsLeft = before;
+      return null;
+    }
+
+    final left = written(x);
+    final right = written(y);
+    if ((left == null) == (right == null)) {
+      _unfoldingsLeft = budget;
+      return false;
+    }
+    final (constructor, args) = (left ?? right)!;
+    final other = left == null ? x : y;
+    IrTerm? partOf(String name) {
+      final projection = siblingNamed?.call(constructor.ref, name);
+      return projection == null
+          ? null
+          : mkApps(IrConst(projection), [...args.take(4), other]);
+    }
+
+    final objects = partOf(_functorObj);
+    final arrows = partOf('CategoryTheory.Functor.map');
+    return objects != null &&
+        arrows != null &&
+        _unify(args[4], objects) &&
+        _unify(args[5], arrows);
+  }
+
+  /// Whether [x] and [y] are one pair by Lean's η for structures (since
+  /// 0.149.0): one is written out, `(a, b)`, the other is not, and `a` and `b`
+  /// are its components (`(p.1, p.2)` is `p`). Neither mentions what is still
+  /// to solve. For [_unify].
+  bool _pairsMeet(IrTerm x, IrTerm y) {
+    // A pair literal's components, or those of Lean's `Prod.mk`:
+    // {α} {β} (fst) (snd).
+    (IrTerm, IrTerm)? written(IrTerm t) {
+      if (t case IrTuple(elements: [final first, final second])) {
+        return (first, second);
+      }
+      final (head, args) = appSpine(t);
+      return head is IrConst &&
+              args.length == 4 &&
+              leanNameOf?.call(head.ref) == 'Prod.mk'
+          ? (args[2], args[3])
+          : null;
+    }
+
+    final left = written(x);
+    final right = written(y);
+    if ((left == null) == (right == null)) return false;
+    if (_hasUnsolved(x) || _hasUnsolved(y)) return false;
+    final (first, second) = (left ?? right)!;
+    final other = left == null ? x : y;
+    final type = typeOfTerm?.call(other);
+    final product = type == null ? null : whnf(type);
+    if (product is! IrBinary || product.op != IrBinaryOp.prod) return false;
+    IrTerm component(ConstRef projection) =>
+        mkApps(IrConst(projection), [product.left, product.right, other]);
+    return _unify(first, component(_fst)) && _unify(second, component(_snd));
+  }
+
+  /// Whether [x] and [y] are one arrow because of how an opposite category's
+  /// identities and compositions are defined (since 0.149.0,
+  /// [_underOppositeArrow]): `𝟙 (op X)` is `(𝟙 X).op`, and `(𝟙 (op X)).unop` is
+  /// `𝟙 X`. Called with the two both ways round. For [_unify].
+  bool _oppositeArrowsMeet(IrTerm x, IrTerm y) {
+    final (head, args) = appSpine(y);
+    if (head is! IrConst || args.isEmpty) return false;
+    // {V} [Quiver V] {X} {Y} (f), or what it unfolds to: {α} (f)
+    switch ((leanNameOf?.call(head.ref), args.length)) {
+      case ('Quiver.Hom.op', 5) || ('Opposite.op', 2):
+        final under = _underOppositeArrow(x);
+        return under != null && _unify(under, args.last);
+      case ('Quiver.Hom.unop', 5) || ('Opposite.unop', 2):
+        final under = _underOppositeArrow(_headUnfolded(args.last));
+        return under != null && _unify(x, under);
+      default:
+        return false;
+    }
+  }
+
+  /// The arrow that [arrow], an identity or a composition in an opposite
+  /// category, is the `op` of, else null (since 0.149.0). Mathlib's
+  /// `CategoryStruct.opposite` defines `𝟙 X` as `(𝟙 (unop X)).op` and `f ≫ g`
+  /// as `(g.unop ≫ f.unop).op`. Only at Mathlib's own instance ([_isCategory]).
+  /// For [_oppositeArrowsMeet].
+  IrTerm? _underOppositeArrow(IrTerm arrow) {
+    final lean = leanNameOf;
+    if (lean == null) return null;
+    // {obj} [CategoryStruct obj] (X), or … {X} {Y} {Z} (f) (g)
+    final (head, args) = appSpine(arrow);
+    if (head is! IrConst || args.length < 3) return null;
+    final name = lean(head.ref);
+    final isIdentity =
+        name == 'CategoryTheory.CategoryStruct.id' && args.length == 3;
+    final isComposition =
+        name == 'CategoryTheory.CategoryStruct.comp' && args.length == 7;
+    if (!isIdentity && !isComposition) return null;
+    final (opposite, own) = appSpine(whnf(args[0]));
+    if (opposite is! IrConst ||
+        own.length != 1 ||
+        lean(opposite.ref) != _opposite ||
+        !_isCategory(args[1], args[0], _oppositeCategories)) {
+      return null;
+    }
+    final ends = [
+      for (final end in args.sublist(2, isIdentity ? 3 : 5))
+        ?_unopOf(opposite, own[0], end),
+    ];
+    if (ends.length != (isIdentity ? 1 : 3)) return null;
+    if (isIdentity) return mkApps(head, [own[0], const IrHole(), ends[0]]);
+    final unop = siblingNamed?.call(opposite.ref, 'Quiver.Hom.unop');
+    if (unop == null) return null;
+    // {V} [Quiver V] {X} {Y} (f), `X` and `Y` the opposite category's.
+    IrTerm unopArrow(int from, IrTerm f) => mkApps(IrConst(unop), [
+      own[0],
+      const IrHole(),
+      args[from],
+      args[from + 1],
+      f,
+    ]);
+    return mkApps(head, [
+      own[0],
+      const IrHole(),
+      ...ends.reversed,
+      unopArrow(3, args[6]),
+      unopArrow(2, args[5]),
+    ]);
+  }
+
+  /// Whether [atFin], an order between two elements of `Fin n`, is [atNat], the
+  /// same one between natural numbers (since 0.149.0): `Fin`'s order is its
+  /// values', by definition, so `Nat.le_add_right 1 1` proves `1 ≤ 2` in `Fin
+  /// 4`. Only between numerals below `n`, which are not reduced modulo it, and
+  /// elements written `⟨k, h⟩`. For [_unify].
+  bool _finOrderMeets(IrTerm atFin, IrTerm atNat) {
+    if (atFin is! IrBinary ||
+        atNat is! IrBinary ||
+        atFin.op != atNat.op ||
+        !atFin.op.isOrder) {
+      return false;
+    }
+    IrTerm? valueOf(IrTerm t) {
+      final element = whnf(t);
+      if (element case IrNatLit(:final value, :final type)) {
+        final (head, args) = appSpine(whnf(type));
+        if (head is! IrConst || args.length != 1) return null;
+        if (leanNameOf?.call(head.ref) != 'Fin') return null;
+        final bound = _natValue(args[0]);
+        return bound != null && value < bound ? IrNatLit(value, _nat) : null;
+      }
+      // {n} (val) (isLt)
+      final (head, args) = appSpine(element);
+      return head is IrConst &&
+              args.length == 3 &&
+              leanNameOf?.call(head.ref) == 'Fin.mk'
+          ? args[1]
+          : null;
+    }
+
+    final left = valueOf(atFin.left);
+    final right = left == null ? null : valueOf(atFin.right);
+    // The other side is of natural numbers, not of another `Fin`.
+    if (left == null || right == null) return false;
+    if (_castOperandType(meta.instantiate(atNat.left)) != _nat) return false;
+    return _unify(left, atNat.left) && _unify(right, atNat.right);
+  }
+
   /// Whether [type] is `PUnit`, or `Discrete` of such. For
   /// [_onlyElementsMeet].
   bool _hasOneElement(IrTerm type) {
@@ -2816,34 +3031,42 @@ final class Unifier {
     if (opposite is! IrConst ||
         own.length != 1 ||
         leanNameOf?.call(opposite.ref) != _opposite ||
-        !_isCategory(args[1], args[0], const {
-          'Quiver.opposite',
-          'CategoryTheory.CategoryStruct.opposite',
-          'CategoryTheory.Category.opposite',
-        })) {
+        !_isCategory(args[1], args[0], _oppositeCategories)) {
       return null;
     }
-    IrTerm? unop(IrTerm end) {
-      final (head, endArgs) = appSpine(whnf(end));
-      if (head is IrConst &&
-          endArgs.length == 2 &&
-          leanNameOf?.call(head.ref) == 'Opposite.op') {
-        return endArgs[1];
-      }
-      final projection = siblingNamed?.call(opposite.ref, 'Opposite.unop');
-      return projection == null
-          ? null
-          : mkApps(IrConst(projection), [own[0], end]);
-    }
-
-    final from = unop(args[3]);
-    final to = unop(args[2]);
+    final from = _unopOf(opposite, own[0], args[3]);
+    final to = _unopOf(opposite, own[0], args[2]);
     if (from == null || to == null) return null;
     return IrApp(
       opposite,
       mkApps(hom, [own[0], const IrHole(), from, to]),
       span: arrow.span,
     );
+  }
+
+  /// The instances of the arrows of an opposite category, by Lean name. For
+  /// [_oppositeArrow] and [_underOppositeArrow].
+  static const _oppositeCategories = {
+    'Quiver.opposite',
+    'CategoryTheory.CategoryStruct.opposite',
+    'CategoryTheory.Category.opposite',
+  };
+
+  /// `unop` of [end], an object of [opposite] (Lean's `Opposite`) over
+  /// [objects]: `A` for `op A`, else the projection applied, the extern beside
+  /// `Opposite` ([siblingNamed]), or null where there is none. For
+  /// [_oppositeArrow] and [_underOppositeArrow].
+  IrTerm? _unopOf(IrConst opposite, IrTerm objects, IrTerm end) {
+    final (head, args) = appSpine(whnf(end));
+    if (head is IrConst &&
+        args.length == 2 &&
+        leanNameOf?.call(head.ref) == 'Opposite.op') {
+      return args[1];
+    }
+    final projection = siblingNamed?.call(opposite.ref, 'Opposite.unop');
+    return projection == null
+        ? null
+        : mkApps(IrConst(projection), [objects, end]);
   }
 
   /// [arrow] as `(p.1 ⟶ q.1) × (p.2 ⟶ q.2)` when it is `p ⟶ q` in Mathlib's
@@ -2978,7 +3201,7 @@ final class Unifier {
     }
     var unfolded = _atLevelsOf(head, unfolding);
     for (final a in args) {
-      unfolded = IrApp(unfolded, a, span: t.span);
+      unfolded = IrApp.indexed(unfolded, a, span: t.span);
     }
     return unfolded;
   }
@@ -3411,7 +3634,7 @@ final class Unifier {
       if (eta) {
         var g = head;
         for (final a in args.sublist(0, args.length - n)) {
-          g = IrApp(g, a);
+          g = IrApp.indexed(g, a);
         }
         if (!hasLooseBVars(g)) {
           meta.assign(mvar.id, g);

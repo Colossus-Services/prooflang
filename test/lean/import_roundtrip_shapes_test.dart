@@ -22,11 +22,11 @@ import 'roundtrip_suite.dart';
 /// checker does.
 void main() {
   roundTripSuite(const {
-    // 186 refused.
-    'Mathlib.CategoryTheory.Comma.Over.Basic': (theorems: 171, definitions: 30),
-    // 184 refused.
+    // 133 refused. 171 before 0.149.0.
+    'Mathlib.CategoryTheory.Comma.Over.Basic': (theorems: 208, definitions: 32),
+    // 105 refused. 184 before 0.149.0.
     'Mathlib.CategoryTheory.Comma.StructuredArrow.Basic': (
-      theorems: 184,
+      theorems: 256,
       definitions: 26,
     ),
     // 103 refused. 79 before 0.148.0.
@@ -43,11 +43,11 @@ void main() {
       theorems: 104,
       definitions: 3,
     ),
-    // 5 refused. 105 before 0.148.0.
-    'Mathlib.CategoryTheory.Limits.Final': (theorems: 106, definitions: 13),
-    // 14 refused. 96 before 0.148.0.
+    // 1 refused. 105 before 0.148.0, 106 before 0.149.0.
+    'Mathlib.CategoryTheory.Limits.Final': (theorems: 108, definitions: 16),
+    // 4 refused. 96 before 0.148.0, 98 before 0.149.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Pullback.HasPullback': (
-      theorems: 98,
+      theorems: 108,
       definitions: 2,
     ),
     // 4 refused.
@@ -60,9 +60,9 @@ void main() {
       theorems: 90,
       definitions: 0,
     ),
-    // 12 refused. 119 before 0.148.0.
+    // 8 refused. 119 before 0.148.0, 129 before 0.149.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Kernels': (
-      theorems: 129,
+      theorems: 133,
       definitions: 4,
     ),
     // 78 refused. 139 before 0.148.0.
@@ -75,19 +75,19 @@ void main() {
       theorems: 77,
       definitions: 0,
     ),
-    // 26 refused.
-    'Mathlib.CategoryTheory.Monoidal.Functor': (theorems: 234, definitions: 4),
-    // 4 refused.
+    // 22 refused. 234 before 0.149.0.
+    'Mathlib.CategoryTheory.Monoidal.Functor': (theorems: 238, definitions: 6),
+    // 2 refused. 70 before 0.149.0.
     'Mathlib.CategoryTheory.Monoidal.Closed.Basic': (
-      theorems: 70,
+      theorems: 72,
       definitions: 14,
     ),
-    // 29 refused.
+    // 27 refused. 174 before 0.149.0.
     'Mathlib.CategoryTheory.Monoidal.Cartesian.Basic': (
-      theorems: 174,
+      theorems: 176,
       definitions: 3,
     ),
-    // 128 refused.
-    'Mathlib.CategoryTheory.Monoidal.Mon': (theorems: 219, definitions: 6),
+    // 108 refused. 219 before 0.149.0.
+    'Mathlib.CategoryTheory.Monoidal.Mon': (theorems: 239, definitions: 6),
   });
 }

@@ -4156,7 +4156,7 @@ final class _ModuleElaborator {
   static IrTerm _apply(IrTerm fn, List<IrTerm> args, {SourceSpan? span}) {
     var term = fn;
     for (final a in args) {
-      term = IrApp(term, a, span: span);
+      term = IrApp.indexed(term, a, span: span);
     }
     return term;
   }
@@ -4961,7 +4961,7 @@ final class _ModuleElaborator {
     if (binders.isEmpty) return null;
     var body = shiftLooseBVars(term, binders.length);
     for (final (i, binder) in binders.indexed) {
-      body = IrApp(body, IrBVar(binders.length - 1 - i, binder.name));
+      body = IrApp.indexed(body, IrBVar(binders.length - 1 - i, binder.name));
     }
     var bodyType = own;
     for (final binder in binders.reversed) {
@@ -5644,7 +5644,7 @@ final class _ModuleElaborator {
               type.binder.info == BinderInfo.strictImplicit
           ? _meta.fresh(MVarOrigin.general, type.binder.type)
           : const IrHole();
-      term = IrApp(term, arg, span: term.span);
+      term = IrApp.indexed(term, arg, span: term.span);
       type = asFunction(_unifier.whnf(instantiate(type.body, arg)));
     }
     return (term: term, type: type);
@@ -6079,7 +6079,7 @@ final class _ModuleElaborator {
         // one is left to instance search, as at any use.
         arg = const IrHole();
       }
-      term = IrApp(term, arg, span: e.span);
+      term = IrApp.indexed(term, arg, span: e.span);
       // β-reduced where the parameter is applied (since 0.104.0), as an
       // explicit argument's is: a named family (`π := λ x ↦ β`) in a later
       // type's `π(j)` reads `β`, as Lean's term has it (`OrderHom.apply`'s
@@ -6267,7 +6267,7 @@ final class _ModuleElaborator {
           type: type.binder.type,
           slot: slot,
         ));
-        term = IrApp(term, slot, span: span);
+        term = IrApp.indexed(term, slot, span: span);
         _dropCodomainDependency(dependent, slot);
         type = instantiate(type.body, slot);
         _flushReadyInstances(from);
@@ -6275,7 +6275,7 @@ final class _ModuleElaborator {
       }
       final arg = _elab(args[i], expected: type.binder.type);
       _dropCodomainDependency(dependent, arg.term);
-      term = IrApp(term, arg.term, span: span);
+      term = IrApp.indexed(term, arg.term, span: span);
       // β-reduced where the parameter is applied (since 0.97.0), as
       // Lean's `instantiateForall`: a family argument (`P := λ x ↦ π(e(x))`)
       // in a later parameter's `P(a)` reads `π(e(a))`.
@@ -6338,7 +6338,7 @@ final class _ModuleElaborator {
       final arg = rest.binder.info == BinderInfo.implicit
           ? _meta.fresh(MVarOrigin.general, rest.binder.type)
           : const IrHole();
-      term = IrApp(term, arg, span: span);
+      term = IrApp.indexed(term, arg, span: span);
       type = instantiate(rest.body, arg);
       rest = _unifier.whnf(_meta.instantiate(type));
     }
@@ -7470,7 +7470,7 @@ final class _ModuleElaborator {
         );
       }
       final sub = _elabPattern(a, ty.binder.type);
-      term = IrApp(term, sub, span: source.span);
+      term = IrApp.indexed(term, sub, span: source.span);
       ty = _unifier.whnf(_meta.instantiate(instantiate(ty.body, sub)));
     }
     if (ty is IrPi) {

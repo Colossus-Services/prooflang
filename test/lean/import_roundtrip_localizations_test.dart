@@ -19,7 +19,7 @@ void main() {
     // 11 refused.
     'Mathlib.RingTheory.AdicCompletion.Algebra': (theorems: 28, definitions: 1),
     'Mathlib.RingTheory.Algebraic.Basic': (theorems: 94, definitions: 0),
-    // 4 refused.
+    // 3 refused.
     'Mathlib.RingTheory.ClassGroup.Basic': (theorems: 31, definitions: 1),
     'Mathlib.RingTheory.Coprime.Lemmas': (theorems: 41, definitions: 0),
     'Mathlib.RingTheory.DiscreteValuationRing.Basic': (

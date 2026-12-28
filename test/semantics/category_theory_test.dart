@@ -316,6 +316,195 @@ theorem t(C: Type(u), a: Category.{v, u}(C), X: C, Y: C, f: Hom(Obj(IdFunctor(C)
     });
   });
 
+  group('equal by definition, written otherwise (0.149.0):', () {
+    const composites =
+        '''
+$opposites
+extern oppositeCategory({C: Type(u)}, a: Category.{v, u}(C)) → Category.{v, u}(Opposite(C)) = CategoryTheory.Category.opposite from Mathlib.CategoryTheory.Opposites
+
+extern Then({C: Type(u₁)}, a: Category.{v₁, u₁}(C), {D: Type(u₂)}, a': Category.{v₂, u₂}(D), {E: Type(u₃)}, a'': Category.{v₃, u₃}(E), F: Functor(C, D), G: Functor(D, E)) → Functor(C, E) = CategoryTheory.Functor.comp from Mathlib.CategoryTheory.Functor.Basic unfolds to FunctorMk((λ X: C ↦ Obj(G, Obj(F, X))), (λ {x: C} ↦ λ {x': C} ↦ λ f: Hom(x, x') ↦ Map(G, Map(F, f))), _, _)
+
+extern OpFunctor({C: Type(u₁)}, a: Category.{v₁, u₁}(C), {D: Type(u₂)}, a': Category.{v₂, u₂}(D), F: Functor(C, D)) → Functor(Opposite(C), Opposite(D)) = CategoryTheory.Functor.op from Mathlib.CategoryTheory.Opposites unfolds to FunctorMk((λ X: Opposite(C) ↦ Op(Obj(F, Unop(X)))), (λ {x: Opposite(C)} ↦ λ {x': Opposite(C)} ↦ λ f: Hom(x, x') ↦ HomOp(Map(F, HomUnop(f)))), _, _)
+''';
+
+    // Whether a `P` of [given] is taken where one of [expected] is due, `P`
+    // being of a [type], with [locals] declared.
+    Compilation meeting(
+      String given,
+      String expected, {
+      required String type,
+      required String locals,
+    }) => compileOne(
+      '$composites\n'
+      'theorem t($locals, P: (z: $type) → Type, h: P($given), '
+      'k: (p: P($expected)) → ℕ): k(h) = 0\n',
+    );
+
+    group('functors', () {
+      const locals =
+          "C: Type(u₁), a: Category.{v₁, u₁}(C), D: Type(u₂), "
+          "a': Category.{v₂, u₂}(D), F: Functor(C, D), G: Functor(C, D)";
+      Compilation functors(String given, String expected) =>
+          meeting(given, expected, type: 'Functor(C, D)', locals: locals);
+
+      test('one composed with an identity is itself', () {
+        expectClean(functors('Then(F, IdFunctor(D))', 'F'));
+        expectClean(functors('F', 'Then(IdFunctor(C), F)'));
+      });
+
+      test('it is no other', () {
+        expect(
+          errorCodes(functors('Then(F, IdFunctor(D))', 'G')),
+          contains('PL3001'),
+        );
+      });
+
+      test('one that agrees on objects alone is another', () {
+        // `F`'s objects, and a map of arrows that need not be `F`'s.
+        String arrows(String name) =>
+            '$name: {X: C} → {Y: C} → (x: Hom(X, Y)) → '
+            'Hom(Obj(F, X), Obj(F, Y))';
+        const written = "FunctorMk((λ X: C ↦ Obj(F, X)), m, i, c)";
+        final c = compileOne(
+          '$composites\n'
+          'theorem t($locals, ${arrows('m')}, '
+          'i: (∀ X: C: m(Id(X)) = Id(Obj(F, X))), '
+          'c: (∀ {X: C}: ∀ {Y: C}: ∀ {Z: C}: ∀ f: Hom(X, Y): '
+          '∀ g: Hom(Y, Z): m(Comp(f, g)) = Comp(m(f), m(g))), '
+          'P: (z: Functor(C, D)) → Type, h: P($written), '
+          'k: (p: P(F)) → ℕ): k(h) = 0\n',
+        );
+        expect(errorCodes(c), ['PL3001']);
+      });
+
+      test("a composite's opposite is the opposites' composite", () {
+        // Its arrows are compared too: more unfoldings than one comparison
+        // may make, when each constant's partial applications were tried.
+        const locals =
+            "C: Type(u₁), a: Category.{v₁, u₁}(C), D: Type(u₂), "
+            "a': Category.{v₂, u₂}(D), E: Type(u₃), "
+            "a'': Category.{v₃, u₃}(E), F: Functor(C, D), G: Functor(D, E)";
+        const type = 'Functor(Opposite(C), Opposite(E))';
+        expectClean(
+          meeting(
+            'OpFunctor(Then(F, G))',
+            'Then(OpFunctor(F), OpFunctor(G))',
+            type: type,
+            locals: locals,
+          ),
+        );
+        expect(
+          errorCodes(
+            meeting(
+              'OpFunctor(Then(F, G))',
+              'Then(OpFunctor(F), OpFunctor(H))',
+              type: type,
+              locals: '$locals, H: Functor(D, E)',
+            ),
+          ),
+          contains('PL3001'),
+        );
+      });
+    });
+
+    group('pairs', () {
+      Compilation pairs(String given, String expected) => meeting(
+        given,
+        expected,
+        type: 'A × B',
+        locals: 'A: Type(u), B: Type(v), x: A × B, y: A × B',
+      );
+
+      test('one rebuilt from its components is itself', () {
+        expectClean(pairs('(x.1, x.2)', 'x'));
+        expectClean(pairs('x', '(x.1, x.2)'));
+      });
+
+      test("one with another's component is another", () {
+        expect(errorCodes(pairs('(x.1, y.2)', 'x')), contains('PL3001'));
+        expect(errorCodes(pairs('(y.1, x.2)', 'x')), contains('PL3001'));
+      });
+    });
+
+    group('arrows of an opposite category', () {
+      const objects = 'C: Type(u), a: Category.{v, u}(C), X: C, Y: C, Z: C';
+
+      test('an identity is the opposite of one', () {
+        Compilation identities(String object) => meeting(
+          'Id(Op(X))',
+          'HomOp(Id($object))',
+          type: 'Hom(Op(X), Op(X))',
+          locals: '$objects, e: Hom(X, X)',
+        );
+        expectClean(identities('X'));
+        final other = meeting(
+          'Id(Op(X))',
+          'HomOp(e)',
+          type: 'Hom(Op(X), Op(X))',
+          locals: '$objects, e: Hom(X, X)',
+        );
+        expect(errorCodes(other), contains('PL3001'));
+      });
+
+      test('a composition is the opposite of one the other way', () {
+        Compilation compositions(String second) => meeting(
+          'Comp(HomOp(g), HomOp(f))',
+          'HomOp(Comp(f, $second))',
+          type: 'Hom(Op(Z), Op(X))',
+          locals: '$objects, f: Hom(X, Y), g: Hom(Y, Z), other: Hom(Y, Z)',
+        );
+        expectClean(compositions('g'));
+        expect(errorCodes(compositions('other')), contains('PL3001'));
+      });
+
+      test('an identity read back from the opposite is an identity', () {
+        Compilation identities(String expected) => meeting(
+          'HomUnop(Id(Op(X)))',
+          expected,
+          type: 'Hom(X, X)',
+          locals: '$objects, e: Hom(X, X)',
+        );
+        expectClean(identities('Id(X)'));
+        expect(errorCodes(identities('e')), contains('PL3001'));
+      });
+    });
+  });
+
+  group('the order of `Fin n` is the natural numbers\' (0.149.0)', () {
+    // A proof of [given] where one of [expected] is due.
+    Compilation orders(String given, String expected) => compileOne('''
+extern Fin(n: ℕ) → Type = Fin from Init.Prelude
+
+extern FinMk({n: ℕ}, val ∈ ℕ, isLt: val < n) → Fin(n) = Fin.mk from Init.Prelude
+
+extern instLEFin({n: ℕ}) → LE(Fin(n)) = instLEFin from Init.Prelude
+
+theorem t(j ∈ ℕ, l: j < 4, h: $given, k: (p: $expected) → ℕ): k(h) = 0
+''');
+
+    test('between numerals below `n`', () {
+      // Of a stated type: a bare numeral's is settled after the comparison.
+      expectClean(orders('(1: ℕ) ≤ 2', '(1: Fin(4)) ≤ (2: Fin(4))'));
+      expectClean(orders('(1: ℕ) ≤ 1 + 1', '(1: Fin(4)) ≤ (2: Fin(4))'));
+    });
+
+    test('and elements written out', () {
+      expectClean(orders('j ≤ 2', 'FinMk(j, l) ≤ (2: Fin(4))'));
+    });
+
+    test('but not of other numbers, nor of one reduced modulo `n`', () {
+      expect(
+        errorCodes(orders('(1: ℕ) ≤ 3', '(1: Fin(4)) ≤ (2: Fin(4))')),
+        contains('PL3001'),
+      );
+      // `5` is `1` in `Fin 4`.
+      expect(
+        errorCodes(orders('(2: ℕ) ≤ 5', '(2: Fin(4)) ≤ (5: Fin(4))')),
+        contains('PL3001'),
+      );
+    });
+  });
+
   group('a projection of a field that is a function', () {
     test('takes the field\'s arguments after the structure', () {
       final c = compileOne(categories);

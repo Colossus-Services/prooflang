@@ -448,7 +448,29 @@ The steps:
      (`Over.post._proof_5`) does not read back, `_` takes its place in what
      unfolds to it. Before, the whole unfolding was dropped, and what needed it
      refused. Such an unfolding is checked as `(rfl : … = …)`: Lean fills no
-     hole of a statement it is to prove, but does those of an ascription.
+     hole of a statement it is to prove, but does those of an ascription. Since
+     0.149.0 `_` is also tried where the proof does read back but the unfolding
+     that cites it does not (`Functor.mapMon`, given a `∀` where a Π is
+     expected), after naming the unfolding's implicit arguments.
+   - **What an unfolding needs** (since 0.149.0). An extern of category theory
+     may unfold to a definition no declaration mentions, which is then imported
+     too, when that definition gives a structure: `coyoneda` is `yoneda.flip`,
+     so `Functor.flip` comes with it. The exporter sends the bodies of category
+     theory's definitions up to a larger size (30000 characters of JSON, and
+     300000 for a structure written out). A definition that does not read back
+     is settled before an extern loses its unfolding for mentioning it.
+   - **Irreducible definitions** (since 0.149.0) of the module itself are
+     imported as externs. Lean does not unfold the constant
+     (`Algebra.TensorProduct.mul`), so a theorem about a copy of it is not one
+     about the constant, and Lean rejected the proof that cites Mathlib's.
+   - **An argument that takes an instance first** (since 0.149.0) is written
+     `@h`, and a λ `@(fun (x : DecidableEq ι) => …)` (without the `@` where the
+     λ is itself applied, which Lean does not take). A law such as
+     `MultilinearMap.mk`'s is `∀ [DecidableEq ι], …`, and Lean reads a bare `h`
+     there as `h` at an instance it searches for.
+   - **An inverse at a type synonym** (since 0.149.0) states its type where
+     every argument is written: `(Inv.inv z : Circle)`, which Lean otherwise
+     reads at the subtype that `Circle` unfolds to.
    - **Concrete categories** (since 0.148.0). `ConcreteCategory.hom` and the
      like are written with every argument but those that searching for a later
      instance gives (`@ConcreteCategory.hom GrpCat _ (fun X Y => …) _ _ _ X Y
@@ -475,8 +497,11 @@ The steps:
      but not where one of its parameters states a level (since 0.143.0):
      Lean takes that one from the argument. A proposition whose level only an
      instance fixes states it (since 0.147.0: `WellPowered.{w} C`, by
-     `[LocallySmall.{w} C]`), as Lean's search does not solve for one. A
-     module's own definition is imported as an extern where some use of it must
+     `[LocallySmall.{w} C]`), as Lean's search does not solve for one. So does
+     a function whose result shows that level (since 0.149.0:
+     `FunctorToTypes.shrink.{w} F`, by `[Small.{w} F]`): of two such instances
+     Lean takes the last, before it compares the result. A module's own
+     definition is imported as an extern where some use of it must
      state a level (since 0.147.0: `Function.Surjective Ordinal.pred`), which a
      ProofLang definition cannot declare.
    - **`let`** (since 0.5.0) converts by substituting its value, which is

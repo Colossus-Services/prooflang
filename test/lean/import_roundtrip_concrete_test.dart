@@ -26,16 +26,16 @@ void main() {
       theorems: 28,
       definitions: 0,
     ),
-    // 20 refused.
+    // 12 refused.
     'Mathlib.Algebra.Category.MonCat.Basic': (theorems: 130, definitions: 8),
     // 5 refused.
     'Mathlib.Algebra.Category.Ring.Basic': (theorems: 100, definitions: 12),
     // 12 refused.
     'Mathlib.Algebra.Homology.Homotopy': (theorems: 87, definitions: 5),
     'Mathlib.Algebra.Homology.QuasiIso': (theorems: 42, definitions: 1),
-    // 10 refused.
+    // 1 refused. 161 before 0.149.0.
     'Mathlib.Algebra.Homology.ShortComplex.HomologicalComplex': (
-      theorems: 161,
+      theorems: 168,
       definitions: 8,
     ),
     // 17 refused.
@@ -45,33 +45,34 @@ void main() {
     ),
     // 1 refused.
     'Mathlib.AlgebraicGeometry.PullbackCarrier': (theorems: 49, definitions: 1),
-    // 8 refused.
+    // 7 refused. 91 before 0.149.0.
     'Mathlib.AlgebraicTopology.SimplexCategory.Basic': (
-      theorems: 91,
+      theorems: 92,
       definitions: 8,
     ),
-    // 66 refused.
+    // 16 refused. 122 before 0.149.0.
     'Mathlib.AlgebraicTopology.SimplicialObject.Basic': (
-      theorems: 122,
-      definitions: 21,
+      theorems: 172,
+      definitions: 25,
     ),
-    // 13 refused.
+    // 9 refused. 100 before 0.149.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.StdSimplex': (
-      theorems: 100,
-      definitions: 1,
+      theorems: 103,
+      definitions: 2,
     ),
     'Mathlib.CategoryTheory.Adjunction.Mates': (theorems: 42, definitions: 1),
-    // 57 refused, on natural transformations as the arrows of `Cat`'s arrows.
-    'Mathlib.CategoryTheory.Category.Cat': (theorems: 21, definitions: 1),
-    // 1 refused.
-    'Mathlib.CategoryTheory.Filtered.Final': (theorems: 48, definitions: 0),
+    // 55 refused, on natural transformations as the arrows of `Cat`'s arrows.
+    // 21 before 0.149.0.
+    'Mathlib.CategoryTheory.Category.Cat': (theorems: 22, definitions: 1),
+    // None refused. 48 before 0.149.0.
+    'Mathlib.CategoryTheory.Filtered.Final': (theorems: 49, definitions: 0),
     'Mathlib.CategoryTheory.Limits.Preserves.Basic': (
       theorems: 105,
       definitions: 4,
     ),
-    // 12 refused.
+    // 10 refused. 134 before 0.149.0.
     'Mathlib.CategoryTheory.Limits.Shapes.BinaryProducts.BinaryProducts': (
-      theorems: 134,
+      theorems: 136,
       definitions: 0,
     ),
     // 2 refused.
@@ -85,7 +86,7 @@ void main() {
     ),
     // 1 refused.
     'Mathlib.CategoryTheory.Shift.CommShift': (theorems: 78, definitions: 3),
-    // 25 refused.
+    // 24 refused.
     'Mathlib.CategoryTheory.Sites.Over': (theorems: 29, definitions: 1),
     'Mathlib.Topology.Category.TopCat.Basic': (theorems: 41, definitions: 3),
   });

@@ -260,6 +260,78 @@ void main() {
     expect(m.externs.where((e) => e.leanName == 'Swap._proof_1'), isEmpty);
   });
 
+  group(
+    'an unfolding may add a definition that gives a structure (0.149.0)',
+    () {
+      // `Outer α := inner α`, `inner` having `Swap`'s value under [inner] and
+      // nothing else mentioning it, as `coyoneda` is `yoneda.flip`.
+      ImportedModule through(String inner, {bool literal = true}) {
+        Map<String, Object?> outer(Object value) => app(c('Outer'), [value]);
+        return LeanToIr(
+          LeanExport.fromJson({
+            'version': 1,
+            'module': 'Foo',
+            'declarations': [
+              {
+                ...theorem,
+                'type': pi(
+                  'α',
+                  type0,
+                  app(
+                    {
+                      'k': 'const',
+                      'n': 'Eq',
+                      'ls': [one],
+                    },
+                    [
+                      app(c('Equiv'), [bvar(0), bvar(0)]),
+                      outer(bvar(0)),
+                      outer(bvar(0)),
+                    ],
+                  ),
+                ),
+              },
+            ],
+            'constants': [
+              equiv,
+              leftInverse,
+              mk,
+              proof,
+              other,
+              {...swap(literal: literal), 'name': inner},
+              decl(
+                'Outer',
+                'definition',
+                pi('α', type0, app(c('Equiv'), [bvar(0), bvar(0)])),
+                value: lam('α', type0, app(c(inner), [bvar(0)])),
+              ),
+            ],
+          }),
+          module: 'Imported',
+        ).convert();
+      }
+
+      bool unfolds(ImportedModule m, String lean) =>
+          m.externs.any((e) => e.leanName == lean && e.value != null);
+
+      test("of category theory's", () {
+        final m = through('CategoryTheory.swap');
+        expect(unfolds(m, 'Outer'), isTrue);
+        expect(unfolds(m, 'CategoryTheory.swap'), isTrue);
+        final outcome = importAndCheck(m);
+        expect(outcome.mismatches, isEmpty, reason: outcome.source);
+      });
+
+      test('no other, nor one that gives none', () {
+        expect(unfolds(through('Foo.swap'), 'Outer'), isFalse);
+        expect(
+          unfolds(through('CategoryTheory.swap', literal: false), 'Outer'),
+          isFalse,
+        );
+      });
+    },
+  );
+
   test('an extern only an unfolding needs is dropped unreported', () {
     final m = convert(literal: true);
     final proofExtern = m.externs.singleWhere(
