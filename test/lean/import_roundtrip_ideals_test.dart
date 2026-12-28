@@ -31,7 +31,7 @@ void main() {
     'Mathlib.RingTheory.Ideal.Maps': (theorems: 191, definitions: 2),
     // 1 refused.
     'Mathlib.RingTheory.Ideal.Quotient.Defs': (theorems: 21, definitions: 2),
-    // 2 refused. 15 before 0.146.0.
+    // 1 refused. 15 before 0.146.0.
     'Mathlib.RingTheory.Ideal.Quotient.Basic': (theorems: 19, definitions: 0),
     // 25 refused, most of them a quotient by an ideal of a quotient.
     'Mathlib.RingTheory.Ideal.Quotient.Operations': (

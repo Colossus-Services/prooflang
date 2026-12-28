@@ -21,20 +21,23 @@ void main() {
       theorems: 52,
       definitions: 1,
     ),
-    'Mathlib.CategoryTheory.Functor.Const': (theorems: 12, definitions: 0),
-    'Mathlib.CategoryTheory.Whiskering': (theorems: 75, definitions: 6),
-    // 23 refused. 122 before 0.145.0.
-    'Mathlib.CategoryTheory.Comma.Basic': (theorems: 153, definitions: 5),
+    // None refused. 12 before 0.148.0.
+    'Mathlib.CategoryTheory.Functor.Const': (theorems: 14, definitions: 0),
+    // 55 refused. 75 before 0.148.0.
+    'Mathlib.CategoryTheory.Whiskering': (theorems: 86, definitions: 7),
+    // 18 refused. 122 before 0.145.0, 153 before 0.148.0.
+    'Mathlib.CategoryTheory.Comma.Basic': (theorems: 158, definitions: 7),
     // 9 refused. 24 before 0.146.0, with `Arrow.left` and `right` each under
     // two names; 62 before 0.147.0.
     'Mathlib.CategoryTheory.Comma.Arrow': (theorems: 82, definitions: 9),
-    'Mathlib.CategoryTheory.Types.Basic': (theorems: 57, definitions: 5),
+    // 4 refused. 57 before 0.148.0.
+    'Mathlib.CategoryTheory.Types.Basic': (theorems: 63, definitions: 5),
     'Mathlib.CategoryTheory.Groupoid': (theorems: 23, definitions: 1),
     'Mathlib.CategoryTheory.Limits.IsLimit': (theorems: 100, definitions: 16),
     // 4 refused. 97 before 0.146.0, with `limit` and `colimit` as `Arrow`'s;
     // 160 before 0.147.0.
     'Mathlib.CategoryTheory.Limits.HasLimits': (theorems: 180, definitions: 27),
-    // 45 refused.
+    // 43 refused.
     'Mathlib.CategoryTheory.Limits.Shapes.Products': (
       theorems: 141,
       definitions: 8,

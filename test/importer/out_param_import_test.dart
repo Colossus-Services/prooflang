@@ -193,6 +193,72 @@ void main() {
     expectReadsBack(m);
   });
 
+  test("outParam in an instance binder makes a class's output no instance "
+      '(0.148.0)', () {
+    // `[_ : outParam (Foo.G α)]` once made `outParam` itself a class, so
+    // `{FC : outParam Type}` was one's instance, left to search, and read
+    // back as another term (`CategoryTheory.forget C`'s).
+    final g = decl('Foo.G', 'inductive', pi('α', type1, type1));
+    final tor = decl(
+      'Foo.Tor',
+      'inductive',
+      pi(
+        'α',
+        type1,
+        pi(
+          'inst',
+          marked('outParam', app(leanConst('Foo.G'), [bvar(0)])),
+          type1,
+          'instImplicit',
+        ),
+      ),
+    );
+    final forget = decl(
+      'Foo.forget',
+      'definition',
+      pi('FC', marked('outParam', type1), type1, 'implicit'),
+    );
+    final t = decl(
+      'Foo.t',
+      'theorem',
+      pi(
+        'α',
+        type1,
+        pi(
+          'i',
+          app(leanConst('Foo.G'), [bvar(0)]),
+          pi(
+            'x',
+            app(leanConst('Foo.Tor'), [bvar(1), bvar(0)]),
+            pi(
+              'y',
+              app(leanConst('Foo.forget'), [nat]),
+              app(leanConst('Eq'), [
+                app(leanConst('Foo.forget'), [nat]),
+                bvar(0),
+                bvar(0),
+              ]),
+            ),
+          ),
+          'instImplicit',
+        ),
+      ),
+    );
+    final m = convert([t], [g, tor, forget]);
+    expect(m.theorems, hasLength(1), reason: '${m.problems}');
+    final forgetful = m.externs.singleWhere((e) => e.leanName == 'Foo.forget');
+    expect(
+      appSpine(m.theorems.single.context.last.binder.type),
+      isA<(IrTerm, List<IrTerm>)>()
+          .having((s) => s.$1, 'head', IrConst(forgetful.ref))
+          .having((s) => s.$2, 'arguments', [Prelude.nat.term]),
+    );
+    // Its text names it, as nothing else gives it.
+    final outcome = checkDroppingMismatches(m, importAndCheck, bulk: true);
+    expect(outcome.ok, isTrue, reason: outcome.source);
+    expect(outcome.source, contains('FooForget{FC := ℕ}'));
+  });
+
   test('a later binder headed by a marked one is still a hypothesis', () {
     // `Foo.q {r : outParam (Nat → Nat → Prop)} (h : r 0 0) : Prop`, as
     // Mathlib's `RelHomClass.map_rel`'s `r`.

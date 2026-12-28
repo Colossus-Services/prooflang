@@ -25,9 +25,9 @@ void main() {
       theorems: 133,
       definitions: 0,
     ),
-    // 4 refused, which read back with another meaning.
+    // 3 refused, which read back with another meaning. 161 before 0.148.0.
     'Mathlib.Topology.Algebra.Module.ContinuousLinearMap.Basic': (
-      theorems: 161,
+      theorems: 162,
       definitions: 5,
     ),
     'Mathlib.Topology.Instances.ENNReal.Lemmas': (

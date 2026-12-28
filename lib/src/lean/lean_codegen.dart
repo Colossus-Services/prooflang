@@ -229,6 +229,12 @@ final class _ModuleWriter {
     _line('set_option linter.unusedTactic false');
     _line('set_option linter.unreachableTactic false');
     _line('set_option linter.dupNamespace false');
+    // Mathlib's linter against a constructor it keeps for itself, which an
+    // imported statement may have (since 0.148.0): `ModuleCat.of R M` is
+    // `ModuleCat._mkInternal …`. Style, not soundness, and an error by default.
+    if (_mentionsInternalConstructor()) {
+      _line('set_option linter.internalConstructors false');
+    }
     _line();
     _line('noncomputable section');
     if (needsClassical) _line('open Classical');
@@ -473,14 +479,16 @@ final class _ModuleWriter {
   /// the category or the objects, and takes the wrong ones or none.
   bool _writesCategoryStructure(IrDecl d) {
     bool isCategoryTheory(IrTerm head) =>
-        head is IrConst &&
-        (gen.externOf(head.ref)?.leanName.startsWith('CategoryTheory.') ??
-            false);
+        head is IrConst && _isOfCategoryTheory(head.ref);
     // Such a proof's own check (since 0.147.0): its type is one Lean
     // abstracted, never read from text (`Cocone.whiskering._proof_2`).
+    // Since 0.148.0 also one of another part of Mathlib that is about it
+    // (`GrpCat.uliftFunctor._proof_1`).
     if (d is IrExtern &&
-        d.leanName.startsWith('CategoryTheory.') &&
-        d.leanName.contains('._proof_')) {
+        d.leanName.contains('._proof_') &&
+        (d.leanName.startsWith('CategoryTheory.') ||
+            _termsOf(d)
+                .any((t) => referencedConstants(t).any(_isOfCategoryTheory)))) {
       return true;
     }
     // A definition that is one of its constructions (since 0.147.0):
@@ -526,6 +534,12 @@ final class _ModuleWriter {
     }
     return false;
   }
+
+  /// Whether [ref] is an extern of a constant of Mathlib's category theory
+  /// (`CategoryTheory.Functor.obj`). For [_writesCategoryStructure] and the
+  /// check of an extern's unfolding ([_decl]).
+  bool _isOfCategoryTheory(ConstRef ref) =>
+      gen.externOf(ref)?.leanName.startsWith('CategoryTheory.') ?? false;
 
   /// The terms written inside a proof (claim statements, calculation
   /// terms), which the generated Lean prints too, so their constants need
@@ -873,9 +887,27 @@ final class _ModuleWriter {
           // equations the checker reduces by.
           if (value != null) {
             final recursive = referencedConstants(value).contains(d.ref);
-            _line('example$binders :');
-            _line('    ($applied : $typeText) = (${_term(value, scope)}) :=');
-            _line(recursive ? '  by split <;> rfl' : '  rfl');
+            final equation =
+                '($applied : $typeText) = (${_term(value, scope)})';
+            // Mathlib compiles many such definitions of category theory so
+            // (since 0.148.0): the module structure of `(restrictScalars
+            // f).obj M` is `M`'s own only once the functor is unfolded
+            // (`ModuleCat.ExtendScalars.obj'`). It changes what elaboration
+            // tries, not what the kernel accepts.
+            if (referencedConstants(value).any(_isOfCategoryTheory)) {
+              _line('set_option backward.isDefEq.respectTransparency false in');
+            }
+            if (_leavesProof(value)) {
+              // A proof left out (`_`, since 0.148.0) is `rfl`'s to find, as
+              // it compares the two sides. Lean fills no hole of a type it is
+              // to prove, but does those of an ascription.
+              _line('example$binders :=');
+              _line('  (rfl : $equation)');
+            } else {
+              _line('example$binders :');
+              _line('    $equation :=');
+              _line(recursive ? '  by split <;> rfl' : '  rfl');
+            }
           }
           // Its projection (since 0.85.0), which the checker reduced by.
           if (projection != null) {
@@ -937,6 +969,42 @@ final class _ModuleWriter {
       case IrInstance():
         _instance(d, name, obligations);
     }
+  }
+
+  /// Whether the module declares or mentions an extern that is a constructor
+  /// with an internal name (since 0.148.0, `GrpCat.Hom._mkInternal`), Mathlib's
+  /// for those not to be used by hand. For [write].
+  bool _mentionsInternalConstructor() {
+    bool isInternal(String leanName) =>
+        leanName.split('.').last.startsWith('_mk');
+    return module.decls.any((d) => d is IrExtern && isInternal(d.leanName)) ||
+        _anyTerm(
+          (t) =>
+              t is IrConst && isInternal(gen.externOf(t.ref)?.leanName ?? ''),
+        );
+  }
+
+  /// Whether [unfolding], an extern's, leaves a proof to Lean (since
+  /// 0.148.0): a hole where a constant takes an explicit argument
+  /// (`FunctorMk(…, …, _, _)`). An instance left to Lean's search is a hole
+  /// too, which Lean fills anywhere. For the extern case of [_decl].
+  bool _leavesProof(IrTerm unfolding) {
+    var found = false;
+    visitTerm(unfolding, (t, _) {
+      if (found || t is! IrApp) return;
+      final (head, args) = appSpine(t);
+      if (head is! IrConst) return;
+      var type = gen.typeOf(head.ref);
+      for (final a in args) {
+        if (type is! IrPi) return;
+        if (a is IrHole && type.binder.info == BinderInfo.explicit) {
+          found = true;
+          return;
+        }
+        type = type.body;
+      }
+    });
+    return found;
   }
 
   /// Lean's check of a projection extern's claim (`projects field N of
@@ -2562,7 +2630,9 @@ final class _ModuleWriter {
   /// Whether [args] give [ref] a family implicit (a parameter of a
   /// function type, `{α : Fin (n + 1) → Sort u}`) as a λ, and no implicit
   /// hole (an `@` form would have to write one `_`, which Lean then must
-  /// infer all the same). For [_needsExplicitForm].
+  /// infer all the same) but those search settles ([_isSettledBySearch],
+  /// since 0.148.0: `ConcreteCategory.hom`'s, whose `{FC}` Lean otherwise
+  /// solves as `@MonoidHom ↑X ↑X`). For [_needsExplicitForm].
   bool _givesLambdaFamily(ConstRef ref, List<IrTerm> args) {
     var type = gen.typeOf(ref);
     var lambda = false;
@@ -2571,7 +2641,9 @@ final class _ModuleWriter {
       final info = type.binder.info;
       final implicit =
           info == BinderInfo.implicit || info == BinderInfo.strictImplicit;
-      if (implicit && a is IrHole) return false;
+      if (implicit && a is IrHole && !_isSettledBySearch(type.binder.type)) {
+        return false;
+      }
       if (implicit &&
           a is IrLam &&
           _withoutOutParam(type.binder.type) is IrPi) {
@@ -2593,9 +2665,20 @@ final class _ModuleWriter {
     return type;
   }
 
+  /// Whether an implicit parameter of the type [parameter] is one that search
+  /// for a later instance settles, so that `_` may stand for it in the `@`
+  /// form (since 0.148.0): a class's, or an output of one. In
+  /// `ConcreteCategory.hom {C} {_ : Category C} {FC : outParam …} {CC : outParam
+  /// …} … [ConcreteCategory C FC]`, all but `C`. For [_givesLambdaFamily] and
+  /// [_knowsEveryImplicit].
+  bool _isSettledBySearch(IrTerm parameter) =>
+      !identical(_withoutOutParam(parameter), parameter) ||
+      _isClassTyped(parameter);
+
   /// Whether [ref] has an implicit parameter among those [args] are for, and
   /// each such one is given: an instance may be a hole, which Lean
-  /// synthesizes in the `@` form too, but an implicit one may not. For
+  /// synthesizes in the `@` form too, but an implicit one may not, unless
+  /// search settles it ([_isSettledBySearch], since 0.148.0). For
   /// [_needsExplicitForm], in a declaration that states its arguments.
   bool _knowsEveryImplicit(ConstRef ref, List<IrTerm> args) {
     var type = gen.typeOf(ref);
@@ -2604,8 +2687,11 @@ final class _ModuleWriter {
       if (type is! IrPi) break;
       final info = type.binder.info;
       if (info == BinderInfo.implicit || info == BinderInfo.strictImplicit) {
-        if (a is IrHole) return false;
-        anyImplicit = true;
+        if (a is! IrHole) {
+          anyImplicit = true;
+        } else if (!_isSettledBySearch(type.binder.type)) {
+          return false;
+        }
       }
       type = type.body;
     }
@@ -3292,8 +3378,15 @@ final class _ModuleWriter {
     // [type] classifies the arguments as [_explicitArgs] does; [atArgs] is
     // the type at the arguments before (null once it is no Π, even
     // reduced).
+    // [written] is [atArgs] as it is printed: a universe variable of the
+    // constant's own declaration is no level of this use, so Lean is left to
+    // infer it (since 0.148.0). `Subfunctor {C} (F : Cᵒᵖ ⥤ Type w)` at an `X :
+    // SSet.{u}` has `show SimplexCategoryᵒᵖ ⥤ Type _ from X`.
     var type = _typeAtLevels(constant);
     IrTerm? atArgs = type;
+    IrTerm? written = type == null || constant.levels.isNotEmpty
+        ? type
+        : mapLevels(type, (l) => l.replacing((_) => _inferredLevel));
     final infos = <BinderInfo>[];
     final printed = <String>[];
     for (final a in args) {
@@ -3304,7 +3397,9 @@ final class _ModuleWriter {
       final binder = type.binder;
       // A family at the arguments before is a Π once reduced.
       if (atArgs != null && atArgs is! IrPi) atArgs = betaReduce(atArgs);
+      if (written != null && written is! IrPi) written = betaReduce(written);
       final at = atArgs is IrPi ? atArgs : null;
+      final writtenAt = written is IrPi ? written : null;
       if (binder.info == BinderInfo.explicit) {
         final parameter = at == null ? null : betaReduce(at.binder.type);
         if (parameter != null &&
@@ -3318,7 +3413,8 @@ final class _ModuleWriter {
           final shown = own == null
               ? _arg(a, s)
               : '(${_term(a, s)} : ${_term(own, s)})';
-          printed.add('(show ${_term(parameter, s)} from $shown)');
+          final stated = betaReduce((writtenAt ?? at!).binder.type);
+          printed.add('(show ${_term(stated, s)} from $shown)');
         } else if (parameter != null &&
             !_mentionsHole(parameter) &&
             Prelude.hidesItsType(a) &&
@@ -3333,10 +3429,15 @@ final class _ModuleWriter {
       }
       infos.add(binder.info);
       atArgs = at == null ? null : instantiate(at.body, a);
+      written = writtenAt == null ? null : instantiate(writtenAt.body, a);
       type = type.body;
     }
     return printed;
   }
+
+  /// A level Lean infers, printed `_`: a name no declaration's universe
+  /// variable has. For [_printedExplicitArgs].
+  static const _inferredLevel = LevelParam('_');
 
   /// Whether the explicit argument [a] is stated at its parameter's type
   /// [parameter] (`show … from`, see [_printedExplicitArgs]), [declared]

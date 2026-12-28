@@ -30,12 +30,12 @@ void main() {
     'Mathlib.CategoryTheory.NatIso': (theorems: 59, definitions: 0),
     // 21 refused. 18 before 0.144.0, 129 before 0.145.0, 140 before 0.147.0.
     'Mathlib.CategoryTheory.Equivalence': (theorems: 147, definitions: 11),
-    // 39 refused. 107 before 0.144.0.
-    'Mathlib.CategoryTheory.Opposites': (theorems: 154, definitions: 9),
-    // 38 refused. 33 before 0.144.0.
-    'Mathlib.CategoryTheory.Products.Basic': (theorems: 64, definitions: 4),
-    // 66 refused. 50 before 0.144.0, 83 before 0.147.0.
-    'Mathlib.CategoryTheory.Yoneda': (theorems: 89, definitions: 18),
+    // 37 refused. 107 before 0.144.0, 154 before 0.148.0.
+    'Mathlib.CategoryTheory.Opposites': (theorems: 156, definitions: 9),
+    // 36 refused. 33 before 0.144.0, 64 before 0.148.0.
+    'Mathlib.CategoryTheory.Products.Basic': (theorems: 66, definitions: 4),
+    // 59 refused. 50 before 0.144.0, 83 before 0.147.0, 89 before 0.148.0.
+    'Mathlib.CategoryTheory.Yoneda': (theorems: 96, definitions: 18),
     // 7 refused. 43 before 0.144.0.
     'Mathlib.CategoryTheory.Adjunction.Basic': (theorems: 123, definitions: 2),
     // 152 refused. 78 before 0.144.0, 146 before 0.147.0.

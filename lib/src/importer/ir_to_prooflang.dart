@@ -284,18 +284,24 @@ final class ImportPrinter {
   /// body` when it is transparent (since 0.65.0): the body is under the
   /// parameters, as the type is.
   ExternDecl _extern(IrExtern e, _Scope scope) {
+    // In order: the parameters enter [scope], and only the unfolding may
+    // leave a proof out.
+    final params = e.params.isEmpty ? null : _params(e.params, scope);
+    final type = _expr(e.type, scope);
+    scope.leavesProofs = true;
+    final unfolding = e.value == null ? null : _expr(e.value!, scope);
     return ExternDecl(
       _s,
       _id(e.ref.name),
       levelParams: e.levelParams.isEmpty
           ? null
           : [for (final u in e.levelParams) _id(u)],
-      params: e.params.isEmpty ? null : _params(e.params, scope),
-      type: _expr(e.type, scope),
+      params: params,
+      type: type,
       leanName: _leanName(e.leanName),
       leanModule: e.leanModule == null ? null : _qualified(e.leanModule!),
       isClass: e.isClass,
-      unfolding: e.value == null ? null : _expr(e.value!, scope),
+      unfolding: unfolding,
       // `projects field N of Ctor` (since 0.85.0): fields count from 1.
       projectedField: e.projection == null ? null : e.projection!.field + 1,
       projectedConstructor: e.projection == null
@@ -1109,6 +1115,10 @@ final class ImportPrinter {
           [for (final x in scrutinees) _expr(x, scope)],
           [for (final arm in arms) _matchArm(arm, scope)],
         );
+      // A proof an unfolding leaves to Lean (since 0.148.0). Elsewhere `_` is
+      // no expression.
+      case IrHole() when scope.leavesProofs:
+        return NameExpr(_s, '_');
       default:
         throw UnprintableIrError('no ProofLang spelling for ${t.runtimeType}');
     }
@@ -1939,6 +1949,11 @@ final class _Scope {
   /// 0.142.0); empty for any other constant. For [typeAtUse].
   final List<String> Function(ConstRef ref) levelParams;
 
+  /// Whether an explicit hole may be written `_` (since 0.148.0): in an
+  /// extern's unfolding only, where it stands for a proof. Set by
+  /// [ImportPrinter._extern] once the signature is printed.
+  bool leavesProofs = false;
+
   _Scope(
     this.hiddenParameters,
     this.declaredType,
@@ -1982,7 +1997,7 @@ final class _Scope {
     levelParams,
     [..._names],
     [..._types],
-  );
+  )..leavesProofs = leavesProofs;
 
   /// [constant]'s [declaredType] at the levels this use of it has
   /// ([typeAtStatedLevels], since 0.142.0): what is written of it, or compared

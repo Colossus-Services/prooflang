@@ -189,6 +189,41 @@ void main() {
       );
       expect(hasher.hashTerm(swapped), isNot(hasher.hashTerm(f)));
     });
+
+    test('β-equal terms hash alike (since 0.148.0)', () {
+      final hasher = SemanticHasher((r) => r.qualified);
+      const f = IrConst(ConstRef('M', 'f'));
+      const a = IrConst(ConstRef('M', 'a'));
+      const b = IrConst(ConstRef('M', 'b'));
+      // `(λ i j ↦ f(j, i))(a, b)` is `f(b, a)`: the family of a concrete
+      // category's arrows at two objects.
+      const family = IrLam(
+        IrBinder('i', nat),
+        IrLam(
+          IrBinder('j', nat),
+          IrApp(IrApp(f, IrBVar(0, 'j')), IrBVar(1, 'i')),
+        ),
+      );
+      const applied = IrApp(IrApp(family, a), b);
+      expect(
+        hasher.hashTerm(applied),
+        hasher.hashTerm(const IrApp(IrApp(f, b), a)),
+      );
+      expect(
+        hasher.hashTerm(applied),
+        isNot(hasher.hashTerm(const IrApp(IrApp(f, a), b))),
+      );
+      // Under a binder, and applied once only.
+      expect(
+        hasher.hashTerm(const IrLam(IrBinder('k', nat), IrApp(family, a))),
+        hasher.hashTerm(
+          const IrLam(
+            IrBinder('k', nat),
+            IrLam(IrBinder('j', nat), IrApp(IrApp(f, IrBVar(0, 'j')), a)),
+          ),
+        ),
+      );
+    });
   });
 
   group('JSON', () {

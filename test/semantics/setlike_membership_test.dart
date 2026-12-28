@@ -201,6 +201,11 @@ ${subgroup}theorem t(G: Type, i: Group(G), H: Subgroup(G), K: Subgroup(G), x: G,
         'NonUnitalSubalgebra',
         'IntermediateField',
         'SubMulAction',
+        // Since 0.148.0.
+        'SubAddAction',
+        'ConvexCone',
+        'LieSubalgebra',
+        'NonUnitalStarSubalgebra',
       ]) {
         final extern = 'extern $type(R: Type, A: Type) → Type = $type\n';
         expectClean(
@@ -221,6 +226,47 @@ ${subgroup}theorem t(G: Type, i: Group(G), H: Subgroup(G), K: Subgroup(G), x: G,
         );
       }
     });
+
+    test(
+      'compact sets, open subgroups, sublattices and the like (0.148.0)',
+      () {
+        for (final leanName in [
+          'TopologicalSpace.Compacts',
+          'TopologicalSpace.NonemptyCompacts',
+          'TopologicalSpace.PositiveCompacts',
+          'TopologicalSpace.CompactOpens',
+          'TopologicalSpace.Clopens',
+          'TopologicalSpace.IrreducibleCloseds',
+          'OpenSubgroup',
+          'OpenAddSubgroup',
+          'OpenNormalSubgroup',
+          'ClosedSubgroup',
+          'Sublattice',
+          'CompleteSublattice',
+          'BooleanSubalgebra',
+          'ValuationSubring',
+        ]) {
+          String membership(String element) =>
+              'extern C(X: Type) → Type = $leanName\n'
+              'theorem t(X: Type, Y: Type, K: C(X), x: X, y: Y): '
+              '$element ∈ K → $element ∈ K\n';
+          expectClean(compileOne(membership('x')));
+          expect(
+            errorCodes(compileOne(membership('y'))),
+            contains('PL3001'),
+            reason: leanName,
+          );
+        }
+        // `LieSubmodule R L M`'s elements are of its third argument.
+        expectClean(
+          compileOne(
+            'extern N(R: Type, L: Type, M: Type) → Type = LieSubmodule\n'
+            'theorem t(R: Type, L: Type, M: Type, K: N(R, L, M), m: M): '
+            'm ∈ K → m ∈ K\n',
+          ),
+        );
+      },
+    );
 
     test('has no ∪, which Lean has not', () {
       final c = compileOne(

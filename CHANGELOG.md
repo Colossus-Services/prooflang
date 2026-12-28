@@ -1,3 +1,50 @@
+## 0.148.0
+
+The categories of groups, rings, modules and spaces, homology, and more of
+algebra, order, analysis and topology: the 516th to 644th modules, and 102 more
+theorems in those imported before. 68964 theorems across 644 modules (60495
+across 515), each verified by Lean, and 1661 definitions (1388). The new modules
+are on the categories `GrpCat`, `MonCat`, `RingCat`, `ModuleCat`, `TopCat` and
+`Cat`, homotopies and short complexes, simplicial objects, binary products and
+preserved limits, indicator functions, opposites, free monoids, closure
+operators, upper and lower sets, compact sets, open subgroups, presentations of
+modules, localizations at a prime, number fields, L-series, the mean value
+theorem, dominated convergence, and Haar and probability measures.
+
+- **An arrow of a concrete category is the homomorphism it is:** `X ⟶ Y` in
+  `GrpCat` is `GrpCat.Hom X Y`, and `GrpCat.of ↑X` is `X`. `Grp.Basic` imports
+  129 theorems (49 with 0.147.0), `MonCat.Basic` 130 (64) and `TopCat.Basic` 41
+  (12).
+- **A proof in an unfolding may be `_`**, which Lean finds: `extern Three →
+  Checked = Foo.three unfolds to CheckedMk(3, _)`. Where data is expected it is
+  `PL3009`. An import writes it for a proof that does not read back, where it
+  dropped the whole unfolding before.
+- **Sums at `ℕ` meet once their numerals are added up** (`n + 1 + 1` is `n +
+  2`), a λ applied to arguments has the meaning of its body at them, and a
+  category's zero arrow is `0`.
+- **`∈` at 19 more kinds of subsets**, such as `SubAddAction`, `Sublattice`,
+  `LieSubalgebra`, `OpenSubgroup` and `Compacts`. `SubMulAction` imports 102
+  theorems (78 with 0.147.0).
+- **An extern that does not read back is tried with its implicit arguments
+  named** in every module that has one, not only beside an extern that unfolds.
+- **Fixed: Lean rejected correct statements** of `ModuleCat.Basic`,
+  `ShortComplex.ModuleCat`, `SimplicialSet.StdSimplex` and `Set.Piecewise`. None
+  was wrongly accepted. The generated Lean names the category an arrow's
+  function is taken at, and checks an unfolding about category theory with
+  `backward.isDefEq.respectTransparency false`, as Mathlib compiles many of
+  them. `Set.piecewise_comp`, at an instance given by hand, is refused.
+- **Fixed: an import could leave out an instance Lean does not find**, where its
+  class is written by an abbreviation (`GradedAlgebra` for `GradedRing`) and
+  Mathlib registers it in one file only. Lean rejected the result.
+- **Fixed: importing `SimplexCategory.Basic` never finished.**
+- **104 of the 515 earlier imports are written differently**, and no theorem is
+  lost in any module. `ContinuousFunctionalCalculus.Order` imports all 91 of its
+  theorems (80 before), `Whiskering` 86 (75) and `Limits.Shapes.Kernels` 129
+  (119).
+- **2478 declarations of the 644 modules are refused**, 1508 of them in the 57
+  on category theory (1410 in the first 48, which refused 1496) and 354 in the
+  120 other new modules.
+
 ## 0.147.0
 
 Order, algebra, topology, analysis and more of category theory: the 438th to

@@ -1,0 +1,59 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@Tags(['lean'])
+@TestOn('vm')
+library;
+
+import 'package:test/test.dart';
+
+import 'roundtrip_suite.dart';
+
+/// The round trip ([roundTripSuite]) of the modules on exact sequences,
+/// presentations of modules, finitely generated groups, complements of
+/// subgroups, permutations' signs, bases, block and definite matrices, and
+/// tensor products of families, added in 0.148.0.
+void main() {
+  roundTripSuite(const {
+    // 2 refused.
+    'Mathlib.Algebra.Exact.Basic': (theorems: 67, definitions: 2),
+    // 1 refused.
+    'Mathlib.Algebra.Lie.OfAssociative': (theorems: 41, definitions: 1),
+    // 1 refused.
+    'Mathlib.Algebra.Module.FinitePresentation': (theorems: 35, definitions: 0),
+    // 9 refused.
+    'Mathlib.Algebra.Module.Presentation.Basic': (theorems: 69, definitions: 3),
+    'Mathlib.Algebra.Module.Torsion.Free': (theorems: 37, definitions: 0),
+    'Mathlib.Algebra.MvPolynomial.CommRing': (theorems: 25, definitions: 0),
+    // 1 refused.
+    'Mathlib.FieldTheory.IsAlgClosed.Basic': (theorems: 53, definitions: 1),
+    // 2 refused.
+    'Mathlib.GroupTheory.Complement': (theorems: 155, definitions: 2),
+    // 4 refused.
+    'Mathlib.GroupTheory.Finiteness': (theorems: 168, definitions: 0),
+    'Mathlib.GroupTheory.GroupAction.SubMulAction': (
+      theorems: 102,
+      definitions: 2,
+    ),
+    'Mathlib.GroupTheory.Perm.Sign': (theorems: 50, definitions: 3),
+    'Mathlib.LinearAlgebra.Basis.Basic': (theorems: 32, definitions: 1),
+    'Mathlib.LinearAlgebra.DirectSum.Finsupp': (theorems: 36, definitions: 1),
+    'Mathlib.LinearAlgebra.Matrix.Block': (theorems: 52, definitions: 1),
+    // 1 refused.
+    'Mathlib.LinearAlgebra.Matrix.PosDef': (theorems: 93, definitions: 3),
+    // 2 refused.
+    'Mathlib.LinearAlgebra.PiTensorProduct.Basic': (
+      theorems: 74,
+      definitions: 4,
+    ),
+    'Mathlib.LinearAlgebra.SesquilinearForm.Basic': (
+      theorems: 89,
+      definitions: 3,
+    ),
+    'Mathlib.LinearAlgebra.TensorProduct.RightExactness': (
+      theorems: 30,
+      definitions: 0,
+    ),
+  });
+}

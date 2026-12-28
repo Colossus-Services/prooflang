@@ -29,9 +29,9 @@ void main() {
     'Mathlib.Data.Finset.Disjoint': (theorems: 33, definitions: 0),
     // `Finset.range` itself is the prelude's.
     'Mathlib.Data.Finset.Range': (theorems: 25, definitions: 0),
-    // 8 refused, about `disjiUnion`. 46 before 0.135.0: `map_disjiUnion`,
-    // `x ∈ ↑s` for `x ∈ s`.
-    'Mathlib.Data.Finset.Union': (theorems: 47, definitions: 1),
+    // 6 refused, about `disjiUnion`. 46 before 0.135.0: `map_disjiUnion`,
+    // `x ∈ ↑s` for `x ∈ s`; 47 before 0.148.0.
+    'Mathlib.Data.Finset.Union': (theorems: 48, definitions: 1),
     // 1 refused: `powerset_card_disjiUnion`.
     'Mathlib.Data.Finset.Powerset': (theorems: 48, definitions: 2),
     'Mathlib.Data.Finset.Prod': (theorems: 71, definitions: 1),
