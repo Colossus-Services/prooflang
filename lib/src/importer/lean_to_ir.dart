@@ -109,6 +109,74 @@ final class ImportedModule {
     statedImplicits: statedImplicits,
   );
 
+  /// This module with the proofs named in [names] left to Lean in every
+  /// unfolding that cites one (since 0.148.0): `_` in its place, a hole. What a
+  /// bulk import keeps of an unfolding whose proof does not read back
+  /// (`Over.post`'s `Over.post._proof_5`): which proof it is does not matter,
+  /// and before, the whole unfolding went. The proofs' own externs go where
+  /// nothing else mentions them. [names] are proofs' only
+  /// ([proofExterns]): the elaborator refuses `_` for anything else.
+  ImportedModule leavingProofs(Set<String> names) {
+    bool isLeft(IrTerm t) {
+      final (head, _) = appSpine(t);
+      return head is IrConst &&
+          head.ref.module == module &&
+          names.contains(head.ref.name);
+    }
+
+    final withHoles = [
+      for (final e in externs)
+        if (e.value case final value?)
+          e.withValue(
+            transformTerm(value, (t, _) => isLeft(t) ? const IrHole() : null),
+          )
+        else
+          e,
+    ];
+    final mentioned = {
+      for (final e in withHoles) ...{
+        for (final p in e.params) ...referencedConstants(p.binder.type),
+        ...referencedConstants(e.type),
+        if (e.value case final value?) ...referencedConstants(value),
+      },
+      for (final d in definitions) ...{
+        for (final p in d.params) ...referencedConstants(p.binder.type),
+        ...referencedConstants(d.type),
+        ...referencedConstants(d.value),
+      },
+      for (final t in theorems) ...{
+        for (final p in t.context) ...referencedConstants(p.binder.type),
+        ...referencedConstants(t.statement),
+      },
+    };
+    return ImportedModule(
+      module: module,
+      externs: [
+        for (final e in withHoles)
+          if (!names.contains(e.ref.name) ||
+              mentioned.contains(e.ref) ||
+              origins.containsKey(e.ref))
+            e,
+      ],
+      definitions: definitions,
+      theorems: theorems,
+      hashes: hashes,
+      problems: problems,
+      origins: origins,
+      leanImports: leanImports,
+      reducible: reducible,
+      statedImplicits: statedImplicits,
+    );
+  }
+
+  /// The names of the externs that are proofs Lean abstracted from a
+  /// definition's body (`Over.post._proof_5`), which [leavingProofs] may
+  /// leave out (since 0.148.0).
+  Set<String> get proofExterns => {
+    for (final e in externs)
+      if (e.leanName.contains('._proof_')) e.ref.name,
+  };
+
   /// This module with [stated] as its [statedImplicits] and, when [only] is
   /// given, no theorem but those it names (since 0.140.0): the self-check
   /// tries the forms of a few theorems without reading the others again.
@@ -511,6 +579,22 @@ final class LeanToIr {
         if (t.info == LeanBinderInfo.instImplicit) visit(t.type);
       }
     }
+    // An abbreviation of a class at the module's own terms (since 0.148.0):
+    // `HomologicalComplex.HasHomology K i` is `(K.sc i).HasHomology`, and `K.sc
+    // i` is `(shortComplexFunctor C c i).obj K`. A local instance of it is one
+    // at that functor, not at a copy of it.
+    for (final c in declarations.values) {
+      final value = c.value;
+      if (!c.reducible || value == null) continue;
+      var body = value;
+      while (body is LeanLam) {
+        body = body.body;
+      }
+      if (_leanSpine(body).$1 case LeanConst(:final name)
+          when _exportedClasses.contains(name)) {
+        visit(body);
+      }
+    }
     keyed.addAll(_definitionsUsedAsInstances(declarations));
     // Closed over the own definitions a keyed one's value mentions.
     final work = [...keyed];
@@ -903,6 +987,21 @@ final class LeanToIr {
     'One': _multiplicativeClasses,
   };
 
+  /// Mathlib's additive classes beside the prelude's own whose parents are all
+  /// additive (since 0.148.0): an instance of one gives no `1`, `*`, `/` or
+  /// `⁻¹`. For [_externInstanceMissed], which otherwise takes any class it
+  /// does not know for a possible provider.
+  static const _additiveSemigroups = {
+    'AddSemigroup',
+    'AddCommSemigroup',
+    'AddLeftCancelSemigroup',
+    'AddRightCancelSemigroup',
+    'AddLeftCancelMonoid',
+    'AddRightCancelMonoid',
+    'AddCancelMonoid',
+    'AddCancelCommMonoid',
+  };
+
   /// Whether the Lean term [e] (under [s]) mentions a bound variable that is
   /// neither a type (its type a sort, or a family of them: `β : ι → Type`)
   /// nor an instance ([_isInstanceLike]): an instance argument built from
@@ -1067,6 +1166,26 @@ final class LeanToIr {
     'Order.PFilter.instSetLike',
     'Flag.instSetLike',
     'SimpleGraph.ConnectedComponent.instSetLike',
+    // Since 0.148.0.
+    'SubAddAction.instSetLike',
+    'TopologicalSpace.Compacts.instSetLike',
+    'TopologicalSpace.NonemptyCompacts.instSetLike',
+    'TopologicalSpace.PositiveCompacts.instSetLike',
+    'TopologicalSpace.CompactOpens.instSetLike',
+    'TopologicalSpace.Clopens.instSetLike',
+    'TopologicalSpace.IrreducibleCloseds.instSetLike',
+    'OpenSubgroup.instSetLike',
+    'OpenAddSubgroup.instSetLike',
+    'OpenNormalSubgroup.instSetLike',
+    'ClosedSubgroup.instSetLike',
+    'LieSubalgebra.instSetLike',
+    'LieSubmodule.instSetLike',
+    'Sublattice.instSetLike',
+    'CompleteSublattice.instSetLike',
+    'BooleanSubalgebra.instSetLike',
+    'ConvexCone.instSetLike',
+    'ValuationSubring.instSetLike',
+    'NonUnitalStarSubalgebra.instSetLike',
   };
 
   /// Mathlib's global `Membership` instance of a collection the elaborator
@@ -4409,6 +4528,10 @@ final class LeanToIr {
   /// `open Classical`'s (100). For [_externInstanceMissed].
   static const _belowClassical = 'decidableEq_of_subsingleton';
 
+  /// Lean's instance that a predicate composed with a function, `p ∘ f`, is
+  /// decidable. For [_externInstanceMissed].
+  static const _composedPredicate = 'instDecidablePredComp';
+
   /// Why the extern [lean]'s instance argument [i], at its application to
   /// [args], may not be the one instance search finds, or null when it is
   /// (since 0.63.0, as for operators since 0.57.0,
@@ -4461,6 +4584,16 @@ final class LeanToIr {
     // (`FiniteDimensional.orthonormalBasisSingleton_repr_apply`).
     if (_leanConstantNames(args[i]).contains(_belowClassical)) {
       return '$lean at $_belowClassical, which search takes last';
+    }
+    // Nor one for a predicate composed with a function (since 0.148.0), which
+    // it finds only where the two are written so: `letI` gives it by hand for
+    // `x ∈ f ⁻¹' s` (`Set.piecewise_comp`).
+    var instance = args[i];
+    while (instance is LeanLam) {
+      instance = instance.body;
+    }
+    if (_leanSpine(instance).$1 case LeanConst(name: _composedPredicate)) {
+      return '$lean at $_composedPredicate, which search does not find';
     }
     final c = export.constants[lean];
     // The extern's Lean binders, up to the instance's.
@@ -4618,6 +4751,18 @@ final class LeanToIr {
       // would count classes whose hierarchy is not known here.
       if (binderArgs.length > carriers.length && !passedThrough) continue;
       final name = prelude?.leanName ?? _leanNameOfExtern(head.ref);
+      // A class of one operation gives no other (since 0.148.0), and an
+      // additive semigroup no multiplicative one: neither binder of
+      // `[AddRightCancelSemigroup α] [One α]` is a rival for what the other
+      // gives (`ChainComplex`, whose unfolding was refused for it).
+      if (name != classHead.name &&
+          (_operatorClassProviders.containsKey(name) &&
+                  _operatorClassProviders.containsKey(classHead.name) ||
+              _additiveSemigroups.contains(name) &&
+                  _operatorClassProviders[classHead.name] ==
+                      _multiplicativeClasses)) {
+        continue;
+      }
       final mayProvide =
           name == classHead.name ||
           (prelude != null
@@ -4873,7 +5018,13 @@ final class LeanToIr {
               p.binder.info != BinderInfo.strictImplicit)) {
         continue;
       }
-      final (classHead, _) = _leanSpine(leanBinders[i].type);
+      // An output that is an instance, `{_ : outParam (∀ X Y, FunLike …)}`, is
+      // left to search too, a family of them as it is.
+      final declared = leanBinders[i].type;
+      final unmarked = _withoutLeanOutParam(declared);
+      final (classHead, _) = _leanSpine(
+        identical(unmarked, declared) ? declared : _leanPiBody(unmarked),
+      );
       if (classHead is! LeanConst ||
           !_exportedClasses.contains(classHead.name)) {
         continue;
@@ -4984,10 +5135,7 @@ final class LeanToIr {
       var t = c.type;
       while (t is LeanPi) {
         if (t.info == LeanBinderInfo.instImplicit) {
-          var b = t.type;
-          while (b is LeanPi) {
-            b = b.body;
-          }
+          final b = _leanPiBody(_withoutLeanOutParam(t.type));
           if (_leanSpine(b).$1 case LeanConst(:final name)) classes.add(name);
         }
         t = t.body;
@@ -4995,6 +5143,18 @@ final class LeanToIr {
     }
     return classes;
   }();
+
+  /// [type] without an `outParam` around it: Lean's mark on a class's output,
+  /// no class itself (since 0.148.0). Mathlib's `[_ : outParam (∀ X Y, FunLike
+  /// …)]` made it one, and `forget C`'s `{FC : outParam …}`, no instance, was
+  /// then left to search and read back as another term. For
+  /// [_exportedClasses] and [_implicitInstances].
+  static LeanExpr _withoutLeanOutParam(LeanExpr type) {
+    final (head, args) = _leanSpine(type);
+    return head is LeanConst && head.name == 'outParam' && args.length == 1
+        ? args.single
+        : type;
+  }
 
   /// How each leading parameter of [ref] (an extern or an imported
   /// definition) is given: explicit, implicit or instance. For

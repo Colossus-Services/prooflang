@@ -281,6 +281,12 @@ void main() {
           instanceOf(given('decidableEq_of_subsingleton')),
           isNot(isA<IrHole>()),
         );
+        // Since 0.148.0 also one for a predicate composed with a function,
+        // which search does not see in `x ∈ f ⁻¹' s` (`Set.piecewise_comp`).
+        expect(
+          instanceOf(given('instDecidablePredComp')),
+          isNot(isA<IrHole>()),
+        );
       },
     );
 

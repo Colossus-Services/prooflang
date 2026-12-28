@@ -27,9 +27,9 @@ void main() {
       theorems: 90,
       definitions: 2,
     ),
-    // 1 refused. 158 before 0.147.0, without those about `Fin.cons` and
-    // `Fin.snoc`.
-    'Mathlib.Algebra.BigOperators.Fin': (theorems: 162, definitions: 2),
+    // None refused. 158 before 0.147.0, without those about `Fin.cons` and
+    // `Fin.snoc`; 162 before 0.148.0.
+    'Mathlib.Algebra.BigOperators.Fin': (theorems: 163, definitions: 2),
     // None refused.
     'Mathlib.Algebra.GroupWithZero.Associated': (theorems: 121, definitions: 1),
     // 1 refused: `RingEquiv.symm_mk`. 154 before 0.139.0, without `*` and `+`

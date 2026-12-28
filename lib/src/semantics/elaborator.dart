@@ -4032,6 +4032,26 @@ final class _ModuleElaborator {
     'SimpleGraph.ConnectedComponent': 0,
     // Since 0.146.0: `AffineSubspace k {V} P`, whose elements are points.
     'AffineSubspace': 2,
+    // Since 0.148.0, each instance checked in Lean.
+    'SubAddAction': 1,
+    'TopologicalSpace.Compacts': 0,
+    'TopologicalSpace.NonemptyCompacts': 0,
+    'TopologicalSpace.PositiveCompacts': 0,
+    'TopologicalSpace.CompactOpens': 0,
+    'TopologicalSpace.Clopens': 0,
+    'TopologicalSpace.IrreducibleCloseds': 0,
+    'OpenSubgroup': 0,
+    'OpenAddSubgroup': 0,
+    'OpenNormalSubgroup': 0,
+    'ClosedSubgroup': 0,
+    'LieSubalgebra': 1,
+    'LieSubmodule': 2,
+    'Sublattice': 0,
+    'CompleteSublattice': 0,
+    'BooleanSubalgebra': 0,
+    'ConvexCone': 1,
+    'ValuationSubring': 0,
+    'NonUnitalStarSubalgebra': 1,
   };
 
   /// Those of [_globalMembershipCollections] with global `HasSubset (C α)`,
@@ -4564,8 +4584,10 @@ final class _ModuleElaborator {
         // Or a level variable (since 0.142.0): `Cardinal.mk`'s `u`, its `{α:
         // Type(?u)}` solved as `β: Type(v)`.
         if (!containsMVar(type) && !hasLevelVariable(type)) continue;
-        final valueType = _shallowType(_meta.instantiate(IrMVar(id)));
-        if (valueType == null) continue;
+        final value = _meta.instantiateLevels(_meta.instantiate(IrMVar(id)));
+        final readType = _shallowType(value);
+        if (readType == null) continue;
+        final valueType = _meta.instantiate(readType);
         final mark = _meta.assignmentCount;
         // A solution at a constant's flexible levels ([_shallowType]) would
         // be a stored term the declaration is then rejected for; one
@@ -4575,6 +4597,15 @@ final class _ModuleElaborator {
         if (solved == null ||
             hasFlexibleLevel(solved) ||
             _mentionsLocalOutside(solved, params)) {
+          _meta.rollback(mark);
+        } else if (_meta.assignmentCount > mark &&
+            solved == type &&
+            _meta.instantiate(valueType) == valueType &&
+            _meta.instantiateLevels(_meta.instantiate(IrMVar(id))) == value) {
+          // Only level variables made for this very look at the value's type
+          // ([MetaContext.atUse]) were solved (since 0.148.0). Each round makes
+          // new ones, so counting them as progress would never end
+          // (`SimplexCategory.toCat_obj`).
           _meta.rollback(mark);
         }
       }
@@ -4783,10 +4814,43 @@ final class _ModuleElaborator {
   /// when given.
   _Typed _elab(Expr e, {IrTerm? expected}) {
     if (expected != null) {
+      if (_proofLeftToLean(e, expected) case final t?) return t;
       if (_implicitLambda(e, expected) case final t?) return t;
     }
     final t = _elabCore(e, expected);
     return expected == null ? t : _coerceTo(t, expected, e);
+  }
+
+  /// `_` in an extern's unfolding (since 0.148.0), where a proof of [expected]
+  /// is due: a hole, at any type a proof may have; null when [e] is no such
+  /// `_`. `Over.post` unfolds to `FunctorMk(…, …, _, _)`: which proofs of the
+  /// two laws Mathlib gave does not matter, two proofs of one proposition
+  /// being equal, and Lean's check of the unfolding finds them.
+  ///
+  /// Refused where no proposition is expected: a hole is compatible with
+  /// every term, so data left out would make the unfolding claim nothing. Used
+  /// by [_elab], before [_implicitLambda], which would put `∀ {x}: …`'s `_`
+  /// under a λ.
+  _Typed? _proofLeftToLean(Expr e, IrTerm expected) {
+    if (!_elaboratingExtern || e is! NameExpr || e.name != '_') return null;
+    final type = _meta.instantiate(expected);
+    final sort = _shallowType(type);
+    final isProposition =
+        _unifier.isPropositionForm(type) ||
+        sort != null &&
+            switch (_unifier.whnf(_meta.instantiate(sort))) {
+              IrSort(:final isProp) => isProp,
+              _ => false,
+            };
+    if (!isProposition) {
+      _fail(
+        TypeCodes.expectedProposition,
+        e.span,
+        "'_' in an unfolding stands for a proof, but ${_pp(type)} is expected "
+        'here, which is not known to be a proposition',
+      );
+    }
+    return (term: IrHole(span: e.span), type: type);
   }
 
   /// [e] against an [expected] type whose leading binder is implicit

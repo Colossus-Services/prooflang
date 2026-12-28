@@ -653,6 +653,85 @@ void main() {
     }
   });
 
+  test('a definition an abbreviated class is at is the Lean constant '
+      '(0.148.0)', () {
+    // `HomologicalComplex.HasHomology K i := (K.sc i).HasHomology`, `K.sc i`
+    // being `(shortComplexFunctor C c i).obj K`: a local instance of it is
+    // none at a copy of `shortComplexFunctor`.
+    final type0 = {
+      'k': 'sort',
+      'l': {
+        'k': 'succ',
+        'l': {'k': 'zero'},
+      },
+    };
+    final natToNat = pi('n', c('Nat'), c('Nat'));
+    // class Foo.C (n : ℕ), and def Foo.f (n : ℕ) : ℕ := n
+    final cClass = decl(
+      'Foo.C',
+      'inductive',
+      pi('n', c('Nat'), type0),
+      levels: const [],
+    );
+    final f = decl(
+      'Foo.f',
+      'definition',
+      natToNat,
+      value: lam('n', c('Nat'), bvar(0)),
+      levels: const [],
+    );
+    // [abbrev] Foo.Has (n : ℕ) := Foo.C (Foo.f n)
+    ImportedModule imported({required bool reducible}) => convert(
+      [
+        f,
+        decl(
+          'Foo.Has',
+          'definition',
+          pi('n', c('Nat'), type0),
+          value: lam(
+            'n',
+            c('Nat'),
+            app(c('Foo.C'), [
+              app(c('Foo.f'), [bvar(0)]),
+            ]),
+          ),
+          levels: const [],
+          reducible: reducible,
+        ),
+        decl(
+          'Foo.t',
+          'theorem',
+          pi('n', c('Nat'), pi('h', app(c('Foo.Has'), [bvar(0)]), c('True'))),
+        ),
+      ],
+      [
+        decl('Nat', 'inductive', type0, levels: const []),
+        cClass,
+        // `Foo.C` is a class, as an instance binder is of it.
+        decl(
+          'Foo.useC',
+          'axiom',
+          pi(
+            'n',
+            c('Nat'),
+            pi('inst', app(c('Foo.C'), [bvar(0)]), prop, 'instImplicit'),
+          ),
+          levels: const [],
+        ),
+      ],
+    );
+
+    final m = imported(reducible: true);
+    expect(m.definitions.map((d) => d.ref.name), isNot(contains('f')));
+    expect(externOf(m, 'Foo.f').value, isNotNull);
+    expect(importAndCheck(m).mismatches, isEmpty);
+    // Another definition is no class to search.
+    expect(
+      imported(reducible: false).definitions.map((d) => d.ref.name),
+      contains('f'),
+    );
+  });
+
   test('the definition using the unfolding reads back', () {
     final m = convert([packed, trivial], [leftInverse, rightInverse, pack]);
     final outcome = checkDroppingMismatches(m, importAndCheck, bulk: true);
@@ -2403,6 +2482,103 @@ void main() {
       expect(externOf(m, 'Foo.Dual').value, isNotNull);
       expect(m.externs.map((e) => e.leanName), isNot(contains('Foo.toAdd')));
       expectReadsBack(m);
+    });
+
+    test('unfold beside a class that gives none of their instances '
+        '(0.148.0)', () {
+      // `abbrev Foo.Complex (α) [AddRightCancelSemigroup α] [One α] : Type :=
+      // Foo.Shape α`, as `ChainComplex`: `One α` counted as a rival for the
+      // shape's `Add α`, and the semigroup for its `One α`. The instance was
+      // then stated, and `toAdd` is not imported.
+      ImportedModule complexBeside(String rival) {
+        Map<String, Object?> at(String cls, int i) => app(c(cls), [bvar(i)]);
+        Map<String, Object?> telescope(
+          Map<String, Object?> Function(
+            String n,
+            Object t,
+            Object b, [
+            String bi,
+          ])
+          binder,
+          Object body,
+        ) => binder(
+          'α',
+          type,
+          binder(
+            'i',
+            at(rival, 0),
+            binder('j', at('One', 1), body, 'instImplicit'),
+            'instImplicit',
+          ),
+        );
+        final toAdd = app(c('Foo.toAdd'), [bvar(2), bvar(1)]);
+        return convert(
+          [
+            decl(
+              'Foo.t',
+              'theorem',
+              telescope(
+                pi,
+                pi(
+                  'x',
+                  app(c('Foo.Complex'), [bvar(2), bvar(1), bvar(0)]),
+                  // An unfolding mentions only what the import has.
+                  pi(
+                    'a',
+                    at('Add', 3),
+                    pi(
+                      's',
+                      app(c('Foo.Shape'), [bvar(4), bvar(0), bvar(2)]),
+                      c('True'),
+                    ),
+                    'instImplicit',
+                  ),
+                ),
+              ),
+              levels: const [],
+            ),
+          ],
+          [
+            decl(
+              'Foo.Complex',
+              'definition',
+              telescope(pi, type),
+              value: telescope(
+                lam,
+                app(c('Foo.Shape'), [bvar(2), toAdd, bvar(0)]),
+              ),
+              levels: const [],
+            ),
+            decl('One', 'inductive', pi('α', type, type), levels: const []),
+            decl('Add', 'inductive', pi('α', type, type), levels: const []),
+            decl(rival, 'inductive', pi('α', type, type), levels: const []),
+            decl(
+              'Foo.Shape',
+              'axiom',
+              pi(
+                'α',
+                type,
+                pi(
+                  'a',
+                  at('Add', 0),
+                  pi('o', at('One', 1), type, 'instImplicit'),
+                  'instImplicit',
+                ),
+              ),
+              levels: const [],
+            ),
+          ],
+        );
+      }
+
+      final m = complexBeside('AddRightCancelSemigroup');
+      expect(externOf(m, 'Foo.Complex').value, isNotNull);
+      expectReadsBack(m);
+      // A class not known here may give the `1`.
+      expect(
+        externOf(complexBeside('AddMonoidWithOne'), 'Foo.Complex').value,
+        isNull,
+      );
     });
   });
 }

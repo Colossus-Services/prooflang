@@ -236,6 +236,18 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     type needed; any other instance stays a hole, as in an extern's unfolding.
     One that leaves a type to infer still does not unfold: the hole would match
     anything.
+  - (Since 0.148.0) *Arrows of a named category*: `X ⟶ Y` between objects of a
+    type `D` is `D.Hom X Y`, as Mathlib defines it for its concrete categories
+    (`GrpCat`, `ModuleCat`, `TopCat`), at the category's own instance
+    (`D.instCategory`, or `D.category`) only.
+  - (Since 0.148.0) *An object rebuilt from its parts* is the object, also when
+    an instance among them is left to search and whichever of Mathlib's names
+    the constructor has (`GrpCat.of ↑X` is `X`).
+  - (Since 0.148.0) *Sums at `ℕ`* are compared once the numerals at their end
+    are added up: `n + 1 + 1` is `n + 2`, and `t + 1` against `n + 2` makes `t`
+    `n + 1`.
+  - (Since 0.148.0) *A category's zero arrow* with its instance stated is the
+    numeral `0`.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

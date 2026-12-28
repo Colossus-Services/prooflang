@@ -144,6 +144,9 @@ in order:
   use (the norm of linear maps between spaces of linear maps)
 - `set_option` lines turning off the unused-tactic, unreachable-tactic and
   duplicate-namespace linters (see below)
+- `set_option linter.internalConstructors false` (since 0.148.0), only where the
+  module mentions a constructor Mathlib keeps for itself (`ModuleCat.of` is
+  `ModuleCat._mkInternal …`): the linter is about style, and an error by default
 - `noncomputable section`, then `namespace <Module>` with the declarations
 - the audit block
 
@@ -409,7 +412,10 @@ The steps:
      Since 0.145.0 so are a class's own projection that is an instance only
      where a scope is open (`RCLike.toPartialOrder`, of `ComplexOrder`), and
      `decidableEq_of_subsingleton`, which search tries after the
-     `Classical.propDecidable` that the generated Lean opens.
+     `Classical.propDecidable` that the generated Lean opens. Since 0.148.0 an
+     instance of a class by its abbreviation is marked too
+     (`MvPolynomial.gradedAlgebra : GradedAlgebra 𝒜`, which is `GradedRing 𝒜`,
+     an instance only in the file that defines it).
    - **One name per definition** (since 0.146.0). A module's definitions are
      imported in dependency order, each after those its type and body mention.
      Before, one mentioned ahead of its turn became an extern too, and what
@@ -438,6 +444,26 @@ The steps:
      functors. Every argument is written too, since 0.147.0, in a definition
      that is a construction of category theory (`Comma.map α β`, whose functors
      Mathlib names) and in the check of a proof Lean abstracted.
+   - **Proofs in an unfolding** (since 0.148.0). Where a proof Lean abstracted
+     (`Over.post._proof_5`) does not read back, `_` takes its place in what
+     unfolds to it. Before, the whole unfolding was dropped, and what needed it
+     refused. Such an unfolding is checked as `(rfl : … = …)`: Lean fills no
+     hole of a statement it is to prove, but does those of an ascription.
+   - **Concrete categories** (since 0.148.0). `ConcreteCategory.hom` and the
+     like are written with every argument but those that searching for a later
+     instance gives (`@ConcreteCategory.hom GrpCat _ (fun X Y => …) _ _ _ X Y
+     f`), as Lean cannot find the category from the arrow's type. A universe
+     that is the applied constant's own is `_` in a stated type (`show Cᵒᵖ ⥤
+     Type _ from X`). The check of an unfolding about category theory is
+     elaborated with `backward.isDefEq.respectTransparency false`, as Mathlib
+     compiles many of those definitions: a module `(restrictScalars f).obj M`
+     has the instances of `M` only once the functor is unfolded. The kernel
+     checks the result all the same.
+   - **An abbreviation of a class** (since 0.148.0) at the module's own
+     definitions (`HomologicalComplex.HasHomology K i`, which is
+     `((shortComplexFunctor C c i).obj K).HasHomology`) keeps those as the Lean
+     constants they are, externs that unfold: a local instance of it is none at
+     a copy of the functor.
    - **Metaprograms** (since 0.147.0). A `meta def` builds Lean's own syntax
      (`Matrix.mkLiteralQ`) and states no mathematics: `--all` leaves it out, as
      it does notation and macros.

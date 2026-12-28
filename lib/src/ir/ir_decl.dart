@@ -839,13 +839,18 @@ final class IrExtern extends IrDecl {
   /// when the value does not read back (`ImportedModule.withoutUnfoldings`).
   /// Its [projection] stays: a claim about the constant Lean itself makes,
   /// whose reading back needs only the constructor's name.
-  IrExtern get opaque => IrExtern(
+  IrExtern get opaque => withValue(null);
+
+  /// This extern unfolding to [value], or opaque without one (since 0.148.0:
+  /// `ImportedModule.leavingProofs`).
+  IrExtern withValue(IrTerm? value) => IrExtern(
     ref,
     params: params,
     type: type,
     leanName: leanName,
     leanModule: leanModule,
     isClass: isClass,
+    value: value,
     projection: projection,
     levelParams: levelParams,
     span: span,

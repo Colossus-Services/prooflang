@@ -115,7 +115,8 @@ typedef ConstIdentity = String Function(ConstRef ref);
 /// η-reduced (a term without an η-redex keeps its `pl1` digest); `pl1`
 /// before. A change to what is canonicalized, where two meanings already
 /// equal only begin to hash alike, keeps it (0.85.0's projections, 0.94.0's
-/// parameter types, [_Writer.telescope]): no hash of one meaning becomes
+/// parameter types, [_Writer.telescope], 0.148.0's β-reduction of an applied
+/// λ): no hash of one meaning becomes
 /// another's, so a stored record only goes stale and is verified again.
 final class SemanticHasher {
   static const prefix = 'pl2:';
@@ -482,11 +483,19 @@ final class _Writer {
         // but a projection extern (nearly all) costs one walk down its
         // spine and one lookup; [_spine] writes the inner applications
         // without checking again.
+        var head = fn;
+        while (head is IrApp) {
+          head = head.fn;
+        }
+        // β-reduced (since 0.148.0), as Lean's definitional equality has it:
+        // the type of a morphism's map in a concrete category is `(λ X Y ↦
+        // MonoidHom(X, Y))(X, X)` in Lean's term, and `MonoidHom(X, X)` read
+        // back.
+        if (head is IrLam) {
+          term(betaReduce(t));
+          return;
+        }
         if (projectionOf case final lookup?) {
-          var head = fn;
-          while (head is IrApp) {
-            head = head.fn;
-          }
           if (head is IrConst && lookup(head.ref) != null) {
             if (projectionReduct(t, lookup) case final field?) {
               term(field);

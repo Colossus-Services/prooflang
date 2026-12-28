@@ -304,6 +304,12 @@ Notes:
       the module, like a wrong type does.
     - The body is not part of the extern's identity: its semantic hash
       leaves it out.
+    - Since 0.148.0 a proof in the body may be left to Lean, `_`: `extern
+      Three → Checked = Foo.three unfolds to CheckedMk(3, _)`. Which proof the
+      constant has does not matter, as two proofs of one proposition are
+      equal, and Lean's `rfl` finds it. Where data is expected it is `PL3009`,
+      since a hole there would make the body say nothing. `_` is no expression
+      anywhere else.
   - **Recursive externs** (since 0.88.0) are transparent externs whose
     body is a `match` that mentions the extern itself. They state a
     structurally recursive Lean definition's equations:
@@ -680,7 +686,13 @@ How the parser decides ambiguous forms:
   `Order.PFilter`, `Order.Cofinal`, `Flag` and
   `SimpleGraph.ConnectedComponent` (`v ∈ C` at a vertex `v`); since 0.145.0
   also `Subspace`, and since 0.146.0 `AffineSubspace` (`p ∈ s` at a point `p: P`,
-  `s: AffineSubspace(k, P)`). An extern is known by its Lean name. Lean
+  `s: AffineSubspace(k, P)`); since 0.148.0 also `SubAddAction`, `Sublattice`,
+  `CompleteSublattice`, `BooleanSubalgebra`, `ConvexCone`, `ValuationSubring`,
+  `LieSubalgebra`, `LieSubmodule`, `NonUnitalStarSubalgebra`, `OpenSubgroup`,
+  `OpenAddSubgroup`, `OpenNormalSubgroup`, `ClosedSubgroup`, and of
+  `TopologicalSpace` `Compacts`, `NonemptyCompacts`, `PositiveCompacts`,
+  `CompactOpens`, `Clopens` and `IrreducibleCloseds`. An extern is known by
+  its Lean name. Lean
   gives these no `⊆`, `∪`, `∩` or `\`, so neither does ProofLang: `H ≤ K` is
   inclusion.
 - **`|`.** In prefix position, `|` opens an absolute value. In infix position it closes

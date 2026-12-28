@@ -98,23 +98,51 @@ void main() {
   group('offline verification refuses', skip: f.skip, () {
     f.certifiedProject(offlineInitOnly, 4);
 
+    File certificate() =>
+        File('${f.tmp.path}/generated/certificate/certificate.plcert');
+
+    /// The index in the certificate's [lines] of the declaration (`D <kind>
+    /// <name> <type> …`) of the project's [name].
+    int declarationOf(String name, List<String> lines) {
+      final id = lines
+          .lastWhere((l) => l.startsWith('N ') && l.endsWith('"$name"'))
+          .split(' ')[1];
+      return lines.indexWhere(
+        (l) => l.startsWith('D ') && l.split(' ')[2] == id,
+      );
+    }
+
     test(
       'a certificate whose project axiom states something else fails',
       () async {
-        // Restate `Off.choice_free : ∀ n, n = n` as `∀ n, (λ x, x = x) n`:
-        // definitionally equal (the kernel accepts it, and `uses_axiom`'s
-        // proof still checks), but not the ProofLang axiom's statement.
-        final cert = File(
-          '${f.tmp.path}/generated/certificate/certificate.plcert',
+        // Restate `Off.choice_free : ∀ n, n = n` as `searched`'s `∀ n, n + 0 =
+        // n`: equal by the definition of `+` (the kernel accepts it, and
+        // `uses_axiom`'s proof still checks), but not the ProofLang axiom's
+        // statement.
+        final lines = certificate().readAsLinesSync();
+        final ax = declarationOf('choice_free', lines);
+        expect(lines[ax], startsWith('D AX '));
+        final searched = lines[declarationOf('searched', lines)].split(' ');
+        lines[ax] = (lines[ax].split(' ')..[3] = searched[3]).join(' ');
+        certificate().writeAsStringSync('${lines.join('\n')}\n');
+        final r = await f.offlineRecords(f.tmp.path);
+        expect(r['uses_axiom']!['status'], 'failed');
+        expect(
+          r['uses_axiom']!['reason'],
+          contains('does not state the ProofLang axiom'),
         );
-        final lines = cert.readAsLinesSync();
-        String? axName;
-        for (final l in lines.where((l) => l.startsWith('N '))) {
-          if (l.endsWith('"choice_free"')) axName = l.split(' ')[1];
-        }
-        final ax = lines.indexWhere(
-          (l) => l.startsWith('D AX ') && l.split(' ')[2] == axName,
-        );
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+
+    test(
+      'a project axiom that applies a λ states what its body does',
+      () async {
+        // `Off.choice_free : ∀ n, n = n` as `∀ n, (λ x, x = x) n`: one
+        // statement since 0.148.0, whose hashes are β-reduced. Until then it
+        // was refused.
+        final lines = certificate().readAsLinesSync();
+        final ax = declarationOf('choice_free', lines);
         final axParts = lines[ax].split(' ');
         // `E <type> f d <name> <domain> <body>`
         final pi = lines
@@ -138,12 +166,12 @@ void main() {
             'E $app a $lam $v0',
             'E $newPi f d ${pi[4]} ${pi[5]} $app',
           ]);
-        cert.writeAsStringSync('${lines.join('\n')}\n');
+        certificate().writeAsStringSync('${lines.join('\n')}\n');
         final r = await f.offlineRecords(f.tmp.path);
-        expect(r['uses_axiom']!['status'], 'failed');
         expect(
-          r['uses_axiom']!['reason'],
-          contains('does not state the ProofLang axiom'),
+          r['uses_axiom']!['status'],
+          'verified',
+          reason: '${r['uses_axiom']}',
         );
       },
       timeout: const Timeout(Duration(minutes: 10)),

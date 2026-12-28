@@ -741,6 +741,14 @@ const _orderedByMembers = {
   'IntermediateField',
   'LowerSet',
   'TopologicalSpace.Opens',
+  // Since 0.148.0.
+  'SubAddAction',
+  'TopologicalSpace.Compacts',
+  'TopologicalSpace.NonemptyCompacts',
+  'TopologicalSpace.Clopens',
+  'OpenSubgroup',
+  'LieSubalgebra',
+  'Sublattice',
 };
 
 /// A relation or a negation as the function type Lean unfolds it to where a

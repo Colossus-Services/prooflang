@@ -48,9 +48,10 @@ void main() {
     // 13 refused, some on casts of naturals and integers (`conj_natCast`).
     // The order as in `Complex.Basic`.
     'Mathlib.Analysis.RCLike.Basic': (theorems: 263, definitions: 6),
-    // 15 refused, 10 of them on direct sums (`DirectSum.IsInternal`).
-    // `EuclideanSpace` is seen as the `PiLp 2` it abbreviates.
-    'Mathlib.Analysis.InnerProductSpace.PiL2': (theorems: 116, definitions: 1),
+    // 5 refused. 116 before 0.148.0, without those on direct sums
+    // (`DirectSum.IsInternal`). `EuclideanSpace` is seen as the `PiLp 2` it
+    // abbreviates.
+    'Mathlib.Analysis.InnerProductSpace.PiL2': (theorems: 121, definitions: 1),
     'Mathlib.MeasureTheory.Constructions.BorelSpace.Basic': (
       theorems: 104,
       definitions: 3,

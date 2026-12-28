@@ -88,6 +88,8 @@ The canonical form of a declaration is its IR after these steps:
 4. **Literal canonicalization:** numerals are stored in arbitrary-precision decimal
    form.
 5. **η-reduction** (since 0.69.0): `λ x ↦ f(x)`, with `x` not in `f`, is `f`.
+   And **β-reduction** (since 0.148.0): a λ applied to arguments is its body at
+   them.
    Lean's definitional equality has η, and an elaboration may reach either
    form (`Sigma(β)`, or Lean's `Sigma(fun i => β i)`).
 6. **Projection reduction** (since 0.85.0): a projection extern (`extern …

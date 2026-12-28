@@ -50,8 +50,8 @@ void main() {
     'Mathlib.Basic.Real.Basic': (theorems: 48, definitions: 3),
     // 1 refused.
     'Mathlib.Data.PNat.Basic': (theorems: 57, definitions: 2),
-    // 5 refused.
-    'Mathlib.Data.Vector.Basic': (theorems: 81, definitions: 1),
+    // 4 refused. 81 before 0.148.0.
+    'Mathlib.Data.Vector.Basic': (theorems: 82, definitions: 1),
     // 5 refused.
     'Mathlib.GroupTheory.GroupAction.Hom': (theorems: 166, definitions: 4),
   });

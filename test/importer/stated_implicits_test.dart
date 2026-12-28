@@ -82,6 +82,59 @@ extern Coe({F: Type(u)}, {M: Type(u)}, f: F, x: M) → M = Coe
       });
     }
 
+    test('is named in an extern too, with no unfolding there (0.148.0)', () {
+      // What theorems mention it were dropped with it
+      // (`Triplet.tensorCongr`'s).
+      final outcome = checkDroppingMismatches(
+        asImported(
+          'extern Equiv(M: Type(u), N: Type(u)) → Type(u) = Equiv\n\n'
+          'extern Aut(M: Type(u)) → Type(u) = Aut\n\n'
+          'extern Same({F: Type(u)}, {G: Type(v)}, f: F) → Prop = Same\n\n'
+          'extern Law(M: Type(u), e: Aut(M)) → Same{G := ℕ}(e) = Law\n\n'
+          'theorem t(M: Type(u), e: Aut(M)): Law(M, e) = Law(M, e)\n',
+        ),
+        importAndCheck,
+        bulk: true,
+      );
+      expect(outcome.ok, isTrue, reason: outcome.source);
+      expect(outcome.imported.statedImplicits.keys, contains('Law'));
+      expect(outcome.source, contains('G := ℕ'));
+      expect(outcome.imported.theorems, hasLength(1));
+    });
+
+    test("is no obstacle in an unfolding's proof, left to Lean (0.148.0)", () {
+      // `Over.post`'s `Over.post._proof_5`: refused itself, it took the whole
+      // unfolding with it.
+      const source =
+          'extern Pair(n: ℕ, positive: n > 0) → Type = Pair\n\n'
+          'extern Positive → (3 > 0) = Three._proof_1\n\n'
+          'extern Three → Type = Three unfolds to Pair(3, Positive)\n\n'
+          'theorem plain(p: Three): p = p\n';
+      ImportOutcome checking(ImportedModule m) {
+        final outcome = importAndCheck(m);
+        // As if the proof's own type read back otherwise.
+        return m.externs.any((e) => e.ref.name == 'Positive')
+            ? ImportOutcome(
+                outcome.source,
+                outcome.imported,
+                {...outcome.mismatches, 'Positive'}.toList(),
+                outcome.diagnostics,
+                outcome.compilation,
+              )
+            : outcome;
+      }
+
+      final outcome = checkDroppingMismatches(
+        asImported(source),
+        checking,
+        bulk: true,
+      );
+      expect(outcome.ok, isTrue, reason: outcome.source);
+      expect(outcome.source, contains('unfolds to Pair(3, _)'));
+      expect(outcome.source, isNot(contains('Positive')));
+      expect(outcome.imported.theorems, hasLength(1));
+    });
+
     test('names only the constants whose arguments differ', () {
       final outcome = checkDroppingMismatches(
         asImported(

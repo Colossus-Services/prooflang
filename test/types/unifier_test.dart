@@ -76,6 +76,37 @@ void main() {
     expect(u.unify(lit(0), IrBinary(IrBinaryOp.add, m2, lit(1))), isFalse);
   });
 
+  test('sums at ℕ meet by their numerals added up (since 0.148.0)', () {
+    const nat = IrConst(ConstRef.std('ℕ'));
+    const n = IrFVar(1, 'n'), k = IrFVar(2, 'k');
+    IrTerm lit(int v) => IrNatLit(BigInt.from(v), nat);
+    IrTerm plus(IrTerm t, int v) => IrBinary(IrBinaryOp.add, t, lit(v));
+    final meta = MetaContext();
+    final u = Unifier(meta);
+    expect(u.unify(plus(plus(n, 1), 1), plus(n, 2)), isTrue);
+    expect(u.unify(plus(n, 3), plus(plus(n, 1), 2)), isTrue);
+    expect(u.unify(plus(plus(n, 1), 1), plus(n, 3)), isFalse);
+    expect(u.unify(plus(plus(n, 1), 1), plus(k, 2)), isFalse);
+    // What is over stays with the side it is on.
+    final m = meta.fresh();
+    expect(u.unify(plus(m, 1), plus(n, 3)), isTrue);
+    expect(meta.instantiate(m), plus(n, 2));
+    // Not an addend that is no numeral, nor a numeral at another type.
+    expect(
+      u.unify(IrBinary(IrBinaryOp.add, plus(n, 1), k), plus(n, 2)),
+      isFalse,
+    );
+    const real = IrConst(ConstRef.std('ℝ'));
+    IrTerm one() => IrNatLit(BigInt.one, real);
+    expect(
+      u.unify(
+        IrBinary(IrBinaryOp.add, IrBinary(IrBinaryOp.add, n, one()), one()),
+        IrBinary(IrBinaryOp.add, n, IrNatLit(BigInt.two, real)),
+      ),
+      isFalse,
+    );
+  });
+
   test('a used constant\'s level is flexible, the declaration\'s not', () {
     final u = Unifier(MetaContext())..ownLevels.add('v');
     const used = IrSort(LevelParam('u'));

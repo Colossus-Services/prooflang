@@ -24,8 +24,8 @@ void main() {
       theorems: 113,
       definitions: 2,
     ),
-    // 11 refused, most as a `DirectSum` is read as the `DFinsupp` it is.
-    'Mathlib.Algebra.DirectSum.Module': (theorems: 65, definitions: 6),
+    // 6 refused. 65 before 0.148.0.
+    'Mathlib.Algebra.DirectSum.Module': (theorems: 69, definitions: 6),
     // 5 refused.
     'Mathlib.LinearAlgebra.DFinsupp': (theorems: 59, definitions: 0),
     'Mathlib.LinearAlgebra.Finsupp.LinearCombination': (
@@ -35,8 +35,8 @@ void main() {
     'Mathlib.Algebra.Module.Torsion.Basic': (theorems: 97, definitions: 2),
     // 1 refused.
     'Mathlib.RingTheory.Flat.Basic': (theorems: 61, definitions: 0),
-    // 2 refused.
-    'Mathlib.RingTheory.SimpleModule.Basic': (theorems: 65, definitions: 0),
+    // 65 before 0.148.0.
+    'Mathlib.RingTheory.SimpleModule.Basic': (theorems: 66, definitions: 0),
     'Mathlib.RingTheory.Artinian.Module': (theorems: 81, definitions: 0),
     'Mathlib.Algebra.Polynomial.Derivative': (theorems: 105, definitions: 0),
     'Mathlib.Algebra.Polynomial.FieldDivision': (theorems: 107, definitions: 2),

@@ -86,12 +86,23 @@ def rangeToJson (r : DeclarationRange) : Json :=
     ("endLine", toJson r.endPos.line), ("endColumn", toJson r.endPos.column)]
 
 /-- The class [type] concludes in, past its binders (`LinearOrder` of `∀ {α}
-[DecidableEq α], LinearOrder α`), or none. For `declToJson`. -/
+[DecidableEq α], LinearOrder α`), or none. An abbreviation of a class is that
+class (since ProofLang 0.148.0: `GradedAlgebra 𝒜`, which is `GradedRing 𝒜`), as
+it is to instance search; its value's λs are read past too. For
+`declToJson`. -/
 partial def classConclusion? (env : Environment) : Expr → Option Name
   | .forallE _ _ b _ => classConclusion? env b
+  | .lam _ _ b _ => classConclusion? env b
   | .mdata _ e => classConclusion? env e
   | e => match e.getAppFn with
-    | .const n _ => if isClass env n then some n else none
+    | .const n _ =>
+      if isClass env n then some n
+      else match env.find? n with
+        | some (.defnInfo d) =>
+          if getReducibilityStatusCore env n == .reducible then
+            classConclusion? env d.value
+          else none
+        | _ => none
     | _ => none
 
 def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json :=

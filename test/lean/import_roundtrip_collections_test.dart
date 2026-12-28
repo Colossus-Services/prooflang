@@ -25,7 +25,8 @@ void main() {
     // 1 refused: `exists_of_one_lt_card_pi`. 152 before 0.144.0, without the
     // equations of the downward strong induction.
     'Mathlib.Data.Finset.Card': (theorems: 154, definitions: 3),
-    // 2 refused. 212 before 0.140.0, without `l[i]`, `l[i]?` and `l[i]!`.
-    'Mathlib.Data.List.Basic': (theorems: 222, definitions: 0),
+    // None refused. 212 before 0.140.0, without `l[i]`, `l[i]?` and `l[i]!`;
+    // 222 before 0.148.0.
+    'Mathlib.Data.List.Basic': (theorems: 223, definitions: 0),
   });
 }

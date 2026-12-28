@@ -1,0 +1,92 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@Tags(['lean'])
+@TestOn('vm')
+library;
+
+import 'package:test/test.dart';
+
+import 'roundtrip_suite.dart';
+
+/// The round trip ([roundTripSuite]) of the modules on the categories of
+/// groups, rings, modules and topological spaces, homology, simplicial objects
+/// and more of category theory, added in 0.148.0.
+void main() {
+  roundTripSuite(const {
+    // What these still refuse is most often about `forget₂`, a functor to
+    // another concrete category, whose values are not seen through.
+    // 10 refused.
+    'Mathlib.Algebra.Category.Grp.Basic': (theorems: 129, definitions: 9),
+    // 16 refused.
+    'Mathlib.Algebra.Category.ModuleCat.Basic': (theorems: 55, definitions: 2),
+    // 57 refused, on elements of a module with its scalars restricted.
+    'Mathlib.Algebra.Category.ModuleCat.ChangeOfRings': (
+      theorems: 28,
+      definitions: 0,
+    ),
+    // 20 refused.
+    'Mathlib.Algebra.Category.MonCat.Basic': (theorems: 130, definitions: 8),
+    // 5 refused.
+    'Mathlib.Algebra.Category.Ring.Basic': (theorems: 100, definitions: 12),
+    // 12 refused.
+    'Mathlib.Algebra.Homology.Homotopy': (theorems: 87, definitions: 5),
+    'Mathlib.Algebra.Homology.QuasiIso': (theorems: 42, definitions: 1),
+    // 10 refused.
+    'Mathlib.Algebra.Homology.ShortComplex.HomologicalComplex': (
+      theorems: 161,
+      definitions: 8,
+    ),
+    // 17 refused.
+    'Mathlib.Algebra.Homology.ShortComplex.ModuleCat': (
+      theorems: 35,
+      definitions: 0,
+    ),
+    // 1 refused.
+    'Mathlib.AlgebraicGeometry.PullbackCarrier': (theorems: 49, definitions: 1),
+    // 8 refused.
+    'Mathlib.AlgebraicTopology.SimplexCategory.Basic': (
+      theorems: 91,
+      definitions: 8,
+    ),
+    // 66 refused.
+    'Mathlib.AlgebraicTopology.SimplicialObject.Basic': (
+      theorems: 122,
+      definitions: 21,
+    ),
+    // 13 refused.
+    'Mathlib.AlgebraicTopology.SimplicialSet.StdSimplex': (
+      theorems: 100,
+      definitions: 1,
+    ),
+    'Mathlib.CategoryTheory.Adjunction.Mates': (theorems: 42, definitions: 1),
+    // 57 refused, on natural transformations as the arrows of `Cat`'s arrows.
+    'Mathlib.CategoryTheory.Category.Cat': (theorems: 21, definitions: 1),
+    // 1 refused.
+    'Mathlib.CategoryTheory.Filtered.Final': (theorems: 48, definitions: 0),
+    'Mathlib.CategoryTheory.Limits.Preserves.Basic': (
+      theorems: 105,
+      definitions: 4,
+    ),
+    // 12 refused.
+    'Mathlib.CategoryTheory.Limits.Shapes.BinaryProducts.BinaryProducts': (
+      theorems: 134,
+      definitions: 0,
+    ),
+    // 2 refused.
+    'Mathlib.CategoryTheory.Limits.Shapes.Opposites.Products': (
+      theorems: 40,
+      definitions: 2,
+    ),
+    'Mathlib.CategoryTheory.MorphismProperty.Composition': (
+      theorems: 58,
+      definitions: 2,
+    ),
+    // 1 refused.
+    'Mathlib.CategoryTheory.Shift.CommShift': (theorems: 78, definitions: 3),
+    // 25 refused.
+    'Mathlib.CategoryTheory.Sites.Over': (theorems: 29, definitions: 1),
+    'Mathlib.Topology.Category.TopCat.Basic': (theorems: 41, definitions: 3),
+  });
+}

@@ -179,15 +179,16 @@ ImportOutcome checkDroppingMismatches(
     }
   }
   var outcome = check(current);
-  // Mismatched externs that an unfolding needs are first printed with their
-  // implicit arguments named (since 0.144.0), as theorems are below: those
+  // Mismatched externs are first printed with their implicit arguments named
+  // (since 0.144.0; before 0.148.0 only where one had an unfolding, though
+  // theorems mention the others too), as theorems are below: those
   // at fault themselves, then, those now reading back, what mentions them.
   // (`Functor.const`'s proofs state squares between functors written out,
   // which their arguments do not tell.) Those it does not help are printed
   // as before. One the first pass does not help is tried again in the second
   // (since 0.147.0): it may mention a definition that itself reads back only
   // with the second's (`lim._proof_4`, on `limMap`, on `Cone.pt`).
-  if (outcome.mismatches.any((n) => _hasUnfolding(current, n))) {
+  if (_mismatchedExterns(current, outcome.mismatches).isNotEmpty) {
     for (final select in [_mismatchRoots, _mismatchedExterns]) {
       final more = select(
         current,
@@ -216,6 +217,15 @@ ImportOutcome checkDroppingMismatches(
       current = current.statingImplicits(all);
       outcome = all.length == kept.length ? again : check(current);
     }
+  }
+  // Then the proofs that still do not read back are left to Lean, `_`, in the
+  // unfoldings that cite them (since 0.148.0): an unfolding claims what its
+  // constant computes, which no proof in it changes.
+  final proofs = current.proofExterns.intersection(outcome.mismatches.toSet());
+  if (proofs.isNotEmpty) {
+    current = current.leavingProofs(proofs);
+    current = opaqueWhere(const ImportPrinter().unprintable(current).keys);
+    outcome = check(current);
   }
   // Mismatched transparent externs then lose their unfoldings (an
   // unfolding that does not elaborate leaves the extern, and so its

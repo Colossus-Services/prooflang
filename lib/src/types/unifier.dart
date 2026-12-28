@@ -656,6 +656,12 @@ final class Unifier {
     if (_successorsMeet(x, y) || _successorsMeet(y, x)) return true;
     if (_finNumeral(x) case final numeral?) return _unify(numeral, y);
     if (_finNumeral(y) case final numeral?) return _unify(x, numeral);
+    if (y is IrNatLit) {
+      if (_statedZeroArrow(x) case final zero?) return _unify(zero, y);
+    }
+    if (x is IrNatLit) {
+      if (_statedZeroArrow(y) case final zero?) return _unify(x, zero);
+    }
     if (_finSuccNumeral(x, y) ?? _finSuccNumeral(y, x) case final ok?) {
       return ok;
     }
@@ -681,6 +687,8 @@ final class Unifier {
     if (_commaCategoriesMeet(x, y)) return true;
     meta.rollback(mark);
     if (_structural(x, y)) return true;
+    meta.rollback(mark);
+    if (_sumsMeet(x, y)) return true;
     // The fallbacks below (since 0.65.0) each start from the state before
     // the failed attempt (since 0.69.0, by [MetaContext.rollback]; before,
     // they ran only when it had assigned nothing): `?b p` against
@@ -1690,7 +1698,7 @@ final class Unifier {
   /// `_proof_1`'s statement has `f.map_sup'`). Only for applications of
   /// two different constants whose types [typeOfTerm] tells (theorems
   /// applied, the cheap case) and that are propositions by their form
-  /// ([_isPropositionForm]); a type the checker cannot tell is a
+  /// ([isPropositionForm]); a type the checker cannot tell is a
   /// proposition is never taken for one. For [_unify].
   bool _proofsMeet(IrTerm x, IrTerm y) {
     final typeOf = typeOfTerm;
@@ -1706,7 +1714,7 @@ final class Unifier {
     final xType = typeOf(xs);
     final yType = typeOf(ys);
     if (xType == null || yType == null) return false;
-    if (!_isPropositionForm(xType) || !_isPropositionForm(yType)) {
+    if (!isPropositionForm(xType) || !isPropositionForm(yType)) {
       return false;
     }
     return _unify(xType, yType);
@@ -1718,7 +1726,7 @@ final class Unifier {
   /// irrelevance, and nothing unfolds to compare what they state (`(F ⋙
   /// G).op` against `F.op ⋙ G.op`, whose laws would each unfold both). A
   /// proof is an argument whose parameter's type is a proposition by its form
-  /// ([_isPropositionForm]); one that still holds a metavariable is compared,
+  /// ([isPropositionForm]); one that still holds a metavariable is compared,
   /// as elsewhere, to solve it. For [_unify], before the comparison of every
   /// argument, which decides where this fails.
   bool _structuresMeet(IrTerm x, IrTerm y) {
@@ -1736,7 +1744,7 @@ final class Unifier {
     var proofs = 0;
     for (var i = 0; i < xs.length; i++) {
       if (type is! IrPi) return false;
-      if (_isPropositionForm(type.binder.type) &&
+      if (isPropositionForm(type.binder.type) &&
           !_hasUnsolved(xs[i]) &&
           !_hasUnsolved(ys[i])) {
         proofs++;
@@ -1760,8 +1768,9 @@ final class Unifier {
   /// a relation (`=`, `≤`, `∈`, …), a connective, a negation, a quantifier
   /// or `True`/`False`. Not a constant applied (`FunctionLeftInverse(…)`,
   /// which may be a proposition, but the checker would have to type it):
-  /// this tells less than Lean would, never more. For [_proofsMeet].
-  bool _isPropositionForm(IrTerm type) {
+  /// this tells less than Lean would, never more. For [_proofsMeet], and the
+  /// elaborator's `_` for a proof in an unfolding (since 0.148.0).
+  bool isPropositionForm(IrTerm type) {
     var t = whnf(meta.instantiate(type));
     while (true) {
       switch (t) {
@@ -2479,7 +2488,9 @@ final class Unifier {
   /// 0.144.0): `op (unop X)` is `X`, Lean's η for structures. [t] is a
   /// constructor applied to its parameters and to every field, each the
   /// projection of that field ([projectionOf]) of one same `s`; null
-  /// otherwise. For [_projectionReduct].
+  /// otherwise. A field that is an instance left to search says nothing of `s`
+  /// (since 0.148.0): `GrpCat.of ↑Y`, which is `GrpCat.mk ↑Y _`, is `Y`. For
+  /// [_projectionReduct].
   IrTerm? _rebuiltStructure(IrTerm t) {
     final lookup = projectionOf;
     final (constructor, args) = appSpine(t);
@@ -2511,6 +2522,7 @@ final class Unifier {
     if (structureType != null && structureType is! IrPi) {
       final params = appSpine(structureType).$2.length;
       for (var i = params; i < args.length; i++) {
+        if (args[i] is IrHole) continue;
         final structure = structureOf(i);
         if (structure == null || (rebuilt != null && structure != rebuilt)) {
           rebuilt = null;
@@ -2526,7 +2538,11 @@ final class Unifier {
   /// How the Lean names of the structures' constructors [_rebuiltStructure]
   /// reads end: a structure's default (`Functor.mk`), `Opposite.op`, and
   /// `ULift.up`, `PLift.up`.
-  static const _constructorNames = ['.mk', '.op', '.up'];
+  ///
+  /// Since 0.148.0 also `._mkInternal`, the constructor Mathlib keeps for itself
+  /// in the arrows of its concrete categories (`GrpCat.Hom`), and `.of`, that
+  /// of some of the categories' objects (`structure TopCat where of ::`).
+  static const _constructorNames = ['.mk', '.op', '.up', '._mkInternal', '.of'];
 
   /// [t]'s field when [t] is a projection extern applied to a constant that
   /// unfolds to its constructor (since 0.144.0): `F.op.obj X`, `Functor.op`
@@ -2687,20 +2703,27 @@ final class Unifier {
       objects: 'CategoryTheory.Limits.WalkingParallelPair',
       categories: {'CategoryTheory.Limits.walkingParallelPairHomCategory'},
     ),
-    // Monoid objects, and lax monoidal functors (since 0.147.0).
-    'CategoryTheory.Mon.Hom': (
-      objects: 'CategoryTheory.Mon',
-      categories: {'CategoryTheory.Mon.instCategory'},
-    ),
-    'CategoryTheory.AddMon.Hom': (
-      objects: 'CategoryTheory.AddMon',
-      categories: {'CategoryTheory.AddMon.instCategory'},
-    ),
-    'CategoryTheory.LaxMonoidalFunctor.Hom': (
-      objects: 'CategoryTheory.LaxMonoidalFunctor',
-      categories: {'CategoryTheory.LaxMonoidalFunctor.instCategory'},
-    ),
   };
+
+  /// The structure of arrows Lean names [name]: one of [_arrowStructures], or
+  /// (since 0.148.0) one Mathlib names after its objects. `GrpCat.Hom X Y` is
+  /// `X ⟶ Y` in `GrpCat.instCategory`, and so are those of monoids, rings,
+  /// modules, topological spaces, complexes and monoid objects. Null for any
+  /// other type. For [_arrowAs] and [hasEndsFromExpectedType].
+  static ({String objects, Set<String> categories})? _arrowStructureNamed(
+    String? name,
+  ) {
+    const suffix = '.Hom';
+    if (name == null) return null;
+    if (_arrowStructures[name] case final known?) return known;
+    // `Quiver.Hom` is `⟶` itself.
+    if (name == 'Quiver.Hom' || !name.endsWith(suffix)) return null;
+    final objects = name.substring(0, name.length - suffix.length);
+    return (
+      objects: objects,
+      categories: {'$objects.instCategory', '$objects.category'},
+    );
+  }
 
   /// [arrow], when it is `X ⟶ Y` (Lean's `Quiver.Hom`), as the type its
   /// category defines it to be, where [other], the type it is compared with,
@@ -2730,7 +2753,7 @@ final class Unifier {
     final (structure, _) = appSpine(other);
     if (structure is! IrConst) return null;
     if (lean(structure.ref) == _opposite) return _oppositeArrow(arrow);
-    final known = _arrowStructures[lean(structure.ref)];
+    final known = _arrowStructureNamed(lean(structure.ref));
     if (known == null) return null;
     if (!_isCategory(args[1], args[0], known.categories)) return null;
     // `Over X` is `Comma (𝟭 T) (Functor.fromPUnit X)` once unfolded (since
@@ -2769,7 +2792,7 @@ final class Unifier {
     if (name == 'Quiver.Hom' && args.length == 4) {
       return appSpine(whnf(args[0])).$1 is IrConst;
     }
-    return _arrowStructures.containsKey(name) ||
+    return _arrowStructureNamed(name) != null ||
         name == 'CategoryTheory.Functor' ||
         name == 'CategoryTheory.Iso' ||
         name == 'CategoryTheory.Limits.Cone' ||
@@ -3043,6 +3066,37 @@ final class Unifier {
     return value == null ? null : IrNatLit(value, args[0]);
   }
 
+  /// The numeral `0` [t] is, when it is Lean's own form of a category's zero
+  /// arrow, its instance stated (since 0.148.0): `@OfNat.ofNat (X ⟶ Y) 0
+  /// (Zero.toOfNat0 (HasZeroMorphisms.zero X Y))`, as `ShortComplex.mk`'s
+  /// `f ≫ g = 0` is imported, where `HomologicalComplex.d_comp_d` has the
+  /// numeral. Null at any other instance, and for any other term. Asked of a
+  /// term against a numeral only, whose instance is not written: between two
+  /// such terms the instances are compared. For [_unify].
+  IrNatLit? _statedZeroArrow(IrTerm t) {
+    if (t is! IrApp) return null;
+    final lean = leanNameOf;
+    final (head, args) = appSpine(t);
+    if (lean == null ||
+        head is! IrConst ||
+        args.length != 3 ||
+        lean(head.ref) != 'OfNat.ofNat' ||
+        _natValue(args[1]) != BigInt.zero) {
+      return null;
+    }
+    final (toNumeral, own) = appSpine(whnf(args[2]));
+    if (toNumeral is! IrConst ||
+        own.length != 2 ||
+        lean(toNumeral.ref) != 'Zero.toOfNat0') {
+      return null;
+    }
+    final (zero, _) = appSpine(whnf(own[1]));
+    return zero is IrConst &&
+            lean(zero.ref) == 'CategoryTheory.Limits.HasZeroMorphisms.zero'
+        ? IrNatLit(BigInt.zero, args[0])
+        : null;
+  }
+
   /// [succ], Lean's `Fin.succ` applied to a bound `n` and a numeral `v` at
   /// `Fin(n)`, against [numeral], a numeral at a `Fin` type (since
   /// 0.107.0): equal when [numeral]'s value is `v + 1`, as Lean evaluates
@@ -3204,6 +3258,53 @@ final class Unifier {
       meta.rollback(mark);
     }
     return false;
+  }
+
+  /// Whether [x] and [y], two sums at ℕ each ending in a numeral, are equal
+  /// once those numerals are added up (since 0.148.0), as Lean's unifier
+  /// compares them: `n + 1 + 1` and `n + 2` (`Fin(n + 1 + 1)` against `Fin(n +
+  /// 2)`, the maps of the simplex category), or `t + 1` against `n + 2`, where
+  /// `t` is then `n + 1`. For [_unify], once the two differ as written.
+  bool _sumsMeet(IrTerm x, IrTerm y) {
+    final (left, added) = _splitNumeral(x);
+    final (right, addedRight) = _splitNumeral(y);
+    if (added == BigInt.zero || addedRight == BigInt.zero) return false;
+    // What is over on one side once the smaller numeral is taken from both.
+    IrTerm rest(IrTerm t, BigInt over) => over <= BigInt.zero
+        ? t
+        : IrBinary(IrBinaryOp.add, t, IrNatLit(over, _nat));
+    final leftRest = rest(left, added - addedRight);
+    final rightRest = rest(right, addedRight - added);
+    // Nothing new to compare: `a + 1` and `b + 1` have just been.
+    if (added == addedRight &&
+        x is IrBinary &&
+        y is IrBinary &&
+        leftRest == x.left &&
+        rightRest == y.left) {
+      return false;
+    }
+    final mark = meta.assignmentCount;
+    if (_unify(leftRest, rightRest)) return true;
+    meta.rollback(mark);
+    return false;
+  }
+
+  /// [t] without the numerals added to it on the right, and their sum: `n`
+  /// and 2 for `n + 1 + 1`; [t] itself and 0 when it is no such sum. For
+  /// [_sumsMeet].
+  (IrTerm, BigInt) _splitNumeral(IrTerm t) {
+    var rest = t;
+    var sum = BigInt.zero;
+    while (true) {
+      if (rest case IrBinary(op: IrBinaryOp.add, :final left, :final right)) {
+        final added = _natValue(right);
+        if (added == null) return (rest, sum);
+        sum += added;
+        rest = whnf(left);
+      } else {
+        return (rest, sum);
+      }
+    }
   }
 
   /// `n` when [t] is `Nat.succ(n)` or `n + 1`, and `n + (c - 1)` when it is `n

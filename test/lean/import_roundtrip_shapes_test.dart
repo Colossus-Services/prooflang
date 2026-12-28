@@ -29,25 +29,25 @@ void main() {
       theorems: 184,
       definitions: 26,
     ),
-    // 105 refused.
+    // 103 refused. 79 before 0.148.0.
     'Mathlib.CategoryTheory.ComposableArrows.Basic': (
-      theorems: 79,
+      theorems: 81,
       definitions: 7,
     ),
     // None refused.
     'Mathlib.CategoryTheory.Filtered.Basic': (theorems: 77, definitions: 14),
-    // 6 refused.
-    'Mathlib.CategoryTheory.Generator.Basic': (theorems: 127, definitions: 8),
+    // 4 refused. 127 before 0.148.0.
+    'Mathlib.CategoryTheory.Generator.Basic': (theorems: 129, definitions: 8),
     // 7 refused.
     'Mathlib.CategoryTheory.MorphismProperty.Limits': (
       theorems: 104,
       definitions: 3,
     ),
-    // 8 refused.
-    'Mathlib.CategoryTheory.Limits.Final': (theorems: 105, definitions: 13),
-    // 16 refused.
+    // 5 refused. 105 before 0.148.0.
+    'Mathlib.CategoryTheory.Limits.Final': (theorems: 106, definitions: 13),
+    // 14 refused. 96 before 0.148.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Pullback.HasPullback': (
-      theorems: 96,
+      theorems: 98,
       definitions: 2,
     ),
     // 4 refused.
@@ -60,17 +60,17 @@ void main() {
       theorems: 90,
       definitions: 0,
     ),
-    // 36 refused.
+    // 12 refused. 119 before 0.148.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Kernels': (
-      theorems: 119,
+      theorems: 129,
       definitions: 4,
     ),
-    // 87 refused.
+    // 78 refused. 139 before 0.148.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Multiequalizer': (
-      theorems: 139,
-      definitions: 20,
+      theorems: 146,
+      definitions: 22,
     ),
-    // 28 refused.
+    // 22 refused.
     'Mathlib.CategoryTheory.Preadditive.Biproducts': (
       theorems: 77,
       definitions: 0,
