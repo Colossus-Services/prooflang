@@ -1,3 +1,45 @@
+## 0.149.0
+
+Category theory with 30% fewer refusals, and more of algebra, analysis,
+topology, order and measure theory: the 645th to 824th modules, and 424 more
+theorems in those imported before. 81145 theorems across 824 modules (68964
+across 644), each verified by Lean, and 2112 definitions (1661). The new modules
+are on exact sequences and homological complexes, subobjects and sheaves,
+localizations of monoids, groups with zero, greatest common divisors, monoid
+algebras, Lie algebras, spectra, separable polynomials and perfect fields,
+Dedekind domains and valuation subrings, bounded and positive operators, the
+exponential, the Gamma function, convex hulls, bounded continuous functions,
+ultrafilters, the Lebesgue measure and decomposition, probability kernels,
+chains and well-founded relations, countable sets and quadratic integers.
+
+- **More of category theory is seen through:** `F ⋙ 𝟭 D` is `F`, `(p.1, p.2)` is
+  `p`, `𝟙 (op X)` is `(𝟙 X).op`, `g.op ≫ f.op` is `(f ≫ g).op`, and `(F ⋙ G).op`
+  is `F.op ⋙ G.op`. `StructuredArrow.Basic` imports 256 theorems (184 with
+  0.148.0), `SimplicialObject.Basic` 172 (122), `Limits.Cones` 224 (184),
+  `Comma.Over.Basic` 208 (171), and `Opposites` 191 (156), with none refused.
+- **An unfolding is given up only when nothing repairs it.** One that does not
+  read back is tried with its implicit arguments named, then with its proofs
+  left to Lean, and what it mentions is settled first. An import also brings the
+  definition an unfolding needs, as `Functor.flip` for `coyoneda`.
+- **`1 ≤ 1 + 1` at `ℕ` meets `1 ≤ 2` at `Fin 4`**, as the order of `Fin n` is the
+  one of the values.
+- **Fixed: Lean rejected correct statements** of `Order.Group.Abs`,
+  `Complex.Circle`, `Multiset.Fintype`, `Multilinear.Basic`,
+  `TensorProduct.Basic` and `ShrinkYoneda`, all new. None was wrongly accepted.
+  The generated Lean writes `|(|a| - |b|)|`, gives an argument that takes an
+  instance first as `@h`, and states the type of an inverse at a type synonym
+  and a level that only an instance fixes. A module's own irreducible definition
+  is imported as the Lean constant.
+- **Checking is faster where terms are large:** substitutions share what they
+  leave unchanged. The 0.148.0 imports of `Limits.Cones` and `Comma.Basic` are
+  checked in about 40% less time. One of ordinary size takes as long as before.
+- **131 of the 644 earlier imports are written differently**, and no theorem is
+  lost in any module.
+- **2641 declarations of the 824 modules are refused.** In the 644 earlier
+  modules it is 1945 (2478 before), of which 1048 are in the 57 on category
+  theory (1508). The 180 new modules refuse 696, of which 286 are in the 15 on
+  category theory.
+
 ## 0.148.0
 
 The categories of groups, rings, modules and spaces, homology, and more of

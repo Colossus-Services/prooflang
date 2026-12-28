@@ -248,6 +248,20 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     `n + 1`.
   - (Since 0.148.0) *A category's zero arrow* with its instance stated is the
     numeral `0`.
+  - (Since 0.149.0) *η for functors and pairs*: `F ⋙ 𝟭 D` is `F`, and `(p.1,
+    p.2)` is `p`. One side is written out (or unfolds to `Functor.mk`), and
+    each of its parts is compared with the other side's: a functor's action on
+    arrows as well as on objects. Not while either still has something to solve.
+  - (Since 0.149.0) *Arrows of an opposite category*: `𝟙 (op X)` is `(𝟙 X).op`,
+    and `g.op ≫ f.op` is `(f ≫ g).op`, as Mathlib's `CategoryStruct.opposite`
+    defines them, at its own instance only. Read back with `unop`, they are the
+    category's own: `(𝟙 (op X)).unop` is `𝟙 X`.
+  - (Since 0.149.0) *The order of `Fin n`* is the one of the values: `1 ≤ 1 + 1`
+    at `ℕ` meets `1 ≤ 2` at `Fin 4`. Only for numerals below `n`, which are not
+    reduced modulo it, and for `⟨k, h⟩`.
+  - (Since 0.149.0) Two applications of constants are compared argument by
+    argument, never without their last ones, which spent the unfolding budget on
+    comparisons that could not succeed: `(F ⋙ G).op` is now `F.op ⋙ G.op`.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

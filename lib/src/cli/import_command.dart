@@ -179,6 +179,35 @@ ImportOutcome checkDroppingMismatches(
     }
   }
   var outcome = check(current);
+  // The whole import again with the mismatched definitions of [current] as
+  // externs, once each (the set only grows, so this ends), or null when there
+  // is none to change.
+  // Only those whose mismatch is their own: one mentioning another
+  // mismatched definition (in its body, its parameters or its type) may
+  // check once that one is an extern, so the next round decides it.
+  ImportOutcome? importedWithExterns() {
+    if (!bulk || reconvert == null) return null;
+    final mismatched = {
+      for (final d in current.definitions)
+        if (outcome.mismatches.contains(d.ref.name)) d.ref,
+    };
+    final definitions = {
+      for (final d in current.definitions)
+        if (mismatched.contains(d.ref) &&
+            !_constantsOf(d).any((r) => r != d.ref && mismatched.contains(r)))
+          ?current.origins[d.ref],
+    }.difference(opaque);
+    if (definitions.isEmpty) return null;
+    final more = {...opaque, ...definitions};
+    return checkDroppingMismatches(
+      reconvert(more),
+      check,
+      bulk: bulk,
+      reconvert: reconvert,
+      opaque: more,
+    );
+  }
+
   // Mismatched externs are first printed with their implicit arguments named
   // (since 0.144.0; before 0.148.0 only where one had an unfolding, though
   // theorems mention the others too), as theorems are below: those
@@ -188,34 +217,47 @@ ImportOutcome checkDroppingMismatches(
   // as before. One the first pass does not help is tried again in the second
   // (since 0.147.0): it may mention a definition that itself reads back only
   // with the second's (`lim._proof_4`, on `limMap`, on `Cone.pt`).
-  if (_mismatchedExterns(current, outcome.mismatches).isNotEmpty) {
+  //
+  // Which externs keep an unfolding is settled without the theorems (since
+  // 0.149.0, [ImportedModule.withoutTheorems]), a check for each round, then
+  // everything is checked again.
+  ImportOutcome checkExterns(ImportedModule m) => check(m.withoutTheorems());
+  final settlesExterns = _mismatchedExterns(
+    current,
+    outcome.mismatches,
+  ).isNotEmpty;
+  // Names the implicit arguments of those of [names] not named yet, and keeps
+  // them so where that makes them read back. Whether it did for any.
+  bool namesImplicitsOf(Set<String> names) {
+    final more = names.difference(current.statedImplicits.keys.toSet());
+    if (more.isEmpty) return false;
+    final trial = current.statingImplicits({
+      ...current.statedImplicits,
+      for (final name in more) name: null,
+    });
+    final unprintable = const ImportPrinter().unprintable(trial).keys;
+    final kept = {...trial.statedImplicits}
+      ..removeWhere((name, _) => unprintable.contains(name));
+    final stated = current.statingImplicits(kept);
+    final again = checkExterns(stated);
+    // Of these names only: one named before stays so.
+    final helped = {
+      for (final name in more)
+        if (kept.containsKey(name) && !again.mismatches.contains(name)) name,
+    };
+    if (helped.isEmpty) return false;
+    final all = {
+      ...current.statedImplicits,
+      for (final name in helped) name: null,
+    };
+    current = current.statingImplicits(all);
+    outcome = all.length == kept.length ? again : checkExterns(current);
+    return true;
+  }
+
+  if (settlesExterns) {
     for (final select in [_mismatchRoots, _mismatchedExterns]) {
-      final more = select(
-        current,
-        outcome.mismatches,
-      ).difference(current.statedImplicits.keys.toSet());
-      if (more.isEmpty) continue;
-      final trial = current.statingImplicits({
-        ...current.statedImplicits,
-        for (final name in more) name: null,
-      });
-      final unprintable = const ImportPrinter().unprintable(trial).keys;
-      final kept = {...trial.statedImplicits}
-        ..removeWhere((name, _) => unprintable.contains(name));
-      final stated = current.statingImplicits(kept);
-      final again = check(stated);
-      // Of this pass's names only: one an earlier pass helped stays stated.
-      final helped = {
-        for (final name in more)
-          if (kept.containsKey(name) && !again.mismatches.contains(name)) name,
-      };
-      if (helped.isEmpty) continue;
-      final all = {
-        ...current.statedImplicits,
-        for (final name in helped) name: null,
-      };
-      current = current.statingImplicits(all);
-      outcome = all.length == kept.length ? again : check(current);
+      namesImplicitsOf(select(current, outcome.mismatches));
     }
   }
   // Then the proofs that still do not read back are left to Lean, `_`, in the
@@ -225,22 +267,84 @@ ImportOutcome checkDroppingMismatches(
   if (proofs.isNotEmpty) {
     current = current.leavingProofs(proofs);
     current = opaqueWhere(const ImportPrinter().unprintable(current).keys);
-    outcome = check(current);
+    outcome = checkExterns(current);
   }
   // Mismatched transparent externs then lose their unfoldings (an
   // unfolding that does not elaborate leaves the extern, and so its
   // dependents, unelaborated): checked again before anything is dropped.
-  // First only those at fault themselves (since 0.144.0), for a few rounds:
-  // `Functor.op` keeps its own when only one of its proofs mentioned one.
+  // First only those at fault themselves (since 0.144.0): `Functor.op` keeps
+  // its own when only one of its proofs mentioned one. Until none is (since
+  // 0.149.0; before, for six rounds): the rest then lost theirs for what they
+  // mention, which may read back by then.
+  // A definition at fault is settled here too (since 0.149.0), as below, before
+  // an extern pays for mentioning it: `Over.post`'s unfolding reads back once
+  // `Over.left` names its implicit arguments.
+  // An unfolding at fault is first tried, once each (since 0.149.0), with its
+  // implicit arguments named, which the passes above did while what it mentions
+  // still failed, then with its proofs left to Lean: one that reads back may
+  // be stated otherwise than its place expects (`Functor.mapMon`'s, a `∀`
+  // where a Π is).
+  final triedNaming = <String>{};
+  final triedWithoutProofs = <String>{};
   for (var round = 0; outcome.mismatches.isNotEmpty; round++) {
     final atFault = round < _unfoldingRounds
         ? _unfoldingsAtFault(current, outcome.mismatches)
         : const <String>{};
+    // Once no unfolding is at fault, the same for the externs that mention
+    // nothing mismatched: what they mention reads back by now
+    // (`Subcomplex.unionProd.ι₁`, after `Subcomplex.toSSet`).
+    final toName =
+        (atFault.isNotEmpty || round >= _unfoldingRounds
+                ? atFault
+                : _mismatchRoots(current, outcome.mismatches))
+            .difference(triedNaming);
+    if (toName.isNotEmpty) {
+      triedNaming.addAll(toName);
+      if (namesImplicitsOf(toName)) continue;
+    }
+    final proofs = current.proofExterns;
+    final citing = {
+      for (final e in current.externs)
+        if (e.value case final value?
+            when atFault.contains(e.ref.name) &&
+                referencedConstants(value).any((r) => proofs.contains(r.name)))
+          e.ref.name,
+    }.difference(triedWithoutProofs);
+    if (citing.isNotEmpty) {
+      triedWithoutProofs.addAll(citing);
+      current = current.leavingProofs(proofs, within: citing);
+      current = opaqueWhere(const ImportPrinter().unprintable(current).keys);
+      outcome = checkExterns(current);
+      continue;
+    }
+    if (atFault.isEmpty &&
+        round < _unfoldingRounds &&
+        _definitionsAtFault(current, outcome.mismatches).isNotEmpty) {
+      final stated = _statedImplicits(
+        current.withoutTheorems(),
+        outcome,
+        checkExterns,
+      );
+      if (stated.isNotEmpty) {
+        current = current.statingImplicits({
+          ...current.statedImplicits,
+          ...stated,
+        });
+        outcome = checkExterns(current);
+        continue;
+      }
+      final opaqueInstead = importedWithExterns();
+      if (opaqueInstead != null) return opaqueInstead;
+    }
     final reduced = opaqueWhere(atFault.isEmpty ? outcome.mismatches : atFault);
     if (identical(reduced, current)) break;
     current = reduced;
-    outcome = check(current);
+    outcome = checkExterns(current);
   }
+  // The theorems too, unless the last check had them: by what it checked, not
+  // by [settlesExterns], since the rounds above also settle definitions where
+  // no extern mismatched (`SetTheory.Cardinal.Order`).
+  if (!identical(outcome.imported, current)) outcome = check(current);
   // Then those that read back once their implicit arguments are named
   // (since 0.140.0), before a definition loses its body or one is dropped.
   if (outcome.mismatches.isNotEmpty) {
@@ -253,37 +357,8 @@ ImportOutcome checkDroppingMismatches(
       outcome = check(current);
     }
   }
-  // Mismatched definitions become externs, once each (the set only
-  // grows, so this ends), before anything is dropped.
-  // Only those whose mismatch is their own: one mentioning another
-  // mismatched definition (in its body, its parameters or its type) may
-  // check once that one is an extern, so the next round decides it.
-  if (bulk && reconvert != null) {
-    final mismatched = {
-      for (final d in current.definitions)
-        if (outcome.mismatches.contains(d.ref.name)) d.ref,
-    };
-    bool mentionsAnotherMismatched(IrDefinition d) => {
-      for (final p in d.params) ...referencedConstants(p.binder.type),
-      ...referencedConstants(d.type),
-      ...referencedConstants(d.value),
-    }.any((r) => r != d.ref && mismatched.contains(r));
-    final definitions = {
-      for (final d in current.definitions)
-        if (mismatched.contains(d.ref) && !mentionsAnotherMismatched(d))
-          ?current.origins[d.ref],
-    }.difference(opaque);
-    if (definitions.isNotEmpty) {
-      final more = {...opaque, ...definitions};
-      return checkDroppingMismatches(
-        reconvert(more),
-        check,
-        bulk: bulk,
-        reconvert: reconvert,
-        opaque: more,
-      );
-    }
-  }
+  // Mismatched definitions become externs before anything is dropped.
+  if (importedWithExterns() case final again?) return again;
   // A round that removes nothing stops the loop (the mismatch is then
   // reported as before). Counted by declarations, not reports: an extern
   // only an unfolding needed goes unreported (since 0.100.0).
@@ -302,9 +377,11 @@ ImportOutcome checkDroppingMismatches(
 }
 
 /// How many rounds of [checkDroppingMismatches] take unfoldings only from the
-/// externs at fault ([_unfoldingsAtFault]), each a check of the whole import;
-/// after them every mismatched one loses its own at once, as before 0.144.0.
-const _unfoldingRounds = 6;
+/// externs at fault ([_unfoldingsAtFault]), each a check of the import without
+/// its theorems; after them every mismatched one loses its own at once, as
+/// before 0.144.0. A bound on the time only (since 0.149.0; before, six): each
+/// round takes at least one unfolding, and chains are shorter than this.
+const _unfoldingRounds = 40;
 
 /// Whether [module]'s extern [name] has an unfolding. For
 /// [checkDroppingMismatches].
@@ -326,13 +403,29 @@ Set<String> _mismatchedExterns(
 
 /// The mismatched externs each of [module]'s [mismatches] mentions, itself
 /// left out: in its parameters, type or unfolding, or as the constructor it
-/// projects. For [_mismatchRoots] and [_unfoldingsAtFault].
+/// projects. With [definitions] (since 0.149.0), the mismatched definitions
+/// count as the externs do, on both sides. For [_mismatchRoots],
+/// [_unfoldingsAtFault] and [_definitionsAtFault].
 Map<String, Set<String>> _mismatchedMentions(
   ImportedModule module,
-  Iterable<String> mismatches,
-) {
-  final mismatched = _mismatchedExterns(module, mismatches);
+  Iterable<String> mismatches, {
+  bool definitions = false,
+}) {
+  final reported = mismatches.toSet();
+  final mismatched = {
+    ..._mismatchedExterns(module, mismatches),
+    if (definitions)
+      for (final d in module.definitions)
+        if (reported.contains(d.ref.name)) d.ref.name,
+  };
   return {
+    if (definitions)
+      for (final d in module.definitions)
+        if (mismatched.contains(d.ref.name))
+          d.ref.name: {
+            for (final r in _constantsOf(d))
+              if (r != d.ref && mismatched.contains(r.name)) r.name,
+          },
     for (final e in module.externs)
       if (mismatched.contains(e.ref.name))
         e.ref.name: {
@@ -361,24 +454,49 @@ Set<String> _mismatchRoots(
 };
 
 /// The mismatched externs of [module] whose unfolding is to go first: those
-/// that mention no other mismatched one, else those that mention one with no
-/// unfolding to lose (a proof that does not read back). Empty when neither
-/// has one. For [checkDroppingMismatches].
+/// that mention nothing else mismatched (since 0.149.0 no definition either),
+/// else those that mention an extern with no unfolding to lose (a proof that
+/// does not read back). Empty when neither has one. For
+/// [checkDroppingMismatches].
 Set<String> _unfoldingsAtFault(
   ImportedModule module,
   Iterable<String> mismatches,
 ) {
-  final roots = _mismatchRoots(module, mismatches);
+  final mentioned = _mismatchedMentions(module, mismatches, definitions: true);
+  final roots = {
+    for (final MapEntry(key: name, value: mentions) in mentioned.entries)
+      if (mentions.isEmpty) name,
+  };
   final own = roots.where((name) => _hasUnfolding(module, name)).toSet();
   if (own.isNotEmpty) return own;
+  final externs = roots.intersection(_mismatchedExterns(module, mismatches));
   return {
-    for (final MapEntry(key: name, value: mentions) in _mismatchedMentions(
-      module,
-      mismatches,
-    ).entries)
-      if (mentions.any(roots.contains) && _hasUnfolding(module, name)) name,
+    for (final MapEntry(key: name, value: mentions) in mentioned.entries)
+      if (mentions.any(externs.contains) && _hasUnfolding(module, name)) name,
   };
 }
+
+/// The mismatched definitions of [module] that mention nothing else
+/// mismatched (since 0.149.0). For [checkDroppingMismatches], which settles
+/// them before any extern that mentions one.
+Set<String> _definitionsAtFault(
+  ImportedModule module,
+  Iterable<String> mismatches,
+) {
+  final mentioned = _mismatchedMentions(module, mismatches, definitions: true);
+  return {
+    for (final d in module.definitions)
+      if (mentioned[d.ref.name]?.isEmpty ?? false) d.ref.name,
+  };
+}
+
+/// The constants [d] mentions, in its parameters, type and body. For
+/// [checkDroppingMismatches] and [_mismatchedMentions].
+Set<ConstRef> _constantsOf(IrDefinition d) => {
+  for (final p in d.params) ...referencedConstants(p.binder.type),
+  ...referencedConstants(d.type),
+  ...referencedConstants(d.value),
+};
 
 /// The [ImportedModule.statedImplicits] that make declarations of [module]
 /// read back which did not in [outcome], its [check] (since 0.140.0): empty

@@ -299,6 +299,17 @@ sealed class IrTerm {
   /// The term's content for equality and hashing: excludes names and spans.
   List<Object?> get props;
 
+  /// Whether some metavariable ([IrMVar]) is in this term (since 0.149.0, as
+  /// the next two: [_contentsOf], cheap to ask for any term).
+  bool get holdsMVar => _contentsOf(this) & _mvarBit != 0;
+
+  /// Whether some free variable ([IrFVar]) is in this term.
+  bool get holdsFVar => _contentsOf(this) & _fvarBit != 0;
+
+  /// One more than the greatest index of this term's loose bound variables, 0
+  /// where it has none: under this many binders or more, all are bound.
+  int get looseBound => _contentsOf(this) >> _looseShift;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -308,6 +319,100 @@ sealed class IrTerm {
 
   @override
   int get hashCode => Object.hash(runtimeType, _listEquality.hash(props));
+}
+
+/// The parts of a [_contentsOf] value: two flags, and [IrTerm.looseBound]
+/// above them.
+const _mvarBit = 1;
+const _fvarBit = 2;
+const _looseShift = 2;
+
+/// What [term] holds: whether a metavariable and a free variable are in it, and
+/// how far its loose bound variables reach, packed in one number
+/// ([_mvarBit], [_fvarBit], [_looseShift]). An application stores its own
+/// ([IrApp._contents]), so this visits no deeper than the first ones. For
+/// [IrTerm]'s getters.
+int _contentsOf(IrTerm term) => switch (term) {
+  IrApp() => term._contents,
+  IrBVar(:final index) => (index + 1) << _looseShift,
+  IrMVar() => _mvarBit,
+  IrFVar() => _fvarBit,
+  IrSort() || IrHole() || IrConst() || IrStrLit() || IrBoolProp() => 0,
+  IrLam(:final binder, :final body) ||
+  IrPi(:final binder, :final body) ||
+  IrSigma(
+    :final binder,
+    :final body,
+  ) => _joined(_contentsOf(binder.type), _outside(_contentsOf(body))),
+  IrNatLit(:final type) || IrDecLit(:final type) => _contentsOf(type),
+  IrProj(:final target) => _contentsOf(target),
+  IrIte(:final condition, :final thenBranch, :final elseBranch) => _joined(
+    _contentsOf(condition),
+    _joined(_contentsOf(thenBranch), _contentsOf(elseBranch)),
+  ),
+  IrMatch(:final scrutinees, :final arms, :final resultType) => _joined(
+    _contentsOfAll(scrutinees),
+    _joined(
+      arms.fold(0, (all, arm) => _joined(all, _contentsOfArm(arm))),
+      _contentsOf(resultType),
+    ),
+  ),
+  IrQuant(:final binder, :final bound, body: final body) ||
+  IrSetOf(:final binder, :final bound, predicate: final body) => _joined(
+    _contentsOf(binder.type),
+    _joined(
+      bound == null ? 0 : _contentsOf(bound),
+      _outside(_contentsOf(body)),
+    ),
+  ),
+  IrBinary(:final left, :final right, :final at) => _joined(
+    _joined(_contentsOf(left), _contentsOf(right)),
+    at == null ? 0 : _contentsOf(at),
+  ),
+  IrUnary(:final operand) => _contentsOf(operand),
+  IrSetLit(:final elementType, :final elements) => _joined(
+    _contentsOf(elementType),
+    _contentsOfAll(elements),
+  ),
+  IrTuple(:final elements) => _contentsOfAll(elements),
+  IrCoe(:final term, :final targetType) => _joined(
+    _contentsOf(term),
+    _contentsOf(targetType),
+  ),
+};
+
+/// What two terms with the contents [a] and [b] hold together. For
+/// [_contentsOf].
+int _joined(int a, int b) {
+  const flags = _mvarBit | _fvarBit;
+  final reach = a > b ? a : b;
+  return (reach & ~flags) | ((a | b) & flags);
+}
+
+/// [contents], of a term under [binders] binders, seen from outside them. For
+/// [_contentsOf].
+int _outside(int contents, [int binders = 1]) {
+  final loose = (contents >> _looseShift) - binders;
+  return (contents & (_mvarBit | _fvarBit)) |
+      ((loose < 0 ? 0 : loose) << _looseShift);
+}
+
+/// What the terms of [terms] hold together. For [_contentsOf].
+int _contentsOfAll(List<IrTerm> terms) =>
+    terms.fold(0, (all, t) => _joined(all, _contentsOf(t)));
+
+/// What [arm] holds, seen from outside its pattern variables, each of which is
+/// bound over the types of those after it. For [_contentsOf].
+int _contentsOfArm(IrMatchArm arm) {
+  final count = arm.vars.length;
+  var all = _outside(
+    _joined(_contentsOfAll(arm.patterns), _contentsOf(arm.body)),
+    count,
+  );
+  for (var i = 0; i < count; i++) {
+    all = _joined(all, _outside(_contentsOf(arm.vars[i].type), i));
+  }
+  return all;
 }
 
 /// `Sort u`: `Prop` is `Sort 0`, `Type` is `Sort 1`.
@@ -386,7 +491,22 @@ final class IrApp extends IrTerm {
   final IrTerm fn;
   final IrTerm arg;
 
-  const IrApp(this.fn, this.arg, {super.span});
+  /// What this application holds ([_contentsOf]), told once when it is built;
+  /// null for one of the `const` constructor, which is asked its parts each
+  /// time. Lean's `Expr` keeps the same.
+  final int? _contentsResolved;
+
+  int get _contents =>
+      _contentsResolved ?? _joined(_contentsOf(fn), _contentsOf(arg));
+
+  const IrApp(this.fn, this.arg, {super.span}) : _contentsResolved = null;
+
+  /// The same term, which keeps what it holds (since 0.149.0): for the
+  /// functions that build most terms (`transformTerm`, `mkApps`). Terms are
+  /// mostly applications, and what is asked of one is most often whether it
+  /// holds any variable to replace.
+  IrApp.indexed(this.fn, this.arg, {super.span})
+    : _contentsResolved = _joined(_contentsOf(fn), _contentsOf(arg));
 
   @override
   List<Object?> get props => [fn, arg];

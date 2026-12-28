@@ -1,0 +1,62 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@Tags(['lean'])
+@TestOn('vm')
+library;
+
+import 'package:test/test.dart';
+
+import 'roundtrip_suite.dart';
+
+/// The round trip ([roundTripSuite]) of the modules on bounded and locally
+/// constant functions, ultrafilters, the one-point compactification, path
+/// connectedness, ordered topologies, triangles and vector bundles, added in
+/// 0.149.0.
+void main() {
+  roundTripSuite(const {
+    'Mathlib.Geometry.Euclidean.Triangle': (theorems: 34, definitions: 0),
+    // 12 refused.
+    'Mathlib.Geometry.Manifold.VectorBundle.MDifferentiable': (
+      theorems: 70,
+      definitions: 0,
+    ),
+    'Mathlib.Order.Filter.EventuallyConst': (theorems: 53, definitions: 2),
+    // 25 refused.
+    'Mathlib.Order.Filter.Ultrafilter.Defs': (theorems: 46, definitions: 1),
+    'Mathlib.Topology.Algebra.InfiniteSum.Defs': (theorems: 52, definitions: 6),
+    'Mathlib.Topology.Algebra.Module.Basic': (theorems: 35, definitions: 0),
+    'Mathlib.Topology.Algebra.Module.ContinuousLinearMap.PiProd': (
+      theorems: 58,
+      definitions: 2,
+    ),
+    // 2 refused.
+    'Mathlib.Topology.Compactification.OnePoint.Basic': (
+      theorems: 77,
+      definitions: 4,
+    ),
+    'Mathlib.Topology.Connected.LocallyPathConnected': (
+      theorems: 49,
+      definitions: 1,
+    ),
+    'Mathlib.Topology.ContinuousMap.Bounded.Basic': (
+      theorems: 95,
+      definitions: 4,
+    ),
+    'Mathlib.Topology.ContinuousMap.Bounded.Normed': (
+      theorems: 81,
+      definitions: 0,
+    ),
+    // 1 refused.
+    'Mathlib.Topology.ContinuousMap.ZeroAtInfty': (
+      theorems: 44,
+      definitions: 0,
+    ),
+    'Mathlib.Topology.Instances.Matrix': (theorems: 75, definitions: 0),
+    'Mathlib.Topology.LocalAtTarget': (theorems: 29, definitions: 0),
+    'Mathlib.Topology.LocallyConstant.Basic': (theorems: 93, definitions: 5),
+    'Mathlib.Topology.Order.Lattice': (theorems: 70, definitions: 0),
+    'Mathlib.Topology.Order.LeftRightNhds': (theorems: 78, definitions: 0),
+  });
+}

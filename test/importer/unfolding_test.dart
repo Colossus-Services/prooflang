@@ -246,6 +246,95 @@ void main() {
     expect('${dropped.imported.problems}', contains('Foo.packed'));
   });
 
+  test('a definition naming its implicits settles keeps the theorems '
+      '(0.149.0)', () {
+    // A check that rejects `packed` until its implicit arguments are named,
+    // while no extern mismatches: definitions are settled without the
+    // theorems, which the outcome is to have again (all of
+    // `SetTheory.Cardinal.Order`'s went missing).
+    ImportOutcome rejectingUnnamed(ImportedModule m) {
+      final o = importAndCheck(m);
+      final named =
+          m.statedImplicits.containsKey('packed') &&
+          m.statedImplicits['packed'] == null;
+      return ImportOutcome(
+        o.source,
+        o.imported,
+        [...o.mismatches, if (!named) 'packed'],
+        o.diagnostics,
+        o.compilation,
+      );
+    }
+
+    final outcome = checkDroppingMismatches(
+      convert([packed, trivial], [leftInverse, rightInverse, pack]),
+      rejectingUnnamed,
+      bulk: true,
+    );
+    expect(outcome.mismatches, isEmpty);
+    expect(outcome.imported.definitions.map((d) => d.ref.name), ['packed']);
+    expect(outcome.imported.theorems.map((t) => t.ref.name), ['trivial']);
+    expect(outcome.ok, isTrue);
+  });
+
+  test('an extern names its implicits once what it mentions is settled '
+      '(0.149.0)', () {
+    // `Pack` reads back with its implicit arguments named, but not while
+    // `LeftInverse`, which it mentions, does not; that one loses its unfolding
+    // first. Naming was tried before that only, and `Pack` was then dropped
+    // (`SSet.Subcomplex.unionProd.ι₁`).
+    final keeps = decl(
+      'Foo.keeps',
+      'theorem',
+      inverseTelescope(
+        pi,
+        pi(
+          'h',
+          app(c('Function.LeftInverse', ['u_1', 'u_2']), [
+            bvar(3),
+            bvar(2),
+            bvar(1),
+            bvar(0),
+          ]),
+          app(c('Foo.Pack', ['u_1', 'u_2']), [
+            bvar(4),
+            bvar(3),
+            bvar(2),
+            bvar(1),
+            bvar(0),
+          ]),
+        ),
+      ),
+    );
+    ImportOutcome rejecting(ImportedModule m) {
+      final o = importAndCheck(m);
+      final unfolds = externOf(m, 'Function.LeftInverse').value != null;
+      final hasPack = m.externs.any((e) => e.leanName == 'Foo.Pack');
+      final named = m.statedImplicits.containsKey('FooPack');
+      return ImportOutcome(
+        o.source,
+        o.imported,
+        [
+          ...o.mismatches,
+          if (unfolds) 'FunctionLeftInverse',
+          if (hasPack && (unfolds || !named)) 'FooPack',
+        ],
+        o.diagnostics,
+        o.compilation,
+      );
+    }
+
+    final outcome = checkDroppingMismatches(
+      convert([keeps], [leftInverse, pack]),
+      rejecting,
+      bulk: true,
+    );
+    expect(outcome.mismatches, isEmpty);
+    expect(outcome.imported.statedImplicits, contains('FooPack'));
+    expect(externOf(outcome.imported, 'Function.LeftInverse').value, isNull);
+    expect(outcome.imported.theorems.map((t) => t.ref.name), ['keeps']);
+  });
+
   test('a mentioned definition becomes a transparent extern', () {
     final m = convert([packed, trivial], [leftInverse, rightInverse, pack]);
     expect(m.problems, isEmpty);
@@ -984,6 +1073,21 @@ void main() {
     );
     expect(externOf(m, 'Function.RightInverse').value, isNull);
     expect(externOf(m, 'Function.LeftInverse').value, isNotNull);
+  });
+
+  test("the module's own irreducible definition is the Lean constant "
+      '(0.149.0)', () {
+    // Lean does not unfold `Algebra.TensorProduct.mul`: a theorem about a
+    // copy of it is not one about the constant.
+    final constants = [leftInverse, rightInverse, pack];
+    final m = convert([
+      {...packed, 'irreducible': true},
+      trivial,
+    ], constants);
+    expect(m.definitions, isEmpty);
+    expect(externOf(m, 'Foo.packed').value, isNull);
+    // Any other stays a definition.
+    expect(convert([packed, trivial], constants).definitions, hasLength(1));
   });
 
   test('a reducible definition stays the Lean constant', () {

@@ -114,6 +114,17 @@ void main() {
         ('i', app('Foo.Tiny', [w, u], [bvar(0)]), instance),
       ], prop),
     ),
+    // Foo.size.{w, u} (α : Type u) [Tiny.{w, u} α] : Card.{w}, as
+    // `FunctorToTypes.shrink`: its result shows the level its instance fixes.
+    decl(
+      'Foo.size',
+      'definition',
+      const ['w', 'u'],
+      pis([
+        ('α', typeAt(u), explicit),
+        ('i', app('Foo.Tiny', [w, u], [bvar(0)]), instance),
+      ], app('Foo.Card', [w])),
+    ),
   ];
 
   ImportedModule convert(List<Map<String, Object?>> theorems) => LeanToIr(
@@ -246,6 +257,38 @@ void main() {
     );
     expect(source, contains('extern FooWell.{w, u}('));
     expect(source, contains('FooWell.{w, u}(α)'));
+  });
+
+  test('so does a function whose result shows that level (0.149.0)', () {
+    // Foo.sized.{w, u} : ∀ (α : Type u) [Tiny.{w, u} α], size α = size α.
+    // Beside a second instance, `Tiny.{max w v} α`, Lean would take the last.
+    final size = app('Foo.size', [w, u], [bvar(1), bvar(0)]);
+    final source = readsBack(
+      convert([
+        decl(
+          'Foo.sized',
+          'theorem',
+          const ['w', 'u'],
+          pis(
+            [
+              ('α', typeAt(u), explicit),
+              ('i', app('Foo.Tiny', [w, u], [bvar(0)]), instance),
+            ],
+            app(
+              'Eq',
+              [succ(succ(w))],
+              [
+                app('Foo.Card', [w]),
+                size,
+                size,
+              ],
+            ),
+          ),
+        ),
+      ]),
+    );
+    expect(source, contains('extern FooSize.{w, u}('));
+    expect(source, contains('FooSize.{w, u}(α) = FooSize.{w, u}(α)'));
   });
 
   test('a constant whose arguments fix its levels states none', () {

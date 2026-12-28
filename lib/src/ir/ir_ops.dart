@@ -65,13 +65,32 @@ typedef IrRewrite = IrTerm? Function(IrTerm term, int depth);
 /// expressed through it, so binder bookkeeping lives in exactly one place:
 /// a binder's type is visited at the current depth, its body at depth + 1,
 /// and the pattern variables of a match arm at successive depths.
+///
+/// A term none of whose parts [f] changed is returned itself, not a copy
+/// (since 0.149.0): most calls change a few variables of a large term, and
+/// copying the rest was half the time of checking a module of category theory.
 IrTerm transformTerm(IrTerm term, IrRewrite f, [int depth = 0]) {
   final replaced = f(term, depth);
   if (replaced != null) return replaced;
-  IrTerm go(IrTerm t, [int extra = 0]) => transformTerm(t, f, depth + extra);
+  // Whether some part became another object: then [term] is built again.
+  var changed = false;
+  IrTerm go(IrTerm t, [int extra = 0]) {
+    final transformed = transformTerm(t, f, depth + extra);
+    if (!identical(transformed, t)) changed = true;
+    return transformed;
+  }
+
+  // The commonest node by far, without the closures' cost.
+  if (term is IrApp) {
+    final fn = transformTerm(term.fn, f, depth);
+    final arg = transformTerm(term.arg, f, depth);
+    return identical(fn, term.fn) && identical(arg, term.arg)
+        ? term
+        : IrApp.indexed(fn, arg, span: term.span);
+  }
   IrBinder binder(IrBinder b, [int extra = 0]) => b.withType(go(b.type, extra));
   final s = term.span;
-  return switch (term) {
+  final rebuilt = switch (term) {
     IrSort() ||
     IrBVar() ||
     IrFVar() ||
@@ -79,8 +98,9 @@ IrTerm transformTerm(IrTerm term, IrRewrite f, [int depth = 0]) {
     IrHole() ||
     IrConst() ||
     IrStrLit() ||
-    IrBoolProp() => term,
-    IrApp(:final fn, :final arg) => IrApp(go(fn), go(arg), span: s),
+    IrBoolProp() ||
+    // Returned above.
+    IrApp() => term,
     IrLam(binder: final b, :final body) => IrLam(
       binder(b),
       go(body, 1),
@@ -153,14 +173,67 @@ IrTerm transformTerm(IrTerm term, IrRewrite f, [int depth = 0]) {
       span: s,
     ),
   };
+  return changed ? rebuilt : term;
 }
 
 /// Visits every subterm (pre-order) with its binder depth.
 void visitTerm(IrTerm term, void Function(IrTerm term, int depth) visit) {
-  transformTerm(term, (t, d) {
+  anySubterm(term, (t, d) {
     visit(t, d);
-    return null;
+    return false;
   });
+}
+
+/// Whether [test] holds of some subterm of [term], given its binder depth
+/// (since 0.149.0): visited as [transformTerm] does, pre-order, up to the first
+/// it holds of, and nothing is built. For [visitTerm] and the predicates below.
+bool anySubterm(
+  IrTerm term,
+  bool Function(IrTerm term, int depth) test, [
+  int depth = 0,
+]) {
+  if (test(term, depth)) return true;
+  bool any(IrTerm t, [int extra = 0]) => anySubterm(t, test, depth + extra);
+  return switch (term) {
+    IrSort() ||
+    IrBVar() ||
+    IrFVar() ||
+    IrMVar() ||
+    IrHole() ||
+    IrConst() ||
+    IrStrLit() ||
+    IrBoolProp() => false,
+    IrApp(:final fn, :final arg) => any(fn) || any(arg),
+    IrLam(:final binder, :final body) ||
+    IrPi(:final binder, :final body) ||
+    IrSigma(:final binder, :final body) => any(binder.type) || any(body, 1),
+    IrNatLit(:final type) || IrDecLit(:final type) => any(type),
+    IrProj(:final target) => any(target),
+    IrIte(:final condition, :final thenBranch, :final elseBranch) =>
+      any(condition) || any(thenBranch) || any(elseBranch),
+    IrMatch(:final scrutinees, :final arms, :final resultType) =>
+      scrutinees.any(any) ||
+          arms.any((arm) {
+            final vars = arm.vars;
+            for (var i = 0; i < vars.length; i++) {
+              if (any(vars[i].type, i)) return true;
+            }
+            return arm.patterns.any((p) => any(p, vars.length)) ||
+                any(arm.body, vars.length);
+          }) ||
+          any(resultType),
+    IrQuant(:final binder, :final bound, :final body) =>
+      any(binder.type) || (bound != null && any(bound)) || any(body, 1),
+    IrBinary(:final left, :final right, :final at) =>
+      any(left) || any(right) || (at != null && any(at)),
+    IrUnary(:final operand) => any(operand),
+    IrSetOf(:final binder, :final bound, :final predicate) =>
+      any(binder.type) || (bound != null && any(bound)) || any(predicate, 1),
+    IrSetLit(:final elementType, :final elements) =>
+      any(elementType) || elements.any(any),
+    IrTuple(:final elements) => elements.any(any),
+    IrCoe(:final term, :final targetType) => any(term) || any(targetType),
+  };
 }
 
 /// Substitutes [value] for the bound variable of the binder just removed
@@ -179,7 +252,8 @@ IrTerm instantiate(IrTerm body, IrTerm value) {
       if (t.index > d) return IrBVar(t.index - 1, t.name, span: t.span);
       return t;
     }
-    return null;
+    // Nothing in it is loose here (since 0.149.0, as in the others below).
+    return t is IrApp && t.looseBound <= d ? t : null;
   });
 }
 
@@ -203,6 +277,7 @@ IrTerm instantiateBeta(IrTerm body, IrTerm value) {
       return t;
     }
     if (t is! IrApp) return null;
+    if (t.looseBound <= d) return t;
     final (head, args) = appSpine(t);
     if (head is! IrBVar || head.index != d) return null;
     // The value at this depth; each of its λs then takes an argument, the
@@ -243,7 +318,7 @@ IrTerm betaReduce(IrTerm term) {
 /// [term] must not contain loose bound variables.
 IrTerm abstractFVar(IrTerm term, int fvarId) => transformTerm(term, (t, d) {
   if (t is IrFVar && t.id == fvarId) return IrBVar(d, t.name, span: t.span);
-  return null;
+  return t is IrApp && !t.holdsFVar ? t : null;
 });
 
 /// Abstracts several free variables at once, for a term that will sit under
@@ -263,7 +338,7 @@ IrTerm abstractFVars(IrTerm term, List<int> fvarIds) {
       final k = position[t.id];
       if (k != null) return IrBVar(d + k, t.name, span: t.span);
     }
-    return null;
+    return t is IrApp && !t.holdsFVar ? t : null;
   });
 }
 
@@ -276,7 +351,7 @@ IrTerm instantiateTelescope(IrTerm term, List<IrTerm> values) {
   final count = values.length;
   if (count == 0) return term;
   return transformTerm(term, (t, d) {
-    if (t is! IrBVar) return null;
+    if (t is! IrBVar) return t is IrApp && t.looseBound <= d ? t : null;
     if (t.index < d) return t;
     final k = t.index - d;
     return k < count
@@ -293,17 +368,12 @@ IrTerm shiftLooseBVars(IrTerm term, int amount, [int cutoff = 0]) => amount == 0
         if (t is IrBVar && t.index >= d + cutoff) {
           return IrBVar(t.index + amount, t.name, span: t.span);
         }
-        return null;
+        return t is IrApp && t.looseBound <= d + cutoff ? t : null;
       });
 
 /// Whether [term] mentions the loose bound variable [index].
-bool hasLooseBVar(IrTerm term, int index) {
-  var found = false;
-  visitTerm(term, (t, d) {
-    if (t is IrBVar && t.index == index + d) found = true;
-  });
-  return found;
-}
+bool hasLooseBVar(IrTerm term, int index) =>
+    anySubterm(term, (t, d) => t is IrBVar && t.index == index + d);
 
 /// Whether the Π type [type] (a constant's), applied to its first [n]
 /// arguments, has an implicit parameter among them that no later explicit,
@@ -529,13 +599,7 @@ IrTerm? valueWithInstances(
 
 /// Whether [term] holds an `IrHole` (an instance left to Lean, a type left
 /// to infer). For [valueWithInstances].
-bool holdsHole(IrTerm term) {
-  var found = false;
-  visitTerm(term, (t, _) {
-    if (t is IrHole) found = true;
-  });
-  return found;
-}
+bool holdsHole(IrTerm term) => anySubterm(term, (t, _) => t is IrHole);
 
 /// Whether some implicit parameter of the Π type [type] (a constant's) is
 /// fixed by its parameter [i] and by no other (since 0.134.0):
@@ -581,17 +645,20 @@ bool _hasRigidLooseBVar(IrTerm term, int index, {bool patternsFix = false}) {
   var all = 0;
   var applied = 0;
   var pattern = false;
-  // The applications that are another's `fn` (inner parts of a spine):
-  // only a whole spine is checked for a pattern. Filled before they are
-  // visited ([visitTerm] visits a term before its parts).
-  final innerApps = Set<IrApp>.identity();
+  // The `fn` of the application visited last, which [visitTerm] visits next:
+  // an application there is an inner part of a spine, and only a whole spine
+  // is checked for a pattern. (Not told by the object alone: terms share
+  // their parts.)
+  IrTerm? innerNext;
   visitTerm(term, (t, d) {
+    final isInner = identical(t, innerNext);
+    innerNext = null;
     if (t is IrBVar && t.index == index + d) all++;
     if (t is! IrApp) return;
     final fn = t.fn;
     if (fn is IrBVar && fn.index == index + d) applied++;
-    if (fn is IrApp) innerApps.add(fn);
-    if (!patternsFix || innerApps.contains(t)) return;
+    innerNext = fn;
+    if (!patternsFix || isInner) return;
     final (head, args) = appSpine(t);
     if (head is! IrBVar || head.index != index + d) return;
     final seen = <int>{};
@@ -604,29 +671,11 @@ bool _hasRigidLooseBVar(IrTerm term, int index, {bool patternsFix = false}) {
 }
 
 /// Whether [term] has any loose bound variable.
-bool hasLooseBVars(IrTerm term) {
-  var found = false;
-  visitTerm(term, (t, d) {
-    if (t is IrBVar && t.index >= d) found = true;
-  });
-  return found;
-}
+bool hasLooseBVars(IrTerm term) => term.looseBound > 0;
 
-bool containsMVar(IrTerm term) {
-  var found = false;
-  visitTerm(term, (t, _) {
-    if (t is IrMVar) found = true;
-  });
-  return found;
-}
+bool containsMVar(IrTerm term) => term.holdsMVar;
 
-bool containsFVar(IrTerm term) {
-  var found = false;
-  visitTerm(term, (t, _) {
-    if (t is IrFVar) found = true;
-  });
-  return found;
-}
+bool containsFVar(IrTerm term) => term.holdsFVar;
 
 /// Every constant [term] refers to, including structures named by
 /// projections.
@@ -871,7 +920,7 @@ IrTerm? projectionReduct(
   if (at >= ctorArgs.length) return null;
   var reduct = ctorArgs[at];
   for (final a in args.skip(p.params + 1)) {
-    reduct = IrApp(reduct, a, span: t.span);
+    reduct = IrApp.indexed(reduct, a, span: t.span);
   }
   return reduct;
 }
@@ -977,7 +1026,7 @@ IrTerm closePi(List<IrContextEntry> entries, IrTerm body) {
 IrTerm mkApps(IrTerm head, Iterable<IrTerm> args) {
   var t = head;
   for (final a in args) {
-    t = IrApp(t, a);
+    t = IrApp.indexed(t, a);
   }
   return t;
 }

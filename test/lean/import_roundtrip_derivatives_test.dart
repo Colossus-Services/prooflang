@@ -21,7 +21,7 @@ void main() {
       theorems: 221,
       definitions: 4,
     ),
-    'Mathlib.Analysis.Normed.Lp.PiLp': (theorems: 134, definitions: 5),
+    'Mathlib.Analysis.Normed.Lp.PiLp': (theorems: 134, definitions: 6),
     // 8 refused. 127 before 0.148.0.
     'Mathlib.Analysis.InnerProductSpace.Adjoint': (
       theorems: 130,

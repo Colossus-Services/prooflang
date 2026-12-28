@@ -189,8 +189,20 @@ def maxConstantValueSize : Nat := 3000
 (`isStructureLiteral`, since ProofLang 0.100.0): its types and functions
 are spelled at every use, so the JSON of even a small one
 (`Equiv.sigmaEquivProd`) passes `maxConstantValueSize`. 80000 since ProofLang
-0.145.0, from 20000, for functors between functor categories. -/
-def maxStructureLiteralSize : Nat := 80000
+0.145.0, from 20000, for functors between functor categories; 300000 since
+0.149.0, for equivalences between comma categories (`Comma.mapLeftIso`). -/
+def maxStructureLiteralSize : Nat := 300000
+
+/-- The largest value exported for any other definition of category theory
+(`isOfCategoryTheory`, since ProofLang 0.149.0): each arrow, functor and
+composition names its categories and their instances, so `Fork.ι t`, which is
+`t.π.app zero`, already passes `maxConstantValueSize`. -/
+def maxCategoryValueSize : Nat := 30000
+
+/-- Whether [name] is one of Mathlib's category theory. For `exportedValue`
+and `main`'s closure. -/
+def isOfCategoryTheory (name : Name) : Bool :=
+  name.getRoot == `CategoryTheory
 
 /-- [e] under its leading λs (their bound variables left loose): the body
 whose head `isStructureLiteral` reads. -/
@@ -202,7 +214,8 @@ partial def lambdaBody : Expr → Expr
 out, each with its number of arguments: an equivalence, and since ProofLang
 0.144.0 those of category theory (equivalences, adjunctions, limits and arrows
 of cones and comma objects since 0.145.0; monoid objects, and the arrows of
-these and of lax monoidal functors, since 0.147.0). The importer's
+these and of lax monoidal functors, since 0.147.0; these functors themselves,
+and a type with its structure, since 0.149.0). The importer's
 `_structureLiterals` (`lean_to_ir.dart`) lists the same. Spelled as plain
 names: this file imports no Mathlib, so the quoted ``Equiv.mk would not
 resolve. -/
@@ -227,7 +240,9 @@ def structureLiterals : List (Name × Nat) := [
   (`CategoryTheory.AddMon.mk, 5),
   (`CategoryTheory.Mon.Hom.mk, 7),
   (`CategoryTheory.AddMon.Hom.mk, 7),
-  (`CategoryTheory.LaxMonoidalFunctor.Hom.mk, 10)]
+  (`CategoryTheory.LaxMonoidalFunctor.Hom.mk, 10),
+  (`CategoryTheory.LaxMonoidalFunctor.mk, 8),
+  (`CategoryTheory.Bundled.mk, 3)]
 
 /-- Whether [d]'s value is a structure written out: one of
 `structureLiterals` applied to all its arguments, under the definition's λs
@@ -266,9 +281,10 @@ def isTypeAbbreviation (env : Environment) (d : DefinitionVal) : Bool :=
 
 /-- Whether a mentioned definition's value of [size] JSON characters is
 exported with it: at most `maxConstantValueSize`, or `maxStructureLiteralSize`
-for a structure written out (`isStructureLiteral`) and
+for a structure written out (`isStructureLiteral`),
 `maxTypeAbbreviationSize` for an abbreviation of a type
-(`isTypeAbbreviation`). The size is the
+(`isTypeAbbreviation`) and `maxCategoryValueSize` for a definition of category
+theory (`isOfCategoryTheory`). The size is the
 caller's, computed once (serializing a large value is the costly part).
 For `constantToJson` and `main`'s closure, which exports the constants
 such a value mentions. -/
@@ -276,6 +292,7 @@ def exportedValue (env : Environment) (d : DefinitionVal) (size : Nat) : Bool :=
   size ≤ maxConstantValueSize
     || (isStructureLiteral d && size ≤ maxStructureLiteralSize)
     || (isTypeAbbreviation env d && size ≤ maxTypeAbbreviationSize)
+    || (isOfCategoryTheory d.name && size ≤ maxCategoryValueSize)
 
 /-- [d]'s value's size, in compressed JSON characters: what
 `exportedValue` bounds. -/
@@ -593,10 +610,13 @@ unsafe def main (args : List String) : IO UInt32 := do
           match c with
           | .defnInfo d =>
             -- Serialized (to measure it) only for a reducible definition
-            -- or a literal, and once.
+            -- or a literal, and once. Any of category theory's too (since
+            -- ProofLang 0.149.0): `coyoneda` is `yoneda.flip`, and its
+            -- unfolding needs `Functor.flip`.
             if withValues &&
                 (getReducibilityStatusCore env n == .reducible
-                  || isStructureLiteral d) &&
+                  || isStructureLiteral d
+                  || isOfCategoryTheory n) &&
                 exportedValue env d (valueSize d) then
               d.value.getUsedConstants
             else #[]

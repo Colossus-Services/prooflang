@@ -865,7 +865,7 @@ final class _ModuleWriter {
                 // 0.143.0): Lean's own may have it as `∀ {p} [Fact p], …`,
                 // the same type; bare, Lean would first introduce both and
                 // compare what is left.
-                ' ${_startsImplicit(params[i].binder.type) ? '@' : ''}'
+                ' ${_startsImplicit(params[i].binder.type) || _takesInstanceFirst(params[i].binder.type) ? '@' : ''}'
                     '${scope.nameAt(i)}',
           ].join();
           final applied =
@@ -1035,7 +1035,8 @@ final class _ModuleWriter {
     final built =
         '(@${LeanNames.dotted(ctor.leanName)}'
         '${_stated(ctor.levelParams.map(LevelParam.new))} '
-        '${names.join(' ')})';
+        '${[for (var i = 0; i < names.length; i++)
+          if (_takesInstanceFirst(ctor.params[i].binder.type)) '@${names[i]}' else names[i]].join(' ')})';
     final projected = [
       '@${LeanNames.dotted(projectionLeanName)}',
       ...names.take(structureParams),
@@ -2923,8 +2924,27 @@ final class _ModuleWriter {
     _ => false,
   };
 
+  /// Whether a hypothesis or function of [type] takes an instance first
+  /// (since 0.149.0), written as any other argument (`h₁: ∀ x: DecidableEq(ι):
+  /// …`). Where Lean's own parameter is `∀ [DecidableEq ι], …`, a bare `h₁` is
+  /// read as `fun [_] => h₁`, whose type still takes one; `@h₁` is `h₁` itself
+  /// (`MultilinearMap.mk f @h₁ @h₂`), and the same everywhere else. For a
+  /// variable in [_term], the check of an extern in [_decl] and that of a
+  /// projection ([_projectionCheck]).
+  bool _takesInstanceFirst(IrTerm? type) => switch (type) {
+    IrPi(:final binder) ||
+    IrQuant(:final binder, kind: IrQuantKind.forall) => _bindsInstance(binder),
+    _ => false,
+  };
+
+  /// Whether [binder] is an instance's, or one of a class written as any
+  /// other argument. For [_takesInstanceFirst], and for a λ in [_arg].
+  bool _bindsInstance(IrBinder binder) =>
+      binder.info == BinderInfo.instance ||
+      binder.info == BinderInfo.explicit && _isClassTyped(binder.type);
+
   /// Whether [type] is a class applied (an extern class's or the
-  /// prelude's). For [_ascriptionOf].
+  /// prelude's). For [_ascriptionOf] and [_takesInstanceFirst].
   bool _isClassTyped(IrTerm type) {
     final (head, _) = appSpine(type);
     return head is IrConst &&
@@ -2954,8 +2974,31 @@ final class _ModuleWriter {
       type is IrHole || (type is IrConst && type.ref == Prelude.nat.ref);
 
   /// As a function argument: atomic, or parenthesized.
-  String _arg(IrTerm t, _Scope s) =>
-      _isAtomic(t) ? _term(t, s) : '(${_term(t, s)})';
+  ///
+  /// A λ that takes an instance first is `@(fun (x : DecidableEq ι) => …)`
+  /// (since 0.149.0), for the reason [_takesInstanceFirst] gives.
+  String _arg(IrTerm t, _Scope s) {
+    final text = _term(t, s);
+    if (_isAtomic(t)) return text;
+    return switch (t) {
+      IrLam(:final binder) when _bindsInstance(binder) => '@($text)',
+      _ => '($text)',
+    };
+  }
+
+  /// An inverse at a type synonym with its type stated, `(Inv.inv z :
+  /// Circle)`, or null for any other term (since 0.149.0). As an argument of
+  /// an application written with every one, `@Subtype.val ℂ p (Inv.inv z)`,
+  /// Lean reads it at the type the parameter has, `Subtype p`, which `Circle`
+  /// unfolds to and which has no inverse of its own. For [_term].
+  String? _inverseAtSynonym(IrTerm t, _Scope s) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst || head.ref != const ConstRef.std('inv')) return null;
+    if (args.isEmpty) return null;
+    final (type, _) = appSpine(args.first);
+    if (type is! IrConst || gen.externOf(type.ref)?.value == null) return null;
+    return '(${_term(t, s)} : ${_term(args.first, s)})';
+  }
 
   /// As an operand of an infix operator: applications bind tighter than
   /// every infix operator, so they need no parentheses either.
@@ -3073,7 +3116,9 @@ final class _ModuleWriter {
           },
         };
       case IrBVar(:final index):
-        return s.bvar(index);
+        return _takesInstanceFirst(s.typeOfBVar(index))
+            ? '@${s.bvar(index)}'
+            : s.bvar(index);
       case IrFVar() || IrMVar():
         throw StateError('open term reached Lean generation: $t');
       case IrHole():
@@ -3125,7 +3170,7 @@ final class _ModuleWriter {
           // Nothing explicit would let Lean infer the implicit arguments
           // (`leaf` of `Tree(ℕ)`): give them all, which the IR knows.
           return '@${_const(head as IrConst, s)} '
-              '${args.map((a) => _arg(a, s)).join(' ')}';
+              '${args.map((a) => _inverseAtSynonym(a, s) ?? _arg(a, s)).join(' ')}';
         }
         // A local whose type has an implicit binder (since 0.79.0: `motive:
         // {a} → {b} → R(a, b) → Prop`): the IR gives every argument, so
@@ -3150,7 +3195,8 @@ final class _ModuleWriter {
                   if (i >= hiddenByField.length || !hiddenByField[i])
                     _arg(a, s),
               ];
-        final h = _arg(head, s);
+        // A λ applied is no argument: Lean takes no `@(fun …)` there.
+        final h = head is IrLam ? '(${_term(head, s)})' : _arg(head, s);
         final call = shown.isEmpty ? h : '$h ${shown.join(' ')}';
         if (_ascriptionOf(t) ?? _synonymAscriptionOf(t, s) case final type?) {
           return '($call : ${_term(type, s)})';
@@ -3270,7 +3316,11 @@ final class _ModuleWriter {
         }
         return '${_operand(left, s)} ${_leanOp(op)} ${_operand(right, s)}';
       case IrUnary(op: IrUnaryOp.abs, :final operand):
-        return '|${_term(operand, s)}|';
+        // `|(|a| - |b|)|` (since 0.149.0): to Lean `||` is the Boolean "or".
+        final inner = _term(operand, s);
+        return inner.startsWith('|') || inner.endsWith('|')
+            ? '|($inner)|'
+            : '|$inner|';
       case IrUnary(op: IrUnaryOp.not, :final operand):
         return '¬${_operand(operand, s)}';
       case IrUnary(op: IrUnaryOp.neg, :final operand):
