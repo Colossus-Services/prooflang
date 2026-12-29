@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.149.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.150.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -66,7 +66,7 @@ Version 0.149.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   - Phase 3, Lean 4 code generation and **kernel verification**.
 - **Phase 4, the Lean importer:** theorems, definitions and whole modules,
   universe-polymorphic ones included, each import self-checked, with a
-  Lean → ProofLang → Lean round-trip suite (824 Mathlib modules,
+  Lean → ProofLang → Lean round-trip suite (1022 Mathlib modules,
   order, its bounds and extremal elements, intervals, bounded orders,
   orders with a bottom or top added, directed orders, covering, antichains,
   Galois connections, comparison,
@@ -102,7 +102,10 @@ Version 0.149.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   exact sequences, subobjects, sheaves, monoid and Lie algebras, spectra,
   Dedekind domains, bounded operators, the Gamma function, ultrafilters,
   probability kernels, countable sets,
-  lists, iteration and logic included, 81145 theorems, each
+  trigonometric and exponential functions, Fourier series, `Lᵖ` spaces,
+  martingales, extended nonnegative reals, manifolds, elliptic curves, `p`-adic
+  numbers, prime spectra, permutations, first-order structures,
+  lists, iteration and logic included, 97907 theorems, each
   kernel-verified through the generated Lean).
 - **Phase 5, proof automation:** structured `have` proofs, `calc` chains,
   and the `induction`, `simplify`, `rewrite` and `search` strategies. The
@@ -207,6 +210,10 @@ dart run bin/prooflang.dart explain positive_product example/benchmark
 dart run bin/prooflang.dart import-lean Mathlib.Data.Nat.Prime.Infinite \
     --decl Nat.exists_infinite_primes
 dart run bin/prooflang.dart import-lean Mathlib.Data.Nat.Dist --all -o Dist.prooflang
+
+# Any command that runs Lean, at a lower CPU priority (macOS and Linux, since
+# 0.150.0; elsewhere it warns and Lean runs as usual)
+dart run bin/prooflang.dart verify example/benchmark --nice
 
 # Check sources through the front-end phases only (parse, semantic, type)
 dart run bin/prooflang.dart check example/benchmark

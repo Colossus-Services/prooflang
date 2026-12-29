@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../process/lean_launcher.dart';
 import 'lean_project.dart';
 import 'mathlib_locator.dart';
 import 'toolchain.dart';
@@ -435,15 +436,11 @@ String? hostLake({
   required String? home,
   required Map<String, String> environment,
 }) {
-  final exe = platform == HostPlatform.windows ? 'lake.exe' : 'lake';
-  final separator = platform == HostPlatform.windows ? ';' : ':';
-  for (final dir in (environment['PATH'] ?? '').split(separator)) {
-    if (dir.isEmpty) continue;
-    final candidate = p.join(dir, exe);
-    if (File(candidate).existsSync()) return candidate;
-  }
+  final windows = platform == HostPlatform.windows;
+  final onPath = findProgram('lake', environment, windows: windows);
+  if (onPath != null) return onPath;
   if (home != null) {
-    final elan = p.join(home, '.elan', 'bin', exe);
+    final elan = p.join(home, '.elan', 'bin', windows ? 'lake.exe' : 'lake');
     if (File(elan).existsSync()) return elan;
   }
   return null;

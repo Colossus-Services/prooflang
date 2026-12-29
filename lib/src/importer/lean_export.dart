@@ -449,6 +449,37 @@ LeanExpr leanBeta(LeanExpr fn, List<LeanExpr> args) {
   return f;
 }
 
+/// [e] with every `(fun x => b) a` in it reduced to `b` at `a` (since
+/// 0.150.0): what inlining a `match`'s constant leaves, its arms applied to
+/// what they matched (`(fun _ : Unit => X) Unit.unit`, whose `Unit.unit` the
+/// import need not have) and its motive to the value matched. For
+/// `LeanToIr`'s inlining.
+LeanExpr leanBetaWithin(LeanExpr e) {
+  switch (e) {
+    case LeanApp():
+      final (head, args) = e.spine;
+      if (head is LeanLam) return leanBetaWithin(leanBeta(head, args));
+      return leanBeta(leanBetaWithin(head), [
+        for (final a in args) leanBetaWithin(a),
+      ]);
+    case LeanLam(:final name, :final info, :final type, :final body):
+      return LeanLam(name, info, leanBetaWithin(type), leanBetaWithin(body));
+    case LeanPi(:final name, :final info, :final type, :final body):
+      return LeanPi(name, info, leanBetaWithin(type), leanBetaWithin(body));
+    case LeanLet(:final name, :final type, :final value, :final body):
+      return LeanLet(
+        name,
+        leanBetaWithin(type),
+        leanBetaWithin(value),
+        leanBetaWithin(body),
+      );
+    case LeanProj(:final structure, :final index, :final target):
+      return LeanProj(structure, index, leanBetaWithin(target));
+    default:
+      return e;
+  }
+}
+
 /// 1-based line/0-based column source range of a declaration, as Lean
 /// stores it.
 @immutable

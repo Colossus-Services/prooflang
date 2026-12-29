@@ -154,15 +154,14 @@ ImportOutcome checkDroppingMismatches(
   var current = imported;
   // An extern whose unfolding has no ProofLang spelling, or does not read
   // back, stays opaque, as before 0.65.0 (in any import: the unfolding is
-  // an addition the import can do without).
-  ImportedModule opaqueWhere(Iterable<String> names) {
+  // an addition the import can do without). Of [module], [current] by default.
+  ImportedModule opaqueWhere(Iterable<String> names, [ImportedModule? module]) {
+    final of = module ?? current;
     final transparent = {
-      for (final e in current.externs)
+      for (final e in of.externs)
         if (e.value != null && names.contains(e.ref.name)) e.ref.name,
     };
-    return transparent.isEmpty
-        ? current
-        : current.withoutUnfoldings(transparent);
+    return transparent.isEmpty ? of : of.withoutUnfoldings(transparent);
   }
 
   current = opaqueWhere(const ImportPrinter().unprintable(current).keys);
@@ -312,9 +311,29 @@ ImportOutcome checkDroppingMismatches(
     }.difference(triedWithoutProofs);
     if (citing.isNotEmpty) {
       triedWithoutProofs.addAll(citing);
-      current = current.leavingProofs(proofs, within: citing);
-      current = opaqueWhere(const ImportPrinter().unprintable(current).keys);
+      final before = current;
+      // [before] with the proofs left out of the unfoldings of [citing], of
+      // those of [byLaws] only as laws.
+      ImportedModule leaving({Set<String> byLaws = const {}}) {
+        final left = before
+            .leavingProofs(proofs, within: citing.difference(byLaws))
+            .leavingProofs(proofs, within: byLaws, lawsOnly: true);
+        return opaqueWhere(const ImportPrinter().unprintable(left).keys, left);
+      }
+
+      current = leaving();
       outcome = checkExterns(current);
+      // One that does not read back so may with only its laws left out (since
+      // 0.150.0, `Sieve.functor`). Kept for those alone.
+      final failed = citing.intersection(outcome.mismatches.toSet());
+      if (failed.isNotEmpty) {
+        final mismatches = checkExterns(leaving(byLaws: failed)).mismatches;
+        final helped = failed.difference(mismatches.toSet());
+        if (helped.isNotEmpty) {
+          current = leaving(byLaws: helped);
+          outcome = checkExterns(current);
+        }
+      }
       continue;
     }
     if (atFault.isEmpty &&
@@ -330,6 +349,10 @@ ImportOutcome checkDroppingMismatches(
           ...current.statedImplicits,
           ...stated,
         });
+        // What mentions these was tried while they did not read back, and may
+        // now (since 0.150.0): `StructuredArrow.homMk`'s unfolding, on the
+        // definition `StructuredArrow.right`.
+        triedNaming.removeAll(_externsMentioning(current, {...stated.keys}));
         outcome = checkExterns(current);
         continue;
       }
@@ -400,6 +423,19 @@ Set<String> _mismatchedExterns(
       if (mismatched.contains(e.ref.name)) e.ref.name,
   };
 }
+
+/// The names of [module]'s externs that mention one of the declarations
+/// [names]: in their parameters, type or unfolding. For
+/// [checkDroppingMismatches].
+Set<String> _externsMentioning(ImportedModule module, Set<String> names) => {
+  for (final e in module.externs)
+    if ([
+      for (final p in e.params) p.binder.type,
+      e.type,
+      ?e.value,
+    ].any((t) => referencedConstants(t).any((r) => names.contains(r.name))))
+      e.ref.name,
+};
 
 /// The mismatched externs each of [module]'s [mismatches] mentions, itself
 /// left out: in its parameters, type or unfolding, or as the constructor it
@@ -660,6 +696,7 @@ final class ImportLeanCommand extends Command<bool> {
         declarations: decls,
         // Definition bodies, so definitions import as definitions.
         values: true,
+        launcher: leanLauncherFor(this),
       );
       imported = LeanToIr(export, module: module).convert();
     } on LeanExportError catch (e) {

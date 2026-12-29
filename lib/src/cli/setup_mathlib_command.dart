@@ -8,7 +8,8 @@ import 'package:args/command_runner.dart';
 
 import '../lean/mathlib_setup.dart';
 import '../lean/toolchain.dart';
-import 'lean_commands.dart' show hostMathlibLocator;
+import '../process/lean_launcher.dart';
+import 'lean_commands.dart' show hostMathlibLocator, leanLauncherFor;
 
 /// `prooflang setup-mathlib`: sets up the shared Mathlib that `build` and
 /// `verify` use (see [MathlibSetup]), by default in this platform's native
@@ -20,7 +21,7 @@ final class SetupMathlibCommand extends Command<bool> {
   /// The setup to run, writing progress to `out` and failures to `err`;
   /// defaults to this machine's ([hostMathlibSetup]). Tests pass one with
   /// a fake Lake.
-  final MathlibSetup Function(StringSink out, StringSink err) setupFor;
+  late final MathlibSetup Function(StringSink out, StringSink err) setupFor;
 
   /// Reads a line of the user's answer for `--interactive` (null at the
   /// end of input); defaults to standard input. Tests pass the answers.
@@ -31,8 +32,12 @@ final class SetupMathlibCommand extends Command<bool> {
     this.err, {
     MathlibSetup Function(StringSink, StringSink)? setup,
     String? Function()? readLine,
-  }) : setupFor = setup ?? hostMathlibSetup,
-       readLine = readLine ?? stdin.readLineSync {
+  }) : readLine = readLine ?? stdin.readLineSync {
+    // Called once the command runs, when `--nice` is known.
+    setupFor =
+        setup ??
+        (out, err) =>
+            hostMathlibSetup(out, err, launcher: leanLauncherFor(this));
     argParser
       ..addFlag(
         'list',
@@ -139,8 +144,13 @@ final class SetupMathlibCommand extends Command<bool> {
 }
 
 /// The Mathlib setup of this machine: the host locator, the real `lake`,
-/// processes with their output passed through, and `df` for free space.
-MathlibSetup hostMathlibSetup(StringSink out, StringSink err) {
+/// processes with their output passed through, started by [launcher], and `df`
+/// for free space.
+MathlibSetup hostMathlibSetup(
+  StringSink out,
+  StringSink err, {
+  LeanLauncher launcher = const LeanLauncher(),
+}) {
   final locator = hostMathlibLocator();
   return MathlibSetup(
     locator: locator,
@@ -153,7 +163,7 @@ MathlibSetup hostMathlibSetup(StringSink out, StringSink err) {
     ),
     freeBytes: hostFreeBytes,
     run: (exe, args, dir) async {
-      final process = await Process.start(
+      final process = await launcher.start(
         exe,
         args,
         workingDirectory: dir,

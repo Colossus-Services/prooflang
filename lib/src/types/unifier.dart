@@ -263,6 +263,20 @@ bool hasFlexibleLevel(
 bool hasLevelVariable(IrTerm term) =>
     hasFlexibleLevel(term, (l) => l.parameters.any(isLevelVariable));
 
+/// One case of a [_CaseAnalysis]: how many arguments the case takes, and the
+/// pattern, under them, of each value that decides it, by that value's
+/// position among the constant's arguments.
+typedef _Case = ({int fields, Map<int, IrTerm> patterns});
+
+/// How a constant tells cases apart ([Unifier._caseAnalysisOf]): the position
+/// among its [arity] arguments of each of its [cases], in order, and the Lean
+/// names of all the [constructors] in their patterns.
+typedef _CaseAnalysis = ({
+  int arity,
+  Set<String> constructors,
+  Map<int, _Case> cases,
+});
+
 /// Whether [l] is at least 1 whatever its parameters are (`u + 1`,
 /// `max(1, u)`): never `Prop`'s level. For [Unifier._levelsMayUnify].
 bool _atLeastOne(IrLevel l) => switch (l) {
@@ -290,6 +304,9 @@ bool _atLeastOne(IrLevel l) => switch (l) {
 /// Since 0.85.0, likewise a projection extern (`extern … projects field N
 /// of Ctor`) applied to its constructor reduces to the field, as Lean's
 /// projections do; the Lean backend checks the claim (`rfl`).
+///
+/// Since 0.150.0, what Lean makes of a definition by cases (`T.casesOn`, a
+/// `match`'s `f.match_1`) reduces at a constructor to that case.
 final class Unifier {
   final MetaContext meta;
 
@@ -445,7 +462,7 @@ final class Unifier {
   /// recursive extern's (since 0.88.0) unfolds only where its match
   /// reduces, but an arm need not shrink its argument (`k + 1 ↦ F(k + 1)`
   /// passes Lean's check): this bound is then what stops it.
-  static const _maxUnfoldings = 32;
+  static const _maxUnfoldings = 64;
 
   /// Unfoldings left in the outermost [unify] call in progress (null when
   /// none is). For [_unfoldAndRetry].
@@ -775,11 +792,13 @@ final class Unifier {
     // `Equiv.symm_symm` is `rfl` ([_symmSymmReduct]).
     // So is a coercion of an equivalence written out (since 0.100.0): its
     // `toFun` applied, or its `invFun` ([_literalCoercionReduct]).
+    // So is a composition of functions applied (since 0.150.0).
     bool viaReflCoercion() {
       IrTerm? reduct(IrTerm t) =>
           _reflCoercionReduct(t) ??
           _symmSymmReduct(t) ??
-          _literalCoercionReduct(t);
+          _literalCoercionReduct(t) ??
+          _compositionApplied(t);
       final xReduct = reduct(x);
       final yReduct = xReduct == null ? reduct(y) : null;
       if (xReduct == null && yReduct == null) return false;
@@ -816,6 +835,8 @@ final class Unifier {
     // 0.149.0). Each reads what it unfolds from the budget, given back where
     // the two are of no such form.
     if (!flex) {
+      if (_compositionsMeet(x, y)) return true;
+      meta.rollback(mark);
       if (_functorsMeet(x, y) || _pairsMeet(x, y)) return true;
       meta.rollback(mark);
       if (_oppositeArrowsMeet(x, y) || _oppositeArrowsMeet(y, x)) return true;
@@ -2502,14 +2523,287 @@ final class Unifier {
   /// ([_pairProjectionReduct]).
   IrTerm? _projectionReduct(IrTerm t) {
     final lookup = projectionOf;
-    final reduct = lookup == null
+    final projected = lookup == null
         ? null
         : projectionReduct(t, lookup, whnf: _whnfCoercions);
-    return reduct ??
+    final reduct =
+        projected ??
         _pairProjectionReduct(t) ??
         _functorObjReduct(t) ??
+        _functorMapReduct(t) ??
         _unfoldedProjectionReduct(t) ??
+        _caseReduct(t) ??
         _rebuiltStructure(t);
+    // A field may be a composition of functions, applied (since 0.150.0): the
+    // functor `Discrete.functor F` sends `X` to `(F ∘ Discrete.as) X`.
+    return reduct == null ? null : _compositionApplied(reduct) ?? reduct;
+  }
+
+  /// `f (g x)` when [t] is `(f ∘ g) x` (since 0.150.0), else null: Lean's
+  /// `Function.comp_apply` is `rfl`. The arguments after `x` are applied to it.
+  /// For [_projectionReduct] and [_unify].
+  IrTerm? _compositionApplied(IrTerm t) {
+    final (head, args) = appSpine(whnf(t));
+    if (head is! IrBinary || head.op != IrBinaryOp.compose || args.isEmpty) {
+      return null;
+    }
+    return mkApps(head.left, [IrApp(head.right, args.first), ...args.skip(1)]);
+  }
+
+  /// How each constant tells cases apart ([_caseAnalysisOf]), by constant;
+  /// null for one that does not. Read off the constant's type once, as
+  /// [_unfoldableHead] asks at every failed attempt.
+  final Map<ConstRef, _CaseAnalysis?> _caseAnalysesCache = {};
+
+  /// How the constant [ref] tells cases apart (since 0.150.0), when it is
+  /// what Lean makes of a definition by cases: `T.casesOn`, or a `match`'s
+  /// own `f.match_1`. Everything is in its type:
+  ///
+  ///     WalkingPair.casesOn {motive : WalkingPair → Sort u} (t : WalkingPair)
+  ///       (left : motive .left) (right : motive .right) : motive t
+  ///
+  /// the result is `motive` at the values looked at, and each case is a
+  /// function to `motive` at its patterns, from what they bind. Null for any
+  /// other constant, and where a case takes more than its patterns bind (an
+  /// overlapping case's proof that no earlier one applies). For
+  /// [_caseReduct].
+  _CaseAnalysis? _caseAnalysisOf(IrConst constant) {
+    final name = leanNameOf?.call(constant.ref);
+    if (name == null || !_caseAnalysisName.hasMatch(name)) return null;
+    final type = typeOfTerm?.call(constant);
+    if (type == null) return null;
+    final binders = <IrBinder>[];
+    var result = meta.instantiate(type);
+    while (result is IrPi) {
+      binders.add(result.binder);
+      result = result.body;
+    }
+    final (motive, lookedAt) = appSpine(result);
+    if (motive is! IrBVar || lookedAt.isEmpty) return null;
+    final motiveAt = binders.length - 1 - motive.index;
+    final values = [
+      for (final v in lookedAt)
+        if (v is IrBVar) binders.length - 1 - v.index,
+    ];
+    if (values.length != lookedAt.length) return null;
+    // Whether the type of looked-at value [j] mentions looked-at value [i]:
+    // [i] is an index of the family [j] is of, so what constructor [j] is
+    // tells it.
+    bool indexes(int i, int j) =>
+        values[i] < values[j] &&
+        hasLooseBVar(binders[values[j]].type, values[j] - 1 - values[i]);
+    final cases = <int, _Case>{};
+    final constructors = <String>{};
+    for (var at = values.last + 1; at < binders.length; at++) {
+      final fields = <IrBinder>[];
+      var end = binders[at].type;
+      while (end is IrPi) {
+        fields.add(end.binder);
+        end = end.body;
+      }
+      final (head, patterns) = appSpine(end);
+      if (head is! IrBVar ||
+          at + fields.length - 1 - head.index != motiveAt ||
+          patterns.length != lookedAt.length) {
+        return null;
+      }
+      final deciding = <int, IrTerm>{
+        for (final (i, pattern) in patterns.indexed)
+          if (!patterns.indexed.any(
+            (other) => other.$2 is! IrBVar && indexes(i, other.$1),
+          ))
+            values[i]: pattern,
+      };
+      for (final (i, field) in fields.indexed) {
+        final index = fields.length - 1 - i;
+        if (deciding.values.any((p) => hasLooseBVar(p, index))) continue;
+        final (type, _) = appSpine(field.type);
+        // Lean gives a `match`'s case without fields one of type `Unit`.
+        if (type is! IrConst ||
+            !const {'Unit', 'PUnit'}.contains(leanNameOf?.call(type.ref))) {
+          return null;
+        }
+      }
+      for (final pattern in deciding.values) {
+        _addConstructors(pattern, constructors);
+      }
+      cases[at] = (fields: fields.length, patterns: deciding);
+    }
+    if (cases.isEmpty) return null;
+    return (arity: binders.length, constructors: constructors, cases: cases);
+  }
+
+  /// The names of the constants [_caseAnalysisOf] reads.
+  static final _caseAnalysisName = RegExp(r'\.(casesOn|match_\d+)$');
+
+  /// Whether argument [i] of [constructor] is an explicit one. Its implicit
+  /// ones are the parameters of its type, which no pattern looks at. For the
+  /// patterns of [_caseReduct].
+  bool _isExplicitArgument(IrConst constructor, int i) {
+    var type = typeOfTerm?.call(constructor);
+    for (var skipped = 0; type is IrPi; skipped++) {
+      if (skipped == i) return type.binder.info == BinderInfo.explicit;
+      type = type.body;
+    }
+    return false;
+  }
+
+  /// Adds the Lean names of [pattern]'s constructors, those of the patterns
+  /// inside it too, to [into]. For [_caseAnalysisOf].
+  void _addConstructors(IrTerm pattern, Set<String> into) {
+    final (head, args) = appSpine(pattern);
+    final name = head is IrConst ? leanNameOf?.call(head.ref) : null;
+    if (head is! IrConst || name == null) return;
+    into.add(name);
+    for (final (i, a) in args.indexed) {
+      if (_isExplicitArgument(head, i)) _addConstructors(a, into);
+    }
+  }
+
+  /// The natural number [t] as `base + added`, [t] itself with nothing added
+  /// where it is no such sum; `base` is null for a numeral. `n + 1 + 1` and
+  /// `Nat.succ (n + 1)` are `n` and 2. For [_matchesPattern].
+  (IrTerm?, BigInt) _asSum(IrTerm t) {
+    var base = whnf(t);
+    var added = BigInt.zero;
+    while (true) {
+      if (_natValue(base) case final value?) return (null, added + value);
+      if (_succArgument(base) case final before?) {
+        base = whnf(before);
+        added += BigInt.one;
+      } else if (base
+          case IrBinary(op: IrBinaryOp.add, :final left, :final right)
+          when _natValue(right) != null) {
+        base = whnf(left);
+        added += _natValue(right)!;
+      } else {
+        return (base, added);
+      }
+    }
+  }
+
+  /// Whether [value] is of the form [pattern], a case's under [bound].length
+  /// binders, putting what each binds in [bound] (at its own position): true,
+  /// false, or null when [value] does not tell. As Lean's reduction of a
+  /// `match` decides it:
+  /// - a variable takes any value;
+  /// - natural numbers compare by [_asSum]: `n + 1` against `n' + 1` or `3`,
+  ///   and never `0`;
+  /// - a constructor against itself, each explicit argument in turn, and
+  ///   never against another of [constructors]. The value may be one only
+  ///   once unfolded;
+  /// - `Fin.mk k h` also against a numeral at a `Fin` type, where the type
+  ///   says that it is below its bound (`1` at `Fin (n + 2)`): `h`, a proof,
+  ///   is then left as a hole.
+  ///
+  /// For [_caseReduct].
+  bool? _matchesPattern(
+    IrTerm pattern,
+    IrTerm value,
+    List<IrTerm?> bound,
+    Set<String> constructors,
+  ) {
+    if (pattern is IrBVar) {
+      final at = bound.length - 1 - pattern.index;
+      if (at < 0) return null;
+      bound[at] ??= value;
+      return true;
+    }
+    final (base, added) = _asSum(pattern);
+    if (base == null || added > BigInt.zero) {
+      final (valueBase, valueAdded) = _asSum(_headUnfolded(value));
+      if (base == null) {
+        if (valueBase == null) return valueAdded == added;
+        return valueAdded > added ? false : null;
+      }
+      if (valueAdded < added) return valueBase == null ? false : null;
+      final rest = IrNatLit(valueAdded - added, _nat);
+      return _matchesPattern(
+        base,
+        valueBase == null
+            ? rest
+            : rest.value == BigInt.zero
+            ? valueBase
+            : IrBinary(IrBinaryOp.add, valueBase, rest),
+        bound,
+        constructors,
+      );
+    }
+    final (constructor, patterns) = appSpine(pattern);
+    if (constructor is! IrConst) return null;
+    final seen = _headUnfolded(value);
+    var (head, own) = appSpine(seen);
+    if (_finNumeral(seen) ?? seen
+        case IrNatLit(value: final numeral, :final type)
+        when patterns.length == 3 &&
+            leanNameOf?.call(constructor.ref) == 'Fin.mk') {
+      final (fin, sizes) = appSpine(whnf(type));
+      if (fin is! IrConst || sizes.length != 1) return null;
+      final (_, atLeast) = _asSum(sizes.single);
+      if (numeral >= atLeast) return null;
+      head = constructor;
+      own = [sizes.single, IrNatLit(numeral, _nat), const IrHole()];
+    }
+    if (head is! IrConst) return null;
+    if (head.ref != constructor.ref) {
+      return constructors.contains(leanNameOf?.call(head.ref)) ? false : null;
+    }
+    if (own.length != patterns.length) return null;
+    bool? all = true;
+    for (final (i, p) in patterns.indexed) {
+      // A parameter of the constructor's type tells nothing, unless the case
+      // binds it.
+      final isBound = p is IrBVar && p.index < bound.length;
+      if (!isBound && !_isExplicitArgument(constructor, i)) continue;
+      final one = _matchesPattern(p, own[i], bound, constructors);
+      if (one == false) return false;
+      if (one == null) all = null;
+    }
+    return all;
+  }
+
+  /// The case [t] comes to (since 0.150.0) when it is a constant that tells
+  /// cases apart ([_caseAnalysisOf]) at values that decide it: the first case
+  /// whose patterns they are of, each before it being one they are not
+  /// ([_matchesPattern]). `WalkingPair.casesOn .left X Y` is `X`, what Lean's
+  /// reduction of the eliminator gives. Null otherwise. So `(pair X Y).obj
+  /// ⟨.left⟩`, whose functor unfolds to one, is `X`. What unfolding the values
+  /// spends is given back where they decide none. For [_projectionReduct].
+  IrTerm? _caseReduct(IrTerm t) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst) return null;
+    final ref = head.ref;
+    final analysis = _caseAnalysesCache.containsKey(ref)
+        ? _caseAnalysesCache[ref]
+        : _caseAnalysesCache[ref] = _caseAnalysisOf(head);
+    if (analysis == null || args.length < analysis.arity) return null;
+    final budget = _unfoldingsLeft;
+    for (final MapEntry(key: at, value: shape) in analysis.cases.entries) {
+      final bound = List<IrTerm?>.filled(shape.fields, null);
+      bool? fits = true;
+      for (final MapEntry(key: value, value: pattern)
+          in shape.patterns.entries) {
+        final one = _matchesPattern(
+          pattern,
+          args[value],
+          bound,
+          analysis.constructors,
+        );
+        if (one == true) continue;
+        fits = one;
+        if (one == false) break;
+      }
+      if (fits == false) continue;
+      if (fits == null) break;
+      return mkApps(args[at], [
+        // Unbound is the `Unit` of a case without fields, whose body ignores
+        // it.
+        for (final b in bound) b ?? const IrHole(),
+        ...args.sublist(analysis.arity),
+      ]);
+    }
+    _unfoldingsLeft = budget;
+    return null;
   }
 
   /// `s` when [t] is a structure value rebuilt from `s`'s own fields (since
@@ -2638,8 +2932,91 @@ final class Unifier {
     }
   }
 
-  /// Lean's name of a functor's action on objects. For [_functorObjReduct].
+  /// `F.map f` ([t]) at a composition, `G.map (F.map f)` for `(F ⋙ G).map f`,
+  /// or at the identity functor, `f` (since 0.150.0): what
+  /// [_functorObjReduct] is for objects (`Functor.comp_map`, `Functor.id_map`,
+  /// both `rfl`). Null at any other. For [_projectionReduct].
+  IrTerm? _functorMapReduct(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null) return null;
+    // {C} [Category C] {D} [Category D] (F) {X} {Y} (f)
+    final (map, args) = appSpine(t);
+    if (map is! IrConst || args.length != 8 || lean(map.ref) != _functorMap) {
+      return null;
+    }
+    final (functor, own) = appSpine(whnf(args[4]));
+    if (functor is! IrConst) return null;
+    switch (lean(functor.ref)) {
+      case _functorId when own.length == 2:
+        return args[7];
+      case _functorComp when own.length == 8:
+        final obj = siblingNamed?.call(map.ref, _functorObj);
+        if (obj == null) return null;
+        final first = own.sublist(0, 4);
+        IrTerm image(IrTerm x) => mkApps(IrConst(obj), [...first, own[6], x]);
+        return mkApps(map, [
+          ...own.sublist(2, 6),
+          own[7],
+          image(args[5]),
+          image(args[6]),
+          mkApps(map, [...first, own[6], ...args.sublist(5)]),
+        ]);
+      default:
+        return null;
+    }
+  }
+
+  /// Whether [x] and [y] are one composition of functors (since 0.150.0),
+  /// however it is bracketed and whatever identity functors are in it: `(F ⋙
+  /// G) ⋙ H` is `F ⋙ (G ⋙ H)`, and `F ⋙ 𝟭 D` is `F` (`Functor.assoc`,
+  /// `Functor.comp_id`, `Functor.id_comp`, all `rfl` by Lean's η for
+  /// structures). The functors composed are compared in order. Not where the
+  /// two have nothing to rearrange, nor where either mentions what is still to
+  /// solve: which functor it stands for would be a guess. For [_unify].
+  bool _compositionsMeet(IrTerm x, IrTerm y) {
+    final lean = leanNameOf;
+    if (lean == null) return false;
+    var rearranged = false;
+    // The functors [t] composes, first applied first.
+    List<IrTerm> chain(IrTerm t, {required bool inside}) {
+      final (head, own) = appSpine(whnf(t));
+      final name = head is IrConst ? lean(head.ref) : null;
+      if (name == _functorComp && own.length == 8) {
+        if (inside) rearranged = true;
+        return [...chain(own[6], inside: true), ...chain(own[7], inside: true)];
+      }
+      if (inside && name == _functorId && own.length == 2) {
+        rearranged = true;
+        return const [];
+      }
+      return [t];
+    }
+
+    bool composes(IrTerm t) {
+      final (head, own) = appSpine(t);
+      return head is IrConst &&
+          own.length == 8 &&
+          lean(head.ref) == _functorComp;
+    }
+
+    if (!composes(x) && !composes(y)) return false;
+    if (_hasUnsolved(x) || _hasUnsolved(y)) return false;
+    final left = chain(x, inside: false);
+    final right = chain(y, inside: false);
+    if (!rearranged || left.length != right.length) return false;
+    for (var i = 0; i < left.length; i++) {
+      if (!_unify(left[i], right[i])) return false;
+    }
+    return true;
+  }
+
+  /// Lean's names of a functor's action on objects and on arrows, of the
+  /// identity functor and of the composition of two. For [_functorObjReduct],
+  /// [_functorMapReduct] and [_compositionsMeet].
   static const _functorObj = 'CategoryTheory.Functor.obj';
+  static const _functorMap = 'CategoryTheory.Functor.map';
+  static const _functorId = 'CategoryTheory.Functor.id';
+  static const _functorComp = 'CategoryTheory.Functor.comp';
 
   /// Whether [x] and [y] are of one same type that has a single element by
   /// Lean's η for structures (since 0.147.0): `PUnit`, or `Discrete PUnit`,
@@ -2655,24 +3032,39 @@ final class Unifier {
     return other != null && unify(type, other);
   }
 
-  /// Whether functors [x] and [y] are equal by Lean's η for structures (since
-  /// 0.149.0): one unfolds to `Functor.mk obj map …`, the other to none, and
-  /// `obj` and `map` are the other's own. `F ⋙ 𝟭 D` is `F`, and an object over
-  /// `X` along the one is one along the other. Both parts are compared: two
-  /// functors may agree on objects alone. (Two written out are compared as any
-  /// structure is, [_structuresMeet].) Neither mentions what is still to
-  /// solve: its projection would be a guess. For [_unify].
+  /// The structures [_functorsMeet] compares part by part, by their
+  /// constructor's Lean name: how many parameters it takes first, and the
+  /// projections of its next arguments, the data. All are of eight arguments,
+  /// the laws last:
+  /// - `Functor.mk {C} [Category C] {D} [Category D] obj map`;
+  /// - `NatTrans.mk {C} [Category C] {D} [Category D] {F} {G} app` (since
+  ///   0.150.0: `𝟭 C ◁ α` is `α`, as an arrow from `𝟭 C ⋙ F`, which is `F`).
+  static const _comparedByParts = {
+    'CategoryTheory.Functor.mk': (params: 4, parts: [_functorObj, _functorMap]),
+    'CategoryTheory.NatTrans.mk': (
+      params: 6,
+      parts: ['CategoryTheory.NatTrans.app'],
+    ),
+  };
+
+  /// Whether functors, or natural transformations, [x] and [y] are equal by
+  /// Lean's η for structures (since 0.149.0): one unfolds to `Functor.mk obj
+  /// map …`, the other to none, and `obj` and `map` are the other's own. `F ⋙
+  /// 𝟭 D` is `F`, and an object over `X` along the one is one along the other.
+  /// Every part of the data is compared ([_comparedByParts]): two functors may
+  /// agree on objects alone. (Two written out are compared as any structure
+  /// is, [_structuresMeet].) Neither mentions what is still to solve: its
+  /// projection would be a guess. For [_unify].
   bool _functorsMeet(IrTerm x, IrTerm y) {
     if (_hasUnsolved(x) || _hasUnsolved(y)) return false;
     final budget = _unfoldingsLeft;
-    // [t]'s constructor and its arguments, where it is a functor written out:
-    // {C} [Category C] {D} [Category D] (obj) (map) and two laws.
+    // [t]'s constructor and its arguments, where it is one written out.
     (IrConst, List<IrTerm>)? written(IrTerm t) {
       final before = _unfoldingsLeft;
       final (head, args) = appSpine(_headUnfolded(t));
       if (head is IrConst &&
           args.length == 8 &&
-          leanNameOf?.call(head.ref) == 'CategoryTheory.Functor.mk') {
+          _comparedByParts.containsKey(leanNameOf?.call(head.ref))) {
         return (head, args);
       }
       _unfoldingsLeft = before;
@@ -2687,19 +3079,20 @@ final class Unifier {
     }
     final (constructor, args) = (left ?? right)!;
     final other = left == null ? x : y;
-    IrTerm? partOf(String name) {
-      final projection = siblingNamed?.call(constructor.ref, name);
-      return projection == null
-          ? null
-          : mkApps(IrConst(projection), [...args.take(4), other]);
+    final structure = _comparedByParts[leanNameOf!(constructor.ref)]!;
+    final parts = [
+      for (final name in structure.parts)
+        ?siblingNamed?.call(constructor.ref, name),
+    ];
+    if (parts.length != structure.parts.length) return false;
+    for (final (i, projection) in parts.indexed) {
+      final part = mkApps(IrConst(projection), [
+        ...args.take(structure.params),
+        other,
+      ]);
+      if (!_unify(args[structure.params + i], part)) return false;
     }
-
-    final objects = partOf(_functorObj);
-    final arrows = partOf('CategoryTheory.Functor.map');
-    return objects != null &&
-        arrows != null &&
-        _unify(args[4], objects) &&
-        _unify(args[5], arrows);
+    return true;
   }
 
   /// Whether [x] and [y] are one pair by Lean's η for structures (since
@@ -2923,22 +3316,37 @@ final class Unifier {
   /// The structure of arrows Lean names [name]: one of [_arrowStructures], or
   /// (since 0.148.0) one Mathlib names after its objects. `GrpCat.Hom X Y` is
   /// `X ⟶ Y` in `GrpCat.instCategory`, and so are those of monoids, rings,
-  /// modules, topological spaces, complexes and monoid objects. Null for any
-  /// other type. For [_arrowAs] and [hasEndsFromExpectedType].
+  /// modules, topological spaces, complexes and monoid objects. Since 0.150.0
+  /// also one named as `Bicone`'s `BiconeMorphism`. Null for any other type.
+  /// For [_arrowAs] and [hasEndsFromExpectedType].
   static ({String objects, Set<String> categories})? _arrowStructureNamed(
     String? name,
   ) {
-    const suffix = '.Hom';
     if (name == null) return null;
     if (_arrowStructures[name] case final known?) return known;
     // `Quiver.Hom` is `⟶` itself.
-    if (name == 'Quiver.Hom' || !name.endsWith(suffix)) return null;
+    if (name == 'Quiver.Hom') return null;
+    final suffix = const [
+      '.Hom',
+      'Morphism',
+    ].where((s) => name.endsWith(s)).firstOrNull;
+    if (suffix == null) return null;
     final objects = name.substring(0, name.length - suffix.length);
     return (
       objects: objects,
-      categories: {'$objects.instCategory', '$objects.category'},
+      categories: {
+        '$objects.instCategory',
+        '$objects.category',
+        // Of the shape of a limit (since 0.150.0): `WalkingMultispan.Hom`.
+        '$objects.instSmallCategory',
+      },
     );
   }
+
+  /// The discrete category on a type, and its arrows, by Lean name. For
+  /// [_arrowAs].
+  static const _discrete = 'CategoryTheory.Discrete';
+  static const _discreteHom = 'CategoryTheory.Discrete.Hom';
 
   /// [arrow], when it is `X ⟶ Y` (Lean's `Quiver.Hom`), as the type its
   /// category defines it to be, where [other], the type it is compared with,
@@ -2968,6 +3376,23 @@ final class Unifier {
     final (structure, _) = appSpine(other);
     if (structure is! IrConst) return null;
     if (lean(structure.ref) == _opposite) return _oppositeArrow(arrow);
+    // `X ⟶ Y` in `Discrete α` is `Discrete.Hom X.as Y.as`, between the values
+    // the two objects wrap (since 0.150.0).
+    if (lean(structure.ref) == _discreteHom) {
+      final (discrete, own) = appSpine(whnf(args[0]));
+      final value = siblingNamed?.call(structure.ref, '$_discrete.as');
+      if (discrete is! IrConst ||
+          own.length != 1 ||
+          lean(discrete.ref) != _discrete ||
+          value == null ||
+          !_isCategory(args[1], args[0], const {
+            'CategoryTheory.discreteCategory',
+          })) {
+        return null;
+      }
+      IrTerm wrapped(IrTerm x) => mkApps(IrConst(value), [own[0], x]);
+      return mkApps(structure, [own[0], wrapped(args[2]), wrapped(args[3])]);
+    }
     final known = _arrowStructureNamed(lean(structure.ref));
     if (known == null) return null;
     if (!_isCategory(args[1], args[0], known.categories)) return null;
@@ -3150,18 +3575,27 @@ final class Unifier {
     // {α} {β} (p: α × β)
     if (args.length < 3) return null;
     final first = head.ref == _fst;
-    final pair = _whnfCoercions(args[2]);
-    IrTerm? component;
-    if (pair case IrTuple(:final elements) when elements.length == 2) {
-      component = elements[first ? 0 : 1];
-    } else {
+    IrTerm? componentOf(IrTerm pair) {
+      if (pair case IrTuple(:final elements) when elements.length == 2) {
+        return elements[first ? 0 : 1];
+      }
       // {α} {β} (fst) (snd)
       final (mk, fields) = appSpine(pair);
-      if (mk is IrConst &&
-          fields.length == 4 &&
-          leanNameOf?.call(mk.ref) == 'Prod.mk') {
-        component = fields[first ? 2 : 3];
-      }
+      return mk is IrConst &&
+              fields.length == 4 &&
+              leanNameOf?.call(mk.ref) == 'Prod.mk'
+          ? fields[first ? 2 : 3]
+          : null;
+    }
+
+    var component = componentOf(_whnfCoercions(args[2]));
+    if (component == null) {
+      // A pair once unfolded (since 0.150.0): `(F.prod G).obj X`, whose
+      // components are `F.obj X.1` and `G.obj X.2`. What that spends is given
+      // back where it is none.
+      final budget = _unfoldingsLeft;
+      component = componentOf(_headUnfolded(args[2]));
+      if (component == null) _unfoldingsLeft = budget;
     }
     if (component == null) return null;
     return mkApps(component, args.sublist(3));

@@ -1,3 +1,44 @@
+## 0.150.0
+
+Category theory with 41% fewer refusals in the modules imported before, and
+arithmetic, analysis, probability, geometry and combinatorics: the 825th to
+1022nd modules, and 412 more theorems in the earlier ones. 97907 theorems across
+1022 modules (81145 across 824), each verified by Lean, and 2671 definitions
+(2112). The new modules are on trigonometric and exponential functions, Fourier
+series and the zeta function, `Lᵖ` spaces, martingales and laws, extended
+nonnegative reals, derivatives, manifolds and vector bundles, elliptic curves,
+affine and Euclidean geometry, `p`-adic numbers, prime spectra, permutations and
+nilpotent groups, graphs, lists, first-order structures, paths and connected
+sets, uniform convergence, and group objects and rigid monoidal categories.
+
+- **`--nice` runs Lean at a lower CPU priority**, before or after any command:
+  `prooflang verify example --nice`. On macOS and Linux Lean starts through
+  `nice -n 10`, which `lake build`'s processes inherit. Where there is no `nice`,
+  as on Windows, it warns and Lean runs as usual.
+- **Definitions by cases are seen through:** `match` and `casesOn` reduce at a
+  value one of their cases has the form of. `Limits.Shapes.Equalizers` imports
+  166 theorems (126 with 0.149.0), `Multiequalizer` 178 (146), and
+  `BinaryBiproducts` 173 (144).
+- **More of category theory is seen through:** compositions of functors
+  associate, `(F ⋙ G).map f` is `G.map (F.map f)`, and a natural transformation
+  is the one of its components. `MorphismProperty.Comma` imports 138 theorems
+  (86), `Monoidal.Mon` 295 (239), `StructuredArrow.Basic` 294 (256) and
+  `Comma.Over.Basic` 236 (208).
+- **An unfolding whose laws do not read back keeps its data:** only the laws are
+  left to Lean, where a proof inside the data has to stay (`Sieve.functor`).
+- **Fixed: Lean rejected correct statements** of `Group.AddChar`,
+  `Spectrum.Prime.Basic`, `Monoidal.Grp`, `Sites.Hypercover.Zero` and
+  `Kernel.Composition.MapComap`, all new. None was wrongly accepted. The
+  generated Lean states an instance that only unfolding a definition finds, and
+  the type of a result or a λ at a type synonym. A module that has a definition
+  by cases sets `smartUnfolding false`.
+- **98 of the 824 earlier imports are written differently**, and no theorem is
+  lost in any module.
+- **2945 declarations of the 1022 modules are refused.** In the 824 earlier
+  modules it is 2080 (2641 before), of which 783 are in the 72 on category
+  theory (1334). The 198 new modules refuse 865, of which 305 are in the six on
+  category theory.
+
 ## 0.149.0
 
 Category theory with 30% fewer refusals, and more of algebra, analysis,

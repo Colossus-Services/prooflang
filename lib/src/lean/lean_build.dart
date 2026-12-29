@@ -14,6 +14,7 @@ import '../diagnostics/diagnostic.dart';
 import '../diagnostics/diagnostic_codes.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_term.dart';
+import '../process/lean_launcher.dart';
 import '../proof/proof_planner.dart';
 import '../source/source_file.dart';
 import 'certificate_export.dart';
@@ -60,6 +61,10 @@ final class LeanBuildOptions {
   /// Ignored with [certify], whose certificate needs every proof.
   final bool incremental;
 
+  /// Starts every Lean process of the build (`--nice`, since 0.150.0). Never
+  /// part of what the build's cache compares: it changes no result.
+  final LeanLauncher launcher;
+
   const LeanBuildOptions({
     required this.outputDir,
     this.sharedPackages,
@@ -71,6 +76,7 @@ final class LeanBuildOptions {
     this.searchScriptsFrom,
     this.explain = false,
     this.incremental = false,
+    this.launcher = const LeanLauncher(),
   });
 }
 
@@ -202,7 +208,11 @@ Future<LeanBuildResult> buildLean({
       for (final d in m.decls)
         if (d is IrAxiom) LeanNames.declaration(d.ref),
   };
-  final driver = LeanDriver(options.outputDir, timeout: options.timeout);
+  final driver = LeanDriver(
+    options.outputDir,
+    timeout: options.timeout,
+    launcher: options.launcher,
+  );
   final cache = _BuildCache.load(options.outputDir);
   final pool = _Pool(options.parallelism);
   final keys = <String, String>{};
@@ -349,6 +359,7 @@ Future<LeanBuildResult> buildLean({
       certified = await exportCertificate(
         projectDir: options.outputDir,
         leanPath: await driver.leanPath(),
+        launcher: options.launcher,
         outputs: outputs,
         records: records,
         scriptsUsed: scriptsUsed,

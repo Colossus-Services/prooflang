@@ -23,13 +23,13 @@ void main() {
     ),
     // None refused. 12 before 0.148.0.
     'Mathlib.CategoryTheory.Functor.Const': (theorems: 14, definitions: 0),
-    // 20 refused. 75 before 0.148.0, 86 before 0.149.0.
-    'Mathlib.CategoryTheory.Whiskering': (theorems: 121, definitions: 7),
+    // None refused. 75 before 0.148.0, 86 before 0.149.0, 121 before 0.150.0.
+    'Mathlib.CategoryTheory.Whiskering': (theorems: 141, definitions: 11),
     // 9 refused. 122 before 0.145.0, 153 before 0.148.0, 158 before 0.149.0.
     'Mathlib.CategoryTheory.Comma.Basic': (theorems: 165, definitions: 9),
-    // 5 refused. 24 before 0.146.0, with `Arrow.left` and `right` each under
-    // two names; 62 before 0.147.0, 82 before 0.149.0.
-    'Mathlib.CategoryTheory.Comma.Arrow': (theorems: 85, definitions: 11),
+    // 3 refused. 24 before 0.146.0, with `Arrow.left` and `right` each under
+    // two names; 62 before 0.147.0, 82 before 0.149.0, 85 before 0.150.0.
+    'Mathlib.CategoryTheory.Comma.Arrow': (theorems: 86, definitions: 11),
     // 4 refused. 57 before 0.148.0.
     'Mathlib.CategoryTheory.Types.Basic': (theorems: 63, definitions: 5),
     'Mathlib.CategoryTheory.Groupoid': (theorems: 23, definitions: 1),
@@ -38,22 +38,23 @@ void main() {
     // None refused. 97 before 0.146.0, with `limit` and `colimit` as `Arrow`'s;
     // 160 before 0.147.0, 180 before 0.149.0.
     'Mathlib.CategoryTheory.Limits.HasLimits': (theorems: 184, definitions: 31),
-    // 35 refused. 141 before 0.149.0.
+    // 20 refused. 141 before 0.149.0, 145 before 0.150.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Products': (
-      theorems: 145,
-      definitions: 8,
+      theorems: 159,
+      definitions: 18,
     ),
-    // 56 refused. 105 before 0.145.0, without the arrows of the shape.
+    // 16 refused. 105 before 0.145.0, without the arrows of the shape; 126
+    // before 0.150.0, without what the diagram gives at each object.
     'Mathlib.CategoryTheory.Limits.Shapes.Equalizers': (
-      theorems: 126,
-      definitions: 6,
+      theorems: 166,
+      definitions: 10,
     ),
     'Mathlib.CategoryTheory.Limits.Shapes.ZeroMorphisms': (
       theorems: 102,
       definitions: 8,
     ),
     'Mathlib.CategoryTheory.Preadditive.Basic': (theorems: 66, definitions: 0),
-    // 7 refused. 222 before 0.149.0.
+    // 6 refused. 222 before 0.149.0.
     'Mathlib.CategoryTheory.Monoidal.Category': (theorems: 226, definitions: 1),
     'Mathlib.CategoryTheory.Adjunction.Unique': (theorems: 30, definitions: 2),
     // Added in 0.145.0: 20, 34 and 4 refused. 63 before 0.149.0.
@@ -67,7 +68,7 @@ void main() {
     ),
     'Mathlib.CategoryTheory.Preadditive.AdditiveFunctor': (
       theorems: 38,
-      definitions: 5,
+      definitions: 6,
     ),
   });
 }

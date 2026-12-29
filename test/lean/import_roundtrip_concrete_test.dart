@@ -21,9 +21,10 @@ void main() {
     'Mathlib.Algebra.Category.Grp.Basic': (theorems: 129, definitions: 9),
     // 16 refused.
     'Mathlib.Algebra.Category.ModuleCat.Basic': (theorems: 55, definitions: 2),
-    // 57 refused, on elements of a module with its scalars restricted.
+    // 56 refused, on elements of a module with its scalars restricted. 28
+    // before 0.150.0.
     'Mathlib.Algebra.Category.ModuleCat.ChangeOfRings': (
-      theorems: 28,
+      theorems: 29,
       definitions: 0,
     ),
     // 12 refused.
@@ -50,10 +51,10 @@ void main() {
       theorems: 92,
       definitions: 8,
     ),
-    // 16 refused. 122 before 0.149.0.
+    // 13 refused. 122 before 0.149.0, 172 before 0.150.0.
     'Mathlib.AlgebraicTopology.SimplicialObject.Basic': (
-      theorems: 172,
-      definitions: 25,
+      theorems: 173,
+      definitions: 27,
     ),
     // 9 refused. 100 before 0.149.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.StdSimplex': (
@@ -61,24 +62,24 @@ void main() {
       definitions: 2,
     ),
     'Mathlib.CategoryTheory.Adjunction.Mates': (theorems: 42, definitions: 1),
-    // 55 refused, on natural transformations as the arrows of `Cat`'s arrows.
-    // 21 before 0.149.0.
-    'Mathlib.CategoryTheory.Category.Cat': (theorems: 22, definitions: 1),
+    // 50 refused, on natural transformations as the arrows of `Cat`'s arrows.
+    // 21 before 0.149.0, 22 before 0.150.0.
+    'Mathlib.CategoryTheory.Category.Cat': (theorems: 27, definitions: 3),
     // None refused. 48 before 0.149.0.
     'Mathlib.CategoryTheory.Filtered.Final': (theorems: 49, definitions: 0),
     'Mathlib.CategoryTheory.Limits.Preserves.Basic': (
       theorems: 105,
       definitions: 4,
     ),
-    // 10 refused. 134 before 0.149.0.
+    // 4 refused. 134 before 0.149.0, 136 before 0.150.0.
     'Mathlib.CategoryTheory.Limits.Shapes.BinaryProducts.BinaryProducts': (
-      theorems: 136,
-      definitions: 0,
-    ),
-    // 2 refused.
-    'Mathlib.CategoryTheory.Limits.Shapes.Opposites.Products': (
-      theorems: 40,
+      theorems: 142,
       definitions: 2,
+    ),
+    // None refused. 40 before 0.150.0.
+    'Mathlib.CategoryTheory.Limits.Shapes.Opposites.Products': (
+      theorems: 42,
+      definitions: 4,
     ),
     'Mathlib.CategoryTheory.MorphismProperty.Composition': (
       theorems: 58,

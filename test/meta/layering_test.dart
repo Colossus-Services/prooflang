@@ -25,13 +25,24 @@ const Map<String, Set<String>> allowedImports = {
   'std': {'ir'},
   'types': {'ir'},
   'semantics': {'source', 'diagnostics', 'ast', 'syntax', 'ir', 'std', 'types'},
+  // How `lean` and `lake` are started (since 0.150.0), for the backend and the
+  // importer, neither of which depends on the other.
+  'process': {},
   // The proof engine and the Lean backend see only IR, never the AST or
   // the elaborator: Lean output is a function of the IR alone.
   'proof': {'source', 'diagnostics', 'ir'},
-  'lean': {'source', 'diagnostics', 'ir', 'std', 'proof'},
+  'lean': {'source', 'diagnostics', 'ir', 'std', 'proof', 'process'},
   // Lean → ProofLang: reads exported `Expr`s into IR (and, from step 5,
   // prints ProofLang through the AST). It never depends on the elaborator.
-  'importer': {'source', 'diagnostics', 'ast', 'syntax', 'ir', 'std'},
+  'importer': {
+    'source',
+    'diagnostics',
+    'ast',
+    'syntax',
+    'ir',
+    'std',
+    'process',
+  },
   // The trusted core of offline verification: it depends on nothing else
   // in the package, so it can be audited (and trusted) on its own.
   'kernel': {},
@@ -65,6 +76,7 @@ const Map<String, Set<String>> allowedImports = {
     'kernel',
     'verify',
     'native',
+    'process',
   },
 };
 

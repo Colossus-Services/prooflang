@@ -151,6 +151,28 @@ extern Coe({F: Type(u)}, {M: Type(u)}, f: F, x: M) → M = Coe
       expect(source, contains('= Third unfolds to Pair(3, Positive)'));
     });
 
+    test('only the laws of what an unfolding writes out are left to Lean '
+        '(0.150.0)', () {
+      // `Sieve.functor`: a proof inside its data is of what is not known to
+      // be a proposition, where `_` is refused.
+      final m = asImported(
+        'extern Pair(n: ℕ, positive: n > 0) → ℕ = Pair\n\n'
+        'extern Positive → (3 > 0) = Three._proof_1\n\n'
+        'extern Law → (Pair(3, Positive) > 0) = Three._proof_2\n\n'
+        'extern Three → ℕ = Three unfolds to Pair(Pair(3, Positive), Law)\n\n'
+        'theorem plain: Three = Three\n',
+      );
+      final names = {'Positive', 'Law'};
+      expect(
+        importAndCheck(m.leavingProofs(names, lawsOnly: true)).source,
+        contains('unfolds to Pair(Pair(3, Positive), _)'),
+      );
+      expect(
+        importAndCheck(m.leavingProofs(names)).source,
+        contains('unfolds to Pair(Pair(3, _), _)'),
+      );
+    });
+
     test('a λ giving a proof is left to Lean whole (0.149.0)', () {
       // `ConeMorphism.mk f (λ j ↦ …)`: a hole for the body alone is no
       // argument, and was refused as an unknown name.

@@ -422,6 +422,7 @@ final class FindCommand extends SourceCommand {
         module: lean,
         declarations: const ['--all'],
         values: true,
+        launcher: leanLauncherFor(this),
       );
       final outcome = checkDroppingMismatches(
         LeanToIr(export, module: 'Imported').convert(),

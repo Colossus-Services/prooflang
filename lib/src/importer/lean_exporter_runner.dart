@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import '../process/lean_launcher.dart';
 import 'lean_export.dart';
 
 /// A failure to run the Lean-side exporter (as opposed to a declaration the
@@ -27,6 +28,7 @@ Future<LeanExport> runLeanExporter({
   required String module,
   required List<String> declarations,
   bool values = false,
+  LeanLauncher launcher = const LeanLauncher(),
 }) async {
   final script = await Isolate.resolvePackageUri(
     Uri.parse('package:prooflang/src/importer/ProofLangExport.lean'),
@@ -39,7 +41,7 @@ Future<LeanExport> runLeanExporter({
     // Run *inside* the workspace: elan picks the Lean version from the
     // `lean-toolchain` file in the working directory, so running from
     // anywhere else would depend on (or fail without) a default toolchain.
-    r = await Process.run('lake', [
+    r = await launcher.run('lake', [
       'env',
       'lean',
       '--run',
