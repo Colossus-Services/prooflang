@@ -26,9 +26,9 @@ void main() {
       theorems: 62,
       definitions: 1,
     ),
-    // 5 refused.
+    // 3 refused. 98 before 0.151.0.
     'Mathlib.RingTheory.DedekindDomain.Ideal.Lemmas': (
-      theorems: 98,
+      theorems: 100,
       definitions: 0,
     ),
     // 2 refused.

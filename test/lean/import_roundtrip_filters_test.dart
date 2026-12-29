@@ -20,8 +20,8 @@ void main() {
     // collection's type fixes.
     'Mathlib.Order.Filter.Map': (theorems: 197, definitions: 0),
     'Mathlib.Order.Filter.Tendsto': (theorems: 68, definitions: 0),
-    // 5 refused: a `FilterBasis`'s members.
-    'Mathlib.Order.Filter.Bases.Basic': (theorems: 130, definitions: 1),
+    // 130 before 0.151.0, without the members of a `FilterBasis`.
+    'Mathlib.Order.Filter.Bases.Basic': (theorems: 135, definitions: 1),
     // 82 before 0.134.0: `atTop` and `atBot` at an interval as a type, and
     // `atTop` alone, whose type was not written.
     'Mathlib.Order.Filter.AtTopBot.Basic': (theorems: 92, definitions: 0),

@@ -50,12 +50,12 @@ void main() {
     'Mathlib.Data.List.Sort': (theorems: 201, definitions: 9),
     // 4 refused.
     'Mathlib.Data.Multiset.Defs': (theorems: 33, definitions: 3),
-    // 60 refused.
-    'Mathlib.Data.Part': (theorems: 106, definitions: 7),
-    // 15 refused.
-    'Mathlib.Data.Stream.Init': (theorems: 134, definitions: 1),
-    // 7 refused.
-    'Mathlib.ModelTheory.Semantics': (theorems: 132, definitions: 4),
+    // 8 refused. 106 before 0.151.0.
+    'Mathlib.Data.Part': (theorems: 154, definitions: 7),
+    // None refused. 134 before 0.151.0.
+    'Mathlib.Data.Stream.Init': (theorems: 149, definitions: 1),
+    // 3 refused. 132 before 0.151.0.
+    'Mathlib.ModelTheory.Semantics': (theorems: 136, definitions: 4),
     'Mathlib.Order.Defs.Unbundled': (theorems: 107, definitions: 9),
     'Mathlib.Order.Disjointed': (theorems: 31, definitions: 1),
     'Mathlib.Order.InitialSeg': (theorems: 95, definitions: 6),

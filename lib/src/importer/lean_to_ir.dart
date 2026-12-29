@@ -1238,6 +1238,43 @@ final class LeanToIr {
     'ConvexCone.instSetLike',
     'ValuationSubring.instSetLike',
     'NonUnitalStarSubalgebra.instSetLike',
+    // Since 0.151.0.
+    'AddGroupCone.instSetLike',
+    'ClopenUpperSet.instSetLike',
+    'ClosedAddSubgroup.instSetLike',
+    'ClosedSubmodule.instSetLike',
+    'ConvexBody.instSetLike',
+    'DividedPowers.SubDPIdeal.instSetLike',
+    'FiniteIndexNormalAddSubgroup.instSetLike',
+    'FiniteIndexNormalSubgroup.instSetLike',
+    'FirstOrder.Language.ElementarySubstructure.instSetLike',
+    'FirstOrder.Language.Substructure.instSetLike',
+    'FractionalIdeal.instSetLike',
+    'GroupCone.instSetLike',
+    'HomogeneousIdeal.setLike',
+    'HomogeneousSubmodule.setLike',
+    'HomogeneousSubsemiring.setLike',
+    'Interval.setLike',
+    'LieRinehartSubalgebra.instSetLike',
+    'MeasureTheory.instSetLikeMeasuredSets',
+    'NonUnitalStarSubsemiring.instSetLike',
+    'instSetLikeNonemptyChain',
+    'OpenNormalAddSubgroup.instSetLike',
+    'Partition.instSetLike',
+    'PointedCone.Face.instSetLike',
+    'ProperCone.instSetLike',
+    'instSetLikeRelLowerSet',
+    'instSetLikeRelUpperSet',
+    'RingCone.instSetLike',
+    'RingPreordering.instSetLike',
+    'SaturatedAddSubmonoid.instSetLike',
+    'SaturatedSubmonoid.instSetLike',
+    'SimpleGraph.ComponentCompl.setLike',
+    'StarSubsemiring.setLike',
+    'Sublocale.instSetLike',
+    'Subrepresentation.instSetLike',
+    'TopologicalSpace.OpenNhdsOf.instSetLike',
+    'Topology.RelCWComplex.Subcomplex.instSetLike',
   };
 
   /// Mathlib's global `Membership` instance of a collection the elaborator
@@ -4246,11 +4283,14 @@ final class LeanToIr {
         return mkApps(IrCoe(arg(2), arg(0)), [
           for (var i = 3; i < args.length; i++) arg(i),
         ]);
-      case 'HasSubset.Subset':
+      // At a type the checker reads no `⊆`, `∪` or `∩` at (`Part α`'s `a ∩ b`),
+      // Lean's constants, externs, as `\` below (since 0.151.0; read as the
+      // operators they were refused).
+      case 'HasSubset.Subset' when !_isOtherThanCollection(args):
         return bin(IrBinaryOp.subset, 4);
-      case 'Union.union':
+      case 'Union.union' when !_isOtherThanCollection(args):
         return bin(IrBinaryOp.union, 4);
-      case 'Inter.inter':
+      case 'Inter.inter' when !_isOtherThanCollection(args):
         return bin(IrBinaryOp.inter, 4);
       // ProofLang's `\` is a set's (a `Finset`'s too), pointwise at a
       // function type (since
@@ -6017,6 +6057,29 @@ final class LeanToIr {
     // printer writes it in braces.
     return mkApps(IrConst(_extern(lean)), [for (final a in args) _term(a, s)]);
   }
+
+  /// Whether a set operator (`⊆`, `∪`, `∩`), given as its Lean arguments
+  /// [args], is at a type that is known not to be one the checker reads it at:
+  /// a constant's, and none of [_setOperatorTypes] (since 0.151.0). A
+  /// variable's type may have a `Membership` in scope, which gives it one. For
+  /// [_app].
+  static bool _isOtherThanCollection(List<LeanExpr> args) {
+    if (args.isEmpty) return false;
+    final (head, _) = _leanSpine(args[0]);
+    return head is LeanConst && !_setOperatorTypes.contains(head.name);
+  }
+
+  /// The types the elaborator reads `⊆`, `∪` and `∩` at, by Lean name: its
+  /// `_collection`'s and `_globalSetOperatorCollections`. For
+  /// [_isOtherThanCollection].
+  static const _setOperatorTypes = {
+    'Set',
+    'Finset',
+    'SetRel',
+    'FirstOrder.Language.Theory',
+    'List',
+    'Multiset',
+  };
 
   /// Whether the Lean type [type] is `Set α`, `Finset α` (the prelude's
   /// finite set, whose `\` the checker reads as a collection's too) or a

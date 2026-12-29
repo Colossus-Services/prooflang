@@ -19,8 +19,8 @@ void main() {
       theorems: 86,
       definitions: 0,
     ),
-    // 10 refused.
-    'Mathlib.Algebra.FreeMonoid.Basic': (theorems: 152, definitions: 10),
+    // None refused. 152 before 0.151.0.
+    'Mathlib.Algebra.FreeMonoid.Basic': (theorems: 162, definitions: 10),
     'Mathlib.Algebra.Group.Action.Pointwise.Finset': (
       theorems: 89,
       definitions: 0,

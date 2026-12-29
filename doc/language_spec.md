@@ -667,7 +667,13 @@ How the parser decides ambiguous forms:
   finds itself. Since 0.130.0 they work on a filter too, whose members are
   sets (`s ∈ f` at `s: Set(α)`, `f: Filter(α)`), and `⊆` works between two
   lists or two multisets, as `∪` and `∩` do since 0.135.0 (at a type with
-  decidable equality, which Lean checks). A list's constructors are `nil` and
+  decidable equality, which Lean checks). Since 0.151.0 they work on every
+  other type of Mathlib's with a `Membership` instance of its own whose
+  elements' type is one of its arguments: a partial value (`a ∈ o` at `o:
+  Part(α)`), a sequence (`Stream'.Seq`), `Cycle`, `NonemptyInterval`, `Sym`,
+  `RelSeries`, `Finmap`, a sphere, and, with sets as members, `Ultrafilter`
+  and the filter bases. A first-order `Theory` is a set of sentences, with
+  `⊆`, `∪` and `∩` too. A list's constructors are `nil` and
   `cons`, or since 0.127.0 by their qualified names, `List.cons(a,
   List.nil)`. `\` also works on a type with an `SDiff` instance in scope, and
   pointwise on a function type whose codomain has one (Lean's
@@ -691,10 +697,14 @@ How the parser decides ambiguous forms:
   `LieSubalgebra`, `LieSubmodule`, `NonUnitalStarSubalgebra`, `OpenSubgroup`,
   `OpenAddSubgroup`, `OpenNormalSubgroup`, `ClosedSubgroup`, and of
   `TopologicalSpace` `Compacts`, `NonemptyCompacts`, `PositiveCompacts`,
-  `CompactOpens`, `Clopens` and `IrreducibleCloseds`. An extern is known by
-  its Lean name. Lean
-  gives these no `⊆`, `∪`, `∩` or `\`, so neither does ProofLang: `H ≤ K` is
-  inclusion.
+  `CompactOpens`, `Clopens` and `IrreducibleCloseds`. Since 0.151.0 they work
+  on every such type of Mathlib v4.36.0 whose elements' type is one of its
+  arguments (`FractionalIdeal`, `ConvexBody`, `ProperCone`, `Partition`, a
+  `Substructure` and the homogeneous ones among them), on the abbreviations
+  `LieIdeal` and `PointedCone`, and on the opens of a scheme
+  (`AlgebraicGeometry.Scheme.Opens`), read by what its extern unfolds to. An
+  extern is known by its Lean name. Lean gives these no `⊆`, `∪`, `∩` or `\`,
+  so neither does ProofLang: `H ≤ K` is inclusion.
 - **`|`.** In prefix position, `|` opens an absolute value. In infix position it closes
   one or separates a set builder. Since `|` is never a binary operator, the reading
   is unambiguous: `{x ∈ S | |x| > 1}` parses as intended.

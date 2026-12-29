@@ -22,8 +22,8 @@ void main() {
     'Mathlib.Topology.Homeomorph.Lemmas': (theorems: 93, definitions: 3),
     // 1 refused.
     'Mathlib.Topology.CompactOpen': (theorems: 71, definitions: 3),
-    // 4 refused.
-    'Mathlib.Topology.Sets.Opens': (theorems: 77, definitions: 3),
+    // 3 refused. 77 before 0.151.0.
+    'Mathlib.Topology.Sets.Opens': (theorems: 78, definitions: 3),
     // 1 refused. 95 before 0.148.0.
     'Mathlib.Topology.Sets.Closeds': (theorems: 98, definitions: 6),
     'Mathlib.Topology.Algebra.ConstMulAction': (theorems: 158, definitions: 0),

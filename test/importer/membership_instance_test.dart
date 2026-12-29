@@ -281,6 +281,52 @@ void main() {
     expectImported(m);
   });
 
+  test('∪ at a type that is no collection is an extern (0.151.0)', () {
+    // `Part α`'s `a ∪ b`: ∀ (a b : Foo.P), a ∪ b = a ∪ b.
+    final carrier = leanConst('Foo.P');
+    final union = app(leanConst('Union.union', [zero]), [
+      carrier,
+      leanConst('Foo.P.instUnion'),
+      bvar(1),
+      bvar(0),
+    ]);
+    final m = convert(
+      pi(
+        'a',
+        carrier,
+        pi('b', carrier, app(leanConst('Eq', [one]), [carrier, union, union])),
+      ),
+      more: [
+        constant('Foo.P', type, kind: 'inductive'),
+        constant('Union', pi('α', type, type), kind: 'inductive'),
+        constant(
+          'Union.union',
+          pi(
+            'α',
+            type,
+            pi(
+              'self',
+              app(leanConst('Union'), [bvar(0)]),
+              pi('a', bvar(1), pi('b', bvar(2), bvar(3))),
+              'instImplicit',
+            ),
+            'implicit',
+          ),
+        ),
+        constant(
+          'Foo.P.instUnion',
+          app(leanConst('Union'), [carrier]),
+          instance: true,
+        ),
+      ],
+    );
+    expect(m.theorems, hasLength(1), reason: '${m.problems}');
+    final outcome = importAndCheck(m);
+    expect(outcome.mismatches, isEmpty, reason: outcome.source);
+    expect(outcome.source, contains('UnionUnion(a, b) = UnionUnion(a, b)'));
+    expect(outcome.source, isNot(contains('∪')));
+  });
+
   test("a cofinal set's own Membership is known by name (0.143.0)", () {
     // ∀ (P : Type) [c : C P] [d : D P] (S : @Collection P c) (x : P), x ∈ S,
     // at an instance the export does not say is registered, as no

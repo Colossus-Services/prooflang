@@ -19,13 +19,13 @@ void main() {
       theorems: 58,
       definitions: 10,
     ),
-    // 2 refused.
-    'Mathlib.Analysis.Calculus.ContDiff.Defs': (theorems: 151, definitions: 2),
+    // None refused. 151 before 0.151.0.
+    'Mathlib.Analysis.Calculus.ContDiff.Defs': (theorems: 153, definitions: 2),
     'Mathlib.Analysis.Calculus.Deriv.Add': (theorems: 114, definitions: 0),
     'Mathlib.Analysis.Calculus.Deriv.Inv': (theorems: 40, definitions: 0),
     'Mathlib.Analysis.Calculus.Deriv.Slope': (theorems: 30, definitions: 0),
-    // 25 refused.
-    'Mathlib.Analysis.Calculus.FDeriv.Analytic': (theorems: 56, definitions: 0),
+    // 1 refused. 56 before 0.151.0.
+    'Mathlib.Analysis.Calculus.FDeriv.Analytic': (theorems: 80, definitions: 0),
     'Mathlib.Analysis.Calculus.LineDeriv.Basic': (theorems: 81, definitions: 4),
     'Mathlib.Analysis.Calculus.TangentCone.Basic': (
       theorems: 38,

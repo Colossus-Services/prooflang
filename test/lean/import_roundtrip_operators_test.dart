@@ -27,9 +27,9 @@ void main() {
     ),
     'Mathlib.Analysis.Matrix.Normed': (theorems: 93, definitions: 0),
     'Mathlib.Analysis.Normed.Affine.AddTorsor': (theorems: 49, definitions: 0),
-    // 13 refused.
+    // None refused. 75 before 0.151.0.
     'Mathlib.Analysis.Normed.Algebra.Exponential': (
-      theorems: 75,
+      theorems: 88,
       definitions: 0,
     ),
     'Mathlib.Analysis.Normed.Field.Lemmas': (theorems: 41, definitions: 0),

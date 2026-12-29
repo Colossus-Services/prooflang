@@ -276,6 +276,17 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     a functor is that of its parts. An arrow of a discrete category is the
     equation of its ends (`Discrete.Hom`), and one that Mathlib names after its
     objects' type with `Morphism` is that structure (`BiconeMorphism`).
+  - (Since 0.151.0) *Arrows of an induced category*: `X ⟶ Y` between the objects
+    of a category Mathlib induces from another by a projection (`Grp C` from
+    `Mon C`, a full subcategory, `SheafedSpace`, `FiniteGrp`, `CompHausLike`) is
+    `InducedCategory.Hom X Y` along it. In `Cᴹᵒᵖ` it is `(unmop X ⟶ unmop
+    Y)ᴹᵒᵖ`. Only at Mathlib's own instance.
+  - (Since 0.151.0) *`X ⊗ Y` and `𝟙_`* are what the monoidal structure defines:
+    `mop (unmop Y ⊗ unmop X)` in `Cᴹᵒᵖ`, `op (unop X ⊗ unop Y)` in `Cᵒᵖ`, and
+    `F ⋙ G` between endofunctors, there only where that structure is stated.
+  - (Since 0.151.0) *`0`, `1` and `-a` as Lean's constants write them*, where
+    their instance is left to search, meet the numeral and the negation:
+    `Quaternion(R)` is `QuaternionAlgebra(R, -1, 0, -1)`, unfolded.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

@@ -23,15 +23,14 @@ void main() {
       theorems: 127,
       definitions: 3,
     ),
-    // 2 refused.
     'Mathlib.Analysis.Normed.Module.Basic': (theorems: 51, definitions: 3),
     'Mathlib.Analysis.Normed.Module.FiniteDimension': (
       theorems: 62,
       definitions: 1,
     ),
-    // 2 refused.
+    // None refused. 143 before 0.151.0.
     'Mathlib.Analysis.Calculus.ContDiff.Operations': (
-      theorems: 143,
+      theorems: 145,
       definitions: 0,
     ),
     'Mathlib.Analysis.SpecificLimits.Basic': (theorems: 87, definitions: 0),

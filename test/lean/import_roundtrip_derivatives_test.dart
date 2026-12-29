@@ -28,8 +28,8 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.Analysis.Convex.Between': (theorems: 164, definitions: 3),
-    // 15 refused, 11 of them on power series into a product (`pi`).
-    'Mathlib.Analysis.Analytic.Constructions': (theorems: 195, definitions: 0),
+    // None refused. 195 before 0.151.0, without power series into a product.
+    'Mathlib.Analysis.Analytic.Constructions': (theorems: 210, definitions: 0),
     'Mathlib.Analysis.Calculus.FDeriv.Add': (theorems: 222, definitions: 0),
     // A `StrongDual` is seen as the linear map it abbreviates.
     'Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv': (

@@ -23,17 +23,17 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.Order.Filter.EventuallyConst': (theorems: 53, definitions: 2),
-    // 25 refused.
-    'Mathlib.Order.Filter.Ultrafilter.Defs': (theorems: 46, definitions: 1),
+    // None refused. 46 before 0.151.0.
+    'Mathlib.Order.Filter.Ultrafilter.Defs': (theorems: 69, definitions: 2),
     'Mathlib.Topology.Algebra.InfiniteSum.Defs': (theorems: 52, definitions: 6),
     'Mathlib.Topology.Algebra.Module.Basic': (theorems: 35, definitions: 0),
     'Mathlib.Topology.Algebra.Module.ContinuousLinearMap.PiProd': (
       theorems: 58,
       definitions: 2,
     ),
-    // 2 refused.
+    // 1 refused. 77 before 0.151.0.
     'Mathlib.Topology.Compactification.OnePoint.Basic': (
-      theorems: 77,
+      theorems: 78,
       definitions: 4,
     ),
     'Mathlib.Topology.Connected.LocallyPathConnected': (

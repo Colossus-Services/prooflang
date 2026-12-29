@@ -25,9 +25,9 @@ void main() {
       theorems: 48,
       definitions: 3,
     ),
-    // 3 refused.
+    // None refused. 83 before 0.151.0.
     'Mathlib.MeasureTheory.Integral.CircleIntegral': (
-      theorems: 83,
+      theorems: 86,
       definitions: 2,
     ),
     'Mathlib.MeasureTheory.Integral.IntervalIntegral.IntegrationByParts': (
