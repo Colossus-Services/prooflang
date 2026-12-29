@@ -254,9 +254,28 @@ ImportOutcome checkDroppingMismatches(
     return true;
   }
 
-  if (settlesExterns) {
+  void namesImplicitsOfMismatched() {
     for (final select in [_mismatchRoots, _mismatchedExterns]) {
       namesImplicitsOf(select(current, outcome.mismatches));
+    }
+  }
+
+  if (settlesExterns) {
+    namesImplicitsOfMismatched();
+    // A structure's constructor that does not read back for a reason of its
+    // own is dropped here (since 0.152.0), before what mentions its
+    // projections pays for it: those mismatch only for the clause that names
+    // it, and once it is gone may read back, or what mentions them once its
+    // implicit arguments are named (`PresheafOfModules.map`, on `obj`).
+    while (bulk) {
+      final constructors = _projectedConstructors(
+        current,
+        outcome.mismatches,
+      ).intersection(_mismatchRoots(current, outcome.mismatches));
+      if (constructors.isEmpty) break;
+      current = current.without(constructors, _notReadBack);
+      outcome = checkExterns(current);
+      namesImplicitsOfMismatched();
     }
   }
   // Then the proofs that still do not read back are left to Lean, `_`, in the
@@ -388,9 +407,12 @@ ImportOutcome checkDroppingMismatches(
   int declarations(ImportedModule m) =>
       m.externs.length + m.definitions.length + m.theorems.length;
   while (bulk && outcome.mismatches.isNotEmpty) {
+    // A structure's constructor alone first (since 0.152.0), as above, where
+    // it mismatches only for what it mentions.
+    final constructors = _projectedConstructors(current, outcome.mismatches);
     final reduced = current.without(
-      outcome.mismatches.toSet(),
-      'its ProofLang form did not re-elaborate to the same meaning',
+      constructors.isNotEmpty ? constructors : outcome.mismatches.toSet(),
+      _notReadBack,
     );
     if (declarations(reduced) == declarations(current)) break;
     current = reduced;
@@ -421,6 +443,27 @@ Set<String> _mismatchedExterns(
   return {
     for (final e in module.externs)
       if (mismatched.contains(e.ref.name)) e.ref.name,
+  };
+}
+
+/// Why a bulk import drops a declaration whose printed form means something
+/// else, as it reports it. For [checkDroppingMismatches].
+const _notReadBack =
+    'its ProofLang form did not re-elaborate to the same meaning';
+
+/// The names of the constructors among [mismatches] of which a mismatched
+/// extern of [module] projects a field. For [checkDroppingMismatches].
+Set<String> _projectedConstructors(
+  ImportedModule module,
+  Iterable<String> mismatches,
+) {
+  final mismatched = _mismatchedExterns(module, mismatches);
+  return {
+    for (final e in module.externs)
+      if (e.projection?.constructor.name case final constructor?
+          when mismatched.contains(e.ref.name) &&
+              mismatched.contains(constructor))
+        constructor,
   };
 }
 

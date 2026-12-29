@@ -85,9 +85,15 @@ final class LeanDriver {
     }
     olean.parent.createSync(recursive: true);
 
+    // No `-i` since 0.152.0: the `.ilean` it writes is an index of references
+    // that only code editors read, and Lean builds it after checking, walking
+    // every position of the file. A generated line may have millions of
+    // characters (`AlgebraicGeometry.IsAffineOpen.fromSpec_app_self_apply`),
+    // where that took over ten minutes after half a minute of checking. An
+    // older version's is still deleted above, being stale.
     final process = await launcher.start(
       'lean',
-      ['--json', '-o', olean.path, '-i', ilean.path, m.path],
+      ['--json', '-o', olean.path, m.path],
       workingDirectory: projectDir,
       environment: {'LEAN_PATH': leanPath},
     );

@@ -189,6 +189,22 @@ theorem t(n: ℕ, Q: (p: n = n) → Prop, h: Q(Refl1(n)), k: (x: Q(Refl2(n))) �
       expectClean(c);
     });
 
+    test('of a constant declared a proposition (0.152.0)', () {
+      // `IsTopologicalAddGroup W`, by a lemma and by an auxiliary proof.
+      String of(String type) =>
+          '''
+extern Lawful(n: ℕ) → $type = Foo.Lawful
+
+extern Lawful1(n: ℕ) → Lawful(n) = Foo.lawful1
+
+extern Lawful2(n: ℕ) → Lawful(n) = Foo.lawful2
+
+theorem t(n: ℕ, Q: (p: Lawful(n)) → Prop, h: Q(Lawful1(n)), k: (x: Q(Lawful2(n))) → ℕ): k(h) = 0
+''';
+      expectClean(compileOne(of('Prop')));
+      expect(errorCodes(compileOne(of('Type'))), contains('PL3001'));
+    });
+
     test('not of two statements', () {
       final c = compileOne('''
 $proofs

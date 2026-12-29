@@ -18,9 +18,9 @@ void main() {
     // `Submodule.span_induction` and the like.
     'Mathlib.LinearAlgebra.Span.Defs': (theorems: 104, definitions: 2),
     'Mathlib.LinearAlgebra.Span.Basic': (theorems: 128, definitions: 0),
-    // 4 refused: two about tuples, and two that apply a value to an implicit
+    // 1 refused. 71 before 0.152.0, without a value applied to an implicit
     // argument no explicit one follows (`Module.pi_induction`).
-    'Mathlib.LinearAlgebra.Pi': (theorems: 71, definitions: 2),
+    'Mathlib.LinearAlgebra.Pi': (theorems: 74, definitions: 2),
     // 1 refused.
     'Mathlib.LinearAlgebra.Prod': (theorems: 138, definitions: 4),
     // 1 refused.

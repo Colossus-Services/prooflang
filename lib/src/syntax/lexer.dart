@@ -385,6 +385,7 @@ final class _RawLexer {
     ('!=', TokenKind.neq),
     // After `!=` (longest match): `n!` is factorial, `n != m` is ≠.
     ('!', TokenKind.bang),
+    ('@', TokenKind.atSign),
     ('<=', TokenKind.le),
     ('>=', TokenKind.ge),
     ('<', TokenKind.lt),

@@ -609,10 +609,7 @@ final class LeanToIr {
       while (conclusion is LeanPi) {
         conclusion = conclusion.body;
       }
-      final (head, _) = _leanSpine(conclusion);
-      if (head is! LeanConst || !_exportedClasses.contains(head.name)) {
-        continue;
-      }
+      if (!_isClassApplied(conclusion)) continue;
       visit(conclusion);
       // And its instance hypotheses (since 0.129.0), which search must find
       // in turn: `SuccOrder (WithTop α)` needs `[∀ a, Decidable (succ a =
@@ -649,6 +646,27 @@ final class LeanToIr {
       }
     }
     return keyed;
+  }
+
+  /// Whether [type] is a class ([_exportedClasses]) applied, or an
+  /// abbreviation of one (since 0.152.0): `FunLike (PMF α) α ℝ≥0∞`, which is
+  /// `DFunLike (PMF α) α fun _ => ℝ≥0∞`, where no declaration of the export
+  /// takes a `[FunLike …]`. For [_instanceKeyedDefinitions].
+  bool _isClassApplied(LeanExpr type) {
+    var head = _leanSpine(type).$1;
+    // An abbreviation of an abbreviation, and so on; never the same twice.
+    final seen = <String>{};
+    while (head is LeanConst && seen.add(head.name)) {
+      if (_exportedClasses.contains(head.name)) return true;
+      final constant = export.constants[head.name];
+      var value = constant?.value;
+      if (value == null || !constant!.reducible) return false;
+      while (value is LeanLam) {
+        value = value.body;
+      }
+      head = _leanSpine(value!).$1;
+    }
+    return false;
   }
 
   /// The Lean names of those of [declarations], the module's own definitions
@@ -1412,6 +1430,44 @@ final class LeanToIr {
       }
     }
     return true;
+  }
+
+  /// Which of [args], given to the local [index] of [s], are instances that
+  /// search finds, holes as an extern's are (since 0.152.0): `P f` of `P : ∀ {R
+  /// S} [CommRing R] [CommRing S], (R →+* S) → Prop` reads back with its two so.
+  /// Only a binder that is the sole instance at its type
+  /// ([_soleInstanceAtItsType]), and only before an explicit argument: the
+  /// printer writes the others by position, `@P(R, S, i, j, f)`. For [_app].
+  Set<int> _searchedInstances(int index, List<LeanExpr> args, _Scope s) {
+    final searched = <int>{};
+    // Those after the last explicit argument so far.
+    final pending = <int>{};
+    var type = s.typeOf(index);
+    for (final (i, a) in args.indexed) {
+      final IrBinder binder;
+      switch (type) {
+        case IrPi(binder: final b, :final body) ||
+            IrQuant(
+              kind: IrQuantKind.forall,
+              bound: null,
+              binder: final b,
+              :final body,
+            ):
+          binder = b;
+          type = body;
+        default:
+          return searched;
+      }
+      if (binder.info == BinderInfo.explicit) {
+        searched.addAll(pending);
+        pending.clear();
+      } else if (binder.info == BinderInfo.instance &&
+          a is LeanBVar &&
+          _soleInstanceAtItsType(a.index, s)) {
+        pending.add(i);
+      }
+    }
+    return searched;
   }
 
   /// Whether [s] has an instance family (`[inst : ∀ i, LE (β i)]`, a binder
@@ -2292,6 +2348,23 @@ final class LeanToIr {
     }
   }
 
+  /// Whether a premise of [type] takes an instance after implicit arguments
+  /// (since 0.152.0): `hPQ : ∀ {R S} [CommRing R] [CommRing S] …`. ProofLang's
+  /// own takes the instance as any other argument, so the citation gives it as
+  /// `@hPQ`: at a bare `hPQ` Lean introduces both hidden arguments, and `hPQ`
+  /// with its implicit ones filled in still takes the instances. For
+  /// [_theorem].
+  static bool _hidesInstanceAfterImplicits(LeanExpr type) {
+    var t = type;
+    var afterImplicit = false;
+    while (t is LeanPi && !t.info.isExplicit) {
+      if (t.info == LeanBinderInfo.instImplicit) return afterImplicit;
+      afterImplicit = true;
+      t = t.body;
+    }
+    return false;
+  }
+
   IrTheorem _theorem(LeanDecl d) {
     // Universe parameters are fine: sorts convert with their levels, and
     // Lean infers the instantiation of every universe-polymorphic use.
@@ -2356,7 +2429,9 @@ final class LeanToIr {
       final atOwnDefinition = referencedConstants(domain)
           .any(_definitionParams.containsKey);
       args.add(
-        pi.info == LeanBinderInfo.instImplicit && !atOwnDefinition ? '_' : name,
+        pi.info == LeanBinderInfo.instImplicit && !atOwnDefinition
+            ? '_'
+            : '${_hidesInstanceAfterImplicits(pi.type) ? '@' : ''}$name',
       );
       type = pi.body;
     }
@@ -2620,8 +2695,9 @@ final class LeanToIr {
   /// adjunctions, limits and arrows of cones and comma objects since
   /// 0.145.0; monoid objects, and the arrows of these and of lax monoidal
   /// functors, since 0.147.0; these functors, and a type bundled with its
-  /// structure, since 0.149.0). The exporter's `structureLiterals`
-  /// (`ProofLangExport.lean`) lists the same.
+  /// structure, since 0.149.0; a module as an object of its category, which
+  /// `ModuleCat.of` makes, since 0.152.0). The exporter's
+  /// `structureLiterals` (`ProofLangExport.lean`) lists the same.
   static const _structureLiterals = {
     'Equiv.mk': 6,
     'CategoryTheory.Functor.mk': 8,
@@ -2646,6 +2722,8 @@ final class LeanToIr {
     'CategoryTheory.LaxMonoidalFunctor.Hom.mk': 10,
     'CategoryTheory.LaxMonoidalFunctor.mk': 8,
     'CategoryTheory.Bundled.mk': 3,
+    'ModuleCat._mkInternal': 5,
+    'SemimoduleCat._mkInternal': 5,
   };
 
   /// Whether [lean] is a definition whose value is a structure written out
@@ -2757,8 +2835,15 @@ final class LeanToIr {
       return null;
     }
     _convertingStructureLiteral = structureLiteral;
+    // A module's own operations (since 0.152.0), `ModuleCat.of`'s parameters,
+    // stay written: they alone tell `M` over `R`, by restriction of scalars,
+    // from the `M` over `S` it is made of (`Unifier._rebuiltStructure`).
+    final isModuleObject =
+        structureLiteral && head.name.endsWith('ModuleCat._mkInternal');
     try {
-      return _convertedUnfolding(() => _term(body, scope));
+      return _convertedUnfolding(
+        () => _statingEveryInstance(isModuleObject, () => _term(body, scope)),
+      );
     } finally {
       _convertingStructureLiteral = false;
     }
@@ -3448,12 +3533,22 @@ final class LeanToIr {
   /// at hand it takes the last (`shrink.{w} F ⋙ uliftFunctor ≅ shrink.{max w
   /// w''} F`). There only for a class of propositions, of which one type may
   /// have an instance at each level: the levels of a structure on it, its
-  /// `Category.{v}`, come with it. For [_statedLevelParams].
+  /// `Category.{v}`, come with it.
+  ///
+  /// Since 0.152.0 also a type's own level, where some declaration has two
+  /// instances of such a class that differ in it ([_rivalLevelClassesResolved]):
+  /// `Abelian.Ext.{w} X Y n : Type w`, of `[HasExt.{w} C]`, in `Ext.chgUniv
+  /// [HasExt.{w} C] [HasExt.{w'} C] : Ext.{w} X Y n ≃ Ext.{w'} X Y n`. For
+  /// [_statedLevelParams].
   bool _onlySearchFixesLevel(LeanDecl c) {
     final result = _leanPiBody(c.type);
     final fixed = <String>{};
+    final hasRivals = _instanceClassNames(c.type)
+        .any(_rivalLevelClassesResolved.contains);
     // A type's own level (`Shrink.{w} α : Type w`) its place gives first.
-    if (result is LeanSort) _collectLevelParams(result, fixed, constants: true);
+    if (result is LeanSort && !hasRivals) {
+      _collectLevelParams(result, fixed, constants: true);
+    }
     for (var t = c.type; t is LeanPi; t = t.body) {
       final (head, arguments) = _leanSpine(t.type);
       final declared = head is LeanConst ? export.constants[head.name] : null;
@@ -3469,6 +3564,42 @@ final class LeanToIr {
     }
     return !fixed.containsAll(c.levelParams);
   }
+
+  /// The names of the classes the instance parameters of [type] are of, but
+  /// families'. For [_onlySearchFixesLevel].
+  static Set<String> _instanceClassNames(LeanExpr type) => {
+    for (var t = type; t is LeanPi; t = t.body)
+      if (t.info == LeanBinderInfo.instImplicit)
+        if (_leanSpine(t.type).$1 case LeanConst(:final name)) name,
+  };
+
+  /// The classes of propositions of which some declaration of the export takes
+  /// two instances at the same variables and at different levels (since
+  /// 0.152.0): `[HasExt.{w} C] [HasExt.{w'} C]`. Resolved once, on first use.
+  /// For [_onlySearchFixesLevel].
+  late final Set<String> _rivalLevelClassesResolved = () {
+    final rivals = <String>{};
+    for (final d in [...export.declarations, ...export.constants.values]) {
+      // Each class with its arguments, variables given by the position of
+      // their binder, and the levels of its first instance.
+      final seen = <(String, String), Set<String>>{};
+      var position = 0;
+      for (var t = d.type; t is LeanPi; t = t.body, position++) {
+        if (t.info != LeanBinderInfo.instImplicit) continue;
+        final (head, args) = _leanSpine(t.type);
+        if (head is! LeanConst || !_isPropClassNamed(head.name)) continue;
+        if (!args.every((a) => a is LeanBVar)) continue;
+        final at = [for (final a in args) position - (a as LeanBVar).index];
+        final levels = <String>{};
+        _collectLevelParams(head, levels, constants: true);
+        final first = seen[(head.name, '$at')] ??= levels;
+        if (first.length != levels.length || !first.containsAll(levels)) {
+          rivals.add(head.name);
+        }
+      }
+    }
+    return rivals;
+  }();
 
   /// [_statedLevelParams] by Lean name: asked at every use of a constant, and
   /// each answer walks its whole type.
@@ -3949,13 +4080,42 @@ final class LeanToIr {
     _ => (l.concrete ?? 0) > 0,
   };
 
+  /// How many arguments an arithmetic operator of Lean's, or a numeral, takes
+  /// before those its value, a function, may be applied to. For [_app].
+  static const _arithmeticArity = {
+    'HAdd.hAdd': 6,
+    'HSub.hSub': 6,
+    'HMul.hMul': 6,
+    'HDiv.hDiv': 6,
+    'HPow.hPow': 6,
+    'Neg.neg': 3,
+    'OfNat.ofNat': 3,
+  };
+
   /// A constant applied to [args]: the logic, relation, arithmetic and set
   /// constants become IR operators (with their type and instance arguments
   /// dropped); std types map to std constants; anything else is an extern.
   IrTerm _app(LeanExpr head, List<LeanExpr> args, _Scope s) {
     if (head is! LeanConst) {
       var t = _term(head, s);
-      for (final a in args) {
+      final searched = head is LeanBVar
+          ? _searchedInstances(head.index, args, s)
+          : const <int>{};
+      for (final (i, a) in args.indexed) {
+        t = IrApp.indexed(
+          t,
+          searched.contains(i) ? const IrHole() : _term(a, s),
+        );
+      }
+      return t;
+    }
+    // An arithmetic operator on functions, or a numeral, applied past its
+    // operands (since 0.152.0; refused before): `(f + g) x` is `(f + g)(x)`,
+    // the sum and then the rest, as a composition's is ([bin]).
+    if (_arithmeticArity[head.name] case final arity?
+        when args.length > arity) {
+      var t = _app(head, args.sublist(0, arity), s);
+      for (final a in args.skip(arity)) {
         t = IrApp.indexed(t, _term(a, s));
       }
       return t;

@@ -19,8 +19,8 @@ void main() {
       theorems: 39,
       definitions: 0,
     ),
-    // 2 refused.
-    'Mathlib.MeasureTheory.Function.Holder': (theorems: 27, definitions: 0),
+    // 1 refused. 27 before 0.152.0.
+    'Mathlib.MeasureTheory.Function.Holder': (theorems: 28, definitions: 0),
     'Mathlib.MeasureTheory.Function.SimpleFunc': (
       theorems: 192,
       definitions: 12,

@@ -2544,7 +2544,9 @@ final class _ModuleWriter {
       return true;
     }
     if (_explicitArgs(head.ref, args).isNotEmpty) {
-      return takesEveryArgument && _hasUndeterminedImplicit(head.ref, args);
+      return takesEveryArgument &&
+          (_hasUndeterminedImplicit(head.ref, args) ||
+              _provesOfAppliedImplicits(head.ref, args));
     }
     var type = gen.typeOf(head.ref);
     var instanceHole = false;
@@ -2553,7 +2555,12 @@ final class _ModuleWriter {
     // `Functor.Monoidal.toLaxMonoidal`'s `{_ : MonoidalCategory D}` at
     // `endofunctorMonoidalCategory C`, which is no instance to Lean's search.
     // The bare name would lose it ("typeclass instance problem is stuck").
-    final statesClass = _statesClassTypedImplicit(head.ref, args);
+    // Or the constant is a proof (since 0.152.0): `IsOpenImmersion.base_open {C}
+    // {_ : Category C} {X Y f} [self]`, whose bare name Lean elaborates before
+    // it knows `f`, so the search for `self` is stuck too.
+    final statesClass =
+        _statesClassTypedImplicit(head.ref, args) ||
+        takesEveryArgument && _isProposition(_typePast(head.ref, args.length));
     for (final a in args) {
       if (type is! IrPi) return !args.any((a) => a is IrHole);
       final info = type.binder.info;
@@ -2606,6 +2613,69 @@ final class _ModuleWriter {
     return false;
   }
 
+  /// What [ref]'s type gives past its first [count] parameters, which it may
+  /// mention as loose variables; a hole when it has fewer or its type is not
+  /// known. For [_needsExplicitForm] and [_provesOfAppliedImplicits], which
+  /// read only its form.
+  IrTerm _typePast(ConstRef ref, int count) {
+    var type = gen.typeOf(ref);
+    for (var i = 0; i < count; i++) {
+      if (type is! IrPi) return const IrHole();
+      type = type.body;
+    }
+    return type ?? const IrHole();
+  }
+
+  /// Whether [ref] applied to [args] proves something of one implicit function
+  /// applied to another's value, and no implicit is a hole but those search
+  /// settles ([_isSettledBySearch]) (since 0.152.0):
+  /// `Continuous.comp_aestronglyMeasurable {f g} (hg : Continuous g) (hf : …) :
+  /// AEStronglyMeasurable (fun x => g (f x)) μ`. Where a proof of it for `g ∘
+  /// ↑f` is expected, Lean compares the types first, and solves `?g (?f x)`
+  /// some other way, which `hg` then does not fit. Or of one composed with a
+  /// function that is none: `Monotone.dual {f} (hf : Monotone f) : Monotone
+  /// (toDual ∘ f ∘ ofDual)`, given for `ofDual ∘ f ∘ toDual`, where Lean solves
+  /// `OrderDual ?α` by `α`. For [_needsExplicitForm].
+  bool _provesOfAppliedImplicits(ConstRef ref, List<IrTerm> args) {
+    final result = _typePast(ref, args.length);
+    if (!_isProposition(result)) return false;
+    // The implicit parameters, by position.
+    final implicits = <int>{};
+    var type = gen.typeOf(ref);
+    for (final (i, a) in args.indexed) {
+      if (type is! IrPi) return false;
+      final info = type.binder.info;
+      if (info == BinderInfo.implicit || info == BinderInfo.strictImplicit) {
+        if (a is IrHole && !_isSettledBySearch(type.binder.type)) return false;
+        implicits.add(i);
+      }
+      type = type.body;
+    }
+    // Whether [t], under [depth] binders of the result, is an implicit
+    // parameter.
+    bool isImplicit(IrTerm t, int depth) =>
+        t is IrBVar && implicits.contains(args.length - 1 - (t.index - depth));
+    // …and whether it is one applied to arguments.
+    bool appliesImplicit(IrTerm t, int depth) {
+      final (head, applied) = appSpine(t);
+      return applied.isNotEmpty && isImplicit(head, depth);
+    }
+
+    // Whether [t] is a function other than a parameter or a composition.
+    bool isKnownFunction(IrTerm t) => t is! IrBVar && t is! IrBinary;
+    return anySubterm(
+      result,
+      (t, depth) => switch (t) {
+        IrApp(:final arg) =>
+          appliesImplicit(t, depth) && appliesImplicit(arg, depth),
+        IrBinary(op: IrBinaryOp.compose, :final left, :final right) =>
+          isImplicit(left, depth) && isKnownFunction(right) ||
+              isImplicit(right, depth) && isKnownFunction(left),
+        _ => false,
+      },
+    );
+  }
+
   /// Whether [args], some of them explicit, give [ref] an implicit that no
   /// explicit one tells Lean, and no implicit hole (since 0.136.0):
   /// `AddEquiv.mapMatrix : {m n α β} → [Add α] → [Add β] → α ≃+ β → Matrix
@@ -2618,7 +2688,9 @@ final class _ModuleWriter {
   /// or an instance's, once its class's inputs are told, for the outputs (`α`
   /// and `β` of `[FunLike F α β]` by `f: F`, [_classInputs]). Not `M` by
   /// `[MulSemiringAction M A]` and `A` (since 0.137.0): an input, which
-  /// Lean's search waits for. For [_needsExplicitForm].
+  /// Lean's search waits for. Nor a family by a function whose own first
+  /// parameters are hidden and which only applies it to them (since 0.152.0,
+  /// [_mentionsBeyondOwnBinders]). For [_needsExplicitForm].
   bool _hasUndeterminedImplicit(ConstRef ref, List<IrTerm> args) {
     final params = <IrBinder>[];
     var type = gen.typeOf(ref);
@@ -2645,7 +2717,10 @@ final class _ModuleWriter {
       for (var j = 0; j < params.length; j++) {
         final mentioned = [
           for (var i = 0; i < j; i++)
-            if (hasLooseBVar(params[j].type, j - 1 - i)) i,
+            if (_startsImplicit(params[j].type)
+                ? _mentionsBeyondOwnBinders(params[j].type, j - 1 - i)
+                : hasLooseBVar(params[j].type, j - 1 - i))
+              i,
         ];
         final tells =
             told[j] ||
@@ -2675,6 +2750,24 @@ final class _ModuleWriter {
       for (var i = 0; i < params.length; i++)
         !told[i] && params[i].info != BinderInfo.instance && args[i] is! IrHole,
     ].contains(true);
+  }
+
+  /// Whether [type] mentions the loose variable [index] other than applied to
+  /// a variable [type] itself binds (since 0.152.0). In `GradedRingHom.mk`'s
+  /// `map_mem : ∀ {i a}, a ∈ 𝒜 i → f a ∈ ℬ i`, `𝒜` and `ℬ` are only so: Lean
+  /// gives the argument `fun {i a} => …` before it knows `i`, and postpones `?𝒜
+  /// i`. For [_hasUndeterminedImplicit].
+  static bool _mentionsBeyondOwnBinders(IrTerm type, int index) {
+    final withoutApplied = transformTerm(
+      type,
+      (t, depth) => switch (t) {
+        IrApp(fn: IrBVar(index: final fn), arg: IrBVar(index: final arg))
+            when fn == index + depth && arg < depth =>
+          const IrHole(),
+        _ => null,
+      },
+    );
+    return hasLooseBVar(withoutApplied, index);
   }
 
   /// The parameters, by position, that the inputs of the class [type] (the
@@ -3051,14 +3144,29 @@ final class _ModuleWriter {
   /// (since 0.149.0), written as any other argument (`h₁: ∀ x: DecidableEq(ι):
   /// …`). Where Lean's own parameter is `∀ [DecidableEq ι], …`, a bare `h₁` is
   /// read as `fun [_] => h₁`, whose type still takes one; `@h₁` is `h₁` itself
-  /// (`MultilinearMap.mk f @h₁ @h₂`), and the same everywhere else. For a
-  /// variable in [_term], the check of an extern in [_decl] and that of a
-  /// projection ([_projectionCheck]).
-  bool _takesInstanceFirst(IrTerm? type) => switch (type) {
-    IrPi(:final binder) ||
-    IrQuant(:final binder, kind: IrQuantKind.forall) => _bindsInstance(binder),
-    _ => false,
-  };
+  /// (`MultilinearMap.mk f @h₁ @h₂`), and the same everywhere else. So is one
+  /// that takes it after hidden arguments (since 0.152.0: `hPQ : ∀ {R S}, ∀ x :
+  /// CommRing R, …`). For a variable in [_term], the check of an extern in
+  /// [_decl] and that of a projection ([_projectionCheck]).
+  bool _takesInstanceFirst(IrTerm? type) {
+    var t = type;
+    while (true) {
+      switch (t) {
+        case IrPi(:final binder, :final body) ||
+            IrQuant(
+              :final binder,
+              kind: IrQuantKind.forall,
+              bound: null,
+              :final body,
+            ):
+          if (_bindsInstance(binder)) return true;
+          if (binder.info == BinderInfo.explicit) return false;
+          t = body;
+        default:
+          return false;
+      }
+    }
+  }
 
   /// Whether [binder] is an instance's, or one of a class written as any
   /// other argument. For [_takesInstanceFirst], and for a λ in [_arg].
@@ -3099,14 +3207,28 @@ final class _ModuleWriter {
   /// As a function argument: atomic, or parenthesized.
   ///
   /// A λ that takes an instance first is `@(fun (x : DecidableEq ι) => …)`
-  /// (since 0.149.0), for the reason [_takesInstanceFirst] gives.
+  /// (since 0.149.0), for the reason [_takesInstanceFirst] gives. So is a
+  /// variable applied to some of its hidden arguments only (since 0.152.0),
+  /// `@(@P 1)` of `P : {n m : ℕ} → Prop`: where `{m : ℕ} → Prop` is expected,
+  /// Lean reads `(@P 1)` as `fun {m} => @P 1`, whose body still takes one.
   String _arg(IrTerm t, _Scope s) {
     final text = _term(t, s);
     if (_isAtomic(t)) return text;
     return switch (t) {
       IrLam(:final binder) when _bindsInstance(binder) => '@($text)',
+      IrApp() when _leavesHiddenArgument(t, s) => '@($text)',
       _ => '($text)',
     };
+  }
+
+  /// Whether the application [t] is a variable's whose next argument is one
+  /// its type hides ([_hiddenArguments]). For [_arg].
+  bool _leavesHiddenArgument(IrTerm t, _Scope s) {
+    final (head, args) = appSpine(t);
+    final type = head is IrBVar ? s.typeOfBVar(head.index) : null;
+    if (type == null) return false;
+    final hidden = _hiddenArguments(type, args.length + 1);
+    return hidden.length > args.length && hidden[args.length];
   }
 
   /// An inverse at a type synonym with its type stated, `(Inv.inv z :
@@ -3239,7 +3361,12 @@ final class _ModuleWriter {
           },
         };
       case IrBVar(:final index):
-        return _takesInstanceFirst(s.typeOfBVar(index))
+        // A function of an implicit argument, given itself (since 0.152.0:
+        // `@P` in ProofLang too): bare, Lean would fill the argument in.
+        final type = s.typeOfBVar(index);
+        final fillsFirst =
+            type is IrPi && type.binder.info == BinderInfo.implicit;
+        return fillsFirst || _takesInstanceFirst(type)
             ? '@${s.bvar(index)}'
             : s.bvar(index);
       case IrFVar() || IrMVar():

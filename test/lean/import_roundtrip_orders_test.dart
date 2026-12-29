@@ -29,7 +29,7 @@ void main() {
       definitions: 3,
     ),
     'Mathlib.Data.Set.Pairwise.Basic': (theorems: 90, definitions: 1),
-    'Mathlib.Order.RelIso.Basic': (theorems: 199, definitions: 5),
+    'Mathlib.Order.RelIso.Basic': (theorems: 199, definitions: 6),
     'Mathlib.Order.Minimal': (theorems: 175, definitions: 0),
     'Mathlib.Order.ConditionallyCompleteLattice.Basic': (
       theorems: 123,

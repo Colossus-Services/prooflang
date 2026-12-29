@@ -51,8 +51,8 @@ void main() {
       theorems: 133,
       definitions: 1,
     ),
-    // 5 refused.
-    'Mathlib.LinearAlgebra.Matrix.Defs': (theorems: 116, definitions: 20),
+    // 1 refused. 116 before 0.152.0.
+    'Mathlib.LinearAlgebra.Matrix.Defs': (theorems: 120, definitions: 20),
     // 1 refused.
     'Mathlib.GroupTheory.FreeGroup.Basic': (theorems: 232, definitions: 15),
   });

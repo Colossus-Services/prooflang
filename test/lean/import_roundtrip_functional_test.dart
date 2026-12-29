@@ -72,8 +72,8 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.Analysis.Complex.CauchyIntegral': (theorems: 53, definitions: 0),
-    // 2 refused.
-    'Mathlib.MeasureTheory.Integral.Prod': (theorems: 64, definitions: 0),
+    // None refused. 64 before 0.152.0.
+    'Mathlib.MeasureTheory.Integral.Prod': (theorems: 66, definitions: 0),
     // 1 refused.
     'Mathlib.MeasureTheory.Measure.Lebesgue.EqHaar': (
       theorems: 57,

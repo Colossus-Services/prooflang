@@ -75,6 +75,9 @@ enum TokenKind {
   /// Postfix `n!` (factorial).
   bang,
 
+  /// Prefix `@h`: a variable with no argument filled in (since 0.152.0).
+  atSign,
+
   // Set, arithmetic and function operators.
   union,
   inter,
@@ -157,6 +160,7 @@ const Map<TokenKind, String> canonicalSpelling = {
   TokenKind.divides: '∣',
   TokenKind.congruent: '≡',
   TokenKind.bang: '!',
+  TokenKind.atSign: '@',
   TokenKind.union: '∪',
   TokenKind.inter: '∩',
   TokenKind.setMinus: '\\',

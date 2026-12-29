@@ -2145,6 +2145,14 @@ final class Parser {
       // expression `[` starts (as an atom; after one, `a[i]` indexes).
       case TokenKind.lBracket:
         return _parseInstancePi();
+      // `@h` (since 0.152.0): a variable with no argument filled in.
+      case TokenKind.atSign:
+        _advance();
+        final name = _expectIdentifier("after '@'");
+        return AllArgumentsExpr(
+          _spanFrom(t.span.start),
+          NameExpr(name.span, name.name),
+        );
       case TokenKind.bar:
         _advance();
         final operand = _parseExpr();

@@ -41,8 +41,8 @@ void main() {
       theorems: 71,
       definitions: 1,
     ),
-    // 5 refused.
-    'Mathlib.MeasureTheory.Integral.Average': (theorems: 111, definitions: 0),
+    // None refused. 111 before 0.152.0.
+    'Mathlib.MeasureTheory.Integral.Average': (theorems: 116, definitions: 0),
     'Mathlib.MeasureTheory.Integral.Bochner.ContinuousLinearMap': (
       theorems: 39,
       definitions: 0,

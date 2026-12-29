@@ -26,11 +26,11 @@ void main() {
     // 3 refused.
     'Mathlib.GroupTheory.Abelianization.Defs': (theorems: 80, definitions: 3),
     'Mathlib.GroupTheory.ArchimedeanDensely': (theorems: 46, definitions: 0),
-    // 2 refused.
-    'Mathlib.GroupTheory.Nilpotent': (theorems: 157, definitions: 8),
+    // None refused. 157 before 0.152.0.
+    'Mathlib.GroupTheory.Nilpotent': (theorems: 159, definitions: 8),
     'Mathlib.GroupTheory.Perm.Cycle.Type': (theorems: 82, definitions: 2),
     'Mathlib.GroupTheory.Perm.Support': (theorems: 94, definitions: 3),
-    // 14 refused.
-    'Mathlib.GroupTheory.QuotientGroup.Basic': (theorems: 62, definitions: 0),
+    // 12 refused. 62 before 0.152.0.
+    'Mathlib.GroupTheory.QuotientGroup.Basic': (theorems: 64, definitions: 2),
   });
 }

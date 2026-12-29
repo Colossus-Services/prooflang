@@ -15,18 +15,18 @@ import 'roundtrip_suite.dart';
 /// simplicial sets, added in 0.151.0.
 void main() {
   roundTripSuite(const {
-    // 60 refused.
+    // 1 refused. 8 before 0.152.0, without the elements of a tensor product.
     'Mathlib.Algebra.Category.ModuleCat.Monoidal.Basic': (
-      theorems: 8,
-      definitions: 4,
+      theorems: 67,
+      definitions: 7,
     ),
-    // 60 refused.
+    // 26 refused. 8 before 0.152.0.
     'Mathlib.Algebra.Category.ModuleCat.Presheaf': (
-      theorems: 8,
+      theorems: 35,
       definitions: 1,
     ),
-    // 38 refused.
-    'Mathlib.AlgebraicGeometry.Morphisms.Basic': (theorems: 17, definitions: 1),
+    // 17 refused. 17 before 0.152.0.
+    'Mathlib.AlgebraicGeometry.Morphisms.Basic': (theorems: 35, definitions: 3),
     // 62 refused.
     'Mathlib.AlgebraicGeometry.Scheme': (theorems: 124, definitions: 11),
     // 12 refused.
@@ -72,8 +72,8 @@ void main() {
       definitions: 6,
     ),
     'Mathlib.CategoryTheory.Sites.Sieves.Basic': (theorems: 74, definitions: 2),
-    // 3 refused.
-    'Mathlib.CategoryTheory.Subobject.Limits': (theorems: 75, definitions: 7),
+    // None refused. 75 before 0.152.0.
+    'Mathlib.CategoryTheory.Subobject.Limits': (theorems: 77, definitions: 7),
     'Mathlib.CategoryTheory.Triangulated.Subcategory': (
       theorems: 62,
       definitions: 3,

@@ -471,6 +471,8 @@ final class AstPrinter {
       case InstanceArgsExpr(:final target, :final instances, :final named):
         return '${_expr(target, postfixPower, tail: false, indent: indent)}'
             '{${[...instances.map(_list), for (final n in named) '${n.name.name} := ${_list(n.value)}'].join(', ')}}';
+      case AllArgumentsExpr(:final target):
+        return '@${target.name}';
       case UniverseLevelsExpr(:final target, :final levels):
         return '${_expr(target, postfixPower, tail: false, indent: indent)}'
             '.{${levels.map(_list).join(', ')}}';

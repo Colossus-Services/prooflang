@@ -19,29 +19,29 @@ void main() {
     // another concrete category, whose values are not seen through.
     // 10 refused.
     'Mathlib.Algebra.Category.Grp.Basic': (theorems: 129, definitions: 9),
-    // 16 refused.
-    'Mathlib.Algebra.Category.ModuleCat.Basic': (theorems: 55, definitions: 2),
-    // 56 refused, on elements of a module with its scalars restricted. 28
-    // before 0.150.0.
+    // 7 refused. 55 before 0.152.0.
+    'Mathlib.Algebra.Category.ModuleCat.Basic': (theorems: 63, definitions: 3),
+    // 18 refused. 28 before 0.150.0; 29 before 0.152.0, without the elements of
+    // a module with its scalars restricted.
     'Mathlib.Algebra.Category.ModuleCat.ChangeOfRings': (
-      theorems: 29,
+      theorems: 59,
       definitions: 0,
     ),
     // 12 refused.
     'Mathlib.Algebra.Category.MonCat.Basic': (theorems: 130, definitions: 8),
     // 5 refused.
     'Mathlib.Algebra.Category.Ring.Basic': (theorems: 100, definitions: 12),
-    // 12 refused.
-    'Mathlib.Algebra.Homology.Homotopy': (theorems: 87, definitions: 5),
+    // 11 refused. 87 before 0.152.0.
+    'Mathlib.Algebra.Homology.Homotopy': (theorems: 88, definitions: 5),
     'Mathlib.Algebra.Homology.QuasiIso': (theorems: 42, definitions: 1),
     // 1 refused. 161 before 0.149.0.
     'Mathlib.Algebra.Homology.ShortComplex.HomologicalComplex': (
       theorems: 168,
       definitions: 8,
     ),
-    // 17 refused.
+    // 14 refused. 35 before 0.152.0.
     'Mathlib.Algebra.Homology.ShortComplex.ModuleCat': (
-      theorems: 35,
+      theorems: 38,
       definitions: 0,
     ),
     // 1 refused.

@@ -22,8 +22,8 @@ void main() {
     'Mathlib.Algebra.Lie.OfAssociative': (theorems: 41, definitions: 1),
     // 1 refused.
     'Mathlib.Algebra.Module.FinitePresentation': (theorems: 35, definitions: 0),
-    // 9 refused.
-    'Mathlib.Algebra.Module.Presentation.Basic': (theorems: 69, definitions: 3),
+    // 5 refused. 69 before 0.152.0.
+    'Mathlib.Algebra.Module.Presentation.Basic': (theorems: 72, definitions: 3),
     'Mathlib.Algebra.Module.Torsion.Free': (theorems: 37, definitions: 0),
     'Mathlib.Algebra.MvPolynomial.CommRing': (theorems: 25, definitions: 0),
     // 1 refused.

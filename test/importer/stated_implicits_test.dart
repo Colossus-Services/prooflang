@@ -272,6 +272,43 @@ theorem t: 1 = 1
     });
   });
 
+  test("a constructor that does not read back is dropped before its "
+      'projections (0.152.0)', () {
+    // `PresheafOfModules.mk`: with it went `PresheafOfModules.obj`, and all
+    // that is stated of a presheaf of modules.
+    const source =
+        'extern Box(n: ℕ) → Type = Box\n\n'
+        'extern BoxMk(n: ℕ, value: ℕ) → Box(n) = Box.mk\n\n'
+        'extern BoxValue(n: ℕ, self: Box(n)) → ℕ = Box.value '
+        'projects field 1 of BoxMk\n\n'
+        'theorem projected(b: Box(1)): BoxValue(1, b) = BoxValue(1, b)\n\n'
+        'theorem made: BoxMk(1, 2) = BoxMk(1, 2)\n';
+    ImportOutcome checking(ImportedModule m) {
+      final outcome = importAndCheck(m);
+      // As if the constructor's own type read back otherwise; the clause that
+      // names it then does too.
+      return m.externs.any((e) => e.ref.name == 'BoxMk')
+          ? ImportOutcome(
+              outcome.source,
+              outcome.imported,
+              {...outcome.mismatches, 'BoxMk', 'BoxValue'}.toList(),
+              outcome.diagnostics,
+              outcome.compilation,
+            )
+          : outcome;
+    }
+
+    final outcome = checkDroppingMismatches(
+      asImported(source),
+      checking,
+      bulk: true,
+    );
+    expect(outcome.ok, isTrue, reason: outcome.source);
+    expect(outcome.imported.theorems.map((t) => t.ref.name), ['projected']);
+    expect(outcome.source, isNot(contains('projects field')));
+    expect('${outcome.imported.problems}', contains('Lean.BoxMk'));
+  });
+
   test('differingImplicits compares a constant\'s implicits in order', () {
     // As [other], its implicit left to ProofLang.
     const inferred =

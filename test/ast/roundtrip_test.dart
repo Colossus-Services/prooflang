@@ -58,6 +58,14 @@ void main() {
     );
   });
 
+  test('a variable with none of its arguments filled in (0.152.0)', () {
+    expectRoundTrip(
+      'all arguments',
+      'theorem t(P: {n: ℕ} → {m: ℕ} → Prop, h: R(@P)): '
+          '@P(1, 2) ∧ R(@P) ∧ @P(1, 2) = P\n',
+    );
+  });
+
   final corpora = [
     Directory('example/benchmark'),
     Directory('example/automation'),
