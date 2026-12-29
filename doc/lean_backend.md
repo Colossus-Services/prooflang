@@ -152,9 +152,16 @@ in order:
 
 **How Lean is started** (since 0.150.0 in one place,
 `lib/src/process/lean_launcher.dart`):
-- `import-lean` runs `lake env lean --run ProofLangExport.lean …` in the shared
-  Mathlib workspace. `build` and `verify` run one `lean --json -o … -i …` for each
-  module in the generated project, with the `LEAN_PATH` that `lake env` gives.
+- `build` and `verify` run one `lean --json -o … -i …` for each module in the
+  generated project, with the `LEAN_PATH` that `lake env` gives.
+- The programs that read compiled modules, `ProofLangExport.lean` (`import-lean`,
+  in the shared Mathlib workspace) and `ProofLangCertify.lean` (certificates), run
+  through `lib/src/process/lean_script.dart` (since 0.150.1): the program is
+  compiled into a temporary folder, and a Lean file that imports it and the
+  modules calls it. A module and the program share `Lean`, which is so loaded
+  once: 0.3 to 0.9 GB, where a `lean --run` that loads the modules itself takes
+  1.7 GB and more. That one is still used where a module declares a name `Lean`
+  has too, since one environment cannot hold both.
 - The global option `--nice` starts them through POSIX `nice -n 10`, which the
   processes they start inherit. `nice` replaces itself with the command, so exit
   codes and the time limit work as without it. Only Lean gets the lower
@@ -333,8 +340,8 @@ We do not write a Lean parser in Dart. Lean's syntax is extensible: Mathlib
 defines new notation constantly, so a Dart parser would always be incomplete.
 Instead:
 
-- A small **Lean-side exporter** (`lib/src/importer/ProofLangExport.lean`, run via
-  `lake env lean --run`) walks the elaborated `Environment` and writes
+- A small **Lean-side exporter** (`lib/src/importer/ProofLangExport.lean`; how it
+  is run: "How Lean is started" above) walks the elaborated `Environment` and writes
   declarations as JSON. It covers names, universe parameters, types and values as
   `Expr` trees, binder info, structure info, and source ranges from the
   declaration ranges extension.
@@ -360,8 +367,7 @@ Since 0.4.0:
 
 The steps:
 
-1. **Export.** It runs the exporter with `lake --dir <Mathlib workspace> env
-   lean --run ProofLangExport.lean <Module> <decls>`. The workspace is found
+1. **Export.** It runs the exporter in the Mathlib workspace, which is found
    the same way `build` finds it. The exporter's JSON (format version 1)
    carries each declaration's type as an `Expr` tree, binder information, the
    defining module and source range, plus the same for every constant used.
