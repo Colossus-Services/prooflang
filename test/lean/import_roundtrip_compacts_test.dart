@@ -40,8 +40,8 @@ void main() {
     'Mathlib.Topology.Maps.Proper.Basic': (theorems: 36, definitions: 0),
     'Mathlib.Topology.MetricSpace.Lipschitz': (theorems: 54, definitions: 0),
     'Mathlib.Topology.Sets.Compacts': (theorems: 144, definitions: 9),
-    // 4 refused.
-    'Mathlib.Topology.UnitInterval': (theorems: 84, definitions: 2),
+    // 1 refused. 84 before 0.151.0.
+    'Mathlib.Topology.UnitInterval': (theorems: 87, definitions: 2),
     'Mathlib.Topology.UrysohnsLemma': (theorems: 40, definitions: 1),
   });
 }

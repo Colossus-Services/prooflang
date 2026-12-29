@@ -18,8 +18,8 @@ void main() {
   roundTripSuite(const {
     // None refused, but for the modules that say otherwise.
     'Mathlib.Basic.Complex.Basic': (theorems: 188, definitions: 8),
-    // 2 refused.
-    'Mathlib.Basic.NNReal.Defs': (theorems: 174, definitions: 4),
+    // 1 refused. 174 before 0.151.0.
+    'Mathlib.Basic.NNReal.Defs': (theorems: 175, definitions: 4),
     'Mathlib.Data.EReal.Operations': (theorems: 148, definitions: 0),
     'Mathlib.NumberTheory.Real.Irrational': (theorems: 114, definitions: 1),
     'Mathlib.Data.Finsupp.Basic': (theorems: 215, definitions: 6),

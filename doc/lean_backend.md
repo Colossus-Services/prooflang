@@ -531,6 +531,19 @@ The steps:
    - **What an import names** (since 0.150.0): also the implicit arguments that
      the first explicit one of an eliminator needs (`EqNdrec{a := a, …}(…)`),
      and the type of a relation between numerals of `ℕ` alone, `(0: ℕ) < 2`.
+   - **Definitions of function types** (since 0.151.0). The exporter sends the
+     body of one up to the size of an abbreviation's, so the elements of
+     `FormalMultilinearSeries` (`∀ n, E [×n]→L[𝕜] F`) are applied: `p(1)`.
+   - **Fields that are instances** (since 0.151.0). A field of a structure that
+     is no class, `Generators.algebra`, is stated where Mathlib did not register
+     it as an instance: Lean's search does not find it.
+   - **What the generated Lean states** (since 0.151.0): an implicit argument
+     that is a class's, where search has another or none
+     (`Monoidal.toLaxMonoidal` at the endofunctors' structure); every argument of
+     an equation between a composition and an arrow given as its structure
+     (`(f ≫ g).toHom = f.toHom ≫ g.toHom`), whose type names no category; and no
+     longer a type's own `Type (max u v)` in the universes of its declaration
+     (`DirectLimit F f`), which are not those of its arguments.
    - **Metaprograms** (since 0.147.0). A `meta def` builds Lean's own syntax
      (`Matrix.mkLiteralQ`) and states no mathematics: `--all` leaves it out, as
      it does notation and macros.

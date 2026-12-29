@@ -1,0 +1,57 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@Tags(['lean'])
+@TestOn('vm')
+library;
+
+import 'package:test/test.dart';
+
+import 'roundtrip_suite.dart';
+
+/// The round trip ([roundTripSuite]) of the modules on manifolds, the upper
+/// half plane, altitudes, inversions and oriented angles, added in 0.151.0.
+void main() {
+  roundTripSuite(const {
+    'Mathlib.Analysis.Complex.UpperHalfPlane.Manifold': (
+      theorems: 30,
+      definitions: 0,
+    ),
+    // 1 refused.
+    'Mathlib.Analysis.Complex.UpperHalfPlane.MoebiusAction': (
+      theorems: 61,
+      definitions: 5,
+    ),
+    'Mathlib.Geometry.Convex.ConvexSpace.Module': (
+      theorems: 32,
+      definitions: 1,
+    ),
+    // 8 refused.
+    'Mathlib.Geometry.Euclidean.Altitude': (theorems: 26, definitions: 2),
+    'Mathlib.Geometry.Euclidean.Angle.Oriented.Affine': (
+      theorems: 120,
+      definitions: 1,
+    ),
+    'Mathlib.Geometry.Euclidean.Inversion.Basic': (
+      theorems: 29,
+      definitions: 1,
+    ),
+    // 2 refused.
+    'Mathlib.Geometry.Manifold.ContMDiff.Atlas': (theorems: 28, definitions: 0),
+    // 35 refused.
+    'Mathlib.Geometry.Manifold.MFDeriv.SpecificFunctions': (
+      theorems: 161,
+      definitions: 0,
+    ),
+    'Mathlib.Geometry.Manifold.PartitionOfUnity': (
+      theorems: 81,
+      definitions: 5,
+    ),
+    // 12 refused.
+    'Mathlib.Geometry.Manifold.VectorBundle.ContMDiffSection': (
+      theorems: 42,
+      definitions: 1,
+    ),
+  });
+}

@@ -23,9 +23,9 @@ void main() {
     // it states its universe levels.
     'Mathlib.Topology.Constructions': (theorems: 243, definitions: 2),
     'Mathlib.Topology.Inseparable': (theorems: 168, definitions: 5),
-    // Its theorems on `⨅ i, t i` and `sInf T` of topologies state them. 1
-    // refused: `nhds_mkOfNhds_filterBasis`.
-    'Mathlib.Topology.Order': (theorems: 182, definitions: 2),
+    // Its theorems on `⨅ i, t i` and `sInf T` of topologies state them. None
+    // refused. 182 before 0.151.0, without `nhds_mkOfNhds_filterBasis`.
+    'Mathlib.Topology.Order': (theorems: 183, definitions: 2),
     'Mathlib.Topology.Order.IntermediateValue': (theorems: 126, definitions: 0),
     'Mathlib.Topology.Order.OrderClosed': (theorems: 184, definitions: 0),
     // 1 refused: `R1Space.sInf`. 186 before 0.139.0, without `0` and `1` where

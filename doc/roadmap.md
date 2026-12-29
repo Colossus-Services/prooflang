@@ -1407,6 +1407,25 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   and the types of results and λs at a type synonym.
 - `--nice` runs Lean at a lower CPU priority, on macOS and Linux.
 
+**Done in 0.150.1:**
+- `import-lean` and the certificates run in a Lean program that is compiled
+  first, and share one copy of `Lean` with the module they read: 0.3 to 0.9 GB,
+  not about 2 GB.
+
+**Done in 0.151.0:**
+- The 1023rd to 1222nd modules, of analysis, algebra, topology, order, measure
+  theory and geometry, 13 of them of `CategoryTheory`: 111281 theorems across
+  1222 modules, 13374 more, 431 of them in the earlier modules, and 3060
+  definitions, 389 more.
+- `∈` on every type of Mathlib v4.36.0 with a membership of its own whose
+  elements' type is one of its arguments.
+- Definitions of function types are unfolded, and `0`, `1` and `-a` written as
+  Lean's constants meet the numeral and the negation.
+- Arrows of induced categories and of `Cᴹᵒᵖ`, and tensor products as the
+  monoidal structure defines them.
+- The generated Lean states a class's implicit argument that search would not
+  find, and an instance that is a field of a structure.
+
 **Remaining:**
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
   classes would have to be set another way
@@ -1418,11 +1437,16 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   because they apply a property of ring homomorphisms to types it leaves
   implicit, for which ProofLang has no spelling where no explicit argument
   follows
-- 1088 declarations of the 78 category theory modules are refused, 978 of them
-  as they do not read back with the same meaning. A third are in four modules:
-  `Monoidal.Grp` (126), `Monoidal.Opposite` (96), `ComposableArrows.Basic` (79,
-  many of which cite private proofs of the module, which have no ProofLang
-  spelling) and `Comma.Over.Basic` (64)
+- 1045 declarations of the 91 category theory modules are refused, 930 of them
+  as they do not read back with the same meaning. A quarter are in four modules:
+  `Monoidal.Grp` (84, among them arrows at a tensor product of group objects),
+  `ComposableArrows.Basic` (79, many of which cite private proofs of the module,
+  which have no ProofLang spelling), `Comma.Over.Basic` (64) and `Join.Basic`
+  (54)
+- the restriction of scalars along a composition or an identity of rings is not
+  seen through (`ModuleCat.Presheaf`, 60 refused), and some of what
+  `AlgebraicGeometry.Scheme` refuses (62) is at a universe level no argument
+  gives
 - a value of `forget₂`, a functor from one concrete category to another, is not
   seen through, nor are the elements of a module with its scalars restricted
   (`ModuleCat.ChangeOfRings`, 56 refused)

@@ -43,8 +43,8 @@ void main() {
       definitions: 6,
     ),
     'Mathlib.CategoryTheory.Bicategory.Basic': (theorems: 141, definitions: 0),
-    // 2 refused.
-    'Mathlib.CategoryTheory.EqToHom': (theorems: 60, definitions: 0),
+    // None refused. 60 before 0.151.0.
+    'Mathlib.CategoryTheory.EqToHom': (theorems: 62, definitions: 0),
     'Mathlib.CategoryTheory.IsConnected': (theorems: 60, definitions: 1),
     'Mathlib.CategoryTheory.Limits.Opposites': (theorems: 100, definitions: 8),
     // 24 refused. 144 before 0.150.0.
@@ -81,13 +81,13 @@ void main() {
     'Mathlib.CategoryTheory.Presentable.Basic': (theorems: 40, definitions: 0),
     // 1 refused.
     'Mathlib.CategoryTheory.ShrinkYoneda': (theorems: 66, definitions: 0),
-    // 22 refused.
-    'Mathlib.CategoryTheory.Sites.Sheaf': (theorems: 31, definitions: 9),
-    // 9 refused.
-    'Mathlib.CategoryTheory.Subobject.Basic': (theorems: 95, definitions: 19),
-    // 13 refused. 60 before 0.150.0.
+    // 14 refused. 31 before 0.151.0.
+    'Mathlib.CategoryTheory.Sites.Sheaf': (theorems: 37, definitions: 9),
+    // 8 refused. 95 before 0.151.0.
+    'Mathlib.CategoryTheory.Subobject.Basic': (theorems: 96, definitions: 19),
+    // 12 refused. 60 before 0.150.0.
     'Mathlib.CategoryTheory.Subobject.Lattice': (theorems: 61, definitions: 7),
-    // 45 refused.
-    'Mathlib.Topology.Sheaves.Stalks': (theorems: 26, definitions: 2),
+    // 37 refused. 26 before 0.151.0.
+    'Mathlib.Topology.Sheaves.Stalks': (theorems: 34, definitions: 2),
   });
 }

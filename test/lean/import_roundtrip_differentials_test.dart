@@ -26,8 +26,8 @@ void main() {
       theorems: 50,
       definitions: 0,
     ),
-    // 3 refused.
-    'Mathlib.Analysis.Calculus.ContDiff.Comp': (theorems: 103, definitions: 0),
+    // None refused. 103 before 0.151.0.
+    'Mathlib.Analysis.Calculus.ContDiff.Comp': (theorems: 106, definitions: 0),
     'Mathlib.Analysis.Calculus.FDeriv.Const': (theorems: 85, definitions: 0),
     // 4 refused.
     'Mathlib.Analysis.Calculus.FDeriv.Mul': (theorems: 125, definitions: 0),
@@ -35,8 +35,8 @@ void main() {
     'Mathlib.Analysis.LocallyConvex.Separation': (theorems: 30, definitions: 0),
     // 3 refused.
     'Mathlib.Analysis.Normed.Affine.Isometry': (theorems: 156, definitions: 3),
-    // 4 refused.
-    'Mathlib.Analysis.Normed.Algebra.Spectrum': (theorems: 66, definitions: 1),
+    // 3 refused. 66 before 0.151.0.
+    'Mathlib.Analysis.Normed.Algebra.Spectrum': (theorems: 67, definitions: 1),
     'Mathlib.Analysis.Normed.Group.Continuity': (theorems: 120, definitions: 0),
     'Mathlib.Analysis.Normed.Group.Ultra': (theorems: 93, definitions: 0),
     // 7 refused.

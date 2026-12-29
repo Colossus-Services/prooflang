@@ -15,10 +15,10 @@ import 'roundtrip_suite.dart';
 /// added in 0.150.0.
 void main() {
   roundTripSuite(const {
-    // 11 refused.
-    'Mathlib.Algebra.Lie.Abelian': (theorems: 29, definitions: 1),
-    // 35 refused.
-    'Mathlib.Algebra.Lie.Ideal': (theorems: 53, definitions: 3),
+    // None refused. 29 before 0.151.0.
+    'Mathlib.Algebra.Lie.Abelian': (theorems: 37, definitions: 1),
+    // 2 refused. 53 before 0.151.0.
+    'Mathlib.Algebra.Lie.Ideal': (theorems: 79, definitions: 4),
     'Mathlib.Algebra.Lie.Weights.Basic': (theorems: 71, definitions: 3),
     // 7 refused.
     'Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Point': (
@@ -26,8 +26,8 @@ void main() {
       definitions: 6,
     ),
     'Mathlib.Data.Matrix.Block': (theorems: 113, definitions: 11),
-    // 19 refused.
-    'Mathlib.Geometry.Convex.Cone.Pointed': (theorems: 42, definitions: 0),
+    // 1 refused. 42 before 0.151.0.
+    'Mathlib.Geometry.Convex.Cone.Pointed': (theorems: 60, definitions: 0),
     // 1 refused.
     'Mathlib.Geometry.Convex.ConvexSpace.Defs': (theorems: 96, definitions: 2),
     'Mathlib.Geometry.Euclidean.Angle.Unoriented.Basic': (
@@ -66,9 +66,9 @@ void main() {
     'Mathlib.LinearAlgebra.Matrix.Cartan.Basic': (theorems: 79, definitions: 8),
     'Mathlib.LinearAlgebra.Matrix.Rank': (theorems: 74, definitions: 2),
     'Mathlib.LinearAlgebra.Matrix.RowCol': (theorems: 73, definitions: 4),
-    // 4 refused.
+    // 2 refused. 139 before 0.151.0.
     'Mathlib.RepresentationTheory.Intertwining': (
-      theorems: 139,
+      theorems: 141,
       definitions: 4,
     ),
   });

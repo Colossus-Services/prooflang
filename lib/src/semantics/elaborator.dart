@@ -3894,7 +3894,8 @@ final class _ModuleElaborator {
   /// like are the set's. Named, as an extern does not say whether its
   /// `unfolds to` is an `abbrev`'s: another type may be a set by definition
   /// and have a `Membership` of its own (`Language α`). For [_collection].
-  static const _setAbbreviations = {'SetRel'};
+  /// Since 0.151.0 also a first-order `Theory`, a set of sentences.
+  static const _setAbbreviations = {'SetRel', 'FirstOrder.Language.Theory'};
 
   /// The element type of `Set α` / `Finset α`, and whether it is finite;
   /// since 0.141.0 also of a type that abbreviates a set
@@ -3977,23 +3978,68 @@ final class _ModuleElaborator {
     return null;
   }
 
-  /// The Lean collections with a global `Membership α (C α)` instance
+  /// The Lean collections with a global `Membership` instance of their own
   /// (`Option.instMembership`, `List.instMembership`,
   /// `Array.instMembership`, and since 0.127.0 `Multiset.instMembership`),
-  /// by Lean name. For [_globalMembershipElement].
+  /// by Lean name, with the position of their elements' type among their
+  /// arguments. Since 0.151.0 every one of Mathlib v4.36.0's whose elements'
+  /// type is an argument, as Lean lists its instances, but for those of the
+  /// Lean compiler's own data structures. For [_globalMembershipElement].
   static const _globalMembershipCollections = {
-    'Option',
-    'List',
-    'Array',
-    'Multiset',
+    'Option': 0,
+    'List': 0,
+    'Array': 0,
+    'Multiset': 0,
+    // Since 0.151.0.
+    'AList': 0,
+    'Computation': 0,
+    'Cycle': 0,
+    'Delone.DeloneSet': 0,
+    'DiscreteTiling.PlacedTile': 1,
+    'DiscreteTiling.Prototile': 1,
+    'EuclideanGeometry.Sphere': 0,
+    'Finmap': 0,
+    'FreeAddMonoid': 0,
+    'FreeMonoid': 0,
+    'NonemptyInterval': 0,
+    'OmegaCompletePartialOrder.Chain': 0,
+    'Ordnode': 0,
+    'Ordset': 0,
+    'Part': 0,
+    'RelSeries': 0,
+    'Semiquot': 0,
+    'SetSemiring': 0,
+    "Stream'": 0,
+    "Stream'.Seq": 0,
+    "Stream'.WSeq": 0,
+    'Sym': 0,
+    'Vector': 0,
+    // `abbrev`s of a `RelSeries`, on the same type.
+    'CompositionSeries': 0,
+    'LTSeries': 0,
+  };
+
+  /// The Lean collections with a global `Membership (Set α) C` instance, whose
+  /// members are sets: `Filter` (since 0.130.0), and since 0.151.0 the others
+  /// of Mathlib. By Lean name, with `α`'s position among their arguments. For
+  /// [_globalMembershipElement].
+  static const _globalCollectionsOfSets = {
+    'Filter': 0,
+    'AddGroupFilterBasis': 0,
+    'FilterBasis': 0,
+    'GroupFilterBasis': 0,
+    'ModuleFilterBasis': 1,
+    'RingFilterBasis': 0,
+    'Ultrafilter': 0,
   };
 
   /// Mathlib's types of subobjects with a global `SetLike` instance, which
   /// gives them `∈` (since 0.135.0), by Lean name, with the position of the
   /// type of their elements among their arguments: `Subgroup G`'s `G`,
-  /// `Submodule R M`'s `M`, and since 0.138.0 `Subalgebra R A`'s `A`. Not
-  /// every such type: another is refused as a collection until it is listed.
-  /// For [_globalMembershipElement].
+  /// `Submodule R M`'s `M`, and since 0.138.0 `Subalgebra R A`'s `A`. Since
+  /// 0.151.0 every one of Mathlib v4.36.0's whose elements' type is an
+  /// argument, as Lean lists its instances; another is refused as a
+  /// collection. For [_globalMembershipElement].
   static const _setLikeCollections = {
     'Subsemigroup': 0,
     'AddSubsemigroup': 0,
@@ -4052,7 +4098,56 @@ final class _ModuleElaborator {
     'ConvexCone': 1,
     'ValuationSubring': 0,
     'NonUnitalStarSubalgebra': 1,
+    // Since 0.151.0.
+    'AddGroupCone': 0,
+    'ClopenUpperSet': 0,
+    'ClosedAddSubgroup': 0,
+    'ClosedSubmodule': 1,
+    'ConvexBody': 0,
+    'DividedPowers.SubDPIdeal': 0,
+    'FiniteIndexNormalAddSubgroup': 0,
+    'FiniteIndexNormalSubgroup': 0,
+    'FirstOrder.Language.ElementarySubstructure': 1,
+    'FirstOrder.Language.Substructure': 1,
+    'FractionalIdeal': 3,
+    'GroupCone': 0,
+    'HomogeneousIdeal': 2,
+    'HomogeneousSubmodule': 5,
+    'HomogeneousSubsemiring': 2,
+    'Interval': 0,
+    'LieRinehartSubalgebra': 1,
+    'MeasureTheory.MeasuredSets': 0,
+    'NonUnitalStarSubsemiring': 0,
+    'NonemptyChain': 0,
+    'OpenNormalAddSubgroup': 0,
+    'Partition': 0,
+    'PointedCone.Face': 1,
+    'ProperCone': 1,
+    'RelLowerSet': 0,
+    'RelUpperSet': 0,
+    'RingCone': 0,
+    'RingPreordering': 0,
+    'SaturatedAddSubmonoid': 0,
+    'SaturatedSubmonoid': 0,
+    'SimpleGraph.ComponentCompl': 0,
+    'StarSubsemiring': 0,
+    'Sublocale': 0,
+    'Subrepresentation': 2,
+    'TopologicalSpace.OpenNhdsOf': 0,
+    'Topology.RelCWComplex.Subcomplex': 0,
+    // `abbrev`s of one listed above: a `LieIdeal R L` is a `LieSubmodule R L
+    // L`, a `PointedCone R E` a submodule of `E`.
+    'AddSemigroupIdeal': 0,
+    'LieIdeal': 1,
+    'PointedCone': 1,
+    'SemigroupIdeal': 0,
   };
+
+  /// Mathlib's `abbrev`s of one of [_setLikeCollections] whose elements' type
+  /// is none of their arguments (since 0.151.0), by Lean name: a scheme's
+  /// `X.Opens` are the opens of its space of points. Read by their unfolding.
+  /// For [_globalMembershipElement].
+  static const _setLikeAbbreviations = {'AlgebraicGeometry.Scheme.Opens'};
 
   /// Those of [_globalMembershipCollections] with global `HasSubset (C α)`,
   /// `Union (C α)` and `Inter (C α)` instances too, by Lean name: `l₁ ⊆ l₂`
@@ -4072,12 +4167,13 @@ final class _ModuleElaborator {
     return (collection: env.leanName(head.ref), argument: args.single);
   }
 
-  /// `α` if [type] is `C(α)` for a `C` that is one of Lean's
+  /// The elements' type if [type] is one of Lean's
   /// [_globalMembershipCollections] (since 0.83.0: `b ∈ g(x)` at `g: β →
   /// Option(α)`, `Function.injective_of_isPartialInv_right`): an extern of
-  /// that Lean name, or the prelude's `List`. `Set(α)` if it is `Filter(α)`
-  /// (since 0.130.0): a filter's members are sets, Mathlib's `Membership
-  /// (Set α) (Filter α)`. Since 0.135.0 also through `SetLike`: at a local
+  /// that Lean name, or the prelude's `List`. `Set(α)` if it is one of
+  /// [_globalCollectionsOfSets], as `Filter(α)`: a filter's members are sets,
+  /// Mathlib's `Membership (Set α) (Filter α)`. Since 0.135.0 also through
+  /// `SetLike`: at a local
   /// instance of it ([_setLikeElement]), or at one of [_setLikeCollections]
   /// (`x ∈ H` at `H: Subgroup(G)`). Lean finds the global instance by
   /// instance search; no local one is needed. Only past
@@ -4086,17 +4182,25 @@ final class _ModuleElaborator {
   /// `membership`): Lean has no `\` on these, and `⊆`, `∪` and `∩` only on
   /// [_globalSetOperatorElement]'s.
   IrTerm? _globalMembershipElement(IrTerm type) {
+    var t = _unifier.whnf(_meta.instantiate(type));
+    if (appSpine(t).$1 case IrConst(:final ref)
+        when _setLikeAbbreviations.contains(env.leanName(ref))) {
+      t = _unifier.whnfUnfolded(t);
+    }
+    final (head, args) = appSpine(t);
+    final name = head is IrConst ? env.leanName(head.ref) : null;
+    // The argument a table of positions gives, if any.
+    IrTerm? argumentOf(Map<String, int> positions) {
+      final position = positions[name];
+      return position != null && position < args.length ? args[position] : null;
+    }
+
     // A type's own `Membership` before any `SetLike`, a local one too:
     // `SetLike.instMembership` has a low priority in Lean's search (100).
-    if (_collectionOf(type) case (:final collection, :final argument)) {
-      if (collection == Prelude.filterType.leanName) return _setOf(argument);
-      if (_globalMembershipCollections.contains(collection)) return argument;
-    }
-    if (_setLikeElement(type) case final element?) return element;
-    final (head, args) = appSpine(_unifier.whnf(_meta.instantiate(type)));
-    if (head is! IrConst) return null;
-    final position = _setLikeCollections[env.leanName(head.ref)];
-    return position != null && position < args.length ? args[position] : null;
+    if (argumentOf(_globalCollectionsOfSets) case final a?) return _setOf(a);
+    return argumentOf(_globalMembershipCollections) ??
+        _setLikeElement(type) ??
+        argumentOf(_setLikeCollections);
   }
 
   /// `α` if [type] is `C(α)` for a `C` of [_globalSetOperatorCollections].
@@ -4249,12 +4353,13 @@ final class _ModuleElaborator {
     var setLikes = 0;
     if (collectionHead is IrConst) {
       final name = env.leanName(collectionHead.ref);
-      if (_globalMembershipCollections.contains(name) ||
-          name == Prelude.filterType.leanName) {
+      if (_globalMembershipCollections.containsKey(name) ||
+          _globalCollectionsOfSets.containsKey(name)) {
         return true;
       }
       if (collectionHead.ref == Prelude.finset.ref ||
-          _setLikeCollections.containsKey(name)) {
+          _setLikeCollections.containsKey(name) ||
+          _setLikeAbbreviations.contains(name)) {
         setLikes = 1;
       }
     }
@@ -4298,12 +4403,26 @@ final class _ModuleElaborator {
     'CategoryTheory.Category',
   };
 
+  /// The classes whose instance on a category gives its `X ⊗ Y`, by Lean name.
+  /// For [_categoryCompetes].
+  static const _monoidalClasses = {
+    'CategoryTheory.MonoidalCategoryStruct',
+    'CategoryTheory.MonoidalCategory',
+    'CategoryTheory.SemiCartesianMonoidalCategory',
+    'CategoryTheory.CartesianMonoidalCategory',
+  };
+
   /// Whether a local instance may give the arrows of the type [objects]
   /// another meaning than its global category's: the [Unifier]'s
   /// `categoryCompetes` (since 0.144.0). One of [_arrowClasses] at that very
   /// type, at one still unsolved, or a family of them that may be at it; any
   /// of the same head, while [objects] is itself not fully known.
-  bool _categoryCompetes(IrTerm objects) {
+  ///
+  /// With [monoidal] (since 0.151.0), whether one may give its `X ⊗ Y` another
+  /// meaning: a local instance of one of [_monoidalClasses], which take the
+  /// type and its category.
+  bool _categoryCompetes(IrTerm objects, {bool monoidal = false}) {
+    final classes = monoidal ? _monoidalClasses : _arrowClasses;
     final objectsType = _unifier.whnf(_meta.instantiate(objects));
     final (objectsHead, _) = appSpine(objectsType);
     final unsolved = containsMVar(objectsType);
@@ -4315,12 +4434,12 @@ final class _ModuleElaborator {
       }
       final (head, args) = appSpine(type);
       if (head is! IrConst ||
-          args.length != 1 ||
-          !_arrowClasses.contains(env.leanName(head.ref))) {
+          args.length != (monoidal ? 2 : 1) ||
+          !classes.contains(env.leanName(head.ref))) {
         continue;
       }
-      final inFamily = hasLooseBVars(args.single);
-      final at = inFamily ? args.single : _unifier.whnf(args.single);
+      final inFamily = hasLooseBVars(args.first);
+      final at = inFamily ? args.first : _unifier.whnf(args.first);
       if (at == objectsType ||
           containsMVar(at) ||
           _isUnknownHead(at) ||

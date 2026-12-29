@@ -162,7 +162,9 @@ def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json 
   -- to prevent loops"): instance search does not find it, so ProofLang must
   -- state it. Nor is every projection of a class one (since 0.145.0):
   -- `Preorder.toLE` is, `RCLike.toPartialOrder` only where the scope
-  -- `ComplexOrder` is open, which the generated Lean does not do. A theorem
+  -- `ComplexOrder` is open, which the generated Lean does not do. Nor every
+  -- one of another structure (since 0.151.0): `Algebra.Generators.algebra`,
+  -- at the generators a presentation gives. A theorem
   -- too (since 0.137.0), of a class that is a proposition:
   -- `SMulCommClass.symm`, which `LinearEquiv.smul_refl` gives by `letI`. Not
   -- a proof Lean itself set apart (`piFinTwoEquiv._proof_2 : NeZero 2`):
@@ -170,8 +172,7 @@ def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json 
   let unregistered : List (String × Json) :=
     match c with
     | .defnInfo _ | .thmInfo _ =>
-      if ((env.getProjectionFnInfo? c.name).map (·.fromClass)).getD true
-          && !(c matches .thmInfo _ && c.name.isInternalDetail)
+      if !(c matches .thmInfo _ && c.name.isInternalDetail)
           && (classConclusion? env c.type).isSome
           && !Meta.isInstanceCore env c.name then
         [("unregisteredInstance", toJson true)]
@@ -274,12 +275,23 @@ partial def concludesInType : Expr → Bool
   | .sort l => !l.isZero
   | _ => false
 
+/-- Whether [value], past its parameters, is a function type. For
+`isTypeAbbreviation`. -/
+partial def isFunctionType : Expr → Bool
+  | .lam _ _ b _ => isFunctionType b
+  | .mdata _ e => isFunctionType e
+  | .forallE .. => true
+  | _ => false
+
 /-- Whether [d] is an `abbrev` of a type (`LinearMap.BilinMap`, since ProofLang
 0.146.0): Lean's elaborator sees through one everywhere, so a statement may
 use a bilinear map as the linear map it is, which reads back only through the
-unfolding of its extern. For `exportedValue`. -/
+unfolding of its extern. Since 0.151.0 also any definition of a function type
+(`FormalMultilinearSeries 𝕜 E F` is `∀ n, E [×n]→L[𝕜] F`): Lean unfolds one to
+apply its elements (`p n`). For `exportedValue`. -/
 def isTypeAbbreviation (env : Environment) (d : DefinitionVal) : Bool :=
-  getReducibilityStatusCore env d.name == .reducible && concludesInType d.type
+  concludesInType d.type
+    && (getReducibilityStatusCore env d.name == .reducible || isFunctionType d.value)
 
 /-- Whether a mentioned definition's value of [size] JSON characters is
 exported with it: at most `maxConstantValueSize`, or `maxStructureLiteralSize`

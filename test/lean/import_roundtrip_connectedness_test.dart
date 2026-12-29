@@ -34,10 +34,10 @@ void main() {
     ),
     'Mathlib.Topology.Bornology.Basic': (theorems: 58, definitions: 2),
     'Mathlib.Topology.Clopen': (theorems: 31, definitions: 0),
-    // 2 refused.
+    // None refused. 29 before 0.151.0.
     'Mathlib.Topology.Compactification.StoneCech': (
-      theorems: 29,
-      definitions: 5,
+      theorems: 31,
+      definitions: 6,
     ),
     'Mathlib.Topology.Connected.PathConnected': (theorems: 111, definitions: 9),
     'Mathlib.Topology.Constructions.SumProd': (theorems: 185, definitions: 2),
@@ -54,8 +54,8 @@ void main() {
     ),
     'Mathlib.Topology.Order.DenselyOrdered': (theorems: 56, definitions: 0),
     'Mathlib.Topology.Order.Monotone': (theorems: 65, definitions: 0),
-    // 2 refused.
-    'Mathlib.Topology.Path': (theorems: 84, definitions: 4),
+    // None refused. 84 before 0.151.0.
+    'Mathlib.Topology.Path': (theorems: 86, definitions: 4),
     'Mathlib.Topology.Sequences': (theorems: 40, definitions: 0),
     // 6 refused.
     'Mathlib.Topology.UniformSpace.CompactConvergence': (
@@ -66,9 +66,9 @@ void main() {
       theorems: 121,
       definitions: 6,
     ),
-    // 1 refused.
+    // None refused. 77 before 0.151.0.
     'Mathlib.Topology.UniformSpace.UniformConvergenceTopology': (
-      theorems: 77,
+      theorems: 78,
       definitions: 10,
     ),
     'Mathlib.Topology.UniformSpace.UniformEmbedding': (

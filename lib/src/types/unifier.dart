@@ -396,10 +396,11 @@ final class Unifier {
 
   /// Whether a local instance may give the arrows of the type [objects]
   /// another meaning than its global category's (since 0.144.0): a local
-  /// `Category`, `CategoryStruct` or `Quiver` there. Supplied by the
-  /// elaborator from its locals; null (the IR validator) is no. For
-  /// [_isCategory].
-  final bool Function(IrTerm objects)? categoryCompetes;
+  /// `Category`, `CategoryStruct` or `Quiver` there; with `monoidal`, whether
+  /// one may give its `⊗` another meaning (since 0.151.0), a local
+  /// `MonoidalCategory`. Supplied by the elaborator from its locals; null (the
+  /// IR validator) is no. For [_isCategory] and [_tensorReduct].
+  final bool Function(IrTerm objects, {bool monoidal})? categoryCompetes;
 
   /// Whether Lean's search takes for an instance of [instanceClass] (a Lean
   /// name, `Preorder`) at [carrier] left to it (`_` in `Preorder.toLE _`)
@@ -675,10 +676,18 @@ final class Unifier {
     if (_finNumeral(x) case final numeral?) return _unify(numeral, y);
     if (_finNumeral(y) case final numeral?) return _unify(x, numeral);
     if (y is IrNatLit) {
-      if (_statedZeroArrow(x) case final zero?) return _unify(zero, y);
+      final numeral = _statedZeroArrow(x) ?? _openNumeral(x);
+      if (numeral != null) return _unify(numeral, y);
     }
     if (x is IrNatLit) {
-      if (_statedZeroArrow(y) case final zero?) return _unify(x, zero);
+      final numeral = _statedZeroArrow(y) ?? _openNumeral(y);
+      if (numeral != null) return _unify(x, numeral);
+    }
+    if (y case IrUnary(op: IrUnaryOp.neg)) {
+      if (_openNegation(x) case final negation?) return _unify(negation, y);
+    }
+    if (x case IrUnary(op: IrUnaryOp.neg)) {
+      if (_openNegation(y) case final negation?) return _unify(x, negation);
     }
     if (_finSuccNumeral(x, y) ?? _finSuccNumeral(y, x) case final ok?) {
       return ok;
@@ -2531,6 +2540,7 @@ final class Unifier {
         _pairProjectionReduct(t) ??
         _functorObjReduct(t) ??
         _functorMapReduct(t) ??
+        _tensorReduct(t) ??
         _unfoldedProjectionReduct(t) ??
         _caseReduct(t) ??
         _rebuiltStructure(t);
@@ -2889,6 +2899,93 @@ final class Unifier {
       return null;
     }
     return mkApps(fields[at], args.sublist(projection.params + 1));
+  }
+
+  /// `X ⊗ Y` or `𝟙_` ([t]) as the monoidal structure it is at defines it
+  /// (since 0.151.0), else null:
+  ///
+  /// - of endofunctors under composition, `F ⊗ G` is `F ⋙ G` and `𝟙_` is `𝟭
+  ///   C`. Only where that structure is written: Mathlib has it as a
+  ///   definition, no global instance, as functors have another one;
+  /// - of `Cᴹᵒᵖ`, `X ⊗ Y` is `mop (unmop Y ⊗ unmop X)`;
+  /// - of `Cᵒᵖ`, `X ⊗ Y` is `op (unop X ⊗ unop Y)`.
+  ///
+  /// Each is a field of a structure instance, which Lean projects by `rfl`.
+  /// For [_projectionReduct].
+  IrTerm? _tensorReduct(IrTerm t) {
+    final lean = leanNameOf;
+    final sibling = siblingNamed;
+    if (lean == null || sibling == null) return null;
+    final (tensor, args) = appSpine(t);
+    if (tensor is! IrConst) return null;
+    // {C} [Category C] [self] (X) (Y), and (C) [Category C] [self]
+    final isUnit = switch ((lean(tensor.ref), args.length)) {
+      ('CategoryTheory.MonoidalCategoryStruct.tensorObj', 5) => false,
+      ('CategoryTheory.MonoidalCategoryStruct.tensorUnit', 3) => true,
+      _ => null,
+    };
+    if (isUnit == null) return null;
+    final (type, own) = appSpine(whnf(args[0]));
+    if (type is! IrConst) return null;
+    var instance = whnf(args[2]);
+    while (true) {
+      final (head, through) = appSpine(instance);
+      if (head is! IrConst ||
+          through.length != 3 ||
+          lean(head.ref) !=
+              'CategoryTheory.MonoidalCategory.toMonoidalCategoryStruct') {
+        break;
+      }
+      instance = whnf(through[2]);
+    }
+    final (structure, _) = appSpine(instance);
+    final name = structure is IrConst ? lean(structure.ref) : null;
+    // Whether the structure is Mathlib's [global], or search finds it.
+    bool isAt(String global) =>
+        name == global ||
+        instance is IrHole &&
+            !(categoryCompetes?.call(args[0], monoidal: true) ?? false);
+
+    // `X ⊗ Y`, or `𝟙_`, of the category [objects], its instances left to
+    // search.
+    IrTerm inner(IrTerm objects, List<IrTerm> factors) =>
+        mkApps(tensor, [objects, const IrHole(), const IrHole(), ...factors]);
+
+    switch (lean(type.ref)) {
+      // {C} [Category C] {D} [Category D]
+      case 'CategoryTheory.Functor'
+          when own.length == 4 &&
+              name == 'CategoryTheory.endofunctorMonoidalCategory':
+        final functor = sibling(tensor.ref, isUnit ? _functorId : _functorComp);
+        if (functor == null) return null;
+        final category = own.sublist(0, 2);
+        return mkApps(IrConst(functor), [
+          ...category,
+          if (!isUnit) ...[...category, ...category, args[3], args[4]],
+        ]);
+      case _monoidalOpposite
+          when own.length == 1 && isAt('CategoryTheory.monoidalCategoryMop'):
+        final mop = sibling(type.ref, '$_monoidalOpposite.mop');
+        final unmop = sibling(type.ref, '$_monoidalOpposite.unmop');
+        if (mop == null || unmop == null) return null;
+        return mkApps(IrConst(mop), [
+          own[0],
+          inner(own[0], [
+            for (final factor in args.sublist(3).reversed)
+              mkApps(IrConst(unmop), [own[0], factor]),
+          ]),
+        ]);
+      case _opposite
+          when own.length == 1 && isAt('CategoryTheory.monoidalCategoryOp'):
+        final op = sibling(type.ref, 'Opposite.op');
+        final factors = [
+          for (final factor in args.sublist(3)) ?_unopOf(type, own[0], factor),
+        ];
+        if (op == null || factors.length != args.length - 3) return null;
+        return mkApps(IrConst(op), [own[0], inner(own[0], factors)]);
+      default:
+        return null;
+    }
   }
 
   /// `F.obj X` ([t]) at a functor Mathlib defines by what it does to objects
@@ -3360,7 +3457,11 @@ final class Unifier {
   /// - `p ⟶ q` in a product category as `(p.1 ⟶ q.1) × (p.2 ⟶ q.2)`
   ///   ([productArrow]);
   /// - `X ⟶ Y` in an opposite category as `(unop Y ⟶ unop X)ᵒᵖ`
-  ///   ([_oppositeArrow]).
+  ///   ([_oppositeArrow]);
+  /// - `X ⟶ Y` in a category induced from another as `InducedCategory.Hom X
+  ///   Y` ([_inducedArrow]);
+  /// - `X ⟶ Y` in `Cᴹᵒᵖ` as `(unmop X ⟶ unmop Y)ᴹᵒᵖ`
+  ///   ([_monoidalOppositeArrow]).
   ///
   /// Only at Mathlib's own instance ([_isCategory]): under a local
   /// `[Category (C ⥤ D)]` the arrow is another type. For [_unify].
@@ -3392,6 +3493,12 @@ final class Unifier {
       }
       IrTerm wrapped(IrTerm x) => mkApps(IrConst(value), [own[0], x]);
       return mkApps(structure, [own[0], wrapped(args[2]), wrapped(args[3])]);
+    }
+    if (lean(structure.ref) == _monoidalOpposite) {
+      return _monoidalOppositeArrow(hom, args, structure);
+    }
+    if (lean(structure.ref) == _inducedHom) {
+      return _inducedArrow(structure, args);
     }
     final known = _arrowStructureNamed(lean(structure.ref));
     if (known == null) return null;
@@ -3437,6 +3544,183 @@ final class Unifier {
         name == 'CategoryTheory.Iso' ||
         name == 'CategoryTheory.Limits.Cone' ||
         name == 'CategoryTheory.Limits.Cocone';
+  }
+
+  /// Lean's name of `Cᴹᵒᵖ`, a monoidal category with its products the other way
+  /// round. For [_arrowAs] and [_tensorReduct].
+  static const _monoidalOpposite = 'CategoryTheory.MonoidalOpposite';
+
+  /// `X ⟶ Y` in `Cᴹᵒᵖ`, given as the arguments [args] of its `Quiver.Hom`
+  /// [hom], as Mathlib defines it (since 0.151.0): `(unmop X ⟶ unmop Y)ᴹᵒᵖ`,
+  /// [wrapper] of the arrow between the objects of `C`. Null in any other
+  /// category. For [_arrowAs].
+  IrTerm? _monoidalOppositeArrow(
+    IrConst hom,
+    List<IrTerm> args,
+    IrConst wrapper,
+  ) {
+    final (type, own) = appSpine(whnf(args[0]));
+    final unmop = siblingNamed?.call(wrapper.ref, '$_monoidalOpposite.unmop');
+    if (type is! IrConst ||
+        type.ref != wrapper.ref ||
+        own.length != 1 ||
+        unmop == null ||
+        !_isCategory(args[1], args[0], const {
+          '$_monoidalOpposite.monoidalOppositeCategory',
+        })) {
+      return null;
+    }
+    return IrApp(
+      wrapper,
+      mkApps(hom, [
+        own[0],
+        const IrHole(),
+        for (final end in args.sublist(2))
+          mkApps(IrConst(unmop), [own[0], end]),
+      ]),
+    );
+  }
+
+  /// Lean's names of the arrows of an induced category, and of the type
+  /// `InducedCategory D F` of its objects. For [_arrowAs] and [_inducedArrow].
+  static const _inducedHom = 'CategoryTheory.InducedCategory.Hom';
+  static const _inducedCategory = 'CategoryTheory.InducedCategory';
+
+  /// Mathlib's categories induced from another by a projection of their
+  /// objects (since 0.151.0), by the Lean name of the type of objects: the
+  /// `Category` instances, and the projection, which takes the type's own
+  /// arguments first. `Grp C`'s arrows are those of `Mon C` between
+  /// `X.toMon` and `Y.toMon`. As Lean lists the instances that unfold to
+  /// `InducedCategory.instCategory` (Mathlib v4.36.0). For [_inducedArrow].
+  static const _inducedCategories = {
+    'AlexDisc': (
+      categories: {'AlexDisc.category'},
+      projection: 'AlexDisc.toTopCat',
+    ),
+    'AlgebraicGeometry.SheafedSpace': (
+      categories: {'AlgebraicGeometry.SheafedSpace.instCategory'},
+      projection: 'AlgebraicGeometry.SheafedSpace.toPresheafedSpace',
+    ),
+    'CategoryTheory.AddGrp': (
+      categories: {'CategoryTheory.AddGrp.instCategory'},
+      projection: 'CategoryTheory.AddGrp.toAddMon',
+    ),
+    'CategoryTheory.CommComon': (
+      categories: {'CategoryTheory.CommComon.instCategory'},
+      projection: 'CategoryTheory.CommComon.toComon',
+    ),
+    'CategoryTheory.CommGrp': (
+      categories: {'CategoryTheory.CommGrp.instCategory'},
+      projection: 'CategoryTheory.CommGrp.toGrp',
+    ),
+    'CategoryTheory.CommMon': (
+      categories: {'CategoryTheory.CommMon.instCategory'},
+      projection: 'CategoryTheory.CommMon.toMon',
+    ),
+    'CategoryTheory.Grp': (
+      categories: {'CategoryTheory.Grp.instCategory'},
+      projection: 'CategoryTheory.Grp.toMon',
+    ),
+    'CategoryTheory.Hopf': (
+      categories: {'CategoryTheory.Hopf.instCategory'},
+      projection: 'CategoryTheory.Hopf.toBimon',
+    ),
+    'CategoryTheory.LaxBraidedFunctor': (
+      categories: {'CategoryTheory.LaxBraidedFunctor.instCategory'},
+      projection: 'CategoryTheory.LaxBraidedFunctor.toLaxMonoidalFunctor',
+    ),
+    // And the types defined as one: affine schemes, subterminal objects.
+    'CategoryTheory.ObjectProperty.FullSubcategory': (
+      categories: {
+        'CategoryTheory.ObjectProperty.FullSubcategory.category',
+        'AlgebraicGeometry.instCategoryAffineScheme',
+        'CategoryTheory.MorphismProperty.instCategoryFunctorsInverting',
+        'CategoryTheory.instCategorySubterminals',
+        'instCategoryDiscreteContAction',
+        'TopCat.Presheaf.SheafCondition.instCategoryOpensLeCover',
+        'localCohomology.instCategorySelfLERadical',
+      },
+      projection: 'CategoryTheory.ObjectProperty.FullSubcategory.obj',
+    ),
+    'CompHausLike': (
+      categories: {'CompHausLike.category'},
+      projection: 'CompHausLike.toTop',
+    ),
+    'CompactlyGenerated': (
+      categories: {'CompactlyGenerated.instCategory'},
+      projection: 'CompactlyGenerated.toTop',
+    ),
+    'FinTopCat': (
+      categories: {'FinTopCat.instCategory'},
+      projection: 'FinTopCat.toTop',
+    ),
+    'FiniteAddGrp': (
+      categories: {'FiniteAddGrp.instCategory'},
+      projection: 'FiniteAddGrp.toAddGrp',
+    ),
+    'FiniteGrp': (
+      categories: {'FiniteGrp.instCategory'},
+      projection: 'FiniteGrp.toGrp',
+    ),
+    'LightDiagram': (
+      categories: {'LightDiagram.instCategory'},
+      projection: 'LightDiagram.toProfinite',
+    ),
+    'Sequential': (
+      categories: {'Sequential.instCategory'},
+      projection: 'Sequential.toTop',
+    ),
+  };
+
+  /// `X ⟶ Y`, given as the arguments [args] of its `Quiver.Hom`, as
+  /// [structure] (Lean's `InducedCategory.Hom {C} {D} [Category D] {F} X Y`)
+  /// between its ends, where its category is one induced by a function `F`
+  /// (since 0.151.0): `InducedCategory D F`'s own, or one of
+  /// [_inducedCategories], whose `F` is the extern of its projection
+  /// ([siblingNamed]) and `D` what that gives ([typeOfTerm]). Null for any
+  /// other category. For [_arrowAs].
+  IrTerm? _inducedArrow(IrConst structure, List<IrTerm> args) {
+    // What unfolding the type of objects spends is given back where it is
+    // another type.
+    final budget = _unfoldingsLeft;
+    var objects = whnf(args[0]);
+    IrTerm hom(IrTerm base, IrTerm function) => mkApps(structure, [
+      objects,
+      base,
+      const IrHole(),
+      function,
+      args[2],
+      args[3],
+    ]);
+
+    while (true) {
+      final (head, own) = appSpine(objects);
+      final name = head is IrConst ? leanNameOf?.call(head.ref) : null;
+      if (name == _inducedCategory && own.length == 3) {
+        const instances = {'$_inducedCategory.instCategory'};
+        if (!_isCategory(args[1], args[0], instances)) return null;
+        // {C} (D) (F): objects of `C`, on which `F` is.
+        objects = own[0];
+        return hom(own[1], own[2]);
+      }
+      if (_inducedCategories[name] case final known?) {
+        final projection = siblingNamed?.call(structure.ref, known.projection);
+        if (projection == null ||
+            !_isCategory(args[1], args[0], known.categories)) {
+          return null;
+        }
+        final function = mkApps(IrConst(projection), own);
+        final type = typeOfTerm?.call(meta.instantiate(function));
+        if (type is! IrPi || hasLooseBVars(type.body)) return null;
+        return hom(type.body, function);
+      }
+      if ((_unfoldingsLeft ?? 0) == 0 || _unfoldableHead(objects) == null) {
+        _unfoldingsLeft = budget;
+        return null;
+      }
+      _unfoldingsLeft = _unfoldingsLeft! - 1;
+      objects = whnf(_unfold(objects));
+    }
   }
 
   /// Lean's name of the type of `op X`. For [_arrowAs] and
@@ -3751,6 +4035,46 @@ final class Unifier {
     return zero is IrConst &&
             lean(zero.ref) == 'CategoryTheory.Limits.HasZeroMorphisms.zero'
         ? IrNatLit(BigInt.zero, args[0])
+        : null;
+  }
+
+  /// The numeral [t] is, when it is Lean's own form of `0` or `1` whose
+  /// instance is left to search (since 0.151.0): `@OfNat.ofNat R 1
+  /// (One.toOfNat1 _)`, as the unfolding of `Quaternion R` has it, a definition
+  /// over any `[One R]`, once `Quaternion(R)` is written without its instance.
+  /// Search finds one for both, as for any two `_`. Null at an instance that is
+  /// known, and for any other term. For [_unify], against a numeral.
+  IrNatLit? _openNumeral(IrTerm t) {
+    if (t is! IrApp) return null;
+    final (head, args) = appSpine(t);
+    if (head is! IrConst ||
+        args.length != 3 ||
+        leanNameOf?.call(head.ref) != 'OfNat.ofNat') {
+      return null;
+    }
+    final value = _natValue(args[1]);
+    final (toNumeral, own) = appSpine(whnf(args[2]));
+    if (value == null || toNumeral is! IrConst || own.length != 2) return null;
+    return const {
+              'One.toOfNat1',
+              'Zero.toOfNat0',
+            }.contains(leanNameOf?.call(toNumeral.ref)) &&
+            whnf(own[1]) is IrHole
+        ? IrNatLit(value, args[0])
+        : null;
+  }
+
+  /// [t] as `-a`, when it is Lean's `@Neg.neg R _ a`, its instance left to
+  /// search (since 0.151.0), as [_openNumeral]; else null. For [_unify],
+  /// against a negation.
+  IrUnary? _openNegation(IrTerm t) {
+    if (t is! IrApp) return null;
+    final (head, args) = appSpine(t);
+    return head is IrConst &&
+            args.length == 3 &&
+            leanNameOf?.call(head.ref) == 'Neg.neg' &&
+            whnf(args[1]) is IrHole
+        ? IrUnary(IrUnaryOp.neg, args[2], span: t.span)
         : null;
   }
 

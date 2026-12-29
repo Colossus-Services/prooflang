@@ -22,15 +22,15 @@ void main() {
       theorems: 124,
       definitions: 0,
     ),
-    // 32 refused.
+    // 18 refused. 64 before 0.151.0.
     'Mathlib.CategoryTheory.Monoidal.Cartesian.Grp': (
-      theorems: 64,
+      theorems: 78,
       definitions: 4,
     ),
-    // 126 refused.
-    'Mathlib.CategoryTheory.Monoidal.Grp': (theorems: 140, definitions: 8),
-    // 96 refused.
-    'Mathlib.CategoryTheory.Monoidal.Opposite': (theorems: 36, definitions: 1),
+    // 84 refused. 140 before 0.151.0.
+    'Mathlib.CategoryTheory.Monoidal.Grp': (theorems: 182, definitions: 12),
+    // 38 refused. 36 before 0.151.0.
+    'Mathlib.CategoryTheory.Monoidal.Opposite': (theorems: 94, definitions: 1),
     'Mathlib.CategoryTheory.Monoidal.Rigid.Basic': (
       theorems: 44,
       definitions: 15,

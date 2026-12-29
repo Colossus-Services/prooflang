@@ -29,8 +29,8 @@ void main() {
     'Mathlib.Data.Matrix.Basis': (theorems: 60, definitions: 1),
     'Mathlib.Data.Multiset.Fintype': (theorems: 41, definitions: 4),
     'Mathlib.Data.Nat.Squarefree': (theorems: 38, definitions: 1),
-    // 39 refused.
-    'Mathlib.Data.PFun': (theorems: 58, definitions: 15),
+    // 13 refused. 58 before 0.151.0.
+    'Mathlib.Data.PFun': (theorems: 81, definitions: 17),
     // 2 refused.
     'Mathlib.Data.Rat.Cast.Defs': (theorems: 41, definitions: 0),
     'Mathlib.Data.Set.Countable': (theorems: 61, definitions: 2),

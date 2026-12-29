@@ -146,6 +146,64 @@ ${subgroup}theorem t(G: Type, i: Group(G), H: Subgroup(G), K: Subgroup(G), x: G,
       expect(errorCodes(compileOne(member('v'))), contains('PL3001'));
     });
 
+    test('every other type of Mathlib with a ∈ of its own (0.151.0)', () {
+      // The element type is each one's first argument, but as given.
+      for (final (type, element) in [
+        ('Part', 'A'),
+        ("Stream'.Seq", 'A'),
+        ('NonemptyInterval', 'A'),
+        ('ConvexBody', 'A'),
+        ('Ultrafilter', 'Set(A)'),
+        ('GroupFilterBasis', 'Set(A)'),
+      ]) {
+        final extern = 'extern C(A: Type) → Type = $type\n';
+        expectClean(
+          compileOne(
+            '${extern}theorem t(A: Type, c: C(A), x: $element): x ∈ c → x ∈ c\n',
+          ),
+        );
+        expect(
+          errorCodes(
+            compileOne('${extern}theorem t(A: Type, c: C(A)): c ∈ c\n'),
+          ),
+          contains('PL3001'),
+          reason: type,
+        );
+      }
+      // `LieIdeal R L`, an abbreviation, whose elements are of `L`.
+      expectClean(
+        compileOne(
+          'extern Ideal(R: Type, L: Type) → Type = LieIdeal\n'
+          'theorem t(R: Type, L: Type, I: Ideal(R, L), x: L): x ∈ I → x ∈ I\n',
+        ),
+      );
+    });
+
+    test('one read by what it unfolds to, as the opens of a scheme '
+        '(0.151.0)', () {
+      String member(String x) =>
+          'extern Points(X: Type) → Type = Foo.Points\n'
+          'extern Opens(A: Type) → Type = TopologicalSpace.Opens\n'
+          'extern SchemeOpens(X: Type) → Type = '
+          'AlgebraicGeometry.Scheme.Opens unfolds to Opens(Points(X))\n'
+          'theorem t(X: Type, U: SchemeOpens(X), x: X, p: Points(X)): '
+          '$x ∈ U → $x ∈ U\n';
+      expectClean(compileOne(member('p')));
+      expect(errorCodes(compileOne(member('x'))), contains('PL3001'));
+    });
+
+    test('a first-order theory, a set of sentences (0.151.0)', () {
+      expectClean(
+        compileOne(
+          'extern Sentence(L: Type) → Type = FirstOrder.Language.Sentence\n'
+          'extern Theory(L: Type) → Type = FirstOrder.Language.Theory '
+          'unfolds to Set(Sentence(L))\n'
+          'theorem t(L: Type, T: Theory(L), U: Theory(L), x: Sentence(L), '
+          'h: T ⊆ U): x ∈ T → x ∈ T ∪ U\n',
+        ),
+      );
+    });
+
     test('a subspace, an abbreviation of a submodule (0.145.0)', () {
       expectClean(
         compileOne(

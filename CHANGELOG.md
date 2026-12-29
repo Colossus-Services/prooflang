@@ -1,3 +1,49 @@
+## 0.151.0
+
+More of analysis, algebra, topology, order, measure theory and category theory:
+the 1023rd to 1222nd modules, with 15% fewer refusals in the modules imported
+before and 431 more theorems there. 111281 theorems across 1222 modules (97907
+across 1022), each verified by Lean, and 3060 definitions (2671). The new modules
+are on quaternions, polynomials, matrices, affine maps, extensions and
+localizations of rings, congruences, power series expansions, Fréchet
+derivatives, C⋆-algebras, seminorms, manifolds, the upper half plane, oriented
+angles, simple functions, stopping times and conditional probability, homotopies,
+coverings, semicontinuity, complete lattices, extended reals, paths and subgraphs
+of graphs, sequences, sieves, shifts, and schemes.
+
+- **`x ∈ s` works on every type of Mathlib's with a membership of its own** whose
+  elements' type is one of its arguments: partial values, sequences,
+  ultrafilters and filter bases, `Cycle`, `Sym`, `Finmap`, fractional and
+  homogeneous ideals, Lie ideals, pointed and proper cones, convex bodies,
+  partitions, first-order substructures and theories. `Data.Part` imports 154
+  theorems (106 with 0.150.1), `Lie.Ideal` 79 (53), and `Ultrafilter.Defs` all of
+  its 69 (46).
+- **Types defined as another type are seen through:** `Quaternion(R)` is the
+  quaternion algebra it abbreviates, and a formal power series,
+  `FormalMultilinearSeries`, is applied as the family it is. `FDeriv.Analytic`
+  imports 80 theorems (56), `Analytic.Constructions` 210 (195), and the new
+  `Algebra.Quaternion` 290.
+- **Arrows of induced and reversed categories are seen through:** those of group
+  objects, full subcategories and sheafed spaces are the arrows they are induced
+  from, those of `Cᴹᵒᵖ` are `C`'s, and `X ⊗ Y` there, in `Cᵒᵖ` and between
+  endofunctors is what the monoidal structure defines. `Monoidal.Opposite`
+  imports 94 theorems (36), `Monoidal.Grp` 182 (140), `Monoidal.Braided.Basic`
+  130 (104) and `Monoidal.Cartesian.Grp` 78 (64).
+- **`⊆`, `∪` and `∩` at a type that is no collection** are imported as the Lean
+  constants they are: ProofLang's operators are those of collections.
+- **Fixed: Lean rejected correct statements** of `Monoidal.End`,
+  `RingedSpace.LocallyRingedSpace`, `Extension.Presentation.Submersive` and
+  `Order.DirectedInverseSystem`, all new. None was wrongly accepted. The
+  generated Lean states a class's implicit argument that search would not find,
+  an instance that is a field of a structure, and every argument of an equation
+  between a composition and an arrow given as its structure.
+- **51 of the 1022 earlier imports are written differently**, and no theorem is
+  lost in any module.
+- **3141 declarations of the 1222 modules are refused.** In the 1022 earlier
+  modules it is 2489 (2945 before), of which 930 are in the 78 on category theory
+  (1088). The 200 new modules refuse 652, of which 115 are in the 13 on category
+  theory.
+
 ## 0.150.1
 
 Less memory for Lean where ProofLang reads compiled modules. What is imported and

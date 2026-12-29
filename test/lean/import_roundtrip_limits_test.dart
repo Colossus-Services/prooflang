@@ -49,25 +49,29 @@ void main() {
       theorems: 166,
       definitions: 10,
     ),
+    // 2 refused. 102 before 0.151.0.
     'Mathlib.CategoryTheory.Limits.Shapes.ZeroMorphisms': (
-      theorems: 102,
+      theorems: 103,
       definitions: 8,
     ),
-    'Mathlib.CategoryTheory.Preadditive.Basic': (theorems: 66, definitions: 0),
+    // 6 refused. 66 before 0.151.0.
+    'Mathlib.CategoryTheory.Preadditive.Basic': (theorems: 68, definitions: 0),
     // 6 refused. 222 before 0.149.0.
     'Mathlib.CategoryTheory.Monoidal.Category': (theorems: 226, definitions: 1),
     'Mathlib.CategoryTheory.Adjunction.Unique': (theorems: 30, definitions: 2),
-    // Added in 0.145.0: 20, 34 and 4 refused. 63 before 0.149.0.
+    // Added in 0.145.0, as the next two. 20 refused. 63 before 0.149.0.
     'Mathlib.CategoryTheory.Limits.FunctorCategory.Basic': (
       theorems: 66,
       definitions: 2,
     ),
+    // 8 refused. 104 before 0.151.0.
     'Mathlib.CategoryTheory.Monoidal.Braided.Basic': (
-      theorems: 104,
+      theorems: 130,
       definitions: 5,
     ),
+    // 1 refused. 38 before 0.151.0.
     'Mathlib.CategoryTheory.Preadditive.AdditiveFunctor': (
-      theorems: 38,
+      theorems: 41,
       definitions: 6,
     ),
   });

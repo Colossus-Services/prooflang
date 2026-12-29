@@ -541,6 +541,38 @@ final class _ModuleWriter {
     return false;
   }
 
+  /// Whether [t] is a composition `f ≫ g` in a category (since 0.151.0).
+  /// Beside a value [_isStructureOfArrows] holds of, [_term] writes an
+  /// equation with every argument stated: Lean reads the arrows' types to
+  /// find the category, and `f.toHom : X.Hom Y` names none, so it is left
+  /// with `?X ⟶ ?Z` against `X.Hom Z` (`LocallyRingedSpace.comp_toHom`, whose
+  /// type Mathlib ascribes).
+  bool _isComposition(IrTerm t) {
+    final (head, _) = appSpine(t);
+    return head is IrConst &&
+        gen.externOf(head.ref)?.leanName ==
+            'CategoryTheory.CategoryStruct.comp';
+  }
+
+  /// Whether [t] is an extern applied whose declared result is a structure of
+  /// arrows by its own name (`LocallyRingedSpace.Hom.toHom f :
+  /// PresheafedSpace.Hom X Y`), not `X ⟶ Y`. For [_term]'s equations, with
+  /// [_isComposition].
+  bool _isStructureOfArrows(IrTerm t) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst || gen.externOf(head.ref) == null) return false;
+    var result = gen.typeOf(head.ref);
+    for (var i = 0; i < args.length; i++) {
+      if (result is! IrPi) return false;
+      result = result.body;
+    }
+    if (result == null) return false;
+    final (type, _) = appSpine(result);
+    if (type is! IrConst) return false;
+    final name = gen.externOf(type.ref)?.leanName;
+    return name != null && name.endsWith('.Hom') && name != 'Quiver.Hom';
+  }
+
   /// Whether [ref] is an extern of a constant of Mathlib's category theory
   /// (`CategoryTheory.Functor.obj`). For [_writesCategoryStructure] and the
   /// check of an extern's unfolding ([_decl]).
@@ -2517,13 +2549,21 @@ final class _ModuleWriter {
     var type = gen.typeOf(head.ref);
     var instanceHole = false;
     var family = false;
+    // Whether a class-typed implicit is stated (since 0.151.0):
+    // `Functor.Monoidal.toLaxMonoidal`'s `{_ : MonoidalCategory D}` at
+    // `endofunctorMonoidalCategory C`, which is no instance to Lean's search.
+    // The bare name would lose it ("typeclass instance problem is stuck").
+    final statesClass = _statesClassTypedImplicit(head.ref, args);
     for (final a in args) {
       if (type is! IrPi) return !args.any((a) => a is IrHole);
       final info = type.binder.info;
       // Only an instance may be left to Lean (a hole); an implicit hole
-      // has no `@` form.
+      // has no `@` form, but one the other arguments' types settle.
       if (a is IrHole) {
-        if (info != BinderInfo.instance) return false;
+        if (info != BinderInfo.instance &&
+            !(statesClass && _isSettledBySearch(type.binder.type))) {
+          return false;
+        }
         instanceHole = true;
       }
       // A family, marked an output or not (`{β: outParam((x: α) →
@@ -2546,6 +2586,24 @@ final class _ModuleWriter {
     // whose carrier its instance gives Lean), which keep the rule below.
     if (takesEveryArgument) return true;
     return !instanceHole || family || appliedFurther;
+  }
+
+  /// Whether [args] give a value to an implicit parameter of [ref] that is a
+  /// class's (`{a''' : MonoidalCategory D}`), not a hole (since 0.151.0). For
+  /// [_needsExplicitForm].
+  bool _statesClassTypedImplicit(ConstRef ref, List<IrTerm> args) {
+    var type = gen.typeOf(ref);
+    for (final a in args) {
+      if (type is! IrPi) return false;
+      final info = type.binder.info;
+      if (a is! IrHole &&
+          (info == BinderInfo.implicit || info == BinderInfo.strictImplicit) &&
+          _isClassTyped(type.binder.type)) {
+        return true;
+      }
+      type = type.body;
+    }
+    return false;
   }
 
   /// Whether [args], some of them explicit, give [ref] an implicit that no
@@ -2846,6 +2904,15 @@ final class _ModuleWriter {
     for (var i = 0; i < args.length; i++) {
       if (declaredResult is! IrPi) return null;
       declaredResult = declaredResult.body;
+    }
+    // Nor does a `Type (max u v)` where every one is an argument's pattern
+    // (since 0.151.0): `DirectLimit F₁ f₁`, whose `T` is in `f₁`'s type and
+    // whose universes are the declaration's, not those of `F₁`. `Prop` has
+    // none, and Lean needs it (`StrongLT a b`).
+    if (declaredResult is IrSort &&
+        declaredResult.level.concrete == null &&
+        head.levels.isEmpty) {
+      return null;
     }
     final fixedByNothing = undeterminedImplicits(
       type,
@@ -3381,6 +3448,17 @@ final class _ModuleWriter {
       case IrBinary(:final op, :final left, :final right):
         if (op == IrBinaryOp.implies) {
           return _arrow(left, s, _operand(right, s));
+        }
+        if (!_statesArguments &&
+            op == IrBinaryOp.eq &&
+            (_isComposition(left) && _isStructureOfArrows(right) ||
+                _isComposition(right) && _isStructureOfArrows(left))) {
+          _statesArguments = true;
+          try {
+            return _term(t, s);
+          } finally {
+            _statesArguments = false;
+          }
         }
         return '${_operand(left, s)} ${_leanOp(op)} ${_operand(right, s)}';
       case IrUnary(op: IrUnaryOp.abs, :final operand):

@@ -33,9 +33,9 @@ void main() {
     ),
     // 2 refused.
     'Mathlib.RingTheory.FinitePresentation': (theorems: 31, definitions: 2),
-    // 5 refused.
+    // None refused. 66 before 0.151.0.
     'Mathlib.RingTheory.GradedAlgebra.Homogeneous.Ideal': (
-      theorems: 66,
+      theorems: 71,
       definitions: 1,
     ),
     'Mathlib.RingTheory.Ideal.Colon': (theorems: 28, definitions: 0),
