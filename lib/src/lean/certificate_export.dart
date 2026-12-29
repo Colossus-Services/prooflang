@@ -10,6 +10,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../process/lean_launcher.dart';
+import '../process/lean_script.dart';
 import 'lean_codegen.dart';
 import 'toolchain.dart';
 import 'verification.dart';
@@ -152,30 +153,32 @@ Future<int> exportCertificate({
     for (final o in outputs)
       if (o.proofLangModule.isNotEmpty) o.leanModule,
   ];
-  final r = await launcher.run(
-    'lean',
-    [
-      '--run',
-      script.toFilePath(),
-      p.absolute(out),
-      ...modules,
-      '--',
-      for (final v in verified) v.leanName,
-      // What offline verification's proofs that a definition is Lean's
-      // compilation of ProofLang's use (`native_linking.dart`), whether or
-      // not Lean's own proofs did: `congr`, and `funext` for a reflexive
-      // type's case (since 0.49.0).
-      ...linkingRoots,
-      // Every member of a `mutual definition` group (since 0.62.0, the
-      // build's [alsoExport]): offline verification links a group all at
-      // once, but Lean's compilation of one member need not mention the
-      // others (`size` by `brecOn` without `sizes`), so a certificate
-      // would otherwise lack them. Optional (`?`): one whose module did not
-      // compile is skipped, not a failed export.
-      for (final n in alsoExport) '?$n',
-    ],
+  final requested = [
+    for (final v in verified) v.leanName,
+    // What offline verification's proofs that a definition is Lean's
+    // compilation of ProofLang's use (`native_linking.dart`), whether or
+    // not Lean's own proofs did: `congr`, and `funext` for a reflexive
+    // type's case (since 0.49.0).
+    ...linkingRoots,
+    // Every member of a `mutual definition` group (since 0.62.0, the
+    // build's [alsoExport]): offline verification links a group all at
+    // once, but Lean's compilation of one member need not mention the
+    // others (`size` by `brecOn` without `sizes`), so a certificate
+    // would otherwise lack them. Optional (`?`): one whose module did not
+    // compile is skipped, not a failed export.
+    for (final n in alsoExport) '?$n',
+  ];
+  final outPath = p.absolute(out);
+  final r = await runLeanScript(
+    script: script.toFilePath(),
+    modules: modules,
+    call:
+        'ProofLangCertify.certify (← Lean.getEnv) ${jsonEncode(outPath)} '
+        '${leanStrings(requested)}',
+    mainArguments: [outPath, ...modules, '--', ...requested],
+    leanPath: leanPath,
     workingDirectory: projectDir,
-    environment: {'LEAN_PATH': leanPath},
+    launcher: launcher,
   );
   if (r.exitCode != 0) {
     throw CertificateExportError(

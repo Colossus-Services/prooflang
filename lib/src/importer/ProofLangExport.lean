@@ -5,15 +5,17 @@ Please refer to the LICENSE and AUTHORS files for details.
 
 ProofLang's Lean-side exporter (`doc/lean_backend.md` §6.1).
 
-Loads a compiled Lean module and prints declarations as JSON, with their
+Reads a compiled Lean module and writes declarations as JSON, with their
 types as elaborated `Expr` trees. ProofLang imports from these trees rather
 than parsing Lean source: Lean's syntax is extensible (Mathlib defines new
 notation constantly), but every declaration ends up as an `Expr`.
 
-Usage, inside a Lake workspace that can import the module:
+ProofLang compiles this file and calls `exportTo` from one that imports it and
+the module. By hand, inside a Lake workspace that can import the module (more
+memory, the same output):
 
-    lake env lean --run ProofLangExport.lean [--values] <Module> <decl>...
-    lake env lean --run ProofLangExport.lean [--values] <Module> --all
+    lake env lean --run ProofLangExport.lean <out> [--values] <Module> <decl>...
+    lake env lean --run ProofLangExport.lean <out> [--values] <Module> --all
 
 `--values` also exports definition bodies (the requested definitions', and
 the small ones of the constants they mention). Theorem proofs are never
@@ -552,21 +554,18 @@ def moduleDecls (env : Environment) (m : Name) : Array Name := Id.run do
     | _ => pure ()
   return out.qsort (·.toString < ·.toString)
 
-end ProofLangExport
+/-- Writes the export of a module of [env] to the file [out], as JSON. [args] is
+`[--values] <Module> <decl>...` or `[--values] <Module> --all`.
 
-open ProofLangExport in
--- `unsafe` (since ProofLang 0.88.0) for `enableInitializersExecution`.
-unsafe def main (args : List String) : IO UInt32 := do
+[env] is the environment of the Lean file that calls this, which imports the
+module (since ProofLang 0.150.1, `lib/src/process/lean_script.dart`): `main`,
+which loads the module beside the `Lean` this file imports, takes 2 GB where
+that takes 0.3 GB. -/
+def exportTo (env : Environment) (out : System.FilePath) (args : List String) :
+    IO Unit := do
   let withValues := args.contains "--values"
   match args.filter (· != "--values") with
   | modName :: requested =>
-    initSearchPath (← findSysroot)
-    -- With `--values`, the environment extensions' state too (since
-    -- ProofLang 0.88.0): generating equation lemmas (`equationArms`, run
-    -- only then) reads the matchers'. Loading it needs the initializers.
-    if withValues then enableInitializersExecution
-    let env ← importModules #[{ module := modName.toName }] {} (trustLevel := 1024)
-      (loadExts := withValues)
     let declNames :=
       if requested == ["--all"] then
         (moduleDecls env modName.toName).toList.map (·.toString)
@@ -576,8 +575,7 @@ unsafe def main (args : List String) : IO UInt32 := do
     for d in declNames do
       match env.find? d.toName with
       | none =>
-        IO.eprintln s!"unknown declaration: {d}"
-        return 1
+        throw (IO.userError s!"unknown declaration: {d}")
       | some c =>
         let c ← withProjectionsAsApps env c
         let mut j := declToJson env withValues c
@@ -640,12 +638,32 @@ unsafe def main (args : List String) : IO UInt32 := do
           if let some arms ← runMeta env c.name (equationArms c) then
             j := j.setObjValAs! "equations" arms
         constants := constants.push j
-    IO.println (Json.mkObj [
+    IO.FS.writeFile out (Json.mkObj [
       ("version", toJson (1 : Nat)),
       ("module", toJson modName),
       ("declarations", Json.arr decls),
       ("constants", Json.arr constants)]).compress
+  | [] => throw (IO.userError "no module to export")
+
+end ProofLangExport
+
+-- For a module that cannot be imported beside `Lean` (`exportTo`), and by hand.
+-- `unsafe` (since ProofLang 0.88.0) for `enableInitializersExecution`.
+unsafe def main (args : List String) : IO UInt32 := do
+  match args with
+  | out :: rest =>
+    let some modName := rest.find? (· != "--values")
+      | IO.eprintln "no module to export"
+        return 64
+    initSearchPath (← findSysroot)
+    -- The environment extensions' state too (since ProofLang 0.88.0):
+    -- generating equation lemmas (`equationArms`) reads the matchers'. Loading
+    -- it needs the initializers.
+    enableInitializersExecution
+    let env ← importModules #[{ module := modName.toName }] {} (trustLevel := 1024)
+      (loadExts := true)
+    ProofLangExport.exportTo env out rest
     return 0
   | [] =>
-    IO.eprintln "usage: lean --run ProofLangExport.lean [--values] <Module> <decl>..."
+    IO.eprintln "usage: lean --run ProofLangExport.lean <out> [--values] <Module> <decl>..."
     return 64

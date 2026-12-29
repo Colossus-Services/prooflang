@@ -1,3 +1,17 @@
+## 0.150.1
+
+Less memory for Lean where ProofLang reads compiled modules. What is imported and
+certified does not change.
+
+- **`import-lean` takes 0.3 to 0.9 GB in Lean, not about 2 GB.** The program that
+  exports a module loaded it beside its own copy of `Lean`, so what both need was
+  in memory twice. It is now compiled first, and called from a Lean file that
+  imports it and the module. `lake` no longer waits beside it. An import may take
+  about half a second longer.
+- **Certificates take 0.3 to 0.5 GB, not 1.7 GB**, in the same way.
+- A module that declares a name `Lean` has too cannot share its environment: it is
+  read as before, with the memory of before.
+
 ## 0.150.0
 
 Category theory with 41% fewer refusals in the modules imported before, and

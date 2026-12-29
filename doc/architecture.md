@@ -92,7 +92,7 @@ and splitting before the interfaces settle would only add version churn.
 | `types/` | types | metavariables, unification, the independent `IrValidator` | ir |
 | `semantics/` | semantics, elaborator | project config, module loading, name resolution, elaboration to IR, obligations | source, diagnostics, ast, syntax, ir, std, types |
 | `proof/` | proof | proof planning: tactic pass-through, direct resolution, the `automatic` portfolio (search: Phase 5) | ir, diagnostics, source |
-| `process/` | — | how `lean` and `lake` are started, at a lower priority with `--nice` (since 0.150.0) | — |
+| `process/` | — | how `lean` and `lake` are started, at a lower priority with `--nice` (since 0.150.0); how ProofLang's Lean programs read compiled modules (since 0.150.1) | — |
 | `lean/` | lean, exporter | Lean codegen, source maps, Lake project writer, `lean` driver, build cache, verification rules and records | ir, std, proof, diagnostics, source, process |
 | `importer/` *(Phase 4)* | importer | Lean → IR → ProofLang | source, diagnostics, ast, syntax, ir, std, process |
 | `cli/` | cli | the `prooflang` commands | everything |

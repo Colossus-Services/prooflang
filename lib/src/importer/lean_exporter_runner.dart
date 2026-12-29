@@ -6,7 +6,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:path/path.dart' as p;
+
 import '../process/lean_launcher.dart';
+import '../process/lean_script.dart';
 import 'lean_export.dart';
 
 /// A failure to run the Lean-side exporter (as opposed to a declaration the
@@ -36,38 +39,56 @@ Future<LeanExport> runLeanExporter({
   if (script == null) {
     throw LeanExportError('cannot locate ProofLangExport.lean in the package');
   }
-  final ProcessResult r;
+  // The output goes through a file: Lean's messages have standard output.
+  final folder = Directory.systemTemp.createTempSync('prooflang_export_');
   try {
+    final output = File(p.join(folder.path, 'export.json'));
+    final arguments = [if (values) '--values', module, ...declarations];
     // Run *inside* the workspace: elan picks the Lean version from the
     // `lean-toolchain` file in the working directory, so running from
     // anywhere else would depend on (or fail without) a default toolchain.
-    r = await launcher.run('lake', [
-      'env',
-      'lean',
-      '--run',
-      script.toFilePath(),
-      if (values) '--values',
-      module,
-      ...declarations,
-    ], workingDirectory: workspace);
-  } on ProcessException {
+    final path = _succeeded(
+      await launcher.run('lake', [
+        'env',
+        'printenv',
+        'LEAN_PATH',
+      ], workingDirectory: workspace),
+    );
+    _succeeded(
+      await runLeanScript(
+        script: script.toFilePath(),
+        modules: [module],
+        call:
+            'ProofLangExport.exportTo (← Lean.getEnv) '
+            '${jsonEncode(output.path)} ${leanStrings(arguments)}',
+        mainArguments: [output.path, ...arguments],
+        leanPath: path.trim(),
+        workingDirectory: workspace,
+        launcher: launcher,
+      ),
+    );
+    if (!output.existsSync()) {
+      throw LeanExportError('the Lean exporter wrote no JSON');
+    }
+    return LeanExport.fromJson(
+      jsonDecode(output.readAsStringSync()) as Map<String, Object?>,
+    );
+  } on ProcessException catch (e) {
     throw LeanExportError(
-      "'lake' was not found on PATH; install Lean with elan "
+      "'${e.executable}' was not found on PATH; install Lean with elan "
       '(https://lean-lang.org/install)',
     );
+  } finally {
+    folder.deleteSync(recursive: true);
   }
-  if (r.exitCode != 0) {
-    throw LeanExportError(
-      'the Lean exporter failed (exit ${r.exitCode}):\n'
-      '${(r.stderr as String).trim()}${(r.stdout as String).trim()}',
-    );
-  }
-  final lines = const LineSplitter()
-      .convert(r.stdout as String)
-      .where((l) => l.trim().startsWith('{'))
-      .toList();
-  if (lines.isEmpty) {
-    throw LeanExportError('the Lean exporter printed no JSON:\n${r.stdout}');
-  }
-  return LeanExport.fromJson(jsonDecode(lines.last) as Map<String, Object?>);
+}
+
+/// What the process of [r] printed, or a [LeanExportError] when it failed. For
+/// each of [runLeanExporter]'s processes.
+String _succeeded(ProcessResult r) {
+  if (r.exitCode == 0) return r.stdout as String;
+  throw LeanExportError(
+    'the Lean exporter failed (exit ${r.exitCode}):\n'
+    '${(r.stderr as String).trim()}${(r.stdout as String).trim()}',
+  );
 }

@@ -269,12 +269,52 @@ partial def write (c : ConstantInfo) : M Unit := do
 
 end
 
+/-- The constants of [env] that [requested] names. A `?name` is optional (since
+0.62.0: a mutual group's members, exported for offline linking): skipped when
+the environment lacks it (its module did not compile), not an error. For
+`certify` and `main`. -/
+def rootsOf (env : Environment) (requested : List String) : List Name :=
+  requested.filterMap fun s =>
+    if s.startsWith "?" then
+      let n := (s.drop 1).toName
+      if env.contains n then some n else none
+    else some s.toName
+
+/-- Writes to [outFile] the certificate of [roots], with all they depend on in
+[env]; with [pins], the statements only. For `certify` and `main`. -/
+def writeCertificate (env : Environment) (outFile : System.FilePath)
+    (roots : List Name) (pins : Bool) : IO Unit := do
+  -- Every root must exist before anything is written: a failure halfway
+  -- would leave a truncated certificate in place of the old one.
+  for r in roots do
+    unless env.contains r do
+      throw (IO.userError s!"unknown constant {r}")
+  IO.FS.withFile outFile .write fun h => do
+    let stream := IO.FS.Stream.ofHandle h
+    stream.putStrLn "PLCERT 1"
+    let run : M Unit := do
+      for r in roots do
+        decl env r
+        if !pins then emit s!"R {← name r}"
+    let _ ← run.run { out := stream, pins := pins }
+
+/-- Writes the certificate of the constants [requested] to [outFile], from
+[env]: the environment of the Lean file that calls this, which imports their
+modules (since 0.150.1, `lib/src/process/lean_script.dart`). `main`, which loads
+them beside the `Lean` this file imports, takes 1.7 GB where that takes
+0.3 GB. -/
+def certify (env : Environment) (outFile : System.FilePath)
+    (requested : List String) : IO Unit :=
+  writeCertificate env outFile (rootsOf env requested) false
+
 end ProofLangCertify
 
 open ProofLangCertify in
+-- The entry point of the tools that make ProofLang's snapshots and pins, and of
+-- a build whose modules cannot be imported beside `Lean` (`certify`).
 -- `unsafe` for `enableInitializersExecution` (elaborating a `.lean` file
--- that imports Mathlib). This is the exporter's own entry point; what it
--- writes is still re-checked by ProofLang's kernel.
+-- that imports Mathlib); what this writes is still re-checked by ProofLang's
+-- kernel.
 unsafe def main (args : List String) : IO UInt32 := do
   let pins := args.contains "--pins"
   match args.filter (· != "--pins") with
@@ -316,28 +356,8 @@ unsafe def main (args : List String) : IO UInt32 := do
           | .thmInfo _ => none
           | _ => if c.isUnsafe then none else some n).toArray.qsort
             (·.toString < ·.toString) |>.toList
-      -- A `?name` is optional (since 0.62.0: a mutual group's members,
-      -- exported for offline linking): skipped when the environment
-      -- lacks it (its module did not compile), not an error.
-      else requested.filterMap fun s =>
-        if s.startsWith "?" then
-          let n := (s.drop 1).toName
-          if env.contains n then some n else none
-        else some s.toName
-    -- Every root must exist before anything is written: a failure halfway
-    -- would leave a truncated certificate in place of the old one.
-    for r in roots do
-      unless env.contains r do
-        IO.eprintln s!"unknown constant {r}"
-        return 1
-    IO.FS.withFile outFile .write fun h => do
-      let stream := IO.FS.Stream.ofHandle h
-      stream.putStrLn "PLCERT 1"
-      let run : M Unit := do
-        for r in roots do
-          decl env r
-          if !pins then emit s!"R {← name r}"
-      let _ ← run.run { out := stream, pins := pins }
+      else rootsOf env requested
+    writeCertificate env outFile roots pins
     return 0
   | [] =>
     IO.eprintln "usage: lean --run ProofLangCertify.lean [--pins] <out> (<Module>... | <File.lean>) -- <decl>..."
