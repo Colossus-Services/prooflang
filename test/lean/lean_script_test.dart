@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:prooflang/src/lean/toolchain.dart';
 import 'package:prooflang/src/process/lean_script.dart';
 import 'package:test/test.dart';
 
@@ -23,6 +24,10 @@ void main() {
   setUp(() {
     folder = Directory.systemTemp.createTempSync('lean_script_test_');
     output = File(p.join(folder.path, 'out.txt'));
+    // Lean runs in [folder]: this file picks its version, as CI installs no
+    // default one.
+    File(p.join(folder.path, 'lean-toolchain'))
+        .writeAsStringSync('${LeanToolchain.lean}\n');
     // Writes how it was started, and whether it finds the constant it is given.
     File(p.join(folder.path, 'Script.lean')).writeAsStringSync('''
 import Lean
