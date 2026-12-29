@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../process/lean_launcher.dart';
 import 'lean_codegen.dart';
 import 'lean_messages.dart';
 import 'lean_project.dart';
@@ -25,7 +26,14 @@ final class LeanDriver {
   final String projectDir;
   final Duration timeout;
 
-  LeanDriver(this.projectDir, {this.timeout = const Duration(minutes: 10)});
+  /// Starts the `lake` and `lean` processes.
+  final LeanLauncher launcher;
+
+  LeanDriver(
+    this.projectDir, {
+    this.timeout = const Duration(minutes: 10),
+    this.launcher = const LeanLauncher(),
+  });
 
   String? _leanPathResolved;
 
@@ -35,7 +43,7 @@ final class LeanDriver {
     if (_leanPathResolved != null) return _leanPathResolved!;
     final ProcessResult r;
     try {
-      r = await Process.run('lake', [
+      r = await launcher.run('lake', [
         'env',
         'printenv',
         'LEAN_PATH',
@@ -77,7 +85,7 @@ final class LeanDriver {
     }
     olean.parent.createSync(recursive: true);
 
-    final process = await Process.start(
+    final process = await launcher.start(
       'lean',
       ['--json', '-o', olean.path, '-i', ilean.path, m.path],
       workingDirectory: projectDir,

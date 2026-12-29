@@ -9,6 +9,7 @@ import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../process/lean_launcher.dart';
 import 'lean_codegen.dart';
 import 'toolchain.dart';
 import 'verification.dart';
@@ -132,6 +133,7 @@ Future<int> exportCertificate({
   required List<VerificationRecord> records,
   required Map<String, String> scriptsUsed,
   List<String> alsoExport = const [],
+  LeanLauncher launcher = const LeanLauncher(),
 }) async {
   final verified = [
     for (final r in records)
@@ -150,7 +152,7 @@ Future<int> exportCertificate({
     for (final o in outputs)
       if (o.proofLangModule.isNotEmpty) o.leanModule,
   ];
-  final r = await Process.run(
+  final r = await launcher.run(
     'lean',
     [
       '--run',

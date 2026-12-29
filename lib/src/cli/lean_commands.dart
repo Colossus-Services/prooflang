@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
 import '../diagnostics/diagnostic.dart';
@@ -18,6 +19,7 @@ import '../lean/lean_names.dart';
 import '../lean/lean_project.dart';
 import '../lean/mathlib_locator.dart';
 import '../lean/verification.dart';
+import '../process/lean_launcher.dart';
 import '../proof/proof_planner.dart';
 import '../semantics/compilation.dart';
 import '../source/source_file.dart';
@@ -40,6 +42,11 @@ MathlibLocator hostMathlibLocator() => MathlibLocator(
   home: Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'],
   exists: (path) => Directory(path).existsSync(),
 );
+
+/// How [command] starts Lean: at a lower priority with the command line's
+/// `--nice` (since 0.150.0).
+LeanLauncher leanLauncherFor(Command<bool> command) =>
+    LeanLauncher(nice: command.globalResults?.flag('nice') ?? false);
 
 /// Where a project's generated Lake project and verification records live.
 String leanOutputDir(String root) => p.join(root, 'generated', 'lean');
@@ -140,6 +147,7 @@ abstract base class _LeanCommand extends SourceCommand {
       searchScriptsFrom: searchScriptsFrom,
       explain: explain,
       incremental: incremental,
+      launcher: leanLauncherFor(this),
     ),
   );
 }

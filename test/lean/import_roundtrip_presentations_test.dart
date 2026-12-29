@@ -42,9 +42,9 @@ void main() {
     'Mathlib.LinearAlgebra.Matrix.Block': (theorems: 52, definitions: 1),
     // 1 refused.
     'Mathlib.LinearAlgebra.Matrix.PosDef': (theorems: 93, definitions: 3),
-    // 2 refused.
+    // 74 before 0.150.0.
     'Mathlib.LinearAlgebra.PiTensorProduct.Basic': (
-      theorems: 74,
+      theorems: 76,
       definitions: 4,
     ),
     'Mathlib.LinearAlgebra.SesquilinearForm.Basic': (

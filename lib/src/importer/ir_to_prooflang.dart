@@ -609,10 +609,11 @@ final class ImportPrinter {
     _Scope scope,
   ) {
     final declared = scope.declaredType(ref);
-    if (declared == null ||
-        !scope.namesImplicits(ref) ||
-        _motiveOf(ref, scope) != null) {
+    if (declared == null || !scope.namesImplicits(ref)) {
       return _unfixedAfterExplicit(ref, args, scope);
+    }
+    if (_motiveOf(ref, scope) case final motive?) {
+      return _untoldByMotive(declared, motive, args);
     }
     final names = <String>{};
     final positions = <int>{};
@@ -627,6 +628,43 @@ final class ImportPrinter {
       t = t.body;
     }
     return positions;
+  }
+
+  /// The positions of the implicit [args] of an eliminator of type [declared]
+  /// that its first explicit argument is stated at, and its motive (at
+  /// [motive]) does not tell (since 0.150.0): `a` of `Eq.ndrec {α} {a} {motive
+  /// : α → Sort u} (m : motive a) {b} (h : a = b)`. `m` is read before `h`,
+  /// so at `motive ?a`, which no type of `m`'s meets. `Eq.rec`'s motive has
+  /// `a` in its own type. Empty when two parameters share a name. For
+  /// [_implicitsToName].
+  static Set<int> _untoldByMotive(
+    IrTerm declared,
+    int motive,
+    List<IrTerm> args,
+  ) {
+    final binders = <IrBinder>[];
+    var t = declared;
+    while (t is IrPi && binders.length < args.length) {
+      binders.add(t.binder);
+      t = t.body;
+    }
+    if ({for (final b in binders) b.name}.length != binders.length) {
+      return const {};
+    }
+    final first = binders.indexWhere((b) => b.info == BinderInfo.explicit);
+    if (first < 0 || motive >= binders.length) return const {};
+    // Whether the type of binder [of] mentions the earlier binder [i].
+    bool mentions(int of, int i) =>
+        i < of && hasLooseBVar(binders[of].type, of - 1 - i);
+    return {
+      for (var i = 0; i < first; i++)
+        if (i != motive &&
+            binders[i].info != BinderInfo.instance &&
+            args[i] is! IrHole &&
+            mentions(first, i) &&
+            !mentions(motive, i))
+          i,
+    };
   }
 
   /// [type] with the instance binders [args] give a value (not a hole), and
@@ -1007,10 +1045,17 @@ final class ImportPrinter {
         }
         return call;
       case IrBinary(:final op, :final left, :final right):
+        final printedLeft = _expr(left, scope);
         return BinaryExpr(
           _s,
           _binaryOp(op),
-          _expr(left, scope),
+          // `(0: ℕ) < 2` (since 0.150.0): a relation of numerals alone, which
+          // read back as real numbers' (`Fin 2`'s `0 < 2`, in a `match`).
+          op.opClass == IrOpClass.relation &&
+                  _isNaturalNumeral(left) &&
+                  _isNaturalNumeral(right)
+              ? AscriptionExpr(_s, printedLeft, NameExpr(_s, 'ℕ'))
+              : printedLeft,
           _expr(right, scope),
         );
       case IrUnary(op: IrUnaryOp.not, :final operand):
@@ -1748,6 +1793,17 @@ final class ImportPrinter {
 
   static bool _isNat(IrTerm type) =>
       type is IrConst && type.ref == Prelude.nat.ref;
+
+  /// Whether [t] is a natural number written in numerals alone (`2`, `0 + 1`),
+  /// which printed bare says nothing of its type. For [_expr]'s relations.
+  static bool _isNaturalNumeral(IrTerm t) => switch (t) {
+    IrNatLit(:final type) => _isNat(type),
+    IrBinary(:final op, :final left, :final right) =>
+      op.opClass == IrOpClass.arithmetic &&
+          _isNaturalNumeral(left) &&
+          _isNaturalNumeral(right),
+    _ => false,
+  };
 
   /// A quantifier, with the readability rewrites described on the class.
   Expr _quantifier(IrQuant q, _Scope scope) {

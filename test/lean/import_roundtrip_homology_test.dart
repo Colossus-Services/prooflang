@@ -47,46 +47,46 @@ void main() {
     'Mathlib.CategoryTheory.EqToHom': (theorems: 60, definitions: 0),
     'Mathlib.CategoryTheory.IsConnected': (theorems: 60, definitions: 1),
     'Mathlib.CategoryTheory.Limits.Opposites': (theorems: 100, definitions: 8),
-    // 58 refused.
+    // 24 refused. 144 before 0.150.0.
     'Mathlib.CategoryTheory.Limits.Shapes.BinaryBiproducts': (
-      theorems: 144,
-      definitions: 22,
+      theorems: 173,
+      definitions: 25,
     ),
-    // 7 refused.
+    // 4 refused. 33 before 0.150.0.
     'Mathlib.CategoryTheory.Limits.Types.Coproducts': (
-      theorems: 33,
-      definitions: 3,
+      theorems: 35,
+      definitions: 4,
     ),
-    // 12 refused.
+    // None refused. 39 before 0.150.0.
     'Mathlib.CategoryTheory.Localization.Predicate': (
-      theorems: 39,
-      definitions: 14,
+      theorems: 48,
+      definitions: 15,
     ),
-    // 28 refused.
+    // 7 refused. 88 before 0.150.0.
     'Mathlib.CategoryTheory.MorphismProperty.Basic': (
-      theorems: 88,
-      definitions: 14,
+      theorems: 109,
+      definitions: 13,
     ),
-    // 119 refused.
+    // 41 refused. 86 before 0.150.0.
     'Mathlib.CategoryTheory.MorphismProperty.Comma': (
-      theorems: 86,
-      definitions: 9,
+      theorems: 138,
+      definitions: 17,
     ),
-    // 12 refused.
+    // 5 refused. 36 before 0.150.0.
     'Mathlib.CategoryTheory.ObjectProperty.ColimitsOfShape': (
-      theorems: 36,
+      theorems: 40,
       definitions: 1,
     ),
     // 1 refused.
     'Mathlib.CategoryTheory.Presentable.Basic': (theorems: 40, definitions: 0),
     // 1 refused.
     'Mathlib.CategoryTheory.ShrinkYoneda': (theorems: 66, definitions: 0),
-    // 23 refused.
-    'Mathlib.CategoryTheory.Sites.Sheaf': (theorems: 31, definitions: 8),
+    // 22 refused.
+    'Mathlib.CategoryTheory.Sites.Sheaf': (theorems: 31, definitions: 9),
     // 9 refused.
     'Mathlib.CategoryTheory.Subobject.Basic': (theorems: 95, definitions: 19),
-    // 14 refused.
-    'Mathlib.CategoryTheory.Subobject.Lattice': (theorems: 60, definitions: 7),
+    // 13 refused. 60 before 0.150.0.
+    'Mathlib.CategoryTheory.Subobject.Lattice': (theorems: 61, definitions: 7),
     // 45 refused.
     'Mathlib.Topology.Sheaves.Stalks': (theorems: 26, definitions: 2),
   });

@@ -262,6 +262,20 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   - (Since 0.149.0) Two applications of constants are compared argument by
     argument, never without their last ones, which spent the unfolding budget on
     comparisons that could not succeed: `(F ⋙ G).op` is now `F.op ⋙ G.op`.
+  - (Since 0.150.0) *Cases*: what Lean makes of a definition by cases, a type's
+    `casesOn` or a constant `f.match_1` of a `match`, reduces at a value one of
+    its cases has the form of: `Shape.casesOn Shape.first a b` is `a`. The cases
+    are read off the extern's type, so none is declared. The first that fits is
+    taken, as in Lean, and only once each before it is ruled out: a value that
+    may still have an earlier form (a variable, or a constant no case names)
+    keeps the whole as it is. Values at `ℕ` are zero or a successor, and those
+    of `Fin n` are the numerals below `n`.
+  - (Since 0.150.0) *Compositions*: `(f ∘ g) x` is `f (g x)`. Those of functors
+    associate, and `(F ⋙ G).map f` is `G.map (F.map f)`.
+  - (Since 0.150.0) *A natural transformation* is the one of its components, as
+    a functor is that of its parts. An arrow of a discrete category is the
+    equation of its ends (`Discrete.Hom`), and one that Mathlib names after its
+    objects' type with `Morphism` is that structure (`BiconeMorphism`).
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

@@ -407,7 +407,119 @@ extern OpFunctor({C: Type(u₁)}, a: Category.{v₁, u₁}(C), {D: Type(u₂)}, 
       });
     });
 
+    group('compositions of functors (0.150.0)', () {
+      const locals =
+          'A: Type(u₁), a: Category.{v₁, u₁}(A), B: Type(u₂), '
+          'b: Category.{v₂, u₂}(B), C: Type(u₃), c: Category.{v₃, u₃}(C), '
+          'D: Type(u₄), d: Category.{v₄, u₄}(D), F: Functor(A, B), '
+          'G: Functor(B, C), H: Functor(C, D), K: Functor(C, D)';
+
+      // `Composed` does not say what it unfolds to, `Then` does.
+      for (final then in ['Composed', 'Then']) {
+        test('$then: associate', () {
+          Compilation composites(String last) => meeting(
+            '$then($then(F, G), H)',
+            '$then(F, $then(G, $last))',
+            type: 'Functor(A, D)',
+            locals: locals,
+          );
+          expectClean(composites('H'));
+          expect(errorCodes(composites('K')), contains('PL3001'));
+        });
+
+        test("$then: an arrow's image is the images'", () {
+          Compilation images(String second) => meeting(
+            'Map($then(G, H), f)',
+            'Map($second, Map(G, f))',
+            type: 'Hom(Obj(H, Obj(G, X)), Obj(H, Obj(G, Y)))',
+            locals: '$locals, X: B, Y: B, f: Hom(X, Y), M: Functor(C, D)',
+          );
+          expectClean(images('H'));
+          expect(errorCodes(images('K')), contains('PL3001'));
+        });
+      }
+    });
+
+    test('a natural transformation is its components (0.150.0)', () {
+      const locals =
+          "C: Type(u₁), a: Category.{v₁, u₁}(C), D: Type(u₂), "
+          "a': Category.{v₂, u₂}(D), F: Functor(C, D), G: Functor(C, D), "
+          'α: NatTrans(F, G), β: NatTrans(F, G), '
+          'n: (∀ ⦃X: C⦄: ∀ ⦃Y: C⦄: ∀ f: Hom(X, Y): '
+          'Comp(Map(F, f), App(α, Y)) = Comp(App(α, X), Map(G, f)))';
+      Compilation transformations(String expected) => meeting(
+        'NatTransMk((λ X: C ↦ App(α, X)), n)',
+        expected,
+        type: 'NatTrans(F, G)',
+        locals: locals,
+      );
+      expectClean(transformations('α'));
+      expect(errorCodes(transformations('β')), contains('PL3001'));
+    });
+
+    test('an arrow of a discrete category is an equation (0.150.0)', () {
+      const discrete = '''
+extern Discrete(α: Type(u₁)) → Type(u₁) = CategoryTheory.Discrete
+
+extern DiscreteMk({α: Type(u₁)}, as: α) → Discrete(α) = CategoryTheory.Discrete.mk
+
+extern As({α: Type(u₁)}, self: Discrete(α)) → α = CategoryTheory.Discrete.as projects field 1 of DiscreteMk
+
+extern discrete(α: Type(u₁)) → Category.{u₁, u₁}(Discrete(α)) = CategoryTheory.discreteCategory
+
+extern Equation({α: Type(u₁)}, a: α, b: α) → Type(u₁) = CategoryTheory.Discrete.Hom
+''';
+      Compilation equations(String last, {String local = ''}) => compileOne(
+        '$categories\n${discrete}theorem t(A: Type(u)$local, '
+        'x: Discrete(A), y: Discrete(A), z: Discrete(A), f: Hom(x, y), '
+        'k: (e: Equation(As(x), As($last))) → ℕ): k(f) = 0\n',
+      );
+      expectClean(equations('y'));
+      expect(errorCodes(equations('z')), contains('PL3001'));
+      // Under a local category it is another arrow.
+      expect(
+        errorCodes(equations('y', local: ', c: Category(Discrete(A))')),
+        contains('PL3001'),
+      );
+    });
+
+    test(
+      "an arrow is what Mathlib names after its objects' type (0.150.0)",
+      () {
+        // `Bicone`'s arrows are `BiconeMorphism`, unless a local category says
+        // otherwise.
+        Compilation bicones(String local) => compileOne('''
+$categories
+extern Bicone → Type = CategoryTheory.Limits.Bicone
+
+extern Morphism(a: Bicone, b: Bicone) → Type = CategoryTheory.Limits.BiconeMorphism
+
+theorem t(${local}x: Bicone, y: Bicone, f: Hom(x, y), k: (e: Morphism(x, y)) → ℕ): k(f) = 0
+''');
+        expectClean(bicones(''));
+        expect(
+          errorCodes(bicones('c: Category.{0, 0}(Bicone), ')),
+          contains('PL3001'),
+        );
+      },
+    );
+
     group('pairs', () {
+      test('a component of one that unfolds to a pair (0.150.0)', () {
+        const swap =
+            'extern Pair({α: Type(u)}, {β: Type(v)}, fst: α, snd: β) → α × β = '
+            'Prod.mk\n'
+            'extern Swap({α: Type(u)}, {β: Type(v)}, p: α × β) → β × α = '
+            'Prod.swap unfolds to Pair(p.2, p.1)\n';
+        Compilation components(String expected) => compileOne(
+          '$categories\n${swap}theorem t(A: Type(u), B: Type(v), x: A × B, '
+          'P: (z: B) → Type, h: P(Swap(x).1), y: B, '
+          'k: (p: P($expected)) → ℕ): k(h) = 0\n',
+        );
+        expectClean(components('x.2'));
+        expect(errorCodes(components('y')), contains('PL3001'));
+      });
+
       Compilation pairs(String given, String expected) => meeting(
         given,
         expected,

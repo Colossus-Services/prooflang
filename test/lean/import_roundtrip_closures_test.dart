@@ -17,8 +17,8 @@ void main() {
   roundTripSuite(const {
     'Mathlib.Basic.NNReal.Basic': (theorems: 52, definitions: 0),
     'Mathlib.Data.EReal.Inv': (theorems: 85, definitions: 0),
-    // 3 refused.
-    'Mathlib.Data.Fin.VecNotation': (theorems: 45, definitions: 6),
+    // 1 refused. 45 before 0.150.0.
+    'Mathlib.Data.Fin.VecNotation': (theorems: 47, definitions: 6),
     'Mathlib.Data.Finset.Defs': (theorems: 64, definitions: 2),
     'Mathlib.Data.Finset.Sort': (theorems: 45, definitions: 3),
     'Mathlib.Data.Finsupp.Order': (theorems: 48, definitions: 1),
@@ -29,10 +29,10 @@ void main() {
     'Mathlib.Data.Nat.Find': (theorems: 32, definitions: 1),
     'Mathlib.Data.Rat.Floor': (theorems: 31, definitions: 0),
     'Mathlib.Data.Set.Operations': (theorems: 52, definitions: 20),
-    // 1 refused: `piecewise_comp`, at an instance given by hand.
-    'Mathlib.Data.Set.Piecewise': (theorems: 31, definitions: 0),
-    // 4 refused.
-    'Mathlib.Data.Subtype': (theorems: 39, definitions: 2),
+    // 31 before 0.150.0: `piecewise_comp` is at an instance given by hand.
+    'Mathlib.Data.Set.Piecewise': (theorems: 32, definitions: 0),
+    // 3 refused. 39 before 0.150.0.
+    'Mathlib.Data.Subtype': (theorems: 40, definitions: 2),
     'Mathlib.Logic.Encodable.Basic': (theorems: 55, definitions: 15),
     'Mathlib.Order.Closure': (theorems: 93, definitions: 6),
     'Mathlib.Order.CompleteLattice.Finset': (theorems: 46, definitions: 0),

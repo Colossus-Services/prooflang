@@ -150,6 +150,19 @@ in order:
 - `noncomputable section`, then `namespace <Module>` with the declarations
 - the audit block
 
+**How Lean is started** (since 0.150.0 in one place,
+`lib/src/process/lean_launcher.dart`):
+- `import-lean` runs `lake env lean --run ProofLangExport.lean …` in the shared
+  Mathlib workspace. `build` and `verify` run one `lean --json -o … -i …` for each
+  module in the generated project, with the `LEAN_PATH` that `lake env` gives.
+- The global option `--nice` starts them through POSIX `nice -n 10`, which the
+  processes they start inherit. `nice` replaces itself with the command, so exit
+  codes and the time limit work as without it. Only Lean gets the lower
+  priority, not ProofLang's own process.
+- Where there is no `nice` program (Windows), `--nice` prints a warning and Lean
+  runs at the usual priority. It never changes a result, so the build cache does
+  not record it.
+
 Specific choices:
 - **Instance laws are separate theorems** (`theorem Inst.law : goal := …`),
   which the instance refers to (`law := Inst.law`). This gives one audit
@@ -451,7 +464,9 @@ The steps:
      hole of a statement it is to prove, but does those of an ascription. Since
      0.149.0 `_` is also tried where the proof does read back but the unfolding
      that cites it does not (`Functor.mapMon`, given a `∀` where a Π is
-     expected), after naming the unfolding's implicit arguments.
+     expected), after naming the unfolding's implicit arguments. Since 0.150.0,
+     where that does not help, only the laws of the structure written out become
+     `_`, and a proof inside its data stays (`Sieve.functor`).
    - **What an unfolding needs** (since 0.149.0). An extern of category theory
      may unfold to a definition no declaration mentions, which is then imported
      too, when that definition gives a structure: `coyoneda` is `yoneda.flip`,
@@ -486,6 +501,30 @@ The steps:
      `((shortComplexFunctor C c i).obj K).HasHomology`) keeps those as the Lean
      constants they are, externs that unfold: a local instance of it is none at
      a copy of the functor.
+   - **Definitions by cases** (since 0.150.0) of category theory unfold.
+     `parallelPairObj` is a `match`, which Lean compiles to a constant of its
+     own (`f.match_1`) over the type's `casesOn`: that constant is written out,
+     so the unfolding is a `casesOn`, which the checker reduces
+     (`type_system.md` §4). One whose cases carry equations stays a constant.
+     The generated Lean of a module that has either sets `smartUnfolding
+     false`, as Lean otherwise compares no `match` on a variable with the
+     `casesOn` it stands for, and states every argument it knows in the cases,
+     whose expected type is the motive at a pattern. The kernel checks the
+     result all the same.
+   - **Instances only unfolding finds** (since 0.150.0) are stated or named, as
+     Lean's search unfolds no definition to compare two types: one at a
+     definition of the module (`exact Mathlib.t n h`, where `h` is of a type
+     that mentions it, and in the check of an extern), a member of a family
+     taken at an index of another type, and one at a field of a definition, also
+     where a structure literal starts from it (`{ d with … }`).
+   - **Types a synonym hides** (since 0.150.0). A result an instance is of, and
+     a λ into a type synonym, state their own type where another is expected:
+     `(ZeroHom.toFun f : A → Additive M)` at `A → M`, which has no zero there. A
+     family given as a composition is written out where an instance is of it
+     (`@biproduct.desc J (F.obj ∘ f) …`), as Lean solves it as a λ.
+   - **What an import names** (since 0.150.0): also the implicit arguments that
+     the first explicit one of an eliminator needs (`EqNdrec{a := a, …}(…)`),
+     and the type of a relation between numerals of `ℕ` alone, `(0: ℕ) < 2`.
    - **Metaprograms** (since 0.147.0). A `meta def` builds Lean's own syntax
      (`Matrix.mkLiteralQ`) and states no mathematics: `--all` leaves it out, as
      it does notation and macros.

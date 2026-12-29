@@ -235,6 +235,12 @@ final class _ModuleWriter {
     if (_mentionsInternalConstructor()) {
       _line('set_option linter.internalConstructors false');
     }
+    // Lean compares no `match` on a variable with the `casesOn` it stands for,
+    // as "smart unfolding" keeps it closed (since 0.150.0). It changes what
+    // elaboration tries, not what the kernel accepts.
+    if (_mentionsCaseAnalysis()) {
+      _line('set_option smartUnfolding false');
+    }
     _line();
     _line('noncomputable section');
     if (needsClassical) _line('open Classical');
@@ -855,7 +861,8 @@ final class _ModuleWriter {
           // (since 0.143.0, [_hidesInstance]).
           final explicitForm =
               _externHasUndeterminedImplicit(params, type) ||
-              _hidesInstance(params);
+              _hidesInstance(params) ||
+              d.leanModule != null && _hasInstanceAtOwnDefinition(params);
           final args = [
             for (var i = 0; i < params.length; i++)
               if (explicitForm ||
@@ -983,6 +990,22 @@ final class _ModuleWriter {
               t is IrConst && isInternal(gen.externOf(t.ref)?.leanName ?? ''),
         );
   }
+
+  /// Whether [ref] is Lean's constant that tells the cases of an inductive
+  /// type apart, or one a `match` compiled to (since 0.150.0):
+  /// `WalkingPair.casesOn`, `multispan.match_1`. For [_mentionsCaseAnalysis]
+  /// and the arguments [_term] writes.
+  bool _isCaseAnalysis(ConstRef ref) =>
+      _caseAnalysisLeanName.hasMatch(gen.externOf(ref)?.leanName ?? '');
+
+  /// The Lean names of [_isCaseAnalysis].
+  static final _caseAnalysisLeanName = RegExp(r'\.(casesOn|match_\d+)$');
+
+  /// Whether the module declares or mentions an extern that is a case
+  /// analysis ([_isCaseAnalysis], since 0.150.0). For [write].
+  bool _mentionsCaseAnalysis() =>
+      module.decls.any((d) => d is IrExtern && _isCaseAnalysis(d.ref)) ||
+      _anyTerm((t) => t is IrConst && _isCaseAnalysis(t.ref));
 
   /// Whether [unfolding], an extern's, leaves a proof to Lean (since
   /// 0.148.0): a hole where a constant takes an explicit argument
@@ -2633,13 +2656,30 @@ final class _ModuleWriter {
   /// hole (an `@` form would have to write one `_`, which Lean then must
   /// infer all the same) but those search settles ([_isSettledBySearch],
   /// since 0.148.0: `ConcreteCategory.hom`'s, whose `{FC}` Lean otherwise
-  /// solves as `@MonoidHom ↑X ↑X`). For [_needsExplicitForm].
+  /// solves as `@MonoidHom ↑X ↑X`). One given as a composition counts as a λ
+  /// where an instance is of it (since 0.150.0): Lean solves the `f` of
+  /// `biproduct.desc {f} [HasBiproduct f]` as `fun j => F.obj (f j)`, and its
+  /// search then does not find the instance of `F.obj ∘ f`. For
+  /// [_needsExplicitForm].
   bool _givesLambdaFamily(ConstRef ref, List<IrTerm> args) {
     var type = gen.typeOf(ref);
     var lambda = false;
-    for (final a in args) {
+    // The implicit parameters given as a composition, by position.
+    final composed = <int>[];
+    for (final (i, a) in args.indexed) {
       if (type is! IrPi) break;
+      final parameter = type.binder.type;
       final info = type.binder.info;
+      if (info == BinderInfo.instance &&
+          composed.any((j) => hasLooseBVar(parameter, i - 1 - j))) {
+        lambda = true;
+      }
+      if (a is IrBinary &&
+          a.op == IrBinaryOp.compose &&
+          info != BinderInfo.explicit &&
+          info != BinderInfo.instance) {
+        composed.add(i);
+      }
       final implicit =
           info == BinderInfo.implicit || info == BinderInfo.strictImplicit;
       if (implicit && a is IrHole && !_isSettledBySearch(type.binder.type)) {
@@ -2915,6 +2955,22 @@ final class _ModuleWriter {
     return false;
   }
 
+  /// Whether an instance of [params] is of a type that mentions a definition
+  /// of the project (since 0.150.0): `[IsIso (Sigma.desc (inj c))]`, whose
+  /// `inj` is the import's own `Cofan.inj`. Lean's search unfolds neither, so
+  /// it does not find the one for the other. For [_decl]'s externs, which then
+  /// write every argument.
+  bool _hasInstanceAtOwnDefinition(List<IrContextEntry> params) => params.any(
+    (p) =>
+        p.kind == ContextKind.instance &&
+        referencedConstants(p.binder.type).any(
+          (ref) =>
+              !ref.isStd &&
+              gen.externOf(ref) == null &&
+              gen.unfoldingOf(ref) != null,
+        ),
+  );
+
   /// Whether [type] is a Π or `∀` whose first binder is implicit or an
   /// instance, which Lean introduces by itself where it is expected. For
   /// [_decl]'s externs.
@@ -3127,6 +3183,18 @@ final class _ModuleWriter {
         return _const(t, s);
       case IrApp():
         final (head, args) = appSpine(t);
+        // A case's type is the motive at a pattern, no form Lean solves an
+        // implicit argument from (since 0.150.0), so a case analysis states
+        // every argument it knows: `fun b => @Hom.snd J b` where `(match left
+        // b with …) ⟶ …` is expected (`inclusionOfLinearOrder_map`).
+        if (!_statesArguments && head is IrConst && _isCaseAnalysis(head.ref)) {
+          _statesArguments = true;
+          try {
+            return _term(t, s);
+          } finally {
+            _statesArguments = false;
+          }
+        }
         // `finsetFilter` without its predicate (since 0.130.0): Lean's
         // `Finset.filter` takes `[DecidablePred p]` after `p`, which the
         // prelude's type leaves out, so alone it has another type. As a λ,
@@ -3458,7 +3526,7 @@ final class _ModuleWriter {
           // where an implicit argument is the application's type, Lean
           // solves it from the type shown, `α → α`, which has no product.
           final own = (_ascriptionOf(a) ?? _synonymAscriptionOf(a, s)) == null
-              ? _implicitResultOf(a)
+              ? _implicitResultOf(a) ?? _instanceBoundResultOf(a, s)
               : null;
           final shown = own == null
               ? _arg(a, s)
@@ -3514,7 +3582,42 @@ final class _ModuleWriter {
       !(_mentionsHole(parameter) && _isProposition(parameter)) &&
       !_mentionsHoleButInstances(parameter) &&
       _mentionsImplicitBefore(declared, infos) &&
-      _differsBySynonym(parameter, _leanTypeOf(a, s));
+      (_differsBySynonym(parameter, _leanTypeOf(a, s)) ||
+          _givesAnotherSynonym(parameter, a, s));
+
+  /// Whether [a] is a λ whose body is of a type synonym where [parameter], a
+  /// function type, gives another type, or the reverse (since 0.150.0): `fun I
+  /// => zeroLocus I`, a set, where `Ideal R → (Set _)ᵒᵈ` is expected
+  /// (`PrimeSpectrum.gc`). Lean reads the order off the body, and so another
+  /// than the IR has. The heads are compared alone: the rest of a body's type
+  /// may be written in many ways. For [_statesParameter].
+  bool _givesAnotherSynonym(IrTerm parameter, IrTerm a, _Scope s) {
+    if (a is! IrLam) return false;
+    var expected = parameter;
+    IrTerm body = a;
+    var inner = s;
+    while (body is IrLam) {
+      if (expected is! IrPi) return false;
+      inner = inner.child(body.binder.name, type: body.binder.type);
+      expected = expected.body;
+      body = body.body;
+    }
+    final own = _leanTypeOf(body, inner);
+    if (own == null || expected is IrPi) return false;
+    final (ownHead, _) = appSpine(own);
+    final (expectedHead, _) = appSpine(expected);
+    return ownHead is IrConst &&
+        expectedHead is IrConst &&
+        ownHead.ref != expectedHead.ref &&
+        (_isTypeSynonym(ownHead.ref) || _isTypeSynonym(expectedHead.ref));
+  }
+
+  /// Whether the extern [ref] unfolds to another type, `OrderDual α` to `α`.
+  /// For [_givesAnotherSynonym].
+  bool _isTypeSynonym(ConstRef ref) {
+    final synonym = gen.externOf(ref);
+    return synonym?.value != null && synonym!.type is IrSort;
+  }
 
   /// Whether the type [type] is, by its form, a proposition, under any
   /// binders (since 0.147.0): a connective, a relation, or a constant declared
@@ -3614,6 +3717,41 @@ final class _ModuleWriter {
     final result = args.length - 1 - type.index;
     if (result < 0 || infos[result] == BinderInfo.explicit) return null;
     return _mentionsHole(args[result]) ? null : args[result];
+  }
+
+  /// The type of the constant's application [t] where it mentions an implicit
+  /// argument an instance is of (since 0.150.0), or null: `ZeroHom.toFun f : A
+  /// → Additive M`, shown at `A → M`. Lean solves `N` of `[Zero N]` from the
+  /// type shown first, and `M` has no zero (`AddChar.toAddMonoidHomEquiv`).
+  /// Nothing is left to solve in one written with every argument: its type
+  /// would only leave out the instances it is at (`colimit.pre_post`). For
+  /// [_printedExplicitArgs], which then states it.
+  IrTerm? _instanceBoundResultOf(IrTerm t, _Scope s) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst || _needsExplicitForm(t)) return null;
+    var type = gen.typeOf(head.ref);
+    final infos = <BinderInfo>[];
+    // The implicit parameters an instance parameter's class is at.
+    final bound = <int>{};
+    for (var i = 0; i < args.length; i++) {
+      if (type is! IrPi) return null;
+      if (type.binder.info == BinderInfo.instance) {
+        for (var j = 0; j < i; j++) {
+          if (infos[j] != BinderInfo.explicit &&
+              hasLooseBVar(type.binder.type, i - 1 - j)) {
+            bound.add(j);
+          }
+        }
+      }
+      infos.add(type.binder.info);
+      type = type.body;
+    }
+    if (type == null ||
+        !bound.any((j) => hasLooseBVar(type!, args.length - 1 - j))) {
+      return null;
+    }
+    final own = _leanTypeOf(t, s);
+    return own == null || _mentionsHoleButInstances(own) ? null : own;
   }
 
   /// The type Lean reads off the argument [a] (under [s]): its

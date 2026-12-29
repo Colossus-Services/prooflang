@@ -1394,7 +1394,22 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   that only an instance fixes.
 - Terms are shared where a substitution leaves them unchanged.
 
+**Done in 0.150.0:**
+- The 825th to 1022nd modules, of arithmetic, analysis, probability, geometry,
+  topology, combinatorics and algebra, six of them of `CategoryTheory`: 97907
+  theorems across 1022 modules, 16762 more, 412 of them in the earlier modules,
+  and 2671 definitions, 559 more.
+- Definitions by cases unfold and reduce: `casesOn`, and a `match` as the
+  `casesOn` it stands for. Compositions of functors associate, and a natural
+  transformation is the one of its components.
+- An unfolding whose laws alone do not read back keeps its data.
+- The generated Lean states instances that only unfolding a definition finds,
+  and the types of results and λs at a type synonym.
+- `--nice` runs Lean at a lower CPU priority, on macOS and Linux.
+
 **Remaining:**
+- `--nice` does nothing on Windows, which has no `nice` program: its priority
+  classes would have to be set another way
 - an extern whose body takes an abstracted proof (`._proof_1`) as a whole
   instance stays opaque: the import cannot tell one that search finds
   (`Submodule.module`, by `IsScalarTower.left`) from one it does not
@@ -1403,17 +1418,14 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   because they apply a property of ring homomorphisms to types it leaves
   implicit, for which ProofLang has no spelling where no explicit argument
   follows
-- 1334 declarations of the 72 category theory modules are refused, most as
-  they do not read back with the same meaning. Causes seen: a definition whose
-  body matches on constructors in a structure's field, which has no unfolding
-  (`Fork.ofι`, `multispan`, `parallelPairObj`, `Discrete.functor`), arrows the
-  checker does not read (`Equivalence.Hom`, those of an `InducedCategory`, the
-  2-arrows of `Cat`), tensor products of monoid objects and what is built on
-  them (`Functor.mapMon`, `Mon.mkIso'`), and an implicit argument read back in a
-  reduced form (`X` where Lean has `(Over.mk f).left`)
+- 1088 declarations of the 78 category theory modules are refused, 978 of them
+  as they do not read back with the same meaning. A third are in four modules:
+  `Monoidal.Grp` (126), `Monoidal.Opposite` (96), `ComposableArrows.Basic` (79,
+  many of which cite private proofs of the module, which have no ProofLang
+  spelling) and `Comma.Over.Basic` (64)
 - a value of `forget₂`, a functor from one concrete category to another, is not
   seen through, nor are the elements of a module with its scalars restricted
-  (`ModuleCat.ChangeOfRings`, 57 refused)
+  (`ModuleCat.ChangeOfRings`, 56 refused)
 - an instance stated by an abbreviation of its class is refused where the import
   has no unfolding of the abbreviation (`GradedAlgebra` for `GradedRing`,
   `MvPolynomial.mem_iff_homogeneousComponent_mem`)

@@ -12,6 +12,7 @@ import '../ast/ast_dump.dart';
 import '../diagnostics/diagnostic.dart';
 import '../diagnostics/diagnostic_renderer.dart';
 import '../ir/ir_json.dart';
+import '../process/lean_launcher.dart';
 import '../semantics/compilation.dart';
 import '../semantics/project.dart';
 import '../source/source_file.dart';
@@ -50,6 +51,14 @@ Future<int> runCli(
           negatable: false,
           help: 'Print the ProofLang version.',
         )
+        ..argParser.addFlag(
+          'nice',
+          negatable: false,
+          help:
+              'Run Lean at a lower CPU priority, so other programs stay '
+              'responsive (macOS and Linux, through `nice`; elsewhere a '
+              'warning, and Lean runs as usual).',
+        )
         ..addCommand(CheckCommand(o, e))
         ..addCommand(InspectCommand(o, e))
         ..addCommand(BuildCommand(o, e, strict: false))
@@ -68,6 +77,12 @@ Future<int> runCli(
     if (top['version'] == true) {
       o.writeln('prooflang $prooflangVersion');
       return 0;
+    }
+    if (top.flag('nice') && !const LeanLauncher(nice: true).canLowerPriority) {
+      e.writeln(
+        'warning: --nice has no effect: there is no `nice` program here; '
+        'Lean runs at the usual priority',
+      );
     }
     final ok = await runner.runCommand(top);
     return ok == false ? 1 : 0;
