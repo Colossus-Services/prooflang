@@ -1452,6 +1452,20 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - The order of a linear order's lattice is that order.
 - The laws of an operation are classes, so `Finset.fold` is imported.
 
+**Done in 0.154.0:**
+- The 1623rd to 1822nd modules, of analysis, topology, combinatorics, algebra,
+  number theory, geometry, measure theory and probability, four of them of
+  `CategoryTheory`: 154780 theorems across 1822 modules, 15824 more, 395 of them
+  in the earlier modules, and 4786 definitions, 659 more.
+- Definitions of category theory and of algebraic geometry unfold wherever their
+  value can be written, functors defined elsewhere too: `mapShortComplex`,
+  `Over.map`, `Scheme.OpenCover`, `kernel`.
+- The diagrams of pullbacks and pushouts, and a fork made of an arrow, are seen
+  through; an arrow between arrows of `Cat` is a transformation of them.
+- A category's zero arrow has one spelling.
+- A theorem reads back whichever of two proofs of one proposition its hidden
+  arguments have.
+
 **Remaining:**
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
   classes would have to be set another way
@@ -1459,24 +1473,33 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   instance stays opaque: the import cannot tell one that search finds
   (`Submodule.module`, by `IsScalarTower.left`) from one it does not
   (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`)
-- 1261 declarations of the 107 category theory modules are refused, 1189 of them
+- 1030 declarations of the 111 category theory modules are refused, 958 of them
   as they do not read back with the same meaning. A quarter are in four modules:
-  `Monoidal.Grp` (84, among them arrows at a tensor product of group objects),
-  `Sites.Hypercover.One` (80, some of which read back only with every implicit
-  argument named, at over a million characters), `ComposableArrows.Basic` (79,
-  many of which cite private proofs of the module, which have no ProofLang
-  spelling) and `Join.Basic` (54)
-- statements on the homology and cohomology of a group in low degrees
-  (`GroupCohomology.LowDegree`, 72 refused, `GroupHomology.LowDegree`, 63) and on
-  open parts of a scheme (`AlgebraicGeometry.Restrict`, 69) do not read back with
-  the same meaning
+  `Monoidal.Grp` (84: the group structure of `F.obj X`, and that of a tensor
+  product, are built in two ways the checker does not compare, as it unfolds no
+  instance), `ComposableArrows.Basic` (79, many of which cite private proofs of
+  the module, which have no ProofLang spelling), `Sites.Hypercover.One` (59, some
+  of which read back only with every implicit argument named, at over a million
+  characters) and `Monoidal.Mon` (52)
+- statements on the homology and cohomology of a group
+  (`GroupHomology.Functoriality`, 80 refused, `GroupCohomology.LowDegree`, 63,
+  `GroupHomology.LowDegree`, 61), on open parts of a scheme
+  (`AlgebraicGeometry.Restrict`, 62) and on pullbacks of schemes
+  (`AlgebraicGeometry.Pullbacks`, 62) do not read back with the same meaning
+- a point of the preimage of an open set (`x ∈ (Opens.map f).obj U`) is not read as
+  one that `f` maps into it, nor the preimage under a composition as that of a
+  preimage
+- eight definitions of category theory stay opaque, as Lean does not check that
+  they unfold to the value written (`CostructuredArrow.map₂`,
+  `Limits.isSplitEpiCoequalizes`, `LocallyRingedSpace.comp`)
 - a theorem at an instance of a type variable, used at a definition that unfolds
-  to it, is refused: Lean finds it only with
-  `backward.isDefEq.respectTransparency` off
-  (`VectorField.mpullback_mfderivWithin_apply_smul`)
+  to it, or at an instance search does not find at a definition, is refused: Lean
+  finds these only with `backward.isDefEq.respectTransparency` off
+  (`VectorField.mpullback_mfderivWithin_apply_smul`,
+  `ArchimedeanClass.FiniteResidueField.ordConnected_preimage_mk'`)
 - the restriction of scalars along a composition or an identity of rings is not
   seen through (`ModuleCat.Presheaf`, 26 refused, `ModuleCat.ChangeOfRings`, 18),
-  and some of what `AlgebraicGeometry.Scheme` refuses (62) is at a universe level
+  and some of what `AlgebraicGeometry.Scheme` refuses (39) is at a universe level
   no argument gives
 - a value of `forget₂`, a functor from one concrete category to another, is seen
   through only from representations to modules (since 0.153.0)

@@ -121,6 +121,55 @@ void main() {
     return source.substring(source.indexOf('theorem t'));
   }
 
+  test("one an extern takes at the module's own definition is stated "
+      '(0.154.0)', () {
+    // `∀ (n : ℕ) [h : Ready (Foo.fst n)], lift n = lift n`, for a mentioned
+    // `lift : (n : ℕ) → [Ready (Foo.fst n)] → ℕ`, as `lift₃` takes a pullback
+    // at `fst'`: Lean's search does not see that the import's `fst` is
+    // Mathlib's.
+    ImportedModule taking(Object Function(Object) at) {
+      final lift = app(leanConst('lift'), [bvar(1), bvar(0)]);
+      return convert(
+        [
+          decl(
+            'Foo.fst',
+            'definition',
+            pi('n', nat, nat),
+            value: {
+              'k': 'lam',
+              'n': 'n',
+              'bi': 'default',
+              't': nat,
+              'b': bvar(0),
+            },
+          ),
+          decl(
+            'Foo.t',
+            'theorem',
+            pi(
+              'n',
+              nat,
+              pi('h', ready(at(bvar(0))), equal(lift), 'instImplicit'),
+            ),
+          ),
+        ],
+        [
+          decl(
+            'lift',
+            'definition',
+            pi('n', nat, pi('self', ready(at(bvar(0))), nat, 'instImplicit')),
+          ),
+        ],
+      );
+    }
+
+    expect(
+      statementOf(taking((n) => app(leanConst('Foo.fst'), [n]))),
+      contains('lift(n){h}'),
+    );
+    expect(statementOf(taking((n) => n)), contains('lift(n) = lift(n)'));
+  });
+
   test('a member of a family at an index of another type is stated', () {
     // `∀ (a : ℕ) (f : Index a → ℕ) (h : ∀ i : Index a, Ready (f i)) (i :
     // Index _), size (f i) = size (f i)` at `h i`.

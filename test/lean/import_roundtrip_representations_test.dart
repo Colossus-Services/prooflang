@@ -59,16 +59,16 @@ void main() {
       theorems: 67,
       definitions: 0,
     ),
-    // 12 refused.
-    'Mathlib.RepresentationTheory.Coinvariants': (theorems: 38, definitions: 0),
-    // 72 refused.
+    // 10 refused. 38 before 0.154.0.
+    'Mathlib.RepresentationTheory.Coinvariants': (theorems: 40, definitions: 0),
+    // 63 refused. 90 before 0.154.0.
     'Mathlib.RepresentationTheory.Homological.GroupCohomology.LowDegree': (
-      theorems: 90,
+      theorems: 99,
       definitions: 12,
     ),
-    // 63 refused.
+    // 61 refused. 103 before 0.154.0.
     'Mathlib.RepresentationTheory.Homological.GroupHomology.LowDegree': (
-      theorems: 103,
+      theorems: 105,
       definitions: 16,
     ),
   });

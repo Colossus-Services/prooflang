@@ -46,8 +46,8 @@ void main() {
       theorems: 40,
       definitions: 0,
     ),
-    // 13 refused.
-    'Mathlib.RingTheory.PicardGroup': (theorems: 64, definitions: 2),
+    // 4 refused. 64 before 0.154.0.
+    'Mathlib.RingTheory.PicardGroup': (theorems: 70, definitions: 2),
     'Mathlib.RingTheory.PowerSeries.PiTopology': (theorems: 22, definitions: 0),
     'Mathlib.RingTheory.RootsOfUnity.Basic': (theorems: 30, definitions: 0),
     'Mathlib.RingTheory.TwoSidedIdeal.Basic': (theorems: 38, definitions: 2),

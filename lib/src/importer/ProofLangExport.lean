@@ -124,6 +124,18 @@ partial def provesByLemma (env : Environment) : Expr → Bool
       | _ => false
     | _ => false
 
+/-- The number of arguments of the constructor [name] of a structure, its
+parameters and its fields, or none where it is no constructor of one, or of a
+class: an instance is left to search. For `isStructureLiteral` and
+`declToJson` (since ProofLang 0.154.0). -/
+def structureArguments? (env : Environment) (name : Name) : Option Nat :=
+  match env.find? name with
+  | some (.ctorInfo c) =>
+    if isStructure env c.induct && !isClass env c.induct then
+      some (c.numParams + c.numFields)
+    else none
+  | _ => none
+
 def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json :=
   let base : List (String × Json) := [
     ("name", toJson c.name.toString),
@@ -199,8 +211,14 @@ def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json 
         [("unregisteredInstance", toJson true)]
       else []
     | _ => []
+  -- How many arguments a structure's constructor takes (since ProofLang
+  -- 0.154.0), so the importer knows one that is written out.
+  let arguments : List (String × Json) :=
+    match structureArguments? env c.name with
+    | some n => [("structureArguments", toJson n)]
+    | none => []
   Json.mkObj (base ++ value ++ module ++ range ++ reducibility ++ projection
-    ++ unregistered)
+    ++ unregistered ++ arguments)
 
 /-- The largest value (in compressed JSON characters) exported for a
 constant the requested declarations mention: small definitions such as
@@ -223,10 +241,35 @@ composition names its categories and their instances, so `Fork.ι t`, which is
 `t.π.app zero`, already passes `maxConstantValueSize`. -/
 def maxCategoryValueSize : Nat := 30000
 
-/-- Whether [name] is one of Mathlib's category theory. For `exportedValue`
-and `main`'s closure. -/
+/-- The first name components of what Mathlib builds from categories: category
+theory itself, and since ProofLang 0.154.0 what is stated in its terms. The
+importer's `_categoryRoots` (`lean_to_ir.dart`) lists the same. For
+`isOfCategoryTheory`. -/
+def categoryRoots : List Name := [
+  `CategoryTheory,
+  `AlgebraicGeometry,
+  `TopCat,
+  `HomologicalComplex]
+
+/-- Whether [name] is one of Mathlib's category theory, or of what it states in
+terms of it (`categoryRoots`). For `givesCategoryStructure` and
+`isStructureLiteral`. -/
 def isOfCategoryTheory (name : Name) : Bool :=
-  name.getRoot == `CategoryTheory
+  categoryRoots.contains name.getRoot
+
+/-- Whether [type] concludes in a functor `C ⥤ D`, past its binders. For
+`givesCategoryStructure`. -/
+partial def concludesInFunctor : Expr → Bool
+  | .forallE _ _ b _ => concludesInFunctor b
+  | .mdata _ e => concludesInFunctor e
+  | e => e.isAppOfArity `CategoryTheory.Functor 4
+
+/-- Whether [d] is a definition of category theory, or since ProofLang 0.154.0
+a functor defined elsewhere (`TopologicalSpace.Opens.map`,
+`Monotone.functor`): what is applied to one is read through its value. For
+`exportedValue` and `main`'s closure. -/
+def givesCategoryStructure (d : DefinitionVal) : Bool :=
+  isOfCategoryTheory d.name || concludesInFunctor d.type
 
 /-- [e] under its leading λs (their bound variables left loose): the body
 whose head `isStructureLiteral` reads. -/
@@ -273,7 +316,9 @@ def structureLiterals : List (Name × Nat) := [
   (`Rep._mkInternal, 8)]
 
 /-- Whether [d]'s value is a structure written out: one of
-`structureLiterals` applied to all its arguments, under the definition's λs
+`structureLiterals`, or since ProofLang 0.154.0 any structure of category
+theory's (`ShortComplex.mk`), applied to all its arguments, under the
+definition's λs
 (`Equiv.sigmaEquivProd`, since ProofLang 0.100.0; `CategoryTheory.Functor.op`,
 since 0.144.0). Lean abstracts the proofs among them into auxiliary theorems
 (`…._proof_1`), so the value is its functions; the importer gives its extern
@@ -281,10 +326,15 @@ that unfolding, through which ProofLang's checker reduces what is applied to
 it (`⇑(Equiv.sigmaEquivProd α β) a` is `(a.1, a.2)`, `F.op.obj X` is
 `op (F.obj (unop X))`), as Lean's `rfl` does. For `exportedValue` and
 `main`'s closure. -/
-def isStructureLiteral (d : DefinitionVal) : Bool :=
+def isStructureLiteral (env : Environment) (d : DefinitionVal) : Bool :=
   let body := lambdaBody d.value
-  structureLiterals.any fun (constructor, arity) =>
-    body.isAppOfArity constructor arity
+  match body.getAppFn with
+  | .const name _ =>
+    structureLiterals.any (fun (constructor, arity) =>
+        name == constructor && body.getAppNumArgs == arity)
+      || (isOfCategoryTheory name
+        && structureArguments? env name == some body.getAppNumArgs)
+  | _ => false
 
 /-- The largest value exported for an abbreviation of a type
 (`isTypeAbbreviation`, since ProofLang 0.146.0): `LinearMap.BilinMap R M N`'s
@@ -326,15 +376,15 @@ exported with it: at most `maxConstantValueSize`, or `maxStructureLiteralSize`
 for a structure written out (`isStructureLiteral`),
 `maxTypeAbbreviationSize` for an abbreviation of a type
 (`isTypeAbbreviation`) and `maxCategoryValueSize` for a definition of category
-theory (`isOfCategoryTheory`). The size is the
+theory (`givesCategoryStructure`). The size is the
 caller's, computed once (serializing a large value is the costly part).
 For `constantToJson` and `main`'s closure, which exports the constants
 such a value mentions. -/
 def exportedValue (env : Environment) (d : DefinitionVal) (size : Nat) : Bool :=
   size ≤ maxConstantValueSize
-    || (isStructureLiteral d && size ≤ maxStructureLiteralSize)
+    || (isStructureLiteral env d && size ≤ maxStructureLiteralSize)
     || (isTypeAbbreviation env d && size ≤ maxTypeAbbreviationSize)
-    || (isOfCategoryTheory d.name && size ≤ maxCategoryValueSize)
+    || (givesCategoryStructure d && size ≤ maxCategoryValueSize)
 
 /-- [d]'s value's size, in compressed JSON characters: what
 `exportedValue` bounds. -/
@@ -653,8 +703,8 @@ def exportTo (env : Environment) (out : System.FilePath) (args : List String) :
             -- unfolding needs `Functor.flip`.
             if withValues &&
                 (getReducibilityStatusCore env n == .reducible
-                  || isStructureLiteral d
-                  || isOfCategoryTheory n) &&
+                  || isStructureLiteral env d
+                  || givesCategoryStructure d) &&
                 exportedValue env d (valueSize d) then
               d.value.getUsedConstants
             else #[]

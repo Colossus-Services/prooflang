@@ -22,8 +22,9 @@ import 'roundtrip_suite.dart';
 /// checker does.
 void main() {
   roundTripSuite(const {
-    // 49 refused. 171 before 0.149.0, 208 before 0.150.0, 236 before 0.152.0.
-    'Mathlib.CategoryTheory.Comma.Over.Basic': (theorems: 244, definitions: 37),
+    // 28 refused. 171 before 0.149.0, 208 before 0.150.0, 236 before 0.152.0,
+    // 244 before 0.154.0.
+    'Mathlib.CategoryTheory.Comma.Over.Basic': (theorems: 264, definitions: 37),
     // 24 refused. 184 before 0.149.0, 256 before 0.150.0, 294 before 0.152.0.
     'Mathlib.CategoryTheory.Comma.StructuredArrow.Basic': (
       theorems: 296,
@@ -48,31 +49,31 @@ void main() {
     // None refused. 96 before 0.148.0, 98 before 0.149.0, 108 before 0.153.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Pullback.HasPullback': (
       theorems: 112,
-      definitions: 14,
+      definitions: 16,
     ),
-    // 4 refused.
+    // None refused. 70 before 0.154.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Pullback.IsPullback.Defs': (
-      theorems: 70,
-      definitions: 2,
+      theorems: 74,
+      definitions: 8,
     ),
     // 4 refused.
     'Mathlib.CategoryTheory.Limits.Shapes.Pullback.IsPullback.Basic': (
       theorems: 90,
       definitions: 0,
     ),
-    // 8 refused. 119 before 0.148.0, 129 before 0.149.0.
+    // 4 refused. 119 before 0.148.0, 129 before 0.149.0, 133 before 0.154.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Kernels': (
-      theorems: 133,
-      definitions: 6,
+      theorems: 137,
+      definitions: 8,
     ),
-    // 45 refused. 139 before 0.148.0, 146 before 0.150.0.
+    // 9 refused. 139 before 0.148.0, 146 before 0.150.0, 178 before 0.154.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Multiequalizer': (
-      theorems: 178,
+      theorems: 205,
       definitions: 30,
     ),
-    // 16 refused. 77 before 0.150.0.
+    // 8 refused. 77 before 0.150.0, 83 before 0.154.0.
     'Mathlib.CategoryTheory.Preadditive.Biproducts': (
-      theorems: 83,
+      theorems: 91,
       definitions: 0,
     ),
     // 20 refused. 234 before 0.149.0, 238 before 0.150.0.
@@ -85,7 +86,7 @@ void main() {
     // 18 refused. 174 before 0.149.0, 176 before 0.150.0.
     'Mathlib.CategoryTheory.Monoidal.Cartesian.Basic': (
       theorems: 177,
-      definitions: 5,
+      definitions: 6,
     ),
     // 52 refused. 219 before 0.149.0, 239 before 0.150.0.
     'Mathlib.CategoryTheory.Monoidal.Mon': (theorems: 295, definitions: 6),

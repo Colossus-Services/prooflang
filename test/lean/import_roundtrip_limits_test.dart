@@ -33,9 +33,9 @@ void main() {
     // before 0.152.0.
     'Mathlib.CategoryTheory.Comma.Arrow': (theorems: 88, definitions: 11),
     // 4 refused. 57 before 0.148.0.
-    'Mathlib.CategoryTheory.Types.Basic': (theorems: 63, definitions: 5),
+    'Mathlib.CategoryTheory.Types.Basic': (theorems: 63, definitions: 6),
     'Mathlib.CategoryTheory.Groupoid': (theorems: 23, definitions: 1),
-    // 4 refused. 100 before 0.149.0.
+    // 2 refused. 100 before 0.149.0.
     'Mathlib.CategoryTheory.Limits.IsLimit': (theorems: 108, definitions: 26),
     // None refused. 97 before 0.146.0, with `limit` and `colimit` as `Arrow`'s;
     // 160 before 0.147.0, 180 before 0.149.0.
@@ -45,16 +45,17 @@ void main() {
       theorems: 163,
       definitions: 18,
     ),
-    // 16 refused. 105 before 0.145.0, without the arrows of the shape; 126
-    // before 0.150.0, without what the diagram gives at each object.
+    // 6 refused. 105 before 0.145.0, without the arrows of the shape; 126
+    // before 0.150.0, without what the diagram gives at each object; 166 before
+    // 0.154.0, without what a fork made of an arrow is.
     'Mathlib.CategoryTheory.Limits.Shapes.Equalizers': (
-      theorems: 166,
-      definitions: 10,
+      theorems: 176,
+      definitions: 12,
     ),
-    // 2 refused. 102 before 0.151.0.
+    // None refused. 102 before 0.151.0, 103 before 0.154.0.
     'Mathlib.CategoryTheory.Limits.Shapes.ZeroMorphisms': (
-      theorems: 103,
-      definitions: 8,
+      theorems: 105,
+      definitions: 9,
     ),
     // 6 refused. 66 before 0.151.0.
     'Mathlib.CategoryTheory.Preadditive.Basic': (theorems: 68, definitions: 0),

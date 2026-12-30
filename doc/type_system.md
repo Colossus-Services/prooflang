@@ -304,6 +304,17 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     either is one statement.
   - (Since 0.153.0) *An implicit argument that would name a variable bound further
     in* is an error at the declaration. It has no value where it stands.
+  - (Since 0.154.0) *Diagrams of limits*: `(cospan f g).obj` is `X`, `Y` and `Z` at
+    its three points, for `f : X ⟶ Z` and `g : Y ⟶ Z`, and its two arrows map to
+    `f` and `g`; so do those of `span`. The point of `Fork.ofι ι w`, and of
+    `KernelFork.ofι`, is where `ι` starts, and its arrow is `ι`; `Cofork.ofπ`
+    likewise. Each is `rfl` in Mathlib.
+  - (Since 0.154.0) *Arrows between arrows*: `F ⟶ G` between two arrows of `Cat` is
+    `Cat.Hom₂ F G`, and between two presheaves on a space a natural
+    transformation, at Mathlib's own instance.
+  - (Since 0.154.0) *The universe of a member of a local family* (`α(i)`, for `α:
+    ι → Type(u)`) is the family's, read through a definition where that is a
+    function type only unfolded (`TypeVec n`).
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

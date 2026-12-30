@@ -815,8 +815,10 @@ final class LeanToIr {
         // of (since 0.150.0): `[P.RespectsIso]`, `RespectsIso P` being
         // `P.Respects (isomorphisms C)`. Only an `extern class` is read as a
         // class, and Lean's search does not see through a definition.
+        // So are two whose copy would read back but not serve ([_keptAsLeans]).
         final asExtern =
             d.irreducible ||
+            _keptAsLeans.contains(d.name) ||
             _instanceClassesResolved.contains(d.name) ||
             opaqueDefinitions.contains(d.name) ||
             instanceKeyed.contains(d.name) ||
@@ -1182,6 +1184,51 @@ final class LeanToIr {
     if (instancesFrom == null) return extra.isEmpty;
     return extra.every((k) => _soleInstanceAtItsType(k, instancesFrom));
   }
+
+  /// Whether [instance], a numeral's `OfNat`, is that of a category's zero
+  /// arrow, `Zero.toOfNat0 (HasZeroMorphisms.zero X Y)`, at the one local
+  /// instance of [s] that gives its category zero arrows (since 0.154.0):
+  /// search at `X ⟶ Y` then finds it, whatever `X` and `Y` are. Stated, the
+  /// `0` of `CokernelCofork f`'s unfolding was another spelling than the
+  /// numeral of what is stated of one. For [_app]'s numerals.
+  bool _isSearchedZeroArrow(LeanExpr instance, _Scope s) {
+    final (toNumeral, own) = _leanSpine(instance);
+    if (toNumeral is! LeanConst ||
+        toNumeral.name != 'Zero.toOfNat0' ||
+        own.length != 2) {
+      return false;
+    }
+    // {C} [Category C] [self : HasZeroMorphisms C] (X) (Y)
+    final (zero, args) = _leanSpine(own[1]);
+    if (zero is! LeanConst ||
+        zero.name != 'CategoryTheory.Limits.HasZeroMorphisms.zero' ||
+        args.length != 5) {
+      return false;
+    }
+    final self = args[2];
+    if (self is! LeanBVar) return false;
+    final (_, category) = appSpine(s.typeOf(self.index));
+    if (category.isEmpty) return false;
+    for (var k = 0; k < s.length; k++) {
+      if (k == self.index) continue;
+      final (head, classArgs) = appSpine(s.typeOf(k));
+      if (head is IrConst &&
+          classArgs.isNotEmpty &&
+          classArgs.first == category.first &&
+          _zeroArrowClasses.contains(_leanNameOfExtern(head.ref))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Mathlib's classes that give a category zero arrows. For
+  /// [_isSearchedZeroArrow].
+  static const _zeroArrowClasses = {
+    'CategoryTheory.Limits.HasZeroMorphisms',
+    'CategoryTheory.Preadditive',
+    'CategoryTheory.Abelian',
+  };
 
   /// The declaration's variables the Lean term [e] mentions, as indices at
   /// depth 0. For [_mentionsOnlyCarrier] and [_membershipMissed].
@@ -2358,6 +2405,11 @@ final class LeanToIr {
     }
   }
 
+  /// Lean's words for a universe, which name a variable only in quotes: the
+  /// field `Type` of `PSet.mk`. For [_theorem], whose cited proof is Lean's own
+  /// text (since 0.154.0).
+  static const _leanSortWords = {'Type', 'Sort', 'Prop'};
+
   /// Whether a premise of [type] takes an instance after implicit arguments
   /// (since 0.152.0): `hPQ : ∀ {R S} [CommRing R] [CommRing S] …`. ProofLang's
   /// own takes the instance as any other argument, so the citation gives it as
@@ -2441,7 +2493,8 @@ final class LeanToIr {
       args.add(
         pi.info == LeanBinderInfo.instImplicit && !atOwnDefinition
             ? '_'
-            : '${_hidesInstanceAfterImplicits(pi.type) ? '@' : ''}$name',
+            : '${_hidesInstanceAfterImplicits(pi.type) ? '@' : ''}'
+                  '${_leanSortWords.contains(name) ? '«$name»' : name}',
       );
       type = pi.body;
     }
@@ -2738,8 +2791,76 @@ final class LeanToIr {
     'Rep._mkInternal': 8,
   };
 
+  /// The first name components of what Mathlib builds from categories:
+  /// category theory itself, and since 0.154.0 what is stated in its terms.
+  /// The exporter's `categoryRoots` lists the same. For
+  /// [_isOfCategoryTheory].
+  static const _categoryRoots = {
+    'CategoryTheory',
+    'AlgebraicGeometry',
+    'TopCat',
+    'HomologicalComplex',
+  };
+
+  /// Whether the Lean constant [lean] is one of Mathlib's category theory, or
+  /// of what it states in terms of it ([_categoryRoots]). For
+  /// [_isStructureLiteral], [_givesCategoryStructure] and [_unfolding].
+  static bool _isOfCategoryTheory(String lean) =>
+      _categoryRoots.contains(lean.split('.').first);
+
+  /// Whether [c] is of category theory, or since 0.154.0 a functor defined
+  /// elsewhere (`TopologicalSpace.Opens.map`, `Monotone.functor`): what is
+  /// applied to one is read through its value. The exporter's
+  /// `givesCategoryStructure`. For [_givesStructure].
+  static bool _givesCategoryStructure(LeanDecl c) {
+    if (_isOfCategoryTheory(c.name)) return true;
+    var type = c.type;
+    while (type is LeanPi) {
+      type = type.body;
+    }
+    final (head, _) = _leanSpine(type);
+    return head is LeanConst && head.name == 'CategoryTheory.Functor';
+  }
+
+  /// Whether [head] applied to [args] is a structure written out: one of
+  /// [_structureLiterals], or since 0.154.0 any structure of category
+  /// theory's (`ShortComplex.mk`), at all its arguments. The exporter's
+  /// `isStructureLiteral`. For [_givesStructure] and [_unfolding].
+  bool _isStructureLiteral(LeanExpr head, List<LeanExpr> args) =>
+      head is LeanConst &&
+      (_structureLiterals[head.name] == args.length ||
+          _isOfCategoryTheory(head.name) &&
+              export.constants[head.name]?.structureArguments == args.length);
+
+  /// Definitions of category theory that stay opaque though their values could
+  /// be written (since 0.154.0): Lean does not check that they unfold so. It
+  /// cannot elaborate the value read from text (it takes the ends of an arrow
+  /// between objects written out for others, or finds no instance where Mathlib
+  /// gives one by hand), or runs out of time comparing the two
+  /// (`LocallyRingedSpace.comp`). Told by Lean's own verdict on the modules
+  /// that have them. For [_unfolding].
+  static const _uncheckedUnfoldings = {
+    'AlgebraicGeometry.LocallyRingedSpace.comp',
+    'CategoryTheory.Arrow.squareToSnd',
+    'CategoryTheory.CostructuredArrow.map₂',
+    'CategoryTheory.StructuredArrow.map₂',
+    'CategoryTheory.Limits.isSplitEpiCoequalizes',
+    'CategoryTheory.Limits.isSplitMonoEqualizes',
+    'CategoryTheory.yonedaAddMonFullyFaithful',
+    'CategoryTheory.yonedaMonFullyFaithful',
+  };
+
+  /// Definitions of an imported module that stay Lean's constants (since
+  /// 0.154.0). `AsModule M`, an abbreviation of a type, has instances a copy of
+  /// it would not have; and `SSet.Subcomplex.toSSetFunctor` unfolds, which a
+  /// theorem needs, only where its arrows are Lean's `homOfLE`. For [convert].
+  static const _keptAsLeans = {
+    'CommRing.Pic.AsModule',
+    'SSet.Subcomplex.homOfLE',
+  };
+
   /// Whether [lean] is a definition whose value is a structure written out
-  /// ([_structureLiterals]), or an application of one that is
+  /// ([_isStructureLiteral]), or an application of one that is
   /// (`uliftCoyoneda`, a `Functor.comp`; since 0.149.0). An unfolding may add
   /// such a definition of category theory to the externs (`coyoneda`, which is
   /// `yoneda.flip`, adds `Functor.flip`): the checker reduces what is applied
@@ -2747,23 +2868,23 @@ final class LeanToIr {
   bool _givesStructure(String lean) {
     var name = lean;
     // A definition's head is one Lean had before it, so this ends.
-    while (name.startsWith('CategoryTheory.')) {
-      var body = export.constants[name]?.value;
+    while (true) {
+      final c = export.constants[name];
+      if (c == null || !_givesCategoryStructure(c)) return false;
+      var body = c.value;
       while (body is LeanLam) {
         body = body.body;
       }
       if (body == null) return false;
       final (head, args) = _leanSpine(body);
       if (head is! LeanConst) return false;
-      if (_structureLiterals[head.name] == args.length) return true;
+      if (_isStructureLiteral(head, args)) return true;
       name = head.name;
     }
-    return false;
   }
 
-  /// Set while [_unfolding] converts a structure written out (one of
-  /// [_structureLiterals] applied to all its arguments; the exporter's
-  /// `isStructureLiteral`): [_extern] then also adds a constructor
+  /// Set while [_unfolding] converts a structure written out
+  /// ([_isStructureLiteral]): [_extern] then also adds a constructor
   /// (`Equiv.mk`) or a theorem (`Equiv.sigmaEquivProd._proof_1`, the
   /// auxiliary proofs Lean abstracts from the value), each an opaque extern
   /// whose type mentions only what the import already has. The checker
@@ -2771,6 +2892,10 @@ final class LeanToIr {
   /// (`⇑(Equiv.sigmaEquivProd α β) a` to `(a.1, a.2)`, `F.op.obj X` to
   /// `op (F.obj (unop X))`).
   bool _convertingStructureLiteral = false;
+
+  /// The Lean constant whose application is the whole value [_unfolding] is
+  /// converting (`limit`, for `kernel`), or null: [_newExtern] may add it.
+  String? _valueHead;
 
   /// Set while [_extern] converts the type of a constant that tells cases
   /// apart (`WalkingPair.casesOn`, a `match`'s `f.match_1`): [_newExtern] then
@@ -2791,6 +2916,7 @@ final class LeanToIr {
   IrTerm? _unfolding(IrExtern e) {
     final c = export.constants[e.leanName];
     if (c == null || c.kind != 'definition' || c.irreducible) return null;
+    if (_uncheckedUnfoldings.contains(c.name)) return null;
     // What tells cases apart the checker reduces by its type alone
     // (`Unifier._caseReduct`, since 0.150.0).
     if (_isCasesOn(c.name) || _isMatcher(c.name)) return null;
@@ -2808,7 +2934,21 @@ final class LeanToIr {
     final scope = _Scope();
     var body = value;
     for (final p in e.params) {
-      if (body is! LeanLam) return null;
+      if (body is! LeanLam) {
+        // A value that is a type or of category theory may leave its last
+        // parameters to what it is (since 0.154.0): `Scheme.Cover K` is
+        // `ZeroHypercover K`, both of which take the scheme covered.
+        if (!_givesType(c.type) && !_isOfCategoryTheory(e.leanName)) {
+          return null;
+        }
+        scope.push(
+          p.binder.name,
+          p.binder.type,
+          instance: p.kind == ContextKind.instance,
+        );
+        body = LeanApp(leanLift(body, 1), LeanBVar(0));
+        continue;
+      }
       // Under the extern's own parameter names (since 0.108.0), which the
       // printer writes, as [_equationsUnfolding]'s are: a λ inside is then
       // named apart from them (`λ a' ∈ ℤ` beside a parameter `a`), where
@@ -2824,8 +2964,7 @@ final class LeanToIr {
     // `Equiv.mk` applied to its types, functions and proofs.
     body = _bundledWrittenOut(body);
     final (head, args) = _leanSpine(body);
-    final structureLiteral =
-        head is LeanConst && _structureLiterals[head.name] == args.length;
+    final structureLiteral = _isStructureLiteral(head, args);
     // Lean does not unfold an irreducible definition (`rfl` fails on it).
     // A structure's proofs are the auxiliary theorems Lean abstracts
     // (`Equiv.sigmaEquivProd._proof_1`), cited as they are. Elsewhere
@@ -2844,12 +2983,12 @@ final class LeanToIr {
       proofAuxiliaries: false,
       // Nor does one by a pattern hide a type (since 0.153.0): `LTSeries α` is
       // `RelSeries {(a, b) : α × α | a < b}`, whose set matches on the pair.
-      caseAnalysis:
-          !e.leanName.startsWith('CategoryTheory.') && !_givesType(c.type),
+      caseAnalysis: !_isOfCategoryTheory(e.leanName) && !_givesType(c.type),
     )) {
       return null;
     }
     _convertingStructureLiteral = structureLiteral;
+    _valueHead = head is LeanConst ? head.name : null;
     // A module's own operations (since 0.152.0), `ModuleCat.of`'s parameters,
     // stay written: they alone tell `M` over `R`, by restriction of scalars,
     // from the `M` over `S` it is made of (`Unifier._rebuiltStructure`).
@@ -2860,13 +2999,14 @@ final class LeanToIr {
           'ModuleCat._mkInternal',
           'SemimoduleCat._mkInternal',
           'Rep._mkInternal',
-        }.contains(head.name);
+        }.contains((head as LeanConst).name);
     try {
       return _convertedUnfolding(
         () => _statingEveryInstance(isModuleObject, () => _term(body, scope)),
       );
     } finally {
       _convertingStructureLiteral = false;
+      _valueHead = null;
     }
   }
 
@@ -3169,6 +3309,12 @@ final class LeanToIr {
       }),
       args,
     );
+    // What an abbreviation the value is stands for is then the value's head
+    // ([_valueHead]): `kernel f` is `equalizer f 0`, a `limit`.
+    if (head.name == _valueHead) {
+      final (inner, _) = _leanSpine(inlined);
+      if (inner is LeanConst) _valueHead = inner.name;
+    }
     return _isMatcher(c.name) ? leanBetaWithin(inlined) : inlined;
   }
 
@@ -3395,10 +3541,21 @@ final class LeanToIr {
     // their own unfoldings in turn, as for the externs there before. A
     // refused unfolding removes them again ([_convertedUnfolding]).
     // Since 0.149.0 any may add a definition of category theory that gives a
-    // structure ([_givesStructure]).
+    // structure ([_givesStructure]), and since 0.154.0 a category
+    // (`commaCategory`, of whose objects `Over.forget` is a functor).
     final addable = switch (c?.kind) {
       'inductive' => true,
       'definition' when _givesStructure(lean) => true,
+      'definition' when c!.instanceReducible && _isOfCategoryTheory(lean) =>
+        true,
+      // And the proofs Lean abstracts from its definitions' values, written
+      // out or not (since 0.154.0): `KernelFork.ofι i w` is `Fork.ofι i
+      // (KernelFork.ofι._proof_1 i w)`.
+      'theorem' when lean.contains('._proof_') && _isOfCategoryTheory(lean) =>
+        true,
+      // And what a definition of category theory is, as a whole (since
+      // 0.154.0): `kernel f` is `limit (parallelPair f 0)`.
+      'definition' when lean == _valueHead && _isOfCategoryTheory(lean) => true,
       // What tells cases apart, and the constructors its type is about (since
       // 0.150.0).
       'definition' when _isCasesOn(lean) || _isMatcher(lean) => true,
@@ -4528,7 +4685,11 @@ final class LeanToIr {
             // A numeral's instance built only from what its type mentions
             // (since 0.105.0): `(0 : Fin (n + 1))` at `Fin.instOfNat (n + 1)
             // …`, which search at `Fin (n + 1)` builds again.
-            fromCarrier: _mentionsOnlyCarrier(args[2], args[0]),
+            // So is a zero arrow's (since 0.154.0): `(0 : X ⟶ Y)`, of the one
+            // `[HasZeroMorphisms C]` in scope, names no more than `X` and `Y`.
+            fromCarrier:
+                _mentionsOnlyCarrier(args[2], args[0]) ||
+                _isSearchedZeroArrow(args[2], s),
           );
           return stated ?? IrNatLit(n.value, arg(0));
         });
@@ -4962,6 +5123,15 @@ final class LeanToIr {
   /// decidable. For [_externInstanceMissed].
   static const _composedPredicate = 'instDecidablePredComp';
 
+  /// Mathlib's instance that a valuation ring is local. At a type that is a
+  /// definition of one (`ArchimedeanClass.FiniteElement K`), whose operations
+  /// are derived from its value's, search does not see that they are one ring
+  /// (since 0.154.0), nor does it find what the instance is built on, however
+  /// much of it is stated: Mathlib states what it is of with
+  /// `backward.isDefEq.respectTransparency.types` off, and it is refused. For
+  /// [_externInstanceMissed].
+  static const _valuationRingIsLocal = 'ValuationRing.isLocalRing';
+
   /// Why the extern [lean]'s instance argument [i], at its application to
   /// [args], may not be the one instance search finds, or null when it is
   /// (since 0.63.0, as for operators since 0.57.0,
@@ -5025,6 +5195,19 @@ final class LeanToIr {
     if (_leanSpine(instance).$1 case LeanConst(name: _composedPredicate)) {
       return '$lean at $_composedPredicate, which search does not find';
     }
+    if (_leanSpine(instance) case (
+      LeanConst(name: _valuationRingIsLocal),
+      [final ring, ...],
+    )) {
+      final (carrier, _) = _leanSpine(ring);
+      if (carrier is LeanConst &&
+          export.constants[carrier.name]?.kind == 'definition') {
+        throw _Unsupported(
+          '$lean at $_valuationRingIsLocal, of a definition, which search does '
+          'not find',
+        );
+      }
+    }
     final c = export.constants[lean];
     // The extern's Lean binders, up to the instance's.
     final leanBinders = <LeanPi>[];
@@ -5076,6 +5259,14 @@ final class LeanToIr {
     }
     if (_isBehindDefinition(leanBinders[i].type, args, i)) {
       return '$lean at an instance only unfolding a definition gives';
+    }
+    // Nor does it see that a definition of this module is Mathlib's (since
+    // 0.154.0): the hypothesis is `HasPullback (Imported.fst' h f)`, and
+    // `relativelyRepresentable.lift₃`, an extern, takes one at Mathlib's
+    // `fst'`. As [_theorem] names it in the citation.
+    if (args[i] is LeanBVar &&
+        _leanConstantNames(binderType).any(_definitionByLean.containsKey)) {
+      return '$lean at an instance of a definition of this module';
     }
     if (_isPropClassNamed(classHead.name)) return null;
     // The class's arguments, each the extern's parameter `index` places

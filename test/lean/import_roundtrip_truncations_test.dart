@@ -26,9 +26,9 @@ void main() {
       theorems: 79,
       definitions: 0,
     ),
-    // 10 refused.
+    // 2 refused. 147 before 0.154.0.
     'Mathlib.Algebra.Homology.ShortComplex.Preadditive': (
-      theorems: 147,
+      theorems: 155,
       definitions: 4,
     ),
     'Mathlib.AlgebraicGeometry.EllipticCurve.VariableChange': (
@@ -39,9 +39,9 @@ void main() {
       theorems: 71,
       definitions: 12,
     ),
-    // 39 refused.
+    // 34 refused. 34 before 0.154.0.
     'Mathlib.AlgebraicGeometry.GammaSpecAdjunction': (
-      theorems: 34,
+      theorems: 36,
       definitions: 2,
     ),
     'Mathlib.AlgebraicGeometry.IdealSheaf.Functorial': (
@@ -64,11 +64,11 @@ void main() {
     'Mathlib.CategoryTheory.GradedObject': (theorems: 25, definitions: 7),
     'Mathlib.CategoryTheory.Limits.Shapes.Opposites.Pullbacks': (
       theorems: 64,
-      definitions: 8,
+      definitions: 12,
     ),
-    // 30 refused.
+    // 24 refused. 82 before 0.154.0.
     'Mathlib.CategoryTheory.Monoidal.Cartesian.Mon': (
-      theorems: 82,
+      theorems: 86,
       definitions: 0,
     ),
     // 45 refused.
@@ -80,13 +80,13 @@ void main() {
       theorems: 30,
       definitions: 4,
     ),
-    // 17 refused.
-    'Mathlib.CategoryTheory.Sites.Subcanonical': (theorems: 17, definitions: 1),
+    // 11 refused. 17 before 0.154.0.
+    'Mathlib.CategoryTheory.Sites.Subcanonical': (theorems: 22, definitions: 0),
     // 26 refused.
     'Mathlib.CategoryTheory.Sums.Basic': (theorems: 15, definitions: 6),
-    // 12 refused.
+    // None refused. 85 before 0.154.0.
     'Mathlib.CategoryTheory.Triangulated.TStructure.TruncLTGE': (
-      theorems: 85,
+      theorems: 97,
       definitions: 6,
     ),
     // 20 refused.

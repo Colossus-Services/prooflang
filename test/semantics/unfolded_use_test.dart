@@ -159,6 +159,25 @@ void main() {
       expectClean(c);
     });
 
+    test('of a member of a family that is one only unfolded (0.154.0)', () {
+      // `α(i)` for `α : TypeVec.{u} n`, which is `Fin2 n → Type u`: at
+      // `Type(u)`, so the arrow is at `Sort(max(u + 1, v + 1))`.
+      final c = compileOne(
+        'extern Index(n ∈ ℕ) → Type = Fin2\n'
+        '\n'
+        'extern Vec.{u}(n ∈ ℕ) → Type(u + 1) = TypeVec unfolds to '
+        '(x: Index(n)) → Type(u)\n'
+        '\n'
+        'extern Arrow({n: ℕ}, α: Vec.{u}(n), β: Vec.{v}(n)) → '
+        'Sort(max(u + 1, v + 1)) = TypeVec.Arrow unfolds to '
+        '(i: Index(n)) → (x: α(i)) → β(i)\n'
+        '\n'
+        'theorem t(n ∈ ℕ, α: Vec.{u}(n), β: Vec.{v}(n), f: Arrow(α, β), '
+        'i: Index(n), x: α(i)): f(i, x) = f(i, x)\n',
+      );
+      expectClean(c);
+    });
+
     test('max operands in any order', () {
       // Computed binder by binder as `max(max(1, v), u)`, declared as
       // `max(max(1, u), v)`.

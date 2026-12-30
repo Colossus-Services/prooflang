@@ -15,11 +15,11 @@ import 'roundtrip_suite.dart';
 /// immersions and categories of spaces, added in 0.152.0.
 void main() {
   roundTripSuite(const {
-    // 42 refused.
-    'Mathlib.AlgebraicGeometry.AffineScheme': (theorems: 128, definitions: 7),
-    // 9 refused.
+    // 41 refused. 128 before 0.154.0.
+    'Mathlib.AlgebraicGeometry.AffineScheme': (theorems: 129, definitions: 7),
+    // 4 refused. 60 before 0.154.0.
     'Mathlib.AlgebraicGeometry.Birational.RationalMap': (
-      theorems: 60,
+      theorems: 62,
       definitions: 6,
     ),
     'Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Basic': (
@@ -37,17 +37,17 @@ void main() {
     ),
     // 24 refused.
     'Mathlib.AlgebraicGeometry.ResidueField': (theorems: 40, definitions: 4),
-    // 69 refused.
-    'Mathlib.AlgebraicGeometry.Restrict': (theorems: 86, definitions: 2),
-    // 23 refused.
+    // 62 refused. 86 before 0.154.0.
+    'Mathlib.AlgebraicGeometry.Restrict': (theorems: 92, definitions: 2),
+    // 21 refused. 34 before 0.154.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.HomotopyCat': (
-      theorems: 34,
+      theorems: 35,
       definitions: 1,
     ),
-    // 44 refused.
+    // 33 refused. 96 before 0.154.0.
     'Mathlib.Geometry.RingedSpace.OpenImmersion': (
-      theorems: 96,
-      definitions: 2,
+      theorems: 104,
+      definitions: 4,
     ),
     // 6 refused.
     'Mathlib.Topology.Category.Profinite.Nobeling.Basic': (

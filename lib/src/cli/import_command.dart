@@ -89,26 +89,48 @@ ImportOutcome importAndCheck(
     reducible: imported.reducible,
     unfoldingOf: c.environment.anyUnfolding,
   );
+  final abstractedProofs = {
+    for (final e in imported.externs)
+      if (e.leanName.contains('._proof_')) e.ref.name: e,
+  };
+  // Whether the theorem [d] and what it was read back as differ only in which
+  // proof Lean set apart stands for a proposition (since 0.154.0). A theorem
+  // only: an extern taken so settles in a form that what mentions it may not
+  // read back in, where naming its implicit arguments gives it the same proofs
+  // (`Multiequalizer` lost 36 theorems so).
+  bool sameButForProofs(IrDecl d, IrDecl? read) {
+    if (abstractedProofs.isEmpty || d is! IrTheorem || read is! IrTheorem) {
+      return false;
+    }
+    final stated = _withoutProofs(d, abstractedProofs);
+    final readBack = _withoutProofs(read, abstractedProofs);
+    return unfoldingHasher.hashDecl(stated) ==
+            unfoldingHasher.hashDecl(readBack) &&
+        !orderTypes.declsDiffer(stated, readBack);
+  }
+
   for (final d in [
     ...imported.externs,
     ...imported.definitions,
     ...imported.theorems,
   ]) {
+    final read = elaboratedByName[d.ref.name];
     final again = elaborated?.hashes[ConstRef(imported.module, d.ref.name)];
-    if (again != imported.hashes[d.ref]) {
-      mismatches.add(d.ref.name);
-    } else if (elaboratedByName[d.ref.name] case final read?
-        when orderTypes.declsDiffer(d, read)) {
+    if (again == imported.hashes[d.ref]) {
       // The same meaning but for the type an order relation compares at
       // (since 0.125.0), which the semantic hash leaves out.
+      if (read != null && orderTypes.declsDiffer(d, read)) {
+        mismatches.add(d.ref.name);
+        continue;
+      }
+    } else if (!sameButForProofs(d, read)) {
       mismatches.add(d.ref.name);
-    } else if (d case IrExtern(value: final value?)) {
+      continue;
+    }
+    if (d case IrExtern(value: final value?)) {
       // An extern's hash leaves its unfolding out (since 0.65.0), so the
       // unfolding is compared on its own.
-      final elaboratedValue = switch (elaboratedByName[d.ref.name]) {
-        IrExtern(:final value) => value,
-        _ => null,
-      };
+      final elaboratedValue = read is IrExtern ? read.value : null;
       if (elaboratedValue == null ||
           unfoldingHasher.hashTerm(elaboratedValue) !=
               unfoldingHasher.hashTerm(value) ||
@@ -119,6 +141,41 @@ ImportOutcome importAndCheck(
   }
   return ImportOutcome(source, imported, mismatches, c.diagnostics, c);
 }
+
+/// [term] with each proof among [proofs], the names of those Lean set apart
+/// (`f._proof_1`), left out with its arguments (`_`): a hidden argument may be
+/// read back as another proof of the same proposition, and any two are equal in
+/// Lean. The proposition is told by the rest of the term. One read back with an
+/// argument still to fill, but for the instances search finds, stays: Lean could
+/// not fill it either (`ComposableArrows.Precomp.map_succ_succ`). For
+/// [_withoutProofs].
+IrTerm _termWithoutProofs(IrTerm term, Map<String, IrExtern> proofs) =>
+    transformTerm(term, (part, _) {
+      final (head, args) = appSpine(part);
+      final proof = head is IrConst ? proofs[head.ref.name] : null;
+      if (proof == null || args.length > proof.params.length) return null;
+      for (final (i, a) in args.indexed) {
+        if (a is IrHole && proof.params[i].kind != ContextKind.instance) {
+          return null;
+        }
+      }
+      return const IrHole();
+    });
+
+/// The theorem [t] as [_termWithoutProofs] leaves its statement, to compare it
+/// with what it was read back as. For [importAndCheck].
+IrTheorem _withoutProofs(IrTheorem t, Map<String, IrExtern> proofs) =>
+    IrTheorem(
+      t.ref,
+      context: [
+        for (final e in t.context)
+          IrContextEntry(
+            e.binder.withType(_termWithoutProofs(e.binder.type, proofs)),
+            e.kind,
+          ),
+      ],
+      statement: _termWithoutProofs(t.statement, proofs),
+    );
 
 /// Compares an imported extern's unfolding with the one its printed form
 /// elaborates to, for [importAndCheck]: both mention the same module's
@@ -378,8 +435,36 @@ ImportOutcome checkDroppingMismatches(
       final opaqueInstead = importedWithExterns();
       if (opaqueInstead != null) return opaqueInstead;
     }
+    // A structure's constructor that does not read back is dropped here too
+    // (since 0.154.0), as before these rounds: what its fault was may only show
+    // once another unfolding is gone. Before every other extern that mismatches
+    // loses its unfolding, one whose fault is not its own as well: they mismatch
+    // for the projections that name it (`LocallyRingedSpace.mk`, on which every
+    // statement about schemes hung).
+    if (bulk) {
+      final constructors = _projectedConstructors(current, outcome.mismatches);
+      final own = constructors.intersection(
+        _mismatchRoots(current, outcome.mismatches),
+      );
+      final dropped = own.isNotEmpty || atFault.isNotEmpty ? own : constructors;
+      if (dropped.isNotEmpty) {
+        current = current.without(dropped, _notReadBack);
+        outcome = checkExterns(current);
+        continue;
+      }
+    }
     final reduced = opaqueWhere(atFault.isEmpty ? outcome.mismatches : atFault);
-    if (identical(reduced, current)) break;
+    if (identical(reduced, current)) {
+      // Nothing is left to settle but externs that do not read back. One may
+      // have been tried with its implicit arguments named while what it
+      // mentions was unsettled (since 0.154.0: `Scheme.Hom.app`, before
+      // `Opens.map` lost its unfolding): once more, for as long as that helps
+      // some, whose dependents may follow.
+      if (namesImplicitsOf(_mismatchRoots(current, outcome.mismatches))) {
+        continue;
+      }
+      break;
+    }
     current = reduced;
     outcome = checkExterns(current);
   }

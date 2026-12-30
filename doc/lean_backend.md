@@ -572,7 +572,25 @@ The steps:
      stated. An instance of a type variable, used at a definition that unfolds to
      it (a field `𝕜` as its own tangent space), is found by Lean only where it
      unfolds more than search does: the theorem is refused
-     (`VectorField.mpullback_mfderivWithin_apply_smul`).
+     (`VectorField.mpullback_mfderivWithin_apply_smul`). Since 0.154.0 a local
+     instance is stated too where an extern takes it at a definition of the
+     module (`HasPullback (fst' h f)`): search does not see that the import's
+     definition is Mathlib's.
+   - **Definitions of category theory** (since 0.154.0), and of algebraic geometry,
+     unfold wherever their value can be written: to any of its structures written
+     out (`ShortComplex.map` to `ShortComplex.mk`), to the definition they are
+     (`kernel f` to `limit (parallelPair f 0)`), which the import then adds, and
+     with the proofs Lean set apart from them (`KernelFork.ofι._proof_1`). So do
+     functors defined elsewhere (`TopologicalSpace.Opens.map`). Before, only the
+     structures the importer lists did.
+   - **Proofs Lean set apart** (since 0.154.0). A hidden argument of a theorem's
+     statement may read back as another such proof (`f._proof_1` for
+     `g._proof_2`) of the same proposition. The two statements are then the same,
+     as any two proofs are equal in Lean: the self-check compares them with those
+     proofs left out.
+   - **Zero arrows** (since 0.154.0). `(0 : X ⟶ Y)` is the numeral wherever one
+     instance in scope gives the category its zero arrows; beside another, its
+     instance is stated.
    - **Metaprograms** (since 0.147.0). A `meta def` builds Lean's own syntax
      (`Matrix.mkLiteralQ`) and states no mathematics: `--all` leaves it out, as
      it does notation and macros.

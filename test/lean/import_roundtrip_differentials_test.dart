@@ -36,8 +36,8 @@ void main() {
     'Mathlib.Analysis.LocallyConvex.Separation': (theorems: 30, definitions: 0),
     // 2 refused. 156 before 0.152.0.
     'Mathlib.Analysis.Normed.Affine.Isometry': (theorems: 157, definitions: 3),
-    // 3 refused. 66 before 0.151.0.
-    'Mathlib.Analysis.Normed.Algebra.Spectrum': (theorems: 67, definitions: 1),
+    // None refused. 66 before 0.151.0, 67 before 0.154.0.
+    'Mathlib.Analysis.Normed.Algebra.Spectrum': (theorems: 69, definitions: 1),
     'Mathlib.Analysis.Normed.Group.Continuity': (theorems: 120, definitions: 0),
     'Mathlib.Analysis.Normed.Group.Ultra': (theorems: 93, definitions: 0),
     // 3 refused. 127 before 0.152.0.

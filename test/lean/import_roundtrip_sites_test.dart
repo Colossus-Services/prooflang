@@ -25,10 +25,10 @@ void main() {
       theorems: 35,
       definitions: 1,
     ),
-    // 17 refused. 17 before 0.152.0.
-    'Mathlib.AlgebraicGeometry.Morphisms.Basic': (theorems: 35, definitions: 3),
-    // 62 refused.
-    'Mathlib.AlgebraicGeometry.Scheme': (theorems: 124, definitions: 11),
+    // 15 refused. 17 before 0.152.0, 35 before 0.154.0.
+    'Mathlib.AlgebraicGeometry.Morphisms.Basic': (theorems: 37, definitions: 3),
+    // 39 refused. 124 before 0.154.0.
+    'Mathlib.AlgebraicGeometry.Scheme': (theorems: 142, definitions: 13),
     // 12 refused.
     'Mathlib.AlgebraicTopology.FundamentalGroupoid.Basic': (
       theorems: 34,
@@ -39,13 +39,13 @@ void main() {
       theorems: 28,
       definitions: 2,
     ),
-    // 24 refused.
+    // 18 refused. 38 before 0.154.0.
     'Mathlib.CategoryTheory.Functor.KanExtension.Pointwise': (
-      theorems: 38,
+      theorems: 42,
       definitions: 6,
     ),
-    // 54 refused.
-    'Mathlib.CategoryTheory.Join.Basic': (theorems: 34, definitions: 1),
+    // 37 refused. 34 before 0.154.0.
+    'Mathlib.CategoryTheory.Join.Basic': (theorems: 40, definitions: 1),
     'Mathlib.CategoryTheory.Limits.Preserves.Opposites': (
       theorems: 176,
       definitions: 0,
@@ -62,14 +62,14 @@ void main() {
       definitions: 0,
     ),
     // 3 refused.
-    'Mathlib.CategoryTheory.Shift.Basic': (theorems: 75, definitions: 7),
+    'Mathlib.CategoryTheory.Shift.Basic': (theorems: 75, definitions: 6),
     'Mathlib.CategoryTheory.Shift.ShiftedHom': (theorems: 34, definitions: 3),
     // 1 refused.
     'Mathlib.CategoryTheory.Sites.Coverage': (theorems: 32, definitions: 2),
-    // 9 refused.
+    // 3 refused. 73 before 0.154.0.
     'Mathlib.CategoryTheory.Sites.DenseSubsite.Basic': (
-      theorems: 73,
-      definitions: 6,
+      theorems: 77,
+      definitions: 8,
     ),
     'Mathlib.CategoryTheory.Sites.Sieves.Basic': (theorems: 74, definitions: 2),
     // None refused. 75 before 0.152.0.
@@ -81,7 +81,7 @@ void main() {
     // 21 refused.
     'Mathlib.Geometry.RingedSpace.LocallyRingedSpace': (
       theorems: 54,
-      definitions: 3,
+      definitions: 4,
     ),
     'Mathlib.Topology.Category.TopCat.Limits.Pullbacks': (
       theorems: 33,

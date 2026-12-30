@@ -536,6 +536,11 @@ final class LeanDecl {
   /// projections included.
   final ({String constructor, int params, int field})? projection;
 
+  /// The number of arguments a structure's constructor takes, its parameters
+  /// and its fields (since 0.154.0). Null for any other constant, and for a
+  /// class's constructor.
+  final int? structureArguments;
+
   /// A structurally recursive definition's equation lemmas as the arms of
   /// a `match` over its parameters (since 0.88.0, `Nat.iterate`), which
   /// the importer gives its extern as a recursive unfolding. Null for any
@@ -555,6 +560,7 @@ final class LeanDecl {
     this.instanceReducible = false,
     this.unregisteredInstance = false,
     this.projection,
+    this.structureArguments,
     this.equations,
   }) : levelParams = List.unmodifiable(levelParams);
 
@@ -589,6 +595,7 @@ final class LeanDecl {
       irreducible: j['irreducible'] == true,
       instanceReducible: j['instanceReducible'] == true,
       unregisteredInstance: j['unregisteredInstance'] == true,
+      structureArguments: j['structureArguments'] as int?,
       projection: p == null
           ? null
           : (

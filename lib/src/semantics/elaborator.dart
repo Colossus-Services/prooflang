@@ -5818,13 +5818,28 @@ final class _ModuleElaborator {
       final ty = info == null ? null : _unifier.whnf(info.type);
       if (ty is IrSort) return ty;
     }
-    final (head, _) = appSpine(t);
+    final (head, args) = appSpine(t);
     if (head is IrConst) {
       var ty = env[head.ref]?.type;
       while (ty is IrPi) {
         ty = ty.body;
       }
       if (ty is IrSort) return ty;
+    }
+    // A member of a local family of types (`α(i)`, since 0.154.0): the sort its
+    // family gives, where that is a function type or, as Lean's `TypeVec n`, a
+    // definition of one.
+    if (head is IrFVar && args.isNotEmpty) {
+      IrTerm? family = _localType(head.id);
+      for (final a in args) {
+        if (family == null) break;
+        final pi = _unifier.whnfUnfolded(_meta.instantiate(family));
+        family = pi is IrPi ? instantiate(pi.body, a) : null;
+      }
+      final sort = family == null
+          ? null
+          : _unifier.whnfUnfolded(_meta.instantiate(family));
+      if (sort is IrSort) return sort;
     }
     if (t is IrBinary && t.op.opClass == IrOpClass.relation) {
       return IrSort.prop;
