@@ -19,9 +19,9 @@ void main() {
     'Mathlib.Data.Multiset.MapFold': (theorems: 77, definitions: 0),
     'Mathlib.Data.Multiset.UnionInter': (theorems: 73, definitions: 1),
     'Mathlib.Data.Multiset.Filter': (theorems: 74, definitions: 0),
-    // 1 refused: `fold_bind`, an instance parameter whose class cannot be
-    // named.
-    'Mathlib.Data.Multiset.Bind': (theorems: 68, definitions: 4),
+    // None refused. 68 before 0.153.0, without `fold_bind`: `Std.Commutative` was
+    // no class.
+    'Mathlib.Data.Multiset.Bind': (theorems: 69, definitions: 4),
     // None refused. 261 before 0.136.0, without a natural number read as one
     // of `ℕ∞`.
     'Mathlib.Data.Set.Card': (theorems: 280, definitions: 2),

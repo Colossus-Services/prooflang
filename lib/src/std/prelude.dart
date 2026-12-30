@@ -647,7 +647,10 @@ abstract final class Prelude {
     ),
   );
 
-  /// `{α : Type} → (α → α → α) → Prop`: an algebraic law of an operation.
+  /// `{α : Type} → (α → α → α) → Prop`: an algebraic law of an operation. A
+  /// class, as in Lean (since 0.153.0; a plain predicate before, so an
+  /// instance argument `[Std.Commutative op]`, as `Finset.fold`'s, could not
+  /// be written).
   static StdEntry _operationLaw(String name, String lean) => StdEntry(
     ref: ConstRef.std(name),
     aliases: [name],
@@ -665,7 +668,7 @@ abstract final class Prelude {
       ),
     ),
     leanName: lean,
-    kind: StdKind.function,
+    kind: StdKind.typeClass,
   );
 
   static final StdEntry fintype = _class(

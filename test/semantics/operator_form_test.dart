@@ -217,6 +217,36 @@ theorem t(α: Type, l: Lattice(α), ${more.isEmpty ? '' : '$more, '}a: α, b: α
     });
   });
 
+  test("a < b meets lt at the lattice of a linear order, beside a ring's "
+      'instance (0.153.0)', () {
+    // `[NonAssocRing R] [LinearOrder R]`, where Lean's `0 < p` is found through
+    // `instDistribLatticeOfLinearOrder`.
+    String passed({required String lattice, String local = 'NonAssocRing'}) =>
+        '''
+extern class Local(α: Type(u)) → Type(u) = $local
+
+extern class DistribLattice(α: Type(u)) → Type(u) = DistribLattice
+
+extern OfLinear({α: Type(u)}, i: LinearOrder(α)) → DistribLattice(α) = $lattice
+
+extern LatticeToLT({α: Type(u)}, self: DistribLattice(α)) → LT(α) = DistribLattice.toLT
+
+theorem t(α: Type, r: Local(α), l: LinearOrder(α), a: α, b: α, h: lt{LatticeToLT{OfLinear{l}}}(a, b), k: (m: a < b) → ℕ): k(h) = 0
+''';
+    const lattice = 'instDistribLatticeOfLinearOrder';
+    expectClean(compileOne(passed(lattice: lattice)));
+    // Not at another constant, whose order may be any.
+    expect(
+      errorCodes(compileOne(passed(lattice: 'Foo.lattice'))),
+      contains('PL3001'),
+    );
+    // Nor beside a class that may have an order of its own.
+    expect(
+      errorCodes(compileOne(passed(lattice: lattice, local: 'Lattice'))),
+      contains('PL3001'),
+    );
+  });
+
   test('two forms at other instances do not meet', () {
     expect(
       errorCodes(

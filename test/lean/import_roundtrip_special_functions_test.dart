@@ -41,9 +41,9 @@ void main() {
     'Mathlib.Analysis.Convex.Hull': (theorems: 33, definitions: 0),
     'Mathlib.Analysis.Convex.Topology': (theorems: 60, definitions: 1),
     'Mathlib.Analysis.Meromorphic.Order': (theorems: 85, definitions: 0),
-    // 21 refused.
+    // None refused. 64 before 0.153.0.
     'Mathlib.Analysis.SpecialFunctions.Complex.Circle': (
-      theorems: 64,
+      theorems: 85,
       definitions: 3,
     ),
     'Mathlib.Analysis.SpecialFunctions.Gamma.Basic': (

@@ -1,3 +1,53 @@
+## 0.153.0
+
+More of topology, algebra, analysis, combinatorics, measure theory, order and
+geometry: the 1423rd to 1622nd modules, and 137 more theorems in the modules
+imported before. 138956 theorems across 1622 modules (124520 across 1422), each
+verified by Lean, and 4127 definitions (3597). The new modules are on partial
+homeomorphisms, coverings and CW complexes, extended charts and vector fields of
+manifolds, box integrals, orthogonal projections, Schwartz functions, matroids,
+walks, matchings and diameters of graphs, multigraphs, partial recursive
+functions, densities of kernels, Gaussian distributions and moments, normal and
+separable closures, cyclotomic extensions, units of number fields, modular forms,
+Lagrange interpolation, root systems, the Jacobson radical, Picard groups,
+nilpotent Lie algebras, `p`-groups, group homology, tropical numbers, ZFC sets,
+Krull dimension, sublists, Weierstrass curves, mapping cones and truncations of
+triangulated categories.
+
+- **Representations are seen through as objects of their category:** `Rep.of ρ` has
+  the type and the action it is made of, `X ⊗ Y` is the tensor product of the two
+  actions, `𝟙_` is the trivial one, and `forget₂` gives the module it is on.
+  `RepresentationTheory.Rep.Basic` imports 118 theorems (76 with 0.152.0).
+- **Types defined as a subtype, or by a `match`, are seen through.** An infinite
+  place of a number field is the absolute value it is:
+  `NumberField.Completion.InfinitePlace` imports 50 theorems (1), and
+  `SpecialFunctions.Complex.Circle` all of its 85 (64).
+- **`x ∈ s` works on ZFC sets and classes, box partitions and boxes**, whose
+  elements' type is fixed by the type itself: `ZFSet`, `PSet` and `Class`,
+  `BoxIntegral.Prepartition` and `TaggedPrepartition`, and `BoxIntegral.Box`. See
+  `doc/language_spec.md`.
+- **`0 < p` is one statement** whether its order is a linear order's own or that of
+  the lattice the linear order gives.
+- **The laws of an operation are classes:** `Std.Commutative` and
+  `Std.Associative` are instances for `Finset.fold` and `Multiset.fold`, of which
+  the import had nothing.
+- **Fixed: Lean rejected correct statements** of `GradedObject`,
+  `Monoidal.DayConvolution` and `VectorField.LieBracket`, all new. None was
+  wrongly accepted. One theorem of the last is refused: Lean finds an instance it
+  is stated at only with a setting Mathlib turns off for it.
+- **Fixed: the checker stopped with an internal error**, "cannot hash an open
+  term", where an implicit argument would name a variable bound further in
+  (`Topology.VectorBundle.Hom`). It is an error of the declaration now.
+- **Modules with long statements import faster:** `Hypercover.One` in half the
+  processor time. The checker looked for universe levels still to solve in a
+  declaration's JSON, and now does so in its terms.
+- **27 of the 1422 earlier imports are written differently**, and no theorem is
+  lost in any module.
+- **4146 declarations of the 1622 modules are refused.** In the 1422 earlier
+  modules it is 3463 (3613 before), of which 1091 are in the 97 on category theory
+  (1095). The 200 new modules refuse 683, of which 170 are in the 10 on category
+  theory; 127 of them refuse none.
+
 ## 0.152.0
 
 More of topology, measure theory, linear algebra, analysis, algebraic geometry

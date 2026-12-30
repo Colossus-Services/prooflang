@@ -168,6 +168,187 @@ void main() {
     );
   });
 
+  test('one of two binders of a class that itself takes an instance is stated '
+      '(0.153.0)', () {
+    // `∀ (n : ℕ) [r : Ready n] (h h' : Built n), made n = made n` at `h`, as
+    // `DayConvolution.uniqueUpToIso`'s two `DayConvolution F G`, a class that
+    // takes the categories' instances.
+    Map<String, Object?> built(Object n, Object r) =>
+        app(leanConst('Built'), [n, r]);
+    ImportedModule withBinders({required bool two}) {
+      final made = app(leanConst('made'), [
+        bvar(two ? 3 : 2),
+        bvar(two ? 2 : 1),
+        bvar(two ? 1 : 0),
+      ]);
+      return convert(
+        [
+          decl(
+            'Foo.t',
+            'theorem',
+            pi(
+              'n',
+              nat,
+              pi(
+                'r',
+                ready(bvar(0)),
+                pi(
+                  'h',
+                  built(bvar(1), bvar(0)),
+                  two
+                      ? pi("h'", built(bvar(2), bvar(1)), equal(made))
+                      : equal(made),
+                ),
+                'instImplicit',
+              ),
+            ),
+          ),
+        ],
+        [
+          decl(
+            'Built',
+            'inductive',
+            pi('n', nat, pi('r', ready(bvar(0)), type, 'instImplicit')),
+          ),
+          decl(
+            'made',
+            'definition',
+            pi(
+              'n',
+              nat,
+              pi(
+                'r',
+                ready(bvar(0)),
+                pi('b', built(bvar(1), bvar(0)), nat, 'instImplicit'),
+                'instImplicit',
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    expect(statementOf(withBinders(two: false)), contains('made(n) = '));
+    final stated = statementOf(withBinders(two: true));
+    expect(stated, isNot(contains('made(n) = ')));
+    expect(stated, matches(RegExp(r"made\(n\)\{[^}]*\bh\}")));
+  });
+
+  test('one of a type variable at a definition that unfolds to it is refused '
+      '(0.153.0)', () {
+    // `∀ (α : Type) [h : Field α], @count (Tangent α) h = …`, as
+    // `mpullback_mfderivWithin_apply_smul` has a field's instance at its
+    // tangent space, which Lean's search does not unfold.
+    Map<String, Object?> field(Object at) => app(leanConst('Field'), [at]);
+    ImportedModule at(Object Function(Object) carrier) => convert(
+      [
+        decl(
+          'Foo.t',
+          'theorem',
+          pi(
+            'α',
+            type,
+            pi(
+              'h',
+              field(bvar(0)),
+              equal(app(leanConst('count'), [carrier(bvar(1)), bvar(0)])),
+              'instImplicit',
+            ),
+          ),
+        ),
+      ],
+      [
+        decl('Field', 'inductive', pi('α', type, type)),
+        decl(
+          'count',
+          'definition',
+          pi('α', type, pi('self', field(bvar(0)), nat, 'instImplicit')),
+        ),
+        decl(
+          'Tangent',
+          'definition',
+          pi('α', type, type),
+          value: {
+            'k': 'lam',
+            'n': 'α',
+            'bi': 'default',
+            't': type,
+            'b': bvar(0),
+          },
+        ),
+      ],
+    );
+    expect(statementOf(at((a) => a)), contains('count(α) = count(α)'));
+    final refused = at((a) => app(leanConst('Tangent'), [a]));
+    expect(
+      refused.problems.join('\n'),
+      contains('count at an instance of the type a definition unfolds to'),
+    );
+    expect(refused.theorems, isEmpty);
+  });
+
+  test('a law of an operation is a class (0.153.0)', () {
+    // `∀ (op : ℕ → ℕ → ℕ) [hc : Std.Commutative op], fold op = fold op`, as
+    // `Finset.fold`, whose instance argument had no class.
+    final operation = pi('a', nat, pi('b', nat, nat));
+    Map<String, Object?> commutative(Object op) =>
+        app(leanConst('Std.Commutative', [one]), [nat, op]);
+    final m = convert(
+      [
+        decl(
+          'Foo.t',
+          'theorem',
+          pi(
+            'op',
+            operation,
+            pi(
+              'hc',
+              commutative(bvar(0)),
+              equal(app(leanConst('fold'), [bvar(1), bvar(0)])),
+              'instImplicit',
+            ),
+          ),
+        ),
+      ],
+      [
+        {
+          ...decl(
+            'Std.Commutative',
+            'inductive',
+            pi(
+              'α',
+              const {
+                'k': 'sort',
+                'l': {
+                  'k': 'succ',
+                  'l': {'k': 'param', 'n': 'u'},
+                },
+              },
+              pi('op', pi('a', bvar(0), pi('b', bvar(1), bvar(2))), const {
+                'k': 'sort',
+                'l': zero,
+              }),
+              'implicit',
+            ),
+          ),
+          'levelParams': const ['u'],
+        },
+        decl(
+          'fold',
+          'definition',
+          pi(
+            'op',
+            operation,
+            pi('hc', commutative(bvar(0)), nat, 'instImplicit'),
+          ),
+        ),
+      ],
+    );
+    expect(m.problems, isEmpty);
+    expect(importAndCheck(m).mismatches, isEmpty);
+    expect(statementOf(m), contains('hc: Commutative(op)'));
+  });
+
   group("one at a definition's field, found only unfolding it,", () {
     Map<String, Object?> sizeAt(Object point) =>
         app(leanConst('size'), [point, leanConst('readyOne')]);

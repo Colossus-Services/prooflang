@@ -45,8 +45,8 @@ void main() {
     'Mathlib.Data.Finsupp.Single': (theorems: 75, definitions: 0),
     'Mathlib.Data.Finsupp.ToDFinsupp': (theorems: 34, definitions: 1),
     'Mathlib.Data.Finsupp.Weight': (theorems: 35, definitions: 1),
-    // 2 refused.
-    'Mathlib.Data.List.Perm.Basic': (theorems: 31, definitions: 0),
+    // None refused. 31 before 0.153.0.
+    'Mathlib.Data.List.Perm.Basic': (theorems: 33, definitions: 0),
     'Mathlib.Data.List.Sort': (theorems: 201, definitions: 9),
     // 4 refused.
     'Mathlib.Data.Multiset.Defs': (theorems: 33, definitions: 3),

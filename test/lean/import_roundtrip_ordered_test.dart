@@ -39,9 +39,9 @@ void main() {
       theorems: 72,
       definitions: 0,
     ),
-    // 2 refused.
+    // 1 refused. 50 before 0.153.0.
     'Mathlib.Algebra.Order.Archimedean.Real.Basic': (
-      theorems: 50,
+      theorems: 51,
       definitions: 0,
     ),
     'Mathlib.Algebra.Star.Unitary': (theorems: 76, definitions: 0),

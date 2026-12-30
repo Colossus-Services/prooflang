@@ -263,6 +263,60 @@ void main() {
       expect(importAndCheck(m).mismatches, contains('t'));
     });
 
+    test('of a type unfolds wherever it is (0.153.0)', () {
+      // `Foo.Series a := Family (match .first with | .first => a | .second =>
+      // a)`, as `LTSeries α := RelSeries {(a, b) | a < b}`: a `k : Family a →
+      // ℕ` takes an element of it.
+      final applied = app(bvar(1), [bvar(0)]);
+      final m = convert(
+        [
+          decl(
+            'Foo.t',
+            'theorem',
+            pi(
+              'a',
+              nat,
+              pi(
+                'k',
+                pi('_', app(leanConst('Family'), [bvar(0)]), nat),
+                pi(
+                  'v',
+                  app(leanConst('Foo.Series'), [bvar(1)]),
+                  app(leanConst('Eq', [one]), [nat, applied, applied]),
+                ),
+              ),
+            ),
+          ),
+        ],
+        [
+          ...shapes(withEquation: false),
+          decl(
+            'Foo.Series',
+            'definition',
+            pi('a', nat, type),
+            reducible: true,
+            value: lam(
+              'a',
+              nat,
+              app(leanConst('Family'), [
+                app(leanConst('f.match_1'), [
+                  lam('x', shape, nat),
+                  leanConst('Shape.first'),
+                  lam('_', unit, bvar(1)),
+                  lam('_', unit, bvar(1)),
+                ]),
+              ]),
+            ),
+          ),
+        ],
+      );
+      expect(
+        m.externs.singleWhere((e) => e.leanName == 'Foo.Series').value,
+        isNotNull,
+      );
+      expectReadsBack(m);
+    });
+
     test('keeps a `match` that carries equations as its own constant', () {
       final m = chosen('CategoryTheory.choose', withEquation: true);
       expect(m.externs.map((e) => e.leanName), contains('f.match_1'));

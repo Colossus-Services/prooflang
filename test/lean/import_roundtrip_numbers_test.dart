@@ -17,10 +17,10 @@ void main() {
     // None of this module parsed before 0.132.0: `s.prod f`, at an `f` that
     // is no λ, had no spelling. 283 before 0.134.0, without `prod_congr_set`
     // and its sum (`Finset.univ` on a set's elements); 285 before 0.139.0,
-    // without a truncated subtraction beside another instance. 2 refused:
-    // `Finset.fold`.
+    // without a truncated subtraction beside another instance; 287 before
+    // 0.153.0, without `Finset.fold`. None refused.
     'Mathlib.Algebra.BigOperators.Group.Finset.Basic': (
-      theorems: 287,
+      theorems: 289,
       definitions: 0,
     ),
     // None refused. 178 before 0.136.0, without `|∑ …|`.

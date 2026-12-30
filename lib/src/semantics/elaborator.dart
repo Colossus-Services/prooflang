@@ -383,6 +383,19 @@ final class _ModuleElaborator {
             hints: ['state the type with its universe, e.g. `Type(u)`'],
           );
         }
+        // An implicit argument outside a binder may be solved by what is
+        // under it (the family of `(m: M) ↦ TotalSpaceMk'(b(m), ψ(m))`, whose
+        // instances are found at `b(m)`): its value then names a variable that
+        // does not exist there (since 0.153.0; before, hashing it threw).
+        if (_statedTerms(decl).any(containsFVar)) {
+          _fail(
+            TypeCodes.typeMismatch,
+            d.name.span,
+            'an implicit argument here would be a value that mentions a '
+            'variable bound further in, which does not exist there',
+            hints: ['give the implicit argument by name, `f{x := …}(…)`'],
+          );
+        }
         _register(decl);
         if (decl is IrDefinition && decl.mutual) {
           _mutualDefinitionsElaborated.add(decl);
@@ -470,9 +483,44 @@ final class _ModuleElaborator {
   /// Whether [decl]'s IR (everything about it that is stored: its JSON)
   /// mentions a level renamed by `flexibleLevels`, whose `?` names start
   /// with `flexibleLevelPrefix`. For the check before [_register].
-  static bool _storesFlexibleLevel(IrDecl decl) =>
-      jsonEncode(IrJson.decl(decl, null))
-          .contains('"param":"$flexibleLevelPrefix');
+  ///
+  /// Where [_statedTerms] are all that is stored but a proof, they are looked
+  /// at directly (since 0.153.0): writing the JSON of long statements took an
+  /// eighth of an import's time.
+  static bool _storesFlexibleLevel(IrDecl decl) {
+    final stated = _statedTerms(decl);
+    if (stated.any(hasFlexibleLevel)) return true;
+    final rest = switch (decl) {
+      IrTheorem(:final proof) => IrJson.proof(proof),
+      _ when stated.isNotEmpty => null,
+      _ => IrJson.decl(decl, null),
+    };
+    return rest != null &&
+        jsonEncode(rest).contains('"param":"$flexibleLevelPrefix');
+  }
+
+  /// The terms an extern, a definition, a theorem or an axiom states: its
+  /// parameters' types, its type or statement, and its value. Empty for any
+  /// other declaration. For the checks before [_register].
+  static List<IrTerm> _statedTerms(IrDecl decl) {
+    List<IrTerm> under(List<IrContextEntry> params, IrTerm type) => [
+      for (final p in params) p.binder.type,
+      type,
+    ];
+    return switch (decl) {
+      IrExtern(:final params, :final type, :final value) => [
+        ...under(params, type),
+        ?value,
+      ],
+      IrDefinition(:final params, :final type, :final value) => [
+        ...under(params, type),
+        value,
+      ],
+      IrTheorem(:final context, :final statement) ||
+      IrAxiom(:final context, :final statement) => under(context, statement),
+      _ => const [],
+    };
+  }
 
   void _register(IrDecl decl) {
     final (kind, type) = switch (decl) {
@@ -4033,6 +4081,35 @@ final class _ModuleElaborator {
     'Ultrafilter': 0,
   };
 
+  /// The Lean collections with a global `Membership` instance of their own
+  /// whose elements are of the same type (since 0.153.0): the members of a
+  /// `ZFSet` are `ZFSet`s. By Lean name. For [_globalMembershipElement].
+  static const _globalCollectionsOfThemselves = {'Class', 'PSet', 'ZFSet'};
+
+  /// The Lean collections with a global `Membership` instance of their own
+  /// whose elements' type is the *type* of one of their arguments (since
+  /// 0.153.0): the members of a `Prepartition I`, at a box `I : Box ι`, are
+  /// boxes in `Box ι`. By Lean name, with that argument's position. For
+  /// [_globalMembershipElement].
+  static const _globalCollectionsOfArgumentType = {
+    'BoxIntegral.Prepartition': 1,
+    'BoxIntegral.TaggedPrepartition': 1,
+  };
+
+  /// The Lean name of Mathlib's boxes, `Box ι`, whose members are the points
+  /// of `ι → ℝ` (since 0.153.0). For [_globalMembershipElement].
+  static const _boxCollection = 'BoxIntegral.Box';
+
+  /// Whether the type of Lean name [name] has a global `Membership` instance
+  /// of its own, which Lean's `∈` takes before any `SetLike`. For
+  /// [_membershipCompetes].
+  static bool _hasGlobalMembership(String? name) =>
+      _globalMembershipCollections.containsKey(name) ||
+      _globalCollectionsOfSets.containsKey(name) ||
+      _globalCollectionsOfThemselves.contains(name) ||
+      _globalCollectionsOfArgumentType.containsKey(name) ||
+      name == _boxCollection;
+
   /// Mathlib's types of subobjects with a global `SetLike` instance, which
   /// gives them `∈` (since 0.135.0), by Lean name, with the position of the
   /// type of their elements among their arguments: `Subgroup G`'s `G`,
@@ -4198,6 +4275,17 @@ final class _ModuleElaborator {
     // A type's own `Membership` before any `SetLike`, a local one too:
     // `SetLike.instMembership` has a low priority in Lean's search (100).
     if (argumentOf(_globalCollectionsOfSets) case final a?) return _setOf(a);
+    if (_globalCollectionsOfThemselves.contains(name)) return t;
+    if (name == _boxCollection && args.length == 1) {
+      return IrPi(IrBinder('_', args.single), Prelude.real.term);
+    }
+    if (_globalCollectionsOfArgumentType[name] case final position?
+        when position < args.length) {
+      // The parameter's type as the constant declares it, at the arguments
+      // before it.
+      final applied = _shallowType(mkApps(head, args.take(position)));
+      return applied is IrPi ? applied.binder.type : null;
+    }
     return argumentOf(_globalMembershipCollections) ??
         _setLikeElement(type) ??
         argumentOf(_setLikeCollections);
@@ -4353,10 +4441,7 @@ final class _ModuleElaborator {
     var setLikes = 0;
     if (collectionHead is IrConst) {
       final name = env.leanName(collectionHead.ref);
-      if (_globalMembershipCollections.containsKey(name) ||
-          _globalCollectionsOfSets.containsKey(name)) {
-        return true;
-      }
+      if (_hasGlobalMembership(name)) return true;
       if (collectionHead.ref == Prelude.finset.ref ||
           _setLikeCollections.containsKey(name) ||
           _setLikeAbbreviations.contains(name)) {
@@ -4597,6 +4682,29 @@ final class _ModuleElaborator {
     'DecidableEq',
     'TopologicalSpace',
     'Fintype',
+    // The algebraic classes with no order (since 0.153.0): `[NonAssocRing R]
+    // [LinearOrder R]`, where `<` is the linear order's.
+    'AddMonoid',
+    'AddCommMonoid',
+    'AddGroup',
+    'AddCommGroup',
+    'Monoid',
+    'CommMonoid',
+    'Group',
+    'CommGroup',
+    'NonUnitalNonAssocSemiring',
+    'NonUnitalSemiring',
+    'NonAssocSemiring',
+    'Semiring',
+    'CommSemiring',
+    'NonUnitalNonAssocRing',
+    'NonUnitalRing',
+    'NonAssocRing',
+    'Ring',
+    'CommRing',
+    'DivisionRing',
+    'Semifield',
+    'Field',
   };
 
   /// Whether the class [ref] outside the prelude is one of propositions

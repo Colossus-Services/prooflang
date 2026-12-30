@@ -179,6 +179,40 @@ ${subgroup}theorem t(G: Type, i: Group(G), H: Subgroup(G), K: Subgroup(G), x: G,
       );
     });
 
+    test('one whose elements are of its own type (0.153.0)', () {
+      // The members of a `ZFSet` are `ZFSet`s.
+      const zfSet = 'extern Z → Type = ZFSet\n';
+      expectClean(
+        compileOne('${zfSet}theorem t(a: Z, b: Z, h: ∀ x ∈ a: x ∈ b): a ∈ b\n'),
+      );
+      expect(
+        errorCodes(
+          compileOne('${zfSet}theorem t(A: Type, a: A, b: Z): a ∈ b\n'),
+        ),
+        contains('PL3001'),
+      );
+    });
+
+    test('a box, and a partition of one, whose elements are of the type of '
+        'its argument (0.153.0)', () {
+      const partition =
+          'extern Box(ι: Type) → Type = BoxIntegral.Box\n'
+          'extern Partition({ι: Type}, I: Box(ι)) → Type = '
+          'BoxIntegral.Prepartition\n';
+      String theorem(String statement) =>
+          '${partition}theorem t(ι: Type, I: Box(ι), J: Box(ι), '
+          'π: Partition(I), x: ι → ℝ, y: ι): $statement\n';
+      expectClean(compileOne(theorem('∀ K ∈ π: x ∈ K')));
+      expectClean(compileOne(theorem('J ∈ π → x ∈ J')));
+      for (final wrong in ['x ∈ π', 'J ∈ I', 'y ∈ I']) {
+        expect(
+          errorCodes(compileOne(theorem(wrong))),
+          contains('PL3001'),
+          reason: wrong,
+        );
+      }
+    });
+
     test('one read by what it unfolds to, as the opens of a scheme '
         '(0.151.0)', () {
       String member(String x) =>

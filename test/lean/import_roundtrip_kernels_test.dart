@@ -38,9 +38,9 @@ void main() {
       theorems: 35,
       definitions: 0,
     ),
-    // 1 refused.
+    // None refused. 52 before 0.153.0.
     'Mathlib.MeasureTheory.Measure.CharacteristicFunction.Basic': (
-      theorems: 52,
+      theorems: 53,
       definitions: 2,
     ),
     'Mathlib.MeasureTheory.Measure.Decomposition.Lebesgue': (
