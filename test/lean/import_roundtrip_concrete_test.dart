@@ -37,15 +37,15 @@ void main() {
     // 1 refused. 161 before 0.149.0.
     'Mathlib.Algebra.Homology.ShortComplex.HomologicalComplex': (
       theorems: 168,
-      definitions: 8,
+      definitions: 10,
     ),
-    // 14 refused. 35 before 0.152.0.
+    // 10 refused. 35 before 0.152.0, 38 before 0.154.0.
     'Mathlib.Algebra.Homology.ShortComplex.ModuleCat': (
-      theorems: 38,
+      theorems: 42,
       definitions: 0,
     ),
-    // 1 refused.
-    'Mathlib.AlgebraicGeometry.PullbackCarrier': (theorems: 49, definitions: 1),
+    // None refused. 49 before 0.154.0.
+    'Mathlib.AlgebraicGeometry.PullbackCarrier': (theorems: 50, definitions: 1),
     // 7 refused. 91 before 0.149.0.
     'Mathlib.AlgebraicTopology.SimplexCategory.Basic': (
       theorems: 92,
@@ -56,15 +56,15 @@ void main() {
       theorems: 173,
       definitions: 27,
     ),
-    // 9 refused. 100 before 0.149.0.
+    // 4 refused. 100 before 0.149.0, 103 before 0.154.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.StdSimplex': (
-      theorems: 103,
+      theorems: 108,
       definitions: 2,
     ),
     'Mathlib.CategoryTheory.Adjunction.Mates': (theorems: 42, definitions: 1),
-    // 50 refused, on natural transformations as the arrows of `Cat`'s arrows.
-    // 21 before 0.149.0, 22 before 0.150.0.
-    'Mathlib.CategoryTheory.Category.Cat': (theorems: 27, definitions: 3),
+    // 16 refused. 21 before 0.149.0, 22 before 0.150.0, 27 before 0.154.0,
+    // without natural transformations as the arrows of `Cat`'s arrows.
+    'Mathlib.CategoryTheory.Category.Cat': (theorems: 59, definitions: 4),
     // None refused. 48 before 0.149.0.
     'Mathlib.CategoryTheory.Filtered.Final': (theorems: 49, definitions: 0),
     'Mathlib.CategoryTheory.Limits.Preserves.Basic': (

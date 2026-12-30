@@ -45,6 +45,8 @@ void main() {
     String kind,
     Object type, {
     Map<String, Object?>? projection,
+    Object? value,
+    int? structureArguments,
   }) => {
     'name': name,
     'kind': kind,
@@ -52,6 +54,8 @@ void main() {
     'levelParams': const <String>[],
     'type': type,
     'projection': ?projection,
+    'value': ?value,
+    'structureArguments': ?structureArguments,
   };
 
   final nat = leanConst('Nat');
@@ -160,6 +164,461 @@ void main() {
     final json = IrJson.decl(run, null)['projection']! as Map;
     expect(json['arguments'], 1);
     expectReadsBack(m);
+  });
+
+  group('a definition of category theory (0.154.0)', () {
+    /// The Lean names of the externs of `made n = made n`, each with whether
+    /// it unfolds: `made n := [value]`, of the structure `[root].Pair`, whose
+    /// constructor takes a number and a proof that it is itself.
+    Map<String, bool> unfolding(String root, Object value) {
+      final pair = leanConst('$root.Pair');
+      Map<String, Object?> isItself(Object n) =>
+          app(leanConst('Eq', [one]), [nat, n, n]);
+      final made = app(leanConst('$root.made'), [bvar(0)]);
+      final m = convert(
+        binder('pi', 'n', nat, app(leanConst('Eq', [one]), [pair, made, made])),
+        [
+          decl('$root.Pair', 'inductive', type0),
+          decl(
+            '$root.Pair.mk',
+            'constructor',
+            binder(
+              'pi',
+              'first',
+              nat,
+              binder('pi', 'same', isItself(bvar(0)), pair),
+            ),
+            structureArguments: 2,
+          ),
+          decl(
+            '$root.made._proof_1',
+            'theorem',
+            binder('pi', 'n', nat, isItself(bvar(0))),
+          ),
+          decl(
+            '$root.of',
+            'definition',
+            binder(
+              'pi',
+              'first',
+              nat,
+              binder('pi', 'same', isItself(bvar(0)), pair),
+            ),
+            value: binder(
+              'lam',
+              'first',
+              nat,
+              binder(
+                'lam',
+                'same',
+                isItself(bvar(0)),
+                app(leanConst('$root.Pair.mk'), [bvar(1), bvar(0)]),
+              ),
+            ),
+          ),
+          // Whose value is not exported, too large.
+          decl('$root.base', 'definition', binder('pi', 'n', nat, pair)),
+          decl(
+            '$root.made',
+            'definition',
+            binder('pi', 'n', nat, pair),
+            value: binder('lam', 'n', nat, value),
+          ),
+        ],
+      );
+      expectReadsBack(m);
+      return {for (final e in m.externs) e.leanName: e.value != null};
+    }
+
+    Object at(String root, String maker) => app(leanConst('$root.$maker'), [
+      bvar(0),
+      app(leanConst('$root.made._proof_1'), [bvar(0)]),
+    ]);
+
+    test('unfolds to any structure written out', () {
+      // As `ShortComplex.map` is `ShortComplex.mk (F.map f) (F.map g) _`.
+      final externs = unfolding(
+        'CategoryTheory',
+        at('CategoryTheory', 'Pair.mk'),
+      );
+      expect(externs['CategoryTheory.made'], isTrue);
+      expect(externs, contains('CategoryTheory.Pair.mk'));
+      // Of another part of Mathlib only those the importer lists.
+      expect(unfolding('Foo', at('Foo', 'Pair.mk'))['Foo.made'], isFalse);
+    });
+
+    test('unfolds to the definition it is, which the import adds', () {
+      // As `kernel f` is `limit (parallelPair f 0)`.
+      final externs = unfolding(
+        'CategoryTheory',
+        app(leanConst('CategoryTheory.base'), [bvar(0)]),
+      );
+      expect(externs, {
+        'CategoryTheory.Pair': false,
+        'CategoryTheory.made': true,
+        'CategoryTheory.base': false,
+      });
+      final elsewhere = unfolding('Foo', app(leanConst('Foo.base'), [bvar(0)]));
+      expect(elsewhere['Foo.made'], isFalse);
+    });
+
+    test('unfolds to one that takes an abstracted proof', () {
+      // As `KernelFork.ofι i w` is `Fork.ofι i (KernelFork.ofι._proof_1 …)`.
+      final externs = unfolding('CategoryTheory', at('CategoryTheory', 'of'));
+      expect(externs['CategoryTheory.made'], isTrue);
+      expect(externs['CategoryTheory.of'], isTrue);
+      expect(externs, contains('CategoryTheory.made._proof_1'));
+    });
+  });
+
+  test("a category's zero arrow is the numeral (0.154.0)", () {
+    // `∀ (C : Type) [k : Category C] [z : HasZeroMorphisms C] (X Y : C), (0 : X
+    // ⟶ Y) = 0`, at `Zero.toOfNat0 (HasZeroMorphisms.zero X Y)`; with a second
+    // such instance beside it, which one is stated.
+    const zeros = 'CategoryTheory.Limits.HasZeroMorphisms';
+    ImportedModule given({required bool two}) {
+      // Under [below] binders after `Y`: C, k, z, (z'), X, Y.
+      final shift = two ? 1 : 0;
+      Map<String, Object?> onC(String name, int c) =>
+          app(leanConst(name), [bvar(c)]);
+      final quiver = app(leanConst('toQuiver'), [
+        bvar(4 + shift),
+        bvar(3 + shift),
+      ]);
+      final arrows = app(leanConst('Quiver.Hom'), [
+        bvar(4 + shift),
+        quiver,
+        bvar(1),
+        bvar(0),
+      ]);
+      final zero = app(leanConst('OfNat.ofNat'), [
+        arrows,
+        {'k': 'nat', 'v': '0'},
+        app(leanConst('Zero.toOfNat0'), [
+          arrows,
+          app(leanConst('$zeros.zero'), [
+            bvar(4 + shift),
+            bvar(3 + shift),
+            bvar(2 + shift),
+            bvar(1),
+            bvar(0),
+          ]),
+        ]),
+      ]);
+      final statement = binder(
+        'pi',
+        'X',
+        bvar(2 + shift),
+        binder(
+          'pi',
+          'Y',
+          bvar(3 + shift),
+          app(leanConst('Eq', [one]), [arrows, zero, zero]),
+        ),
+      );
+      Map<String, Object?> onType(String name) =>
+          decl(name, 'inductive', binder('pi', 'α', type0, type0));
+      return convert(
+        binder(
+          'pi',
+          'C',
+          type0,
+          binder(
+            'pi',
+            'k',
+            onC('CategoryTheory.Category', 0),
+            binder(
+              'pi',
+              'z',
+              onC(zeros, 1),
+              two
+                  ? binder('pi', "z'", onC(zeros, 2), statement, 'instImplicit')
+                  : statement,
+              'instImplicit',
+            ),
+            'instImplicit',
+          ),
+        ),
+        [
+          onType('CategoryTheory.Category'),
+          onType('Quiver'),
+          onType(zeros),
+          onType('Zero'),
+          decl(
+            'toQuiver',
+            'definition',
+            binder(
+              'pi',
+              'C',
+              type0,
+              binder(
+                'pi',
+                'k',
+                onC('CategoryTheory.Category', 0),
+                onC('Quiver', 1),
+                'instImplicit',
+              ),
+              'implicit',
+            ),
+          ),
+          decl(
+            'Quiver.Hom',
+            'definition',
+            binder(
+              'pi',
+              'V',
+              type0,
+              binder(
+                'pi',
+                'q',
+                onC('Quiver', 0),
+                binder('pi', 'a', bvar(1), binder('pi', 'b', bvar(2), type0)),
+                'instImplicit',
+              ),
+              'implicit',
+            ),
+          ),
+          decl(
+            '$zeros.zero',
+            'definition',
+            binder(
+              'pi',
+              'C',
+              type0,
+              binder(
+                'pi',
+                'k',
+                onC('CategoryTheory.Category', 0),
+                binder(
+                  'pi',
+                  'self',
+                  onC(zeros, 1),
+                  binder(
+                    'pi',
+                    'X',
+                    bvar(2),
+                    binder(
+                      'pi',
+                      'Y',
+                      bvar(3),
+                      app(leanConst('Zero'), [
+                        app(leanConst('Quiver.Hom'), [
+                          bvar(4),
+                          app(leanConst('toQuiver'), [bvar(4), bvar(3)]),
+                          bvar(1),
+                          bvar(0),
+                        ]),
+                      ]),
+                    ),
+                  ),
+                  'instImplicit',
+                ),
+                'instImplicit',
+              ),
+              'implicit',
+            ),
+          ),
+          decl(
+            'OfNat',
+            'inductive',
+            binder('pi', 'α', type0, binder('pi', 'n', nat, type0)),
+          ),
+          decl(
+            'OfNat.ofNat',
+            'definition',
+            binder(
+              'pi',
+              'α',
+              type0,
+              binder(
+                'pi',
+                'n',
+                nat,
+                binder(
+                  'pi',
+                  'self',
+                  app(leanConst('OfNat'), [bvar(1), bvar(0)]),
+                  bvar(2),
+                  'instImplicit',
+                ),
+              ),
+              'implicit',
+            ),
+          ),
+          decl(
+            'Zero.toOfNat0',
+            'definition',
+            binder(
+              'pi',
+              'α',
+              type0,
+              binder(
+                'pi',
+                'z',
+                onC('Zero', 0),
+                app(leanConst('OfNat'), [
+                  bvar(1),
+                  {'k': 'nat', 'v': '0'},
+                ]),
+                'instImplicit',
+              ),
+              'implicit',
+            ),
+          ),
+        ],
+      );
+    }
+
+    /// Whether the statement of [m] has Lean's own form of a numeral.
+    bool statesInstance(ImportedModule m) {
+      final numeral = m.externs
+          .where((e) => e.leanName == 'OfNat.ofNat')
+          .firstOrNull;
+      return numeral != null &&
+          referencedConstants(m.theorems.single.statement)
+              .contains(numeral.ref);
+    }
+
+    expect(statesInstance(given(two: false)), isFalse);
+    expect(statesInstance(given(two: true)), isTrue);
+  });
+
+  test('a type whose value takes fewer parameters unfolds (0.154.0)', () {
+    // `def Cover (n : ℕ) : ℕ → Type := Family n`, as `Scheme.Cover K` is
+    // `ZeroHypercover K`; `∀ (c : Cover n m) (d : Family n m), c = d`.
+    final family = binder('pi', 'n', nat, binder('pi', 'm', nat, type0));
+    Map<String, Object?> atBoth(String name, int n) =>
+        app(leanConst(name), [bvar(n), bvar(n - 1)]);
+    final m = convert(
+      binder(
+        'pi',
+        'n',
+        nat,
+        binder(
+          'pi',
+          'm',
+          nat,
+          binder(
+            'pi',
+            'c',
+            atBoth('Cover', 1),
+            binder(
+              'pi',
+              'd',
+              atBoth('Family', 2),
+              app(leanConst('Eq', [one]), [
+                atBoth('Family', 3),
+                bvar(1),
+                bvar(0),
+              ]),
+            ),
+          ),
+        ),
+      ),
+      [
+        decl('Family', 'inductive', family),
+        decl(
+          'Cover',
+          'definition',
+          family,
+          value: binder('lam', 'n', nat, app(leanConst('Family'), [bvar(0)])),
+        ),
+      ],
+    );
+    expect(
+      m.externs.singleWhere((e) => e.leanName == 'Cover').value,
+      isNotNull,
+    );
+    expectReadsBack(m);
+  });
+
+  test('another proof of the same proposition is no difference (0.154.0)', () {
+    // `∀ n, whole {n} {p₁ n} (part n (p₂ n)) = …`: the hidden proof is read
+    // back as `p₂ n`, which the visible argument has.
+    Map<String, Object?> fact(Object n) => app(leanConst('Fact'), [n]);
+    ImportedModule given(String first, String second) {
+      final whole = app(leanConst('whole'), [
+        bvar(0),
+        app(leanConst(first), [bvar(0)]),
+        app(leanConst('part'), [
+          bvar(0),
+          app(leanConst(second), [bvar(0)]),
+        ]),
+      ]);
+      Map<String, Object?> part(Object n, Object h) =>
+          app(leanConst('Part'), [n, h]);
+      final proof = binder('pi', 'n', nat, fact(bvar(0)));
+      return convert(
+        binder(
+          'pi',
+          'n',
+          nat,
+          app(leanConst('Eq', [one]), [nat, whole, whole]),
+        ),
+        [
+          decl(
+            'Fact',
+            'inductive',
+            binder('pi', 'n', nat, {
+              'k': 'sort',
+              'l': {'k': 'zero'},
+            }),
+          ),
+          decl(
+            'Part',
+            'inductive',
+            binder('pi', 'n', nat, binder('pi', 'h', fact(bvar(0)), type0)),
+          ),
+          decl(
+            'part',
+            'definition',
+            binder(
+              'pi',
+              'n',
+              nat,
+              binder('pi', 'h', fact(bvar(0)), part(bvar(1), bvar(0))),
+            ),
+          ),
+          decl(
+            'whole',
+            'definition',
+            binder(
+              'pi',
+              'n',
+              nat,
+              binder(
+                'pi',
+                'h',
+                fact(bvar(0)),
+                binder('pi', 'p', part(bvar(1), bvar(0)), nat),
+                'implicit',
+              ),
+              'implicit',
+            ),
+          ),
+          for (final name in {first, second}) decl(name, 'theorem', proof),
+        ],
+      );
+    }
+
+    expectReadsBack(given('A._proof_1', 'A._proof_1'));
+    expectReadsBack(given('A._proof_1', 'B._proof_1'));
+    // Lemmas with a name are told apart, as before.
+    expect(importAndCheck(given('a', 'b')).mismatches, isNotEmpty);
+  });
+
+  test("Lean's word for a universe is quoted in the proof (0.154.0)", () {
+    // `PSet.mk.sizeOf_spec`, whose first argument is named `Type`.
+    final m = convert(
+      binder(
+        'pi',
+        'Type',
+        nat,
+        app(leanConst('Eq', [one]), [nat, bvar(0), bvar(0)]),
+      ),
+      const [],
+    );
+    expect(importAndCheck(m).source, contains('@_root_.Foo.t «Type»'));
   });
 
   group('a local instance', () {

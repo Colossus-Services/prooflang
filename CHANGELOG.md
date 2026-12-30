@@ -1,3 +1,48 @@
+## 0.154.0
+
+More of analysis, topology, combinatorics, algebra, number theory, geometry,
+measure theory and probability: the 1623rd to 1822nd modules, with 11% fewer
+refusals in the modules imported before and 395 more theorems there. 154780
+theorems across 1822 modules (138956 across 1622), each verified by Lean, and
+4786 definitions (4127). The new modules are on connected, irreducible and
+Lindelöf spaces, Hausdorff dimension, bounded variation, seminorms and the
+spectral norm, Fredholm operators, test functions, meromorphic functions, implicit
+functions, convex segments, immersions, oriented angles, projective and Jacobian
+coordinates of elliptic curves, structure sheaves, pullbacks of schemes, homology
+data and spectral objects, matroid circuits and ranks, Hamiltonian cycles, Young
+diagrams, primitive recursion, conditional independence, hitting times and
+upcrossings, zeta functions, Pell's equation, fractional ideals, Hahn series,
+perfections, Lie subalgebras, formal concepts and ordinals of ZFC.
+
+- **Definitions of category theory and algebraic geometry unfold wherever their
+  value can be written**, not only to the structures the importer lists, and so do
+  functors defined elsewhere (`Opens.map`). `ShortComplex.PreservesHomology`
+  imports 74 theorems (48 with 0.153.0), `AlgebraicGeometry.Scheme` 142 (124), and
+  `Comma.Over.Basic` 264 (244).
+- **The diagrams of limits are seen through:** `cospan f g` and `span f g` at their
+  points and arrows, and a kernel's or an equalizer's fork made of an arrow.
+  `Limits.Shapes.Multiequalizer` imports 205 theorems (178).
+- **An arrow between two arrows of `Cat` is a transformation of them**, and one
+  between presheaves on a space a natural transformation. `Category.Cat` imports 59
+  theorems (27), and `Topology.Sheaves.Stalks` 48 (34).
+- **A category's zero arrow has one spelling**, the numeral `0`.
+  `ShortComplex.Exact` imports all of its 144 theorems (125).
+- **A theorem's hidden argument may be read back as another proof of the same
+  proposition**, among those Lean sets apart: any two are equal.
+- **Fixed: the universe of a type taken from a family**, `α(i)`, was `Type` where the
+  family is a local variable, whatever its own. A definition whose type mentions
+  one could be refused (`TypeVec.Arrow`).
+- **Fixed: Lean rejected correct statements** of `ZFC.PSet`,
+  `MorphismProperty.Representable` and `Ring.StandardPart`, all new. None was
+  wrongly accepted. One theorem of the last is refused: Lean finds an instance it is
+  stated at only with a setting Mathlib turns off for it.
+- **No theorem is lost** in any of the 1622 earlier modules, of which 158 have other
+  Lean text.
+- **4288 declarations of the 1822 modules are refused.** In the 1622 earlier
+  modules it is 3675 (4146 before), of which 1018 are in the 107 on category theory
+  (1261). The 200 new modules refuse 613, of which 12 are in the 4 on category
+  theory; 131 of them refuse none.
+
 ## 0.153.0
 
 More of topology, algebra, analysis, combinatorics, measure theory, order and

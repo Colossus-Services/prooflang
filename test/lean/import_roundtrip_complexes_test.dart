@@ -20,45 +20,46 @@ void main() {
       theorems: 49,
       definitions: 3,
     ),
-    // 17 refused.
-    'Mathlib.Algebra.Homology.HomotopyCofiber': (theorems: 73, definitions: 6),
-    // 43 refused.
+    // 2 refused. 73 before 0.154.0.
+    'Mathlib.Algebra.Homology.HomotopyCofiber': (theorems: 88, definitions: 8),
+    // 27 refused. 195 before 0.154.0.
     'Mathlib.Algebra.Homology.ShortComplex.Homology': (
-      theorems: 195,
-      definitions: 17,
+      theorems: 208,
+      definitions: 19,
     ),
-    // 60 refused.
+    // 31 refused. 48 before 0.154.0, without what `mapShortComplex` gives.
     'Mathlib.Algebra.Homology.ShortComplex.PreservesHomology': (
-      theorems: 48,
+      theorems: 74,
       definitions: 0,
     ),
-    // 10 refused.
+    // 6 refused. 132 before 0.154.0.
     'Mathlib.Algebra.Homology.ShortComplex.SnakeLemma': (
-      theorems: 132,
+      theorems: 136,
       definitions: 3,
     ),
-    // 26 refused.
-    'Mathlib.Algebra.Homology.TotalComplex': (theorems: 36, definitions: 0),
+    // 17 refused. 36 before 0.154.0.
+    'Mathlib.Algebra.Homology.TotalComplex': (theorems: 45, definitions: 0),
     // 2 refused.
     'Mathlib.CategoryTheory.Limits.Shapes.Diagonal': (
       theorems: 62,
       definitions: 0,
     ),
-    // 5 refused.
+    // 1 refused. 106 before 0.154.0.
     'Mathlib.CategoryTheory.Localization.CalculusOfFractions': (
-      theorems: 106,
+      theorems: 110,
       definitions: 15,
     ),
-    // 23 refused.
+    // 12 refused. 24 before 0.154.0.
     'Mathlib.CategoryTheory.Sites.ConcreteSheafification': (
-      theorems: 24,
-      definitions: 7,
+      theorems: 33,
+      definitions: 8,
     ),
-    // 80 refused. Some of them (`PreOneHypercover.isoMk_aux`) read back only
-    // with every implicit argument named, which takes millions of characters.
+    // 59 refused. 93 before 0.154.0. Some of those refused
+    // (`PreOneHypercover.isoMk_aux`) read back only with every implicit argument
+    // named, which takes millions of characters.
     'Mathlib.CategoryTheory.Sites.Hypercover.One': (
-      theorems: 93,
-      definitions: 3,
+      theorems: 114,
+      definitions: 4,
     ),
     'Mathlib.CategoryTheory.Sites.Sieves.Functoriality': (
       theorems: 65,

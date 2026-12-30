@@ -2565,6 +2565,7 @@ final class Unifier {
         _pairProjectionReduct(t) ??
         _functorObjReduct(t) ??
         _functorMapReduct(t) ??
+        _forkReduct(t) ??
         _tensorReduct(t) ??
         _unfoldedProjectionReduct(t) ??
         _caseReduct(t) ??
@@ -2572,6 +2573,64 @@ final class Unifier {
     // A field may be a composition of functions, applied (since 0.150.0): the
     // functor `Discrete.functor F` sends `X` to `(F ∘ Discrete.as) X`.
     return reduct == null ? null : _compositionApplied(reduct) ?? reduct;
+  }
+
+  /// What [t] is when it is a part of a fork made of one arrow (since 0.154.0):
+  /// the point of `Fork.ofι ι w` is where `ι` starts, and its arrow is `ι`;
+  /// the same of `KernelFork.ofι`, `Cofork.ofπ` and `CokernelCofork.ofπ`. Null
+  /// for any other term. Mathlib's `Fork.ofι_pt` and `Fork.ι_ofι`, both `rfl`;
+  /// the importer gives these definitions no unfolding, as their values tell
+  /// the two points of the diagram apart by an `Eq.rec`. For
+  /// [_projectionReduct].
+  IrTerm? _forkReduct(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null || t is! IrApp) return null;
+    final (part, args) = appSpine(t);
+    if (part is! IrConst) return null;
+    // The fork a part is of, with whether that is its point.
+    final IrTerm fork;
+    final bool isPoint;
+    switch (lean(part.ref)) {
+      // {J} [Category J] {C} [Category C] {F} (self)
+      case 'CategoryTheory.Limits.Cone.pt' || 'CategoryTheory.Limits.Cocone.pt'
+          when args.length == 6:
+        (fork, isPoint) = (args[5], true);
+      // {C} {X} {Y} [Category C] {f} {g} (t)
+      case 'CategoryTheory.Limits.Fork.ι' || 'CategoryTheory.Limits.Cofork.π'
+          when args.length == 7:
+        (fork, isPoint) = (args[6], false);
+      // `t.π.app zero` and `t.ι.app one`, what the two are.
+      // {C} [Category C] {D} [Category D] {F} {G} (self) (X)
+      case 'CategoryTheory.NatTrans.app' when args.length == 8:
+        final (legs, own) = appSpine(whnf(args[6]));
+        final (at, _) = appSpine(whnf(args[7]));
+        if (legs is! IrConst || at is! IrConst || own.length != 6) return null;
+        const shape = 'CategoryTheory.Limits.WalkingParallelPair';
+        final isArrow = switch (lean(legs.ref)) {
+          'CategoryTheory.Limits.Cone.π' => lean(at.ref) == '$shape.zero',
+          'CategoryTheory.Limits.Cocone.ι' => lean(at.ref) == '$shape.one',
+          _ => false,
+        };
+        if (!isArrow) return null;
+        (fork, isPoint) = (own[5], false);
+      default:
+        return null;
+    }
+    // {C} {X} {Y} [Category C] {f} {g} {P} (ι) (w), or {C} [Category C]
+    // [HasZeroMorphisms C] {X} {Y} {f} {Z} (ι) (w): the point and the arrow are
+    // the same arguments of each.
+    final (made, parts) = appSpine(whnf(fork));
+    if (made is! IrConst ||
+        parts.length != 9 ||
+        !const {
+          'CategoryTheory.Limits.Fork.ofι',
+          'CategoryTheory.Limits.KernelFork.ofι',
+          'CategoryTheory.Limits.Cofork.ofπ',
+          'CategoryTheory.Limits.CokernelCofork.ofπ',
+        }.contains(lean(made.ref))) {
+      return null;
+    }
+    return parts[isPoint ? 6 : 7];
   }
 
   /// `f (g x)` when [t] is `(f ∘ g) x` (since 0.150.0), else null: Lean's
@@ -3209,6 +3268,23 @@ final class Unifier {
       // whose one object an object over or under another maps to.
       case 'CategoryTheory.Functor.fromPUnit' when own.length == 3:
         return own[2];
+      // {C} [Category C] {X} {Y} {Z} (f) (g): the diagrams of a pullback and of
+      // a pushout (since 0.154.0), `f : X ⟶ Z` and `g : Y ⟶ Z`, or `f : X ⟶ Y`
+      // and `g : X ⟶ Z`.
+      case _cospan when own.length == 7:
+        return switch (_pointOfSpan(args[5])) {
+          'left' => own[2],
+          'right' => own[3],
+          'center' => own[4],
+          _ => null,
+        };
+      case _span when own.length == 7:
+        return switch (_pointOfSpan(args[5])) {
+          'left' => own[3],
+          'right' => own[4],
+          'center' => own[2],
+          _ => null,
+        };
       // The module a representation is on (since 0.153.0).
       case 'CategoryTheory.forget₂':
         return _forgottenRepresentation(own, args[5]);
@@ -3234,6 +3310,15 @@ final class Unifier {
     switch (lean(functor.ref)) {
       case _functorId when own.length == 2:
         return args[7];
+      case _cospan || _span when own.length == 7:
+        final (arrow, _) = appSpine(whnf(args[7]));
+        return switch (arrow is IrConst ? lean(arrow.ref) : null) {
+          'CategoryTheory.Limits.WalkingCospan.Hom.inl' ||
+          'CategoryTheory.Limits.WalkingSpan.Hom.fst' => own[5],
+          'CategoryTheory.Limits.WalkingCospan.Hom.inr' ||
+          'CategoryTheory.Limits.WalkingSpan.Hom.snd' => own[6],
+          _ => null,
+        };
       case _functorComp when own.length == 8:
         final obj = siblingNamed?.call(map.ref, _functorObj);
         if (obj == null) return null;
@@ -3246,6 +3331,41 @@ final class Unifier {
           image(args[6]),
           mkApps(map, [...first, own[6], ...args.sublist(5)]),
         ]);
+      default:
+        return null;
+    }
+  }
+
+  /// Lean's names of the diagrams of a pullback and of a pushout. For
+  /// [_functorObjReduct] and [_functorMapReduct].
+  static const _cospan = 'CategoryTheory.Limits.cospan';
+  static const _span = 'CategoryTheory.Limits.span';
+
+  /// Which point of a pullback's or a pushout's diagram [t] is, `left`, `right`
+  /// or `center`, or null when it is not known (since 0.154.0). Mathlib's
+  /// `WalkingCospan.left` is an abbreviation of `some WalkingPair.left`, and
+  /// `WalkingCospan.one` of `none`: either is read. `cospan_left`, `span_zero`
+  /// and the like are `rfl`. For [_functorObjReduct].
+  String? _pointOfSpan(IrTerm t) {
+    final (head, args) = appSpine(whnf(t));
+    if (head is! IrConst) return null;
+    const limits = 'CategoryTheory.Limits';
+    switch (leanNameOf?.call(head.ref)) {
+      case '$limits.WalkingCospan.left' || '$limits.WalkingSpan.left':
+        return 'left';
+      case '$limits.WalkingCospan.right' || '$limits.WalkingSpan.right':
+        return 'right';
+      case '$limits.WalkingCospan.one' ||
+          '$limits.WalkingSpan.zero' ||
+          'Option.none':
+        return 'center';
+      case 'Option.some' when args.isNotEmpty:
+        final (side, _) = appSpine(whnf(args.last));
+        return switch (side is IrConst ? leanNameOf?.call(side.ref) : null) {
+          '$limits.WalkingPair.left' => 'left',
+          '$limits.WalkingPair.right' => 'right',
+          _ => null,
+        };
       default:
         return null;
     }
@@ -3574,7 +3694,11 @@ final class Unifier {
   static const _arrowStructures = {
     'CategoryTheory.NatTrans': (
       objects: 'CategoryTheory.Functor',
-      categories: {'CategoryTheory.Functor.category'},
+      categories: {
+        'CategoryTheory.Functor.category',
+        // Presheaves on a space, which are functors (since 0.154.0).
+        'TopCat.instCategoryPresheaf',
+      },
     ),
     'CategoryTheory.Limits.ConeMorphism': (
       objects: 'CategoryTheory.Limits.Cone',
@@ -3649,7 +3773,9 @@ final class Unifier {
   /// - `X ⟶ Y` in a category induced from another as `InducedCategory.Hom X
   ///   Y` ([_inducedArrow]);
   /// - `X ⟶ Y` in `Cᴹᵒᵖ` as `(unmop X ⟶ unmop Y)ᴹᵒᵖ`
-  ///   ([_monoidalOppositeArrow]).
+  ///   ([_monoidalOppositeArrow]);
+  /// - `F ⟶ G` between arrows of `Cat` as `Cat.Hom₂ F G`
+  ///   ([_categoryTransformationArrow]).
   ///
   /// Only at Mathlib's own instance ([_isCategory]): under a local
   /// `[Category (C ⥤ D)]` the arrow is another type. For [_unify].
@@ -3687,6 +3813,9 @@ final class Unifier {
     }
     if (lean(structure.ref) == _inducedHom) {
       return _inducedArrow(structure, args);
+    }
+    if (lean(structure.ref) == _categoryTransformation) {
+      return _categoryTransformationArrow(structure, args);
     }
     final known = _arrowStructureNamed(lean(structure.ref));
     if (known == null) return null;
@@ -3767,6 +3896,40 @@ final class Unifier {
           mkApps(IrConst(unmop), [own[0], end]),
       ]),
     );
+  }
+
+  /// Lean's name of the arrows between two arrows of `Cat`, the category of
+  /// categories. For [_arrowAs].
+  static const _categoryTransformation = 'CategoryTheory.Cat.Hom₂';
+
+  /// `F ⟶ G` between two arrows `C ⟶ D` of `Cat`, given as the arguments [args]
+  /// of its `Quiver.Hom`, as the structure Mathlib defines it to be (since
+  /// 0.154.0): `Cat.Hom₂ F G`, [structure] at `C`, `D` and the two. The type of
+  /// its ends is itself an arrow's, so it is not one of [_arrowStructures].
+  /// Null at any other type or category. For [_arrowAs].
+  IrTerm? _categoryTransformationArrow(IrConst structure, List<IrTerm> args) {
+    final (hom, own) = appSpine(whnf(args[0]));
+    // {V} [Quiver V] (C) (D), or `Cat.Hom C D` itself.
+    final isArrow = switch (hom) {
+      IrConst(:final ref) => switch (leanNameOf?.call(ref)) {
+        'Quiver.Hom' => own.length == 4,
+        'CategoryTheory.Cat.Hom' => own.length == 2,
+        _ => false,
+      },
+      _ => false,
+    };
+    if (!isArrow ||
+        !_isCategory(args[1], args[0], const {
+          'CategoryTheory.Cat.Hom.instCategory',
+          'CategoryTheory.Cat.Hom.instQuiver',
+        })) {
+      return null;
+    }
+    return mkApps(structure, [
+      ...own.sublist(own.length - 2),
+      args[2],
+      args[3],
+    ]);
   }
 
   /// Lean's names of the arrows of an induced category, and of the type

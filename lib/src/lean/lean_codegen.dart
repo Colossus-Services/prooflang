@@ -169,6 +169,11 @@ final class _ModuleWriter {
   /// with [_current], and read by [_needsExplicitForm].
   bool _statesArguments = false;
 
+  /// The universe variables the declaration being written mentions (since
+  /// 0.154.0). Set with [_current], and read by [_instanceBoundResultOf], which
+  /// writes no other constant's.
+  Set<String> _ownLevels = const {};
+
   /// The first name component of each of the module's declarations
   /// (`id`, of `OrderHom.id` imported as `Imported.id`), resolved once from
   /// [module] (since 0.98.0). Inside the module's namespace, Lean resolves
@@ -283,6 +288,7 @@ final class _ModuleWriter {
       }
       _current = d.ref;
       _statesArguments = _writesCategoryStructure(d);
+      _ownLevels = _levelsOf(_termsOf(d));
       _decl(d, obligations);
       if (closesMutual) _line('end');
     }
@@ -913,6 +919,13 @@ final class _ModuleWriter {
               '$args';
           final typeText = _term(type, scope);
           _line('-- extern $name = $leanName');
+          // Mathlib states many constants of algebraic geometry so (since
+          // 0.154.0), as those of category theory are defined below: the
+          // sections over `U` act on a module's only once both are unfolded
+          // (`StructureSheaf.sectionsSubalgebraSubmodule`).
+          if (leanName.startsWith('AlgebraicGeometry.')) {
+            _line('set_option backward.isDefEq.respectTransparency false in');
+          }
           _line('example$binders : $typeText :=');
           _line('  $applied');
           // Its unfolding (since 0.65.0), which ProofLang's checker used:
@@ -3612,7 +3625,9 @@ final class _ModuleWriter {
       case IrSetOf(:final binder, :final bound, :final predicate):
         final boundText = bound == null ? null : _term(bound, s);
         final type = _term(binder.type, s);
-        final inner = s.child(binder.name);
+        // With its type (since 0.154.0), as a `∀`'s: a presieve `S`, which
+        // hides an argument, is applied as `@S Y f`.
+        final inner = s.child(binder.name, type: binder.type);
         final p = _term(predicate, inner);
         return boundText == null
             ? '{${inner.last} : $type | $p}'
@@ -3967,7 +3982,28 @@ final class _ModuleWriter {
       return null;
     }
     final own = _leanTypeOf(t, s);
-    return own == null || _mentionsHoleButInstances(own) ? null : own;
+    if (own == null || _mentionsHoleButInstances(own)) return null;
+    if (head.levels.isNotEmpty) return own;
+    // The universe variables of the constant's own declaration are none of this
+    // one's (since 0.154.0): `sheafOver ℱ X : Sheaf K (Type v₂)`, whose `v₂` is
+    // the level of `A` here. Lean infers them, as in [_printedExplicitArgs].
+    // One this declaration has too stays: it may be what [own]'s arguments say.
+    return mapLevels(
+      own,
+      (l) => l.replacing((p) => _ownLevels.contains(p) ? null : _inferredLevel),
+    );
+  }
+
+  /// The universe variables [terms] mention. For [_ownLevels].
+  static Set<String> _levelsOf(Iterable<IrTerm> terms) {
+    final levels = <String>{};
+    for (final t in terms) {
+      mapLevels(t, (l) {
+        levels.addAll(l.parameters);
+        return l;
+      });
+    }
+    return levels;
   }
 
   /// The type Lean reads off the argument [a] (under [s]): its

@@ -20,41 +20,41 @@ void main() {
       theorems: 39,
       definitions: 0,
     ),
-    // 10 refused.
-    'Mathlib.Algebra.Homology.ExactSequence': (theorems: 37, definitions: 1),
+    // 3 refused. 37 before 0.154.0.
+    'Mathlib.Algebra.Homology.ExactSequence': (theorems: 44, definitions: 1),
     // 13 refused. 122 before 0.152.0.
     'Mathlib.Algebra.Homology.HomologicalComplex': (
       theorems: 127,
       definitions: 1,
     ),
-    // 19 refused.
+    // None refused. 125 before 0.154.0.
     'Mathlib.Algebra.Homology.ShortComplex.Exact': (
-      theorems: 125,
-      definitions: 2,
+      theorems: 144,
+      definitions: 4,
     ),
     // 23 refused.
     'Mathlib.AlgebraicTopology.SimplicialSet.Monoidal': (
       theorems: 37,
       definitions: 3,
     ),
-    // 9 refused.
+    // 6 refused. 55 before 0.154.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.Subcomplex': (
-      theorems: 55,
-      definitions: 6,
+      theorems: 57,
+      definitions: 7,
     ),
     'Mathlib.CategoryTheory.Bicategory.Basic': (theorems: 141, definitions: 0),
     // None refused. 60 before 0.151.0.
     'Mathlib.CategoryTheory.EqToHom': (theorems: 62, definitions: 0),
     'Mathlib.CategoryTheory.IsConnected': (theorems: 60, definitions: 1),
     'Mathlib.CategoryTheory.Limits.Opposites': (theorems: 100, definitions: 8),
-    // 24 refused. 144 before 0.150.0.
+    // 16 refused. 144 before 0.150.0, 173 before 0.154.0.
     'Mathlib.CategoryTheory.Limits.Shapes.BinaryBiproducts': (
-      theorems: 173,
-      definitions: 25,
+      theorems: 181,
+      definitions: 27,
     ),
-    // 4 refused. 33 before 0.150.0.
+    // 1 refused. 33 before 0.150.0, 35 before 0.154.0.
     'Mathlib.CategoryTheory.Limits.Types.Coproducts': (
-      theorems: 35,
+      theorems: 38,
       definitions: 4,
     ),
     // None refused. 39 before 0.150.0.
@@ -67,9 +67,9 @@ void main() {
       theorems: 109,
       definitions: 13,
     ),
-    // 41 refused. 86 before 0.150.0.
+    // 40 refused. 86 before 0.150.0, 138 before 0.154.0.
     'Mathlib.CategoryTheory.MorphismProperty.Comma': (
-      theorems: 138,
+      theorems: 139,
       definitions: 17,
     ),
     // 5 refused. 36 before 0.150.0.
@@ -81,13 +81,13 @@ void main() {
     'Mathlib.CategoryTheory.Presentable.Basic': (theorems: 40, definitions: 0),
     // 1 refused.
     'Mathlib.CategoryTheory.ShrinkYoneda': (theorems: 66, definitions: 0),
-    // 14 refused. 31 before 0.151.0.
-    'Mathlib.CategoryTheory.Sites.Sheaf': (theorems: 37, definitions: 9),
-    // 6 refused. 95 before 0.151.0, 96 before 0.152.0.
+    // 11 refused. 31 before 0.151.0.
+    'Mathlib.CategoryTheory.Sites.Sheaf': (theorems: 37, definitions: 10),
+    // 5 refused. 95 before 0.151.0, 96 before 0.152.0.
     'Mathlib.CategoryTheory.Subobject.Basic': (theorems: 97, definitions: 19),
     // 12 refused. 60 before 0.150.0.
     'Mathlib.CategoryTheory.Subobject.Lattice': (theorems: 61, definitions: 7),
-    // 37 refused. 26 before 0.151.0.
-    'Mathlib.Topology.Sheaves.Stalks': (theorems: 34, definitions: 2),
+    // 23 refused. 26 before 0.151.0, 34 before 0.154.0.
+    'Mathlib.Topology.Sheaves.Stalks': (theorems: 48, definitions: 2),
   });
 }

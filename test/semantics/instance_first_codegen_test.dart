@@ -129,4 +129,16 @@ theorem t(w: Place): Val{α := ℝ, p := (λ n: ℝ ↦ n = 1)}(act(2, w)) = Val
 ''');
     expect(text, contains(RegExp(r'\(SMul\.smul .* w : Foo\.Place\)')));
   });
+
+  test("a set's variable that hides an argument is given it (0.154.0)", () {
+    // `{S : Presieve X | ∀ Y f, S f}`, for a presieve `S`, which is `∀ ⦃Y⦄, (Y
+    // ⟶ X) → Prop`: `S Y f` gave `Y` for the arrow.
+    final text = lean('''
+extern Presieve(X: Type) → Type(1) = Foo.Presieve from Foo unfolds to ⦃Y: Type⦄ → (f: Y → X) → Prop
+
+theorem t(X: Type, T: Presieve(X)): (T ∈ {S: Presieve(X) | ∀ Y: Type: ∀ f: Y → X: S(f)}) → (∀ Y: Type: ∀ f: Y → X: T(f))
+''');
+    expect(text, contains('@S Y f'));
+    expect(text, contains('@T Y f'));
+  });
 }

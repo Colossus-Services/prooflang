@@ -101,6 +101,28 @@ theorem t($cd, b: Category(Functor(C, D)), F: Functor(C, D), G: Functor(C, D), �
       expect(errorCodes(c), contains('PL3001'));
     });
 
+    test('between two arrows of Cat is a transformation of them (0.154.0)', () {
+      // `Cat.Hom₂ F G`, whose ends are themselves arrows of `Cat`.
+      String given(String local) =>
+          '''
+$categories
+extern Cat → Type(1) = CategoryTheory.Cat from Mathlib.CategoryTheory.Category.Cat
+
+extern catCategory → Category.{0, 1}(Cat) = CategoryTheory.Cat.category from Mathlib.CategoryTheory.Category.Cat
+
+extern Between({C: Cat}, {D: Cat}, F: Hom(C, D), G: Hom(C, D)) → Type = CategoryTheory.Cat.Hom₂ from Mathlib.CategoryTheory.Category.Cat
+
+extern arrows({C: Cat}, {D: Cat}) → Category.{0, 0}(Hom(C, D)) = CategoryTheory.Cat.Hom.instCategory from Mathlib.CategoryTheory.Category.Cat
+
+theorem t(C: Cat, D: Cat$local, F: Hom(C, D), G: Hom(C, D), η: Hom(F, G), k: (θ: Between(F, G)) → ℕ): k(η) = 0
+''';
+      expectClean(compileOne(given('')));
+      expect(
+        errorCodes(compileOne(given(', b: Category.{0, 0}(Hom(C, D))'))),
+        contains('PL3001'),
+      );
+    });
+
     test('between other objects is not', () {
       final c = compileOne('''
 $categories
@@ -265,6 +287,66 @@ theorem t(T: Type(u), a: Category.{v, u}(T), X: T, Y: T, j: Discrete(PUnit.{1}),
       expectClean(compileOne(given('X')));
       expect(errorCodes(compileOne(given('Y'))), contains('PL3001'));
     });
+  });
+
+  test(
+    "a pullback's diagram has its three objects and two arrows (0.154.0)",
+    () {
+      // `(cospan f g).obj .left` is `X`, for `f : X ⟶ Z` and `g : Y ⟶ Z`.
+      String given(String at, String object) =>
+          '''
+$categories
+extern Points → Type = CategoryTheory.Limits.WalkingCospan
+
+extern LeftPoint → Points = CategoryTheory.Limits.WalkingCospan.left
+
+extern RightPoint → Points = CategoryTheory.Limits.WalkingCospan.right
+
+extern Centre → Points = CategoryTheory.Limits.WalkingCospan.one
+
+extern points → Category.{0, 0}(Points) = CategoryTheory.Limits.WidePullbackShape.category
+
+extern Inl → Hom(LeftPoint, Centre) = CategoryTheory.Limits.WalkingCospan.Hom.inl
+
+extern Cospan({C: Type(u)}, a: Category.{v, u}(C), {X: C}, {Y: C}, {Z: C}, f: Hom(X, Z), g: Hom(Y, Z)) → Functor(Points, C) = CategoryTheory.Limits.cospan
+
+theorem t(C: Type(u), a: Category.{v, u}(C), X: C, Y: C, Z: C, f: Hom(X, Z), g: Hom(Y, Z), h: Hom(Obj(Cospan(f, g), $at), Z), k: (r: Hom($object, Z)) → ℕ): k(h) = 0
+
+theorem u(C: Type(u), a: Category.{v, u}(C), X: C, Y: C, Z: C, f: Hom(X, Z), g: Hom(Y, Z), k: (r: Hom(X, Z)) → ℕ): k(Map(Cospan(f, g), Inl)) = 0
+''';
+      expectClean(compileOne(given('LeftPoint', 'X')));
+      expectClean(compileOne(given('RightPoint', 'Y')));
+      expectClean(compileOne(given('Centre', 'Z')));
+      expect(
+        errorCodes(compileOne(given('LeftPoint', 'Y'))),
+        contains('PL3001'),
+      );
+    },
+  );
+
+  test('a fork made of an arrow starts where it does (0.154.0)', () {
+    // The point of `Fork.ofι i w` is `P`, for `i : P ⟶ X`, and its arrow `i`.
+    String given(String theorem) =>
+        '''
+$categories
+extern Pair → Type = CategoryTheory.Limits.WalkingParallelPair
+
+extern First → Pair = CategoryTheory.Limits.WalkingParallelPair.zero
+
+extern pairs → Category.{0, 0}(Pair) = CategoryTheory.Limits.walkingParallelPairHomCategory
+
+extern Diagram({C: Type(u)}, a: Category.{v, u}(C), {X: C}, {Y: C}, f: Hom(X, Y), g: Hom(X, Y)) → Functor(Pair, C) = CategoryTheory.Limits.parallelPair
+
+extern Cone({J: Type(u₁)}, a: Category.{v₁, u₁}(J), {C: Type(u₂)}, b: Category.{v₂, u₂}(C), F: Functor(J, C)) → Type(max(u₂, v₂)) = CategoryTheory.Limits.Cone
+
+extern Point({J: Type(u₁)}, a: Category.{v₁, u₁}(J), {C: Type(u₂)}, b: Category.{v₂, u₂}(C), {F: Functor(J, C)}, self: Cone(F)) → C = CategoryTheory.Limits.Cone.pt
+
+extern Made({C: Type(u)}, {X: C}, {Y: C}, a: Category.{v, u}(C), {f: Hom(X, Y)}, {g: Hom(X, Y)}, {P: C}, i: Hom(P, X), w: Comp(i, f) = Comp(i, g)) → Cone(Diagram(f, g)) = CategoryTheory.Limits.Fork.ofι
+
+theorem t(C: Type(u), a: Category.{v, u}(C), X: C, Y: C, P: C, Q: C, f: Hom(X, Y), g: Hom(X, Y), i: Hom(P, X), w: Comp(i, f) = Comp(i, g), h: Hom(P, Q), k: (r: Hom(Point(Made(i, w)), Q)) → ℕ, l: (r: Hom(Q, Point(Made(i, w)))) → ℕ): $theorem
+''';
+    expectClean(compileOne(given('k(h) = 0')));
+    expect(errorCodes(compileOne(given('l(h) = 0'))), contains('PL3001'));
   });
 
   test('an arrow of monoid objects is a morphism of them (0.147.0)', () {

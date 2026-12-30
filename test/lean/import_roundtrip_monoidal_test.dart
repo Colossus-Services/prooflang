@@ -17,30 +17,30 @@ void main() {
   roundTripSuite(const {
     // 3 refused.
     'Mathlib.Algebra.Category.Grp.EpiMono': (theorems: 56, definitions: 0),
-    // 7 refused.
+    // 1 refused. 124 before 0.154.0.
     'Mathlib.Algebra.Homology.HomotopyCategory.HomComplex': (
-      theorems: 124,
+      theorems: 126,
       definitions: 0,
     ),
-    // 18 refused. 64 before 0.151.0.
+    // 16 refused. 64 before 0.151.0.
     'Mathlib.CategoryTheory.Monoidal.Cartesian.Grp': (
       theorems: 78,
       definitions: 4,
     ),
     // 84 refused. 140 before 0.151.0.
-    'Mathlib.CategoryTheory.Monoidal.Grp': (theorems: 182, definitions: 12),
+    'Mathlib.CategoryTheory.Monoidal.Grp': (theorems: 182, definitions: 16),
     // 38 refused. 36 before 0.151.0.
     'Mathlib.CategoryTheory.Monoidal.Opposite': (theorems: 94, definitions: 1),
     'Mathlib.CategoryTheory.Monoidal.Rigid.Basic': (
       theorems: 44,
       definitions: 16,
     ),
-    // 38 refused. 140 before 0.152.0.
+    // 35 refused. 140 before 0.152.0, 142 before 0.154.0.
     'Mathlib.CategoryTheory.Sites.Hypercover.Zero': (
-      theorems: 142,
+      theorems: 145,
       definitions: 11,
     ),
-    // 9 refused. 70 before 0.152.0.
-    'Mathlib.CategoryTheory.Sites.IsSheafFor': (theorems: 72, definitions: 13),
+    // 7 refused. 70 before 0.152.0, 72 before 0.154.0.
+    'Mathlib.CategoryTheory.Sites.IsSheafFor': (theorems: 73, definitions: 14),
   });
 }

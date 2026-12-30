@@ -322,13 +322,21 @@ void main() {
         expect(outcome.mismatches, isEmpty, reason: outcome.source);
       });
 
-      test('no other, nor one that gives none', () {
+      test('no other', () {
         expect(unfolds(through('Foo.swap'), 'Outer'), isFalse);
-        expect(
-          unfolds(through('CategoryTheory.swap', literal: false), 'Outer'),
-          isFalse,
-        );
       });
+
+      test(
+        'one that gives none too, where it is the whole value (0.154.0)',
+        () {
+          // As `kernel f` is a `limit`, which itself stays opaque.
+          final m = through('CategoryTheory.swap', literal: false);
+          expect(unfolds(m, 'Outer'), isTrue);
+          expect(unfolds(m, 'CategoryTheory.swap'), isFalse);
+          final outcome = importAndCheck(m);
+          expect(outcome.mismatches, isEmpty, reason: outcome.source);
+        },
+      );
     },
   );
 
