@@ -1486,6 +1486,9 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `GroupHomology.LowDegree`, 61), on open parts of a scheme
   (`AlgebraicGeometry.Restrict`, 62) and on pullbacks of schemes
   (`AlgebraicGeometry.Pullbacks`, 62) do not read back with the same meaning
+- an import starts over each time definitions of the module do not read back, and
+  settles again every unfolding it had settled: `AlgebraicGeometry.Modules.Sheaf`
+  does so three times and takes about 15 minutes on CI
 - a point of the preimage of an open set (`x ∈ (Opens.map f).obj U`) is not read as
   one that `f` maps into it, nor the preimage under a composition as that of a
   preimage
