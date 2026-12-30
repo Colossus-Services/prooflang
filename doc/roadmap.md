@@ -1475,8 +1475,8 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   predicates it is made of, and so does a structure made from another's fields:
   the homology data of an opposite complex, `Spec R`, an open subscheme.
 - Two proofs of one proposition are equal where one is a hypothesis.
-- An import that starts over keeps what it had settled: the 1822 earlier modules
-  take 17% less time.
+- An import that starts over keeps what it had settled of everything that does not
+  depend on what changed.
 
 **Remaining:**
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
@@ -1498,9 +1498,12 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `GroupCohomology.LowDegree`, 63, `GroupHomology.LowDegree`, 61), on open parts of
   a scheme (`AlgebraicGeometry.Restrict`, 42) and on pullbacks of schemes
   (`AlgebraicGeometry.Pullbacks`, 60) do not read back with the same meaning
-- `AlgebraicGeometry.Modules.Sheaf` takes 15 minutes or more on CI, where its
-  round trip has a limit of 25, though under 3 alone on a faster machine: why it is
-  so much slower there is not known
+- the slowest imports take 15 minutes or more on CI, beside three others, and under
+  3 alone on a faster machine (`AlgebraicGeometry.Modules.Sheaf`,
+  `AlgebraicGeometry.AffineScheme`, `CategoryTheory.Comma.Over.Basic`). They take up
+  to 5 GB; where memory is short, most of the processor time is the system's
+- `CategoryTheory.Subobject.Basic` takes over twice the processor time it took with
+  0.154.0, and a few other imports 10 to 40% more
 - a point of the preimage of an open set (`x ∈ (Opens.map f).obj U`) is not read as
   one that `f` maps into it, nor the preimage under a composition as that of a
   preimage

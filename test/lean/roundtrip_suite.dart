@@ -9,6 +9,10 @@ import 'package:prooflang/src/cli/lean_commands.dart';
 import 'package:prooflang/src/lean/lean_project.dart';
 import 'package:test/test.dart';
 
+/// How long a round trip may take without telling how long it took. For
+/// [roundTripSuite].
+const _slow = Duration(minutes: 5);
+
 /// The Lean → ProofLang → Lean round trip (`doc/lean_backend.md` §6) of each
 /// of [modules], whole Mathlib modules by name: every theorem and definition
 /// `import-lean --all` can express is imported (its printed ProofLang
@@ -24,13 +28,11 @@ import 'package:test/test.dart';
 /// order but files in parallel, so splitting the suite is what lets CI use
 /// all its cores on it.
 ///
-/// A module may take 15 minutes, or those [minutes] gives for it (since
-/// 0.154.0): one whose import is known to be slow, with the reason stated where
-/// it is given. A time only, which leaves out no check.
-void roundTripSuite(
-  Map<String, ({int theorems, int definitions})> modules, {
-  Map<String, int> minutes = const {},
-}) {
+/// A module may take 30 minutes (15 before 0.155.0): on CI, where four run at
+/// once, the slowest take more than 15, which take under 3 alone on a faster
+/// machine. One that takes over [_slow] prints how long its import and Lean's
+/// check took, so that CI's log tells which are near the limit.
+void roundTripSuite(Map<String, ({int theorems, int definitions})> modules) {
   String? skip;
   try {
     hostMathlibLocator().locate();
@@ -51,6 +53,7 @@ void roundTripSuite(
         final tmp = Directory.systemTemp.createTempSync('prooflang_rt_');
         addTearDown(() => tmp.deleteSync(recursive: true));
         final file = '${tmp.path}/Imported.prooflang';
+        final watch = Stopwatch()..start();
         final (importCode, importOut) = await run([
           'import-lean',
           module,
@@ -58,6 +61,7 @@ void roundTripSuite(
           '-o',
           file,
         ]);
+        final imported = watch.elapsed;
         expect(importCode, 0, reason: importOut);
         expect(
           importOut,
@@ -94,7 +98,13 @@ void roundTripSuite(
             '$obligations: ${expected.theorems} verified, 0 failed, 0 open',
           ),
         );
-      }, timeout: Timeout(Duration(minutes: minutes[module] ?? 15)));
+        if (watch.elapsed > _slow) {
+          print(
+            '$module: imported in ${imported.inSeconds} s, checked by Lean in '
+            '${(watch.elapsed - imported).inSeconds} s',
+          );
+        }
+      }, timeout: const Timeout(Duration(minutes: 30)));
     });
   });
 }

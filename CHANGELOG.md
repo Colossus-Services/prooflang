@@ -28,10 +28,12 @@ numbers and values of the zeta function.
   (40).
 - **Two proofs of a proposition are equal where one is a hypothesis**, and a
   structure rebuilt from its own fields is itself whatever proves its laws.
-- **Slow imports are faster.** An import that starts over, as a definition does not
-  read back, keeps what it had settled of everything that does not depend on it.
-  `AlgebraicGeometry.Modules.Sheaf` takes 143 seconds alone (507), and the 1822
-  earlier modules 17% less in all.
+- **An import that starts over**, as a definition does not read back, keeps what it
+  had settled of everything that does not depend on it.
+- **Known issue: some imports of category theory and algebraic geometry take
+  longer**, as more of their definitions unfold. Run beside 0.154.0, 11 modules take
+  11% more processor time: `ShortComplex.RightHomology` 42% less,
+  `CategoryTheory.Subobject.Basic` over twice as much.
 - **Fixed: `CategoryTheory.Limits.Shapes.Reflexive` imports again.** Lean rejected
   its import with 0.154.0, and accepted it with 0.153.0.
   `CategoryTheory.Functor.KanExtension.Basic` imports all of its 138 theorems; it
