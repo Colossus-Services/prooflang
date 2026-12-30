@@ -77,11 +77,14 @@ void roundTripSuite(Map<String, ({int theorems, int definitions})> modules) {
 
         final (verifyCode, verifyOut) = await run(['verify', tmp.path]);
         expect(verifyCode, 0, reason: verifyOut);
+        // The summary has no plural for a module with one theorem.
+        final obligations = expected.theorems == 1
+            ? '1 obligation'
+            : '${expected.theorems} obligations';
         expect(
           verifyOut,
           contains(
-            '${expected.theorems} obligations: ${expected.theorems} verified, '
-            '0 failed, 0 open',
+            '$obligations: ${expected.theorems} verified, 0 failed, 0 open',
           ),
         );
       }, timeout: const Timeout(Duration(minutes: 15)));
