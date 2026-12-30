@@ -16,7 +16,7 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     'Mathlib.Algebra.GCDMonoid.Basic': (theorems: 168, definitions: 1),
-    'Mathlib.Algebra.GCDMonoid.Finset': (theorems: 44, definitions: 0),
+    'Mathlib.Algebra.GCDMonoid.Finset': (theorems: 44, definitions: 2),
     'Mathlib.Algebra.Group.Center': (theorems: 87, definitions: 8),
     'Mathlib.Algebra.Group.Hom.Basic': (theorems: 60, definitions: 0),
     // 2 refused.

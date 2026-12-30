@@ -20,8 +20,8 @@ void main() {
     'Mathlib.Algebra.Order.Hom.Ring': (theorems: 64, definitions: 1),
     // 2 refused.
     'Mathlib.Algebra.Order.Ring.WithTop': (theorems: 49, definitions: 0),
-    // 3 refused.
-    'Mathlib.Algebra.Polynomial.BigOperators': (theorems: 38, definitions: 0),
+    // 2 refused. 38 before 0.153.0.
+    'Mathlib.Algebra.Polynomial.BigOperators': (theorems: 39, definitions: 0),
     'Mathlib.Algebra.Polynomial.Degree.Operations': (
       theorems: 138,
       definitions: 0,
@@ -40,8 +40,8 @@ void main() {
     'Mathlib.Data.Nat.Factorization.Defs': (theorems: 42, definitions: 3),
     'Mathlib.Data.Nat.Factors': (theorems: 38, definitions: 0),
     'Mathlib.Data.Nat.Fib.Basic': (theorems: 34, definitions: 3),
-    // 1 refused.
-    'Mathlib.Data.Rat.Cast.Order': (theorems: 64, definitions: 2),
+    // None refused. 64 before 0.153.0.
+    'Mathlib.Data.Rat.Cast.Order': (theorems: 65, definitions: 2),
     'Mathlib.FieldTheory.IntermediateField.Adjoin.Basic': (
       theorems: 89,
       definitions: 2,

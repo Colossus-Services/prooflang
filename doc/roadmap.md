@@ -1440,6 +1440,18 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   place does not tell.
 - A declaration of over a million characters is refused.
 
+**Done in 0.153.0:**
+- The 1423rd to 1622nd modules, of topology, algebra, analysis, combinatorics,
+  measure theory, order and geometry, ten of them of `CategoryTheory`: 138956
+  theorems across 1622 modules, 14436 more, 137 of them in the earlier modules,
+  and 4127 definitions, 530 more.
+- Representations as objects: the type and the action of `Rep.of ρ`, `X ⊗ Y`,
+  `𝟙_`, and the module `forget₂` gives.
+- A type defined as a subtype or by a `match` is seen through.
+- `∈` on ZFC sets and classes, on box partitions and on boxes.
+- The order of a linear order's lattice is that order.
+- The laws of an operation are classes, so `Finset.fold` is imported.
+
 **Remaining:**
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
   classes would have to be set another way
@@ -1447,24 +1459,27 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   instance stays opaque: the import cannot tell one that search finds
   (`Submodule.module`, by `IsScalarTower.left`) from one it does not
   (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`)
-- 1095 declarations of the 97 category theory modules are refused, 1023 of them
+- 1261 declarations of the 107 category theory modules are refused, 1189 of them
   as they do not read back with the same meaning. A quarter are in four modules:
   `Monoidal.Grp` (84, among them arrows at a tensor product of group objects),
   `Sites.Hypercover.One` (80, some of which read back only with every implicit
   argument named, at over a million characters), `ComposableArrows.Basic` (79,
   many of which cite private proofs of the module, which have no ProofLang
   spelling) and `Join.Basic` (54)
-- statements on completions at an infinite place of a number field
-  (`NumberField.Completion.InfinitePlace`, 66 refused of 67), on
-  representations as objects of their category (`Rep.Basic`, 61) and on open
-  parts of a scheme (`AlgebraicGeometry.Restrict`, 69) do not read back with the
-  same meaning
+- statements on the homology and cohomology of a group in low degrees
+  (`GroupCohomology.LowDegree`, 72 refused, `GroupHomology.LowDegree`, 63) and on
+  open parts of a scheme (`AlgebraicGeometry.Restrict`, 69) do not read back with
+  the same meaning
+- a theorem at an instance of a type variable, used at a definition that unfolds
+  to it, is refused: Lean finds it only with
+  `backward.isDefEq.respectTransparency` off
+  (`VectorField.mpullback_mfderivWithin_apply_smul`)
 - the restriction of scalars along a composition or an identity of rings is not
   seen through (`ModuleCat.Presheaf`, 26 refused, `ModuleCat.ChangeOfRings`, 18),
   and some of what `AlgebraicGeometry.Scheme` refuses (62) is at a universe level
   no argument gives
-- a value of `forget₂`, a functor from one concrete category to another, is not
-  seen through
+- a value of `forget₂`, a functor from one concrete category to another, is seen
+  through only from representations to modules (since 0.153.0)
 - an instance stated by an abbreviation of its class is refused where the import
   has no unfolding of the abbreviation (`GradedAlgebra` for `GradedRing`,
   `MvPolynomial.mem_iff_homogeneousComponent_mem`)

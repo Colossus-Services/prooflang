@@ -18,8 +18,8 @@ void main() {
     'Mathlib.Algebra.Ring.Periodic': (theorems: 98, definitions: 2),
     'Mathlib.Analysis.Complex.Exponential': (theorems: 88, definitions: 4),
     'Mathlib.Analysis.Complex.Trigonometric': (theorems: 227, definitions: 14),
-    // 7 refused.
-    'Mathlib.Analysis.Fourier.AddCircle': (theorems: 54, definitions: 1),
+    // 1 refused. 54 before 0.153.0.
+    'Mathlib.Analysis.Fourier.AddCircle': (theorems: 60, definitions: 1),
     'Mathlib.Analysis.Fourier.FourierTransform': (theorems: 47, definitions: 0),
     'Mathlib.Analysis.MeanInequalities': (theorems: 86, definitions: 0),
     'Mathlib.Analysis.SpecialFunctions.Complex.Log': (

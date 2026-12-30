@@ -269,7 +269,8 @@ def structureLiterals : List (Name × Nat) := [
   (`CategoryTheory.LaxMonoidalFunctor.mk, 8),
   (`CategoryTheory.Bundled.mk, 3),
   (`ModuleCat._mkInternal, 5),
-  (`SemimoduleCat._mkInternal, 5)]
+  (`SemimoduleCat._mkInternal, 5),
+  (`Rep._mkInternal, 8)]
 
 /-- Whether [d]'s value is a structure written out: one of
 `structureLiterals` applied to all its arguments, under the definition's λs
@@ -299,23 +300,26 @@ partial def concludesInType : Expr → Bool
   | .sort l => !l.isZero
   | _ => false
 
-/-- Whether [value], past its parameters, is a function type. For
-`isTypeAbbreviation`. -/
-partial def isFunctionType : Expr → Bool
-  | .lam _ _ b _ => isFunctionType b
-  | .mdata _ e => isFunctionType e
+/-- Whether [value], past its parameters, is a function type, or since ProofLang
+0.153.0 a subtype. For `isTypeAbbreviation`. -/
+partial def isFunctionTypeOrSubtype : Expr → Bool
+  | .lam _ _ b _ => isFunctionTypeOrSubtype b
+  | .mdata _ e => isFunctionTypeOrSubtype e
   | .forallE .. => true
-  | _ => false
+  | e => e.isAppOfArity ``Subtype 2
 
 /-- Whether [d] is an `abbrev` of a type (`LinearMap.BilinMap`, since ProofLang
 0.146.0): Lean's elaborator sees through one everywhere, so a statement may
 use a bilinear map as the linear map it is, which reads back only through the
 unfolding of its extern. Since 0.151.0 also any definition of a function type
 (`FormalMultilinearSeries 𝕜 E F` is `∀ n, E [×n]→L[𝕜] F`): Lean unfolds one to
-apply its elements (`p n`). For `exportedValue`. -/
+apply its elements (`p n`). Since 0.153.0 also any of a subtype
+(`NumberField.InfinitePlace K` is `{w // ∃ φ, place φ = w}`), whose elements
+`Subtype.val` takes. For `exportedValue`. -/
 def isTypeAbbreviation (env : Environment) (d : DefinitionVal) : Bool :=
   concludesInType d.type
-    && (getReducibilityStatusCore env d.name == .reducible || isFunctionType d.value)
+    && (getReducibilityStatusCore env d.name == .reducible
+      || isFunctionTypeOrSubtype d.value)
 
 /-- Whether a mentioned definition's value of [size] JSON characters is
 exported with it: at most `maxConstantValueSize`, or `maxStructureLiteralSize`

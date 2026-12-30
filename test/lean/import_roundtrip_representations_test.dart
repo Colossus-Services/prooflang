@@ -1,0 +1,75 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@Tags(['lean'])
+@TestOn('vm')
+library;
+
+import 'package:test/test.dart';
+
+import 'roundtrip_suite.dart';
+
+/// The round trip ([roundTripSuite]) of the modules on coinvariants and the
+/// low-degree (co)homology of groups, `p`-groups and exponents, nilpotent Lie
+/// algebras, free magmas, direct limits, injective modules, tropical numbers
+/// and reduction modulo an interval, added in 0.153.0.
+void main() {
+  roundTripSuite(const {
+    'Mathlib.Algebra.Colimit.DirectLimit': (theorems: 94, definitions: 0),
+    // 3 refused.
+    'Mathlib.Algebra.Colimit.Module': (theorems: 34, definitions: 2),
+    'Mathlib.Algebra.ContinuedFractions.Translations': (
+      theorems: 31,
+      definitions: 0,
+    ),
+    // 8 refused.
+    'Mathlib.Algebra.Free': (theorems: 136, definitions: 14),
+    'Mathlib.Algebra.Group.Invertible.Defs': (theorems: 33, definitions: 1),
+    // 2 refused.
+    'Mathlib.Algebra.Group.Subsemigroup.Defs': (theorems: 76, definitions: 2),
+    // 3 refused.
+    'Mathlib.Algebra.Lie.Nilpotent': (theorems: 88, definitions: 7),
+    // 3 refused.
+    'Mathlib.Algebra.Lie.Submodule': (theorems: 142, definitions: 3),
+    // 6 refused.
+    'Mathlib.Algebra.Module.Injective': (theorems: 31, definitions: 2),
+    // 1 refused.
+    'Mathlib.Algebra.Module.Submodule.Invariant': (
+      theorems: 28,
+      definitions: 0,
+    ),
+    'Mathlib.Algebra.MonoidAlgebra.Degree': (theorems: 71, definitions: 1),
+    'Mathlib.Algebra.MonoidAlgebra.MapDomain': (theorems: 141, definitions: 4),
+    // 17 refused.
+    'Mathlib.Algebra.Order.CauSeq.Basic': (theorems: 108, definitions: 5),
+    'Mathlib.Algebra.Order.Group.PosPart': (theorems: 118, definitions: 0),
+    'Mathlib.Algebra.Order.Monovary': (theorems: 212, definitions: 0),
+    'Mathlib.Algebra.Order.ToIntervalMod': (theorems: 263, definitions: 2),
+    'Mathlib.Algebra.Polynomial.Degree.TrailingDegree': (
+      theorems: 78,
+      definitions: 2,
+    ),
+    'Mathlib.Algebra.Tropical.Basic': (theorems: 126, definitions: 3),
+    'Mathlib.GroupTheory.Exponent': (theorems: 129, definitions: 2),
+    'Mathlib.GroupTheory.PGroup': (theorems: 133, definitions: 2),
+    // 1 refused.
+    'Mathlib.GroupTheory.Perm.Cycle.Factors': (theorems: 76, definitions: 1),
+    'Mathlib.GroupTheory.SpecificGroups.Cyclic.Subgroup': (
+      theorems: 67,
+      definitions: 0,
+    ),
+    // 12 refused.
+    'Mathlib.RepresentationTheory.Coinvariants': (theorems: 38, definitions: 0),
+    // 72 refused.
+    'Mathlib.RepresentationTheory.Homological.GroupCohomology.LowDegree': (
+      theorems: 90,
+      definitions: 12,
+    ),
+    // 63 refused.
+    'Mathlib.RepresentationTheory.Homological.GroupHomology.LowDegree': (
+      theorems: 103,
+      definitions: 16,
+    ),
+  });
+}

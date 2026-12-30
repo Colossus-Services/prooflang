@@ -28,7 +28,7 @@ void main() {
     'Mathlib.GroupTheory.Torsion': (theorems: 114, definitions: 9),
     // 1 refused.
     'Mathlib.RepresentationTheory.Basic': (theorems: 57, definitions: 7),
-    // 61 refused.
-    'Mathlib.RepresentationTheory.Rep.Basic': (theorems: 76, definitions: 10),
+    // 17 refused. 76 before 0.153.0, without representations seen as objects.
+    'Mathlib.RepresentationTheory.Rep.Basic': (theorems: 118, definitions: 12),
   });
 }

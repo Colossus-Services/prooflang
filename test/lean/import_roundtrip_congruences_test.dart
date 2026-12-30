@@ -26,9 +26,9 @@ void main() {
     // 1 refused.
     'Mathlib.Algebra.Order.Hom.MonoidWithZero': (theorems: 48, definitions: 0),
     'Mathlib.Algebra.Order.IsBotOne': (theorems: 73, definitions: 0),
-    // 2 refused.
+    // None refused. 80 before 0.153.0.
     'Mathlib.Algebra.Order.Monoid.Unbundled.Defs': (
-      theorems: 80,
+      theorems: 82,
       definitions: 2,
     ),
     'Mathlib.Algebra.Order.Ring.Unbundled.Basic': (

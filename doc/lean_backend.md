@@ -562,6 +562,17 @@ The steps:
      every implicit argument named, take more (`PreOneHypercover.isoMk_aux`),
      which Lean does not check within its time limit: they are refused, and a
      proof as long is left to Lean in what cites it.
+   - **Types defined as another type** (since 0.153.0). A `def` whose value is a
+     subtype is exported with its unfolding, as one whose value is a function
+     type is, and so is a type given by a `match`. `Std.Commutative` and
+     `Std.Associative`, the laws of an operation, are classes, so `Finset.fold`
+     takes them as instances.
+   - **Instances search does not find** (since 0.153.0). Of two binders of a class
+     that itself takes an instance (`DayConvolution F G`), the one meant is
+     stated. An instance of a type variable, used at a definition that unfolds to
+     it (a field `𝕜` as its own tangent space), is found by Lean only where it
+     unfolds more than search does: the theorem is refused
+     (`VectorField.mpullback_mfderivWithin_apply_smul`).
    - **Metaprograms** (since 0.147.0). A `meta def` builds Lean's own syntax
      (`Matrix.mkLiteralQ`) and states no mathematics: `--all` leaves it out, as
      it does notation and macros.

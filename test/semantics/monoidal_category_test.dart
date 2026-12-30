@@ -264,6 +264,81 @@ extern TensorProduct(R: Type(u), a: Ring(R), M: Type(v), N: Type(w), g: Group(M)
     });
   });
 
+  group('the representations of a group (0.153.0)', () {
+    const representations =
+        '''
+${modules}extern Rho(k: Type(u), G: Type(u), V: Type(v), a: Ring(k), g: Group(V), m: Module(k, V)) → Type(max(u, v)) = Representation from Mathlib.RepresentationTheory.Basic
+
+extern Reps.{w, u, v}(k: Type(u), G: Type(v), a: Ring(k), b: Group(G)) → Type(max(max(u, v), w + 1)) = Rep from Mathlib.RepresentationTheory.Rep.Basic
+
+extern RepMade({k: Type(u)}, {G: Type(u)}, a: Ring(k), b: Group(G), V: Type(w), g: Group(V), m: Module(k, V), ρ: Rho(k, G, V)) → Reps.{w, u, u}(k, G) = Rep._mkInternal from Mathlib.RepresentationTheory.Rep.Basic
+
+extern RepV.{w, u, v}({k: Type(u)}, {G: Type(v)}, a: Ring(k), b: Group(G), self: Reps.{w, u, v}(k, G)) → Type(w) = Rep.V from Mathlib.RepresentationTheory.Rep.Basic projects field 1 of RepMade
+
+extern RepRho({k: Type(u)}, {G: Type(u)}, a: Ring(k), b: Group(G), self: Reps.{w, u, u}(k, G)) → Rho(k, G, RepV(self)) = Rep.ρ from Mathlib.RepresentationTheory.Rep.Basic projects field 4 of RepMade
+
+extern RepOf({k: Type(u)}, {G: Type(u)}, a: Ring(k), b: Group(G), {X: Type(w)}, g: Group(X), m: Module(k, X), ρ: Rho(k, G, X)) → Reps.{w, u, u}(k, G) = Rep.of from Mathlib.RepresentationTheory.Rep.Basic unfolds to RepMade{a, b}(X){g, m}(ρ)
+
+extern Trivial(k: Type(u), G: Type(u), V: Type(v), a: Ring(k), b: Group(G), g: Group(V), m: Module(k, V)) → Rho(k, G, V) = Representation.trivial from Mathlib.RepresentationTheory.Basic
+
+extern Tprod({k: Type(u)}, {G: Type(u)}, {V: Type(v)}, {W: Type(w)}, a: Ring(k), b: Group(G), g: Group(V), m: Module(k, V), h: Group(W), n: Module(k, W), ρ: Rho(k, G, V), σ: Rho(k, G, W)) → Rho(k, G, TensorProduct(k, V, W)) = Representation.tprod from Mathlib.RepresentationTheory.Basic
+
+''';
+
+    /// `f(x) = 0` for `x` of the type [given] and `f` of the type [expected].
+    Compilation meet(String given, String expected, [String more = '']) =>
+        compileOne(
+          '${representations}theorem t(k: Type(u), G: Type(u), a: Ring(k), '
+          'b: Group(G), A: Reps.{u, u, u}(k, G), '
+          'B: Reps.{u, u, u}(k, G)$more, x: $given, '
+          'f: (y: $expected) → ℕ): f(x) = 0\n',
+        );
+
+    test('one made of an action has its type and its action', () {
+      const more =
+          ', X: Type(u), g: Group(X), m: Module(k, X), ρ: Rho(k, G, X), '
+          'P: (C: Reps.{u, u, u}(k, G)) → Type';
+      expectClean(meet('RepV(RepOf(ρ))', 'X', more));
+      expectClean(meet('P(RepOf(RepRho(A)))', 'P(A)', more));
+      expect(
+        errorCodes(meet('P(RepOf(RepRho(A)))', 'P(B)', more)),
+        contains('PL3001'),
+      );
+    });
+
+    test('one forgotten to its module has its type', () {
+      // `forget₂`, its concrete categories' own data left out: numbers in the
+      // places of the arguments that are not read.
+      String forgetful(String target) =>
+          '''
+${representations}extern Functors(C: Type(u), D: Type(v)) → Type(max(u, v)) = CategoryTheory.Functor from Mathlib.CategoryTheory.Functor.Basic
+
+extern Obj({C: Type(u)}, a: Category.{w, u}(C), {D: Type(v)}, b: Category.{w, v}(D), F: Functors(C, D), X: C) → D = CategoryTheory.Functor.obj from Mathlib.CategoryTheory.Functor.Basic
+
+extern class HasForget(C: Type(u), D: Type(v)) → Type(max(u, v)) = CategoryTheory.HasForget₂ from Mathlib.CategoryTheory.ConcreteCategory.Forget
+
+extern Forget(C: Type(u), n₁ ∈ ℕ, n₂ ∈ ℕ, n₃ ∈ ℕ, n₄ ∈ ℕ, n₅ ∈ ℕ, D: Type(v), h: HasForget(C, D)) → Functors(C, D) = CategoryTheory.forget₂ from Mathlib.CategoryTheory.ConcreteCategory.Forget
+
+theorem t(k: Type(u), G: Type(u), a: Ring(k), b: Group(G), A: Reps.{u, u, u}(k, G), B: Reps.{u, u, u}(k, G), x: Carrier(Obj(Forget(Reps.{u, u, u}(k, G), 0, 0, 0, 0, 0, Modules.{u, u}(k)), A)), f: (y: RepV($target)) → ℕ): f(x) = 0
+''';
+      expectClean(compileOne(forgetful('A')));
+      expect(errorCodes(compileOne(forgetful('B'))), contains('PL3001'));
+    });
+
+    test('X ⊗ Y is on the tensor product, and 𝟙_ on the ring', () {
+      expectClean(
+        meet('RepV(Tensor(A, B))', 'TensorProduct(k, RepV(A), RepV(B))'),
+      );
+      expectClean(meet('RepV(Unit(Reps.{u, u, u}(k, G)))', 'k'));
+      expect(
+        errorCodes(
+          meet('RepV(Tensor(A, B))', 'TensorProduct(k, RepV(B), RepV(A))'),
+        ),
+        contains('PL3001'),
+      );
+    });
+  });
+
   group('the generated Lean', () {
     test('states a class an implicit argument is at', () {
       // `F.μ` at `Functor.Monoidal.toLaxMonoidal`, of the endofunctors.

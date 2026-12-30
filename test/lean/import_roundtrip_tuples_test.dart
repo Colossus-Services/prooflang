@@ -17,8 +17,8 @@ void main() {
   roundTripSuite(const {
     'Mathlib.Data.DFinsupp.Order': (theorems: 33, definitions: 0),
     'Mathlib.Data.Fin.Tuple.Sort': (theorems: 33, definitions: 2),
-    // 1 refused.
-    'Mathlib.Data.Finset.Sum': (theorems: 63, definitions: 0),
+    // None refused. 63 before 0.153.0.
+    'Mathlib.Data.Finset.Sum': (theorems: 64, definitions: 0),
     'Mathlib.Data.List.Lattice': (theorems: 54, definitions: 0),
     'Mathlib.Data.List.MinMax': (theorems: 81, definitions: 6),
     'Mathlib.Data.List.Sigma': (theorems: 105, definitions: 6),

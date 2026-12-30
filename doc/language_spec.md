@@ -674,7 +674,11 @@ How the parser decides ambiguous forms:
   Part(α)`), a sequence (`Stream'.Seq`), `Cycle`, `NonemptyInterval`, `Sym`,
   `RelSeries`, `Finmap`, a sphere, and, with sets as members, `Ultrafilter`
   and the filter bases. A first-order `Theory` is a set of sentences, with
-  `⊆`, `∪` and `∩` too. A list's constructors are `nil` and
+  `⊆`, `∪` and `∩` too. Since 0.153.0 they also work where Lean fixes the
+  elements' type itself: a `ZFSet`, a `PSet` or a `Class` has members of its
+  own type, a `BoxIntegral.Prepartition(I)` or `TaggedPrepartition(I)` has
+  boxes, and a `BoxIntegral.Box(ι)` has points `ι → ℝ`. A list's constructors
+  are `nil` and
   `cons`, or since 0.127.0 by their qualified names, `List.cons(a,
   List.nil)`. `\` also works on a type with an `SDiff` instance in scope, and
   pointwise on a function type whose codomain has one (Lean's

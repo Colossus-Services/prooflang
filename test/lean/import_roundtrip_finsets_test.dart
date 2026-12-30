@@ -23,15 +23,15 @@ void main() {
     // 78 before 0.135.0: `(s ∩ t).val` and `(s ∪ t).val`, of multisets.
     'Mathlib.Data.Finset.Lattice.Basic': (theorems: 80, definitions: 0),
     // None refused. 221 before 0.139.0, without `0` and `1` beside another
-    // instance.
-    'Mathlib.Data.Finset.Lattice.Fold': (theorems: 225, definitions: 0),
+    // instance. `Finset.sup` and `inf` are definitions since 0.153.0.
+    'Mathlib.Data.Finset.Lattice.Fold': (theorems: 225, definitions: 2),
     'Mathlib.Data.Finset.SDiff': (theorems: 60, definitions: 0),
     'Mathlib.Data.Finset.Disjoint': (theorems: 33, definitions: 0),
     // `Finset.range` itself is the prelude's.
     'Mathlib.Data.Finset.Range': (theorems: 25, definitions: 0),
-    // 6 refused, about `disjiUnion`. 46 before 0.135.0: `map_disjiUnion`,
-    // `x ∈ ↑s` for `x ∈ s`; 47 before 0.148.0.
-    'Mathlib.Data.Finset.Union': (theorems: 48, definitions: 1),
+    // 5 refused, about `disjiUnion`. 46 before 0.135.0: `map_disjiUnion`,
+    // `x ∈ ↑s` for `x ∈ s`; 47 before 0.148.0, 48 before 0.153.0.
+    'Mathlib.Data.Finset.Union': (theorems: 49, definitions: 1),
     // 1 refused: `powerset_card_disjiUnion`.
     'Mathlib.Data.Finset.Powerset': (theorems: 48, definitions: 2),
     'Mathlib.Data.Finset.Prod': (theorems: 71, definitions: 1),

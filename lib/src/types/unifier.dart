@@ -1410,6 +1410,13 @@ final class Unifier {
       if (head is! IrConst || args.isEmpty) return none;
       final lean = leanNameOf?.call(head.ref);
       if (lean == null) return none;
+      // Not a projection, but the lattice of a linear order, whose `≤`, `<`,
+      // `min` and `max` are that order's own (since 0.153.0).
+      if (lean == 'instDistribLatticeOfLinearOrder') {
+        searchedClass = 'LinearOrder';
+        t = whnf(args.last);
+        continue;
+      }
       final dot = lean.lastIndexOf('.');
       if (dot < 0 || !_parentProjectionName.hasMatch(lean.substring(dot + 1))) {
         return none;
@@ -2936,7 +2943,9 @@ final class Unifier {
   /// - of `Cᴹᵒᵖ`, `X ⊗ Y` is `mop (unmop Y ⊗ unmop X)`;
   /// - of `Cᵒᵖ`, `X ⊗ Y` is `op (unop X ⊗ unop Y)`;
   /// - of the modules over `R` (since 0.152.0), `X ⊗ Y` is the module
-  ///   `TensorProduct R X Y` and `𝟙_` is `R` itself.
+  ///   `TensorProduct R X Y` and `𝟙_` is `R` itself;
+  /// - of the representations of `G` over `k` (since 0.153.0), `X ⊗ Y` is
+  ///   `Rep.of (X.ρ.tprod Y.ρ)` and `𝟙_` the trivial one on `k`.
   ///
   /// Each is a field of a structure instance, which Lean projects by `rfl`.
   /// For [_projectionReduct].
@@ -3046,10 +3055,123 @@ final class Unifier {
           searched,
           searched,
         ]);
+      // (k) (G) [Semiring k] [Monoid G]
+      case _representations
+          when own.length == 4 &&
+              isAt('$_representations.instMonoidalCategory'):
+        final of = sibling(type.ref, '$_representations.of');
+        final action = sibling(type.ref, '$_representations.ρ');
+        final carrier = sibling(type.ref, '$_representations.V');
+        final trivial = sibling(type.ref, 'Representation.trivial');
+        final product = sibling(type.ref, 'TensorProduct');
+        final tensorAction = sibling(type.ref, 'Representation.tprod');
+        if (of == null ||
+            isUnit && trivial == null ||
+            !isUnit &&
+                (action == null ||
+                    carrier == null ||
+                    product == null ||
+                    tensorAction == null)) {
+          return null;
+        }
+        const searched = IrHole();
+        final [ring, monoid, ...] = own;
+        final inferred = [ring, monoid, own[2], own[3]];
+        if (isUnit) {
+          return mkApps(IrConst(of), [
+            ...inferred,
+            ring,
+            searched,
+            searched,
+            mkApps(IrConst(trivial!), [
+              ring,
+              monoid,
+              ring,
+              ...List.filled(4, searched),
+            ]),
+          ]);
+        }
+        final factors = args.sublist(3);
+        final carriers = [
+          for (final factor in factors)
+            mkApps(IrConst(carrier!, levels: type.levels), [
+              ...inferred,
+              factor,
+            ]),
+        ];
+        return mkApps(IrConst(of), [
+          ...inferred,
+          mkApps(IrConst(product!), [
+            ring,
+            searched,
+            ...carriers,
+            ...List.filled(4, searched),
+          ]),
+          searched,
+          searched,
+          mkApps(IrConst(tensorAction!), [
+            ring,
+            monoid,
+            ...carriers,
+            ...List.filled(6, searched),
+            for (final factor in factors)
+              mkApps(IrConst(action!), [...inferred, factor]),
+          ]),
+        ]);
       default:
         return null;
     }
   }
+
+  /// `(forget₂ (Rep k G) (ModuleCat k)).obj A`, [own] being the arguments of
+  /// that `forget₂` and [object] its `A`, as `ModuleCat.of k A.V`, the module a
+  /// representation is on (since 0.153.0, Mathlib's `rfl` lemma
+  /// `Rep.forget₂_moduleCat_obj`); null at any other two categories. For
+  /// [_functorObjReduct].
+  IrTerm? _forgottenRepresentation(List<IrTerm> own, IrTerm object) {
+    final lean = leanNameOf;
+    final sibling = siblingNamed;
+    // (C) [Category C] {FC} {CC} [FunLike] [ConcreteCategory] (D) …, the
+    // `HasForget₂` instance last.
+    if (lean == null || sibling == null || own.length < 8) return null;
+    final (source, from) = appSpine(whnf(own[0]));
+    final (target, to) = appSpine(whnf(own[6]));
+    if (source is! IrConst ||
+        target is! IrConst ||
+        lean(source.ref) != _representations ||
+        lean(target.ref) != 'ModuleCat' ||
+        from.length != 4 ||
+        to.length != 2) {
+      return null;
+    }
+    final (instance, _) = appSpine(whnf(own.last));
+    if (instance is! IrHole &&
+        !(instance is IrConst &&
+            lean(instance.ref) == '$_representations.hasForgetToModuleCat')) {
+      return null;
+    }
+    final of = sibling(target.ref, 'ModuleCat.of');
+    final carrier = sibling(source.ref, '$_representations.V');
+    if (of == null || carrier == null) return null;
+    // The module's own operations, where the import has them.
+    IrTerm operation(String field) {
+      final projection = sibling(source.ref, '$_representations.$field');
+      return projection == null
+          ? const IrHole()
+          : mkApps(IrConst(projection), [...from, object]);
+    }
+
+    return mkApps(IrConst(of), [
+      ...to,
+      mkApps(IrConst(carrier, levels: source.levels), [...from, object]),
+      operation('hV1'),
+      operation('hV2'),
+    ]);
+  }
+
+  /// The Lean name of the category of representations of a monoid. For
+  /// [_tensorReduct] and [_forgottenRepresentation].
+  static const _representations = 'Rep';
 
   /// `F.obj X` ([t]) at a functor Mathlib defines by what it does to objects
   /// (since 0.144.0): `(F ⋙ G).obj X` is `G.obj (F.obj X)`, `(𝟭 C).obj X` is
@@ -3087,6 +3209,9 @@ final class Unifier {
       // whose one object an object over or under another maps to.
       case 'CategoryTheory.Functor.fromPUnit' when own.length == 3:
         return own[2];
+      // The module a representation is on (since 0.153.0).
+      case 'CategoryTheory.forget₂':
+        return _forgottenRepresentation(own, args[5]);
       default:
         return null;
     }

@@ -3231,18 +3231,29 @@ final class _ModuleWriter {
     return hidden.length > args.length && hidden[args.length];
   }
 
-  /// An inverse at a type synonym with its type stated, `(Inv.inv z :
+  /// An operation at a type synonym with its type stated, `(Inv.inv z :
   /// Circle)`, or null for any other term (since 0.149.0). As an argument of
   /// an application written with every one, `@Subtype.val ℂ p (Inv.inv z)`,
   /// Lean reads it at the type the parameter has, `Subtype p`, which `Circle`
-  /// unfolds to and which has no inverse of its own. For [_term].
-  String? _inverseAtSynonym(IrTerm t, _Scope s) {
+  /// unfolds to and which has no inverse of its own. A scalar action too (since
+  /// 0.153.0): `(SMul.smul σ w : NumberField.InfinitePlace K)`, where the
+  /// action is on the places and not on the subtype they are. For [_term].
+  String? _operationAtSynonym(IrTerm t, _Scope s) {
     final (head, args) = appSpine(t);
-    if (head is! IrConst || head.ref != const ConstRef.std('inv')) return null;
-    if (args.isEmpty) return null;
-    final (type, _) = appSpine(args.first);
+    if (head is! IrConst) return null;
+    final IrTerm carrier;
+    if (head.ref == const ConstRef.std('inv') && args.isNotEmpty) {
+      carrier = args.first;
+    } else if (args.length == 5 &&
+        gen.externOf(head.ref)?.leanName == 'SMul.smul') {
+      // {M} {α} [SMul M α] (a) (b), of type α.
+      carrier = args[1];
+    } else {
+      return null;
+    }
+    final (type, _) = appSpine(carrier);
     if (type is! IrConst || gen.externOf(type.ref)?.value == null) return null;
-    return '(${_term(t, s)} : ${_term(args.first, s)})';
+    return '(${_term(t, s)} : ${_term(carrier, s)})';
   }
 
   /// As an operand of an infix operator: applications bind tighter than
@@ -3432,7 +3443,7 @@ final class _ModuleWriter {
           // Nothing explicit would let Lean infer the implicit arguments
           // (`leaf` of `Tree(ℕ)`): give them all, which the IR knows.
           return '@${_const(head as IrConst, s)} '
-              '${args.map((a) => _inverseAtSynonym(a, s) ?? _arg(a, s)).join(' ')}';
+              '${args.map((a) => _operationAtSynonym(a, s) ?? _arg(a, s)).join(' ')}';
         }
         // A local whose type has an implicit binder (since 0.79.0: `motive:
         // {a} → {b} → R(a, b) → Prop`): the IR gives every argument, so

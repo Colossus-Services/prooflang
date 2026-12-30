@@ -26,14 +26,14 @@ void main() {
       theorems: 41,
       definitions: 3,
     ),
-    // 66 refused.
+    // 6 refused. 1 before 0.153.0, without a place seen as the subtype it is.
     'Mathlib.NumberTheory.NumberField.Completion.InfinitePlace': (
-      theorems: 1,
-      definitions: 0,
+      theorems: 50,
+      definitions: 5,
     ),
-    // 28 refused.
+    // 27 refused. 33 before 0.153.0.
     'Mathlib.NumberTheory.NumberField.Cyclotomic.Basic': (
-      theorems: 33,
+      theorems: 34,
       definitions: 0,
     ),
     'Mathlib.NumberTheory.NumberField.InfinitePlace.Basic': (

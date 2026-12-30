@@ -40,8 +40,8 @@ void main() {
     ),
     // 1 refused.
     'Mathlib.RingTheory.Jacobson.Ring': (theorems: 34, definitions: 0),
-    // 1 refused.
-    'Mathlib.RingTheory.Length': (theorems: 37, definitions: 0),
+    // None refused. 37 before 0.153.0.
+    'Mathlib.RingTheory.Length': (theorems: 38, definitions: 0),
     // 8 refused.
     'Mathlib.RingTheory.NonUnitalSubsemiring.Basic': (
       theorems: 106,

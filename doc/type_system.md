@@ -295,6 +295,15 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   - (Since 0.152.0) *Two proofs* are equal also where their proposition is a
     constant declared to give `Prop` (`IsTopologicalAddGroup W`), not only one
     written with `=`, `∧` and the like.
+  - (Since 0.153.0) *Representations as objects*: `Rep.of ρ` has the type and the
+    action it is made of, `X ⊗ Y` is `Rep.of (X.ρ.tprod Y.ρ)`, `𝟙_` is the
+    trivial representation on `k`, and `(forget₂ (Rep k G) (ModuleCat k)).obj A`
+    is the module `ModuleCat.of k A.V`. Each is `rfl` in Mathlib.
+  - (Since 0.153.0) *The lattice of a linear order*
+    (`instDistribLatticeOfLinearOrder`) has that order: `0 < p` read through
+    either is one statement.
+  - (Since 0.153.0) *An implicit argument that would name a variable bound further
+    in* is an error at the declaration. It has no value where it stands.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

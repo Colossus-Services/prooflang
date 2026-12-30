@@ -45,10 +45,10 @@ void main() {
     ),
     // 1 refused. 105 before 0.148.0, 106 before 0.149.0.
     'Mathlib.CategoryTheory.Limits.Final': (theorems: 108, definitions: 16),
-    // 4 refused. 96 before 0.148.0, 98 before 0.149.0.
+    // None refused. 96 before 0.148.0, 98 before 0.149.0, 108 before 0.153.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Pullback.HasPullback': (
-      theorems: 108,
-      definitions: 2,
+      theorems: 112,
+      definitions: 14,
     ),
     // 4 refused.
     'Mathlib.CategoryTheory.Limits.Shapes.Pullback.IsPullback.Defs': (

@@ -108,4 +108,25 @@ extern roundGroup → Group(Round) = Foo.roundGroup from Foo
     );
     expect(text, contains(' : Foo.Round)'));
   });
+
+  test('a scalar action at a type synonym states its type (0.153.0)', () {
+    // `(σ • w).1` for a place `w` of a number field, whose type unfolds to a
+    // subtype the action is not on.
+    final text = lean('''
+extern Sub({α: Type}, p: α → Prop) → Type = Subtype from Init.Prelude
+
+extern Val({α: Type}, {p: α → Prop}, self: Sub(p)) → α = Subtype.val from Init.Prelude
+
+extern Place → Type = Foo.Place from Foo unfolds to Sub(λ n: ℝ ↦ n = 1)
+
+extern class Action(M: Type, α: Type) → Type = SMul from Init.Prelude
+
+extern act({M: Type}, {α: Type}, self: Action(M, α), a: M, b: α) → α = SMul.smul from Init.Prelude
+
+extern placeAction → Action(ℕ, Place) = Foo.placeAction from Foo
+
+theorem t(w: Place): Val{α := ℝ, p := (λ n: ℝ ↦ n = 1)}(act(2, w)) = Val{α := ℝ, p := (λ n: ℝ ↦ n = 1)}(w)
+''');
+    expect(text, contains(RegExp(r'\(SMul\.smul .* w : Foo\.Place\)')));
+  });
 }

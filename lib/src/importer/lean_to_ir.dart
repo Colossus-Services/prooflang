@@ -622,7 +622,9 @@ final class LeanToIr {
     // An abbreviation of a class at the module's own terms (since 0.148.0):
     // `HomologicalComplex.HasHomology K i` is `(K.sc i).HasHomology`, and `K.sc
     // i` is `(shortComplexFunctor C c i).obj K`. A local instance of it is one
-    // at that functor, not at a copy of it.
+    // at that functor, not at a copy of it. Or of a family of them (since
+    // 0.153.0): `GradedObject.HasMap X p` is `∀ j, HasCoproduct (X.mapObjFun p
+    // j)`.
     for (final c in declarations.values) {
       final value = c.value;
       if (!c.reducible || value == null) continue;
@@ -630,8 +632,16 @@ final class LeanToIr {
       while (body is LeanLam) {
         body = body.body;
       }
-      if (_leanSpine(body).$1 case LeanConst(:final name)
-          when _exportedClasses.contains(name)) {
+      final isFamily = body is LeanPi;
+      while (body is LeanPi) {
+        body = body.body;
+      }
+      if (isFamily
+          ? _isClassApplied(body)
+          : switch (_leanSpine(body).$1) {
+              LeanConst(:final name) => _exportedClasses.contains(name),
+              _ => false,
+            }) {
         visit(body);
       }
     }
@@ -2696,7 +2706,8 @@ final class LeanToIr {
   /// 0.145.0; monoid objects, and the arrows of these and of lax monoidal
   /// functors, since 0.147.0; these functors, and a type bundled with its
   /// structure, since 0.149.0; a module as an object of its category, which
-  /// `ModuleCat.of` makes, since 0.152.0). The exporter's
+  /// `ModuleCat.of` makes, since 0.152.0; a representation as one, which
+  /// `Rep.of` makes, since 0.153.0). The exporter's
   /// `structureLiterals` (`ProofLangExport.lean`) lists the same.
   static const _structureLiterals = {
     'Equiv.mk': 6,
@@ -2724,6 +2735,7 @@ final class LeanToIr {
     'CategoryTheory.Bundled.mk': 3,
     'ModuleCat._mkInternal': 5,
     'SemimoduleCat._mkInternal': 5,
+    'Rep._mkInternal': 8,
   };
 
   /// Whether [lean] is a definition whose value is a structure written out
@@ -2830,7 +2842,10 @@ final class LeanToIr {
       value,
       e.leanName,
       proofAuxiliaries: false,
-      caseAnalysis: !e.leanName.startsWith('CategoryTheory.'),
+      // Nor does one by a pattern hide a type (since 0.153.0): `LTSeries α` is
+      // `RelSeries {(a, b) : α × α | a < b}`, whose set matches on the pair.
+      caseAnalysis:
+          !e.leanName.startsWith('CategoryTheory.') && !_givesType(c.type),
     )) {
       return null;
     }
@@ -2838,8 +2853,14 @@ final class LeanToIr {
     // A module's own operations (since 0.152.0), `ModuleCat.of`'s parameters,
     // stay written: they alone tell `M` over `R`, by restriction of scalars,
     // from the `M` over `S` it is made of (`Unifier._rebuiltStructure`).
+    // A representation's module too (since 0.153.0).
     final isModuleObject =
-        structureLiteral && head.name.endsWith('ModuleCat._mkInternal');
+        structureLiteral &&
+        const {
+          'ModuleCat._mkInternal',
+          'SemimoduleCat._mkInternal',
+          'Rep._mkInternal',
+        }.contains(head.name);
     try {
       return _convertedUnfolding(
         () => _statingEveryInstance(isModuleObject, () => _term(body, scope)),
@@ -2847,6 +2868,17 @@ final class LeanToIr {
     } finally {
       _convertingStructureLiteral = false;
     }
+  }
+
+  /// Whether a constant of the Lean type [type] gives a type (`Type u`, past
+  /// its parameters), not a proposition nor an element: the exporter's
+  /// `concludesInType`. For [_unfolding].
+  static bool _givesType(LeanExpr type) {
+    var t = type;
+    while (t is LeanPi) {
+      t = t.body;
+    }
+    return t is LeanSort && t.level is! LeanLevelZero;
   }
 
   /// [body] with `Bundled.of C`, a type bundled with its structure, as the
@@ -5141,7 +5173,10 @@ final class LeanToIr {
       for (var a = 0; a < carriers.length && same; a++) {
         same =
             carriers[a] == null ||
-            passedThrough && outputs.contains(a) ||
+            // An instance the binder's type leaves to search says nothing of
+            // it (since 0.153.0): `h h' : DayConvolution F G`, at the same
+            // functors, each may give `leftKanExtension F G`.
+            passedThrough && (outputs.contains(a) || binderArgs[a] is IrHole) ||
             binderArgs[a] == carriers[a];
       }
       if (!same) continue;
@@ -5253,6 +5288,45 @@ final class LeanToIr {
       ),
     );
     if (ownClass != wantedClass || own.length != wanted.length) return false;
+    return _sameHeadsDiffer(own, wanted);
+  }
+
+  /// Whether [args]'s instance argument [i], at parameter [i] of [ref], is a
+  /// local at a variable type where the parameter is at a definition that
+  /// unfolds to it (since 0.153.0): `NontriviallyNormedField 𝕜` for
+  /// `NontriviallyNormedField (TangentSpace 𝓘(𝕜, 𝕜) (f x))`, in
+  /// `mpullback_mfderivWithin_apply_smul`, which Mathlib states with
+  /// `backward.isDefEq.respectTransparency` off. Search finds neither it nor
+  /// what is built on it, however much of the instance is stated: the theorem
+  /// is refused. For [_statedInstances].
+  bool _isAtUnfoldedVariable(
+    ConstRef ref,
+    List<LeanExpr> args,
+    int i,
+    _Scope s,
+  ) {
+    final instance = args[i];
+    final params = _paramsOf(ref);
+    if (instance is! LeanBVar || i >= params.length) return false;
+    final (_, own) = appSpine(s.typeOf(instance.index));
+    final wantedType = params[i].binder.type;
+    final (_, wanted) = appSpine(wantedType);
+    if (own.length != 1 || own.single is! IrBVar) return false;
+    // The class at a parameter of the constant's own, given by [args].
+    if (wanted.length != 1) return false;
+    final carrier = wanted.single;
+    if (carrier is! IrBVar || carrier.index >= i) return false;
+    final (head, _) = _leanSpine(args[i - 1 - carrier.index]);
+    if (head is! LeanConst) return false;
+    final constant = export.constants[head.name];
+    return constant != null &&
+        constant.kind == 'definition' &&
+        !constant.reducible;
+  }
+
+  /// Whether some argument of [own] is the same constant as [wanted]'s at that
+  /// position, at other arguments. For [_isAtOtherArguments].
+  static bool _sameHeadsDiffer(List<IrTerm> own, List<IrTerm> wanted) {
     for (final (at, a) in own.indexed) {
       if (a is! IrApp || a == wanted[at]) continue;
       final (head, _) = appSpine(a);
@@ -5393,6 +5467,11 @@ final class LeanToIr {
       // whichever it is.
       final byOperator =
           _statesEveryInstance && !_isSubsingletonParameter(lean, i);
+      if (_isAtUnfoldedVariable(ref, args, i, s)) {
+        throw _Unsupported(
+          '$lean at an instance of the type a definition unfolds to',
+        );
+      }
       if (!byOperator &&
           _externInstanceMissed(lean, ref, args, i, s) == null &&
           !(_isParentProjection(lean) && _bodyStatesInstance(args[i]))) {

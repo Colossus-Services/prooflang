@@ -769,56 +769,62 @@ void main() {
       value: lam('n', c('Nat'), bvar(0)),
       levels: const [],
     );
-    // [abbrev] Foo.Has (n : ℕ) := Foo.C (Foo.f n)
-    ImportedModule imported({required bool reducible}) => convert(
-      [
-        f,
-        decl(
-          'Foo.Has',
-          'definition',
-          pi('n', c('Nat'), type0),
-          value: lam(
-            'n',
-            c('Nat'),
-            app(c('Foo.C'), [
-              app(c('Foo.f'), [bvar(0)]),
-            ]),
+    // [abbrev] Foo.Has (n : ℕ) := Foo.C (Foo.f n), or as a [family] of them
+    // (0.153.0, `GradedObject.HasMap X p := ∀ j, HasCoproduct …`), `∀ j,
+    // Foo.C (Foo.f j)`.
+    ImportedModule imported({required bool reducible, bool family = false}) {
+      final at = app(c('Foo.C'), [
+        app(c('Foo.f'), [bvar(0)]),
+      ]);
+      return convert(
+        [
+          f,
+          decl(
+            'Foo.Has',
+            'definition',
+            pi('n', c('Nat'), type0),
+            value: lam('n', c('Nat'), family ? pi('j', c('Nat'), at) : at),
+            levels: const [],
+            reducible: reducible,
           ),
-          levels: const [],
-          reducible: reducible,
-        ),
-        decl(
-          'Foo.t',
-          'theorem',
-          pi('n', c('Nat'), pi('h', app(c('Foo.Has'), [bvar(0)]), c('True'))),
-        ),
-      ],
-      [
-        decl('Nat', 'inductive', type0, levels: const []),
-        cClass,
-        // `Foo.C` is a class, as an instance binder is of it.
-        decl(
-          'Foo.useC',
-          'axiom',
-          pi(
-            'n',
-            c('Nat'),
-            pi('inst', app(c('Foo.C'), [bvar(0)]), prop, 'instImplicit'),
+          decl(
+            'Foo.t',
+            'theorem',
+            pi('n', c('Nat'), pi('h', app(c('Foo.Has'), [bvar(0)]), c('True'))),
           ),
-          levels: const [],
-        ),
-      ],
-    );
+        ],
+        [
+          decl('Nat', 'inductive', type0, levels: const []),
+          cClass,
+          // `Foo.C` is a class, as an instance binder is of it.
+          decl(
+            'Foo.useC',
+            'axiom',
+            pi(
+              'n',
+              c('Nat'),
+              pi('inst', app(c('Foo.C'), [bvar(0)]), prop, 'instImplicit'),
+            ),
+            levels: const [],
+          ),
+        ],
+      );
+    }
 
-    final m = imported(reducible: true);
-    expect(m.definitions.map((d) => d.ref.name), isNot(contains('f')));
-    expect(externOf(m, 'Foo.f').value, isNotNull);
-    expect(importAndCheck(m).mismatches, isEmpty);
-    // Another definition is no class to search.
-    expect(
-      imported(reducible: false).definitions.map((d) => d.ref.name),
-      contains('f'),
-    );
+    for (final family in [false, true]) {
+      final m = imported(reducible: true, family: family);
+      expect(m.definitions.map((d) => d.ref.name), isNot(contains('f')));
+      expect(externOf(m, 'Foo.f').value, isNotNull);
+      expect(importAndCheck(m).mismatches, isEmpty);
+      // Another definition is no class to search.
+      expect(
+        imported(
+          reducible: false,
+          family: family,
+        ).definitions.map((d) => d.ref.name),
+        contains('f'),
+      );
+    }
   });
 
   test('the definition using the unfolding reads back', () {
