@@ -14,11 +14,11 @@ import 'roundtrip_suite.dart';
 /// 0.142.0, which states universe levels (`Ordinal.{u}`).
 void main() {
   roundTripSuite(const {
-    // 13 refused: an `inferInstance` whose class cannot be named (7),
-    // `liftOnWellOrder` and its lemma, applied to an implicit argument no
-    // explicit one follows, and 4 that read back with another meaning. 195
-    // before 0.151.0.
-    'Mathlib.SetTheory.Ordinal.Basic': (theorems: 196, definitions: 2),
+    // 11 refused: an `inferInstance` whose class cannot be named, and some that
+    // read back with another meaning. 195 before 0.151.0; 196 before 0.152.0,
+    // without `liftOnWellOrder`'s lemma, applied to an implicit argument no
+    // explicit one follows.
+    'Mathlib.SetTheory.Ordinal.Basic': (theorems: 197, definitions: 2),
     // 2 refused: `enum_succ_eq_top`, at such an `inferInstance`, and
     // `limitRecOn_succ`, which reads `succ o` as `o + 1`.
     'Mathlib.SetTheory.Ordinal.Arithmetic': (theorems: 171, definitions: 0),

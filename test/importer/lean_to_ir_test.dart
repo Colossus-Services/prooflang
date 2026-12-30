@@ -3134,10 +3134,40 @@ void main() {
       expect('${r.problems}', contains('applied to 5 arguments (expected 4)'));
     });
 
-    test('a local applied to implicit arguments only is reported, not '
-        'misread (0.79.0)', () {
+    test('a sum of functions applied to a point is the sum, applied '
+        '(0.152.0)', () {
+      // ∀ (f : Nat → Nat) (n : Nat), (f + f) n = (f + f) n. A set's `\` is
+      // another matter (the test above): it has no reading at an element.
+      final functions = pi('a', c('Nat'), c('Nat'));
+      final sum = app(c('HAdd.hAdd'), [
+        functions,
+        functions,
+        functions,
+        c('X.inst'),
+        bvar(1),
+        bvar(1),
+        bvar(0),
+      ]);
+      final r = LeanToIr(
+        export(
+          pi(
+            'f',
+            functions,
+            pi('n', c('Nat'), app(c('Eq', [one]), [c('Nat'), sum, sum])),
+          ),
+        ),
+        module: 'X',
+      ).convert();
+      expect(r.problems, isEmpty);
+      final outcome = importAndCheck(r);
+      expect(outcome.ok, isTrue, reason: outcome.source);
+      expect(outcome.source, contains('(f + f)(n) = (f + f)(n)'));
+    });
+
+    test('a local applied to implicit arguments only is `@f(3)` (0.152.0; '
+        'reported before)', () {
       // ∀ (f : {n : Nat} → Nat), f 3 = f 3: `f` alone would read back as
-      // `f(?n)`, the `3` lost; no ProofLang spelling gives it.
+      // `f(?n)`, the `3` lost.
       final f3 = app(bvar(0), [
         {'k': 'nat', 'v': '3'},
       ]);
@@ -3151,7 +3181,9 @@ void main() {
         ),
         module: 'X',
       ).convert();
-      expect(() => importAndCheck(r), throwsA(isA<UnprintableIrError>()));
+      final outcome = importAndCheck(r);
+      expect(outcome.ok, isTrue, reason: outcome.source);
+      expect(outcome.source, contains('@f(3) = @f(3)'));
     });
 
     test('a partial operator states its instance too (0.75.0)', () {
@@ -5901,6 +5933,52 @@ void main() {
         ).convert();
         expect(r.problems, isEmpty);
         expect(r.externs.map((e) => e.leanName), contains('Prod'));
+      });
+
+      test('a declaration longer than the limit is dropped (0.152.0)', () {
+        // ∀ long: ℕ, long = long, its variable named past the limit.
+        final long = 'n' * ImportPrinter.maxDeclarationLength;
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              long,
+              c('Nat'),
+              app(c('Eq', [one]), [c('Nat'), bvar(0), bvar(0)]),
+            ),
+          ),
+          module: 'X',
+        ).convert();
+        final name = r.theorems.single.ref.name;
+        expect(const ImportPrinter().unprintable(r), {
+          name: contains('it would take over 1000000 characters'),
+        });
+        final outcome = checkDroppingMismatches(r, importAndCheck, bulk: true);
+        expect(outcome.imported.theorems, isEmpty);
+      });
+
+      test('a premise that hides an instance after an implicit argument is '
+          'cited as `@h` (0.152.0)', () {
+        // ∀ (hN : ∀ {α : Type} [X.N α], True) (hT : ∀ {α : Type}, True), True:
+        // at `hN` alone Lean would introduce both, and `hN` still take one.
+        final r = LeanToIr(
+          exportOf(
+            pi(
+              'hN',
+              pi(
+                'α',
+                type,
+                pi('inst', app(c('X.N'), [bvar(0)]), c('True'), 'instImplicit'),
+                'implicit',
+              ),
+              pi('hT', pi('α', type, c('True'), 'implicit'), c('True')),
+            ),
+            [constant('X.N', pi('α', type, prop))],
+          ),
+          module: 'X',
+        ).convert();
+        expect(r.problems, isEmpty);
+        final proof = r.theorems.single.proof! as IrTacticProof;
+        expect(proof.text, endsWith(' @hN hT'));
       });
 
       test('an unprintable declaration is dropped on its own', () {

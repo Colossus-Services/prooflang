@@ -616,6 +616,7 @@ args     ::= expr (',' expr)*
 instArgs ::= args (',' named)* | named (',' named)*          -- §5.3
 named    ::= IDENT ':=' expr                                  -- since 0.82.0
 atom     ::= IDENT | NAT | DECIMAL | STRING | DURATION | 'true' | 'false'
+           | '@' IDENT                            -- §5.4 (since 0.152.0)
            | '(' expr ')'                         -- grouping
            | '(' expr (',' expr)+ ')'             -- tuple
            | '(' expr ':' expr ')'                -- type ascription
@@ -838,6 +839,33 @@ max{f(0)}(a, a) = a
   modM₂ := modM₂}(e)`. The generated Lean leaves out one that instance
   search finds, `LinearEquiv σ M M₂`, and gives any other that Lean could
   not infer with every argument by position, `@f …`.
+
+### 5.4 A variable with none of its arguments filled in
+
+A variable or hypothesis whose type starts with implicit parameters has them
+filled in wherever it is named: `h` of `{n: ℕ} → P(n)` is `P(?n)`. Since 0.152.0
+`@h` is `h` itself, and `@h(a, b)` gives its arguments by position, the hidden
+ones too:
+
+```
+extern RespectsIso(P: {R: Type} → {S: Type} → (f: R → S) → Prop) → Prop = RespectsIso
+
+theorem t(P: {R: Type} → {S: Type} → (f: R → S) → Prop, h: RespectsIso(@P)):
+    RespectsIso(@P)
+
+theorem u(Q: {n: ℕ} → {m: ℕ} → Prop, h: @Q(1, 2)): @Q(1, 2)
+```
+
+- **Nothing follows.** The arguments may stop anywhere: `@Q(1)` is still a
+  function of `m`. No implicit or instance argument is added after them.
+- **`_`** in the place of an instance leaves it to search, as a call does.
+- **Too many** arguments are `PL3003`.
+- **Variables only.** `@` before a constant is `PL2017`: its implicit arguments
+  are given by name, `f{x := a}` (§5.3).
+- **Meaning.** `@h` is `λ {n: ℕ} ↦ h`, written out, and hashes as it.
+- **Lean** has the same notation. `@h` is written there also where ProofLang
+  takes an instance as an ordinary argument, and a partial application as
+  `@(@Q 1)`, since Lean would add a λ to `(@Q 1)`.
 
 ## 6. Proof declarations
 

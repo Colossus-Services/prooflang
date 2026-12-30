@@ -31,8 +31,8 @@ void main() {
       theorems: 32,
       definitions: 2,
     ),
-    // 2 refused.
-    'Mathlib.RingTheory.FinitePresentation': (theorems: 31, definitions: 2),
+    // 1 refused. 31 before 0.152.0.
+    'Mathlib.RingTheory.FinitePresentation': (theorems: 32, definitions: 2),
     // None refused. 66 before 0.151.0.
     'Mathlib.RingTheory.GradedAlgebra.Homogeneous.Ideal': (
       theorems: 71,
@@ -47,7 +47,7 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.RingTheory.KrullDimension.Basic': (theorems: 33, definitions: 1),
-    // 9 refused.
+    // 1 refused.
     'Mathlib.RingTheory.Regular.RegularSequence': (
       theorems: 48,
       definitions: 0,

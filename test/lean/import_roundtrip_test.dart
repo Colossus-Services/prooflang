@@ -446,8 +446,7 @@ void main() {
     // `inst…` instances); `Pi.bot_apply`'s `(⊥ : ∀ i, α i) i` ascribed at
     // its function type. Since 0.123.0 also `OrderBot.ext_bot`,
     // `OrderTop.ext_top`: two `OrderBot α`, at two orders, each `⊥` stating
-    // its own (`BotBot{(OrderBotToBot{A}: Bot(α))}`). Its definitions
-    // `IsBot.rec`, `IsTop.rec` have no ProofLang spelling.
+    // its own (`BotBot{(OrderBotToBot{A}: Bot(α))}`).
     'Mathlib.Order.BoundedOrder.Basic': (theorems: 116, definitions: 0),
     // Since 0.120.0, the 35th module: bounded order homomorphisms
     // (`TopHom`, `BotHom`, `BoundedOrderHom`). Lean's 97 written (100 with 3

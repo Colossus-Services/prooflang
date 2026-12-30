@@ -543,7 +543,25 @@ The steps:
      an equation between a composition and an arrow given as its structure
      (`(f ≫ g).toHom = f.toHom ≫ g.toHom`), whose type names no category; and no
      longer a type's own `Type (max u v)` in the universes of its declaration
-     (`DirectLimit F f`), which are not those of its arguments.
+     (`DirectLimit F f`), which are not those of its arguments. Since 0.152.0
+     also every argument of a proof whose implicit ones its place does not tell
+     (`IsOpenImmersion.base_open`, `Continuous.comp_aestronglyMeasurable`), and
+     of a structure whose fields' hidden arguments only apply a family to them
+     (`GradedRingHom.mk`).
+   - **Functions of hidden arguments** (since 0.152.0). A variable `P : ∀ {R S},
+     (R →+* S) → Prop` given itself is `@P`, in ProofLang and in Lean, and
+     `@P(R, S)` where only hidden arguments are given (`doc/language_spec.md`
+     §5.4). It was refused. A hypothesis that takes an instance after hidden
+     arguments (`hPQ : ∀ {R S} [CommRing R] …`) is `@hPQ` in Lean, also in the
+     proof that cites the Lean theorem.
+   - **Sums of functions at a point** (since 0.152.0): `(f + g)(x)`, and the same
+     for `-`, `*`, `/`, `^`, a negation and a numeral. It was refused.
+   - **Constructors that do not read back** (since 0.152.0) are left out before
+     the projections of their structure, which mismatch only for naming them.
+   - **At most a million characters** a declaration (since 0.152.0). A few, with
+     every implicit argument named, take more (`PreOneHypercover.isoMk_aux`),
+     which Lean does not check within its time limit: they are refused, and a
+     proof as long is left to Lean in what cites it.
    - **Metaprograms** (since 0.147.0). A `meta def` builds Lean's own syntax
      (`Matrix.mkLiteralQ`) and states no mathematics: `--all` leaves it out, as
      it does notation and macros.

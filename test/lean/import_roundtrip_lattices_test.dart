@@ -16,7 +16,6 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     'Mathlib.Order.CompactlyGenerated.Basic': (theorems: 74, definitions: 3),
-    // 1 refused.
     'Mathlib.Order.CompleteBooleanAlgebra': (theorems: 108, definitions: 1),
     // 6 refused.
     'Mathlib.Order.CompleteLatticeIntervals': (theorems: 22, definitions: 1),

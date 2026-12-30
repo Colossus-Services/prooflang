@@ -34,9 +34,9 @@ void main() {
     // 1 refused.
     'Mathlib.LinearAlgebra.Determinant': (theorems: 87, definitions: 1),
     'Mathlib.LinearAlgebra.Matrix.ToLin': (theorems: 152, definitions: 1),
-    // 34 refused: most take a property of ring homomorphisms, applied to
-    // types it leaves implicit.
-    'Mathlib.RingTheory.LocalProperties.Basic': (theorems: 8, definitions: 0),
+    // 4 refused. 8 before 0.152.0, without a property of ring homomorphisms
+    // applied to types it leaves implicit.
+    'Mathlib.RingTheory.LocalProperties.Basic': (theorems: 36, definitions: 12),
     // 10 refused.
     'Mathlib.RingTheory.Localization.FractionRing': (
       theorems: 65,

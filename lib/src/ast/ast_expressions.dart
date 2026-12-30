@@ -215,6 +215,22 @@ final class InstanceArgsExpr extends Expr {
   R accept<R>(AstVisitor<R> visitor) => visitor.visitInstanceArgs(this);
 }
 
+/// `@h` (since 0.152.0): the variable or hypothesis [target] with no argument
+/// filled in, in Lean's spelling. Of `h: ∀ {x: α}: P(x)`, a bare `h` is `h` at
+/// some `x`, and `@h` is `h` itself; as the callee of a [CallExpr], `@h(a)`
+/// takes every argument by position, the implicit and the instance ones too.
+final class AllArgumentsExpr extends Expr {
+  final NameExpr target;
+
+  const AllArgumentsExpr(super.span, this.target);
+
+  @override
+  Map<String, Object?> get fields => {'target': target};
+
+  @override
+  R accept<R>(AstVisitor<R> visitor) => visitor.visitAllArguments(this);
+}
+
 /// `Cardinal.{u}` (since 0.142.0): a constant at stated universe levels, in
 /// Lean's spelling. Each of [levels] is a level as `Type(…)` takes one: `u`,
 /// `0`, `u + 1` or `max(u, v)`.

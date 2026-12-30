@@ -107,6 +107,23 @@ partial def classConclusion? (env : Environment) : Expr → Option Name
         | _ => none
     | _ => none
 
+/-- Whether the theorem [value] proves a class by a lemma that is no instance
+(since ProofLang 0.152.0): `ContinuousAffineMap.decompEquiv._proof_4 :
+IsTopologicalAddGroup W`, which is
+`IsTopologicalAddTorsor.to_isTopologicalAddGroup W Q`, given there by `haveI`.
+Asked of a proof Lean itself set apart, for `declToJson`: most are what
+instance search found, and it finds them again. -/
+partial def provesByLemma (env : Environment) : Expr → Bool
+  | .lam _ _ b _ => provesByLemma env b
+  | .mdata _ e => provesByLemma env e
+  | e => match e.getAppFn with
+    | .const n _ => match env.find? n with
+      | some (.thmInfo lemma) =>
+        !n.isInternalDetail && !Meta.isInstanceCore env n
+          && (classConclusion? env lemma.type).isSome
+      | _ => false
+    | _ => false
+
 def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json :=
   let base : List (String × Json) := [
     ("name", toJson c.name.toString),
@@ -168,12 +185,16 @@ def declToJson (env : Environment) (withValue : Bool) (c : ConstantInfo) : Json 
   -- too (since 0.137.0), of a class that is a proposition:
   -- `SMulCommClass.symm`, which `LinearEquiv.smul_refl` gives by `letI`. Not
   -- a proof Lean itself set apart (`piFinTwoEquiv._proof_2 : NeZero 2`):
-  -- search finds another, and any two are equal.
+  -- search finds another, and any two are equal; but for one by a lemma that
+  -- is no instance (since 0.152.0, `provesByLemma`).
+  let setApart : Bool :=
+    match c with
+    | .thmInfo t => t.name.isInternalDetail && !provesByLemma env t.value
+    | _ => false
   let unregistered : List (String × Json) :=
     match c with
     | .defnInfo _ | .thmInfo _ =>
-      if !(c matches .thmInfo _ && c.name.isInternalDetail)
-          && (classConclusion? env c.type).isSome
+      if !setApart && (classConclusion? env c.type).isSome
           && !Meta.isInstanceCore env c.name then
         [("unregisteredInstance", toJson true)]
       else []
@@ -218,7 +239,8 @@ out, each with its number of arguments: an equivalence, and since ProofLang
 0.144.0 those of category theory (equivalences, adjunctions, limits and arrows
 of cones and comma objects since 0.145.0; monoid objects, and the arrows of
 these and of lax monoidal functors, since 0.147.0; these functors themselves,
-and a type with its structure, since 0.149.0). The importer's
+and a type with its structure, since 0.149.0; a module as an object of its
+category, since 0.152.0). The importer's
 `_structureLiterals` (`lean_to_ir.dart`) lists the same. Spelled as plain
 names: this file imports no Mathlib, so the quoted ``Equiv.mk would not
 resolve. -/
@@ -245,7 +267,9 @@ def structureLiterals : List (Name × Nat) := [
   (`CategoryTheory.AddMon.Hom.mk, 7),
   (`CategoryTheory.LaxMonoidalFunctor.Hom.mk, 10),
   (`CategoryTheory.LaxMonoidalFunctor.mk, 8),
-  (`CategoryTheory.Bundled.mk, 3)]
+  (`CategoryTheory.Bundled.mk, 3),
+  (`ModuleCat._mkInternal, 5),
+  (`SemimoduleCat._mkInternal, 5)]
 
 /-- Whether [d]'s value is a structure written out: one of
 `structureLiterals` applied to all its arguments, under the definition's λs

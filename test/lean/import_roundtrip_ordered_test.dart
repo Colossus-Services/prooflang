@@ -34,7 +34,6 @@ void main() {
       theorems: 108,
       definitions: 4,
     ),
-    // 2 refused.
     'Mathlib.Algebra.Order.Hom.Monoid': (theorems: 182, definitions: 6),
     'Mathlib.Algebra.GroupWithZero.NonZeroDivisors': (
       theorems: 72,
@@ -50,8 +49,8 @@ void main() {
     'Mathlib.Basic.Real.Basic': (theorems: 48, definitions: 3),
     // 1 refused.
     'Mathlib.Data.PNat.Basic': (theorems: 57, definitions: 2),
-    // 4 refused. 81 before 0.148.0.
-    'Mathlib.Data.Vector.Basic': (theorems: 82, definitions: 1),
+    // 2 refused. 81 before 0.148.0, 82 before 0.152.0.
+    'Mathlib.Data.Vector.Basic': (theorems: 84, definitions: 1),
     // 5 refused.
     'Mathlib.GroupTheory.GroupAction.Hom': (theorems: 166, definitions: 4),
   });

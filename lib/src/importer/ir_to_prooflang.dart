@@ -43,7 +43,15 @@ final class ImportPrinter {
 
   const ImportPrinter();
 
-  /// The declarations of [m] that have no ProofLang spelling, by name, each
+  /// The most characters a declaration may take (since 0.152.0). Naming every
+  /// implicit argument repeats terms inside each other, and a few statements
+  /// about isomorphisms of Mathlib's grow to millions of characters
+  /// (`PreOneHypercover.isoMk_aux`), which nobody reads and Lean takes longer
+  /// than its time limit over. For [unprintable].
+  static const maxDeclarationLength = 1000000;
+
+  /// The declarations of [m] that have no ProofLang spelling, or one longer
+  /// than [maxDeclarationLength], by name, each
   /// with why ([UnprintableIrError.message]): each is printed on its own,
   /// as [print] would. A bulk import drops them, and what depends on them,
   /// instead of writing nothing (since 0.61.0). What belongs to the module
@@ -52,9 +60,12 @@ final class ImportPrinter {
   Map<String, String> unprintable(ImportedModule m) {
     final scopeOf = _scopes(m);
     final found = <String, String>{};
-    void attempt(String name, void Function() printIt) {
+    void attempt(String name, Declaration Function() spell) {
       try {
-        printIt();
+        final length = const AstPrinter().printDeclaration(spell()).length;
+        if (length > maxDeclarationLength) {
+          found[name] = 'it would take over $maxDeclarationLength characters';
+        }
       } on UnprintableIrError catch (e) {
         found[name] = e.message;
       }
@@ -68,8 +79,9 @@ final class ImportPrinter {
     }
     for (final t in m.theorems) {
       attempt(t.ref.name, () {
-        _theorem(t, scopeOf(t));
+        // Its proof only cites the Lean theorem, but may have no spelling.
         _proof(t);
+        return _theorem(t, scopeOf(t));
       });
     }
     return found;
@@ -788,6 +800,95 @@ final class ImportPrinter {
     }
   }
 
+  /// `@h`, the local [head] with no argument filled in (since 0.152.0). For
+  /// [_expr]'s variables, [_allArgumentsCall] and [_etaReducedLocal].
+  static AllArgumentsExpr _withAllArguments(IrBVar head, _Scope scope) =>
+      AllArgumentsExpr(_s, NameExpr(_s, scope.nameOf(head.index)));
+
+  /// `@h(a, b)`, the local [head] applied to [args] by position (since
+  /// 0.152.0), an instance left to search as `_`. For [_expr], where `h(b)`
+  /// would leave out what nothing recovers. Any other hole is unprintable: `_`
+  /// is no term elsewhere.
+  Expr _allArgumentsCall(IrBVar head, List<IrTerm> args, _Scope scope) {
+    final instances = _instanceParameters(
+      scope.typeOf(head.index),
+      args.length,
+    );
+    return CallExpr(_s, _withAllArguments(head, scope), [
+      for (final (i, a) in args.indexed)
+        if (a is! IrHole)
+          _expr(a, scope)
+        else if (instances.contains(i))
+          NameExpr(_s, '_')
+        else
+          throw UnprintableIrError('a hole among the arguments of a variable'),
+    ]);
+  }
+
+  /// The positions, among the first [count], of the instance parameters of a
+  /// function or `∀` of type [type]. For [_expr]'s applied locals and
+  /// [_allArgumentsCall].
+  static Set<int> _instanceParameters(IrTerm type, int count) {
+    final instances = <int>{};
+    var rest = type;
+    for (var i = 0; i < count; i++) {
+      final IrBinder binder;
+      switch (rest) {
+        case IrPi(binder: final b, :final body) ||
+            IrQuant(
+              kind: IrQuantKind.forall,
+              bound: null,
+              binder: final b,
+              :final body,
+            ):
+          binder = b;
+          rest = body;
+        default:
+          return instances;
+      }
+      if (binder.info == BinderInfo.instance) instances.add(i);
+    }
+    return instances;
+  }
+
+  /// The λ [t] as the local it applies to its own variables, the last one as a
+  /// hidden argument: `@P` for `λ {R S} ↦ λ [_] [_] ↦ P`, equal to it by η, or
+  /// `@h(a)` for `λ {x} ↦ h a x` (since 0.152.0). So Lean has a bare `P` given
+  /// for a parameter with implicit binders. Null for any other λ, whose body
+  /// has a spelling of its own. For [_expr].
+  Expr? _etaReducedLocal(IrLam t, _Scope scope) {
+    var count = 0;
+    IrTerm body = t;
+    final inner = scope.copy();
+    while (body is IrLam) {
+      inner.push(body.binder.name, body.binder.type);
+      body = body.body;
+      count++;
+    }
+    final (head, args) = appSpine(body);
+    // The arguments but the λs' variables: `P`'s own.
+    final own = args.length - count;
+    if (head is! IrBVar || head.index < count || own < 0) return null;
+    final hidden = _hiddenIn(head, args.length, inner);
+    if (hidden.length < args.length || !hidden.last) return null;
+    for (var i = 0; i < args.length; i++) {
+      final a = args[i];
+      final fits = i >= own
+          ? a is IrBVar && a.index == args.length - 1 - i
+          : a is! IrHole &&
+                !Iterable.generate(count).any((j) => hasLooseBVar(a, j));
+      if (!fits) return null;
+    }
+    final local = _withAllArguments(
+      IrBVar(head.index - count, head.name),
+      scope,
+    );
+    if (own == 0) return local;
+    return CallExpr(_s, local, [
+      for (final a in args.take(own)) _expr(shiftLooseBVars(a, -count), scope),
+    ]);
+  }
+
   // ===================================================================
   // Terms
   // ===================================================================
@@ -795,6 +896,13 @@ final class ImportPrinter {
   Expr _expr(IrTerm t, _Scope scope) {
     switch (t) {
       case IrBVar(:final index):
+        // A function of an implicit or instance argument, given itself (since
+        // 0.152.0): a bare `P` reads as `P` at some argument.
+        if (scope.typeOf(index) case IrPi(:final binder)
+            when binder.info == BinderInfo.implicit ||
+                binder.info == BinderInfo.instance) {
+          return _withAllArguments(t, scope);
+        }
         return NameExpr(_s, scope.nameOf(index));
       case IrConst(:final ref):
         // Bare, an eliminator states no motive (since 0.82.0), which no
@@ -880,8 +988,8 @@ final class ImportPrinter {
         final mask = _hiddenIn(head, args.length, scope);
         // A local's hidden argument is filled by the elaborator only before
         // an explicit one (`h(a)`; a bare `h` keeps its `⦃x⦄`): one with no
-        // explicit argument after it cannot be written. Nor can one past a
-        // constant's own parameters (since 0.140.0).
+        // explicit argument after it is written as below. One past a
+        // constant's own parameters (since 0.140.0) cannot be.
         final ownParameters = switch (head) {
           IrBVar() => 0,
           IrConst(:final ref) => scope.hiddenParameters(ref).length,
@@ -894,11 +1002,25 @@ final class ImportPrinter {
           }
           for (var i = lastShown + 1; i < args.length && i < mask.length; i++) {
             if (mask[i] && i >= ownParameters) {
+              // A local's can, with every argument by position (since
+              // 0.152.0): `@h(x, y)`.
+              if (head is IrBVar) return _allArgumentsCall(head, args, scope);
               throw UnprintableIrError(
                 'a value applied to an implicit argument no explicit one '
                 'follows',
               );
             }
+          }
+        }
+        // Nor can a local's instance that search may not find be left out
+        // (since 0.152.0, the importer's `_searchedInstances`).
+        if (head is IrBVar) {
+          final instances = _instanceParameters(
+            scope.typeOf(head.index),
+            args.length,
+          );
+          if (instances.any((i) => args[i] is! IrHole)) {
+            return _allArgumentsCall(head, args, scope);
           }
         }
         final shown = [
@@ -1067,6 +1189,7 @@ final class ImportPrinter {
       case IrQuant():
         return _quantifier(t, scope);
       case IrLam(:final binder, :final body):
+        if (_etaReducedLocal(t, scope) case final local?) return local;
         final inner = scope.copy();
         // `λ {x: α} ↦ b` (since 0.144.0), as Lean's `fun {x} => b`.
         final b = _binder(
@@ -1342,22 +1465,36 @@ final class ImportPrinter {
   /// [head]'s parameter [i]'s type at [args] (its earlier parameters given
   /// their values), β-reduced; null when its declared type has no such
   /// parameter. For [_argument].
+  ///
+  /// The arguments are put in at once, in the parameter's type alone (since
+  /// 0.152.0): one after the other, each rebuilt the types of all the
+  /// parameters after it, for every argument of a long application.
   IrTerm? _parameterTypeAt(
     IrConst head,
     List<IrTerm> args,
     int i,
     _Scope scope,
   ) {
-    var type = scope.typeAtUse(head) ?? Prelude.byRef(head.ref)?.type;
-    for (var k = 0; k < i; k++) {
+    final declared = scope.typeAtUse(head) ?? Prelude.byRef(head.ref)?.type;
+    if (declared == null) return null;
+    // The type of [head] at the first arguments, without its Πs so far. It is
+    // still under those of the arguments from [putIn] on.
+    var type = declared;
+    var putIn = 0;
+    for (var k = 0; ; k++) {
       // A family at an argument is a Π once reduced, as in [_ascribed].
-      if (type != null && type is! IrPi) type = betaReduce(type);
+      if (type is! IrPi) {
+        type = betaReduce(instantiateTelescope(type, args.sublist(putIn, k)));
+        putIn = k;
+      }
       if (type is! IrPi) return null;
-      type = instantiate(type.body, args[k]);
+      if (k == i) {
+        return betaReduce(
+          instantiateTelescope(type.binder.type, args.sublist(putIn, k)),
+        );
+      }
+      type = type.body;
     }
-    if (type != null && type is! IrPi) type = betaReduce(type);
-    if (type is! IrPi) return null;
-    return betaReduce(type.binder.type);
   }
 
   /// Whether [type] (a parameter's, under the [infos] of the parameters
@@ -1626,6 +1763,7 @@ final class ImportPrinter {
   /// (its application states it, [_motive]) and at the levels it states
   /// (`Cardinal.{u}`, since 0.142.0); anything else as itself.
   Expr _callee(IrTerm head, _Scope scope) {
+    if (head is IrBVar) return NameExpr(_s, scope.nameOf(head.index));
     if (head is! IrConst) return _expr(head, scope);
     final name = NameExpr(_s, _writtenNames[head.ref] ?? head.ref.name);
     return head.levels.isEmpty

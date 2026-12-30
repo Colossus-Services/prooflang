@@ -49,8 +49,8 @@ void main() {
       theorems: 97,
       definitions: 2,
     ),
-    // 12 refused.
-    'Mathlib.MeasureTheory.Measure.WithDensity': (theorems: 77, definitions: 0),
+    // None refused. 77 before 0.152.0, without a product of functions applied.
+    'Mathlib.MeasureTheory.Measure.WithDensity': (theorems: 89, definitions: 0),
     'Mathlib.Probability.HasLaw': (theorems: 48, definitions: 0),
     'Mathlib.Probability.IdentDistrib': (theorems: 49, definitions: 0),
     'Mathlib.Probability.Kernel.Basic': (theorems: 49, definitions: 2),

@@ -17,9 +17,9 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     'Mathlib.Geometry.Euclidean.Triangle': (theorems: 34, definitions: 0),
-    // 12 refused.
+    // None refused. 70 before 0.152.0, without a sum of sections at a point.
     'Mathlib.Geometry.Manifold.VectorBundle.MDifferentiable': (
-      theorems: 70,
+      theorems: 82,
       definitions: 0,
     ),
     'Mathlib.Order.Filter.EventuallyConst': (theorems: 53, definitions: 2),

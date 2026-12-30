@@ -16,8 +16,8 @@ import 'roundtrip_suite.dart';
 /// 0.149.0.
 void main() {
   roundTripSuite(const {
-    // 18 refused.
-    'Mathlib.RingTheory.AdicCompletion.Basic': (theorems: 83, definitions: 0),
+    // 10 refused. 83 before 0.152.0.
+    'Mathlib.RingTheory.AdicCompletion.Basic': (theorems: 92, definitions: 0),
     'Mathlib.RingTheory.Algebraic.Integral': (theorems: 69, definitions: 0),
     // 1 refused.
     'Mathlib.RingTheory.Coalgebra.Basic': (theorems: 57, definitions: 0),

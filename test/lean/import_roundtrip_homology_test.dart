@@ -22,9 +22,9 @@ void main() {
     ),
     // 10 refused.
     'Mathlib.Algebra.Homology.ExactSequence': (theorems: 37, definitions: 1),
-    // 19 refused.
+    // 13 refused. 122 before 0.152.0.
     'Mathlib.Algebra.Homology.HomologicalComplex': (
-      theorems: 122,
+      theorems: 127,
       definitions: 1,
     ),
     // 19 refused.
@@ -83,8 +83,8 @@ void main() {
     'Mathlib.CategoryTheory.ShrinkYoneda': (theorems: 66, definitions: 0),
     // 14 refused. 31 before 0.151.0.
     'Mathlib.CategoryTheory.Sites.Sheaf': (theorems: 37, definitions: 9),
-    // 8 refused. 95 before 0.151.0.
-    'Mathlib.CategoryTheory.Subobject.Basic': (theorems: 96, definitions: 19),
+    // 6 refused. 95 before 0.151.0, 96 before 0.152.0.
+    'Mathlib.CategoryTheory.Subobject.Basic': (theorems: 97, definitions: 19),
     // 12 refused. 60 before 0.150.0.
     'Mathlib.CategoryTheory.Subobject.Lattice': (theorems: 61, definitions: 7),
     // 37 refused. 26 before 0.151.0.

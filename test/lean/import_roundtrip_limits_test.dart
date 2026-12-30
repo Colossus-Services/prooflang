@@ -17,8 +17,9 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     'Mathlib.CategoryTheory.Functor.Category': (theorems: 43, definitions: 0),
+    // None refused. 52 before 0.152.0.
     'Mathlib.CategoryTheory.Functor.FullyFaithful': (
-      theorems: 52,
+      theorems: 54,
       definitions: 1,
     ),
     // None refused. 12 before 0.148.0.
@@ -27,9 +28,10 @@ void main() {
     'Mathlib.CategoryTheory.Whiskering': (theorems: 141, definitions: 11),
     // 9 refused. 122 before 0.145.0, 153 before 0.148.0, 158 before 0.149.0.
     'Mathlib.CategoryTheory.Comma.Basic': (theorems: 165, definitions: 9),
-    // 3 refused. 24 before 0.146.0, with `Arrow.left` and `right` each under
-    // two names; 62 before 0.147.0, 82 before 0.149.0, 85 before 0.150.0.
-    'Mathlib.CategoryTheory.Comma.Arrow': (theorems: 86, definitions: 11),
+    // 1 refused. 24 before 0.146.0, with `Arrow.left` and `right` each under
+    // two names; 62 before 0.147.0, 82 before 0.149.0, 85 before 0.150.0, 86
+    // before 0.152.0.
+    'Mathlib.CategoryTheory.Comma.Arrow': (theorems: 88, definitions: 11),
     // 4 refused. 57 before 0.148.0.
     'Mathlib.CategoryTheory.Types.Basic': (theorems: 63, definitions: 5),
     'Mathlib.CategoryTheory.Groupoid': (theorems: 23, definitions: 1),
@@ -38,9 +40,9 @@ void main() {
     // None refused. 97 before 0.146.0, with `limit` and `colimit` as `Arrow`'s;
     // 160 before 0.147.0, 180 before 0.149.0.
     'Mathlib.CategoryTheory.Limits.HasLimits': (theorems: 184, definitions: 31),
-    // 20 refused. 141 before 0.149.0, 145 before 0.150.0.
+    // 16 refused. 141 before 0.149.0, 145 before 0.150.0, 159 before 0.152.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Products': (
-      theorems: 159,
+      theorems: 163,
       definitions: 18,
     ),
     // 16 refused. 105 before 0.145.0, without the arrows of the shape; 126
@@ -59,12 +61,13 @@ void main() {
     // 6 refused. 222 before 0.149.0.
     'Mathlib.CategoryTheory.Monoidal.Category': (theorems: 226, definitions: 1),
     'Mathlib.CategoryTheory.Adjunction.Unique': (theorems: 30, definitions: 2),
-    // Added in 0.145.0, as the next two. 20 refused. 63 before 0.149.0.
+    // Added in 0.145.0, as the next two. None refused. 63 before 0.149.0, 66
+    // before 0.152.0.
     'Mathlib.CategoryTheory.Limits.FunctorCategory.Basic': (
-      theorems: 66,
+      theorems: 86,
       definitions: 2,
     ),
-    // 8 refused. 104 before 0.151.0.
+    // 7 refused. 104 before 0.151.0.
     'Mathlib.CategoryTheory.Monoidal.Braided.Basic': (
       theorems: 130,
       definitions: 5,

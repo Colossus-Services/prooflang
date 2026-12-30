@@ -293,8 +293,8 @@ void main() {
   });
 
   test('unexpected character', () {
-    // (`!` is a token since 0.5.0: postfix factorial.)
-    final r = _lex('a @ b');
+    // (`!` is a token since 0.5.0: postfix factorial; `@` since 0.152.0.)
+    final r = _lex('a # b');
     expect(r.diagnostics.single.code, ParseCodes.unexpectedCharacter);
     expect(r.diagnostics.single.span.startLocation.column, 3);
   });

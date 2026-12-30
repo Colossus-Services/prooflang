@@ -16,7 +16,8 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     'Mathlib.Analysis.Asymptotics.Theta': (theorems: 70, definitions: 0),
-    // 13 refused.
+    // 14 refused. 13 before 0.152.0: the one more, `RCLikeToStarRing`, is an
+    // instance only refused statements mention.
     'Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Instances': (
       theorems: 20,
       definitions: 0,
@@ -33,14 +34,14 @@ void main() {
     'Mathlib.Analysis.Calculus.FDeriv.Mul': (theorems: 125, definitions: 0),
     'Mathlib.Analysis.Convex.Deriv': (theorems: 106, definitions: 0),
     'Mathlib.Analysis.LocallyConvex.Separation': (theorems: 30, definitions: 0),
-    // 3 refused.
-    'Mathlib.Analysis.Normed.Affine.Isometry': (theorems: 156, definitions: 3),
+    // 2 refused. 156 before 0.152.0.
+    'Mathlib.Analysis.Normed.Affine.Isometry': (theorems: 157, definitions: 3),
     // 3 refused. 66 before 0.151.0.
     'Mathlib.Analysis.Normed.Algebra.Spectrum': (theorems: 67, definitions: 1),
     'Mathlib.Analysis.Normed.Group.Continuity': (theorems: 120, definitions: 0),
     'Mathlib.Analysis.Normed.Group.Ultra': (theorems: 93, definitions: 0),
-    // 7 refused.
-    'Mathlib.Analysis.Normed.Lp.lpSpace': (theorems: 127, definitions: 1),
+    // 3 refused. 127 before 0.152.0.
+    'Mathlib.Analysis.Normed.Lp.lpSpace': (theorems: 131, definitions: 1),
     'Mathlib.Analysis.Normed.Module.Alternating.Basic': (
       theorems: 78,
       definitions: 0,

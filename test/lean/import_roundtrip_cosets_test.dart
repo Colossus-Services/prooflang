@@ -18,7 +18,7 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     // 2 refused.
-    'Mathlib.Algebra.Group.Equiv.Defs': (theorems: 178, definitions: 6),
+    'Mathlib.Algebra.Group.Equiv.Defs': (theorems: 178, definitions: 8),
     // 6 refused.
     'Mathlib.Algebra.Group.Units.Defs': (theorems: 162, definitions: 8),
     // 2 refused, which read back with another meaning. 85 before 0.139.0,

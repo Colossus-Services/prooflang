@@ -463,7 +463,7 @@ final class Unifier {
   /// recursive extern's (since 0.88.0) unfolds only where its match
   /// reduces, but an arm need not shrink its argument (`k + 1 ↦ F(k + 1)`
   /// passes Lean's check): this bound is then what stops it.
-  static const _maxUnfoldings = 64;
+  static const _maxUnfoldings = 128;
 
   /// Unfoldings left in the outermost [unify] call in progress (null when
   /// none is). For [_unfoldAndRetry].
@@ -1808,10 +1808,12 @@ final class Unifier {
 
   /// Whether [type] is a proposition by its form: under its Πs and `∀`s,
   /// a relation (`=`, `≤`, `∈`, …), a connective, a negation, a quantifier
-  /// or `True`/`False`. Not a constant applied (`FunctionLeftInverse(…)`,
-  /// which may be a proposition, but the checker would have to type it):
-  /// this tells less than Lean would, never more. For [_proofsMeet], and the
-  /// elaborator's `_` for a proof in an unfolding (since 0.148.0).
+  /// or `True`/`False`. Since 0.152.0 also a constant applied to all its
+  /// parameters and declared to give a proposition
+  /// (`IsTopologicalAddGroup(W)`, `FunctionLeftInverse(…)`). This tells less
+  /// than Lean would (a variable's application may be a proposition too),
+  /// never more. For [_proofsMeet], and the elaborator's `_` for a proof in an
+  /// unfolding (since 0.148.0).
   bool isPropositionForm(IrTerm type) {
     var t = whnf(meta.instantiate(type));
     while (true) {
@@ -1825,10 +1827,26 @@ final class Unifier {
               op.opClass == IrOpClass.relation;
         case IrUnary(op: IrUnaryOp.not) || IrBoolProp() || IrQuant():
           return true;
+        case IrConst() || IrApp():
+          return _isDeclaredProposition(t);
         default:
           return false;
       }
     }
+  }
+
+  /// Whether [t] is a constant applied to as many arguments as its declared
+  /// type has parameters, that type giving `Prop` (since 0.152.0). Read off the
+  /// declaration alone, so [t] may be under binders. For [isPropositionForm].
+  bool _isDeclaredProposition(IrTerm t) {
+    final (head, args) = appSpine(t);
+    if (head is! IrConst) return false;
+    var declared = typeOfTerm?.call(head);
+    for (var i = 0; i < args.length; i++) {
+      if (declared is! IrPi) return false;
+      declared = declared.body;
+    }
+    return declared == IrSort.prop;
   }
 
   /// Whether [coercion] is a bundled map's coercion at an instance left to
@@ -2863,6 +2881,14 @@ final class Unifier {
         rebuilt = structure;
       }
     }
+    // At the same parameters (since 0.152.0): `M`'s carrier as a module over
+    // `R` is not `M`, a module over `S`, though it is `M`'s carrier.
+    if (rebuilt != null) {
+      final own = typeOfTerm?.call(rebuilt);
+      final mark = meta.assignmentCount;
+      if (own != null && !_unify(own, structureType!)) rebuilt = null;
+      meta.rollback(mark);
+    }
     if (rebuilt == null) _unfoldingsLeft = budget;
     return rebuilt;
   }
@@ -2908,7 +2934,9 @@ final class Unifier {
   ///   C`. Only where that structure is written: Mathlib has it as a
   ///   definition, no global instance, as functors have another one;
   /// - of `Cᴹᵒᵖ`, `X ⊗ Y` is `mop (unmop Y ⊗ unmop X)`;
-  /// - of `Cᵒᵖ`, `X ⊗ Y` is `op (unop X ⊗ unop Y)`.
+  /// - of `Cᵒᵖ`, `X ⊗ Y` is `op (unop X ⊗ unop Y)`;
+  /// - of the modules over `R` (since 0.152.0), `X ⊗ Y` is the module
+  ///   `TensorProduct R X Y` and `𝟙_` is `R` itself.
   ///
   /// Each is a field of a structure instance, which Lean projects by `rfl`.
   /// For [_projectionReduct].
@@ -2983,6 +3011,41 @@ final class Unifier {
         ];
         if (op == null || factors.length != args.length - 3) return null;
         return mkApps(IrConst(op), [own[0], inner(own[0], factors)]);
+      // (R) [Ring R], or [Semiring R]
+      case final category && ('ModuleCat' || 'SemimoduleCat')
+          when own.length == 2 &&
+              (isAt('$category.monoidalCategory') ||
+                  name ==
+                      '$category.MonoidalCategory.instMonoidalCategoryStruct'):
+        final of = sibling(type.ref, '$category.of');
+        final carrier = sibling(type.ref, '$category.carrier');
+        final product = sibling(type.ref, 'TensorProduct');
+        if (of == null || !isUnit && (carrier == null || product == null)) {
+          return null;
+        }
+        const searched = IrHole();
+        final ring = own[0];
+        // The module underlying a factor.
+        IrTerm underlying(IrTerm factor) => mkApps(
+          IrConst(carrier!, levels: type.levels),
+          [ring, own[1], factor],
+        );
+        return mkApps(IrConst(of), [
+          ring,
+          own[1],
+          if (isUnit)
+            ring
+          else
+            mkApps(IrConst(product!), [
+              ring,
+              searched,
+              underlying(args[3]),
+              underlying(args[4]),
+              ...List.filled(4, searched),
+            ]),
+          searched,
+          searched,
+        ]);
       default:
         return null;
     }

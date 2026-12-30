@@ -239,6 +239,78 @@ extern Equiv(s: ℕ, {s': ℕ}, i: Pair(s, s'), M: Type) → Type = Equiv from F
     });
   });
 
+  group('a proof is written with every argument (0.152.0)', () {
+    const constants = '''
+extern Cont(f: ℕ → ℕ) → Prop = Cont from Foo
+
+extern class Good(n: ℕ) → Prop = Good from Foo
+
+extern Holds({p: Prop}, h: p) → Prop = Holds from Foo
+
+''';
+
+    test('of one implicit function applied to the value of another', () {
+      // From `Cont fun n => g (f n)` alone Lean may solve `?g (?f n)` otherwise.
+      final text = lean(
+        '${constants}extern comp({f: ℕ → ℕ}, {g: ℕ → ℕ}, hg: Cont(g), '
+        'hf: Cont(f)) → Cont((λ n: ℕ ↦ g(f(n)))) = comp from Foo\n\n'
+        'theorem t(f: ℕ → ℕ, g: ℕ → ℕ, hf: Cont(f), hg: Cont(g)): '
+        'Holds(comp(hg, hf))\n',
+      );
+      expect(text, contains('@comp f g hg hf'));
+    });
+
+    test('of an implicit function composed with a known one', () {
+      // `Monotone.dual`: Lean would solve `?f` from the composition it meets.
+      final text = lean(
+        '${constants}extern flip(n: ℕ) → ℕ = flip from Foo\n\n'
+        'extern dual({f: ℕ → ℕ}, hf: Cont(f)) → Cont(flip ∘ f) = dual '
+        'from Foo\n\n'
+        'extern comp({f: ℕ → ℕ}, {g: ℕ → ℕ}, hg: Cont(g), hf: Cont(f)) → '
+        'Cont(g ∘ f) = comp from Foo\n\n'
+        'theorem t(f: ℕ → ℕ, hf: Cont(f)): '
+        'Holds(dual(hf)) ∧ Holds(comp(hf, hf))\n',
+      );
+      expect(text, contains('@dual f hf'));
+      // Both of these are told by the arguments.
+      expect(text, contains('(comp hf hf)'));
+    });
+
+    test('…but not of one that its explicit arguments tell plainly', () {
+      final text = lean(
+        '${constants}extern same({f: ℕ → ℕ}, hf: Cont(f)) → Cont(f) = same '
+        'from Foo\n\n'
+        'theorem t(f: ℕ → ℕ, hf: Cont(f)): Holds(same(hf))\n',
+      );
+      expect(text, contains('same hf'));
+      expect(text, isNot(contains('@same')));
+    });
+
+    test('of a constant that takes only implicit arguments', () {
+      // Bare, Lean elaborates it before it knows `n`, and its search is stuck.
+      final text = lean(
+        '${constants}extern good({n: ℕ}, i: Good(n)) → Cont((λ m: ℕ ↦ n)) = '
+        'good from Foo\n\n'
+        'theorem t(n: ℕ, i: Good(n)): Holds(good{n := n})\n',
+      );
+      expect(text, contains('@good n _'));
+    });
+  });
+
+  test('a hypothesis that takes an instance after a hidden argument is `@h` '
+      '(0.152.0)', () {
+    // Where Lean's own is `∀ {α} [Good α], …`, a bare `h` is read as `fun {α}
+    // [_] => h`, which still takes the instance.
+    final text = lean('''
+extern class Good(n: ℕ) → Prop = Good from Foo
+
+extern Uses(h: ∀ {n: ℕ}: ∀ i: Good(n): n = n) → Prop = Uses from Foo
+
+theorem t(h: ∀ {n: ℕ}: ∀ i: Good(n): n = n): Uses(h)
+''');
+    expect(text, contains('Uses @h'));
+  });
+
   test("a proof of an unfolding's `∀ ⦃x⦄` is applied with `@`", () {
     // `h a ha`, with every argument, is an error in Lean, which fills `⦃x⦄`.
     expect(

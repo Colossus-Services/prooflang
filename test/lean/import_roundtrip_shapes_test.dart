@@ -22,12 +22,12 @@ import 'roundtrip_suite.dart';
 /// checker does.
 void main() {
   roundTripSuite(const {
-    // 64 refused. 171 before 0.149.0, 208 before 0.150.0.
-    'Mathlib.CategoryTheory.Comma.Over.Basic': (theorems: 236, definitions: 33),
-    // 28 refused. 184 before 0.149.0, 256 before 0.150.0.
+    // 49 refused. 171 before 0.149.0, 208 before 0.150.0, 236 before 0.152.0.
+    'Mathlib.CategoryTheory.Comma.Over.Basic': (theorems: 244, definitions: 37),
+    // 24 refused. 184 before 0.149.0, 256 before 0.150.0, 294 before 0.152.0.
     'Mathlib.CategoryTheory.Comma.StructuredArrow.Basic': (
-      theorems: 294,
-      definitions: 26,
+      theorems: 296,
+      definitions: 28,
     ),
     // 79 refused. 79 before 0.148.0, 81 before 0.150.0.
     'Mathlib.CategoryTheory.ComposableArrows.Basic': (

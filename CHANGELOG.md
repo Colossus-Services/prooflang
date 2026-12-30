@@ -1,3 +1,55 @@
+## 0.152.0
+
+More of topology, measure theory, linear algebra, analysis, algebraic geometry
+and number theory: the 1223rd to 1422nd modules, with 12% fewer refusals in the
+modules imported before and 336 more theorems there. 124520 theorems across 1422
+modules (111281 across 1222), each verified by Lean, and 3597 definitions (3060).
+The new modules are on convolutions, inner products, isometric actions and
+dilations, uniform groups, diffeomorphisms, fiber bundles, spheres, affine bases,
+bilinear forms, Clifford and exterior algebras, root systems, resultants,
+multivariate power series, Hahn series and Witt vectors, heights of ideals,
+filtrations, commutators and torsion, representations, places of number fields,
+modular forms, vector, Hausdorff and Stieltjes measures, fundamental domains,
+variance and probability mass functions, Archimedean classes, intervals, lists and
+tuples, affine schemes and affine elliptic curves, the homology of short
+complexes, and triangulated categories.
+
+- **`@h` is a variable with none of its arguments filled in**, and `@h(a, b)` gives
+  them by position, the hidden ones too, as in Lean. A property of ring
+  homomorphisms, `P: {R: Type} → {S: Type} → (f: R → S) → Prop`, had no spelling
+  where no visible argument followed, and what mentioned it was refused.
+  `RingTheory.LocalProperties.Basic` imports 36 theorems (8 with 0.151.0),
+  `AlgebraicGeometry.Morphisms.Basic` 35 (17) and `Data.PFun` 90 (81). See
+  `doc/language_spec.md` §5.4.
+- **Modules are seen through as objects of their category:** the elements of
+  `ModuleCat.of R X` are `X`'s, those of a module with its scalars restricted are
+  the module's, and `X ⊗ Y` there is the tensor product.
+  `ModuleCat.Monoidal.Basic` imports 67 theorems (8), `ModuleCat.ChangeOfRings` 59
+  (29) and `ModuleCat.Presheaf` 35 (8).
+- **Sums, products and opposites of functions apply to a point:** `(f + g)(x)`, and
+  the same for `-`, `*`, `/`, `^` and a numeral. `Measure.WithDensity` imports 89
+  theorems (77), and `VectorBundle.MDifferentiable` 82 (70).
+- **Constructors that do not read back are left out first**, before the
+  projections of their structure, which failed only for naming them.
+- **Fixed: Lean rejected correct statements** of `AEEqFun`, `LpSpace.Indicator`,
+  `ContinuousAffineMap`, `RingedSpace.OpenImmersion`,
+  `ProbabilityMassFunction.Basic`, `DerivedCategory.Ext.Basic` and
+  `GradedAlgebra.RingHom`, and ran out of time on `AffineScheme`, all new. None was
+  wrongly accepted. The generated Lean gives every argument of a proof whose
+  implicit ones its place does not tell.
+- **A declaration takes at most a million characters.** A few, which read back only
+  with every implicit argument named, take more, and Lean does not check them
+  within its time limit (`PreOneHypercover.isoMk_aux`). They are refused.
+- **Modules with long statements import faster:** `Hypercover.One` in half the
+  time. The importer put a function's arguments into the types of all its
+  parameters again for each argument.
+- **106 of the 1222 earlier imports are written differently**, and no theorem is
+  lost in any module.
+- **3613 declarations of the 1422 modules are refused.** In the 1222 earlier
+  modules it is 2754 (3141 before), of which 980 are in the 91 on category theory
+  (1045). The 200 new modules refuse 859, of which 115 are in the 6 on category
+  theory.
+
 ## 0.151.0
 
 More of analysis, algebra, topology, order, measure theory and category theory:

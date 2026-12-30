@@ -1426,6 +1426,20 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - The generated Lean states a class's implicit argument that search would not
   find, and an instance that is a field of a structure.
 
+**Done in 0.152.0:**
+- The 1223rd to 1422nd modules, of topology, measure theory, algebra, analysis,
+  geometry and number theory, six of them of `CategoryTheory`: 124520 theorems
+  across 1422 modules, 13239 more, 336 of them in the earlier modules, and 3597
+  definitions, 537 more.
+- `@h`, a variable with none of its arguments filled in, and `@h(a, b)`, its
+  arguments by position: values given only hidden arguments have a spelling.
+- Modules as objects: the elements of `ModuleCat.of R X`, of a module with its
+  scalars restricted, and of a tensor product.
+- Sums, products, quotients, powers and opposites of functions at a point.
+- The generated Lean gives every argument of a proof whose implicit ones its
+  place does not tell.
+- A declaration of over a million characters is refused.
+
 **Remaining:**
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
   classes would have to be set another way
@@ -1433,23 +1447,24 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   instance stays opaque: the import cannot tell one that search finds
   (`Submodule.module`, by `IsScalarTower.left`) from one it does not
   (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`)
-- 34 declarations of `RingTheory.LocalProperties.Basic` are refused, most
-  because they apply a property of ring homomorphisms to types it leaves
-  implicit, for which ProofLang has no spelling where no explicit argument
-  follows
-- 1045 declarations of the 91 category theory modules are refused, 930 of them
+- 1095 declarations of the 97 category theory modules are refused, 1023 of them
   as they do not read back with the same meaning. A quarter are in four modules:
   `Monoidal.Grp` (84, among them arrows at a tensor product of group objects),
-  `ComposableArrows.Basic` (79, many of which cite private proofs of the module,
-  which have no ProofLang spelling), `Comma.Over.Basic` (64) and `Join.Basic`
-  (54)
+  `Sites.Hypercover.One` (80, some of which read back only with every implicit
+  argument named, at over a million characters), `ComposableArrows.Basic` (79,
+  many of which cite private proofs of the module, which have no ProofLang
+  spelling) and `Join.Basic` (54)
+- statements on completions at an infinite place of a number field
+  (`NumberField.Completion.InfinitePlace`, 66 refused of 67), on
+  representations as objects of their category (`Rep.Basic`, 61) and on open
+  parts of a scheme (`AlgebraicGeometry.Restrict`, 69) do not read back with the
+  same meaning
 - the restriction of scalars along a composition or an identity of rings is not
-  seen through (`ModuleCat.Presheaf`, 60 refused), and some of what
-  `AlgebraicGeometry.Scheme` refuses (62) is at a universe level no argument
-  gives
+  seen through (`ModuleCat.Presheaf`, 26 refused, `ModuleCat.ChangeOfRings`, 18),
+  and some of what `AlgebraicGeometry.Scheme` refuses (62) is at a universe level
+  no argument gives
 - a value of `forget₂`, a functor from one concrete category to another, is not
-  seen through, nor are the elements of a module with its scalars restricted
-  (`ModuleCat.ChangeOfRings`, 56 refused)
+  seen through
 - an instance stated by an abbreviation of its class is refused where the import
   has no unfolding of the abbreviation (`GradedAlgebra` for `GradedRing`,
   `MvPolynomial.mem_iff_homogeneousComponent_mem`)
@@ -1482,8 +1497,6 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - a tuple at another spelling of its length (`Fin(n + 1)` where Lean has
   `Fin(NatSucc(n))`) is refused, as `Continuous.finCons` and most of what
   `Fin.Tuple.Basic` still leaves out
-- a value applied to an implicit argument that no explicit one follows has no
-  spelling (`Module.pi_induction`)
 - an extern's identity includes the names of its universes: one written by
   hand as `Subgroup(G: Type(u), …)`, where Mathlib has `Type(u_3)`, verifies
   in Lean, and `verify --offline` refuses what uses it (the semantic hashes

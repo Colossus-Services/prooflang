@@ -47,9 +47,9 @@ void main() {
       theorems: 87,
       definitions: 4,
     ),
-    // 2 refused.
+    // None refused. 73 before 0.152.0.
     'Mathlib.MeasureTheory.Measure.Lebesgue.Basic': (
-      theorems: 73,
+      theorems: 75,
       definitions: 1,
     ),
     'Mathlib.MeasureTheory.Measure.Regular': (theorems: 101, definitions: 1),

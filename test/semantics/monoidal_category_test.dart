@@ -190,6 +190,80 @@ extern Endofunctors(C: Type(u), a: Category.{v, u}(C)) → Monoidal(Functor(C, C
     });
   });
 
+  // The modules over a ring (since 0.152.0).
+  const modules =
+      '''
+${monoidal}extern class Ring(R: Type(u)) → Type(u) = CommRing from Mathlib.Algebra.Ring.Defs
+
+extern class Group(M: Type(v)) → Type(v) = AddCommGroup from Mathlib.Algebra.Group.Defs
+
+extern class Module(R: Type(u), M: Type(v), a: Ring(R)) → Type(max(u, v)) = Module from Mathlib.Algebra.Module.Defs
+
+extern Modules.{v, u}(R: Type(u), a: Ring(R)) → Type(max(u, v + 1)) = ModuleCat from Mathlib.Algebra.Category.ModuleCat.Basic
+
+extern Made({R: Type(u)}, a: Ring(R), X: Type(v), a': Group(X), a'': Module(R, X)) → Modules.{v, u}(R) = ModuleCat._mkInternal from Mathlib.Algebra.Category.ModuleCat.Basic
+
+extern Carrier.{v, u}({R: Type(u)}, a: Ring(R), self: Modules.{v, u}(R)) → Type(v) = ModuleCat.carrier from Mathlib.Algebra.Category.ModuleCat.Basic projects field 1 of Made
+
+extern Of(R: Type(u), a: Ring(R), X: Type(v), a': Group(X), a'': Module(R, X)) → Modules.{v, u}(R) = ModuleCat.of from Mathlib.Algebra.Category.ModuleCat.Basic unfolds to Made{a}(X){a', a''}
+
+extern moduleCategory(R: Type(u), a: Ring(R)) → Category.{u, u + 1}(Modules.{u, u}(R)) = ModuleCat.moduleCategory from Mathlib.Algebra.Category.ModuleCat.Basic
+
+extern moduleProducts(R: Type(u), a: Ring(R)) → Monoidal(Modules.{u, u}(R)) = ModuleCat.monoidalCategory from Mathlib.Algebra.Category.ModuleCat.Monoidal.Basic
+
+extern TensorProduct(R: Type(u), a: Ring(R), M: Type(v), N: Type(w), g: Group(M), h: Group(N), m: Module(R, M), n: Module(R, N)) → Type(max(v, w)) = TensorProduct from Mathlib.LinearAlgebra.TensorProduct.Defs
+
+''';
+
+  group('the modules over a ring', () {
+    /// `k(x) = 0` for `x` of the type [given] and `k` of the type [expected].
+    Compilation meet(String given, String expected, [String more = '']) =>
+        compileOne(
+          '${modules}theorem t(R: Type(u), a: Ring(R), M: Modules.{u, u}(R), '
+          'N: Modules.{u, u}(R)$more, x: $given, k: (y: $expected) → ℕ): '
+          'k(x) = 0\n',
+        );
+
+    test('X ⊗ Y is their tensor product, and 𝟙_ the ring', () {
+      expectClean(
+        meet(
+          'Carrier(Tensor(M, N))',
+          'TensorProduct(R, Carrier(M), Carrier(N))',
+        ),
+      );
+      expectClean(meet('Carrier(Unit(Modules.{u, u}(R)))', 'R'));
+      expect(
+        errorCodes(
+          meet(
+            'Carrier(Tensor(M, N))',
+            'TensorProduct(R, Carrier(N), Carrier(M))',
+          ),
+        ),
+        contains('PL3001'),
+      );
+    });
+
+    test('a module made of a type is that type', () {
+      const more = ', X: Type(u), g: Group(X), m: Module(R, X)';
+      expectClean(meet('Carrier(Of(R, X))', 'X', more));
+    });
+
+    test("one made of another's elements has those, and is not that one", () {
+      // `(restrictScalars f).obj L`, of the elements of `L`.
+      const more =
+          ', S: Type(u), b: Ring(S), L: Modules.{u, u}(S), '
+          'g: Group(Carrier(L)), m: Module(R, Carrier(L)), '
+          'h: Group(Carrier(M)), n: Module(R, Carrier(M)), '
+          'P: (K: Modules.{u, u}(R)) → Type';
+      expectClean(meet('Carrier(Of(R, Carrier(L)))', 'Carrier(L)', more));
+      // With other operations, `M`'s elements are another module.
+      expect(
+        errorCodes(meet('P(Of(R, Carrier(M)){h, n})', 'P(M)', more)),
+        contains('PL3001'),
+      );
+    });
+  });
+
   group('the generated Lean', () {
     test('states a class an implicit argument is at', () {
       // `F.μ` at `Functor.Monoidal.toLaxMonoidal`, of the endofunctors.

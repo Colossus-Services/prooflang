@@ -48,9 +48,9 @@ void main() {
       theorems: 81,
       definitions: 5,
     ),
-    // 12 refused.
+    // None refused. 42 before 0.152.0, without a sum of sections at a point.
     'Mathlib.Geometry.Manifold.VectorBundle.ContMDiffSection': (
-      theorems: 42,
+      theorems: 54,
       definitions: 1,
     ),
   });

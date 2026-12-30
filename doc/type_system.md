@@ -287,6 +287,14 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   - (Since 0.151.0) *`0`, `1` and `-a` as Lean's constants write them*, where
     their instance is left to search, meet the numeral and the negation:
     `Quaternion(R)` is `QuaternionAlgebra(R, -1, 0, -1)`, unfolded.
+  - (Since 0.152.0) *Modules as objects*: the elements of `ModuleCat.of R X` are
+    `X`'s, those of a module with its scalars restricted are the module's, and
+    `X ⊗ Y` and `𝟙_` there are `TensorProduct R X Y` and `R`. A module made of
+    another's elements with other operations is not that one: a structure rebuilt
+    from the fields of a value is the value only at the same parameters.
+  - (Since 0.152.0) *Two proofs* are equal also where their proposition is a
+    constant declared to give `Prop` (`IsTopologicalAddGroup W`), not only one
+    written with `=`, `∧` and the like.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

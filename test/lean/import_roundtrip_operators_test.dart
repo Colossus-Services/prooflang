@@ -60,8 +60,8 @@ void main() {
     'Mathlib.LinearAlgebra.Matrix.Basis': (theorems: 28, definitions: 0),
     'Mathlib.LinearAlgebra.Matrix.Kronecker': (theorems: 73, definitions: 3),
     'Mathlib.LinearAlgebra.Matrix.Symmetric': (theorems: 32, definitions: 1),
-    // 4 refused.
-    'Mathlib.LinearAlgebra.Multilinear.Basic': (theorems: 115, definitions: 4),
+    // 3 refused. 115 before 0.152.0.
+    'Mathlib.LinearAlgebra.Multilinear.Basic': (theorems: 116, definitions: 4),
     // 3 refused.
     'Mathlib.LinearAlgebra.Projection': (theorems: 144, definitions: 0),
     'Mathlib.LinearAlgebra.Trace': (theorems: 41, definitions: 0),

@@ -65,6 +65,7 @@ abstract interface class AstVisitor<R> {
   R visitUnary(UnaryExpr node);
   R visitCall(CallExpr node);
   R visitInstanceArgs(InstanceArgsExpr node);
+  R visitAllArguments(AllArgumentsExpr node);
   R visitUniverseLevels(UniverseLevelsExpr node);
   R visitIndex(IndexExpr node);
   R visitFieldAccess(FieldAccessExpr node);

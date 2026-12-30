@@ -25,6 +25,7 @@ String sx(Expr e) => switch (e) {
     '(call ${sx(callee)}${args.map((a) => ' ${sx(a)}').join()})',
   InstanceArgsExpr(:final target, :final instances) =>
     '(inst ${sx(target)}${instances.map((i) => ' ${sx(i)}').join()})',
+  AllArgumentsExpr(:final target) => '(@ ${sx(target)})',
   UniverseLevelsExpr(:final target, :final levels) =>
     '(levels ${sx(target)}${levels.map((l) => ' ${sx(l)}').join()})',
   IndexExpr(:final target, :final index) => '(idx ${sx(target)} ${sx(index)})',
@@ -119,6 +120,13 @@ void main() {
       expect(printed, contains('le{x}(a, b) ∧ max{SupToMax(P)}(a, b) = a'));
       expect(module(printed), module(source));
     });
+  });
+
+  test('@ takes a name, and its call is one of @h (0.152.0)', () {
+    expect(expr('f(@h)'), '(call f (@ h))');
+    expect(expr('@h(a, b)'), '(call (@ h) a b)');
+    expect(parseExpressionString('@(f)').diagnostics, isNotEmpty);
+    expect(parseExpressionString('f(@)').diagnostics, isNotEmpty);
   });
 
   group('precedence and associativity', () {

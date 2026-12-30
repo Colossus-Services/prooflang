@@ -15,12 +15,14 @@ import 'roundtrip_suite.dart';
 /// divisors, added in 0.136.0.
 void main() {
   roundTripSuite(const {
-    // 2 refused: `0` applied as a function. 119 before 0.137.0, without linear
-    // and algebra equivalences; 149 before 0.140.0.
-    'Mathlib.Data.Matrix.Basic': (theorems: 155, definitions: 2),
-    // 1 refused: a product applied as a function. 183 before 0.140.0, without
-    // hidden arguments by name and a numeral that is a variable.
-    'Mathlib.Data.Matrix.Mul': (theorems: 192, definitions: 7),
+    // None refused. 119 before 0.137.0, without linear and algebra
+    // equivalences; 149 before 0.140.0; 155 before 0.152.0, without `0` applied
+    // as a function.
+    'Mathlib.Data.Matrix.Basic': (theorems: 157, definitions: 2),
+    // None refused. 183 before 0.140.0, without hidden arguments by name and a
+    // numeral that is a variable; 192 before 0.152.0, without a product applied
+    // as a function.
+    'Mathlib.Data.Matrix.Mul': (theorems: 193, definitions: 7),
     // None refused. 85 before 0.147.0, without the expansions along a row or a
     // column, at `Fin(n + 1)`.
     'Mathlib.LinearAlgebra.Matrix.Determinant.Basic': (
