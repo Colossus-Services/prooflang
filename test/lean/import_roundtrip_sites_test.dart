@@ -27,8 +27,8 @@ void main() {
     ),
     // 15 refused. 17 before 0.152.0, 35 before 0.154.0.
     'Mathlib.AlgebraicGeometry.Morphisms.Basic': (theorems: 37, definitions: 3),
-    // 39 refused. 124 before 0.154.0.
-    'Mathlib.AlgebraicGeometry.Scheme': (theorems: 142, definitions: 13),
+    // 23 refused. 124 before 0.154.0, 142 before 0.155.0.
+    'Mathlib.AlgebraicGeometry.Scheme': (theorems: 158, definitions: 13),
     // 12 refused.
     'Mathlib.AlgebraicTopology.FundamentalGroupoid.Basic': (
       theorems: 34,
@@ -69,7 +69,7 @@ void main() {
     // 3 refused. 73 before 0.154.0.
     'Mathlib.CategoryTheory.Sites.DenseSubsite.Basic': (
       theorems: 77,
-      definitions: 8,
+      definitions: 9,
     ),
     'Mathlib.CategoryTheory.Sites.Sieves.Basic': (theorems: 74, definitions: 2),
     // None refused. 75 before 0.152.0.
@@ -78,10 +78,10 @@ void main() {
       theorems: 62,
       definitions: 3,
     ),
-    // 21 refused.
+    // 17 refused. 54 before 0.155.0.
     'Mathlib.Geometry.RingedSpace.LocallyRingedSpace': (
-      theorems: 54,
-      definitions: 4,
+      theorems: 57,
+      definitions: 5,
     ),
     'Mathlib.Topology.Category.TopCat.Limits.Pullbacks': (
       theorems: 33,

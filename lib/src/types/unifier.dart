@@ -462,8 +462,11 @@ final class Unifier {
   /// terminates anyway, and the bound keeps a long chain cheap. A
   /// recursive extern's (since 0.88.0) unfolds only where its match
   /// reduces, but an arm need not shrink its argument (`k + 1 ↦ F(k + 1)`
-  /// passes Lean's check): this bound is then what stops it.
-  static const _maxUnfoldings = 128;
+  /// passes Lean's check): this bound is then what stops it. 256 since 0.155.0,
+  /// from 128, for the homology data of an opposite short complex, whose last
+  /// field's type unfolds the kernel and the cokernel both; with 2048 one check
+  /// of `AlgebraicGeometry.Modules.Sheaf` took minutes.
+  static const _maxUnfoldings = 256;
 
   /// Unfoldings left in the outermost [unify] call in progress (null when
   /// none is). For [_unfoldAndRetry].
@@ -1748,7 +1751,10 @@ final class Unifier {
   /// two different constants whose types [typeOfTerm] tells (theorems
   /// applied, the cheap case) and that are propositions by their form
   /// ([isPropositionForm]); a type the checker cannot tell is a
-  /// proposition is never taken for one. For [_unify].
+  /// proposition is never taken for one. One of the two may be a hypothesis
+  /// (since 0.155.0): `d k w`, `w : f ≫ k = 0`, where the reduction of a
+  /// colimit's universal property has `d s.π s.condition`, `s` the cofork of
+  /// `k` and `w`. For [_unify].
   bool _proofsMeet(IrTerm x, IrTerm y) {
     final typeOf = typeOfTerm;
     if (typeOf == null) return false;
@@ -1757,8 +1763,12 @@ final class Unifier {
     final (xHead, _) = appSpine(xs);
     final (yHead, _) = appSpine(ys);
     // The same head is structural unification's: the arguments decide.
-    if (xHead is! IrConst || yHead is! IrConst || xHead.ref == yHead.ref) {
-      return false;
+    switch ((xHead, yHead)) {
+      case (IrConst(ref: final a), IrConst(ref: final b)) when a != b:
+      case (IrConst(), IrFVar()) || (IrFVar(), IrConst()):
+        break;
+      default:
+        return false;
     }
     final xType = typeOf(xs);
     final yType = typeOf(ys);
@@ -2905,7 +2915,9 @@ final class Unifier {
   /// constructor applied to its parameters and to every field, each the
   /// projection of that field ([projectionOf]) of one same `s`; null
   /// otherwise. A field that is an instance left to search says nothing of `s`
-  /// (since 0.148.0): `GrpCat.of ↑Y`, which is `GrpCat.mk ↑Y _`, is `Y`. For
+  /// (since 0.148.0): `GrpCat.of ↑Y`, which is `GrpCat.mk ↑Y _`, is `Y`. Nor
+  /// does a proof (since 0.155.0), as any two are equal: `(op S).unop`, for a
+  /// short complex `S`, proves the composition zero its own way. For
   /// [_projectionReduct].
   IrTerm? _rebuiltStructure(IrTerm t) {
     final lookup = projectionOf;
@@ -2937,8 +2949,12 @@ final class Unifier {
     final structureType = type == null ? null : whnf(type);
     if (structureType != null && structureType is! IrPi) {
       final params = appSpine(structureType).$2.length;
-      for (var i = params; i < args.length; i++) {
-        if (args[i] is IrHole) continue;
+      var parameter = typeOfTerm?.call(constructor);
+      for (var i = 0; i < args.length; i++) {
+        final isProof =
+            parameter is IrPi && isPropositionForm(parameter.binder.type);
+        parameter = parameter is IrPi ? parameter.body : null;
+        if (i < params || isProof || args[i] is IrHole) continue;
         final structure = structureOf(i);
         if (structure == null || (rebuilt != null && structure != rebuilt)) {
           rebuilt = null;

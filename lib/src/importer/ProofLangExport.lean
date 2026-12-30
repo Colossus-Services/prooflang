@@ -238,8 +238,10 @@ def maxStructureLiteralSize : Nat := 300000
 /-- The largest value exported for any other definition of category theory
 (`isOfCategoryTheory`, since ProofLang 0.149.0): each arrow, functor and
 composition names its categories and their instances, so `Fork.ι t`, which is
-`t.π.app zero`, already passes `maxConstantValueSize`. -/
-def maxCategoryValueSize : Nat := 30000
+`t.π.app zero`, already passes `maxConstantValueSize`. 60000 since ProofLang
+0.155.0, from 30000, for a kernel's universal property in the opposite category
+(`KernelFork.IsLimit.ofιOp`), which the homology data there is made of. -/
+def maxCategoryValueSize : Nat := 60000
 
 /-- The first name components of what Mathlib builds from categories: category
 theory itself, and since ProofLang 0.154.0 what is stated in its terms. The
@@ -524,6 +526,38 @@ def projectionAsApp (n : Name) (i : Nat) (h : Expr) : MetaM (Option Expr) :=
     | none => return none
   | none => return none
 
+/-- [term], a part of the constant [name], with each kernel projection in it
+written as an application of the projection's function; as it is where that
+fails. For [withProjectionsAsApps]. -/
+def projectionsAsApps (env : Environment) (name : Name) (term : Expr) :
+    IO Expr := do
+  unless (term.find? isKernelProjection).isSome do return term
+  let rewrite : MetaM Expr := open Meta in
+    transform term (post := fun e => do
+      match e with
+      | .proj n i h =>
+        -- Each projection on its own: one that does not rewrite (its
+        -- function unknown to the module, its type no structure's) is
+        -- kept, and the others are still rewritten.
+        try
+          match ← projectionAsApp n i h with
+          | some app => return .done app
+          | none => return .continue
+        catch err =>
+          IO.eprintln s!"ProofLangExport: {name}'s kernel projection kept: {← err.toMessageData.toString}"
+          return .continue
+      | _ => return .continue)
+  try
+    -- Heartbeats counted from now: the context's default start, 0, would
+    -- count the whole export's, timing a late declaration out.
+    let (t, _, _) ← rewrite.toIO
+      { fileName := "<ProofLangExport>", fileMap := default,
+        initHeartbeats := ← IO.getNumHeartbeats } { env }
+    return t
+  catch e =>
+    IO.eprintln s!"ProofLangExport: {name}'s kernel projections kept: {e}"
+    return term
+
 /-- [c] with each kernel projection in its type written as an application of
 the projection's function (since ProofLang 0.114.0): `Exists.fst h`,
 `Sigma.fst s`. Lean elaborates `h.1` inside a λ to a kernel projection
@@ -537,40 +571,25 @@ type, here an `∃` only once the membership unfolds. Lean's `mkAppM` and
 projection's own definition (a match on, or kernel projection of, its
 argument), so the two are definitionally equal. Used in `main` on each
 requested declaration before it is exported; where the rewrite fails, [c]
-is exported as it was (the projection then refused, as before). -/
+is exported as it was (the projection then refused, as before).
+
+Since ProofLang 0.155.0 also in the value of a definition of category theory
+(`givesCategoryStructure`): `LeftHomologyData.unop` takes the first field of an
+opposite object so. Not in a projection function's own value, which is one. -/
 def withProjectionsAsApps (env : Environment) (c : ConstantInfo) :
     IO ConstantInfo := do
-  unless (c.type.find? isKernelProjection).isSome do return c
-  let rewrite : MetaM Expr := open Meta in
-    transform c.type (post := fun e => do
-      match e with
-      | .proj n i h =>
-        -- Each projection on its own: one that does not rewrite (its
-        -- function unknown to the module, its type no structure's) is
-        -- kept, and the others are still rewritten.
-        try
-          match ← projectionAsApp n i h with
-          | some app => return .done app
-          | none => return .continue
-        catch err =>
-          IO.eprintln s!"ProofLangExport: {c.name}'s kernel projection kept: {← err.toMessageData.toString}"
-          return .continue
-      | _ => return .continue)
-  try
-    -- Heartbeats counted from now: the context's default start, 0, would
-    -- count the whole export's, timing a late declaration out.
-    let (t, _, _) ← rewrite.toIO
-      { fileName := "<ProofLangExport>", fileMap := default,
-        initHeartbeats := ← IO.getNumHeartbeats } { env }
-    return match c with
-      | .thmInfo v => .thmInfo { v with type := t }
-      | .defnInfo v => .defnInfo { v with type := t }
-      | .axiomInfo v => .axiomInfo { v with type := t }
-      | .opaqueInfo v => .opaqueInfo { v with type := t }
-      | other => other
-  catch e =>
-    IO.eprintln s!"ProofLangExport: {c.name}'s kernel projections kept: {e}"
-    return c
+  let t ← projectionsAsApps env c.name c.type
+  match c with
+  | .thmInfo v => return .thmInfo { v with type := t }
+  | .defnInfo v =>
+    let value ←
+      if givesCategoryStructure v && !env.isProjectionFn v.name then
+        projectionsAsApps env v.name v.value
+      else pure v.value
+    return .defnInfo { v with type := t, value }
+  | .axiomInfo v => return .axiomInfo { v with type := t }
+  | .opaqueInfo v => return .opaqueInfo { v with type := t }
+  | other => return other
 
 /-- Whether [n] is generated by Lean rather than written by an author:
 internal names (`_private`, `match_`, `proof_`, …), equation lemmas
@@ -680,6 +699,18 @@ def exportTo (env : Environment) (out : System.FilePath) (args : List String) :
         if withValues then
           if let .defnInfo v := c then
             for n in v.value.getUsedConstants do used := used.insert n
+    -- A constant they mention, its value as `withProjectionsAsApps` writes a
+    -- definition's of category theory (since ProofLang 0.155.0); its type, and
+    -- any other constant, as before.
+    let mentioned (c : ConstantInfo) : IO ConstantInfo :=
+      match c with
+      | .defnInfo d =>
+        if withValues && givesCategoryStructure d then do
+          match ← withProjectionsAsApps env c with
+          | .defnInfo v => return .defnInfo { d with value := v.value }
+          | _ => return c
+        else return c
+      | _ => return c
     -- Close over the constants' own types (`Max.max` mentions the class
     -- `Max`), so every extern the importer creates has its type available.
     let mut work := used.toArray
@@ -687,6 +718,7 @@ def exportTo (env : Environment) (out : System.FilePath) (args : List String) :
       let n := work.back!
       work := work.pop
       if let some c := env.find? n then
+        let c ← mentioned c
         -- With `--values`, a small reducible definition's value too (since
         -- ProofLang 0.73.0): the importer inlines such an abbreviation
         -- where an unfolding meets it (`DecidableLE`'s `DecidableRel`), so
@@ -720,6 +752,7 @@ def exportTo (env : Environment) (out : System.FilePath) (args : List String) :
     let sorted := used.toArray.qsort (·.toString < ·.toString)
     for n in sorted do
       if let some c := env.find? n then
+        let c ← mentioned c
         let mut j := constantToJson env withValues c
         -- With `--values`, a structurally recursive definition's equations
         -- too (since ProofLang 0.88.0), whatever its value's size: its

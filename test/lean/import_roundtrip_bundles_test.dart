@@ -1,0 +1,63 @@
+// Copyright © 2026 Graciliano M. P. All rights reserved.
+// This code is governed by the Apache License, Version 2.0.
+// Please refer to the LICENSE and AUTHORS files for details.
+
+@Tags(['lean'])
+@TestOn('vm')
+library;
+
+import 'package:test/test.dart';
+
+import 'roundtrip_suite.dart';
+
+/// The round trip ([roundTripSuite]) of the modules on charted spaces, tangent
+/// bundles and local frames, bump functions, spheres, Monge points, Bernoulli
+/// numbers, values of the zeta function, theta functions, Gaussian integers and
+/// convex bodies of number fields, added in 0.155.0.
+void main() {
+  roundTripSuite(const {
+    // 2 refused.
+    'Mathlib.Geometry.Euclidean.MongePoint': (theorems: 40, definitions: 4),
+    'Mathlib.Geometry.Manifold.BumpFunction': (theorems: 44, definitions: 1),
+    // 3 refused.
+    'Mathlib.Geometry.Manifold.ChartedSpace': (theorems: 46, definitions: 4),
+    'Mathlib.Geometry.Manifold.Instances.Sphere': (
+      theorems: 34,
+      definitions: 1,
+    ),
+    'Mathlib.Geometry.Manifold.LocalDiffeomorph': (
+      theorems: 56,
+      definitions: 7,
+    ),
+    'Mathlib.Geometry.Manifold.VectorBundle.LocalFrame': (
+      theorems: 57,
+      definitions: 2,
+    ),
+    // 4 refused.
+    'Mathlib.Geometry.Manifold.VectorBundle.Tangent': (
+      theorems: 44,
+      definitions: 1,
+    ),
+    'Mathlib.NumberTheory.Bernoulli': (theorems: 29, definitions: 3),
+    'Mathlib.NumberTheory.LSeries.HurwitzZetaOdd': (
+      theorems: 51,
+      definitions: 5,
+    ),
+    'Mathlib.NumberTheory.ModularForms.JacobiTheta.TwoVariable': (
+      theorems: 34,
+      definitions: 4,
+    ),
+    'Mathlib.NumberTheory.NumberField.CanonicalEmbedding.ConvexBody': (
+      theorems: 41,
+      definitions: 0,
+    ),
+    // 20 refused.
+    'Mathlib.NumberTheory.NumberField.Cyclotomic.Ideal': (
+      theorems: 19,
+      definitions: 0,
+    ),
+    'Mathlib.NumberTheory.ZetaValues': (theorems: 34, definitions: 0),
+    // 1 refused.
+    'Mathlib.NumberTheory.Zsqrtd.GaussianInt': (theorems: 34, definitions: 0),
+  });
+}

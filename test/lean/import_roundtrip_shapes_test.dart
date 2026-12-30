@@ -25,14 +25,15 @@ void main() {
     // 28 refused. 171 before 0.149.0, 208 before 0.150.0, 236 before 0.152.0,
     // 244 before 0.154.0.
     'Mathlib.CategoryTheory.Comma.Over.Basic': (theorems: 264, definitions: 37),
-    // 24 refused. 184 before 0.149.0, 256 before 0.150.0, 294 before 0.152.0.
+    // 22 refused. 184 before 0.149.0, 256 before 0.150.0, 294 before 0.152.0,
+    // 296 before 0.155.0.
     'Mathlib.CategoryTheory.Comma.StructuredArrow.Basic': (
-      theorems: 296,
+      theorems: 298,
       definitions: 28,
     ),
-    // 79 refused. 79 before 0.148.0, 81 before 0.150.0.
+    // 78 refused. 79 before 0.148.0, 81 before 0.150.0, 101 before 0.155.0.
     'Mathlib.CategoryTheory.ComposableArrows.Basic': (
-      theorems: 101,
+      theorems: 102,
       definitions: 7,
     ),
     // None refused.

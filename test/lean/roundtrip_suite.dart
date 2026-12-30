@@ -23,14 +23,7 @@ import 'package:test/test.dart';
 /// 0.128.0; one file before). `dart test` runs the tests of one file in
 /// order but files in parallel, so splitting the suite is what lets CI use
 /// all its cores on it.
-///
-/// A module may take 15 minutes, or those [minutes] gives for it (since
-/// 0.154.0): one whose import is known to be slow, with the reason stated where
-/// it is given. A time only, which leaves out no check.
-void roundTripSuite(
-  Map<String, ({int theorems, int definitions})> modules, {
-  Map<String, int> minutes = const {},
-}) {
+void roundTripSuite(Map<String, ({int theorems, int definitions})> modules) {
   String? skip;
   try {
     hostMathlibLocator().locate();
@@ -94,7 +87,7 @@ void roundTripSuite(
             '$obligations: ${expected.theorems} verified, 0 failed, 0 open',
           ),
         );
-      }, timeout: Timeout(Duration(minutes: minutes[module] ?? 15)));
+      }, timeout: const Timeout(Duration(minutes: 15)));
     });
   });
 }

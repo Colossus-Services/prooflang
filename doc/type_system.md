@@ -315,6 +315,12 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   - (Since 0.154.0) *The universe of a member of a local family* (`α(i)`, for `α:
     ι → Type(u)`) is the family's, read through a definition where that is a
     function type only unfolded (`TypeVec n`).
+  - (Since 0.155.0) *Two proofs* are equal also where one is a hypothesis: `d k w`,
+    for `w: f ≫ k = 0`, meets `d` at another proof of that equation. A structure
+    rebuilt from its own fields is itself whatever proves its laws, so
+    `(op S).unop` is `S` for a short complex `S`.
+  - (Since 0.155.0) One comparison unfolds at most 256 constants, from 128: the
+    data of a short complex in the opposite category takes more.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

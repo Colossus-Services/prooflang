@@ -42,8 +42,8 @@ void main() {
     'Mathlib.CategoryTheory.Yoneda': (theorems: 139, definitions: 21),
     // None refused. 43 before 0.144.0, 123 before 0.149.0.
     'Mathlib.CategoryTheory.Adjunction.Basic': (theorems: 130, definitions: 3),
-    // 40 refused. 78 before 0.144.0, 146 before 0.147.0, 184 before 0.149.0,
-    // 224 before 0.154.0.
-    'Mathlib.CategoryTheory.Limits.Cones': (theorems: 228, definitions: 34),
+    // 36 refused. 78 before 0.144.0, 146 before 0.147.0, 184 before 0.149.0,
+    // 224 before 0.154.0, 228 before 0.155.0.
+    'Mathlib.CategoryTheory.Limits.Cones': (theorems: 232, definitions: 34),
   });
 }

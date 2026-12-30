@@ -20,6 +20,10 @@ void main() {
     'l': {'k': 'zero'},
   };
   const type0 = {'k': 'sort', 'l': one};
+  const prop = {
+    'k': 'sort',
+    'l': {'k': 'zero'},
+  };
   Map<String, Object?> leanConst(
     String name, [
     List<Object> levels = const [],
@@ -218,6 +222,30 @@ void main() {
           ),
           // Whose value is not exported, too large.
           decl('$root.base', 'definition', binder('pi', 'n', nat, pair)),
+          decl('$root.next', 'definition', natToNat),
+          decl('$root.point', 'constructor', nat),
+          decl('IsGood', 'definition', binder('pi', 'n', nat, prop)),
+          decl(
+            'good',
+            'theorem',
+            binder('pi', 'n', nat, app(leanConst('IsGood'), [bvar(0)])),
+          ),
+          decl(
+            'itselfAsGood',
+            'theorem',
+            binder(
+              'pi',
+              'n',
+              nat,
+              binder(
+                'pi',
+                'h',
+                app(leanConst('IsGood'), [bvar(0)]),
+                isItself(bvar(1)),
+              ),
+            ),
+          ),
+          decl('itself', 'theorem', binder('pi', 'n', nat, isItself(bvar(0)))),
           decl(
             '$root.made',
             'definition',
@@ -268,6 +296,71 @@ void main() {
       expect(externs['CategoryTheory.made'], isTrue);
       expect(externs['CategoryTheory.of'], isTrue);
       expect(externs, contains('CategoryTheory.made._proof_1'));
+    });
+
+    test('unfolds to what it is made of, which the import adds (0.155.0)', () {
+      // As `cokernel.desc f k h` is `(cokernelIsCokernel f).desc (Cofork.ofπ k
+      // (h.trans zero_comp.symm))`: a definition as an argument, a proof written
+      // there, and a point of a diagram's shape.
+      Object madeOf(String root, Object first) => app(leanConst('$root.of'), [
+        first,
+        app(leanConst('itself'), [first]),
+      ]);
+      final next = unfolding(
+        'CategoryTheory',
+        madeOf(
+          'CategoryTheory',
+          app(leanConst('CategoryTheory.next'), [bvar(0)]),
+        ),
+      );
+      expect(next['CategoryTheory.made'], isTrue);
+      expect(next, contains('CategoryTheory.next'));
+      expect(next, contains('itself'));
+      final point = unfolding(
+        'CategoryTheory',
+        madeOf('CategoryTheory', leanConst('CategoryTheory.point')),
+      );
+      expect(point['CategoryTheory.made'], isTrue);
+      expect(
+        unfolding('Foo', madeOf('Foo', leanConst('Foo.point')))['Foo.made'],
+        isFalse,
+      );
+    });
+
+    test('unfolds to one that cites a proof of a predicate (0.155.0)', () {
+      // As `IsOpenEmbedding.functor h` is `IsOpenMap.functor h.isOpenMap`.
+      final externs = unfolding(
+        'CategoryTheory',
+        app(leanConst('CategoryTheory.of'), [
+          bvar(0),
+          app(leanConst('itselfAsGood'), [
+            bvar(0),
+            app(leanConst('good'), [bvar(0)]),
+          ]),
+        ]),
+      );
+      expect(externs['CategoryTheory.made'], isTrue);
+      expect(externs, contains('IsGood'));
+    });
+
+    test("unfolds to a structure made from another's fields (0.155.0)", () {
+      // As `Spec R` is `{ Spec.locallyRingedSpaceObj R with local_affine := … }`,
+      // which Lean compiles to a `let` of the other. A user's own is none.
+      Object letOf(String name) => {
+        'k': 'let',
+        'n': name,
+        't': leanConst('CategoryTheory.Pair'),
+        'v': app(leanConst('CategoryTheory.base'), [bvar(0)]),
+        'b': app(leanConst('CategoryTheory.Pair.mk'), [
+          bvar(1),
+          app(leanConst('CategoryTheory.made._proof_1'), [bvar(1)]),
+        ]),
+      };
+      for (final name in ['__src', '__Pair._@.Foo._hyg.1']) {
+        final externs = unfolding('CategoryTheory', letOf(name));
+        expect(externs['CategoryTheory.made'], isTrue, reason: name);
+        expect(externs, contains('CategoryTheory.Pair.mk'));
+      }
     });
   });
 

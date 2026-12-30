@@ -1,3 +1,53 @@
+## 0.155.0
+
+More of analysis, algebra, combinatorics, topology, measure theory, category
+theory, order and logic: the 1823rd to 2022nd modules, and 197 more theorems in the
+modules imported before. 163949 theorems across 2022 modules (154780 across 1822),
+each verified by Lean, and 5319 definitions (4786). The new modules are on Kan
+extensions, van Kampen colimits, Grothendieck topologies, anodyne extensions,
+closed subschemes, `ℓ²` sums and the Gram–Schmidt process, symmetric and compact
+operators, the Laplacian, differential equations, divisors of meromorphic
+functions, graded monoids, weights of Lie algebras, Witt vectors, unramified
+algebras, discrete valuations, Haar measures and contents, disintegration of
+kernels, gluings of metric spaces, local homeomorphisms, topological entropy,
+finite automata, walks in graphs, Behrend's sets without arithmetic progressions,
+first-order formulas, semilinear sets, the Jordan–Hölder theorem, finite root
+systems, Coxeter groups, alternating groups, tangent bundles, spheres, Bernoulli
+numbers and values of the zeta function.
+
+- **A definition of category theory unfolds with all it is made of**: the
+  definitions its value takes as arguments, the proofs written there and the
+  predicates they are of. The homology data of an opposite complex is then seen
+  through: `ShortComplex.RightHomology` imports 249 theorems (209 with 0.154.0),
+  `ShortComplex.Homology` 228 (208), and `ShortComplex.LeftHomology` all of its 204
+  (186).
+- **A structure made from another's fields**, `{ s with … }`, unfolds as one
+  written out. The points of `Spec R` are the prime ideals of `R`, and those of an
+  open subscheme `U` the points in `U`: `AlgebraicGeometry.AffineScheme` imports
+  146 theorems (129), `Scheme` 158 (142), `Restrict` 106 (92), and `ResidueField` 50
+  (40).
+- **Two proofs of a proposition are equal where one is a hypothesis**, and a
+  structure rebuilt from its own fields is itself whatever proves its laws.
+- **Slow imports are faster.** An import that starts over, as a definition does not
+  read back, keeps what it had settled of everything that does not depend on it.
+  `AlgebraicGeometry.Modules.Sheaf` takes 143 seconds alone (507), and the 1822
+  earlier modules 17% less in all.
+- **Fixed: `CategoryTheory.Limits.Shapes.Reflexive` imports again.** Lean rejected
+  its import with 0.154.0, and accepted it with 0.153.0.
+  `CategoryTheory.Functor.KanExtension.Basic` imports all of its 138 theorems; it
+  gave 110 with 0.154.0, and Lean rejected it with either.
+- **Fixed: Lean rejected correct statements** of five other new modules, for want of
+  a type, an instance or an argument it does not find itself: the cast of a power
+  of a difference (`↑(n * (d - 1) ^ 2)`), an operation on a type synonym and what it
+  unfolds to, an arrow given by cases, a sum in `lp G 2`. None was wrongly
+  accepted.
+- **No theorem is lost** in any of the 1822 earlier modules, and none refuses more
+  than before.
+- **4551 declarations of the 2022 modules are refused.** In the 1822 earlier
+  modules it is 4072 (4288 before), of which 1015 are in the 111 on category theory
+  (1030). The 200 new modules refuse 479, of which 115 are in the 14 on category
+  theory; 131 of them refuse none.
+
 ## 0.154.0
 
 More of analysis, topology, combinatorics, algebra, number theory, geometry,

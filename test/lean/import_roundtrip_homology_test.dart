@@ -60,7 +60,7 @@ void main() {
     // None refused. 39 before 0.150.0.
     'Mathlib.CategoryTheory.Localization.Predicate': (
       theorems: 48,
-      definitions: 15,
+      definitions: 16,
     ),
     // 7 refused. 88 before 0.150.0.
     'Mathlib.CategoryTheory.MorphismProperty.Basic': (
@@ -85,8 +85,8 @@ void main() {
     'Mathlib.CategoryTheory.Sites.Sheaf': (theorems: 37, definitions: 10),
     // 5 refused. 95 before 0.151.0, 96 before 0.152.0.
     'Mathlib.CategoryTheory.Subobject.Basic': (theorems: 97, definitions: 19),
-    // 12 refused. 60 before 0.150.0.
-    'Mathlib.CategoryTheory.Subobject.Lattice': (theorems: 61, definitions: 7),
+    // 11 refused. 60 before 0.150.0, 61 before 0.155.0.
+    'Mathlib.CategoryTheory.Subobject.Lattice': (theorems: 62, definitions: 7),
     // 23 refused. 26 before 0.151.0, 34 before 0.154.0.
     'Mathlib.Topology.Sheaves.Stalks': (theorems: 48, definitions: 2),
   });

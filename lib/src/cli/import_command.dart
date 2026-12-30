@@ -201,12 +201,20 @@ String _qualifiedName(ConstRef ref) => ref.qualified;
 /// definition whose body does not convert is, and everything is checked
 /// again: what mentions them keeps them, as before eliminators converted
 /// `Function.update`'s body.
+///
+/// What was settled so far of the externs and definitions that depend on none
+/// of those is not settled again (since 0.155.0): [faulty] has the Lean names of
+/// the externs whose unfolding does not read back for a reason of its own, and
+/// [named] those of the declarations that read back only with their implicit
+/// arguments named. `AlgebraicGeometry.Modules.Sheaf` starts over three times.
 ImportOutcome checkDroppingMismatches(
   ImportedModule imported,
   ImportOutcome Function(ImportedModule) check, {
   required bool bulk,
   ImportedModule Function(Set<String> opaque)? reconvert,
   Set<String> opaque = const {},
+  Set<String> faulty = const {},
+  Set<String> named = const {},
 }) {
   var current = imported;
   // An extern whose unfolding has no ProofLang spelling, or does not read
@@ -222,6 +230,27 @@ ImportOutcome checkDroppingMismatches(
   }
 
   current = opaqueWhere(const ImportPrinter().unprintable(current).keys);
+  // The Lean names of the externs that lost their unfolding for a reason of
+  // their own: [faulty], and those found below.
+  final foundFaulty = {...faulty};
+  if (faulty.isNotEmpty || named.isNotEmpty) {
+    current = opaqueWhere([
+      for (final e in current.externs)
+        if (faulty.contains(e.leanName)) e.ref.name,
+    ]);
+    final again = current.statingImplicits({
+      for (final e in current.externs)
+        if (named.contains(e.leanName)) e.ref.name: null,
+      for (final d in current.definitions)
+        if (named.contains(current.origins[d.ref])) d.ref.name: null,
+    });
+    // One may have lost its spelling so, by what another names.
+    final unprintable = const ImportPrinter().unprintable(again).keys.toSet();
+    current = current.statingImplicits(
+      {...again.statedImplicits}
+        ..removeWhere((name, _) => unprintable.contains(name)),
+    );
+  }
   // A bulk import first drops what has no ProofLang spelling (since
   // 0.61.0; before, one such declaration left nothing written), with why.
   if (bulk) {
@@ -255,12 +284,20 @@ ImportOutcome checkDroppingMismatches(
     }.difference(opaque);
     if (definitions.isEmpty) return null;
     final more = {...opaque, ...definitions};
+    final changed = _dependents(imported, definitions);
     return checkDroppingMismatches(
       reconvert(more),
       check,
       bulk: bulk,
       reconvert: reconvert,
       opaque: more,
+      faulty: foundFaulty.difference(changed),
+      named: {
+        for (final e in current.externs)
+          if (_isNamedWhole(current, e.ref.name)) e.leanName,
+        for (final d in current.definitions)
+          if (_isNamedWhole(current, d.ref.name)) ?current.origins[d.ref],
+      }.difference(changed),
     );
   }
 
@@ -301,7 +338,13 @@ ImportOutcome checkDroppingMismatches(
       for (final name in more)
         if (kept.containsKey(name) && !again.mismatches.contains(name)) name,
     };
-    if (helped.isEmpty) return false;
+    if (helped.isEmpty) {
+      // One that fails so for a reason of its own takes those that mention it
+      // with it (since 0.155.0): these are tried without it
+      // (`SheafedSpace.forget`, beside `TopCat.Presheaf.pushforward`).
+      final own = _mismatchRoots(stated, again.mismatches).intersection(more);
+      return own.isNotEmpty && namesImplicitsOf(more.difference(own));
+    }
     final all = {
       ...current.statedImplicits,
       for (final name in helped) name: null,
@@ -368,11 +411,22 @@ ImportOutcome checkDroppingMismatches(
     // Once no unfolding is at fault, the same for the externs that mention
     // nothing mismatched: what they mention reads back by now
     // (`Subcomplex.unionProd.ι₁`, after `Subcomplex.toSSet`).
-    final toName =
-        (atFault.isNotEmpty || round >= _unfoldingRounds
-                ? atFault
-                : _mismatchRoots(current, outcome.mismatches))
-            .difference(triedNaming);
+    // With an unfolding at fault for an extern it mentions, that extern first
+    // (since 0.155.0): once the definition it is stated with reads back, so may
+    // it, and `LeftHomologyData.canonical` unfolds then, which mentions
+    // `ShortComplex.toCycles_comp_homologyπ`, on `homologyπ`. Not both at once:
+    // each is tried once, and the unfolding fails while what it mentions does.
+    final blamed = _rootsMentionedBy(
+      atFault,
+      current,
+      outcome.mismatches,
+    ).difference(triedNaming);
+    final toName = blamed.isNotEmpty
+        ? blamed
+        : (atFault.isNotEmpty || round >= _unfoldingRounds
+                  ? atFault
+                  : _mismatchRoots(current, outcome.mismatches))
+              .difference(triedNaming);
     if (toName.isNotEmpty) {
       triedNaming.addAll(toName);
       if (namesImplicitsOf(toName)) continue;
@@ -453,6 +507,10 @@ ImportOutcome checkDroppingMismatches(
         continue;
       }
     }
+    foundFaulty.addAll([
+      for (final e in current.externs)
+        if (atFault.contains(e.ref.name)) e.leanName,
+    ]);
     final reduced = opaqueWhere(atFault.isEmpty ? outcome.mismatches : atFault);
     if (identical(reduced, current)) {
       // Nothing is left to settle but externs that do not read back. One may
@@ -512,6 +570,65 @@ ImportOutcome checkDroppingMismatches(
 /// before 0.144.0. A bound on the time only (since 0.149.0; before, six): each
 /// round takes at least one unfolding, and chains are shorter than this.
 const _unfoldingRounds = 40;
+
+/// The mismatched externs that mention nothing else mismatched, a definition
+/// included, and that one of [names] mentions: what those are blamed for. For
+/// [checkDroppingMismatches].
+Set<String> _rootsMentionedBy(
+  Set<String> names,
+  ImportedModule module,
+  Iterable<String> mismatches,
+) {
+  final mentioned = _mismatchedMentions(module, mismatches, definitions: true);
+  final externs = _mismatchedExterns(module, mismatches);
+  return {
+    for (final name in names)
+      for (final mention in mentioned[name] ?? const <String>{})
+        if (externs.contains(mention) && (mentioned[mention]?.isEmpty ?? false))
+          mention,
+  };
+}
+
+/// The Lean names of [definitions] and of [module]'s externs and definitions
+/// that mention one of them, directly or through another: what may read back
+/// otherwise once those are externs. For [checkDroppingMismatches], when it
+/// starts over.
+Set<String> _dependents(ImportedModule module, Set<String> definitions) {
+  final mentions = {
+    for (final e in module.externs)
+      e.leanName: {
+        for (final p in e.params) ...referencedConstants(p.binder.type),
+        ...referencedConstants(e.type),
+        if (e.value case final value?) ...referencedConstants(value),
+      },
+    for (final d in module.definitions) ?module.origins[d.ref]: _constantsOf(d),
+  };
+  final refs = {
+    for (final e in module.externs) e.leanName: e.ref,
+    for (final d in module.definitions) ?module.origins[d.ref]: d.ref,
+  };
+  final found = {...definitions};
+  final foundRefs = {for (final name in definitions) ?refs[name]};
+  var changed = true;
+  while (changed) {
+    changed = false;
+    for (final MapEntry(key: name, value: constants) in mentions.entries) {
+      if (found.contains(name) || !constants.any(foundRefs.contains)) continue;
+      found.add(name);
+      foundRefs.add(refs[name]!);
+      changed = true;
+    }
+  }
+  return found;
+}
+
+/// Whether [module]'s declaration [name] is printed with the implicit arguments
+/// of every constant named. For [checkDroppingMismatches], when it starts over:
+/// where only some constants' are, those are named by reference, which another
+/// conversion may give otherwise, so it finds them again.
+bool _isNamedWhole(ImportedModule module, String name) =>
+    module.statedImplicits.containsKey(name) &&
+    module.statedImplicits[name] == null;
 
 /// Whether [module]'s extern [name] has an unfolding. For
 /// [checkDroppingMismatches].
