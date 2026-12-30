@@ -22,19 +22,19 @@ void main() {
     ),
     // 2 refused. 73 before 0.154.0.
     'Mathlib.Algebra.Homology.HomotopyCofiber': (theorems: 88, definitions: 8),
-    // 27 refused. 195 before 0.154.0.
+    // 7 refused. 195 before 0.154.0, 208 before 0.155.0.
     'Mathlib.Algebra.Homology.ShortComplex.Homology': (
-      theorems: 208,
-      definitions: 19,
+      theorems: 228,
+      definitions: 26,
     ),
     // 31 refused. 48 before 0.154.0, without what `mapShortComplex` gives.
     'Mathlib.Algebra.Homology.ShortComplex.PreservesHomology': (
       theorems: 74,
       definitions: 0,
     ),
-    // 6 refused. 132 before 0.154.0.
+    // 2 refused. 132 before 0.154.0, 136 before 0.155.0.
     'Mathlib.Algebra.Homology.ShortComplex.SnakeLemma': (
-      theorems: 136,
+      theorems: 140,
       definitions: 3,
     ),
     // 17 refused. 36 before 0.154.0.
@@ -49,9 +49,9 @@ void main() {
       theorems: 110,
       definitions: 15,
     ),
-    // 12 refused. 24 before 0.154.0.
+    // 11 refused. 24 before 0.154.0, 33 before 0.155.0.
     'Mathlib.CategoryTheory.Sites.ConcreteSheafification': (
-      theorems: 33,
+      theorems: 34,
       definitions: 8,
     ),
     // 59 refused. 93 before 0.154.0. Some of those refused

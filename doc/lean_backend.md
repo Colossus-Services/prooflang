@@ -582,7 +582,18 @@ The steps:
      (`kernel f` to `limit (parallelPair f 0)`), which the import then adds, and
      with the proofs Lean set apart from them (`KernelFork.ofι._proof_1`). So do
      functors defined elsewhere (`TopologicalSpace.Opens.map`). Before, only the
-     structures the importer lists did.
+     structures the importer lists did. Since 0.155.0 the import also adds what
+     such a value is made of: a definition of category theory given as an
+     argument (`cokernelIsCokernel f` in `cokernel.desc f k h`), a proof written
+     there (`Eq.trans`), the predicate one is of (`IsOpenMap`), and a point of a
+     diagram's shape. A structure made from another's fields (`{ s with … }`) is
+     one written out, so the points of `Spec R` are the prime ideals of `R`, and
+     those of an open subscheme `U` the points in `U`. A raw projection in such a
+     value is exported as the projection's function.
+   - **An import that starts over** (since 0.155.0), with a definition that does
+     not read back as an extern, keeps what it had settled of everything that
+     does not depend on that definition: which unfoldings are at fault, and which
+     declarations need their implicit arguments named.
    - **Proofs Lean set apart** (since 0.154.0). A hidden argument of a theorem's
      statement may read back as another such proof (`f._proof_1` for
      `g._proof_2`) of the same proposition. The two statements are then the same,
@@ -590,7 +601,8 @@ The steps:
      proofs left out.
    - **Zero arrows** (since 0.154.0). `(0 : X ⟶ Y)` is the numeral wherever one
      instance in scope gives the category its zero arrows; beside another, its
-     instance is stated.
+     instance is stated. So it is in the opposite category (since 0.155.0), whose
+     zero arrows are that instance's.
    - **Metaprograms** (since 0.147.0). A `meta def` builds Lean's own syntax
      (`Matrix.mkLiteralQ`) and states no mathematics: `--all` leaves it out, as
      it does notation and macros.

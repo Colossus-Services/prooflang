@@ -25,8 +25,8 @@ void main() {
     'Mathlib.Data.Multiset.Powerset': (theorems: 54, definitions: 3),
     // 2 refused.
     'Mathlib.Data.Nat.Bits': (theorems: 41, definitions: 5),
-    // 10 refused.
-    'Mathlib.Data.Nat.Init': (theorems: 38, definitions: 2),
+    // 5 refused. 38 before 0.155.0.
+    'Mathlib.Data.Nat.Init': (theorems: 43, definitions: 2),
     'Mathlib.Data.PNat.Prime': (theorems: 47, definitions: 3),
     'Mathlib.Data.Rat.Defs': (theorems: 51, definitions: 0),
     'Mathlib.Data.Seq.Defs': (theorems: 58, definitions: 19),

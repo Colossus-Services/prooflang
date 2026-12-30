@@ -1205,12 +1205,24 @@ final class LeanToIr {
         args.length != 5) {
       return false;
     }
-    final self = args[2];
+    // Of an opposite category (since 0.155.0), the one its own gives, which is
+    // how search finds one there: `(f.op : op Y ⟶ op X) = 0`.
+    var self = args[2];
+    while (true) {
+      final (opposite, given) = _leanSpine(self);
+      if (opposite is! LeanConst ||
+          opposite.name != 'CategoryTheory.Limits.hasZeroMorphismsOpposite' ||
+          given.isEmpty) {
+        break;
+      }
+      self = given.last;
+    }
     if (self is! LeanBVar) return false;
-    final (_, category) = appSpine(s.typeOf(self.index));
+    final local = self.index;
+    final (_, category) = appSpine(s.typeOf(local));
     if (category.isEmpty) return false;
     for (var k = 0; k < s.length; k++) {
-      if (k == self.index) continue;
+      if (k == local) continue;
       final (head, classArgs) = appSpine(s.typeOf(k));
       if (head is IrConst &&
           classArgs.isNotEmpty &&
@@ -2840,10 +2852,17 @@ final class LeanToIr {
   /// (`LocallyRingedSpace.comp`). Told by Lean's own verdict on the modules
   /// that have them. For [_unfolding].
   static const _uncheckedUnfoldings = {
+    'AlgebraicGeometry.LocallyRingedSpace.IsOpenImmersion.isoRestrict',
     'AlgebraicGeometry.LocallyRingedSpace.comp',
     'CategoryTheory.Arrow.squareToSnd',
-    'CategoryTheory.CostructuredArrow.map₂',
-    'CategoryTheory.StructuredArrow.map₂',
+    // At an instance of a functor their module defines (`LeftExtension
+    // .precomp`), which is Mathlib's functor's, not the import's copy's.
+    'CategoryTheory.Functor.LeftExtension.isUniversalOfPrecomp₂',
+    'CategoryTheory.Functor.LeftExtension.isUniversalPostcomp₁Equiv',
+    'CategoryTheory.Functor.LeftExtension.isUniversalPrecomp₂',
+    'CategoryTheory.Functor.LeftExtension.isUniversalPrecompEquiv',
+    'CategoryTheory.Functor.RightExtension.isUniversalPostcomp₁Equiv',
+    'CategoryTheory.Functor.RightExtension.isUniversalPrecompEquiv',
     'CategoryTheory.Limits.isSplitEpiCoequalizes',
     'CategoryTheory.Limits.isSplitMonoEqualizes',
     'CategoryTheory.yonedaAddMonFullyFaithful',
@@ -2897,6 +2916,11 @@ final class LeanToIr {
   /// converting (`limit`, for `kernel`), or null: [_newExtern] may add it.
   String? _valueHead;
 
+  /// Whether the value [_unfolding] is converting is a definition's of category
+  /// theory (since 0.155.0): [_newExtern] may then add the proofs and the
+  /// definitions of category theory it mentions.
+  bool _unfoldingCategoryTheory = false;
+
   /// Set while [_extern] converts the type of a constant that tells cases
   /// apart (`WalkingPair.casesOn`, a `match`'s `f.match_1`): [_newExtern] then
   /// adds the constructors it mentions, which are what the checker tells the
@@ -2916,6 +2940,7 @@ final class LeanToIr {
   IrTerm? _unfolding(IrExtern e) {
     final c = export.constants[e.leanName];
     if (c == null || c.kind != 'definition' || c.irreducible) return null;
+    _unfoldingCategoryTheory = _givesCategoryStructure(c);
     if (_uncheckedUnfoldings.contains(c.name)) return null;
     // What tells cases apart the checker reduces by its type alone
     // (`Unifier._caseReduct`, since 0.150.0).
@@ -2959,6 +2984,13 @@ final class LeanToIr {
         instance: p.kind == ContextKind.instance,
       );
       body = body.body;
+    }
+    // A structure made from another's fields (since 0.155.0), `{ s with … }`,
+    // is a `let` of `s`, which the conversion writes in place: `Spec R` is
+    // `Scheme.mk` of a locally ringed space that is itself made so. Lean names
+    // it by its structure (`__LocallyRingedSpace`), `__src` or `__spread.0`.
+    while (body is LeanLet && body.name.startsWith('__')) {
+      body = leanInstantiate(body.body, [body.value]);
     }
     // A structure written out (since 0.100.0, [_convertingStructureLiteral]):
     // `Equiv.mk` applied to its types, functions and proofs.
@@ -3019,6 +3051,16 @@ final class LeanToIr {
       t = t.body;
     }
     return t is LeanSort && t.level is! LeanLevelZero;
+  }
+
+  /// Whether a constant of the Lean type [type] gives a proposition, past its
+  /// parameters: a predicate. For [_newExtern].
+  static bool _givesProposition(LeanExpr type) {
+    var t = type;
+    while (t is LeanPi) {
+      t = t.body;
+    }
+    return t is LeanSort && t.level is LeanLevelZero;
   }
 
   /// [body] with `Bundled.of C`, a type bundled with its structure, as the
@@ -3556,6 +3598,27 @@ final class LeanToIr {
       // And what a definition of category theory is, as a whole (since
       // 0.154.0): `kernel f` is `limit (parallelPair f 0)`.
       'definition' when lean == _valueHead && _isOfCategoryTheory(lean) => true,
+      // And in a definition of category theory's value (since 0.155.0), a proof
+      // written there, and a definition it is made of: `cokernel.desc f k h` is
+      // the `desc` of `cokernelIsCokernel f` at a cofork whose equation is an
+      // `Eq.trans`, and `RightHomologyData.ofEpiOfIsIsoOfMono φ h` the opposite
+      // of the left data of `h.op`.
+      'theorem' when _unfoldingCategoryTheory => true,
+      'definition' when _unfoldingCategoryTheory && _isOfCategoryTheory(lean) =>
+        true,
+      // A predicate too, which a proof there is of: `IsOpenMap f`.
+      'definition'
+          when _unfoldingCategoryTheory && _givesProposition(c!.type) =>
+        true,
+      // And a point of a diagram's shape, which is no structure's constructor:
+      // `WalkingParallelPair.one`; or an object made of a type, `TopCat.of U`,
+      // and an open set of a set, `Opens.mk (range f) _`.
+      'constructor'
+          when _unfoldingCategoryTheory &&
+              (_isOfCategoryTheory(lean) && c!.type is LeanConst ||
+                  lean == 'TopCat.of' ||
+                  lean == 'TopologicalSpace.Opens.mk') =>
+        true,
       // What tells cases apart, and the constructors its type is about (since
       // 0.150.0).
       'definition' when _isCasesOn(lean) || _isMatcher(lean) => true,
@@ -5465,8 +5528,13 @@ final class LeanToIr {
     final (ownClass, own) = appSpine(
       _withoutInstances(s.typeOf(instance.index)),
     );
-    // Only a class at such an argument can differ in it.
-    if (!own.any((a) => a is IrApp)) return false;
+    // Only a class at such an argument can differ in it, or (since 0.155.0) one
+    // of category theory, at an arrow a functor gives ([_isAtFieldOfOwn]).
+    if (!own.any((a) => a is IrApp) &&
+        !(ownClass is IrConst &&
+            _isOfCategoryTheory(_leanNameOfExtern(ownClass.ref) ?? ''))) {
+      return false;
+    }
     final infos = _binderInfos(ref);
     final (wantedClass, wanted) = appSpine(
       _withoutInstances(
@@ -5479,7 +5547,46 @@ final class LeanToIr {
       ),
     );
     if (ownClass != wantedClass || own.length != wanted.length) return false;
-    return _sameHeadsDiffer(own, wanted);
+    return _sameHeadsDiffer(own, wanted) || _isAtFieldOfOwn(own, wanted);
+  }
+
+  /// Whether some argument of [wanted] is a functor's value where [own] has a
+  /// variable at that position, the functor being a definition Lean does not
+  /// unfold in a search (since 0.155.0): `h : HasCoequalizer f g`, given for
+  /// `HasCoequalizer ((ofIsReflexivePair f g).map left) ((…).map right)`
+  /// (`colimitOfIsReflexivePairIsoCoequalizer`, where Mathlib gives `h` by
+  /// hand). For [_isAtOtherArguments].
+  bool _isAtFieldOfOwn(List<IrTerm> own, List<IrTerm> wanted) {
+    for (final (at, a) in own.indexed) {
+      if (a is! IrBVar) continue;
+      final (field, args) = appSpine(wanted[at]);
+      if (field is! IrConst) continue;
+      final name = _leanNameOfExtern(field.ref);
+      if (name != 'CategoryTheory.Functor.map' &&
+          name != 'CategoryTheory.Functor.obj') {
+        continue;
+      }
+      final values = args.where((x) {
+        final (functor, _) = appSpine(x);
+        if (functor is! IrConst) return false;
+        final constant = export.constants[_leanNameOfExtern(functor.ref)];
+        return constant != null &&
+            constant.kind == 'definition' &&
+            !constant.reducible &&
+            _givesFunctor(functor.ref);
+      });
+      if (values.isNotEmpty) return true;
+    }
+    return false;
+  }
+
+  /// Whether the constant [ref] gives a functor. For [_isAtFieldOfOwn].
+  bool _givesFunctor(ConstRef ref) {
+    final type = _externs.where((e) => e.ref == ref).firstOrNull?.type;
+    if (type == null) return false;
+    final (head, _) = appSpine(type);
+    return head is IrConst &&
+        _leanNameOfExtern(head.ref) == 'CategoryTheory.Functor';
   }
 
   /// Whether [args]'s instance argument [i], at parameter [i] of [ref], is a

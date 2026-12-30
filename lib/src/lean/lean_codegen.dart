@@ -503,6 +503,20 @@ final class _ModuleWriter {
                 .any((t) => referencedConstants(t).any(_isOfCategoryTheory)))) {
       return true;
     }
+    // An unfolding by a construction that takes a functor only a composition
+    // mentions (since 0.155.0, `StructuredArrow.map₂`), as a definition's.
+    if (d is IrExtern) {
+      IrTerm? value = d.value;
+      while (value is IrLam) {
+        value = value.body;
+      }
+      final head = value == null ? null : appSpine(value).$1;
+      if (head is IrConst &&
+          isCategoryTheory(head) &&
+          _takesFunctorOnlyComposed(head.ref)) {
+        return true;
+      }
+    }
     // A definition that is one of its constructions (since 0.147.0):
     // `CostructuredArrow.map₂` is `Comma.map α (Discrete.natTrans …)`, whose
     // functor `F₂` only a composition's type mentions, and Mathlib names. So
@@ -547,6 +561,51 @@ final class _ModuleWriter {
     return false;
   }
 
+  /// Whether [ref] has an implicit parameter that its explicit ones mention, but
+  /// only inside a composition of functors (since 0.155.0): `Comma.map {F₁ F₂
+  /// F} (α : F₁ ⋙ L' ⟶ L ⋙ F) (β : R ⋙ F ⟶ F₂ ⋙ R')`. Lean cannot tell `F₁`
+  /// from an `α` between functors written another way, `fromPUnit L`. For
+  /// [_writesCategoryStructure].
+  bool _takesFunctorOnlyComposed(ConstRef ref) {
+    final params = <IrBinder>[];
+    for (var type = gen.typeOf(ref); type is IrPi; type = type.body) {
+      params.add(type.binder);
+    }
+    bool isComposition(IrTerm t) {
+      final (head, args) = appSpine(t);
+      return args.isNotEmpty &&
+          head is IrConst &&
+          gen.externOf(head.ref)?.leanName == 'CategoryTheory.Functor.comp';
+    }
+
+    for (final (i, p) in params.indexed) {
+      if (p.info != BinderInfo.implicit) continue;
+      final (type, _) = appSpine(p.type);
+      if (type is! IrConst ||
+          gen.externOf(type.ref)?.leanName != 'CategoryTheory.Functor') {
+        continue;
+      }
+      var composed = false;
+      var alone = false;
+      for (var j = i + 1; j < params.length; j++) {
+        if (params[j].info != BinderInfo.explicit) continue;
+        final index = j - 1 - i;
+        if (!hasLooseBVar(params[j].type, index)) continue;
+        final withoutCompositions = transformTerm(
+          params[j].type,
+          (t, _) => isComposition(t) ? const IrHole() : null,
+        );
+        if (hasLooseBVar(withoutCompositions, index)) {
+          alone = true;
+        } else {
+          composed = true;
+        }
+      }
+      if (composed && !alone) return true;
+    }
+    return false;
+  }
+
   /// Whether [t] is a composition `f ≫ g` in a category (since 0.151.0).
   /// Beside a value [_isStructureOfArrows] holds of, [_term] writes an
   /// equation with every argument stated: Lean reads the arrows' types to
@@ -578,6 +637,11 @@ final class _ModuleWriter {
     final name = gen.externOf(type.ref)?.leanName;
     return name != null && name.endsWith('.Hom') && name != 'Quiver.Hom';
   }
+
+  /// Whether [t] mentions a quotient of a category (`CategoryTheory.Quotient`).
+  /// For the definitions [_decl] writes.
+  bool _mentionsQuotientCategory(IrTerm t) => referencedConstants(t)
+      .any((ref) => gen.externOf(ref)?.leanName == 'CategoryTheory.Quotient');
 
   /// Whether [ref] is an extern of a constant of Mathlib's category theory
   /// (`CategoryTheory.Functor.obj`). For [_writesCategoryStructure] and the
@@ -822,6 +886,13 @@ final class _ModuleWriter {
         _region(span: d.span, declaration: full, () {
           final scope = _Scope();
           final binders = _binders(params, scope);
+          // As an extern's unfolding below (since 0.155.0): search finds the
+          // category of a quotient of `Paths V`, a definition that is `V`, only
+          // where it may unfold it (`Cat.FreeRefl.mk`, whose category Mathlib
+          // leaves to be found from the functor's type).
+          if (_termsOf(d).any(_mentionsQuotientCategory)) {
+            _line('set_option backward.isDefEq.respectTransparency false in');
+          }
           _line('def $name$binders : ${_term(type, scope)} :=');
           _line('  ${_term(value, scope)}');
           if (terminationBy != null) {
@@ -2552,7 +2623,7 @@ final class _ModuleWriter {
         !_isClassField(head.ref);
     if (takesEveryArgument && _givesLambdaFamily(head.ref, args)) return true;
     if (takesEveryArgument &&
-        _statesArguments &&
+        (_statesArguments || _isOfConditionalArrow(head.ref, args)) &&
         _knowsEveryImplicit(head.ref, args)) {
       return true;
     }
@@ -2607,6 +2678,18 @@ final class _ModuleWriter {
     if (takesEveryArgument) return true;
     return !instanceHole || family || appliedFurther;
   }
+
+  /// Whether [ref], a constant of category theory, is given an arrow that is a
+  /// `dite` (since 0.155.0): `IsPullback (if h : j = i then eqToHom … else …)
+  /// …`. Lean postpones both branches until it knows their type, whose ends are
+  /// the implicit arguments of [ref] they were to tell; Mathlib names `P` in
+  /// `isPullback_of_cofan_isVanKampen`. For [_needsExplicitForm].
+  bool _isOfConditionalArrow(ConstRef ref, List<IrTerm> args) =>
+      _isOfCategoryTheory(ref) &&
+      args.any((a) {
+        final (head, _) = appSpine(a);
+        return head is IrConst && gen.externOf(head.ref)?.leanName == 'dite';
+      });
 
   /// Whether [args] give a value to an implicit parameter of [ref] that is a
   /// class's (`{a''' : MonoidalCategory D}`), not a hole (since 0.151.0). For
@@ -2879,6 +2962,38 @@ final class _ModuleWriter {
   bool _isSettledBySearch(IrTerm parameter) =>
       !identical(_withoutOutParam(parameter), parameter) ||
       _isClassTyped(parameter);
+
+  /// Whether argument [i] of [args] is a hole at an implicit parameter of
+  /// [ref] that is a class's, which nothing written tells Lean (since
+  /// 0.155.0): `GMonoid.gnpow {ι A} {_ : AddMonoid ι} [GMonoid A]` at a
+  /// constant family `A := fun _ => R`. Only the later instance mentions it,
+  /// and the one for such a family (`Monoid.gMonoid`) is one at any `AddMonoid
+  /// ι`, so finding it does not say which; Lean does not search for an implicit
+  /// itself. Written `inferInstance`, it does. For [_term]'s `@` form.
+  bool _isInstanceNothingTells(ConstRef ref, List<IrTerm> args, int i) {
+    if (args[i] is! IrHole) return false;
+    // A family that takes no notice of its argument.
+    if (!args.any((a) => a is IrLam && !hasLooseBVar(a.body, 0))) return false;
+    var type = gen.typeOf(ref);
+    var isImplicitClass = false;
+    for (final (j, a) in args.indexed) {
+      if (type is! IrPi) break;
+      final binder = type.binder;
+      if (j == i) {
+        isImplicitClass =
+            (binder.info == BinderInfo.implicit ||
+                binder.info == BinderInfo.strictImplicit) &&
+            _isClassTyped(binder.type);
+        if (!isImplicitClass) return false;
+      } else if (j > i &&
+          a is! IrHole &&
+          hasLooseBVar(binder.type, j - 1 - i)) {
+        return false;
+      }
+      type = type.body;
+    }
+    return isImplicitClass;
+  }
 
   /// Whether [ref] has an implicit parameter among those [args] are for, and
   /// each such one is given: an instance may be a hole, which Lean
@@ -3269,6 +3384,35 @@ final class _ModuleWriter {
     return '(${_term(t, s)} : ${_term(carrier, s)})';
   }
 
+  /// Argument [i] of [constant] applied to [args], with its type stated where
+  /// that is an implicit argument of its own ([_implicitResultOf]) and another
+  /// than the parameter's by a type synonym, or null (since 0.155.0): in
+  /// `@Subtype.val (∀ i, G i) p (DFinsupp.sum W₀ f)`, the sum is in `lp G 2`,
+  /// the elements of a subgroup of `PreLp G`, which is `∀ i, G i`. Lean takes
+  /// the parameter's for the sum's own, and finds it no addition
+  /// (`IsHilbertSum.linearIsometryEquiv_apply_dfinsupp_sum_single`). As
+  /// [_printedExplicitArgs] does outside the `@` form. For [_term].
+  String? _sumAtSynonym(IrConst constant, List<IrTerm> args, int i, _Scope s) {
+    final a = args[i];
+    if (a is! IrApp) return null;
+    final own = _implicitResultOf(a, atSearched: true);
+    if (own == null || _ascriptionOf(a) != null) return null;
+    if (_synonymAscriptionOf(a, s) != null) return null;
+    IrTerm? type = _typeAtLevels(constant);
+    for (var j = 0; j < i; j++) {
+      if (type is! IrPi && type != null) type = betaReduce(type);
+      if (type is! IrPi) return null;
+      type = instantiate(type.body, args[j]);
+    }
+    if (type is! IrPi) return null;
+    final parameter = betaReduce(type.binder.type);
+    if (_mentionsHoleButInstances(parameter) ||
+        !_differsBySynonym(parameter, own)) {
+      return null;
+    }
+    return '(${_term(a, s)} : ${_term(own, s)})';
+  }
+
   /// As an operand of an infix operator: applications bind tighter than
   /// every infix operator, so they need no parentheses either.
   String _operand(IrTerm t, _Scope s) =>
@@ -3455,8 +3599,17 @@ final class _ModuleWriter {
         if (_needsExplicitForm(t)) {
           // Nothing explicit would let Lean infer the implicit arguments
           // (`leaf` of `Tree(ℕ)`): give them all, which the IR knows.
-          return '@${_const(head as IrConst, s)} '
-              '${args.map((a) => _operationAtSynonym(a, s) ?? _arg(a, s)).join(' ')}';
+          final constant = head as IrConst;
+          final written = [
+            for (final (i, a) in args.indexed)
+              if (_isInstanceNothingTells(constant.ref, args, i))
+                'inferInstance'
+              else
+                _operationAtSynonym(a, s) ??
+                    _sumAtSynonym(constant, args, i, s) ??
+                    _arg(a, s),
+          ];
+          return '@${_const(constant, s)} ${written.join(' ')}';
         }
         // A local whose type has an implicit binder (since 0.79.0: `motive:
         // {a} → {b} → R(a, b) → Prop`): the IR gives every argument, so
@@ -3611,6 +3764,18 @@ final class _ModuleWriter {
             _statesArguments = false;
           }
         }
+        if (op.opClass == IrOpClass.arithmetic) {
+          final leftType = _leanTypeOf(left, s);
+          final rightType = _leanTypeOf(right, s);
+          if (_unfoldsToTypeOf(rightType, leftType)) {
+            return '(show ${_term(rightType!, s)} from ${_term(left, s)}) '
+                '${_leanOp(op)} ${_operand(right, s)}';
+          }
+          if (_unfoldsToTypeOf(leftType, rightType)) {
+            return '${_operand(left, s)} ${_leanOp(op)} '
+                '(show ${_term(leftType!, s)} from ${_term(right, s)})';
+          }
+        }
         return '${_operand(left, s)} ${_leanOp(op)} ${_operand(right, s)}';
       case IrUnary(op: IrUnaryOp.abs, :final operand):
         // `|(|a| - |b|)|` (since 0.149.0): to Lean `||` is the Boolean "or".
@@ -3642,7 +3807,8 @@ final class _ModuleWriter {
         // `(↑3 : ℝ)` is no cast to Lean: it reads the untyped `3` at ℝ, and
         // `↑(max 2 3 - 5)` is a real difference, not a natural one's cast.
         final outer = _ascribesNaturals;
-        _ascribesNaturals = outer || !_tellsNatural(term);
+        _ascribesNaturals =
+            outer || !_tellsNatural(term) || _raisesArithmetic(term);
         final String operand;
         try {
           operand = _arg(term, s);
@@ -3674,6 +3840,19 @@ final class _ModuleWriter {
       (IrConst(:final ref), final args) => _givesNumberType(ref, args.length),
       _ => false,
     },
+    _ => false,
+  };
+
+  /// Whether the arithmetic [t], a cast's operand, holds a power of a sum, a
+  /// difference or a product (since 0.155.0): `↑(n * (d - 1) ^ 2)`. Lean waits
+  /// for the exponent's type before it decides the power's, and by then has
+  /// taken the cast's for the product's (`HMul ℕ ℕ ℝ`), so the exponent states
+  /// its own. For [_term]'s casts, as [_tellsNatural].
+  static bool _raisesArithmetic(IrTerm t) => switch (t) {
+    IrBinary(op: IrBinaryOp.pow, left: IrBinary()) => true,
+    IrBinary(:final op, :final left, :final right)
+        when op.opClass == IrOpClass.arithmetic =>
+      _raisesArithmetic(left) || _raisesArithmetic(right),
     _ => false,
   };
 
@@ -3850,6 +4029,28 @@ final class _ModuleWriter {
     return synonym?.value != null && synonym!.type is IrSort;
   }
 
+  /// Whether [synonym] is a type synonym at arguments and [other] what it
+  /// unfolds to, by their heads (since 0.155.0): `GradedMonoid A` and `Sigma
+  /// A`. An operation on one of each is at the synonym, which has the
+  /// instance: Lean finds none for `Sigma A` and `GradedMonoid A` together
+  /// (`GMonoid.gnpowRec_succ`'s `⟨_, gnpowRec n a.snd⟩ * a`). Null types are
+  /// not known. For [_term]'s arithmetic, which states the operand's.
+  bool _unfoldsToTypeOf(IrTerm? synonym, IrTerm? other) {
+    if (synonym == null || other == null) return false;
+    if (_mentionsHoleButInstances(synonym)) return false;
+    final (head, _) = appSpine(synonym);
+    final (otherHead, _) = appSpine(other);
+    if (head is! IrConst ||
+        otherHead is! IrConst ||
+        head.ref == otherHead.ref) {
+      return false;
+    }
+    final unfolding = gen.externOf(head.ref)?.value;
+    if (unfolding == null || !_isTypeSynonym(head.ref)) return false;
+    final (unfolded, _) = appSpine(unfolding);
+    return unfolded is IrConst && unfolded.ref == otherHead.ref;
+  }
+
   /// Whether the type [type] is, by its form, a proposition, under any
   /// binders (since 0.147.0): a connective, a relation, or a constant declared
   /// to give one. A variable's application (`p(a)`) is not told. For
@@ -3931,10 +4132,11 @@ final class _ModuleWriter {
 
   /// The implicit argument of the constant's application [t] that is its
   /// type (`M` of `List.prod {M} l : M`), or null when its type is anything
-  /// else, or the argument mentions a hole. Lean solves such an argument from
-  /// the expected type first. For [_synonymAscriptionOf] and
-  /// [_printedExplicitArgs], which then state it.
-  IrTerm? _implicitResultOf(IrTerm t) {
+  /// else, or the argument mentions a hole (with [atSearched], one that is no
+  /// instance). Lean solves such an argument from the expected type first. For
+  /// [_synonymAscriptionOf], [_printedExplicitArgs] and [_sumAtSynonym], which
+  /// then state it.
+  IrTerm? _implicitResultOf(IrTerm t, {bool atSearched = false}) {
     final (head, args) = appSpine(t);
     if (head is! IrConst) return null;
     var type = gen.typeOf(head.ref);
@@ -3947,7 +4149,10 @@ final class _ModuleWriter {
     if (type is! IrBVar) return null;
     final result = args.length - 1 - type.index;
     if (result < 0 || infos[result] == BinderInfo.explicit) return null;
-    return _mentionsHole(args[result]) ? null : args[result];
+    final holes = atSearched
+        ? _mentionsHoleButInstances(args[result])
+        : _mentionsHole(args[result]);
+    return holes ? null : args[result];
   }
 
   /// The type of the constant's application [t] where it mentions an implicit

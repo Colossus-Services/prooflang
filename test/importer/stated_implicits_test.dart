@@ -239,6 +239,103 @@ theorem t: 1 = 1
       );
     });
 
+    /// What [checkDroppingMismatches] makes of [source] where [mismatched] tells
+    /// what does not read back, by whether a name is printed with its implicit
+    /// arguments, or has its unfolding still.
+    ImportOutcome settled(
+      String source,
+      Set<String> Function(
+        bool Function(String) isNamed,
+        bool Function(String) unfolds,
+      )
+      mismatched,
+    ) => checkDroppingMismatches(asImported(source), (m) {
+      final outcome = importAndCheck(m);
+      final names = {for (final e in m.externs) e.ref.name};
+      return ImportOutcome(
+        outcome.source,
+        outcome.imported,
+        {
+          ...outcome.mismatches,
+          ...mismatched(
+            m.statedImplicits.containsKey,
+            (name) =>
+                m.externs.any((e) => e.ref.name == name && e.value != null),
+          ).intersection(names),
+        }.toList(),
+        outcome.diagnostics,
+        outcome.compilation,
+      );
+    }, bulk: true);
+
+    test('one that fails when named does not take another with it (0.155.0)', () {
+      // As `SheafedSpace.forget`, beside `TopCat.Presheaf.pushforward`: named,
+      // `Bad` breaks `Uses`, which `Good` mentions.
+      final outcome = settled(
+        'extern Bad → ℕ = Bad unfolds to 1\n\n'
+        'extern Uses → (Bad = Bad) = Uses\n\n'
+        'extern Takes(h: Bad = Bad) → ℕ = Takes\n\n'
+        'extern Good → ℕ = Good unfolds to Takes(Uses)\n\n'
+        'theorem plain: Good = Good\n',
+        (isNamed, unfolds) => {
+          if (unfolds('Bad')) 'Bad',
+          if (unfolds('Bad') && isNamed('Bad')) 'Uses',
+          if (!isNamed('Good') || unfolds('Bad') && isNamed('Bad')) 'Good',
+        },
+      );
+      expect(outcome.ok, isTrue, reason: outcome.source);
+      expect(outcome.source, contains('= Good unfolds to Takes(Uses)'));
+      expect(outcome.source, isNot(contains('= Bad unfolds')));
+    });
+
+    test('what an import that starts over had settled stays so (0.155.0)', () {
+      // As `AlgebraicGeometry.Modules.Sheaf`, which starts over with more of its
+      // definitions as externs: `Apart`'s unfolding fails for a reason of its
+      // own, `OnD`'s may fail for the definition `D` it mentions.
+      String source(String d) =>
+          'extern Apart → ℕ = Apart unfolds to 1\n\n'
+          '$d\n\n'
+          'extern OnD → ℕ = OnD unfolds to D(1)\n\n'
+          'theorem plain: Apart = Apart\n';
+      // Lean.D as a definition, and as the extern it becomes.
+      final first = asImported(source('definition D(n: ℕ) → ℕ: n'));
+      final second = asImported(source('extern D(n: ℕ) → ℕ = Lean.D'));
+      // The unfoldings each module checked has, after starting over.
+      final after = <Set<String>>[];
+      var startedOver = false;
+      final outcome = checkDroppingMismatches(
+        first,
+        (m) {
+          final unfolding = {
+            for (final e in m.externs)
+              if (e.value != null) e.ref.name,
+          };
+          if (startedOver) after.add(unfolding);
+          final outcome = importAndCheck(m);
+          return ImportOutcome(
+            outcome.source,
+            outcome.imported,
+            {
+              ...outcome.mismatches,
+              ...unfolding,
+              for (final d in m.definitions) d.ref.name,
+            }.toList(),
+            outcome.diagnostics,
+            outcome.compilation,
+          );
+        },
+        bulk: true,
+        reconvert: (opaque) {
+          expect(opaque, {'Lean.D'});
+          startedOver = true;
+          return second;
+        },
+      );
+      expect(outcome.ok, isTrue, reason: outcome.source);
+      expect(after.first, {'OnD'});
+      expect(after.last, isEmpty);
+    });
+
     test('nothing is named where all reads back', () {
       final outcome = checkDroppingMismatches(
         asImported('$header$plain'),

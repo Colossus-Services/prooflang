@@ -33,12 +33,12 @@ void main() {
     'Mathlib.CategoryTheory.Monoidal.Opposite': (theorems: 94, definitions: 1),
     'Mathlib.CategoryTheory.Monoidal.Rigid.Basic': (
       theorems: 44,
-      definitions: 16,
+      definitions: 17,
     ),
-    // 35 refused. 140 before 0.152.0, 142 before 0.154.0.
+    // 32 refused. 140 before 0.152.0, 142 before 0.154.0, 145 before 0.155.0.
     'Mathlib.CategoryTheory.Sites.Hypercover.Zero': (
-      theorems: 145,
-      definitions: 11,
+      theorems: 148,
+      definitions: 12,
     ),
     // 7 refused. 70 before 0.152.0, 72 before 0.154.0.
     'Mathlib.CategoryTheory.Sites.IsSheafFor': (theorems: 73, definitions: 14),

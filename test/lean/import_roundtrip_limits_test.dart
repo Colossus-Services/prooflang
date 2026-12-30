@@ -68,10 +68,10 @@ void main() {
       theorems: 86,
       definitions: 2,
     ),
-    // 7 refused. 104 before 0.151.0.
+    // 4 refused. 104 before 0.151.0, 130 before 0.155.0.
     'Mathlib.CategoryTheory.Monoidal.Braided.Basic': (
-      theorems: 130,
-      definitions: 5,
+      theorems: 133,
+      definitions: 6,
     ),
     // 1 refused. 38 before 0.151.0.
     'Mathlib.CategoryTheory.Preadditive.AdditiveFunctor': (
