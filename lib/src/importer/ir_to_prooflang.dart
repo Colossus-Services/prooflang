@@ -1465,22 +1465,36 @@ final class ImportPrinter {
   /// [head]'s parameter [i]'s type at [args] (its earlier parameters given
   /// their values), β-reduced; null when its declared type has no such
   /// parameter. For [_argument].
+  ///
+  /// The arguments are put in at once, in the parameter's type alone (since
+  /// 0.152.0): one after the other, each rebuilt the types of all the
+  /// parameters after it, for every argument of a long application.
   IrTerm? _parameterTypeAt(
     IrConst head,
     List<IrTerm> args,
     int i,
     _Scope scope,
   ) {
-    var type = scope.typeAtUse(head) ?? Prelude.byRef(head.ref)?.type;
-    for (var k = 0; k < i; k++) {
+    final declared = scope.typeAtUse(head) ?? Prelude.byRef(head.ref)?.type;
+    if (declared == null) return null;
+    // The type of [head] at the first arguments, without its Πs so far. It is
+    // still under those of the arguments from [putIn] on.
+    var type = declared;
+    var putIn = 0;
+    for (var k = 0; ; k++) {
       // A family at an argument is a Π once reduced, as in [_ascribed].
-      if (type != null && type is! IrPi) type = betaReduce(type);
+      if (type is! IrPi) {
+        type = betaReduce(instantiateTelescope(type, args.sublist(putIn, k)));
+        putIn = k;
+      }
       if (type is! IrPi) return null;
-      type = instantiate(type.body, args[k]);
+      if (k == i) {
+        return betaReduce(
+          instantiateTelescope(type.binder.type, args.sublist(putIn, k)),
+        );
+      }
+      type = type.body;
     }
-    if (type != null && type is! IrPi) type = betaReduce(type);
-    if (type is! IrPi) return null;
-    return betaReduce(type.binder.type);
   }
 
   /// Whether [type] (a parameter's, under the [infos] of the parameters

@@ -40,6 +40,9 @@ complexes, and triangulated categories.
 - **A declaration takes at most a million characters.** A few, which read back only
   with every implicit argument named, take more, and Lean does not check them
   within its time limit (`PreOneHypercover.isoMk_aux`). They are refused.
+- **Modules with long statements import faster:** `Hypercover.One` in half the
+  time. The importer put a function's arguments into the types of all its
+  parameters again for each argument.
 - **106 of the 1222 earlier imports are written differently**, and no theorem is
   lost in any module.
 - **3613 declarations of the 1422 modules are refused.** In the 1222 earlier

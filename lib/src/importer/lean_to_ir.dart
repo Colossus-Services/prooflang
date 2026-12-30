@@ -1528,7 +1528,7 @@ final class LeanToIr {
   /// [_builtFromArguments] and [_refuseOperatorInstance].
   bool _isInstanceLike(int index, _Scope s) {
     if (s.isInstance(index)) return true;
-    var type = s.typeOf(index);
+    var type = s.unshiftedTypeOf(index);
     while (type is IrPi) {
       type = type.body;
     }
@@ -6403,6 +6403,12 @@ final class _Scope {
   /// ([LeanToIr._builtFromArguments]).
   final List<bool> _instances;
 
+  /// What [typeOf] gave, by index (since 0.152.0): the checks of one
+  /// application's instance arguments ask for the type of every binder, once
+  /// for each argument, and shifting a long type builds it again. Emptied by
+  /// [push], after which an index means another binder.
+  final Map<int, IrTerm> _typesCache = {};
+
   _Scope([List<String>? names, List<IrTerm>? types, List<bool>? instances])
     : _names = names ?? [],
       _types = types ?? [],
@@ -6421,8 +6427,16 @@ final class _Scope {
 
   /// The type of bound variable [index], valid in the current scope (shifted
   /// so its own loose indices still point at the right binders).
-  IrTerm typeOf(int index) =>
-      shiftLooseBVars(_types[_types.length - 1 - index], index + 1);
+  IrTerm typeOf(int index) => _typesCache[index] ??= shiftLooseBVars(
+    _types[_types.length - 1 - index],
+    index + 1,
+  );
+
+  /// The type of bound variable [index] as it was where the variable was
+  /// bound: its loose indices do not count from here. Cheaper than [typeOf],
+  /// for what they do not change, as which constant is its head
+  /// ([LeanToIr._isInstanceLike]).
+  IrTerm unshiftedTypeOf(int index) => _types[_types.length - 1 - index];
 
   String _fresh(String lean) {
     var n = LeanToIr._binderName(lean);
@@ -6438,6 +6452,7 @@ final class _Scope {
     _names.add(n);
     _types.add(type);
     _instances.add(instance);
+    _typesCache.clear();
     return n;
   }
 
