@@ -1498,6 +1498,9 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `GroupCohomology.LowDegree`, 63, `GroupHomology.LowDegree`, 61), on open parts of
   a scheme (`AlgebraicGeometry.Restrict`, 42) and on pullbacks of schemes
   (`AlgebraicGeometry.Pullbacks`, 60) do not read back with the same meaning
+- `AlgebraicGeometry.Modules.Sheaf` takes 15 minutes or more on CI, where its
+  round trip has a limit of 25, though under 3 alone on a faster machine: why it is
+  so much slower there is not known
 - a point of the preimage of an open set (`x ∈ (Opens.map f).obj U`) is not read as
   one that `f` maps into it, nor the preimage under a composition as that of a
   preimage
