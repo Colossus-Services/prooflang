@@ -5,189 +5,79 @@
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
+import 'package:collection/collection.dart';
 
-import '../diagnostics/diagnostic.dart';
 import '../diagnostics/diagnostic_renderer.dart';
 import '../importer/differing_implicits.dart';
 import '../importer/ir_to_prooflang.dart';
 import '../importer/lean_export.dart';
 import '../importer/lean_exporter_runner.dart';
 import '../importer/lean_to_ir.dart';
-import '../importer/order_type_check.dart';
-import '../ir/ir_canonical.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_ops.dart';
 import '../ir/ir_term.dart';
 import '../lean/lean_project.dart';
 import '../lean/toolchain.dart';
-import '../semantics/compilation.dart';
-import '../semantics/project.dart';
 import '../syntax/lexer.dart';
+import 'import_self_check.dart';
 import 'lean_commands.dart';
 
-/// The result of an import, before it is written: the ProofLang source and
-/// how the self-check went.
-final class ImportOutcome {
-  final String source;
-  final ImportedModule imported;
+// What an import is checked with, for those who settle one.
+export 'import_self_check.dart' show ImportOutcome, importAndCheck;
 
-  /// Declarations whose re-elaborated hash differs from the imported one:
-  /// an importer bug, never shipped silently.
-  final List<String> mismatches;
-
-  /// Diagnostics from re-elaborating the printed source.
-  final List<Diagnostic> diagnostics;
-
-  /// The printed source, re-elaborated (since 0.58.0: `find --lean`
-  /// searches its theorems).
-  final Compilation compilation;
-
-  ImportOutcome(
-    this.source,
-    this.imported,
-    this.mismatches,
-    this.diagnostics,
-    this.compilation,
-  );
-
-  bool get ok =>
-      mismatches.isEmpty &&
-      !diagnostics.any((d) => d.isError) &&
-      imported.theorems.isNotEmpty;
-}
-
-/// Converts an export, prints it, and checks the printed ProofLang: it is
-/// parsed and elaborated again, and every declaration's semantic hash must
-/// equal the hash computed from Lean's `Expr` — so the file means exactly
-/// what the Lean declarations state.
-ImportOutcome importAndCheck(
+/// [imported] checked and, for a bulk import, settled
+/// ([checkDroppingMismatches]), ready to be written, headed by the lines
+/// [commentOf] gives: what `import-lean` writes and `find --lean` searches.
+///
+/// The rounds do anew only what changed between them ([ImportChecker], since
+/// 0.156.0); what they end with is then checked whole, once more, from what is
+/// written alone. Should that not agree, everything is settled again with each
+/// round whole, as before.
+ImportOutcome checkedImport(
   ImportedModule imported, {
-  List<String> comment = const [],
+  required bool bulk,
+  ImportedModule Function(Set<String> opaque)? reconvert,
+  List<String> Function(ImportedModule imported) commentOf = _noComment,
 }) {
-  final source = const ImportPrinter().print(imported, comment: comment);
-  final path = 'import/${imported.module.split('.').join('/')}.prooflang';
-  final c = Compilation.run(
-    MemorySourceProvider({path: source}),
-    root: 'import',
-    config: null,
-    entryPaths: [path],
-  );
-  final mismatches = <String>[];
-  final unfoldingHasher = _unfoldingHasher(c.environment.projection);
-  final elaborated = c.elaboration.modules
-      .where((m) => m.name == imported.module)
-      .firstOrNull;
-  // Each declaration as re-elaborated, for the comparisons beyond its hash.
-  final elaboratedByName = <String, IrDecl>{
-    for (final d in elaborated?.decls ?? const <IrDecl>[]) d.ref.name: d,
-  };
-  final orderTypes = OrderTypeCheck(
-    hasher: SemanticHasher(
-      c.environment.identity,
-      projectionOf: c.environment.projection,
-    ),
-    reducible: imported.reducible,
-    unfoldingOf: c.environment.anyUnfolding,
-  );
-  final abstractedProofs = {
-    for (final e in imported.externs)
-      if (e.leanName.contains('._proof_')) e.ref.name: e,
-  };
-  // Whether the theorem [d] and what it was read back as differ only in which
-  // proof Lean set apart stands for a proposition (since 0.154.0). A theorem
-  // only: an extern taken so settles in a form that what mentions it may not
-  // read back in, where naming its implicit arguments gives it the same proofs
-  // (`Multiequalizer` lost 36 theorems so).
-  bool sameButForProofs(IrDecl d, IrDecl? read) {
-    if (abstractedProofs.isEmpty || d is! IrTheorem || read is! IrTheorem) {
-      return false;
-    }
-    final stated = _withoutProofs(d, abstractedProofs);
-    final readBack = _withoutProofs(read, abstractedProofs);
-    return unfoldingHasher.hashDecl(stated) ==
-            unfoldingHasher.hashDecl(readBack) &&
-        !orderTypes.declsDiffer(stated, readBack);
+  ImportOutcome whole(ImportedModule m) =>
+      importAndCheck(m, comment: commentOf(m));
+  // In a function of its own, so that what the checker keeps is free by the
+  // last check.
+  ({ImportOutcome? whole, ImportedModule imported, List<String> mismatches})
+  settled() {
+    final checker = ImportChecker(commentOf: commentOf);
+    final outcome = checkDroppingMismatches(
+      imported,
+      checker.check,
+      bulk: bulk,
+      reconvert: reconvert,
+      printer: checker.printer,
+    );
+    return (
+      whole: outcome.isWhole ? outcome : null,
+      imported: outcome.imported,
+      mismatches: outcome.mismatches,
+    );
   }
 
-  for (final d in [
-    ...imported.externs,
-    ...imported.definitions,
-    ...imported.theorems,
-  ]) {
-    final read = elaboratedByName[d.ref.name];
-    final again = elaborated?.hashes[ConstRef(imported.module, d.ref.name)];
-    if (again == imported.hashes[d.ref]) {
-      // The same meaning but for the type an order relation compares at
-      // (since 0.125.0), which the semantic hash leaves out.
-      if (read != null && orderTypes.declsDiffer(d, read)) {
-        mismatches.add(d.ref.name);
-        continue;
-      }
-    } else if (!sameButForProofs(d, read)) {
-      mismatches.add(d.ref.name);
-      continue;
-    }
-    if (d case IrExtern(value: final value?)) {
-      // An extern's hash leaves its unfolding out (since 0.65.0), so the
-      // unfolding is compared on its own.
-      final elaboratedValue = read is IrExtern ? read.value : null;
-      if (elaboratedValue == null ||
-          unfoldingHasher.hashTerm(elaboratedValue) !=
-              unfoldingHasher.hashTerm(value) ||
-          orderTypes.termsDiffer(value, elaboratedValue)) {
-        mismatches.add(d.ref.name);
-      }
-    }
-  }
-  return ImportOutcome(source, imported, mismatches, c.diagnostics, c);
+  final result = settled();
+  if (result.whole case final outcome?) return outcome;
+  final confirmed = whole(result.imported);
+  return const ListEquality<String>().equals(
+        confirmed.mismatches,
+        result.mismatches,
+      )
+      ? confirmed
+      : checkDroppingMismatches(
+          imported,
+          whole,
+          bulk: bulk,
+          reconvert: reconvert,
+        );
 }
 
-/// [term] with each proof among [proofs], the names of those Lean set apart
-/// (`f._proof_1`), left out with its arguments (`_`): a hidden argument may be
-/// read back as another proof of the same proposition, and any two are equal in
-/// Lean. The proposition is told by the rest of the term. One read back with an
-/// argument still to fill, but for the instances search finds, stays: Lean could
-/// not fill it either (`ComposableArrows.Precomp.map_succ_succ`). For
-/// [_withoutProofs].
-IrTerm _termWithoutProofs(IrTerm term, Map<String, IrExtern> proofs) =>
-    transformTerm(term, (part, _) {
-      final (head, args) = appSpine(part);
-      final proof = head is IrConst ? proofs[head.ref.name] : null;
-      if (proof == null || args.length > proof.params.length) return null;
-      for (final (i, a) in args.indexed) {
-        if (a is IrHole && proof.params[i].kind != ContextKind.instance) {
-          return null;
-        }
-      }
-      return const IrHole();
-    });
-
-/// The theorem [t] as [_termWithoutProofs] leaves its statement, to compare it
-/// with what it was read back as. For [importAndCheck].
-IrTheorem _withoutProofs(IrTheorem t, Map<String, IrExtern> proofs) =>
-    IrTheorem(
-      t.ref,
-      context: [
-        for (final e in t.context)
-          IrContextEntry(
-            e.binder.withType(_termWithoutProofs(e.binder.type, proofs)),
-            e.kind,
-          ),
-      ],
-      statement: _termWithoutProofs(t.statement, proofs),
-    );
-
-/// Compares an imported extern's unfolding with the one its printed form
-/// elaborates to, for [importAndCheck]: both mention the same module's
-/// constants, so a constant's qualified name identifies it. A projection
-/// at its constructor hashes as its field (since 0.85.0), by the printed
-/// module's projection externs ([projectionOf]), as the declarations'
-/// hashes do on both sides.
-SemanticHasher _unfoldingHasher(ProjectionLookup projectionOf) =>
-    SemanticHasher(_qualifiedName, projectionOf: projectionOf);
-
-/// A constant's identity for [_unfoldingHasher].
-String _qualifiedName(ConstRef ref) => ref.qualified;
+/// The heading of an import not to be written. For [checkedImport].
+List<String> _noComment(ImportedModule _) => const [];
 
 /// [check] of [imported], then, for a bulk import, again without the
 /// declarations whose printed form did not mean what was imported (and
@@ -207,6 +97,9 @@ String _qualifiedName(ConstRef ref) => ref.qualified;
 /// the externs whose unfolding does not read back for a reason of its own, and
 /// [named] those of the declarations that read back only with their implicit
 /// arguments named. `AlgebraicGeometry.Modules.Sheaf` starts over three times.
+///
+/// [printer] tells which declarations have no spelling: the one [check] prints
+/// with, where that keeps what it printed ([ImportChecker]).
 ImportOutcome checkDroppingMismatches(
   ImportedModule imported,
   ImportOutcome Function(ImportedModule) check, {
@@ -215,6 +108,7 @@ ImportOutcome checkDroppingMismatches(
   Set<String> opaque = const {},
   Set<String> faulty = const {},
   Set<String> named = const {},
+  ImportPrinter printer = const ImportPrinter(),
 }) {
   var current = imported;
   // An extern whose unfolding has no ProofLang spelling, or does not read
@@ -229,7 +123,7 @@ ImportOutcome checkDroppingMismatches(
     return transparent.isEmpty ? of : of.withoutUnfoldings(transparent);
   }
 
-  current = opaqueWhere(const ImportPrinter().unprintable(current).keys);
+  current = opaqueWhere(printer.unprintable(current).keys);
   // The Lean names of the externs that lost their unfolding for a reason of
   // their own: [faulty], and those found below.
   final foundFaulty = {...faulty};
@@ -245,7 +139,7 @@ ImportOutcome checkDroppingMismatches(
         if (named.contains(current.origins[d.ref])) d.ref.name: null,
     });
     // One may have lost its spelling so, by what another names.
-    final unprintable = const ImportPrinter().unprintable(again).keys.toSet();
+    final unprintable = printer.unprintable(again).keys.toSet();
     current = current.statingImplicits(
       {...again.statedImplicits}
         ..removeWhere((name, _) => unprintable.contains(name)),
@@ -254,7 +148,7 @@ ImportOutcome checkDroppingMismatches(
   // A bulk import first drops what has no ProofLang spelling (since
   // 0.61.0; before, one such declaration left nothing written), with why.
   if (bulk) {
-    final unprintable = const ImportPrinter().unprintable(current);
+    final unprintable = printer.unprintable(current);
     final byReason = <String, Set<String>>{};
     for (final MapEntry(key: name, value: why) in unprintable.entries) {
       (byReason[why] ??= {}).add(name);
@@ -298,6 +192,7 @@ ImportOutcome checkDroppingMismatches(
         for (final d in current.definitions)
           if (_isNamedWhole(current, d.ref.name)) ?current.origins[d.ref],
       }.difference(changed),
+      printer: printer,
     );
   }
 
@@ -328,7 +223,7 @@ ImportOutcome checkDroppingMismatches(
       ...current.statedImplicits,
       for (final name in more) name: null,
     });
-    final unprintable = const ImportPrinter().unprintable(trial).keys;
+    final unprintable = printer.unprintable(trial).keys;
     final kept = {...trial.statedImplicits}
       ..removeWhere((name, _) => unprintable.contains(name));
     final stated = current.statingImplicits(kept);
@@ -384,7 +279,7 @@ ImportOutcome checkDroppingMismatches(
   final proofs = current.proofExterns.intersection(outcome.mismatches.toSet());
   if (proofs.isNotEmpty) {
     current = current.leavingProofs(proofs);
-    current = opaqueWhere(const ImportPrinter().unprintable(current).keys);
+    current = opaqueWhere(printer.unprintable(current).keys);
     outcome = checkExterns(current);
   }
   // Mismatched transparent externs then lose their unfoldings (an
@@ -448,7 +343,7 @@ ImportOutcome checkDroppingMismatches(
         final left = before
             .leavingProofs(proofs, within: citing.difference(byLaws))
             .leavingProofs(proofs, within: byLaws, lawsOnly: true);
-        return opaqueWhere(const ImportPrinter().unprintable(left).keys, left);
+        return opaqueWhere(printer.unprintable(left).keys, left);
       }
 
       current = leaving();
@@ -473,6 +368,7 @@ ImportOutcome checkDroppingMismatches(
         current.withoutTheorems(),
         outcome,
         checkExterns,
+        printer,
       );
       if (stated.isNotEmpty) {
         current = current.statingImplicits({
@@ -533,7 +429,7 @@ ImportOutcome checkDroppingMismatches(
   // Then those that read back once their implicit arguments are named
   // (since 0.140.0), before a definition loses its body or one is dropped.
   if (outcome.mismatches.isNotEmpty) {
-    final stated = _statedImplicits(current, outcome, check);
+    final stated = _statedImplicits(current, outcome, check, printer);
     if (stated.isNotEmpty) {
       current = current.statingImplicits({
         ...current.statedImplicits,
@@ -794,6 +690,7 @@ Map<String, Set<ConstRef>?> _statedImplicits(
   ImportedModule module,
   ImportOutcome outcome,
   ImportOutcome Function(ImportedModule) check,
+  ImportPrinter printer,
 ) {
   final decls = <String, IrDecl>{
     for (final d in [...module.definitions, ...module.theorems]) d.ref.name: d,
@@ -806,7 +703,7 @@ Map<String, Set<ConstRef>?> _statedImplicits(
       ...module.statedImplicits,
       ...stated,
     }, only: mismatched);
-    final unprintable = const ImportPrinter().unprintable(trial).keys.toSet();
+    final unprintable = printer.unprintable(trial).keys.toSet();
     if (unprintable.isNotEmpty) {
       trial = trial.without(unprintable, 'it has no ProofLang spelling');
     }
@@ -949,26 +846,23 @@ final class ImportLeanCommand extends Command<bool> {
       return false;
     }
 
-    ImportOutcome check(ImportedModule m) => importAndCheck(
-      m,
-      comment: [
-        'Imported by `prooflang import-lean` from the Lean module '
-            '${rest.single}:',
-        for (final MapEntry(:key, :value) in m.origins.entries)
-          '  ${key.name} ← $value',
-        'Mathlib ${LeanToolchain.mathlibRev}. Statements are converted from '
-            "Lean's elaborated terms; proofs cite the originals.",
-      ],
-    );
+    List<String> commentOf(ImportedModule m) => [
+      'Imported by `prooflang import-lean` from the Lean module '
+          '${rest.single}:',
+      for (final MapEntry(:key, :value) in m.origins.entries)
+        '  ${key.name} ← $value',
+      'Mathlib ${LeanToolchain.mathlibRev}. Statements are converted from '
+          "Lean's elaborated terms; proofs cite the originals.",
+    ];
 
     ImportOutcome outcome;
     try {
       // A bulk import keeps what checks: the declarations whose printed form
       // does not mean what was imported (and their dependents) are dropped
       // and reported, and the rest is checked again.
-      outcome = checkDroppingMismatches(
+      outcome = checkedImport(
         imported,
-        check,
+        commentOf: commentOf,
         bulk: all,
         reconvert: (opaque) => LeanToIr(
           export,

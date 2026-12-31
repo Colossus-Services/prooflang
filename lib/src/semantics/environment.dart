@@ -4,7 +4,9 @@
 
 import '../ir/ir_decl.dart';
 import '../ir/ir_ops.dart';
+import '../ir/ir_same.dart';
 import '../ir/ir_term.dart';
+import '../ir/recorded_answers.dart';
 import '../source/source_file.dart';
 import '../std/prelude.dart';
 
@@ -57,6 +59,39 @@ final class ConstInfo {
   });
 }
 
+/// What a declaration can ask an [Environment] of a constant or a name while it
+/// is elaborated, hashed or compared (since 0.156.0), as its
+/// [Environment.recorder] writes it down. Never of a prelude constant, which is
+/// what it is.
+enum EnvironmentQuestion {
+  /// The constant a module's name stands for: null while it is not declared.
+  named,
+
+  /// Whether a declaration's elaboration failed.
+  poisoned,
+
+  /// A constant's kind and type.
+  signature,
+
+  /// An extern but for its unfolding and what it projects.
+  externSignature,
+
+  /// What it projects.
+  projection,
+
+  /// What an extern unfolds to.
+  unfolding,
+
+  /// What a definition unfolds to.
+  definitionUnfolding,
+
+  /// Its semantic hash.
+  hash,
+
+  /// The extern of a Lean name.
+  siblingNamed,
+}
+
 /// Every declaration elaborated so far, across modules, plus the prelude.
 /// Modules are elaborated in dependency order, so when a module is
 /// elaborated the environment already holds everything it can import.
@@ -84,9 +119,82 @@ final class Environment {
   /// Declarations whose elaboration failed. References to them are not
   /// reported again (the declaration already has an error), they just make
   /// the referencing declaration fail quietly.
-  final Set<ConstRef> poisoned = {};
+  final Set<ConstRef> _poisoned = {};
 
-  ConstInfo? operator [](ConstRef ref) => _consts[ref];
+  /// Whether [ref]'s elaboration failed.
+  bool isPoisoned(ConstRef ref) =>
+      _noted(EnvironmentQuestion.poisoned, ref, _poisoned.contains(ref));
+
+  /// Writes down what is asked of the environment while a declaration is
+  /// elaborated, to tell later whether that would go the same (since 0.156.0,
+  /// `ElaborationMemory`). Null outside an import's checks.
+  ///
+  /// Each method below that answers of a constant notes it by [_noted]. Those
+  /// that do not say so ([exportsOf], [coercions], [constructorOwners]) are of
+  /// declarations no import has.
+  AnswerRecorder? recorder;
+
+  /// [answer], noted as the one to [question] of [ref]. For [recorder].
+  T _noted<T>(EnvironmentQuestion question, ConstRef ref, T answer) {
+    final recorder = this.recorder;
+    if (recorder != null && !ref.isStd) recorder.note(question, ref, answer);
+    return answer;
+  }
+
+  /// Notes that [name] of [module] stood for [ref] (null: for nothing yet),
+  /// which the elaborator keeps on its own. For [recorder].
+  void noteNamed(String module, String name, ConstRef? ref) =>
+      recorder?.note(EnvironmentQuestion.named, (module, name), ref);
+
+  /// Whether every one of [answers] is what this environment answers now, so
+  /// that what was made of a declaration with them would be made again.
+  /// Nothing is noted meanwhile.
+  bool stillAnswers(List<RecordedAnswer> answers) {
+    assert(recorder?.isRecording != true, 'asks of its own would be noted');
+    return answers.every((a) => a.holds(_answerTo(a), _sameAnswer));
+  }
+
+  /// What this environment answers now to what [asked] was the answer to. For
+  /// [stillAnswers].
+  Object? _answerTo(RecordedAnswer asked) {
+    if (asked.question == EnvironmentQuestion.named) {
+      final (module, name) = asked.subject as (String, String);
+      return _modules[module]?[name];
+    }
+    if (asked.question == EnvironmentQuestion.siblingNamed) {
+      return _externsByLeanNameCache[asked.subject];
+    }
+    final ref = asked.subject as ConstRef;
+    return switch (asked.question as EnvironmentQuestion) {
+      EnvironmentQuestion.poisoned => isPoisoned(ref),
+      EnvironmentQuestion.signature => this[ref],
+      EnvironmentQuestion.externSignature => extern(ref),
+      EnvironmentQuestion.projection => projection(ref),
+      EnvironmentQuestion.unfolding => unfolding(ref),
+      EnvironmentQuestion.definitionUnfolding => definitionUnfolding(ref),
+      EnvironmentQuestion.hash => hashes[ref],
+      EnvironmentQuestion.named ||
+      EnvironmentQuestion.siblingNamed => throw StateError('answered above'),
+    };
+  }
+
+  /// Whether two answers to one question are the same. An information asked
+  /// for its kind and type is compared by those alone, and an extern without
+  /// its unfolding, which is a question of its own: many lose theirs while an
+  /// import is settled. For [stillAnswers].
+  static bool _sameAnswer(Object? a, Object? b) => switch ((a, b)) {
+    (final ConstInfo a, final ConstInfo b) =>
+      a.kind == b.kind && sameTerm(a.type, b.type),
+    (final IrExtern a, final IrExtern b) => sameExternSignature(a, b),
+    (final IrTerm a, final IrTerm b) => sameTerm(a, b),
+    _ => a == b,
+  };
+
+  /// [ref]'s kind and type, and its declaration, for one that is no extern or
+  /// definition of an import: what an import's declaration asks of another
+  /// one's has a method below.
+  ConstInfo? operator [](ConstRef ref) =>
+      _noted(EnvironmentQuestion.signature, ref, _consts[ref]);
 
   /// Each module's externs by Lean name, filled as they are added
   /// ([add]), for [siblingNamed]: the unifier asks at failed attempts, too
@@ -97,8 +205,14 @@ final class Environment {
 
   /// The extern of Lean name [leanName] that [beside]'s module declares, or
   /// null (since 0.144.0): the unifier's `siblingNamed`.
-  ConstRef? siblingNamed(ConstRef beside, String leanName) =>
-      _externsByLeanNameCache[(beside.module, leanName)];
+  ConstRef? siblingNamed(ConstRef beside, String leanName) {
+    final key = (beside.module, leanName);
+    final sibling = _externsByLeanNameCache[key];
+    if (!beside.isStd) {
+      recorder?.note(EnvironmentQuestion.siblingNamed, key, sibling);
+    }
+    return sibling;
+  }
 
   void add(ConstInfo info) {
     if (info.decl case IrExtern(:final leanName)) {
@@ -123,8 +237,8 @@ final class Environment {
   void alias(String name, ConstRef ref) =>
       (_modules[ref.module] ??= {})[name] = ref;
 
-  void poison(ConstRef ref, SourceSpan span) {
-    poisoned.add(ref);
+  void poison(ConstRef ref) {
+    _poisoned.add(ref);
     (_modules[ref.module] ??= {})[ref.name] = ref;
   }
 
@@ -137,7 +251,7 @@ final class Environment {
   /// Leading implicit or instance parameters of [ref]'s type, which display
   /// printers hide (see `IrPrinter.implicitArity`).
   int implicitArity(ConstRef ref) {
-    var type = _consts[ref]?.type;
+    var type = this[ref]?.type;
     var n = 0;
     while (type is IrPi && type.binder.info != BinderInfo.explicit) {
       n++;
@@ -147,12 +261,19 @@ final class Environment {
   }
 
   IrStructure? structure(ConstRef ref) {
-    final d = _consts[ref]?.decl;
+    // Whether it is one is told by its kind; an import declares none.
+    final d = this[ref]?.decl;
     return d is IrStructure ? d : null;
   }
 
-  /// The extern declaration behind [ref], if it is one.
-  IrExtern? extern(ConstRef ref) {
+  /// The extern declaration behind [ref], if it is one: for its signature. What
+  /// it unfolds to is asked of [unfolding] and what it projects of
+  /// [projection], since [recorder] notes them apart.
+  IrExtern? extern(ConstRef ref) =>
+      _noted(EnvironmentQuestion.externSignature, ref, _extern(ref));
+
+  /// [extern], noted by its callers as the question they answer.
+  IrExtern? _extern(ConstRef ref) {
     final d = _consts[ref]?.decl;
     return d is IrExtern ? d : null;
   }
@@ -170,10 +291,13 @@ final class Environment {
   /// reducible transparency, instance search too.
   IrTerm? unfolding(ConstRef ref) {
     if (ref.isStd) return Prelude.byRef(ref)?.unfolding;
-    final e = extern(ref);
+    final e = _extern(ref);
     final value = e?.value;
-    if (e == null || value == null) return null;
-    return _closed(ref, e.params, value);
+    return _noted(
+      EnvironmentQuestion.unfolding,
+      ref,
+      e == null || value == null ? null : _closed(ref, e.params, value),
+    );
   }
 
   /// [ref]'s Lean name: an extern's, or a prelude entry's (since 0.87.0,
@@ -187,13 +311,18 @@ final class Environment {
   /// ([IrExternProjection.structureParams]); null for any other constant. The
   /// elaborator's unifier reduces it at its constructor.
   ProjectionInfo? projection(ConstRef ref) {
-    final e = extern(ref);
+    final e = _extern(ref);
     final p = e?.projection;
-    if (e == null || p == null) return null;
-    return (
-      constructor: p.constructor,
-      params: p.structureParams(e.params.length),
-      field: p.field,
+    return _noted(
+      EnvironmentQuestion.projection,
+      ref,
+      e == null || p == null
+          ? null
+          : (
+              constructor: p.constructor,
+              params: p.structureParams(e.params.length),
+              field: p.field,
+            ),
     );
   }
 
@@ -211,6 +340,16 @@ final class Environment {
   /// A prelude entry's own ([StdEntry.definition], since 0.136.0) likewise.
   IrTerm? definitionUnfolding(ConstRef ref) {
     if (ref.isStd) return Prelude.byRef(ref)?.definition;
+    return _noted(
+      EnvironmentQuestion.definitionUnfolding,
+      ref,
+      _definitionUnfolding(ref),
+    );
+  }
+
+  /// [definitionUnfolding] of a constant that is not the prelude's, which notes
+  /// it: what it reads of other constants shows in the result.
+  IrTerm? _definitionUnfolding(ConstRef ref) {
     final d = _consts[ref]?.decl;
     if (d is! IrDefinition || d.recursive || d.mutual) return null;
     if (_opaqueDefinitionsCache.contains(ref)) return null;
@@ -255,5 +394,6 @@ final class Environment {
   /// Identity used by the semantic hasher (`ir_canonical.dart`).
   String identity(ConstRef ref) => ref.isStd
       ? 'std:${ref.name}'
-      : (hashes[ref] ?? 'unhashed:${ref.qualified}');
+      : (_noted(EnvironmentQuestion.hash, ref, hashes[ref]) ??
+            'unhashed:${ref.qualified}');
 }

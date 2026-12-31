@@ -11,7 +11,7 @@ import 'package:test/test.dart';
 
 /// How long a round trip may take without telling how long it took. For
 /// [roundTripSuite].
-const _slow = Duration(minutes: 5);
+const _slow = Duration(minutes: 3);
 
 /// The Lean → ProofLang → Lean round trip (`doc/lean_backend.md` §6) of each
 /// of [modules], whole Mathlib modules by name: every theorem and definition
@@ -28,10 +28,10 @@ const _slow = Duration(minutes: 5);
 /// order but files in parallel, so splitting the suite is what lets CI use
 /// all its cores on it.
 ///
-/// A module may take 30 minutes (15 before 0.155.0): on CI, where four run at
-/// once, the slowest take more than 15, which take under 3 alone on a faster
-/// machine. One that takes over [_slow] prints how long its import and Lean's
-/// check took, so that CI's log tells which are near the limit.
+/// A module may take 15 minutes (30 in 0.155.0, when the slowest took over 20 on
+/// CI, where four run at once). One that takes over [_slow] prints how long its
+/// import and Lean's check took, so that CI's log tells which are near the
+/// limit.
 void roundTripSuite(Map<String, ({int theorems, int definitions})> modules) {
   String? skip;
   try {
@@ -104,7 +104,7 @@ void roundTripSuite(Map<String, ({int theorems, int definitions})> modules) {
             '${(watch.elapsed - imported).inSeconds} s',
           );
         }
-      }, timeout: const Timeout(Duration(minutes: 30)));
+      }, timeout: const Timeout(Duration(minutes: 15)));
     });
   });
 }

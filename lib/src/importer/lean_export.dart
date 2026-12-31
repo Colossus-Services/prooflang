@@ -104,9 +104,27 @@ enum LeanBinderInfo {
 sealed class LeanExpr {
   const LeanExpr();
 
+  /// The term [j] says: its distinct parts, the last the whole, each naming its
+  /// own by their places in the list (since 0.156.0), so that a part that
+  /// occurs again is one object; or a node with its parts written in it.
   static LeanExpr fromJson(Object? j) {
+    if (j case {'k': 'shared', 'terms': final List<Object?> terms}) {
+      final parts = <LeanExpr>[];
+      for (final t in terms) {
+        parts.add(_nodeFromJson(t, (part) => parts[part as int]));
+      }
+      return parts.last;
+    }
+    return _nodeFromJson(j, fromJson);
+  }
+
+  /// The node [j], each of its parts read by [partOf]. For [fromJson].
+  static LeanExpr _nodeFromJson(
+    Object? j,
+    LeanExpr Function(Object? part) partOf,
+  ) {
     final m = j as Map;
-    LeanExpr e(String k) => fromJson(m[k]);
+    LeanExpr e(String k) => partOf(m[k]);
     return switch (m['k']) {
       'bvar' => LeanBVar(m['i'] as int),
       'sort' => LeanSort(LeanLevel.fromJson(m['l'])),

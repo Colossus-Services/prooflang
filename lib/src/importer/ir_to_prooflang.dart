@@ -4,12 +4,16 @@
 
 import 'dart:collection';
 
+import 'package:collection/collection.dart';
+
 import '../ast/ast.dart';
 import '../ast/ast_printer.dart';
 import '../ir/ir_canonical.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_ops.dart';
+import '../ir/ir_same.dart';
 import '../ir/ir_term.dart';
+import '../ir/recorded_answers.dart';
 import '../source/source_file.dart';
 import '../std/prelude.dart';
 import '../syntax/lexer.dart';
@@ -41,7 +45,11 @@ final class ImportPrinter {
   static final SourceFile _origin = SourceFile('<import>', '');
   static final SourceSpan _s = _origin.span(0, 0);
 
-  const ImportPrinter();
+  /// What this printer printed before, to print again only what comes out
+  /// otherwise; null to keep nothing.
+  final PrintedDeclarations? printed;
+
+  const ImportPrinter({this.printed});
 
   /// The most characters a declaration may take (since 0.152.0). Naming every
   /// implicit argument repeats terms inside each other, and a few statements
@@ -58,96 +66,88 @@ final class ImportPrinter {
   /// rather than to one declaration (its name, its Lean imports) is not
   /// tried: no drop would help, so [print] still stops the import there.
   Map<String, String> unprintable(ImportedModule m) {
-    final scopeOf = _scopes(m);
+    final facts = _ModuleFacts(m, printed?._recorder);
     final found = <String, String>{};
-    void attempt(String name, Declaration Function() spell) {
-      try {
-        final length = const AstPrinter().printDeclaration(spell()).length;
-        if (length > maxDeclarationLength) {
-          found[name] = 'it would take over $maxDeclarationLength characters';
-        }
-      } on UnprintableIrError catch (e) {
-        found[name] = e.message;
+    for (final d in <IrDecl>[...m.externs, ...m.definitions, ...m.theorems]) {
+      switch (_printed(d, facts)) {
+        case _Printed(:final unprintable?):
+          found[d.ref.name] = unprintable;
+        case _Printed(:final statedLength)
+            when statedLength > maxDeclarationLength:
+          found[d.ref.name] =
+              'it would take over $maxDeclarationLength characters';
       }
-    }
-
-    for (final e in m.externs) {
-      attempt(e.ref.name, () => _extern(e, scopeOf(e)));
-    }
-    for (final d in m.definitions) {
-      attempt(d.ref.name, () => _definition(d, scopeOf(d)));
-    }
-    for (final t in m.theorems) {
-      attempt(t.ref.name, () {
-        // Its proof only cites the Lean theorem, but may have no spelling.
-        _proof(t);
-        return _theorem(t, scopeOf(t));
-      });
     }
     return found;
   }
 
-  /// A fresh printing scope for each of [m]'s declarations: which parameters
-  /// of its externs and definitions, and of std constants, are non-explicit —
-  /// wherever they are (an instance parameter may follow explicit ones) — and
-  /// whose implicit arguments that declaration names
-  /// ([ImportedModule.statedImplicits]). For [print] and [unprintable].
-  _Scope Function(IrDecl decl) _scopes(ImportedModule m) {
-    final types = <ConstRef, IrTerm>{
-      for (final e in m.externs) e.ref: _pi(e.params, e.type),
-      for (final d in m.definitions) d.ref: _pi(d.params, d.type),
+  /// Each of [m]'s declarations as [print] writes it, a theorem with its proof,
+  /// by name and in the order written (since 0.156.0).
+  Map<String, String> declarationTexts(ImportedModule m) {
+    final facts = _ModuleFacts(m, printed?._recorder);
+    return {
+      for (final d in [...declarationOrder(m), ...m.theorems])
+        d.ref.name: _printed(d, facts).textOrThrow,
     };
-    List<bool> hidden(ConstRef ref) {
-      var t = types[ref] ?? Prelude.byRef(ref)?.type;
-      final mask = <bool>[];
-      while (t is IrPi) {
-        mask.add(t.binder.info != BinderInfo.explicit);
-        t = t.body;
-      }
-      return mask;
-    }
-
-    // Externs' and (since 0.69.0) definitions' types: a definition used
-    // bare (`Bijective(symm)`, `plift`) has implicit parameters nothing
-    // else fixes, as a coercion's.
-    final classes = {
-      for (final e in m.externs)
-        if (e.isClass) e.ref,
-    };
-    final synonyms = {
-      for (final e in m.externs)
-        if (e.value != null && e.type is IrSort && !(e.type as IrSort).isProp)
-          e.ref,
-    };
-    final unfoldings = {
-      for (final e in m.externs) e.ref: ?unfoldingAsFunction(e),
-      for (final d in m.definitions)
-        d.ref: ?definitionAsFunction(
-          d,
-          (ref) => types[ref] ?? Prelude.byRef(ref)?.type,
-        ),
-    };
-    final leanNames = {for (final e in m.externs) e.ref: e.leanName};
-    final levelParams = {for (final e in m.externs) e.ref: e.levelParams};
-    // Which constants' implicit arguments [decl] names: none unless the
-    // self-check asked for it, and then those it told, or (null) all.
-    bool Function(ConstRef) namesImplicits(IrDecl decl) {
-      final stated = m.statedImplicits;
-      if (!stated.containsKey(decl.ref.name)) return (_) => false;
-      return stated[decl.ref.name]?.contains ?? (_) => true;
-    }
-
-    return (decl) => _Scope(
-      hidden,
-      (ref) => types[ref],
-      classes.contains,
-      synonyms.contains,
-      (ref) => unfoldings[ref],
-      (ref) => leanNames[ref] ?? Prelude.byRef(ref)?.leanName,
-      namesImplicits(decl),
-      (ref) => levelParams[ref] ?? const [],
-    );
   }
+
+  /// [d] printed, as [printed] has it or anew. For [unprintable] and
+  /// [declarationTexts].
+  _Printed _printed(IrDecl d, _ModuleFacts facts) {
+    final isStated = facts.module.statedImplicits.containsKey(d.ref.name);
+    final stated = facts.module.statedImplicits[d.ref.name];
+    if (printed?._find(d, facts, isStated: isStated, stated: stated)
+        case final before?) {
+      return before;
+    }
+    facts.recorder?.begin();
+    String? text;
+    String? unprintable;
+    var statedLength = 0;
+    try {
+      // First, as its proof only cites the Lean theorem but may have no
+      // spelling.
+      final proof = d is IrTheorem
+          ? '\n${const AstPrinter().printDeclaration(_proof(d))}'
+          : '';
+      final scope = facts.scopeOf(d);
+      final statement = const AstPrinter().printDeclaration(switch (d) {
+        IrExtern() => _extern(d, scope),
+        IrDefinition() => _definition(d, scope),
+        IrTheorem() => _theorem(d, scope),
+        _ => throw StateError('no declaration of an import: ${d.ref}'),
+      });
+      statedLength = statement.length;
+      text = '$statement$proof';
+    } on UnprintableIrError catch (e) {
+      unprintable = e.message;
+    }
+    final now = _Printed(
+      d,
+      text: text,
+      unprintable: unprintable,
+      statedLength: statedLength,
+      isStated: isStated,
+      stated: stated,
+      answers: facts.recorder?.end() ?? const [],
+    );
+    printed?._keep(now);
+    return now;
+  }
+
+  /// What each extern mentions ([_mentionsOf]), for as long as it is in use: an
+  /// import is put in order at every check, and most of its externs are the
+  /// same objects as at the last (since 0.156.0).
+  static final Expando<Set<ConstRef>> _mentionsCache = Expando();
+
+  /// The constants [e] mentions, its projection clause's constructor (since
+  /// 0.85.0) included. For [declarationOrder].
+  static Set<ConstRef> _mentionsOf(IrExtern e) => _mentionsCache[e] ??= {
+    for (final p in e.params) ...referencedConstants(p.binder.type),
+    ...referencedConstants(e.type),
+    if (e.value case final v?) ...referencedConstants(v),
+    ?e.projection?.constructor,
+  };
 
   /// [m]'s externs and definitions in the order [print] declares them
   /// (since 0.84.0): the definitions in their own order, each extern as
@@ -162,13 +162,8 @@ final class ImportPrinter {
       for (final d in m.definitions) d.ref,
     };
     // The module's own declarations each extern mentions.
-    Set<ConstRef> needs(IrExtern e) => {
-      for (final p in e.params) ...referencedConstants(p.binder.type),
-      ...referencedConstants(e.type),
-      if (e.value case final v?) ...referencedConstants(v),
-      // Its projection clause's constructor (since 0.85.0).
-      ?e.projection?.constructor,
-    }.where((r) => r != e.ref && own.contains(r)).toSet();
+    Set<ConstRef> needs(IrExtern e) =>
+        _mentionsOf(e).where((r) => r != e.ref && own.contains(r)).toSet();
 
     // Kahn's algorithm, linear in the mentions: each extern's count of
     // needs not declared yet, and the externs waiting on each declaration.
@@ -224,30 +219,22 @@ final class ImportPrinter {
 
   /// The ProofLang source of [m], headed by [comment] lines.
   String print(ImportedModule m, {List<String> comment = const []}) {
-    final scope = _scopes(m);
-    final decls = <Declaration>[
-      for (final d in declarationOrder(m))
-        switch (d) {
-          IrExtern() => _extern(d, scope(d)),
-          IrDefinition() => _definition(d, scope(d)),
-          _ => throw StateError('not an extern or a definition: ${d.ref}'),
-        },
-      for (final t in m.theorems) ...[_theorem(t, scope(t)), _proof(t)],
-    ];
-    final ast = AstModule(
+    final facts = _ModuleFacts(m, printed?._recorder);
+    final heading = AstModule(
       _s,
       header: ModuleHeader(_s, _qualified(m.module)),
       imports: [
         for (final l in m.leanImports)
           ImportDecl(_s, _qualified(l), isLean: true),
       ],
-      declarations: decls,
+      declarations: const [],
     );
-    final body = const AstPrinter().printModule(ast);
     return [
       for (final c in comment) '-- $c',
       if (comment.isNotEmpty) '',
-      body,
+      const AstPrinter().printModule(heading),
+      for (final d in [...declarationOrder(m), ...m.theorems])
+        _printed(d, facts).textOrThrow,
     ].join('\n');
   }
 
@@ -2096,6 +2083,236 @@ final class ImportPrinter {
     IrBinaryOp.compose => BinaryOperator.compose,
     IrBinaryOp.prod => BinaryOperator.product,
   };
+}
+
+/// What an [ImportPrinter] printed each declaration as the last times, to print
+/// again only what comes out otherwise (since 0.156.0): an import is printed as
+/// often as it is checked, each time with little changed.
+///
+/// A declaration is printed the same while it is the same, names the same
+/// implicit arguments, and what was looked up of the rest of the module on the
+/// way ([_ModuleFacts]) is.
+final class PrintedDeclarations {
+  /// Each declaration's latest forms, the latest first, by name: at most
+  /// [_kept], as `ElaborationMemory` keeps.
+  final Map<String, List<_Printed>> _formsCache = {};
+
+  static const _kept = 2;
+
+  /// Writes down what is looked up while a declaration is printed.
+  final AnswerRecorder _recorder = AnswerRecorder();
+
+  /// What [d] is printed as in the module of [facts], with the implicit
+  /// arguments [isStated] and [stated] name (`ImportedModule.statedImplicits`),
+  /// or null where that is not known.
+  _Printed? _find(
+    IrDecl d,
+    _ModuleFacts facts, {
+    required bool isStated,
+    required Set<ConstRef>? stated,
+  }) {
+    final latest = _formsCache[d.ref.name];
+    if (latest == null) return null;
+    for (final printed in latest) {
+      if (!printed._isOf(d, isStated: isStated, stated: stated) ||
+          !printed.answers.every(facts.stillHolds)) {
+        continue;
+      }
+      if (!identical(printed, latest.first)) {
+        latest
+          ..remove(printed)
+          ..insert(0, printed);
+      }
+      return printed;
+    }
+    return null;
+  }
+
+  void _keep(_Printed printed) {
+    final latest = _formsCache[printed._declaration.ref.name] ??= [];
+    latest.insert(0, printed);
+    if (latest.length > _kept) latest.removeLast();
+  }
+}
+
+/// One declaration as it was printed. For [PrintedDeclarations].
+final class _Printed {
+  /// The declaration. Replaced by a later object found the same, as
+  /// [RecordedAnswer] replaces its answers.
+  IrDecl _declaration;
+
+  /// Its text, a theorem's with its proof; null when it has no spelling, for
+  /// the reason [unprintable].
+  final String? text;
+  final String? unprintable;
+
+  /// The length of [text] without the proof.
+  final int statedLength;
+
+  /// Whose implicit arguments it names: none's unless [isStated], and then
+  /// those of the constants [stated], or (null) all.
+  final bool isStated;
+  final Set<ConstRef>? stated;
+
+  /// What was looked up of the module on the way.
+  final List<RecordedAnswer> answers;
+
+  _Printed(
+    this._declaration, {
+    required this.text,
+    required this.unprintable,
+    required this.statedLength,
+    required this.isStated,
+    required this.stated,
+    required this.answers,
+  });
+
+  /// [text], or why there is none.
+  String get textOrThrow => text ?? (throw UnprintableIrError(unprintable!));
+
+  /// Whether this is [d] printed with the implicit arguments told so.
+  bool _isOf(
+    IrDecl d, {
+    required bool isStated,
+    required Set<ConstRef>? stated,
+  }) {
+    if (isStated != this.isStated || !_sameConstants(stated, this.stated)) {
+      return false;
+    }
+    if (!sameDecl(d, _declaration)) return false;
+    _declaration = d;
+    return true;
+  }
+
+  static bool _sameConstants(Set<ConstRef>? a, Set<ConstRef>? b) =>
+      identical(a, b) ||
+      (a != null && b != null && a.length == b.length && a.containsAll(b));
+}
+
+/// What the printer looks up of a constant of the module, as
+/// [PrintedDeclarations] writes it down.
+enum _ModuleQuestion { type, isClass, isSynonym, unfolding, leanName, levels }
+
+/// What a declaration's printing reads of the rest of its module: which
+/// parameters of its externs and definitions, and of std constants, are
+/// non-explicit — wherever they are (an instance parameter may follow explicit
+/// ones) — and what they are. Each lookup is noted in [recorder], but for a
+/// prelude constant's. For [ImportPrinter].
+final class _ModuleFacts {
+  final ImportedModule module;
+  final AnswerRecorder? recorder;
+
+  final Map<ConstRef, IrExtern> _externs;
+  final Map<ConstRef, IrDefinition> _definitions;
+
+  /// The types of [module]'s externs and (since 0.69.0) definitions, as Πs over
+  /// their parameters, each made when first asked for. A definition used bare
+  /// (`Bijective(symm)`, `plift`) has implicit parameters nothing else fixes, as
+  /// a coercion's.
+  final Map<ConstRef, IrTerm?> _typesCache = {};
+
+  /// What they unfold to, each made when first asked for.
+  final Map<ConstRef, IrTerm?> _unfoldingsCache = {};
+
+  _ModuleFacts(this.module, this.recorder)
+    : _externs = {for (final e in module.externs) e.ref: e},
+      _definitions = {for (final d in module.definitions) d.ref: d};
+
+  /// [answer], noted as the one to [question] of [ref]. For the lookups below.
+  T _noted<T>(_ModuleQuestion question, ConstRef ref, T answer) {
+    final recorder = this.recorder;
+    if (recorder != null && !ref.isStd) recorder.note(question, ref, answer);
+    return answer;
+  }
+
+  /// Whether [asked] has the same answer in this module. For
+  /// [PrintedDeclarations].
+  bool stillHolds(RecordedAnswer asked) {
+    final ref = asked.subject as ConstRef;
+    return asked.holds(switch (asked.question as _ModuleQuestion) {
+      _ModuleQuestion.type => _type(ref),
+      _ModuleQuestion.isClass => _externs[ref]?.isClass ?? false,
+      _ModuleQuestion.isSynonym => _isSynonym(ref),
+      _ModuleQuestion.unfolding => _unfolding(ref),
+      _ModuleQuestion.leanName => _externs[ref]?.leanName,
+      _ModuleQuestion.levels => _externs[ref]?.levelParams,
+    }, _sameAnswer);
+  }
+
+  /// For [stillHolds].
+  static bool _sameAnswer(Object? a, Object? b) => switch ((a, b)) {
+    (final IrTerm a, final IrTerm b) => sameTerm(a, b),
+    (final List<String> a, final List<String> b) =>
+      const ListEquality<String>().equals(a, b),
+    _ => a == b,
+  };
+
+  /// The type of [ref], unnoted.
+  IrTerm? _type(ConstRef ref) => _typesCache.putIfAbsent(ref, () {
+    if (_externs[ref] case final e?) return ImportPrinter._pi(e.params, e.type);
+    if (_definitions[ref] case final d?) {
+      return ImportPrinter._pi(d.params, d.type);
+    }
+    return null;
+  });
+
+  /// What [ref] unfolds to, unnoted.
+  IrTerm? _unfolding(ConstRef ref) => _unfoldingsCache.putIfAbsent(ref, () {
+    if (_externs[ref] case final e?) return unfoldingAsFunction(e);
+    if (_definitions[ref] case final d?) {
+      return definitionAsFunction(
+        d,
+        (ref) => _type(ref) ?? Prelude.byRef(ref)?.type,
+      );
+    }
+    return null;
+  });
+
+  /// Whether [ref] is a transparent extern whose result is a type, unnoted.
+  bool _isSynonym(ConstRef ref) {
+    final e = _externs[ref];
+    final type = e?.type;
+    return e?.value != null && type is IrSort && !type.isProp;
+  }
+
+  IrTerm? _declaredType(ConstRef ref) =>
+      _noted(_ModuleQuestion.type, ref, _type(ref));
+
+  /// Which parameters of [ref] a call never writes.
+  List<bool> _hiddenParameters(ConstRef ref) {
+    var t = _declaredType(ref) ?? Prelude.byRef(ref)?.type;
+    final mask = <bool>[];
+    while (t is IrPi) {
+      mask.add(t.binder.info != BinderInfo.explicit);
+      t = t.body;
+    }
+    return mask;
+  }
+
+  /// A fresh printing scope for [decl], with the constants whose implicit
+  /// arguments it names ([ImportedModule.statedImplicits]): none unless the
+  /// self-check asked for it, and then those it told, or (null) all.
+  _Scope scopeOf(IrDecl decl) {
+    final stated = module.statedImplicits;
+    final name = decl.ref.name;
+    return _Scope(
+      _hiddenParameters,
+      _declaredType,
+      (ref) =>
+          _noted(_ModuleQuestion.isClass, ref, _externs[ref]?.isClass ?? false),
+      (ref) => _noted(_ModuleQuestion.isSynonym, ref, _isSynonym(ref)),
+      (ref) => _noted(_ModuleQuestion.unfolding, ref, _unfolding(ref)),
+      (ref) =>
+          _noted(_ModuleQuestion.leanName, ref, _externs[ref]?.leanName) ??
+          Prelude.byRef(ref)?.leanName,
+      stated.containsKey(name)
+          ? stated[name]?.contains ?? (_) => true
+          : (_) => false,
+      (ref) =>
+          _noted(_ModuleQuestion.levels, ref, _externs[ref]?.levelParams) ??
+          const [],
+    );
+  }
 }
 
 /// Names and types of the binders in scope (innermost last). Types are

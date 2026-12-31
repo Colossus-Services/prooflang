@@ -1478,6 +1478,17 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - An import that starts over keeps what it had settled of everything that does not
   depend on what changed.
 
+**Done in 0.156.0:**
+- An import checked again prints, elaborates and compares only what may come out
+  otherwise: what each declaration asked of the rest of its module is written
+  down, with the answers. The texts are the same, and what is written is still
+  checked whole.
+- The exporter writes each distinct part of a term once, for less memory.
+- The 2023rd to 2122nd modules, of analysis, topology, measure theory,
+  combinatorics, algebra, number theory, algebraic geometry, order and
+  probability, five of them of `CategoryTheory`: 167368 theorems across 2122
+  modules, 3419 more, and 5445 definitions, 126 more.
+
 **Remaining:**
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
   classes would have to be set another way
@@ -1485,7 +1496,7 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   instance stays opaque: the import cannot tell one that search finds
   (`Submodule.module`, by `IsScalarTower.left`) from one it does not
   (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`)
-- 1130 declarations of the 125 category theory modules are refused, 1050 of them
+- 1185 declarations of the 130 category theory modules are refused, 1105 of them
   as they do not read back with the same meaning. A quarter are in four modules:
   `Monoidal.Grp` (84: the group structure of `F.obj X`, and that of a tensor
   product, are built in two ways the checker does not compare, as it unfolds no
@@ -1498,15 +1509,14 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `GroupCohomology.LowDegree`, 63, `GroupHomology.LowDegree`, 61), on open parts of
   a scheme (`AlgebraicGeometry.Restrict`, 42) and on pullbacks of schemes
   (`AlgebraicGeometry.Pullbacks`, 60) do not read back with the same meaning
-- the slowest imports take 15 minutes or more on CI, beside three others, and under
-  3 alone on a faster machine (`AlgebraicGeometry.Modules.Sheaf`,
-  `AlgebraicGeometry.AffineScheme`, `CategoryTheory.Comma.Over.Basic`). They take up
-  to 5 GB; where memory is short, most of the processor time is the system's
-- `CategoryTheory.Subobject.Basic` takes over twice the processor time it took with
-  0.154.0, and a few other imports 10 to 40% more
 - a point of the preimage of an open set (`x ∈ (Opens.map f).obj U`) is not read as
   one that `f` maps into it, nor the preimage under a composition as that of a
   preimage
+- a statement Lean checks only with more than its usual limit of heartbeats is
+  refused by name (`AlgebraicGeometry.AffineSpace.isoOfIsAffine_inv_appTop_coord`),
+  as the generated Lean raises no limit
+- a definition that builds a `Decidable` instance search does not find has no body
+  Lean reads, and stays Lean's by name (`FinEnum.ofEquiv`)
 - 13 definitions of category theory stay opaque, as Lean does not check that they
   unfold to the value written (`Functor.LeftExtension.isUniversalPrecompEquiv`,
   `Limits.isSplitEpiCoequalizes`, `LocallyRingedSpace.comp`)

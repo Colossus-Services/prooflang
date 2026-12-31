@@ -424,9 +424,8 @@ final class FindCommand extends SourceCommand {
         values: true,
         launcher: leanLauncherFor(this),
       );
-      final outcome = checkDroppingMismatches(
+      final outcome = checkedImport(
         LeanToIr(export, module: 'Imported').convert(),
-        importAndCheck,
         bulk: true,
         reconvert: (opaque) => LeanToIr(
           export,

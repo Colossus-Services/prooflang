@@ -344,7 +344,9 @@ Instead:
   is run: "How Lean is started" above) walks the elaborated `Environment` and writes
   declarations as JSON. It covers names, universe parameters, types and values as
   `Expr` trees, binder info, structure info, and source ranges from the
-  declaration ranges extension.
+  declaration ranges extension. A term is written as the list of its distinct
+  parts (since 0.156.0), each naming its own by their places in it: written out
+  wherever they occur, those of `AlgebraicGeometry.Modules.Sheaf` took gigabytes.
 - The Dart importer reads that JSON into IR. `Expr` maps almost 1-to-1 onto
   Expression IR. Known Mathlib constants (`HAdd.hAdd`, `Membership.mem`, …)
   map back onto logic and operator nodes through the std table, read in reverse.
@@ -653,6 +655,13 @@ The steps:
      to their meaning are dropped, along with everything that mentions
      them, transitively. Each is reported, and the rest is checked again.
      One unprintable corner of a module no longer sinks the whole import.
+   - An import may be checked dozens of times until nothing is left to settle.
+     Since 0.156.0 each check after the first prints, elaborates and compares
+     only the declarations that may come out otherwise. What a declaration asks
+     of the rest of the module on the way (a name, a type, an unfolding, a hash)
+     is written down with the answer, "there is none" included, and its result is
+     kept for as long as every answer is the same. What is then written is
+     checked once more, whole, from its text alone.
 
 Anything unsupported is reported per declaration, never approximated. That
 covers a non-concrete `imax`, Lean names with no ProofLang spelling (such as

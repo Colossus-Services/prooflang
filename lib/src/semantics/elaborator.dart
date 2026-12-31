@@ -14,6 +14,7 @@ import '../ir/ir_match.dart';
 import '../ir/ir_ops.dart';
 import '../ir/ir_printer.dart';
 import '../ir/ir_term.dart';
+import '../ir/recorded_answers.dart';
 import '../source/source_file.dart';
 import '../std/number_casts.dart';
 import '../std/prelude.dart';
@@ -44,8 +45,98 @@ final class ElaborationResult {
   bool get hasErrors => diagnostics.any((d) => d.isError);
 }
 
+/// What a module's declarations elaborated to the last times it was checked, to
+/// elaborate again only those that would come out otherwise (since 0.156.0).
+///
+/// An import is checked up to dozens of times until it is settled, each time
+/// with a few declarations printed otherwise. One whose text is the same, and
+/// that got the same answer to everything it asked of the rest
+/// ([Environment.stillAnswers]), elaborates to the same, or fails the same way.
+final class ElaborationMemory {
+  /// Each declaration's latest elaborations, the latest first, by name: at most
+  /// [_kept], since one printed another way for a trial is often printed as
+  /// before in the next round.
+  final Map<String, List<_ElaboratedDeclaration>> _elaborationsCache = {};
+
+  static const _kept = 2;
+
+  /// What the declaration [name], printed as [text], elaborates to in [env],
+  /// or null where it is not known.
+  _ElaboratedDeclaration? _find(String name, String text, Environment env) {
+    final latest = _elaborationsCache[name];
+    if (latest == null) return null;
+    for (final e in latest) {
+      if (e.text != text || !env.stillAnswers(e.answers)) continue;
+      if (!identical(e, latest.first)) {
+        latest
+          ..remove(e)
+          ..insert(0, e);
+      }
+      return e;
+    }
+    return null;
+  }
+
+  void _keep(String name, _ElaboratedDeclaration elaborated) {
+    final latest = _elaborationsCache[name] ??= [];
+    latest.insert(0, elaborated);
+    if (latest.length > _kept) latest.removeLast();
+  }
+}
+
+/// A declaration printed as [text], elaborated: [info] and its semantic [hash],
+/// or null for both where that failed, given [answers] to what it asked. For
+/// [ElaborationMemory].
+final class _ElaboratedDeclaration {
+  final String text;
+  final ConstInfo? info;
+  final String? hash;
+  final List<RecordedAnswer> answers;
+
+  _ElaboratedDeclaration(this.text, this.info, this.hash, this.answers);
+}
+
+/// Elaborates again the module [name], an import, from its declarations'
+/// [texts], in order (since 0.156.0): only those not in [memory], which it
+/// adds. Its declarations and their hashes come out as [elaborate] has them for
+/// the module's text, but for the theorems' proofs, which are left out, and
+/// everything said of where they are; no diagnostics are kept.
+///
+/// No module at all when a text does not parse, as [elaborate] leaves out a
+/// module that does not.
+ElaborationResult elaborateAgain(
+  String name,
+  Map<String, String> texts,
+  ElaborationMemory memory,
+) {
+  final env = Environment()..recorder = AnswerRecorder();
+  final module = _ModuleElaborator(
+    env,
+    DiagnosticSink(),
+    LoadedModule(
+      name: name,
+      path: name,
+      parsed: parseString('module $name\n', uri: name),
+      imports: const [],
+    ),
+  )._runAgain(texts, memory);
+  return ElaborationResult(
+    modules: [?module],
+    diagnostics: const [],
+    environment: env,
+    skipped: [if (module == null) name],
+  );
+}
+
 /// Elaborates every module of [graph] in dependency order.
-ElaborationResult elaborate(ModuleGraph graph) {
+///
+/// For [elaborateAgain] to follow, [memory] is given what the one module, an
+/// import whose declarations are printed as [declarationTexts], elaborates to.
+ElaborationResult elaborate(
+  ModuleGraph graph, {
+  ElaborationMemory? memory,
+  Map<String, String> declarationTexts = const {},
+}) {
   final env = Environment();
   final sink = DiagnosticSink();
   final modules = <IrModule>[];
@@ -60,7 +151,14 @@ ElaborationResult elaborate(ModuleGraph graph) {
       skipped.add(m.name);
       continue;
     }
-    modules.add(_ModuleElaborator(env, sink, m).run());
+    final elaborator = _ModuleElaborator(env, sink, m);
+    if (memory != null && _isRemembered(m, declarationTexts)) {
+      env.recorder = AnswerRecorder();
+      elaborator
+        .._memory = memory
+        .._declarationTexts = declarationTexts;
+    }
+    modules.add(elaborator.run());
   }
   return ElaborationResult(
     modules: modules,
@@ -69,6 +167,29 @@ ElaborationResult elaborate(ModuleGraph graph) {
     skipped: skipped,
   );
 }
+
+/// Whether [module]'s declarations are each one of [texts], and only such as an
+/// import has: what others ask of the module ([Environment.recorder]), or do to
+/// it (a class's fields, a group of mutual definitions), is not written down.
+/// For [elaborate].
+bool _isRemembered(LoadedModule module, Map<String, String> texts) {
+  final names = <String>{};
+  for (final d in module.parsed.module.declarations) {
+    if (d is ProofDecl) continue;
+    if (!_isImported(d) || !names.add(d.name.name)) return false;
+  }
+  return module.imports.isEmpty &&
+      names.length == texts.length &&
+      names.every(texts.containsKey);
+}
+
+/// Whether an import may have the declaration [d]. For [_isRemembered] and
+/// [_ModuleElaborator._runAgain].
+bool _isImported(Declaration d) => switch (d) {
+  ExternDecl() => true,
+  DefinitionDecl(:final mutual) || TheoremDecl(:final mutual) => !mutual,
+  _ => false,
+};
 
 /// The module a search pattern is elaborated in ([elaboratePattern]): not
 /// a ProofLang module name (it has a `#`), so no project module is it.
@@ -215,13 +336,39 @@ const Map<String, Set<String>> _requiredStrategyArguments = {
   'rewrite': {'using'},
 };
 
+/// A module's own names and the constants they stand for, each lookup noted
+/// ([Environment.noteNamed]). For [_ModuleElaborator].
+final class _OwnNames {
+  final Environment _env;
+  final String _module;
+  final Map<String, ConstRef> _refs = {};
+
+  _OwnNames(this._env, this._module);
+
+  ConstRef? operator [](String name) {
+    final ref = _refs[name];
+    _env.noteNamed(_module, name, ref);
+    return ref;
+  }
+
+  void operator []=(String name, ConstRef ref) => _refs[name] = ref;
+
+  bool containsKey(String name) => this[name] != null;
+}
+
 final class _ModuleElaborator {
   final Environment env;
   final DiagnosticSink sink;
   final LoadedModule module;
 
   /// This module's declarations elaborated so far (name → ref).
-  final Map<String, ConstRef> _own = {};
+  late final _OwnNames _own = _OwnNames(env, module.name);
+
+  /// Where [run] keeps what the declarations elaborate to, printed as
+  /// [_declarationTexts], for [elaborateAgain]; null when nobody asks. Set by
+  /// [elaborate].
+  ElaborationMemory? _memory;
+  Map<String, String> _declarationTexts = const {};
 
   /// Spans of this module's declarations, for duplicate reports.
   final Map<String, SourceSpan> _ownSpans = {};
@@ -366,45 +513,10 @@ final class _ModuleElaborator {
         continue;
       }
       _ownSpans[name] = d.name.span;
-      try {
-        _begin(d.name.name);
-        _declSpan = d.span;
-        final decl = _elabDecl(d, ref);
-        // A used constant's universe variable, flexible at its use, must
-        // not reach what is stored (the hash, the generated Lean): it can
-        // only come through a term built from that constant's type (`have
-        // h := Setoid`), whose level ProofLang cannot name here.
-        if (_storesFlexibleLevel(decl)) {
-          _fail(
-            TypeCodes.typeMismatch,
-            d.name.span,
-            'a universe level here comes from a used constant\'s own '
-            'universe variable, which ProofLang cannot determine',
-            hints: ['state the type with its universe, e.g. `Type(u)`'],
-          );
-        }
-        // An implicit argument outside a binder may be solved by what is
-        // under it (the family of `(m: M) ↦ TotalSpaceMk'(b(m), ψ(m))`, whose
-        // instances are found at `b(m)`): its value then names a variable that
-        // does not exist there (since 0.153.0; before, hashing it threw).
-        if (_statedTerms(decl).any(containsFVar)) {
-          _fail(
-            TypeCodes.typeMismatch,
-            d.name.span,
-            'an implicit argument here would be a value that mentions a '
-            'variable bound further in, which does not exist there',
-            hints: ['give the implicit argument by name, `f{x := …}(…)`'],
-          );
-        }
-        _register(decl);
-        if (decl is IrDefinition && decl.mutual) {
-          _mutualDefinitionsElaborated.add(decl);
-        }
-        if (decl is IrStructure && decl.isClass) _registerClassFields(decl);
-        if (decl is IrInductive) _registerConstructors(decl);
-      } on _ElabError {
-        env.poison(ref, d.name.span);
-        _own[name] = ref;
+      if (_memory case final memory?) {
+        _elaborateRemembering(d, ref, _declarationTexts[name]!, memory);
+      } else {
+        _elaborate(d, ref);
       }
       // The last of a run of `mutual definition`s: the group hashed as one.
       if (d is DefinitionDecl &&
@@ -426,6 +538,110 @@ final class _ModuleElaborator {
         for (final i in ast.imports)
           if (i.isLean) i.name.dotted,
       ],
+    );
+  }
+
+  /// Elaborates [d] and registers it as [ref], or, where it is wrong, says so
+  /// and leaves [ref] as failed. For [run] and [_elaborateRemembering].
+  void _elaborate(Declaration d, ConstRef ref) {
+    try {
+      _begin(d.name.name);
+      _declSpan = d.span;
+      final decl = _elabDecl(d, ref);
+      // A used constant's universe variable, flexible at its use, must
+      // not reach what is stored (the hash, the generated Lean): it can
+      // only come through a term built from that constant's type (`have
+      // h := Setoid`), whose level ProofLang cannot name here.
+      if (_storesFlexibleLevel(decl)) {
+        _fail(
+          TypeCodes.typeMismatch,
+          d.name.span,
+          'a universe level here comes from a used constant\'s own '
+          'universe variable, which ProofLang cannot determine',
+          hints: ['state the type with its universe, e.g. `Type(u)`'],
+        );
+      }
+      // An implicit argument outside a binder may be solved by what is
+      // under it (the family of `(m: M) ↦ TotalSpaceMk'(b(m), ψ(m))`, whose
+      // instances are found at `b(m)`): its value then names a variable that
+      // does not exist there (since 0.153.0; before, hashing it threw).
+      if (_statedTerms(decl).any(containsFVar)) {
+        _fail(
+          TypeCodes.typeMismatch,
+          d.name.span,
+          'an implicit argument here would be a value that mentions a '
+          'variable bound further in, which does not exist there',
+          hints: ['give the implicit argument by name, `f{x := …}(…)`'],
+        );
+      }
+      _register(decl);
+      if (decl is IrDefinition && decl.mutual) {
+        _mutualDefinitionsElaborated.add(decl);
+      }
+      if (decl is IrStructure && decl.isClass) _registerClassFields(decl);
+      if (decl is IrInductive) _registerConstructors(decl);
+    } on _ElabError {
+      _registerFailed(ref);
+    }
+  }
+
+  /// Leaves [ref] as declared but failed. For [_elaborate] and [_runAgain].
+  void _registerFailed(ConstRef ref) {
+    env.poison(ref);
+    _own[ref.name] = ref;
+  }
+
+  /// [_elaborate], keeping in [memory] what came of [d], printed as [text], and
+  /// what it asked on the way. For [run] and [_runAgain].
+  void _elaborateRemembering(
+    Declaration d,
+    ConstRef ref,
+    String text,
+    ElaborationMemory memory,
+  ) {
+    final recorder = env.recorder!..begin();
+    _elaborate(d, ref);
+    final answers = recorder.end();
+    final failed = env.isPoisoned(ref);
+    memory._keep(
+      ref.name,
+      _ElaboratedDeclaration(
+        text,
+        failed ? null : env[ref],
+        failed ? null : env.hashes[ref],
+        answers,
+      ),
+    );
+  }
+
+  /// [run], for [elaborateAgain]: the declarations of [texts], those in
+  /// [memory] registered as they came out before. Null when one does not parse.
+  IrModule? _runAgain(Map<String, String> texts, ElaborationMemory memory) {
+    for (final MapEntry(key: name, value: text) in texts.entries) {
+      final ref = ConstRef(_moduleName, name);
+      if (memory._find(name, text, env) case final again?) {
+        if (again.info case final info?) {
+          _registerAs(info, again.hash!);
+        } else {
+          _registerFailed(ref);
+        }
+        continue;
+      }
+      final parsed = parseString(text, uri: name);
+      // A theorem's proof follows it.
+      final d = parsed.module.declarations.firstOrNull;
+      if (parsed.hasErrors || d == null) return null;
+      if (!_isImported(d) || d.name.name != name) {
+        throw ArgumentError.value(text, name, "not an import's declaration");
+      }
+      _elaborateRemembering(d, ref, text, memory);
+    }
+    return IrModule(
+      name: _moduleName,
+      imports: const [],
+      decls: _decls,
+      obligations: const [],
+      hashes: {for (final d in _decls) d.ref: ?env.hashes[d.ref]},
     );
   }
 
@@ -555,19 +771,28 @@ final class _ModuleElaborator {
       ),
       IrInstance(:final target) => (ConstKind.instance, target),
     };
-    env.add(
-      ConstInfo(
-        ref: decl.ref,
-        kind: kind,
-        type: type,
-        decl: decl,
-        span: decl.span,
-      ),
+    final info = ConstInfo(
+      ref: decl.ref,
+      kind: kind,
+      type: type,
+      decl: decl,
+      span: decl.span,
     );
-    env.hashes[decl.ref] =
-        _stdIdentityOfExtern(decl, type) ?? _hasher.hashDecl(decl);
-    _own[decl.ref.name] = decl.ref;
-    _decls.add(decl);
+    // Before it is hashed, which may look the declaration itself up.
+    env.add(info);
+    _registerAs(
+      info,
+      _stdIdentityOfExtern(decl, type) ?? _hasher.hashDecl(decl),
+    );
+  }
+
+  /// Registers the declaration of [info], whose semantic hash is [hash]. For
+  /// [_register], and [_runAgain] where it was elaborated before.
+  void _registerAs(ConstInfo info, String hash) {
+    env.add(info);
+    env.hashes[info.ref] = hash;
+    _own[info.ref.name] = info.ref;
+    _decls.add(info.decl!);
   }
 
   /// An extern naming the same Lean constant as a std entry, with the same
@@ -1604,7 +1829,7 @@ final class _ModuleElaborator {
     for (final p in proofs) {
       final name = p.name.name;
       final ref = _own[name];
-      if (ref == null || env.poisoned.contains(ref)) {
+      if (ref == null || env.isPoisoned(ref)) {
         if (ref == null) {
           sink.add(
             Diagnostic(
@@ -4975,7 +5200,7 @@ final class _ModuleElaborator {
   }
 
   _Resolved _const(ConstRef ref, SourceSpan span) {
-    if (env.poisoned.contains(ref)) throw const _ElabError();
+    if (env.isPoisoned(ref)) throw const _ElabError();
     // Its universe variables flexible at this use (since 0.52.0): Lean
     // instantiates them, and the declaration may name its own alike.
     return _ResolvedConst(ref, _meta.atUse(env[ref]!.type));
