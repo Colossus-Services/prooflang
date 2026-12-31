@@ -864,6 +864,15 @@ final class LeanToIr {
         );
         continue;
       }
+      if (_pastLeansTimeLimit.contains(d.name)) {
+        problems.add(
+          ImportProblem(
+            d.name,
+            'Lean takes longer than its time limit to check its statement',
+          ),
+        );
+        continue;
+      }
       try {
         final t = _theorem(d);
         theorems.add(t);
@@ -2867,15 +2876,29 @@ final class LeanToIr {
     'CategoryTheory.Limits.isSplitMonoEqualizes',
     'CategoryTheory.yonedaAddMonFullyFaithful',
     'CategoryTheory.yonedaMonFullyFaithful',
+    // Not of category theory (since 0.156.0): its `DecidableEq`, by
+    // `Equiv.decidableEq`, search does not find.
+    'FinEnum.ofEquiv',
   };
 
   /// Definitions of an imported module that stay Lean's constants (since
   /// 0.154.0). `AsModule M`, an abbreviation of a type, has instances a copy of
-  /// it would not have; and `SSet.Subcomplex.toSSetFunctor` unfolds, which a
-  /// theorem needs, only where its arrows are Lean's `homOfLE`. For [convert].
+  /// it would not have; `SSet.Subcomplex.toSSetFunctor` unfolds, which a
+  /// theorem needs, only where its arrows are Lean's `homOfLE`; and
+  /// `FinEnum.ofEquiv` has no body Lean reads ([_uncheckedUnfoldings]). For
+  /// [convert].
   static const _keptAsLeans = {
     'CommRing.Pic.AsModule',
+    'FinEnum.ofEquiv',
     'SSet.Subcomplex.homOfLE',
+  };
+
+  /// Theorems whose statement, as the import writes it, Lean accepts only with
+  /// more than its usual limit of heartbeats (since 0.156.0): one statement past
+  /// it fails the module it is in. Told by Lean's own verdict on the modules
+  /// that have them. For [convert].
+  static const _pastLeansTimeLimit = {
+    'AlgebraicGeometry.AffineSpace.isoOfIsAffine_inv_appTop_coord',
   };
 
   /// Whether [lean] is a definition whose value is a structure written out

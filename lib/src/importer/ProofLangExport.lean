@@ -43,30 +43,73 @@ def binderInfoName : BinderInfo → String
   | .strictImplicit => "strictImplicit"
   | .instImplicit => "instImplicit"
 
-/-- An `Expr` as JSON. Metadata nodes are dropped (they carry no meaning). -/
-partial def exprToJson : Expr → Json
-  | .bvar i => Json.mkObj [("k", "bvar"), ("i", toJson i)]
-  | .fvar _ => Json.mkObj [("k", "fvar")]
-  | .mvar _ => Json.mkObj [("k", "mvar")]
-  | .sort l => Json.mkObj [("k", "sort"), ("l", levelToJson l)]
+/-- One node of an `Expr` as JSON, each of its parts as [part] gives it.
+Metadata nodes are dropped (they carry no meaning). For `exprToJson` and
+`compressedSize`. -/
+def nodeToJson [Monad m] (part : Expr → m Json) : Expr → m Json
+  | .bvar i => return Json.mkObj [("k", "bvar"), ("i", toJson i)]
+  | .fvar _ => return Json.mkObj [("k", "fvar")]
+  | .mvar _ => return Json.mkObj [("k", "mvar")]
+  | .sort l => return Json.mkObj [("k", "sort"), ("l", levelToJson l)]
   | .const n ls =>
-    Json.mkObj [("k", "const"), ("n", toJson n.toString),
+    return Json.mkObj [("k", "const"), ("n", toJson n.toString),
       ("ls", Json.arr (ls.map levelToJson).toArray)]
-  | .app f a => Json.mkObj [("k", "app"), ("f", exprToJson f), ("a", exprToJson a)]
+  | .app f a => return Json.mkObj [("k", "app"), ("f", ← part f), ("a", ← part a)]
   | .lam n t b bi =>
-    Json.mkObj [("k", "lam"), ("n", toJson n.toString), ("bi", toJson (binderInfoName bi)),
-      ("t", exprToJson t), ("b", exprToJson b)]
+    return Json.mkObj [("k", "lam"), ("n", toJson n.toString), ("bi", toJson (binderInfoName bi)),
+      ("t", ← part t), ("b", ← part b)]
   | .forallE n t b bi =>
-    Json.mkObj [("k", "pi"), ("n", toJson n.toString), ("bi", toJson (binderInfoName bi)),
-      ("t", exprToJson t), ("b", exprToJson b)]
+    return Json.mkObj [("k", "pi"), ("n", toJson n.toString), ("bi", toJson (binderInfoName bi)),
+      ("t", ← part t), ("b", ← part b)]
   | .letE n t v b _ =>
-    Json.mkObj [("k", "let"), ("n", toJson n.toString), ("t", exprToJson t),
-      ("v", exprToJson v), ("b", exprToJson b)]
-  | .lit (.natVal v) => Json.mkObj [("k", "nat"), ("v", toJson (toString v))]
-  | .lit (.strVal s) => Json.mkObj [("k", "str"), ("v", toJson s)]
-  | .mdata _ e => exprToJson e
+    return Json.mkObj [("k", "let"), ("n", toJson n.toString), ("t", ← part t),
+      ("v", ← part v), ("b", ← part b)]
+  | .lit (.natVal v) => return Json.mkObj [("k", "nat"), ("v", toJson (toString v))]
+  | .lit (.strVal s) => return Json.mkObj [("k", "str"), ("v", toJson s)]
+  | .mdata _ e => part e
   | .proj s i e =>
-    Json.mkObj [("k", "proj"), ("s", toJson s.toString), ("i", toJson i), ("e", exprToJson e)]
+    return Json.mkObj [("k", "proj"), ("s", toJson s.toString), ("i", toJson i), ("e", ← part e)]
+
+/-- The distinct parts of one `Expr` written so far, each after its own parts,
+and where each is. Told apart by their binders' names too (`ExprStructEq`),
+which the import keeps. For `exprToJson`. -/
+structure SharedTerms where
+  places : Std.HashMap ExprStructEq Nat := {}
+  terms : Array Json := #[]
+
+/-- Where [e] is among the parts written, written first if it is not. For
+`exprToJson`. -/
+partial def placeOf (e : Expr) : StateM SharedTerms Nat := do
+  let e := e.consumeMData
+  if let some place := (← get).places[ExprStructEq.mk e]? then return place
+  let json ← nodeToJson (fun part => toJson <$> placeOf part) e
+  modifyGet fun s => (s.terms.size,
+    { places := s.places.insert ⟨e⟩ s.terms.size, terms := s.terms.push json })
+
+/-- An `Expr` as JSON: its distinct parts, the last the whole, each naming its
+own parts by their places in the list. Since ProofLang 0.156.0; before, a part
+was written out wherever it occurred, and the terms of category theory repeat
+theirs inside each other: `AlgebraicGeometry.Modules.Sheaf` took gigabytes, here
+and in ProofLang. -/
+def exprToJson (e : Expr) : Json :=
+  let (_, shared) := (placeOf e).run {}
+  Json.mkObj [("k", "shared"), ("terms", Json.arr shared.terms)]
+
+/-- The length of [e] as compressed JSON with every part written out where it
+occurs, without writing it: a node's own, and its parts', each measured once.
+For `valueSize`. -/
+partial def compressedSize (e : Expr) : StateM (Std.HashMap ExprStructEq Nat) Nat := do
+  let e := e.consumeMData
+  if let some size := (← get)[ExprStructEq.mk e]? then return size
+  -- Each part written as `null`, and what it is longer than that by added.
+  let measured (part : Expr) : StateT (Nat × Nat) (StateM (Std.HashMap ExprStructEq Nat)) Json := do
+    let size ← liftM (compressedSize part)
+    modify fun (parts, sizes) => (parts + 1, sizes + size)
+    return Json.null
+  let (json, parts, sizes) ← (nodeToJson measured e).run (0, 0)
+  let size := json.compress.length + sizes - parts * Json.null.compress.length
+  modify (·.insert ⟨e⟩ size)
+  return size
 
 def kindName : ConstantInfo → String
   | .thmInfo _ => "theorem"
@@ -379,7 +422,7 @@ for a structure written out (`isStructureLiteral`),
 `maxTypeAbbreviationSize` for an abbreviation of a type
 (`isTypeAbbreviation`) and `maxCategoryValueSize` for a definition of category
 theory (`givesCategoryStructure`). The size is the
-caller's, computed once (serializing a large value is the costly part).
+caller's, computed once.
 For `constantToJson` and `main`'s closure, which exports the constants
 such a value mentions. -/
 def exportedValue (env : Environment) (d : DefinitionVal) (size : Nat) : Bool :=
@@ -388,10 +431,10 @@ def exportedValue (env : Environment) (d : DefinitionVal) (size : Nat) : Bool :=
     || (isTypeAbbreviation env d && size ≤ maxTypeAbbreviationSize)
     || (givesCategoryStructure d && size ≤ maxCategoryValueSize)
 
-/-- [d]'s value's size, in compressed JSON characters: what
-`exportedValue` bounds. -/
+/-- [d]'s value's size, in compressed JSON characters with every part written
+out where it occurs: what `exportedValue` bounds. -/
 def valueSize (d : DefinitionVal) : Nat :=
-  (exprToJson d.value).compress.length
+  (compressedSize d.value).run' {}
 
 /-- A mentioned constant as JSON: with its value when [withValue] and it
 is a definition whose value `exportedValue` admits (since ProofLang

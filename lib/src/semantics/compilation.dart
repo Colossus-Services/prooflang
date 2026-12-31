@@ -20,19 +20,44 @@ final class Compilation {
 
   /// Compiles [entryPaths] (and everything they import) under [root].
   /// [config] is the parsed `prooflang.toml`, or null for loose files.
+  /// [memory] and [declarationTexts] are [elaborate]'s, for [Compilation.again].
   factory Compilation.run(
     SourceProvider sources, {
     required String root,
     ProjectConfig? config,
     required List<String> entryPaths,
+    ElaborationMemory? memory,
+    Map<String, String> declarationTexts = const {},
   }) {
     final graph = ModuleLoader(
       sources,
       root: root,
       config: config,
     ).load(entryPaths);
-    return Compilation._(graph, elaborate(graph));
+    return Compilation._(
+      graph,
+      elaborate(graph, memory: memory, declarationTexts: declarationTexts),
+    );
   }
+
+  /// The module [name], an import, compiled again from its declarations'
+  /// [texts], only where [memory] does not have the result (since 0.156.0,
+  /// [elaborateAgain]). It has no [graph] and no [diagnostics]: what is
+  /// written is compiled whole, by [Compilation.run], which fills the [memory]
+  /// this starts from.
+  factory Compilation.again(
+    String name,
+    Map<String, String> texts,
+    ElaborationMemory memory,
+  ) => Compilation._(
+    ModuleGraph(
+      root: '',
+      config: null,
+      modules: const [],
+      diagnostics: const [],
+    ),
+    elaborateAgain(name, texts, memory),
+  );
 
   /// Every diagnostic of every phase, grouped by file and ordered by
   /// position within a file.

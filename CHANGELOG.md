@@ -1,3 +1,41 @@
+## 0.156.0
+
+Faster imports in less memory, and more of analysis, topology, measure theory,
+combinatorics, algebra, number theory, algebraic geometry, order and probability:
+the 2023rd to 2122nd modules. 167368 theorems across 2122 modules (163949 across
+2022), each verified by Lean, and 5445 definitions (5319). The new modules are on
+Turán's theorem and operations on graphs, dual matroids, the Akra–Bazzi theorem,
+Gelfand duality, polars, Schauder bases, periodic functions, quaternions, the
+reduction of elliptic curves, affine spaces over a scheme, Kummer extensions,
+L-series that do not vanish, congruence subgroups, ramification, `p`-adic norms,
+Pythagorean triples, the golden ratio, vector measures, differentiation of
+measures, convergence in measure, the risk of an estimator, Baire spaces, partial
+homeomorphisms, saturated submonoids, stabilizers, dihedral groups, bicategories,
+normal functions and cofinalities.
+
+- **An import checks again only what changed.** It is checked up to dozens of times
+  until every declaration reads back, and each time everything was printed,
+  elaborated and compared anew. Now what a declaration asks of the rest of its
+  module is written down with the answers, and its result is kept while they are
+  the same. What is written is still checked whole, from its text alone. Run beside
+  0.155.0, `CategoryTheory.Subobject.Basic` takes 10 s (60), `Comma.Over.Basic` 40
+  (167), `Limits.Cones` 30 (141), `AlgebraicGeometry.AffineScheme` 45 (158), `Scheme`
+  25 (61), and `Modules.Sheaf`, the slowest, 39 (236). Most imports need few checks
+  and take as long as before.
+- **An import takes less memory.** The Lean exporter wrote a part of a term again
+  wherever it occurs, and the terms of category theory repeat theirs inside each
+  other. It now writes each distinct part once. The largest process of
+  `AlgebraicGeometry.Modules.Sheaf`'s import takes 2.9 GB (7.4), which is Lean with
+  Mathlib loaded; ProofLang itself takes 0.7 GB.
+- **The 2022 earlier modules import exactly as with 0.155.0**, to the byte, with the
+  same refusals.
+- **Two statements of the new modules Lean did not accept.** The body of
+  `FinEnum.ofEquiv` has an instance Lean's search does not find, so it stays Lean's
+  constant. `AffineSpace.isoOfIsAffine_inv_appTop_coord` takes Lean longer than its
+  time limit, and is refused. None was wrongly accepted.
+- **4799 declarations of the 2122 modules are refused**, 248 of them in the 100 new
+  modules, of which 64 refuse none.
+
 ## 0.155.0
 
 More of analysis, algebra, combinatorics, topology, measure theory, category
