@@ -47,7 +47,7 @@ void main() {
     ),
     'Mathlib.NumberTheory.LSeries.RiemannZeta': (theorems: 31, definitions: 4),
     'Mathlib.RingTheory.Polynomial.Chebyshev': (theorems: 140, definitions: 1),
-    // 2 refused.
-    'Mathlib.Topology.Instances.AddCircle.Defs': (theorems: 95, definitions: 2),
+    // None refused. 95 before 0.158.0.
+    'Mathlib.Topology.Instances.AddCircle.Defs': (theorems: 97, definitions: 2),
   });
 }

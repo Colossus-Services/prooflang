@@ -344,6 +344,24 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     is `1`. ℕ's order is found by any of Lean's names for it.
   - (Since 0.157.0) *`p.1` and `p.2`* where the type of `p` is a pair only once
     unfolded, and *the members of a formal language*, which are lists.
+  - (Since 0.158.0) *Arrows that are a type of what their ends are made of*: in a
+    sum or a join of two categories, `inl X ⟶ inl Y` is `ULift (X ⟶ Y)`; between
+    quivers, `V ⟶ W` is `Prefunctor V W`; in the free category on one, `a ⟶ b` is
+    `Quiver.Path a b`; in the fundamental groupoid, a class of paths. Only at
+    Mathlib's own category. A functor out of a sum or a join is, on each side,
+    the one it is made of there.
+  - (Since 0.158.0) *Open sets*: `x ∈ ⟨s, h⟩` is `x ∈ s`, and `x ∈ (Opens.map f).obj
+    V` is `f x ∈ V`. The preimage under `f ≫ g` is that under `f` of the one under
+    `g`, and that of the whole space the whole space. The sections over `V` of a
+    presheaf pushed forward along `f` are those over the preimage of `V`. The map
+    of spaces under `f ≫ g`, of schemes, is the composition of theirs.
+  - (Since 0.158.0) *Quotients*: `G ⧸ s` is the `Quotient` of the relation of its
+    cosets, and `R ⧸ I` is one at either of Mathlib's instances for an ideal.
+  - (Since 0.158.0) *Homology data carried along a functor*: `(h.map F).K` is
+    `F.obj h.K`, and `(h.map F).i` is `F.map h.i`.
+  - (Since 0.158.0) *Tangent spaces*: the instances of `TangentSpace I x` are those
+    of the vector space it is, where both come from one in scope. A derivative
+    with values in `E` has them in the tangent space of `E`.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

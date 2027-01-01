@@ -2776,7 +2776,9 @@ final class LeanToIr {
   /// functors, since 0.147.0; these functors, and a type bundled with its
   /// structure, since 0.149.0; a module as an object of its category, which
   /// `ModuleCat.of` makes, since 0.152.0; a representation as one, which
-  /// `Rep.of` makes, since 0.153.0). The exporter's
+  /// `Rep.of` makes, since 0.153.0), and since 0.158.0 a partially defined
+  /// linear map and a series in a relation, whose domain and length their
+  /// theorems compute. The exporter's
   /// `structureLiterals` (`ProofLangExport.lean`) lists the same.
   static const _structureLiterals = {
     'Equiv.mk': 6,
@@ -2805,6 +2807,8 @@ final class LeanToIr {
     'ModuleCat._mkInternal': 5,
     'SemimoduleCat._mkInternal': 5,
     'Rep._mkInternal': 8,
+    'LinearPMap.mk': 13,
+    'RelSeries.mk': 5,
   };
 
   /// The first name components of what Mathlib builds from categories:
@@ -2822,6 +2826,21 @@ final class LeanToIr {
     'Representation',
     'groupHomology',
     'groupCohomology',
+  };
+
+  /// The first name components of what the values of category theory's
+  /// definitions are made of besides category theory (since 0.158.0): spaces and
+  /// their open sets, equivalences, arrows, and elements of a subtype. An
+  /// unfolding of such a definition may add these. For [_newExtern].
+  static const _categoryIngredients = {
+    'Equiv',
+    'EquivLike',
+    'IsOpenMap',
+    'Opposite',
+    'Quiver',
+    'Subtype',
+    'TopologicalSpace',
+    'Topology',
   };
 
   /// Whether the Lean constant [lean] is one of Mathlib's category theory, or
@@ -2864,6 +2883,10 @@ final class LeanToIr {
   static const _uncheckedUnfoldings = {
     'AlgebraicGeometry.LocallyRingedSpace.IsOpenImmersion.isoRestrict',
     'AlgebraicGeometry.LocallyRingedSpace.comp',
+    // At an instance a proof of theirs gives (since 0.158.0): that a map is an
+    // isomorphism, which search does not find.
+    'AlgebraicGeometry.Scheme.stalkMapIsoOfIsPullback',
+    'AlgebraicGeometry.morphismRestrictOpensRange',
     'CategoryTheory.Arrow.squareToSnd',
     // At an instance of a functor their module defines (`LeftExtension
     // .precomp`), which is Mathlib's functor's, not the import's copy's.
@@ -3042,7 +3065,11 @@ final class LeanToIr {
       proofAuxiliaries: false,
       // Nor does one by a pattern hide a type (since 0.153.0): `LTSeries α` is
       // `RelSeries {(a, b) : α × α | a < b}`, whose set matches on the pair.
-      caseAnalysis: !_isOfCategoryTheory(e.leanName) && !_givesType(c.type),
+      // Nor in a structure written out (since 0.158.0), as a series in it.
+      caseAnalysis:
+          !structureLiteral &&
+          !_isOfCategoryTheory(e.leanName) &&
+          !_givesType(c.type),
     )) {
       return null;
     }
@@ -3391,11 +3418,12 @@ final class LeanToIr {
     }
     if (c.levelParams.length != head.levels.length) return null;
     // A projection function in a structure written out (since 0.100.0,
-    // [_convertingStructureLiteral]): an extern of its own, which projects its
-    // field ([_projection]), as anywhere else. Inlined, its value is a
-    // kernel projection (`Prod.fst`'s `self.1`), which converts only for a
-    // known structure.
-    if (_convertingStructureLiteral && c.projection != null) return null;
+    // [_convertingStructureLiteral]), and since 0.158.0 in any unfolding: an
+    // extern of its own, which projects its field ([_projection]), as
+    // anywhere else. Inlined, its value is a kernel projection (`Prod.fst`'s
+    // `self.1`), which does not convert: `PreOneHypercover.I₁'`, a type of
+    // pairs, had no unfolding for it.
+    if (c.projection != null) return null;
     final inlined = leanBeta(
       leanSubstLevels(value, {
         for (var i = 0; i < c.levelParams.length; i++)
@@ -3640,6 +3668,9 @@ final class LeanToIr {
     final addable = switch (c?.kind) {
       'inductive' => true,
       'definition' when _givesStructure(lean) => true,
+      // And a structure's projection (since 0.158.0), which is not inlined
+      // ([_reducibleInlined]).
+      'definition' when c!.projection != null => true,
       'definition' when c!.instanceReducible && _isOfCategoryTheory(lean) =>
         true,
       // And the proofs Lean abstracts from its definitions' values, written
@@ -3657,6 +3688,13 @@ final class LeanToIr {
       // of the left data of `h.op`.
       'theorem' when _unfoldingCategoryTheory => true,
       'definition' when _unfoldingCategoryTheory && _isOfCategoryTheory(lean) =>
+        true,
+      // And of spaces, equivalences and the like (since 0.158.0), which such a
+      // value is as often made of: `Opens.toScheme U` restricts a scheme along
+      // `Opens.inclusion' U`.
+      'definition' || 'constructor'
+          when _unfoldingCategoryTheory &&
+              _categoryIngredients.contains(lean.split('.').first) =>
         true,
       // A predicate too, which a proof there is of: `IsOpenMap f`.
       'definition'

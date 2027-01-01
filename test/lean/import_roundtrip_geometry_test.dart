@@ -61,8 +61,8 @@ void main() {
       theorems: 81,
       definitions: 1,
     ),
-    // 24 refused.
-    'Mathlib.LinearAlgebra.LinearPMap': (theorems: 84, definitions: 4),
+    // 18 refused. 84 before 0.158.0.
+    'Mathlib.LinearAlgebra.LinearPMap': (theorems: 90, definitions: 4),
     'Mathlib.LinearAlgebra.Matrix.Cartan.Basic': (theorems: 79, definitions: 8),
     'Mathlib.LinearAlgebra.Matrix.Rank': (theorems: 74, definitions: 2),
     'Mathlib.LinearAlgebra.Matrix.RowCol': (theorems: 73, definitions: 4),

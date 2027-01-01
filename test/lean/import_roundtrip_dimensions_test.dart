@@ -28,8 +28,8 @@ void main() {
     'Mathlib.Order.Interval.Multiset': (theorems: 58, definitions: 8),
     'Mathlib.Order.KrullDimension': (theorems: 143, definitions: 1),
     'Mathlib.Order.ModularLattice': (theorems: 73, definitions: 0),
-    // 26 refused.
-    'Mathlib.Order.RelSeries': (theorems: 127, definitions: 6),
+    // 15 refused. 127 before 0.158.0.
+    'Mathlib.Order.RelSeries': (theorems: 138, definitions: 8),
     'Mathlib.Order.UpperLower.CompleteLattice': (theorems: 116, definitions: 3),
     // 3 refused.
     'Mathlib.SetTheory.Cardinal.Cofinality.Ordinal': (

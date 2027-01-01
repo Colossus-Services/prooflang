@@ -25,13 +25,13 @@ void main() {
       theorems: 35,
       definitions: 1,
     ),
-    // 15 refused. 17 before 0.152.0, 35 before 0.154.0.
-    'Mathlib.AlgebraicGeometry.Morphisms.Basic': (theorems: 37, definitions: 3),
-    // 23 refused. 124 before 0.154.0, 142 before 0.155.0.
-    'Mathlib.AlgebraicGeometry.Scheme': (theorems: 158, definitions: 13),
-    // 12 refused.
+    // 14 refused. 17 before 0.152.0, 35 before 0.154.0, 37 before 0.158.0.
+    'Mathlib.AlgebraicGeometry.Morphisms.Basic': (theorems: 38, definitions: 3),
+    // 10 refused. 124 before 0.154.0, 142 before 0.155.0, 158 before 0.158.0.
+    'Mathlib.AlgebraicGeometry.Scheme': (theorems: 171, definitions: 15),
+    // 7 refused. 34 before 0.158.0.
     'Mathlib.AlgebraicTopology.FundamentalGroupoid.Basic': (
-      theorems: 34,
+      theorems: 39,
       definitions: 3,
     ),
     // 4 refused.
@@ -39,13 +39,13 @@ void main() {
       theorems: 28,
       definitions: 2,
     ),
-    // 18 refused. 38 before 0.154.0.
+    // None refused. 38 before 0.154.0, 42 before 0.158.0.
     'Mathlib.CategoryTheory.Functor.KanExtension.Pointwise': (
-      theorems: 42,
-      definitions: 6,
+      theorems: 60,
+      definitions: 12,
     ),
-    // 37 refused. 34 before 0.154.0.
-    'Mathlib.CategoryTheory.Join.Basic': (theorems: 40, definitions: 1),
+    // 20 refused. 34 before 0.154.0, 40 before 0.158.0.
+    'Mathlib.CategoryTheory.Join.Basic': (theorems: 56, definitions: 1),
     'Mathlib.CategoryTheory.Limits.Preserves.Opposites': (
       theorems: 176,
       definitions: 0,
@@ -78,9 +78,9 @@ void main() {
       theorems: 62,
       definitions: 3,
     ),
-    // 17 refused. 54 before 0.155.0.
+    // 7 refused. 54 before 0.155.0, 57 before 0.158.0.
     'Mathlib.Geometry.RingedSpace.LocallyRingedSpace': (
-      theorems: 57,
+      theorems: 67,
       definitions: 5,
     ),
     'Mathlib.Topology.Category.TopCat.Limits.Pullbacks': (

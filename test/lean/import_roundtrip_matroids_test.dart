@@ -26,18 +26,18 @@ void main() {
       theorems: 67,
       definitions: 2,
     ),
-    // 7 refused.
+    // 6 refused. 77 before 0.158.0.
     'Mathlib.Combinatorics.SimpleGraph.Connectivity.Subgraph': (
-      theorems: 77,
+      theorems: 78,
       definitions: 0,
     ),
     'Mathlib.Combinatorics.SimpleGraph.Density': (theorems: 51, definitions: 4),
     'Mathlib.Combinatorics.SimpleGraph.Diam': (theorems: 78, definitions: 5),
     // 6 refused.
     'Mathlib.Combinatorics.SimpleGraph.Maps': (theorems: 135, definitions: 2),
-    // 3 refused.
+    // 2 refused. 48 before 0.158.0.
     'Mathlib.Combinatorics.SimpleGraph.Matching': (
-      theorems: 48,
+      theorems: 49,
       definitions: 5,
     ),
     // 9 refused.
@@ -46,7 +46,7 @@ void main() {
       definitions: 2,
     ),
     'Mathlib.Computability.Partrec': (theorems: 104, definitions: 6),
-    // 5 refused.
-    'Mathlib.ModelTheory.Substructures': (theorems: 141, definitions: 4),
+    // 4 refused. 141 before 0.158.0.
+    'Mathlib.ModelTheory.Substructures': (theorems: 142, definitions: 4),
   });
 }

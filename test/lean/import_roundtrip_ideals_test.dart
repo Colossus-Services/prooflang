@@ -33,10 +33,10 @@ void main() {
     'Mathlib.RingTheory.Ideal.Quotient.Defs': (theorems: 21, definitions: 2),
     // 1 refused. 15 before 0.146.0.
     'Mathlib.RingTheory.Ideal.Quotient.Basic': (theorems: 19, definitions: 0),
-    // 24 refused, most of them a quotient by an ideal of a quotient. 107 before
-    // 0.157.0.
+    // 23 refused, most of them a quotient by an ideal of a quotient. 107 before
+    // 0.157.0, 108 before 0.158.0.
     'Mathlib.RingTheory.Ideal.Quotient.Operations': (
-      theorems: 108,
+      theorems: 109,
       definitions: 0,
     ),
     // None refused.

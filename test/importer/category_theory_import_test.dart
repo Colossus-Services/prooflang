@@ -231,6 +231,25 @@ void main() {
           // Whose value is not exported, too large.
           decl('$root.base', 'definition', binder('pi', 'n', nat, pair)),
           decl('$root.next', 'definition', natToNat),
+          decl('Equiv.degree', 'definition', natToNat),
+          decl('Other.degree', 'definition', natToNat),
+          decl(
+            '$root.Pair.first',
+            'definition',
+            reducible: true,
+            binder('pi', 'self', pair, nat),
+            projection: {
+              'constructor': '$root.Pair.mk',
+              'params': 0,
+              'field': 0,
+            },
+            value: binder('lam', 'self', pair, {
+              'k': 'proj',
+              's': '$root.Pair',
+              'i': 0,
+              'e': bvar(0),
+            }),
+          ),
           decl('$root.point', 'constructor', nat),
           decl('IsGood', 'definition', binder('pi', 'n', nat, prop)),
           decl(
@@ -321,14 +340,44 @@ void main() {
       );
     });
 
+    Object madeOf(String root, Object first) => app(leanConst('$root.of'), [
+      first,
+      app(leanConst('itself'), [first]),
+    ]);
+
+    test('keeps a projection in what it unfolds to (0.158.0)', () {
+      // As `PreOneHypercover.I₁' E` is `Σ i : E.I₀ × E.I₀, E.I₁ i.1 i.2`: the
+      // function `Prod.fst`, which Lean would reduce to `i.1` itself.
+      const root = 'CategoryTheory';
+      final externs = unfolding(
+        root,
+        madeOf(
+          root,
+          app(leanConst('$root.Pair.first'), [
+            app(leanConst('$root.base'), [bvar(0)]),
+          ]),
+        ),
+      );
+      expect(externs['$root.made'], isTrue);
+      expect(externs, contains('$root.Pair.first'));
+    });
+
+    test('unfolds to what is made of an equivalence too (0.158.0)', () {
+      // As `Opens.toScheme U` is a scheme restricted along `Opens.inclusion'
+      // U`. Of any other part of Mathlib, as before, only what it is stated in.
+      const root = 'CategoryTheory';
+      bool opens(String degree) => unfolding(
+        root,
+        madeOf(root, app(leanConst(degree), [bvar(0)])),
+      )['$root.made']!;
+      expect(opens('Equiv.degree'), isTrue);
+      expect(opens('Other.degree'), isFalse);
+    });
+
     test('unfolds to what it is made of, which the import adds (0.155.0)', () {
       // As `cokernel.desc f k h` is `(cokernelIsCokernel f).desc (Cofork.ofπ k
       // (h.trans zero_comp.symm))`: a definition as an argument, a proof written
       // there, and a point of a diagram's shape.
-      Object madeOf(String root, Object first) => app(leanConst('$root.of'), [
-        first,
-        app(leanConst('itself'), [first]),
-      ]);
       final next = unfolding(
         'CategoryTheory',
         madeOf(
@@ -721,6 +770,64 @@ void main() {
     expectReadsBack(given('A._proof_1', 'B._proof_1'));
     // Lemmas with a name are told apart, as before.
     expect(importAndCheck(given('a', 'b')).mismatches, isNotEmpty);
+  });
+
+  test('a proof in the end of an arrow with a property (0.158.0)', () {
+    // `∀ n, Good (arrow n (has n))`, as `IsOpenImmersion (pullback.fst g f)`:
+    // its hidden end is `obj n (has n)`, where the type of the arrow leaves the
+    // proof to search, which has one at hand there. `whole {o} (a : Arrow o)`
+    // has such an end too, but one the generated Lean may write.
+    Map<String, Object?> fact(Object n) => app(leanConst('Fact'), [n]);
+    Map<String, Object?> obj(Object n, Object h) =>
+        app(leanConst('obj'), [n, h]);
+    Map<String, Object?> forEach(Object result) => binder(
+      'pi',
+      'n',
+      nat,
+      binder('pi', 'h', fact(bvar(0)), result, 'instImplicit'),
+    );
+    final has = app(leanConst('has'), [bvar(0)]);
+    Map<String, Object?> ofArrow(String name) => app(leanConst(name), [
+      obj(bvar(0), has),
+      app(leanConst('arrow'), [bvar(0), has]),
+    ]);
+    Map<String, Object?> ofAnyArrow(Object result) => binder(
+      'pi',
+      'o',
+      leanConst('Obj'),
+      binder('pi', 'a', app(leanConst('Arrow'), [bvar(0)]), result),
+      'implicit',
+    );
+    ImportedModule given(Object statement) => convert(
+      binder('pi', 'n', nat, statement),
+      [
+        decl('Fact', 'inductive', binder('pi', 'n', nat, prop)),
+        decl('Obj', 'inductive', type0),
+        decl('obj', 'definition', forEach(leanConst('Obj'))),
+        decl('Arrow', 'inductive', binder('pi', 'o', leanConst('Obj'), type0)),
+        decl(
+          'arrow',
+          'definition',
+          forEach(app(leanConst('Arrow'), [obj(bvar(1), bvar(0))])),
+        ),
+        decl('whole', 'definition', ofAnyArrow(nat)),
+        decl('Property', 'definition', type0, value: ofAnyArrow(prop)),
+        decl('Good', 'definition', leanConst('Property')),
+        decl('has', 'theorem', binder('pi', 'n', nat, fact(bvar(0)))),
+      ],
+    );
+    final itself = app(leanConst('Eq', [one]), [nat, bvar(1), bvar(1)]);
+    final property = importAndCheck(
+      given(binder('pi', 'i', ofArrow('Good'), itself, 'instImplicit')),
+    );
+    expect(property.source, contains('Good(arrow(n){has(n)})'));
+    expect(property.mismatches, isEmpty, reason: property.source);
+    final whole = ofArrow('whole');
+    expect(
+      importAndCheck(given(app(leanConst('Eq', [one]), [nat, whole, whole])))
+          .mismatches,
+      isNotEmpty,
+    );
   });
 
   test("Lean's word for a universe is quoted in the proof (0.154.0)", () {

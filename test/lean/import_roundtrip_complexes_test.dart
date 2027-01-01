@@ -27,10 +27,11 @@ void main() {
       theorems: 228,
       definitions: 26,
     ),
-    // 31 refused. 48 before 0.154.0, without what `mapShortComplex` gives.
+    // 2 refused. 48 before 0.154.0, without what `mapShortComplex` gives, 74
+    // before 0.158.0.
     'Mathlib.Algebra.Homology.ShortComplex.PreservesHomology': (
-      theorems: 74,
-      definitions: 0,
+      theorems: 103,
+      definitions: 1,
     ),
     // 2 refused. 132 before 0.154.0, 136 before 0.155.0.
     'Mathlib.Algebra.Homology.ShortComplex.SnakeLemma': (
@@ -54,20 +55,20 @@ void main() {
       theorems: 34,
       definitions: 8,
     ),
-    // 59 refused. 93 before 0.154.0. Some of those refused
+    // 34 refused. 93 before 0.154.0, 114 before 0.158.0. Some of those refused
     // (`PreOneHypercover.isoMk_aux`) read back only with every implicit argument
     // named, which takes millions of characters.
     'Mathlib.CategoryTheory.Sites.Hypercover.One': (
-      theorems: 114,
-      definitions: 4,
+      theorems: 137,
+      definitions: 6,
     ),
     'Mathlib.CategoryTheory.Sites.Sieves.Functoriality': (
       theorems: 65,
       definitions: 2,
     ),
-    // 5 refused.
+    // 4 refused. 89 before 0.158.0.
     'Mathlib.CategoryTheory.Triangulated.Pretriangulated': (
-      theorems: 89,
+      theorems: 90,
       definitions: 1,
     ),
   });

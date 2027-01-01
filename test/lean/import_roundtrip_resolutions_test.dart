@@ -20,10 +20,10 @@ void main() {
       theorems: 30,
       definitions: 5,
     ),
-    // 30 refused.
-    'Mathlib.AlgebraicGeometry.Gluing': (theorems: 25, definitions: 1),
-    // 10 refused.
-    'Mathlib.AlgebraicGeometry.Stalk': (theorems: 32, definitions: 2),
+    // 14 refused. 25 before 0.158.0.
+    'Mathlib.AlgebraicGeometry.Gluing': (theorems: 39, definitions: 1),
+    // 9 refused. 32 before 0.158.0.
+    'Mathlib.AlgebraicGeometry.Stalk': (theorems: 33, definitions: 2),
     // 12 refused.
     'Mathlib.AlgebraicTopology.SimplicialSet.HornColimits': (
       theorems: 32,
@@ -38,9 +38,9 @@ void main() {
       theorems: 42,
       definitions: 0,
     ),
-    // 32 refused.
+    // 16 refused. 74 before 0.158.0.
     'Mathlib.CategoryTheory.Endofunctor.Algebra': (
-      theorems: 74,
+      theorems: 90,
       definitions: 2,
     ),
     // 7 refused.
@@ -49,14 +49,14 @@ void main() {
       definitions: 2,
     ),
     'Mathlib.CategoryTheory.Shift.Adjunction': (theorems: 40, definitions: 0),
-    // 7 refused.
+    // None refused. 68 before 0.158.0.
     'Mathlib.CategoryTheory.Sites.DenseSubsite.OneHypercoverDense': (
-      theorems: 68,
-      definitions: 2,
+      theorems: 75,
+      definitions: 5,
     ),
-    // 14 refused.
+    // 11 refused. 34 before 0.158.0.
     'Mathlib.CategoryTheory.SmallObject.IsCardinalForSmallObjectArgument': (
-      theorems: 34,
+      theorems: 37,
       definitions: 0,
     ),
     // 5 refused.

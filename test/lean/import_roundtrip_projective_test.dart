@@ -63,22 +63,22 @@ void main() {
       theorems: 121,
       definitions: 13,
     ),
-    // 5 refused. 101 before 0.155.0.
+    // 4 refused. 101 before 0.155.0, 102 before 0.158.0.
     'Mathlib.AlgebraicGeometry.IdealSheaf.Basic': (
-      theorems: 102,
+      theorems: 103,
       definitions: 4,
     ),
     // 35 refused.
     'Mathlib.AlgebraicGeometry.Modules.Sheaf': (theorems: 40, definitions: 4),
-    // 21 refused. 98 before 0.155.0.
-    'Mathlib.AlgebraicGeometry.OpenImmersion': (theorems: 102, definitions: 5),
+    // 12 refused. 98 before 0.155.0, 102 before 0.158.0.
+    'Mathlib.AlgebraicGeometry.OpenImmersion': (theorems: 109, definitions: 5),
     // 1 refused.
     'Mathlib.AlgebraicGeometry.ProjectiveSpectrum.Topology': (
       theorems: 68,
       definitions: 3,
     ),
-    // 60 refused. 47 before 0.155.0.
-    'Mathlib.AlgebraicGeometry.Pullbacks': (theorems: 48, definitions: 0),
+    // 38 refused. 47 before 0.155.0, 48 before 0.158.0.
+    'Mathlib.AlgebraicGeometry.Pullbacks': (theorems: 68, definitions: 0),
     // 18 refused. 28 before 0.155.0.
     'Mathlib.AlgebraicGeometry.StructureSheaf': (theorems: 34, definitions: 1),
     // 6 refused.
@@ -86,9 +86,9 @@ void main() {
       theorems: 162,
       definitions: 10,
     ),
-    // 1 refused.
+    // None refused. 138 before 0.158.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Images': (
-      theorems: 138,
+      theorems: 139,
       definitions: 12,
     ),
     'Mathlib.CategoryTheory.Limits.Shapes.Pullback.Cospan': (

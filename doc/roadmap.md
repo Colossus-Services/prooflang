@@ -1499,6 +1499,16 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   number theory, measure theory, combinatorics and topology: 171332 theorems across
   2222 modules, 3964 more, and 5610 definitions, 165 more.
 
+**Done in 0.158.0:**
+- Open sets and their preimages as what they are made of, arrows in sums and joins
+  of categories and between quivers, homology data carried along a functor, the
+  tangent space of a vector space, coset spaces as quotients, and partially defined
+  linear maps and series in a relation unfolded: 441 more theorems in the modules
+  imported before.
+- The 2223rd to 2322nd modules, of analysis, algebra, number theory, measure theory,
+  order, category theory, combinatorics and topology: 174698 theorems across 2322
+  modules, 3366 more, and 5803 definitions, 193 more.
+
 **Remaining:**
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
   classes would have to be set another way
@@ -1506,28 +1516,26 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   instance stays opaque: the import cannot tell one that search finds
   (`Submodule.module`, by `IsScalarTower.left`) from one it does not
   (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`)
-- 978 declarations of the 138 category theory modules are refused, most of them
+- 867 declarations of the 144 category theory modules are refused, most of them
   as they do not read back with the same meaning. A quarter are in four modules:
-  `ComposableArrows.Basic` (78, many of which cite private proofs of the module,
-  which have no ProofLang spelling), `Sites.Hypercover.One` (59, some of which read
-  back only with every implicit argument named, at over a million characters),
-  `Monoidal.Grp` (52: the group structure of `F.obj X`, and that of a tensor
-  product, are built in two ways the checker does not compare, as it unfolds no
-  instance) and `Monoidal.DayConvolution` (45)
+  `ComposableArrows.Basic` (77, many of which cite private proofs of the module,
+  which have no ProofLang spelling), `Monoidal.Grp` (52: the group structure of
+  `F.obj X`, and that of a tensor product, are built in two ways the checker does not
+  compare, as it unfolds no instance), `Monoidal.DayConvolution` (45) and
+  `MorphismProperty.Comma` (40)
 - some statements on the homology and cohomology of a group
-  (`GroupHomology.LowDegree`, 35 refused, `GroupCohomology.LowDegree`, 28), on open
-  parts of a scheme (`AlgebraicGeometry.Restrict`, 42), on pullbacks of schemes
-  (`AlgebraicGeometry.Pullbacks`, 60) and on gluings (`AlgebraicGeometry.Gluing`,
-  30) do not read back with the same meaning
-- a point of the preimage of an open set (`x ∈ (Opens.map f).obj U`) is not read as
-  one that `f` maps into it, nor the preimage under a composition as that of a
-  preimage
+  (`GroupHomology.LowDegree`, 35 refused, `GroupCohomology.LowDegree`, 28), on nerves
+  (`SimplicialSet.Nerve`, 35), on the modules over a scheme
+  (`AlgebraicGeometry.Modules.Sheaf`, 35) and on pullbacks of schemes
+  (`AlgebraicGeometry.Pullbacks`, 38: the index set of a gluing that a definition
+  builds is not read as the one it was given) do not read back with the same meaning
+- an import of category theory takes up to 8% longer than with 0.156.0
 - a statement Lean checks only with more than its usual limit of heartbeats is
   listed by name, for its limit to be raised
   (`AlgebraicGeometry.AffineSpace.isoOfIsAffine_inv_appTop_coord`)
 - a definition that builds a `Decidable` instance search does not find has no body
   Lean reads, and stays Lean's by name (`FinEnum.ofEquiv`)
-- 14 definitions of category theory stay opaque, as Lean does not check that they
+- 16 definitions of category theory stay opaque, as Lean does not check that they
   unfold to the value written (`Functor.LeftExtension.isUniversalPrecompEquiv`,
   `Limits.isSplitEpiCoequalizes`, `LocallyRingedSpace.comp`)
 - a theorem at an instance of a type variable, used at a definition that unfolds
@@ -1537,7 +1545,7 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `ArchimedeanClass.FiniteResidueField.ordConnected_preimage_mk'`)
 - the restriction of scalars along a composition or an identity of rings is not
   seen through (`ModuleCat.Presheaf`, 26 refused, `ModuleCat.ChangeOfRings`, 18),
-  and some of what `AlgebraicGeometry.Scheme` refuses (23) is at a universe level
+  and some of what `AlgebraicGeometry.Scheme` refuses (10) is at a universe level
   no argument gives
 - a value of `forget₂`, a functor from one concrete category to another, is seen
   through only from representations to modules (since 0.153.0)
@@ -1548,8 +1556,7 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   meaning: the kernel and the range of a map of direct sums, and the components
   of an internal sum's decomposition (`IsInternal.ofBijective_coeLinearMap_same`)
 - a type or a carrier Lean sees through by unfolding a Mathlib definition is
-  refused: a coset space `α ⧸ s` as the `Quotient` it is
-  (`GroupTheory.Coset.Basic`), a subalgebra's elements as those of its
+  refused: a subalgebra's elements as those of its
   subsemiring (`Subalgebra.copy_toSubsemiring`), a quotient by an ideal of a
   quotient at another spelling of its ring (`DoubleQuot`)
 - a ProofLang definition declares no universe levels (only an extern does), so

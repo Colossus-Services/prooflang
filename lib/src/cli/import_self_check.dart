@@ -250,6 +250,20 @@ List<String> _mismatches(
     reducible: imported.reducible,
     unfoldingOf: c.environment.anyUnfolding,
   );
+  final externByName = {for (final e in imported.externs) e.ref.name: e};
+  // The proofs that a class holds (since 0.158.0): `HasPullback g f`, by an
+  // open immersion. Left out only inside what is never written
+  // ([_withoutHiddenProofs]): one that is missing where the text is read is
+  // missing for Lean too.
+  final classProofs = {
+    for (final e in imported.externs)
+      if (appSpine(e.type).$1 case IrConst(:final ref))
+        if (externByName[ref.name] case IrExtern(
+          isClass: true,
+          type: IrSort(isProp: true),
+        ))
+          e.ref.name: e,
+  };
   final abstractedProofs = {
     for (final e in imported.externs)
       if (e.leanName.contains('._proof_')) e.ref.name: e,
@@ -258,13 +272,36 @@ List<String> _mismatches(
   // proof Lean set apart stands for a proposition (since 0.154.0). A theorem
   // only: an extern taken so settles in a form that what mentions it may not
   // read back in, where naming its implicit arguments gives it the same proofs
-  // (`Multiequalizer` lost 36 theorems so).
+  // (`Multiequalizer` lost 36 theorems so). But since 0.158.0 an extern with no
+  // unfolding may differ in a hidden proof that a class holds ([classProofs]),
+  // as a theorem may.
   bool sameButForProofs(IrDecl d, IrDecl? read) {
-    if (abstractedProofs.isEmpty || d is! IrTheorem || read is! IrTheorem) {
-      return false;
+    if (abstractedProofs.isEmpty && classProofs.isEmpty) return false;
+    IrTheorem left(IrTheorem t, {required bool isTheorem}) {
+      final hidden = _mapTerms(
+        t,
+        (term) => _withoutHiddenProofs(term, classProofs, externByName),
+      );
+      return isTheorem
+          ? _mapTerms(hidden, (term) => _withoutProofs(term, abstractedProofs))
+          : hidden;
     }
-    final stated = _withoutProofs(d, abstractedProofs);
-    final readBack = _withoutProofs(read, abstractedProofs);
+
+    final (IrTheorem, IrTheorem)? compared = switch ((d, read)) {
+      (final IrTheorem d, final IrTheorem read) => (
+        left(d, isTheorem: true),
+        left(read, isTheorem: true),
+      ),
+      (final IrExtern d, final IrExtern read)
+          when d.value == null && read.value == null =>
+        (
+          left(_signatureOf(d), isTheorem: false),
+          left(_signatureOf(read), isTheorem: false),
+        ),
+      _ => null,
+    };
+    if (compared == null) return false;
+    final (stated, readBack) = compared;
     return unfoldingHasher.hashDecl(stated) ==
             unfoldingHasher.hashDecl(readBack) &&
         !orderTypes.declsDiffer(stated, readBack);
@@ -325,8 +362,8 @@ List<String> _mismatches(
 /// Lean. The proposition is told by the rest of the term. One read back with an
 /// argument still to fill, but for the instances search finds, stays: Lean could
 /// not fill it either (`ComposableArrows.Precomp.map_succ_succ`). For
-/// [_withoutProofs].
-IrTerm _termWithoutProofs(IrTerm term, Map<String, IrExtern> proofs) =>
+/// [_mismatches].
+IrTerm _withoutProofs(IrTerm term, Map<String, IrExtern> proofs) =>
     transformTerm(term, (part, _) {
       final (head, args) = appSpine(part);
       final proof = head is IrConst ? proofs[head.ref.name] : null;
@@ -339,20 +376,49 @@ IrTerm _termWithoutProofs(IrTerm term, Map<String, IrExtern> proofs) =>
       return const IrHole();
     });
 
-/// The theorem [t] as [_termWithoutProofs] leaves its statement, to compare it
-/// with what it was read back as. For [_mismatches].
-IrTheorem _withoutProofs(IrTheorem t, Map<String, IrExtern> proofs) =>
-    IrTheorem(
-      t.ref,
-      context: [
-        for (final e in t.context)
-          IrContextEntry(
-            e.binder.withType(_termWithoutProofs(e.binder.type, proofs)),
-            e.kind,
-          ),
-      ],
-      statement: _termWithoutProofs(t.statement, proofs),
-    );
+/// [term] with each proof among [proofs] left out as [_withoutProofs] leaves it,
+/// but only inside an end of an arrow that has a property (since 0.158.0): the
+/// pullback `X` in `IsOpenImmersion (pullback.fst g f)`, which comes from the
+/// arrow's type, with the proof that it exists left to search. Such a class, as
+/// [externs] declare it, by name, takes no parameter of its own: `{X} {Y} (f)`
+/// are of what its type unfolds to, and neither the text nor the generated Lean
+/// writes the first two. Any other hidden argument the generated Lean may write
+/// (`LeanCodegen`'s `_writesCategoryStructure`), and the proof would then be one
+/// Lean needs and does not find. For [_mismatches].
+IrTerm _withoutHiddenProofs(
+  IrTerm term,
+  Map<String, IrExtern> proofs,
+  Map<String, IrExtern> externs,
+) => transformTerm(term, (part, _) {
+  if (part is! IrApp) return null;
+  final (head, args) = appSpine(part);
+  final declared = head is IrConst ? externs[head.ref.name] : null;
+  if (declared == null || !declared.isClass || declared.params.isNotEmpty) {
+    return null;
+  }
+  return mkApps(head, [
+    for (final (i, a) in args.indexed)
+      i < args.length - 1
+          ? _withoutProofs(a, proofs)
+          : _withoutHiddenProofs(a, proofs, externs),
+  ]);
+});
+
+/// The signature of the extern [e], its parameters and its type, in the shape of
+/// a theorem, for the comparisons of [_mismatches].
+IrTheorem _signatureOf(IrExtern e) =>
+    IrTheorem(e.ref, context: e.params, statement: e.type);
+
+/// The theorem [t] with [map] applied to its statement and to the types of its
+/// parameters. For [_mismatches].
+IrTheorem _mapTerms(IrTheorem t, IrTerm Function(IrTerm) map) => IrTheorem(
+  t.ref,
+  context: [
+    for (final e in t.context)
+      IrContextEntry(e.binder.withType(map(e.binder.type)), e.kind),
+  ],
+  statement: map(t.statement),
+);
 
 /// Compares an imported extern's unfolding with the one its printed form
 /// elaborates to, for [_mismatches]: both mention the same module's

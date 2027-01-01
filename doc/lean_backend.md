@@ -595,6 +595,17 @@ The steps:
      representations, the homology of groups and complexes (`Rep.res`,
      `inhomogeneousChains`), and a value that is an abbreviation of a structure
      (`Rep.of ρ`, `ChainComplex.of X d h`) is written out as that structure.
+     Since 0.158.0 such a value may also be made of spaces and their open sets,
+     equivalences and elements of a subtype (`Opens.toScheme U` restricts a scheme
+     along `Opens.inclusion' U`), a partially defined linear map and a series in
+     a relation unfold as structures written out, and a projection's function in
+     any unfolding stays one (`PreOneHypercover.I₁'` is `Σ i, E.I₁ i.1 i.2`).
+   - **Proofs in the end of an arrow** (since 0.158.0). `IsOpenImmersion
+     (pullback.fst g f)` has the pullback as a hidden end, with a proof that it
+     exists. Read back, that proof is left to search, as the arrow's type leaves
+     it; any two are equal, so the self-check compares the two without it. Only
+     for a class that is a property of arrows, whose ends neither the text nor
+     the generated Lean writes.
    - **Lean's time limit** (since 0.157.0). A `by:` proof that opens with
      `set_option maxHeartbeats N in` sets the limit of the whole theorem, its
      statement too. The importer writes one for the theorems it lists as past

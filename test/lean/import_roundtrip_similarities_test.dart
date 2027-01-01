@@ -77,7 +77,7 @@ void main() {
     // 1 refused.
     'Mathlib.Topology.MetricSpace.Pseudo.Basic': (theorems: 30, definitions: 0),
     'Mathlib.Topology.MetricSpace.Similarity': (theorems: 45, definitions: 1),
-    // 9 refused.
-    'Mathlib.Topology.SeparatedMap': (theorems: 18, definitions: 2),
+    // None refused. 18 before 0.158.0.
+    'Mathlib.Topology.SeparatedMap': (theorems: 27, definitions: 2),
   });
 }

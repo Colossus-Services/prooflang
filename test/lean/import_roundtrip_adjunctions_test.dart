@@ -47,7 +47,7 @@ void main() {
     ),
     'Mathlib.NumberTheory.NumberField.Units.DirichletTheorem': (
       theorems: 28,
-      definitions: 3,
+      definitions: 4,
     ),
     'Mathlib.NumberTheory.PrimeCounting': (theorems: 53, definitions: 4),
   });
