@@ -31,7 +31,7 @@ void main() {
     // 10 refused.
     'Mathlib.Algebra.QuadraticAlgebra.Basic': (theorems: 81, definitions: 2),
     // 7 refused.
-    'Mathlib.Algebra.TrivSqZeroExt.Basic': (theorems: 120, definitions: 4),
+    'Mathlib.Algebra.TrivSqZeroExt.Basic': (theorems: 120, definitions: 6),
     // 2 refused.
     'Mathlib.Basic.Sign.Defs': (theorems: 49, definitions: 3),
     'Mathlib.Data.Int.GCD': (theorems: 37, definitions: 3),
@@ -55,9 +55,9 @@ void main() {
       theorems: 70,
       definitions: 8,
     ),
-    // 10 refused.
+    // 4 refused. 101 before 0.157.0.
     'Mathlib.NumberTheory.NumberField.CanonicalEmbedding.Basic': (
-      theorems: 101,
+      theorems: 107,
       definitions: 5,
     ),
     // 1 refused.

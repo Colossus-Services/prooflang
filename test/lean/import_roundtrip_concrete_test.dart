@@ -34,9 +34,9 @@ void main() {
     // 11 refused. 87 before 0.152.0.
     'Mathlib.Algebra.Homology.Homotopy': (theorems: 88, definitions: 5),
     'Mathlib.Algebra.Homology.QuasiIso': (theorems: 42, definitions: 1),
-    // 1 refused. 161 before 0.149.0.
+    // None refused. 161 before 0.149.0, 168 before 0.157.0.
     'Mathlib.Algebra.Homology.ShortComplex.HomologicalComplex': (
-      theorems: 168,
+      theorems: 169,
       definitions: 10,
     ),
     // 10 refused. 35 before 0.152.0, 38 before 0.154.0.

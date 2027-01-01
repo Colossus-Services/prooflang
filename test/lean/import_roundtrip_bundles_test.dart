@@ -19,8 +19,8 @@ void main() {
     // 2 refused.
     'Mathlib.Geometry.Euclidean.MongePoint': (theorems: 40, definitions: 4),
     'Mathlib.Geometry.Manifold.BumpFunction': (theorems: 44, definitions: 1),
-    // 3 refused.
-    'Mathlib.Geometry.Manifold.ChartedSpace': (theorems: 46, definitions: 4),
+    // None refused. 46 before 0.157.0.
+    'Mathlib.Geometry.Manifold.ChartedSpace': (theorems: 49, definitions: 4),
     'Mathlib.Geometry.Manifold.Instances.Sphere': (
       theorems: 34,
       definitions: 1,
@@ -33,9 +33,9 @@ void main() {
       theorems: 57,
       definitions: 2,
     ),
-    // 4 refused.
+    // 3 refused. 44 before 0.157.0.
     'Mathlib.Geometry.Manifold.VectorBundle.Tangent': (
-      theorems: 44,
+      theorems: 45,
       definitions: 1,
     ),
     'Mathlib.NumberTheory.Bernoulli': (theorems: 29, definitions: 3),
@@ -51,9 +51,9 @@ void main() {
       theorems: 41,
       definitions: 0,
     ),
-    // 20 refused.
+    // 5 refused. 19 before 0.157.0.
     'Mathlib.NumberTheory.NumberField.Cyclotomic.Ideal': (
-      theorems: 19,
+      theorems: 34,
       definitions: 0,
     ),
     'Mathlib.NumberTheory.ZetaValues': (theorems: 34, definitions: 0),

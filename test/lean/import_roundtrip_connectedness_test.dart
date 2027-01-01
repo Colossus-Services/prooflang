@@ -19,9 +19,9 @@ void main() {
     'Mathlib.Order.LiminfLimsup': (theorems: 186, definitions: 6),
     // 3 refused.
     'Mathlib.Topology.Algebra.Algebra': (theorems: 88, definitions: 4),
-    // 2 refused.
+    // None refused. 149 before 0.157.0.
     'Mathlib.Topology.Algebra.ContinuousMonoidHom': (
-      theorems: 149,
+      theorems: 151,
       definitions: 14,
     ),
     'Mathlib.Topology.Algebra.GroupWithZero': (theorems: 51, definitions: 0),

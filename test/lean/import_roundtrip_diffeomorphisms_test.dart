@@ -27,9 +27,9 @@ void main() {
     'Mathlib.Geometry.Euclidean.Sphere.Basic': (theorems: 83, definitions: 1),
     'Mathlib.Geometry.Euclidean.Sphere.Tangent': (theorems: 63, definitions: 8),
     'Mathlib.Geometry.Manifold.Diffeomorph': (theorems: 87, definitions: 1),
-    // 14 refused.
+    // 12 refused. 82 before 0.157.0.
     'Mathlib.Geometry.Manifold.IsManifold.Basic': (
-      theorems: 82,
+      theorems: 84,
       definitions: 7,
     ),
     'Mathlib.Geometry.Manifold.IsManifold.InteriorBoundary': (
@@ -41,14 +41,14 @@ void main() {
       theorems: 69,
       definitions: 3,
     ),
-    // 1 refused.
+    // None refused. 68 before 0.157.0.
     'Mathlib.Geometry.Manifold.VectorBundle.Basic': (
-      theorems: 68,
+      theorems: 69,
       definitions: 1,
     ),
-    // 1 refused.
+    // None refused. 130 before 0.157.0.
     'Mathlib.LinearAlgebra.AffineSpace.AffineEquiv': (
-      theorems: 130,
+      theorems: 131,
       definitions: 4,
     ),
     'Mathlib.LinearAlgebra.AffineSpace.Basis': (theorems: 42, definitions: 2),

@@ -398,9 +398,12 @@ final class Unifier {
   /// another meaning than its global category's (since 0.144.0): a local
   /// `Category`, `CategoryStruct` or `Quiver` there; with `monoidal`, whether
   /// one may give its `⊗` another meaning (since 0.151.0), a local
-  /// `MonoidalCategory`. Supplied by the elaborator from its locals; null (the
-  /// IR validator) is no. For [_isCategory] and [_tensorReduct].
-  final bool Function(IrTerm objects, {bool monoidal})? categoryCompetes;
+  /// `MonoidalCategory`; with `acting`, whether one gives an action of a
+  /// monoidal category (since 0.157.0). Supplied by the elaborator from its
+  /// locals; null (the IR validator) is no. For [_isCategory], [_tensorAt] and
+  /// [_selfActionReduct].
+  final bool Function(IrTerm objects, {bool monoidal, bool acting})?
+  categoryCompetes;
 
   /// Whether Lean's search takes for an instance of [instanceClass] (a Lean
   /// name, `Preorder`) at [carrier] left to it (`_` in `Preorder.toLE _`)
@@ -612,6 +615,9 @@ final class Unifier {
       t = whnf(_unfold(t));
       unfolded = true;
     }
+    // An arrow between families of objects is a family of arrows (since
+    // 0.157.0), which an index is given to.
+    if (_familyArrow(t) case final family?) return family;
     if (!unfolded) return t;
     if (t case IrQuant(
       kind: IrQuantKind.forall,
@@ -649,8 +655,8 @@ final class Unifier {
 
   /// [unify]'s work, under the unfolding budget [unify] set.
   bool _unify(IrTerm a, IrTerm b) {
-    final x = whnf(a);
-    final y = whnf(b);
+    final x = _naturalSum(whnf(a));
+    final y = _naturalSum(whnf(b));
     // Equal as written, but their order relations' types are no part of
     // equality ([IrBinary.at]): those must agree too (since 0.115.0).
     if (x == y) return !_orderTypesDifferWithin(x, y);
@@ -847,7 +853,7 @@ final class Unifier {
     // 0.149.0). Each reads what it unfolds from the budget, given back where
     // the two are of no such form.
     if (!flex) {
-      if (_compositionsMeet(x, y)) return true;
+      if (_compositionsMeet(x, y) || _restrictionsMeet(x, y)) return true;
       meta.rollback(mark);
       if (_functorsMeet(x, y) || _pairsMeet(x, y)) return true;
       meta.rollback(mark);
@@ -1388,15 +1394,30 @@ final class Unifier {
               searchedClass ?? operatorClass,
             ) ??
             true,
+      // ℕ's own order (since 0.157.0), unless a local instance gives another.
+      IrConst() =>
+        _isNat(type) &&
+            !(competingInstance?.call(null, type, operatorClass) ?? false),
       _ => false,
     };
   }
+
+  /// Mathlib's and Lean's instances of ℕ's order, by Lean name: all one `≤` and
+  /// one `<`, by `rfl`. For [_instanceRoot].
+  static const _naturalOrders = {
+    'instLENat',
+    'instLTNat',
+    'Nat.instPreorder',
+    'Nat.instPartialOrder',
+    'Nat.instLinearOrder',
+  };
 
   /// What [instance] is projected from: a local or a hole (an instance left
   /// to search), itself or under a class's parent projections (`Preorder.toLE
   /// p`, `PartialOrder.toPreorder q`: an extern whose Lean name's last part
   /// is `to` and a class name, its structure value last), told by Lean name
-  /// ([leanNameOf]); a null root for anything else. A free variable only:
+  /// ([leanNameOf]), or (since 0.157.0) one of [_naturalOrders]; a null root for
+  /// anything else. A free variable only:
   /// one bound inside the terms unified (an instance binder of a Π) has
   /// competitors [competingInstance] cannot see. `searchedClass` is the
   /// class the innermost projection projects from (`Preorder`), which a hole
@@ -1410,8 +1431,13 @@ final class Unifier {
       }
       const none = (root: null, searchedClass: null);
       final (head, args) = appSpine(t);
-      if (head is! IrConst || args.isEmpty) return none;
+      if (head is! IrConst) return none;
       final lean = leanNameOf?.call(head.ref);
+      if (args.isEmpty) {
+        return _naturalOrders.contains(lean)
+            ? (root: head, searchedClass: searchedClass)
+            : none;
+      }
       if (lean == null) return none;
       // Not a projection, but the lattice of a linear order, whose `≤`, `<`,
       // `min` and `max` are that order's own (since 0.153.0).
@@ -1741,6 +1767,41 @@ final class Unifier {
     'RelEmbedding.toRelHom': 5,
     'Equiv.toEmbedding': 3,
     'OrderIso.toOrderEmbedding': 5,
+    // Of algebra's maps (since 0.157.0), each confirmed by Lean's `rfl`.
+    'MonoidHom.toOneHom': 5,
+    'MonoidHom.toMulHom': 5,
+    'MonoidHomClass.toMonoidHom': 8,
+    'AddMonoidHomClass.toAddMonoidHom': 8,
+    'MulEquiv.toMonoidHom': 5,
+    'MulEquiv.toEquiv': 5,
+    'AddEquiv.toAddMonoidHom': 5,
+    'AddEquiv.toEquiv': 5,
+    'Submonoid.LocalizationMap.toMonoidHom': 6,
+    'AddSubmonoid.LocalizationMap.toAddMonoidHom': 6,
+    'RingHom.toMonoidHom': 5,
+    'RingHom.toAddMonoidHom': 5,
+    'RingHomClass.toRingHom': 8,
+    'RingEquiv.toRingHom': 5,
+    'RingEquiv.toEquiv': 7,
+    'RingEquiv.toMulEquiv': 7,
+    'RingEquiv.toAddEquiv': 7,
+    'AlgHom.toRingHom': 9,
+    'AlgHom.toLinearMap': 9,
+    "AlgHom.toMonoidHom'": 9,
+    'AlgHomClass.toAlgHom': 12,
+    'AlgEquiv.toAlgHom': 9,
+    'AlgEquiv.toRingEquiv': 9,
+    'AlgEquiv.toLinearEquiv': 9,
+    'LinearMap.toAddMonoidHom': 12,
+    'LinearEquiv.toLinearMap': 15,
+    'LinearEquiv.toAddEquiv': 15,
+    'LinearEquiv.toEquiv': 15,
+    'ContinuousLinearMap.toLinearMap': 14,
+    'ContinuousLinearEquiv.toContinuousLinearMap': 17,
+    'LinearIsometry.toLinearMap': 12,
+    'LinearIsometry.toContinuousLinearMap': 12,
+    'LinearIsometryEquiv.toLinearEquiv': 15,
+    'Homeomorph.toEquiv': 5,
   };
 
   /// Whether [x] and [y] are proofs of one proposition, unifying their
@@ -1940,18 +2001,35 @@ final class Unifier {
   /// if so (since 0.99.0). Lean's `coe_to…` lemmas are `rfl`: each instance
   /// coerces through the map's own `toFun`. Only when a side has one to
   /// strip (else structural unification decides, as before), and only at
-  /// holes for the instances: a local instance may coerce otherwise. For
+  /// holes for the instances, or the type's own: a local instance may coerce
+  /// otherwise. For
   /// [_unify] (`OrderIso.equivEmbeddingSurjective_apply`'s `Surjective(⇑f)`
   /// where `Surjective(⇑(f.toRelEmbedding))` is expected).
   bool _forgetfulCoercionsMeet(IrTerm x, IrTerm y) {
     final lean = leanNameOf;
     if (lean == null) return false;
+    // Whether [instance] is left to search, or (since 0.157.0) is the one a
+    // type of maps ([maps]) declares, `MonoidHom.instFunLike`: each has one, by
+    // the map's `toFun`. An equivalence's is taken from its `EquivLike`.
+    bool isOwn(IrTerm instance, IrTerm maps) {
+      if (instance is IrHole) return true;
+      final (head, own) = appSpine(whnf(instance));
+      final (type, _) = appSpine(whnf(maps));
+      if (head is! IrConst || type is! IrConst) return false;
+      final name = lean(head.ref);
+      if (name == 'EquivLike.toFunLike' && own.isNotEmpty) {
+        return isOwn(own.last, maps);
+      }
+      final structure = lean(type.ref);
+      return structure != null && (name?.startsWith('$structure.') ?? false);
+    }
+
     List<IrTerm>? coercion(IrTerm t) {
       final (head, args) = appSpine(whnf(t));
       if (head is! IrConst ||
           lean(head.ref) != 'DFunLike.coe' ||
           args.length < 5 ||
-          args[3] is! IrHole) {
+          !isOwn(args[3], args[0])) {
         return null;
       }
       return args;
@@ -2577,6 +2655,8 @@ final class Unifier {
         _functorMapReduct(t) ??
         _forkReduct(t) ??
         _tensorReduct(t) ??
+        _tensorPartReduct(t) ??
+        _selfActionReduct(t) ??
         _unfoldedProjectionReduct(t) ??
         _caseReduct(t) ??
         _rebuiltStructure(t);
@@ -3020,48 +3100,28 @@ final class Unifier {
   /// - of the modules over `R` (since 0.152.0), `X ⊗ Y` is the module
   ///   `TensorProduct R X Y` and `𝟙_` is `R` itself;
   /// - of the representations of `G` over `k` (since 0.153.0), `X ⊗ Y` is
-  ///   `Rep.of (X.ρ.tprod Y.ρ)` and `𝟙_` the trivial one on `k`.
+  ///   `Rep.of (X.ρ.tprod Y.ρ)` and `𝟙_` the trivial one on `k`;
+  /// - of types (since 0.157.0), `X ⊗ Y` is `X × Y` and `𝟙_` is `PUnit`.
   ///
   /// Each is a field of a structure instance, which Lean projects by `rfl`.
-  /// For [_projectionReduct].
+  /// Where only a part of `X ⊗ Y` is told so, [_tensorPartReduct] has it. For
+  /// [_projectionReduct].
   IrTerm? _tensorReduct(IrTerm t) {
     final lean = leanNameOf;
     final sibling = siblingNamed;
     if (lean == null || sibling == null) return null;
-    final (tensor, args) = appSpine(t);
-    if (tensor is! IrConst) return null;
-    // {C} [Category C] [self] (X) (Y), and (C) [Category C] [self]
-    final isUnit = switch ((lean(tensor.ref), args.length)) {
-      ('CategoryTheory.MonoidalCategoryStruct.tensorObj', 5) => false,
-      ('CategoryTheory.MonoidalCategoryStruct.tensorUnit', 3) => true,
-      _ => null,
-    };
-    if (isUnit == null) return null;
-    final (type, own) = appSpine(whnf(args[0]));
-    if (type is! IrConst) return null;
-    var instance = whnf(args[2]);
-    while (true) {
-      final (head, through) = appSpine(instance);
-      if (head is! IrConst ||
-          through.length != 3 ||
-          lean(head.ref) !=
-              'CategoryTheory.MonoidalCategory.toMonoidalCategoryStruct') {
-        break;
-      }
-      instance = whnf(through[2]);
+    final read = _tensorAt(t);
+    if (read == null) return null;
+    final (:tensor, :isUnit, :args, structure: name, :isAt, :inner) = read;
+    final objects = whnf(args[0]);
+    if (objects is IrSort) {
+      if (objects.isProp || !isAt(const {_typesMonoidal})) return null;
+      if (!isUnit) return IrBinary(IrBinaryOp.prod, args[3], args[4]);
+      final one = sibling(tensor.ref, 'PUnit');
+      return one == null ? null : IrConst(one);
     }
-    final (structure, _) = appSpine(instance);
-    final name = structure is IrConst ? lean(structure.ref) : null;
-    // Whether the structure is Mathlib's [global], or search finds it.
-    bool isAt(String global) =>
-        name == global ||
-        instance is IrHole &&
-            !(categoryCompetes?.call(args[0], monoidal: true) ?? false);
-
-    // `X ⊗ Y`, or `𝟙_`, of the category [objects], its instances left to
-    // search.
-    IrTerm inner(IrTerm objects, List<IrTerm> factors) =>
-        mkApps(tensor, [objects, const IrHole(), const IrHole(), ...factors]);
+    final (type, own) = appSpine(objects);
+    if (type is! IrConst) return null;
 
     switch (lean(type.ref)) {
       // {C} [Category C] {D} [Category D]
@@ -3076,7 +3136,8 @@ final class Unifier {
           if (!isUnit) ...[...category, ...category, args[3], args[4]],
         ]);
       case _monoidalOpposite
-          when own.length == 1 && isAt('CategoryTheory.monoidalCategoryMop'):
+          when own.length == 1 &&
+              isAt(const {'CategoryTheory.monoidalCategoryMop'}):
         final mop = sibling(type.ref, '$_monoidalOpposite.mop');
         final unmop = sibling(type.ref, '$_monoidalOpposite.unmop');
         if (mop == null || unmop == null) return null;
@@ -3088,7 +3149,8 @@ final class Unifier {
           ]),
         ]);
       case _opposite
-          when own.length == 1 && isAt('CategoryTheory.monoidalCategoryOp'):
+          when own.length == 1 &&
+              isAt(const {'CategoryTheory.monoidalCategoryOp'}):
         final op = sibling(type.ref, 'Opposite.op');
         final factors = [
           for (final factor in args.sublist(3)) ?_unopOf(type, own[0], factor),
@@ -3098,9 +3160,10 @@ final class Unifier {
       // (R) [Ring R], or [Semiring R]
       case final category && ('ModuleCat' || 'SemimoduleCat')
           when own.length == 2 &&
-              (isAt('$category.monoidalCategory') ||
-                  name ==
-                      '$category.MonoidalCategory.instMonoidalCategoryStruct'):
+              isAt({
+                '$category.monoidalCategory',
+                '$category.MonoidalCategory.instMonoidalCategoryStruct',
+              }):
         final of = sibling(type.ref, '$category.of');
         final carrier = sibling(type.ref, '$category.carrier');
         final product = sibling(type.ref, 'TensorProduct');
@@ -3133,7 +3196,7 @@ final class Unifier {
       // (k) (G) [Semiring k] [Monoid G]
       case _representations
           when own.length == 4 &&
-              isAt('$_representations.instMonoidalCategory'):
+              isAt(const {'$_representations.instMonoidalCategory'}):
         final of = sibling(type.ref, '$_representations.of');
         final action = sibling(type.ref, '$_representations.ρ');
         final carrier = sibling(type.ref, '$_representations.V');
@@ -3196,6 +3259,394 @@ final class Unifier {
       default:
         return null;
     }
+  }
+
+  /// Lean's name of the tensor product of types. For [_tensorReduct].
+  static const _typesMonoidal = 'CategoryTheory.typesCartesianMonoidalCategory';
+
+  /// The structures a monoidal one is taken from, by Lean name: each a
+  /// projection whose last argument is the instance. For [_tensorAt].
+  static const _monoidalParents = {
+    'CategoryTheory.MonoidalCategory.toMonoidalCategoryStruct',
+    'CategoryTheory.SemiCartesianMonoidalCategory.toMonoidalCategory',
+    'CategoryTheory.CartesianMonoidalCategory.toSemiCartesianMonoidalCategory',
+  };
+
+  /// [t] read as `X ⊗ Y` or `𝟙_` ([isUnit]), else null (since 0.157.0; before,
+  /// within [_tensorReduct]). Its arguments are those of Lean's constant, {C}
+  /// [Category C] [self] (X) (Y), or (C) [Category C] [self]; [structure] is
+  /// the Lean name of the monoidal structure written there. [isAt] tells
+  /// whether it is one of Mathlib's given, or left to search where no local
+  /// instance competes, which finds the category's one; and [inner] makes `X ⊗
+  /// Y`, or `𝟙_`, of another category, its instances left to search. For
+  /// [_tensorReduct] and [_tensorPartReduct].
+  ({
+    IrConst tensor,
+    bool isUnit,
+    List<IrTerm> args,
+    String? structure,
+    bool Function(Set<String> globals) isAt,
+    IrTerm Function(IrTerm objects, List<IrTerm> factors) inner,
+  })?
+  _tensorAt(IrTerm t) {
+    final lean = leanNameOf;
+    final (tensor, args) = appSpine(t);
+    if (lean == null || tensor is! IrConst) return null;
+    final isUnit = switch ((lean(tensor.ref), args.length)) {
+      ('CategoryTheory.MonoidalCategoryStruct.tensorObj', 5) => false,
+      ('CategoryTheory.MonoidalCategoryStruct.tensorUnit', 3) => true,
+      _ => null,
+    };
+    if (isUnit == null) return null;
+    var instance = whnf(args[2]);
+    while (true) {
+      final (head, through) = appSpine(instance);
+      if (head is! IrConst ||
+          through.length != 3 ||
+          !_monoidalParents.contains(lean(head.ref))) {
+        break;
+      }
+      instance = whnf(through[2]);
+    }
+    final (written, _) = appSpine(instance);
+    final structure = written is IrConst ? lean(written.ref) : null;
+    return (
+      tensor: tensor,
+      isUnit: isUnit,
+      args: args,
+      structure: structure,
+      isAt: (globals) =>
+          globals.contains(structure) ||
+          instance is IrHole &&
+              !(categoryCompetes?.call(args[0], monoidal: true) ?? false),
+      inner: (objects, factors) =>
+          mkApps(tensor, [objects, const IrHole(), const IrHole(), ...factors]),
+    );
+  }
+
+  /// The categories whose objects wrap one of another category's, and whose
+  /// tensor product is of what they wrap: by the Lean name of the projection
+  /// to that, the category and its monoidal structures. The other category is
+  /// the first parameter of each. For [_tensorPartReduct].
+  static const _tensorByParts = {
+    'CategoryTheory.Mon.X': (
+      category: 'CategoryTheory.Mon',
+      structures: {
+        'CategoryTheory.Mon.monMonoidalStruct',
+        'CategoryTheory.Mon.monMonoidal',
+        'CategoryTheory.Mon.instCartesianMonoidalCategory',
+      },
+    ),
+    'CategoryTheory.AddMon.X': (
+      category: 'CategoryTheory.AddMon',
+      structures: {
+        'CategoryTheory.AddMon.monMonoidalStruct',
+        'CategoryTheory.AddMon.monMonoidal',
+        'CategoryTheory.AddMon.instCartesianMonoidalCategory',
+      },
+    ),
+    'CategoryTheory.Grp.X': (
+      category: 'CategoryTheory.Grp',
+      structures: {
+        'CategoryTheory.Grp.instMonoidalCategoryStruct',
+        'CategoryTheory.Grp.instMonoidalCategory',
+        'CategoryTheory.Grp.instCartesianMonoidalCategory',
+      },
+    ),
+    'CategoryTheory.AddGrp.X': (
+      category: 'CategoryTheory.AddGrp',
+      structures: {
+        'CategoryTheory.AddGrp.instMonoidalCategoryStruct',
+        'CategoryTheory.AddGrp.instMonoidalCategory',
+        'CategoryTheory.AddGrp.instCartesianMonoidalCategory',
+      },
+    ),
+    'CategoryTheory.ObjectProperty.FullSubcategory.obj': (
+      category: 'CategoryTheory.ObjectProperty.FullSubcategory',
+      structures: {
+        'CategoryTheory.ObjectProperty.instMonoidalCategoryStructFullSubcategory',
+        'CategoryTheory.ObjectProperty.fullMonoidalSubcategory',
+        'CategoryTheory.CartesianMonoidalCategory.fullSubcategory',
+      },
+    ),
+  };
+
+  /// The tensor products of functors that are taken value by value. For
+  /// [_tensorPartReduct].
+  static const _pointwiseMonoidal = {
+    'CategoryTheory.Monoidal.functorCategoryMonoidalStruct',
+    'CategoryTheory.Monoidal.functorCategoryMonoidal',
+    'CategoryTheory.Functor.cartesianMonoidalCategory',
+  };
+
+  /// A part of `X ⊗ Y`, or of `𝟙_`, ([t]) as the monoidal structure defines it
+  /// (since 0.157.0), else null:
+  ///
+  /// - `(M ⊗ N).X` of monoid and group objects is `M.X ⊗ N.X`, and so is the
+  ///   object of a full subcategory ([_tensorByParts]);
+  /// - `(F ⊗ G).obj X` is `F.obj X ⊗ G.obj X`, and `(F ⊗ G).map f` is `F.map f
+  ///   ⊗ₘ G.map f` ([_pointwiseMonoidal]): of simplicial sets too, which are
+  ///   functors to types;
+  /// - `(p ⊗ q).1` in a product of categories is `p.1 ⊗ q.1`;
+  /// - the points of `X ⊗ Y` in `TopCat` are the pairs of theirs;
+  /// - `(Y ⊗ Z).left` over `X` is the pullback of `Y.hom` and `Z.hom`, and `(Y ⊗
+  ///   Z).hom` its map to `X` ([_overTensorPart]).
+  ///
+  /// Not `X ⊗ Y` itself: the structure's constructor would be needed, which the
+  /// import may not have. Each is `rfl` in Mathlib. For [_projectionReduct].
+  IrTerm? _tensorPartReduct(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null) return null;
+    final (part, args) = appSpine(t);
+    if (part is! IrConst || args.isEmpty) return null;
+    final name = lean(part.ref);
+    final byParts = _tensorByParts[name];
+    final isOver = _overParts.containsKey(name);
+    final isComponent = part.ref == _fst || part.ref == _snd;
+    // Which argument is the object: {C} [Category C] {D} [Category D] (F) of a
+    // functor's `obj` and `map`, the last of any other's.
+    final at = switch (name) {
+      _functorObj when args.length == 6 => 4,
+      _functorMap when args.length == 8 => 4,
+      _ when byParts != null || isOver || name == 'TopCat.carrier' =>
+        args.length - 1,
+      _ when isComponent && args.length == 3 => 2,
+      _ => null,
+    };
+    if (at == null) return null;
+    final read = _tensorAt(whnf(args[at]));
+    if (read == null) return null;
+    final (:tensor, :isUnit, args: whole, structure: _, :isAt, :inner) = read;
+    final factors = whole.sublist(3);
+    // [part] of each factor.
+    List<IrTerm> parts() => [
+      for (final f in factors)
+        mkApps(part, [...args.sublist(0, at), f, ...args.sublist(at + 1)]),
+    ];
+
+    if (isComponent) {
+      final objects = whnf(whole[0]);
+      if (objects is! IrBinary ||
+          objects.op != IrBinaryOp.prod ||
+          !isAt(const {'CategoryTheory.MonoidalCategory.prodMonoidal'})) {
+        return null;
+      }
+      final category = part.ref == _fst ? objects.left : objects.right;
+      return inner(category, isUnit ? const [] : parts());
+    }
+    final category = switch (name) {
+      _functorObj || _functorMap => 'CategoryTheory.Functor',
+      'TopCat.carrier' => 'TopCat',
+      _ when isOver => 'CategoryTheory.Over',
+      _ => byParts!.category,
+    };
+    final own = _argumentsOfType(whole[0], category);
+    if (own == null) return null;
+    if (isOver) {
+      return _overTensorPart(part, own, factors, read.structure);
+    }
+    switch (name) {
+      case 'TopCat.carrier':
+        if (!isAt(const {'TopCat.instCartesianMonoidalCategory'})) return null;
+        if (isUnit) {
+          final one = siblingNamed?.call(part.ref, 'PUnit');
+          return one == null ? null : IrConst(one);
+        }
+        final [first, second] = parts();
+        return IrBinary(IrBinaryOp.prod, first, second);
+      case _functorObj:
+        return isAt(_pointwiseMonoidal) ? inner(own[2], parts()) : null;
+      case _functorMap:
+        if (isUnit || !isAt(_pointwiseMonoidal)) return null;
+        final tensorHom = siblingNamed?.call(
+          tensor.ref,
+          'CategoryTheory.MonoidalCategoryStruct.tensorHom',
+        );
+        final obj = siblingNamed?.call(part.ref, _functorObj);
+        if (tensorHom == null || obj == null) return null;
+        // {C} [Category C] [self] {X₁} {Y₁} {X₂} {Y₂} (f) (g)
+        return mkApps(IrConst(tensorHom), [
+          own[2],
+          const IrHole(),
+          const IrHole(),
+          for (final f in factors)
+            for (final x in args.sublist(5, 7))
+              mkApps(IrConst(obj), [...args.sublist(0, 4), f, x]),
+          ...parts(),
+        ]);
+      default:
+        return isAt(byParts!.structures) ? inner(own[0], parts()) : null;
+    }
+  }
+
+  /// `c ⊙ₗ d` or `d ⊙ᵣ c` ([t]) of a monoidal category acting on itself, which is
+  /// `c ⊗ d` or `d ⊗ c` (since 0.157.0, Mathlib's `selfLeftAction` and
+  /// `selfRightAction`, by `rfl`); null at any other action. Left to search, the
+  /// action of a category on itself is that one, where no local instance gives
+  /// another. For [_projectionReduct].
+  IrTerm? _selfActionReduct(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null) return null;
+    // {C} {D} [Category C] [Category D] [MonoidalCategoryStruct C] [self] and
+    // the two objects, as the tensor product takes them.
+    final (action, args) = appSpine(t);
+    if (action is! IrConst || args.length != 8) return null;
+    const classes = 'CategoryTheory.MonoidalCategory';
+    final side = switch (lean(action.ref)) {
+      '$classes.MonoidalLeftActionStruct.actionObj' => 'Left',
+      '$classes.MonoidalRightActionStruct.actionObj' => 'Right',
+      _ => null,
+    };
+    if (side == null) return null;
+    final category = meta.instantiate(whnf(args[0]));
+    if (containsMVar(category) ||
+        category != meta.instantiate(whnf(args[1])) ||
+        (categoryCompetes?.call(category, acting: true) ?? false)) {
+      return null;
+    }
+    var instance = whnf(args[5]);
+    final (parent, through) = appSpine(instance);
+    if (parent is IrConst &&
+        through.isNotEmpty &&
+        lean(parent.ref) ==
+            '$classes.Monoidal${side}Action.toMonoidal${side}ActionStruct') {
+      instance = whnf(through.last);
+    }
+    final (structure, _) = appSpine(instance);
+    if (instance is! IrHole &&
+        !(structure is IrConst &&
+            lean(structure.ref) == '$classes.self${side}Action')) {
+      return null;
+    }
+    final tensor = siblingNamed?.call(
+      action.ref,
+      'CategoryTheory.MonoidalCategoryStruct.tensorObj',
+    );
+    return tensor == null
+        ? null
+        : mkApps(IrConst(tensor), [
+            args[0],
+            args[2],
+            args[4],
+            args[6],
+            args[7],
+          ]);
+  }
+
+  /// The arguments [type] gives the type of Lean name [name], once what it is
+  /// defined as is unfolded (`SSet` is a type of functors), or null where it is
+  /// another. For [_tensorPartReduct].
+  List<IrTerm>? _argumentsOfType(IrTerm type, String name) {
+    // The budget of the [unify] call in progress; what it spends is given back
+    // where the type is another. Without one, [whnfUnfolded]'s bound.
+    final budget = _unfoldingsLeft;
+    var left = budget ?? _maxUnfoldings;
+    var unfolded = whnf(type);
+    while (true) {
+      final (head, own) = appSpine(unfolded);
+      if (head is IrConst && leanNameOf?.call(head.ref) == name) {
+        if (budget != null) _unfoldingsLeft = left;
+        return own;
+      }
+      if (left == 0 || _unfoldableHead(unfolded) == null) {
+        _unfoldingsLeft = budget;
+        return null;
+      }
+      left--;
+      unfolded = whnf(_unfold(unfolded));
+    }
+  }
+
+  /// The projections of an object over another, by Lean name, `Over`'s own and
+  /// those of the comma category it is: whether each is the map. For
+  /// [_tensorPartReduct] and [_overTensorPart].
+  static const _overParts = {
+    'CategoryTheory.Over.left': false,
+    'CategoryTheory.Comma.left': false,
+    'CategoryTheory.Over.hom': true,
+    'CategoryTheory.Comma.hom': true,
+  };
+
+  /// `(Y ⊗ Z).left` or `(Y ⊗ Z).hom` ([part]) of objects over `X`, or those of
+  /// `𝟙_`, which is `𝟙 X`; [own] being `Over`'s arguments and [factors] `Y` and
+  /// `Z` (since 0.157.0). No structure of `Over X` is a global instance, so only
+  /// where [structure] is one of Mathlib's two:
+  ///
+  /// - `Over.cartesianMonoidalCategory`: `pullback Y.hom Z.hom`, and
+  ///   `pullback.fst _ _ ≫ Y.hom`;
+  /// - `ChosenPullbacksAlong.cartesianMonoidalCategoryOver`: `pullbackObj Y.hom
+  ///   Z.hom`, and `snd _ _ ≫ Z.hom`.
+  ///
+  /// Null where the import lacks one of these. For [_tensorPartReduct].
+  IrTerm? _overTensorPart(
+    IrConst part,
+    List<IrTerm> own,
+    List<IrTerm> factors,
+    String? structure,
+  ) {
+    const chosen = 'CategoryTheory.ChosenPullbacksAlong';
+    // The pullback, the projection its map starts with, and of which factor.
+    final (String, String, int)? names = switch (structure) {
+      'CategoryTheory.Over.cartesianMonoidalCategory' => (
+        'CategoryTheory.Limits.pullback',
+        'CategoryTheory.Limits.pullback.fst',
+        0,
+      ),
+      '$chosen.cartesianMonoidalCategoryOver' => (
+        '$chosen.pullbackObj',
+        '$chosen.snd',
+        1,
+      ),
+      _ => null,
+    };
+    // {T} [Category T] (X)
+    if (names == null || own.length != 3) return null;
+    IrConst? named(String name) => switch (siblingNamed?.call(part.ref, name)) {
+      final ref? => IrConst(ref),
+      null => null,
+    };
+    final isMap = _overParts[leanNameOf!(part.ref)]!;
+    final [objects, category, base] = own;
+    if (factors.isEmpty) {
+      if (!isMap) return base;
+      final id = named('CategoryTheory.CategoryStruct.id');
+      return id == null ? null : mkApps(id, [objects, const IrHole(), base]);
+    }
+    final (pullbackName, projectionName, side) = names;
+    final pullback = named(pullbackName);
+    final left = named('CategoryTheory.Over.left');
+    final hom = named('CategoryTheory.Over.hom');
+    if (pullback == null || left == null || hom == null) return null;
+    final sources = [
+      for (final f in factors) mkApps(left, [...own, f]),
+    ];
+    final maps = [
+      for (final f in factors) mkApps(hom, [...own, f]),
+    ];
+    // Of all four: {C} [Category C], what the two maps start at, what they end
+    // at, the maps, and that they have a pullback, or the one chosen.
+    final arguments = [
+      objects,
+      category,
+      ...sources,
+      base,
+      ...maps,
+      const IrHole(),
+    ];
+    final object = mkApps(pullback, arguments);
+    if (!isMap) return object;
+    final projection = named(projectionName);
+    final comp = named('CategoryTheory.CategoryStruct.comp');
+    if (projection == null || comp == null) return null;
+    return mkApps(comp, [
+      objects,
+      const IrHole(),
+      object,
+      sources[side],
+      base,
+      mkApps(projection, arguments),
+      maps[side],
+    ]);
   }
 
   /// `(forget₂ (Rep k G) (ModuleCat k)).obj A`, [own] being the arguments of
@@ -3429,6 +3880,86 @@ final class Unifier {
       if (!_unify(left[i], right[i])) return false;
     }
     return true;
+  }
+
+  /// Whether [x] and [y] are one representation, restricted along the same maps
+  /// of groups (since 0.157.0): `Rep.res (g ∘ f) C` is `Rep.res f (Rep.res g
+  /// C)`, and `Rep.res id A` is `A` (Mathlib's `Rep.res_id`, by `rfl`: a
+  /// representation is its type and its action, by Lean's η for structures).
+  /// `(Rep.resFunctor f).obj A` and `Rep.of (A.ρ.comp f)` are such restrictions
+  /// too. The maps are compared in order, as [_compositionsMeet]'s functors are,
+  /// and nothing where either side mentions what is still to solve. For
+  /// [_unify].
+  bool _restrictionsMeet(IrTerm x, IrTerm y) {
+    final lean = leanNameOf;
+    if (lean == null) return false;
+    // Each map restricted along, the last first, and what is restricted.
+    var restricts = false;
+    void addMaps(IrTerm map, List<IrTerm> maps) {
+      final (head, own) = appSpine(whnf(map));
+      switch (head is IrConst ? lean(head.ref) : null) {
+        // {M} {N} {P} [MulOne M] [MulOne N] [MulOne P] (g) (f)
+        case 'MonoidHom.comp' when own.length == 8:
+          addMaps(own[7], maps);
+          addMaps(own[6], maps);
+        case 'MonoidHom.id':
+          break;
+        default:
+          maps.add(map);
+      }
+    }
+
+    (List<IrTerm>, IrTerm) read(IrTerm t) {
+      final maps = <IrTerm>[];
+      var representation = t;
+      while (true) {
+        final (head, own) = appSpine(whnf(representation));
+        final name = head is IrConst ? lean(head.ref) : null;
+        if (name == '$_representations.res' && own.length == 8) {
+          // {k} [Semiring k] {G} {H} [Monoid G] [Monoid H] (f) (A)
+          addMaps(own[6], maps);
+          representation = own[7];
+        } else if (name == _functorObj && own.length == 6) {
+          final (functor, given) = appSpine(whnf(own[4]));
+          if (functor is! IrConst ||
+              given.length != 7 ||
+              lean(functor.ref) != '$_representations.resFunctor') {
+            return (maps, representation);
+          }
+          addMaps(given[6], maps);
+          representation = own[5];
+        } else if (name == '$_representations.of' && own.length == 8) {
+          final (comp, composed) = appSpine(whnf(own[7]));
+          if (comp is! IrConst ||
+              composed.length != 8 ||
+              lean(comp.ref) != 'MonoidHom.comp') {
+            return (maps, representation);
+          }
+          final (action, of) = appSpine(whnf(composed[6]));
+          if (action is! IrConst ||
+              of.length != 5 ||
+              lean(action.ref) != '$_representations.ρ') {
+            return (maps, representation);
+          }
+          addMaps(composed[7], maps);
+          representation = of[4];
+        } else {
+          return (maps, representation);
+        }
+        restricts = true;
+      }
+    }
+
+    final (xMaps, xOf) = read(x);
+    final (yMaps, yOf) = read(y);
+    if (!restricts || xMaps.length != yMaps.length) return false;
+    if (_hasUnsolved(x) || _hasUnsolved(y)) return false;
+    // Something was read off one of the two: they are no longer as given.
+    if (identical(xOf, x) && identical(yOf, y)) return false;
+    for (var i = 0; i < xMaps.length; i++) {
+      if (!_unify(xMaps[i], yMaps[i])) return false;
+    }
+    return _unify(xOf, yOf);
   }
 
   /// Lean's names of a functor's action on objects and on arrows, of the
@@ -3791,7 +4322,9 @@ final class Unifier {
   /// - `X ⟶ Y` in `Cᴹᵒᵖ` as `(unmop X ⟶ unmop Y)ᴹᵒᵖ`
   ///   ([_monoidalOppositeArrow]);
   /// - `F ⟶ G` between arrows of `Cat` as `Cat.Hom₂ F G`
-  ///   ([_categoryTransformationArrow]).
+  ///   ([_categoryTransformationArrow]);
+  /// - `X ⟶ Y` between families of objects as a family of arrows
+  ///   ([_familyArrow]).
   ///
   /// Only at Mathlib's own instance ([_isCategory]): under a local
   /// `[Category (C ⥤ D)]` the arrow is another type. For [_unify].
@@ -3804,6 +4337,7 @@ final class Unifier {
       return null;
     }
     if (other case IrBinary(op: IrBinaryOp.prod)) return productArrow(arrow);
+    if (other is IrPi) return _familyArrow(arrow);
     final (structure, _) = appSpine(other);
     if (structure is! IrConst) return null;
     if (lean(structure.ref) == _opposite) return _oppositeArrow(arrow);
@@ -4181,6 +4715,54 @@ final class Unifier {
     );
   }
 
+  /// [arrow] as `(i: I) → X i ⟶ Y i` when it is `X ⟶ Y` between families of
+  /// objects, of Mathlib's `CategoryTheory.pi`, or between graded objects, which
+  /// are such families; else null (since 0.157.0). For [_arrowAs], and
+  /// [whnfUnfolded] where such an arrow is applied to an index.
+  IrPi? _familyArrow(IrTerm arrow) {
+    final lean = leanNameOf;
+    // {V} [Quiver V] (X) (Y)
+    final (hom, args) = appSpine(whnf(arrow));
+    if (lean == null ||
+        hom is! IrConst ||
+        args.length != 4 ||
+        lean(hom.ref) != 'Quiver.Hom') {
+      return null;
+    }
+    final objects = whnf(args[0]);
+    final (type, own) = appSpine(objects);
+    const graded = 'CategoryTheory.GradedObject';
+    final isGraded =
+        type is IrConst && own.length == 2 && lean(type.ref) == graded;
+    // The index, and the type of the object there, under its binder.
+    final (IrBinder, IrTerm)? family = switch (objects) {
+      IrPi(:final binder, :final body) => (binder, body),
+      // (β) (C)
+      _ when isGraded => (IrBinder('i', own[0]), shiftLooseBVars(own[1], 1)),
+      _ => null,
+    };
+    if (family == null ||
+        !_isCategory(args[1], objects, const {
+          '$graded.categoryOfGradedObjects',
+          'CategoryTheory.pi',
+          "CategoryTheory.pi'",
+        })) {
+      return null;
+    }
+    final (index, object) = family;
+    return IrPi(
+      IrBinder(index.name, index.type),
+      mkApps(hom, [
+        object,
+        // The component's own category, which search finds again.
+        const IrHole(),
+        for (final end in args.sublist(2))
+          whnf(IrApp.indexed(shiftLooseBVars(end, 1), IrBVar(0, index.name))),
+      ]),
+      span: arrow.span,
+    );
+  }
+
   /// Whether [instance], an arrow's `Quiver` instance at the type [objects],
   /// is that of one of Mathlib's categories [names]: written out, through
   /// `CategoryStruct.toQuiver` and `Category.toCategoryStruct`, or left to
@@ -4345,11 +4927,37 @@ final class Unifier {
           IrHole() => _natValue(numeral),
           IrConst(:final ref) when leanNameOf?.call(ref) == 'instOfNatNat' =>
             _natValue(numeral),
+          // By ℕ's own `1` or `0` (since 0.157.0), as a lemma over any `[One R]`
+          // is at ℕ: `Fact (1 < p)` of `NeZero.of_gt'`.
+          IrConst(:final ref)
+              when const {
+                'One.toOfNat1',
+                'Zero.toOfNat0',
+              }.contains(leanNameOf?.call(ref)) =>
+            _natValue(numeral),
           _ => null,
         };
       default:
         return null;
     }
+  }
+
+  /// [t] as `a + b` when it is Lean's own form of a sum at ℕ, `@HAdd.hAdd ℕ ℕ ℕ
+  /// _ a b` (since 0.157.0), as a definition over any `[Add α]` has it at ℕ: the
+  /// objects `X (n + 1)` of `ChainComplex.of`. Any other term as it is, and one
+  /// at an instance that mentions a local variable, which may be another sum.
+  /// For [_unify].
+  IrTerm _naturalSum(IrTerm t) {
+    if (t is! IrApp || t.fn is! IrApp) return t;
+    final (head, args) = appSpine(t);
+    if (head is! IrConst ||
+        args.length != 6 ||
+        leanNameOf?.call(head.ref) != 'HAdd.hAdd' ||
+        !args.take(3).every(_isNat) ||
+        containsFVar(meta.instantiate(args[3]))) {
+      return t;
+    }
+    return IrBinary(IrBinaryOp.add, args[4], args[5], span: t.span);
   }
 
   /// The numeral [t] is, when it is Lean's own form of one at a `Fin` type,

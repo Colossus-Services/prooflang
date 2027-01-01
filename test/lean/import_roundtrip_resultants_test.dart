@@ -26,9 +26,9 @@ void main() {
       definitions: 9,
     ),
     'Mathlib.RingTheory.MvPowerSeries.Order': (theorems: 78, definitions: 4),
-    // 4 refused.
+    // 1 refused. 86 before 0.157.0.
     'Mathlib.RingTheory.MvPowerSeries.Substitution': (
-      theorems: 86,
+      theorems: 89,
       definitions: 2,
     ),
     'Mathlib.RingTheory.Polynomial.Content': (theorems: 50, definitions: 2),

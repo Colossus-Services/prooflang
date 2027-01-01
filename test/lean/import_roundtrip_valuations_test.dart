@@ -26,9 +26,9 @@ void main() {
       theorems: 62,
       definitions: 1,
     ),
-    // 3 refused. 98 before 0.151.0.
+    // 1 refused. 98 before 0.151.0, 100 before 0.157.0.
     'Mathlib.RingTheory.DedekindDomain.Ideal.Lemmas': (
-      theorems: 100,
+      theorems: 102,
       definitions: 0,
     ),
     // 2 refused.
@@ -39,9 +39,9 @@ void main() {
     // 1 refused.
     'Mathlib.RingTheory.IsTensorProduct': (theorems: 66, definitions: 0),
     'Mathlib.RingTheory.Jacobson.Ideal': (theorems: 41, definitions: 1),
-    // 6 refused.
+    // 2 refused. 55 before 0.157.0.
     'Mathlib.RingTheory.Localization.Away.Basic': (
-      theorems: 55,
+      theorems: 59,
       definitions: 1,
     ),
     'Mathlib.RingTheory.Localization.Module': (theorems: 35, definitions: 1),

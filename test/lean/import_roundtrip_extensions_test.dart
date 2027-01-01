@@ -37,8 +37,8 @@ void main() {
     'Mathlib.RingTheory.Invariant.Basic': (theorems: 25, definitions: 1),
     // 10 refused.
     'Mathlib.RingTheory.Kaehler.Basic': (theorems: 51, definitions: 2),
-    // 16 refused.
-    'Mathlib.RingTheory.Localization.Basic': (theorems: 42, definitions: 1),
+    // 13 refused. 42 before 0.157.0.
+    'Mathlib.RingTheory.Localization.Basic': (theorems: 45, definitions: 1),
     // 3 refused.
     'Mathlib.RingTheory.Localization.Integral': (theorems: 28, definitions: 0),
     // 1 refused.

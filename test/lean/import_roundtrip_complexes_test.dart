@@ -37,8 +37,8 @@ void main() {
       theorems: 140,
       definitions: 3,
     ),
-    // 17 refused. 36 before 0.154.0.
-    'Mathlib.Algebra.Homology.TotalComplex': (theorems: 45, definitions: 0),
+    // 8 refused. 36 before 0.154.0, 45 before 0.157.0.
+    'Mathlib.Algebra.Homology.TotalComplex': (theorems: 54, definitions: 0),
     // 2 refused.
     'Mathlib.CategoryTheory.Limits.Shapes.Diagonal': (
       theorems: 62,

@@ -50,9 +50,9 @@ void main() {
       theorems: 176,
       definitions: 0,
     ),
-    // 17 refused.
+    // None refused. 143 before 0.157.0.
     'Mathlib.CategoryTheory.Monoidal.Action.Basic': (
-      theorems: 143,
+      theorems: 160,
       definitions: 1,
     ),
     // 4 refused.

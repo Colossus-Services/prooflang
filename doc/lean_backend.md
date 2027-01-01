@@ -591,7 +591,15 @@ The steps:
      diagram's shape. A structure made from another's fields (`{ s with … }`) is
      one written out, so the points of `Spec R` are the prime ideals of `R`, and
      those of an open subscheme `U` the points in `U`. A raw projection in such a
-     value is exported as the projection's function.
+     value is exported as the projection's function. Since 0.157.0 so do
+     representations, the homology of groups and complexes (`Rep.res`,
+     `inhomogeneousChains`), and a value that is an abbreviation of a structure
+     (`Rep.of ρ`, `ChainComplex.of X d h`) is written out as that structure.
+   - **Lean's time limit** (since 0.157.0). A `by:` proof that opens with
+     `set_option maxHeartbeats N in` sets the limit of the whole theorem, its
+     statement too. The importer writes one for the theorems it lists as past
+     Lean's usual limit (`AffineSpace.isoOfIsAffine_inv_appTop_coord`), which
+     0.156.0 refused.
    - **An import that starts over** (since 0.155.0), with a definition that does
      not read back as an extern, keeps what it had settled of everything that
      does not depend on that definition: which unfoldings are at fault, and which

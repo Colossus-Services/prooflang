@@ -18,8 +18,8 @@ import 'roundtrip_suite.dart';
 /// 0.156.0.
 void main() {
   roundTripSuite(const {
-    // 26 refused.
-    'Mathlib.AlgebraicGeometry.AffineSpace': (theorems: 28, definitions: 2),
+    // 25 refused. 28 before 0.157.0, which raises Lean's time limit for one.
+    'Mathlib.AlgebraicGeometry.AffineSpace': (theorems: 29, definitions: 2),
     // 1 refused.
     'Mathlib.AlgebraicGeometry.EllipticCurve.Reduction': (
       theorems: 47,
@@ -30,9 +30,9 @@ void main() {
       theorems: 38,
       definitions: 0,
     ),
-    // 29 refused.
+    // 19 refused. 9 before 0.157.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.HoFunctorMonoidal': (
-      theorems: 9,
+      theorems: 17,
       definitions: 3,
     ),
     // 1 refused.
@@ -52,9 +52,9 @@ void main() {
       theorems: 31,
       definitions: 1,
     ),
-    // 3 refused.
+    // None refused. 36 before 0.157.0.
     'Mathlib.NumberTheory.NumberField.CanonicalEmbedding.PolarCoord': (
-      theorems: 36,
+      theorems: 39,
       definitions: 2,
     ),
     'Mathlib.NumberTheory.Padics.PadicNorm': (theorems: 33, definitions: 1),
@@ -73,9 +73,9 @@ void main() {
       theorems: 71,
       definitions: 2,
     ),
-    // 3 refused.
+    // 1 refused. 31 before 0.157.0.
     'Mathlib.RingTheory.MvPowerSeries.Evaluation': (
-      theorems: 31,
+      theorems: 33,
       definitions: 1,
     ),
     // 1 refused.

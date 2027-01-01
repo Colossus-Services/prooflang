@@ -1489,6 +1489,16 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   probability, five of them of `CategoryTheory`: 167368 theorems across 2122
   modules, 3419 more, and 5445 definitions, 126 more.
 
+**Done in 0.157.0:**
+- `X ⊗ Y` seen through at its monoidal structure, representations and complexes
+  that unfold, restrictions along a composition of maps, arrows of graded objects,
+  maps of algebra as the maps they come from, numbers in Lean's own form at ℕ, and
+  the words of a formal language: 677 more theorems in the modules imported before.
+- A theorem's own heartbeat limit, for the statement Lean takes longest to check.
+- The 2123rd to 2222nd modules, of analysis, linear algebra, category theory,
+  number theory, measure theory, combinatorics and topology: 171332 theorems across
+  2222 modules, 3964 more, and 5610 definitions, 165 more.
+
 **Remaining:**
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
   classes would have to be set another way
@@ -1496,28 +1506,28 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   instance stays opaque: the import cannot tell one that search finds
   (`Submodule.module`, by `IsScalarTower.left`) from one it does not
   (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`)
-- 1185 declarations of the 130 category theory modules are refused, 1105 of them
+- 978 declarations of the 138 category theory modules are refused, most of them
   as they do not read back with the same meaning. A quarter are in four modules:
-  `Monoidal.Grp` (84: the group structure of `F.obj X`, and that of a tensor
+  `ComposableArrows.Basic` (78, many of which cite private proofs of the module,
+  which have no ProofLang spelling), `Sites.Hypercover.One` (59, some of which read
+  back only with every implicit argument named, at over a million characters),
+  `Monoidal.Grp` (52: the group structure of `F.obj X`, and that of a tensor
   product, are built in two ways the checker does not compare, as it unfolds no
-  instance), `ComposableArrows.Basic` (78, many of which cite private proofs of
-  the module, which have no ProofLang spelling), `Monoidal.Cartesian.Over` (65 of
-  its 69) and `Sites.Hypercover.One` (59, some of which read back only with every
-  implicit argument named, at over a million characters)
-- statements on the homology and cohomology of a group
-  (`GroupHomology.Functoriality`, 80 refused, `GroupCohomology.Functoriality`, 68,
-  `GroupCohomology.LowDegree`, 63, `GroupHomology.LowDegree`, 61), on open parts of
-  a scheme (`AlgebraicGeometry.Restrict`, 42) and on pullbacks of schemes
-  (`AlgebraicGeometry.Pullbacks`, 60) do not read back with the same meaning
+  instance) and `Monoidal.DayConvolution` (45)
+- some statements on the homology and cohomology of a group
+  (`GroupHomology.LowDegree`, 35 refused, `GroupCohomology.LowDegree`, 28), on open
+  parts of a scheme (`AlgebraicGeometry.Restrict`, 42), on pullbacks of schemes
+  (`AlgebraicGeometry.Pullbacks`, 60) and on gluings (`AlgebraicGeometry.Gluing`,
+  30) do not read back with the same meaning
 - a point of the preimage of an open set (`x ∈ (Opens.map f).obj U`) is not read as
   one that `f` maps into it, nor the preimage under a composition as that of a
   preimage
 - a statement Lean checks only with more than its usual limit of heartbeats is
-  refused by name (`AlgebraicGeometry.AffineSpace.isoOfIsAffine_inv_appTop_coord`),
-  as the generated Lean raises no limit
+  listed by name, for its limit to be raised
+  (`AlgebraicGeometry.AffineSpace.isoOfIsAffine_inv_appTop_coord`)
 - a definition that builds a `Decidable` instance search does not find has no body
   Lean reads, and stays Lean's by name (`FinEnum.ofEquiv`)
-- 13 definitions of category theory stay opaque, as Lean does not check that they
+- 14 definitions of category theory stay opaque, as Lean does not check that they
   unfold to the value written (`Functor.LeftExtension.isUniversalPrecompEquiv`,
   `Limits.isSplitEpiCoequalizes`, `LocallyRingedSpace.comp`)
 - a theorem at an instance of a type variable, used at a definition that unfolds

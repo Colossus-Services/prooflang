@@ -30,7 +30,7 @@ void main() {
     'Mathlib.RingTheory.Congruence.Hom': (theorems: 57, definitions: 1),
     'Mathlib.RingTheory.Filtration': (theorems: 43, definitions: 0),
     // 2 refused. 36 before 0.154.0.
-    'Mathlib.RingTheory.GradedAlgebra.RingHom': (theorems: 42, definitions: 1),
+    'Mathlib.RingTheory.GradedAlgebra.RingHom': (theorems: 42, definitions: 2),
     // 2 refused.
     'Mathlib.RingTheory.Ideal.Height': (theorems: 48, definitions: 0),
     'Mathlib.RingTheory.Idempotents': (theorems: 60, definitions: 0),

@@ -16,8 +16,8 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     'Mathlib.Combinatorics.SimpleGraph.Metric': (theorems: 71, definitions: 3),
-    // 25 refused.
-    'Mathlib.Computability.Language': (theorems: 41, definitions: 0),
+    // 4 refused. 41 before 0.157.0.
+    'Mathlib.Computability.Language': (theorems: 62, definitions: 1),
     // 4 refused.
     'Mathlib.Computability.PartrecCode': (theorems: 50, definitions: 2),
     // 6 refused.

@@ -49,9 +49,9 @@ void main() {
       theorems: 54,
       definitions: 3,
     ),
-    // 2 refused.
+    // 1 refused. 59 before 0.157.0.
     'Mathlib.MeasureTheory.VectorMeasure.Operations': (
-      theorems: 59,
+      theorems: 60,
       definitions: 5,
     ),
     'Mathlib.MeasureTheory.VectorMeasure.SetIntegral': (

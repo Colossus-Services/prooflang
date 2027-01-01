@@ -32,8 +32,8 @@ void main() {
       theorems: 50,
       definitions: 2,
     ),
-    // 5 refused.
-    'Mathlib.Topology.ContinuousMap.Algebra': (theorems: 94, definitions: 1),
+    // 4 refused. 94 before 0.157.0.
+    'Mathlib.Topology.ContinuousMap.Algebra': (theorems: 95, definitions: 1),
     // 1 refused.
     'Mathlib.Topology.ContinuousMap.Basic': (theorems: 71, definitions: 5),
     'Mathlib.Topology.ContinuousMap.Compact': (theorems: 62, definitions: 1),

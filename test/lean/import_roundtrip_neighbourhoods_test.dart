@@ -45,7 +45,7 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.Topology.NhdsKer': (theorems: 31, definitions: 0),
-    // 1 refused.
-    'Mathlib.Topology.PartialHomeomorph.Defs': (theorems: 44, definitions: 3),
+    // None refused. 44 before 0.157.0.
+    'Mathlib.Topology.PartialHomeomorph.Defs': (theorems: 45, definitions: 3),
   });
 }

@@ -4501,6 +4501,10 @@ final class _ModuleElaborator {
     // `SetLike.instMembership` has a low priority in Lean's search (100).
     if (argumentOf(_globalCollectionsOfSets) case final a?) return _setOf(a);
     if (_globalCollectionsOfThemselves.contains(name)) return t;
+    // A formal language's members are words (since 0.157.0).
+    if (name == 'Language' && args.length == 1) {
+      return IrApp(const IrConst(ConstRef.std('List')), args.single);
+    }
     if (name == _boxCollection && args.length == 1) {
       return IrPi(IrBinder('_', args.single), Prelude.real.term);
     }
@@ -4722,6 +4726,15 @@ final class _ModuleElaborator {
     'CategoryTheory.CartesianMonoidalCategory',
   };
 
+  /// The classes of a monoidal category's actions, by Lean name. For
+  /// [_categoryCompetes].
+  static const _actionClasses = {
+    'CategoryTheory.MonoidalCategory.MonoidalLeftActionStruct',
+    'CategoryTheory.MonoidalCategory.MonoidalLeftAction',
+    'CategoryTheory.MonoidalCategory.MonoidalRightActionStruct',
+    'CategoryTheory.MonoidalCategory.MonoidalRightAction',
+  };
+
   /// Whether a local instance may give the arrows of the type [objects]
   /// another meaning than its global category's: the [Unifier]'s
   /// `categoryCompetes` (since 0.144.0). One of [_arrowClasses] at that very
@@ -4730,8 +4743,24 @@ final class _ModuleElaborator {
   ///
   /// With [monoidal] (since 0.151.0), whether one may give its `X ⊗ Y` another
   /// meaning: a local instance of one of [_monoidalClasses], which take the
-  /// type and its category.
-  bool _categoryCompetes(IrTerm objects, {bool monoidal = false}) {
+  /// type and its category. With [acting] (since 0.157.0), whether one gives an
+  /// action of a monoidal category, of whichever one.
+  bool _categoryCompetes(
+    IrTerm objects, {
+    bool monoidal = false,
+    bool acting = false,
+  }) {
+    if (acting) {
+      return _locals.any((local) {
+        var type = _unifier.whnf(_meta.instantiate(local.type));
+        while (type is IrPi) {
+          type = type.body;
+        }
+        final (head, _) = appSpine(type);
+        return head is IrConst &&
+            _actionClasses.contains(env.leanName(head.ref));
+      });
+    }
     final classes = monoidal ? _monoidalClasses : _arrowClasses;
     final objectsType = _unifier.whnf(_meta.instantiate(objects));
     final (objectsHead, _) = appSpine(objectsType);
@@ -7082,10 +7111,20 @@ final class _ModuleElaborator {
     final target = _elab(e.target);
     final type = _unifier.whnf(_meta.instantiate(target.type));
     // `p.1` / `p.2` of a pair `A × B`: Lean's `Prod.fst` / `Prod.snd`. An
-    // arrow of a product category is such a pair (since 0.144.0).
-    if (_unifier.productArrow(type) ?? type
+    // arrow of a product category is such a pair (since 0.144.0), and so is what
+    // unfolds to one (since 0.157.0): a simplex of `X ⊗ Y`, a point of a
+    // product of spaces.
+    IrTerm pairs() {
+      final unfolded = _unifier.whnfUnfolded(type);
+      return unfolded is IrBinary && unfolded.op == IrBinaryOp.prod
+          ? unfolded
+          : type;
+    }
+
+    final isComponent = e.field.name == '1' || e.field.name == '2';
+    if (_unifier.productArrow(type) ?? (isComponent ? pairs() : type)
         case IrBinary(op: IrBinaryOp.prod, :final left, :final right)
-        when e.field.name == '1' || e.field.name == '2') {
+        when isComponent) {
       final first = e.field.name == '1';
       final entry = first ? Prelude.fst : Prelude.snd;
       return (

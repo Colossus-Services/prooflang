@@ -51,6 +51,7 @@ void main() {
     Map<String, Object?>? projection,
     Object? value,
     int? structureArguments,
+    bool reducible = false,
   }) => {
     'name': name,
     'kind': kind,
@@ -60,6 +61,7 @@ void main() {
     'projection': ?projection,
     'value': ?value,
     'structureArguments': ?structureArguments,
+    if (reducible) 'reducible': true,
   };
 
   final nat = leanConst('Nat');
@@ -173,8 +175,13 @@ void main() {
   group('a definition of category theory (0.154.0)', () {
     /// The Lean names of the externs of `made n = made n`, each with whether
     /// it unfolds: `made n := [value]`, of the structure `[root].Pair`, whose
-    /// constructor takes a number and a proof that it is itself.
-    Map<String, bool> unfolding(String root, Object value) {
+    /// constructor takes a number and a proof that it is itself. `[root].of`,
+    /// which gives the constructor both, is an `abbrev` where [abbreviates].
+    Map<String, bool> unfolding(
+      String root,
+      Object value, {
+      bool abbreviates = false,
+    }) {
       final pair = leanConst('$root.Pair');
       Map<String, Object?> isItself(Object n) =>
           app(leanConst('Eq', [one]), [nat, n, n]);
@@ -202,6 +209,7 @@ void main() {
           decl(
             '$root.of',
             'definition',
+            reducible: abbreviates,
             binder(
               'pi',
               'first',
@@ -296,6 +304,21 @@ void main() {
       expect(externs['CategoryTheory.made'], isTrue);
       expect(externs['CategoryTheory.of'], isTrue);
       expect(externs, contains('CategoryTheory.made._proof_1'));
+    });
+
+    test('unfolds to the structure an abbreviation builds (0.157.0)', () {
+      // As `Rep.ofDistribMulAction` is `Rep.of ρ`, an `abbrev` of `⟨V, ρ⟩`; of
+      // representations and of complexes too.
+      for (final root in ['CategoryTheory', 'Rep', 'ChainComplex']) {
+        final externs = unfolding(root, at(root, 'of'), abbreviates: true);
+        expect(externs['$root.made'], isTrue, reason: root);
+        expect(externs, contains('$root.Pair.mk'), reason: root);
+        expect(externs, isNot(contains('$root.of')), reason: root);
+      }
+      expect(
+        unfolding('Foo', at('Foo', 'of'), abbreviates: true)['Foo.made'],
+        isFalse,
+      );
     });
 
     test('unfolds to what it is made of, which the import adds (0.155.0)', () {

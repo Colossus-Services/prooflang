@@ -287,14 +287,20 @@ composition names its categories and their instances, so `Fork.ι t`, which is
 def maxCategoryValueSize : Nat := 60000
 
 /-- The first name components of what Mathlib builds from categories: category
-theory itself, and since ProofLang 0.154.0 what is stated in its terms. The
-importer's `_categoryRoots` (`lean_to_ir.dart`) lists the same. For
-`isOfCategoryTheory`. -/
+theory itself, and since ProofLang 0.154.0 what is stated in its terms (since
+0.157.0 representations and the homology of groups too). The importer's
+`_categoryRoots` (`lean_to_ir.dart`) lists the same. For `isOfCategoryTheory`. -/
 def categoryRoots : List Name := [
   `CategoryTheory,
   `AlgebraicGeometry,
   `TopCat,
-  `HomologicalComplex]
+  `HomologicalComplex,
+  `ChainComplex,
+  `CochainComplex,
+  `Rep,
+  `Representation,
+  `groupHomology,
+  `groupCohomology]
 
 /-- Whether [name] is one of Mathlib's category theory, or of what it states in
 terms of it (`categoryRoots`). For `givesCategoryStructure` and

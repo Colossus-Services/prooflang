@@ -340,6 +340,17 @@ final class _ModuleWriter {
     return proof is! IrStrategyProof && _specUsesSearch(proof);
   }
 
+  /// The heartbeat limit a Lean tactic proof opens by setting (`set_option
+  /// maxHeartbeats 1000000 in …`), or null (since 0.157.0). Written there it
+  /// covers the proof alone, while a statement can be what takes long: [_decl]
+  /// sets it for the whole theorem. An import writes such a proof for the few
+  /// theorems that need it (`LeanToIr._pastLeansTimeLimit`).
+  static String? _statedHeartbeats(IrProofSpec? proof) => proof is IrTacticProof
+      ? RegExp(r'^\s*set_option\s+maxHeartbeats\s+(\d+)\s+in\b')
+            .firstMatch(proof.text)
+            ?.group(1)
+      : null;
+
   /// The kind of `mutual` group [d] belongs to, or null when it is not
   /// mutual: consecutive declarations of one kind are one `mutual … end`
   /// block ([generate]); a mutual inductive group followed by a mutual
@@ -940,6 +951,10 @@ final class _ModuleWriter {
           // A mutual theorem's is before its block's `mutual` ([write]).
           if (!d.mutual && _needsSearchBudget(d, obligations)) {
             _line('set_option maxHeartbeats $_searchDeclarationHeartbeats in');
+          } else if (!d.mutual) {
+            if (_statedHeartbeats(o.proof) case final heartbeats?) {
+              _line('set_option maxHeartbeats $heartbeats in');
+            }
           }
           _line('theorem $name$binders :');
           _line('    ${_term(statement, scope)} := by');
