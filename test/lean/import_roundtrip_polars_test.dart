@@ -23,9 +23,9 @@ void main() {
       theorems: 40,
       definitions: 0,
     ),
-    // 14 refused.
+    // None refused. 24 before 0.157.0.
     'Mathlib.Analysis.CStarAlgebra.Module.Synonym': (
-      theorems: 24,
+      theorems: 38,
       definitions: 1,
     ),
     'Mathlib.Analysis.Calculus.DSlope': (theorems: 32, definitions: 1),

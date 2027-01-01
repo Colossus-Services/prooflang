@@ -21,8 +21,8 @@ void main() {
     'Mathlib.Algebra.Algebra.Basic': (theorems: 60, definitions: 0),
     // 1 refused.
     'Mathlib.Algebra.Algebra.Hom': (theorems: 99, definitions: 4),
-    // 5 refused.
-    'Mathlib.Algebra.Algebra.Equiv': (theorems: 173, definitions: 4),
+    // 4 refused. 173 before 0.157.0.
+    'Mathlib.Algebra.Algebra.Equiv': (theorems: 174, definitions: 4),
     // None refused.
     'Mathlib.Algebra.Group.Action.Defs': (theorems: 151, definitions: 4),
     // None refused.

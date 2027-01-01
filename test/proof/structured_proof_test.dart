@@ -1216,6 +1216,28 @@ void main() {
       expect(out, contains('set_option maxHeartbeats 10000000 in\ntheorem t '));
     });
 
+    test(
+      'a Lean proof that opens by setting the limit sets its statement\'s',
+      () {
+        // Since 0.157.0: within the proof it would come after Lean has checked
+        // the statement, which can be what takes long.
+        final out = lean(
+          'theorem t(n: ℕ): n = n\n'
+          'proof t:\n'
+          '    by: set_option maxHeartbeats 1000000 in rfl\n'
+          'theorem s(n: ℕ): n = n\n'
+          'proof s:\n'
+          '    by: first | rfl | set_option maxHeartbeats 1000000 in rfl\n',
+        );
+        expect(
+          out,
+          contains('set_option maxHeartbeats 1000000 in\ntheorem t '),
+        );
+        // Only where the whole proof is under it.
+        expect(out, isNot(contains('in\ntheorem s ')));
+      },
+    );
+
     test('`suppose` on a negated goal keeps the double negation', () {
       // `h : ¬¬(x < 0)`, as ProofLang states it, in the IR as in Lean.
       final c = compileOne(

@@ -32,7 +32,7 @@ void main() {
     // None refused.
     'Mathlib.Algebra.Module.Submodule.Ker': (theorems: 46, definitions: 1),
     // 1 refused.
-    'Mathlib.Algebra.Module.Submodule.Map': (theorems: 113, definitions: 1),
+    'Mathlib.Algebra.Module.Submodule.Map': (theorems: 113, definitions: 2),
     // 2 refused.
     'Mathlib.Algebra.Module.Submodule.LinearMap': (
       theorems: 34,

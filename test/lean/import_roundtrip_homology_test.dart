@@ -22,9 +22,9 @@ void main() {
     ),
     // 3 refused. 37 before 0.154.0.
     'Mathlib.Algebra.Homology.ExactSequence': (theorems: 44, definitions: 1),
-    // 13 refused. 122 before 0.152.0.
+    // 10 refused. 122 before 0.152.0, 127 before 0.157.0.
     'Mathlib.Algebra.Homology.HomologicalComplex': (
-      theorems: 127,
+      theorems: 130,
       definitions: 1,
     ),
     // None refused. 125 before 0.154.0.
@@ -32,9 +32,9 @@ void main() {
       theorems: 144,
       definitions: 4,
     ),
-    // 23 refused.
+    // 4 refused. 37 before 0.157.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.Monoidal': (
-      theorems: 37,
+      theorems: 56,
       definitions: 3,
     ),
     // 6 refused. 55 before 0.154.0.
@@ -65,7 +65,7 @@ void main() {
     // 7 refused. 88 before 0.150.0.
     'Mathlib.CategoryTheory.MorphismProperty.Basic': (
       theorems: 109,
-      definitions: 13,
+      definitions: 14,
     ),
     // 40 refused. 86 before 0.150.0, 138 before 0.154.0.
     'Mathlib.CategoryTheory.MorphismProperty.Comma': (

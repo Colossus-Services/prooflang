@@ -20,8 +20,8 @@ void main() {
       theorems: 55,
       definitions: 5,
     ),
-    // 1 refused.
-    'Mathlib.NumberTheory.LegendreSymbol.Basic': (theorems: 28, definitions: 1),
+    // None refused. 28 before 0.157.0.
+    'Mathlib.NumberTheory.LegendreSymbol.Basic': (theorems: 29, definitions: 1),
     'Mathlib.NumberTheory.Padics.PadicVal.Basic': (
       theorems: 125,
       definitions: 2,
@@ -32,8 +32,8 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.FieldTheory.Minpoly.Basic': (theorems: 27, definitions: 0),
-    // 3 refused.
-    'Mathlib.FieldTheory.Finite.Basic': (theorems: 78, definitions: 1),
+    // None refused. 78 before 0.157.0.
+    'Mathlib.FieldTheory.Finite.Basic': (theorems: 81, definitions: 1),
     'Mathlib.GroupTheory.Sylow': (theorems: 89, definitions: 3),
     // 2 refused.
     'Mathlib.GroupTheory.Perm.Cycle.Basic': (theorems: 133, definitions: 6),

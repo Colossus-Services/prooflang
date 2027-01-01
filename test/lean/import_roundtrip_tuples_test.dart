@@ -16,7 +16,7 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     'Mathlib.Data.DFinsupp.Order': (theorems: 33, definitions: 0),
-    'Mathlib.Data.Fin.Tuple.Sort': (theorems: 33, definitions: 2),
+    'Mathlib.Data.Fin.Tuple.Sort': (theorems: 33, definitions: 3),
     // None refused. 63 before 0.153.0.
     'Mathlib.Data.Finset.Sum': (theorems: 64, definitions: 0),
     'Mathlib.Data.List.Lattice': (theorems: 54, definitions: 0),

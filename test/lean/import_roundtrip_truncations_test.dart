@@ -60,15 +60,15 @@ void main() {
       theorems: 33,
       definitions: 1,
     ),
-    // 40 refused.
-    'Mathlib.CategoryTheory.GradedObject': (theorems: 25, definitions: 7),
+    // 1 refused. 25 before 0.157.0.
+    'Mathlib.CategoryTheory.GradedObject': (theorems: 64, definitions: 7),
     'Mathlib.CategoryTheory.Limits.Shapes.Opposites.Pullbacks': (
       theorems: 64,
       definitions: 12,
     ),
-    // 24 refused. 82 before 0.154.0.
+    // 14 refused. 82 before 0.154.0, 86 before 0.157.0.
     'Mathlib.CategoryTheory.Monoidal.Cartesian.Mon': (
-      theorems: 86,
+      theorems: 96,
       definitions: 0,
     ),
     // 45 refused.
@@ -89,7 +89,7 @@ void main() {
       theorems: 97,
       definitions: 6,
     ),
-    // 20 refused.
-    'Mathlib.Topology.Category.TopCat.Monoidal': (theorems: 19, definitions: 2),
+    // None refused. 19 before 0.157.0.
+    'Mathlib.Topology.Category.TopCat.Monoidal': (theorems: 39, definitions: 2),
   });
 }

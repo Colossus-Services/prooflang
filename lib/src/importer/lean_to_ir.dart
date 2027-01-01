@@ -864,15 +864,6 @@ final class LeanToIr {
         );
         continue;
       }
-      if (_pastLeansTimeLimit.contains(d.name)) {
-        problems.add(
-          ImportProblem(
-            d.name,
-            'Lean takes longer than its time limit to check its statement',
-          ),
-        );
-        continue;
-      }
       try {
         final t = _theorem(d);
         theorems.add(t);
@@ -2596,7 +2587,11 @@ final class LeanToIr {
       // may share the original's last name segment, which would otherwise
       // resolve to itself (Lean then reports a non-terminating recursion).
       proof: IrTacticProof(
-        proof.length == 1 ? cite : 'first | ${proof.join(' | ')}',
+        [
+          if (_pastLeansTimeLimit.contains(d.name))
+            'set_option maxHeartbeats 1000000 in',
+          proof.length == 1 ? cite : 'first | ${proof.join(' | ')}',
+        ].join(' '),
       ),
     );
   }
@@ -2813,14 +2808,20 @@ final class LeanToIr {
   };
 
   /// The first name components of what Mathlib builds from categories:
-  /// category theory itself, and since 0.154.0 what is stated in its terms.
-  /// The exporter's `categoryRoots` lists the same. For
-  /// [_isOfCategoryTheory].
+  /// category theory itself, and since 0.154.0 what is stated in its terms
+  /// (since 0.157.0 representations and the homology of groups too). The
+  /// exporter's `categoryRoots` lists the same. For [_isOfCategoryTheory].
   static const _categoryRoots = {
     'CategoryTheory',
     'AlgebraicGeometry',
     'TopCat',
     'HomologicalComplex',
+    'ChainComplex',
+    'CochainComplex',
+    'Rep',
+    'Representation',
+    'groupHomology',
+    'groupCohomology',
   };
 
   /// Whether the Lean constant [lean] is one of Mathlib's category theory, or
@@ -2872,6 +2873,8 @@ final class LeanToIr {
     'CategoryTheory.Functor.LeftExtension.isUniversalPrecompEquiv',
     'CategoryTheory.Functor.RightExtension.isUniversalPostcomp₁Equiv',
     'CategoryTheory.Functor.RightExtension.isUniversalPrecompEquiv',
+    // The same (since 0.157.0): the colimit of a `restrictionLT`.
+    'CategoryTheory.SmallObject.SuccStruct.Iteration.isColimit',
     'CategoryTheory.Limits.isSplitEpiCoequalizes',
     'CategoryTheory.Limits.isSplitMonoEqualizes',
     'CategoryTheory.yonedaAddMonFullyFaithful',
@@ -2894,9 +2897,10 @@ final class LeanToIr {
   };
 
   /// Theorems whose statement, as the import writes it, Lean accepts only with
-  /// more than its usual limit of heartbeats (since 0.156.0): one statement past
-  /// it fails the module it is in. Told by Lean's own verdict on the modules
-  /// that have them. For [convert].
+  /// more than its usual limit of heartbeats, which is raised for these alone
+  /// (since 0.157.0; refused in 0.156.0): one statement past it fails the module
+  /// it is in. Told by Lean's own verdict on the modules that have them. For
+  /// [_theorem].
   static const _pastLeansTimeLimit = {
     'AlgebraicGeometry.AffineSpace.isoOfIsAffine_inv_appTop_coord',
   };
@@ -3017,7 +3021,7 @@ final class LeanToIr {
     }
     // A structure written out (since 0.100.0, [_convertingStructureLiteral]):
     // `Equiv.mk` applied to its types, functions and proofs.
-    body = _bundledWrittenOut(body);
+    body = _abbreviationWrittenOut(_bundledWrittenOut(body));
     final (head, args) = _leanSpine(body);
     final structureLiteral = _isStructureLiteral(head, args);
     // Lean does not unfold an irreducible definition (`rfl` fails on it).
@@ -3084,6 +3088,31 @@ final class LeanToIr {
       t = t.body;
     }
     return t is LeanSort && t.level is LeanLevelZero;
+  }
+
+  /// [body] as the structure it is, where an abbreviation builds that and the
+  /// import does not have the abbreviation otherwise (since 0.157.0): `Rep.of
+  /// ρ`, the value of `Rep.ofDistribMulAction`, would be inlined to its
+  /// constructor all the same ([_reducibleInlined]), which only a structure
+  /// written out may add. Any other [body] as it is. For [_unfolding].
+  LeanExpr _abbreviationWrittenOut(LeanExpr body) {
+    final (head, args) = _leanSpine(body);
+    if (head is! LeanConst || _externByLean.containsKey(head.name)) return body;
+    final c = export.constants[head.name];
+    final value = c?.value;
+    if (c == null ||
+        value == null ||
+        !c.reducible ||
+        !_isOfCategoryTheory(head.name) ||
+        c.levelParams.length != head.levels.length) {
+      return body;
+    }
+    final written = leanBeta(
+      leanSubstLevels(value, Map.fromIterables(c.levelParams, head.levels)),
+      args,
+    );
+    final (constructor, fields) = _leanSpine(written);
+    return _isStructureLiteral(constructor, fields) ? written : body;
   }
 
   /// [body] with `Bundled.of C`, a type bundled with its structure, as the

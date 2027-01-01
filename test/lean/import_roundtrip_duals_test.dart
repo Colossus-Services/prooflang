@@ -37,9 +37,9 @@ void main() {
     // 4 refused. 8 before 0.152.0, without a property of ring homomorphisms
     // applied to types it leaves implicit.
     'Mathlib.RingTheory.LocalProperties.Basic': (theorems: 36, definitions: 12),
-    // 10 refused.
+    // 7 refused. 65 before 0.157.0.
     'Mathlib.RingTheory.Localization.FractionRing': (
-      theorems: 65,
+      theorems: 68,
       definitions: 2,
     ),
     // 4 refused.

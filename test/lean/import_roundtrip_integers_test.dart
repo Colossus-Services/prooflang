@@ -29,9 +29,9 @@ void main() {
       theorems: 35,
       definitions: 0,
     ),
-    // 3 refused.
+    // None refused. 32 before 0.157.0.
     'Mathlib.NumberTheory.Cyclotomic.PrimitiveRoots': (
-      theorems: 32,
+      theorems: 35,
       definitions: 0,
     ),
     'Mathlib.NumberTheory.Height.Basic': (theorems: 84, definitions: 7),

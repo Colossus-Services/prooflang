@@ -40,9 +40,10 @@ void main() {
     // None refused. 97 before 0.146.0, with `limit` and `colimit` as `Arrow`'s;
     // 160 before 0.147.0, 180 before 0.149.0.
     'Mathlib.CategoryTheory.Limits.HasLimits': (theorems: 184, definitions: 31),
-    // 16 refused. 141 before 0.149.0, 145 before 0.150.0, 159 before 0.152.0.
+    // 4 refused. 141 before 0.149.0, 145 before 0.150.0, 159 before 0.152.0, 163
+    // before 0.157.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Products': (
-      theorems: 163,
+      theorems: 175,
       definitions: 18,
     ),
     // 6 refused. 105 before 0.145.0, without the arrows of the shape; 126
@@ -59,8 +60,8 @@ void main() {
     ),
     // 6 refused. 66 before 0.151.0.
     'Mathlib.CategoryTheory.Preadditive.Basic': (theorems: 68, definitions: 0),
-    // 6 refused. 222 before 0.149.0.
-    'Mathlib.CategoryTheory.Monoidal.Category': (theorems: 226, definitions: 1),
+    // None refused. 222 before 0.149.0, 226 before 0.157.0.
+    'Mathlib.CategoryTheory.Monoidal.Category': (theorems: 232, definitions: 1),
     'Mathlib.CategoryTheory.Adjunction.Unique': (theorems: 30, definitions: 2),
     // Added in 0.145.0, as the next two. None refused. 63 before 0.149.0, 66
     // before 0.152.0.
@@ -68,9 +69,9 @@ void main() {
       theorems: 86,
       definitions: 2,
     ),
-    // 4 refused. 104 before 0.151.0, 130 before 0.155.0.
+    // None refused. 104 before 0.151.0, 130 before 0.155.0, 133 before 0.157.0.
     'Mathlib.CategoryTheory.Monoidal.Braided.Basic': (
-      theorems: 133,
+      theorems: 137,
       definitions: 6,
     ),
     // 1 refused. 38 before 0.151.0.

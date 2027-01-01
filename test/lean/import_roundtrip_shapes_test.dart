@@ -77,19 +77,19 @@ void main() {
       theorems: 91,
       definitions: 0,
     ),
-    // 20 refused. 234 before 0.149.0, 238 before 0.150.0.
-    'Mathlib.CategoryTheory.Monoidal.Functor': (theorems: 240, definitions: 6),
+    // 4 refused. 234 before 0.149.0, 238 before 0.150.0, 240 before 0.157.0.
+    'Mathlib.CategoryTheory.Monoidal.Functor': (theorems: 256, definitions: 6),
     // 2 refused. 70 before 0.149.0.
     'Mathlib.CategoryTheory.Monoidal.Closed.Basic': (
       theorems: 72,
       definitions: 14,
     ),
-    // 18 refused. 174 before 0.149.0, 176 before 0.150.0.
+    // 14 refused. 174 before 0.149.0, 176 before 0.150.0, 177 before 0.157.0.
     'Mathlib.CategoryTheory.Monoidal.Cartesian.Basic': (
-      theorems: 177,
+      theorems: 181,
       definitions: 6,
     ),
-    // 52 refused. 219 before 0.149.0, 239 before 0.150.0.
-    'Mathlib.CategoryTheory.Monoidal.Mon': (theorems: 295, definitions: 6),
+    // 12 refused. 219 before 0.149.0, 239 before 0.150.0, 295 before 0.157.0.
+    'Mathlib.CategoryTheory.Monoidal.Mon': (theorems: 335, definitions: 6),
   });
 }

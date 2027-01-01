@@ -22,9 +22,9 @@ void main() {
       theorems: 100,
       definitions: 0,
     ),
-    // 80 refused.
+    // 17 refused. 47 before 0.157.0.
     'Mathlib.RepresentationTheory.Homological.GroupHomology.Functoriality': (
-      theorems: 47,
+      theorems: 110,
       definitions: 0,
     ),
     'Mathlib.RingTheory.AlgebraicIndependent.Basic': (

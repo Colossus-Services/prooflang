@@ -20,9 +20,9 @@ void main() {
     // 2 refused. 53 before 0.151.0.
     'Mathlib.Algebra.Lie.Ideal': (theorems: 79, definitions: 4),
     'Mathlib.Algebra.Lie.Weights.Basic': (theorems: 71, definitions: 3),
-    // 7 refused.
+    // 6 refused. 85 before 0.157.0.
     'Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Point': (
-      theorems: 85,
+      theorems: 86,
       definitions: 6,
     ),
     'Mathlib.Data.Matrix.Block': (theorems: 113, definitions: 11),

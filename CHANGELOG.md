@@ -1,3 +1,52 @@
+## 0.157.0
+
+Fewer refusals: 677 more theorems in the modules imported before, most of them on
+tensor products and on the homology of groups; and more of analysis, linear algebra,
+category theory, number theory, measure theory, combinatorics and topology: the
+2123rd to 2222nd modules. 171332 theorems across 2222 modules (167368 across 2122),
+each verified by Lean, and 5610 definitions (5445). The new modules are on gluings
+and stalks of schemes, skeletons and horns of simplicial sets, algebras of an
+endofunctor, small object arguments, Hilbert C⋆-modules, the Rayleigh quotient,
+Gelfand's formula, similar metric spaces, separated maps, Turing machines, maps of
+first-order languages, shattering of set families, reflections, stochastic
+matrices, the Vandermonde determinant, rank and nullity, double cosets, the
+Kullback–Leibler divergence, Carathéodory's criterion, independent processes, Euler
+products, units of number fields, inverses of fractional ideals and evaluation of
+power series.
+
+- **`X ⊗ Y` is seen through at its monoidal structure**: of monoid and group
+  objects, functors, simplicial sets, products of categories, types, spaces and
+  objects over another, and a monoidal category acts on itself by it.
+  `Monoidal.Cartesian.Over` imports 51 theorems (4 with 0.156.0),
+  `LocallyCartesianClosed.Over` 59 (16), `Monoidal.Mon` 335 (295), `Monoidal.Grp` 214
+  (182), `SimplicialSet.Monoidal` 56 (37), and `TopCat.Monoidal` all of its 39 (19).
+- **The homology and cohomology of a group read back.** Representations and
+  complexes unfold as category theory does, and a representation restricted along a
+  composition of maps is the one restricted along each in turn.
+  `GroupHomology.Functoriality` imports 110 theorems (47), `GroupCohomology
+  .Functoriality` 95 (40), and the two `LowDegree` modules 130 (105) and 131 (99).
+- **An arrow of graded objects is a family of arrows**, which an index is given to:
+  `CategoryTheory.GradedObject` imports 64 theorems (25).
+- **A map of algebra is the map it comes from**: `⇑e.toMonoidHom` is `⇑e`, and so for
+  the other maps between groups, rings, algebras and modules, also where the
+  coercion's instance is stated. `MonoidLocalization.Maps` imports 114 theorems (98).
+- **Numbers in Lean's own form are read at ℕ**: `1 < p`, and the `n + 1` of a complex,
+  as a definition over any type has them. `NumberField.Cyclotomic.Basic` imports 52
+  theorems (34), and `Cyclotomic.Ideal` 34 (19).
+- **A formal language is a set of words**: `Computability.Language` imports 62
+  theorems (41), and `NFA` 54 (46).
+- **`p.1` and `p.2` are read where the type of `p` is a pair only once unfolded.**
+- **A `by:` proof that opens with `set_option maxHeartbeats N in` sets the limit of the
+  whole theorem**, its statement too. `AffineSpace.isoOfIsAffine_inv_appTop_coord`,
+  refused in 0.156.0 for taking Lean too long, imports with it.
+- **No earlier module lost a theorem.** 78 of the 2122 read otherwise than with
+  0.156.0, and Lean verified each again.
+- **One definition of the new modules stays opaque**: Lean does not find an instance
+  in what `SmallObject.SuccStruct.Iteration.isColimit` unfolds to. None was wrongly
+  accepted.
+- **4341 declarations of the 2222 modules are refused**: 4116 in the earlier ones
+  (4799 with 0.156.0), and 225 in the 100 new ones, of which 69 refuse none.
+
 ## 0.156.0
 
 Faster imports in less memory, and more of analysis, topology, measure theory,

@@ -18,8 +18,8 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     // None refused, but for the modules that say otherwise.
-    // 6 refused. 92 before 0.148.0.
-    'Mathlib.Topology.Homeomorph.Lemmas': (theorems: 93, definitions: 3),
+    // 3 refused. 92 before 0.148.0, 93 before 0.157.0.
+    'Mathlib.Topology.Homeomorph.Lemmas': (theorems: 96, definitions: 3),
     // 1 refused.
     'Mathlib.Topology.CompactOpen': (theorems: 71, definitions: 3),
     // 3 refused. 77 before 0.151.0.

@@ -39,9 +39,9 @@ void main() {
     ),
     // 2 refused.
     'Mathlib.Geometry.Manifold.ContMDiff.Atlas': (theorems: 28, definitions: 0),
-    // 35 refused.
+    // 30 refused. 161 before 0.157.0.
     'Mathlib.Geometry.Manifold.MFDeriv.SpecificFunctions': (
-      theorems: 161,
+      theorems: 166,
       definitions: 0,
     ),
     'Mathlib.Geometry.Manifold.PartitionOfUnity': (

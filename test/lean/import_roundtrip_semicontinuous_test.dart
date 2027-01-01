@@ -36,9 +36,9 @@ void main() {
       theorems: 84,
       definitions: 2,
     ),
-    // 4 refused.
+    // 2 refused. 27 before 0.157.0.
     'Mathlib.Topology.Algebra.Module.ContinuousLinearMap.Restrict': (
-      theorems: 27,
+      theorems: 29,
       definitions: 1,
     ),
     // 2 refused.

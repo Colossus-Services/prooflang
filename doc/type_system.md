@@ -321,6 +321,29 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     `(op S).unop` is `S` for a short complex `S`.
   - (Since 0.155.0) One comparison unfolds at most 256 constants, from 128: the
     data of a short complex in the opposite category takes more.
+  - (Since 0.157.0) *What `X ⊗ Y` is made of*: `(M ⊗ N).X` of monoid and group
+    objects is `M.X ⊗ N.X`, and so is an object of a full subcategory; `(F ⊗
+    G).obj j` is `F.obj j ⊗ G.obj j`, of simplicial sets too; `(p ⊗ q).1` is `p.1
+    ⊗ q.1` in a product of categories; `X ⊗ Y` of types is `X × Y`, and the points
+    of one of spaces are the pairs of theirs. Over an object, `(Y ⊗ Z).left` is
+    the pullback of `Y.hom` and `Z.hom`, only where Mathlib's structure is
+    stated, as none is a global instance. A monoidal category acts on itself by
+    `⊗`. Not where a local instance may give another structure. Each is `rfl` in
+    Mathlib.
+  - (Since 0.157.0) *Arrows of graded objects*, and of families of objects, are
+    families of arrows: `f : X ⟶ Y` has `f i : X i ⟶ Y i`.
+  - (Since 0.157.0) *Restricted representations*: `Rep.res (g.comp f) C` is
+    `Rep.res f (Rep.res g C)`, and `Rep.res (MonoidHom.id G) A` is `A`. The maps
+    restricted along are compared in order.
+  - (Since 0.157.0) *Maps of algebra and what they come from*: `⇑e.toMonoidHom` is
+    `⇑e`, and so for the other maps between groups, rings, algebras and modules
+    whose `coe_to…` lemma is `rfl`. The coercion's instance is one left to search,
+    or the one the map's type declares (`MonoidHom.instFunLike`).
+  - (Since 0.157.0) *Numbers in Lean's own form*, as a definition over any type
+    has them at ℕ: `HAdd.hAdd n 1` is `n + 1`, and `OfNat.ofNat 1` at ℕ's own `1`
+    is `1`. ℕ's order is found by any of Lean's names for it.
+  - (Since 0.157.0) *`p.1` and `p.2`* where the type of `p` is a pair only once
+    unfolded, and *the members of a formal language*, which are lists.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

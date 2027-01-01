@@ -31,9 +31,9 @@ void main() {
     // 4 refused.
     'Mathlib.AlgebraicTopology.SimplicialSet.AnodyneExtensions.RelativeCellComplex':
         (theorems: 49, definitions: 1),
-    // 29 refused.
+    // 23 refused. 27 before 0.157.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.AnodyneExtensions.UnionProd': (
-      theorems: 27,
+      theorems: 33,
       definitions: 3,
     ),
     // 6 refused.
@@ -80,9 +80,9 @@ void main() {
       theorems: 44,
       definitions: 4,
     ),
-    // 65 refused.
+    // 18 refused. 4 before 0.157.0.
     'Mathlib.CategoryTheory.Monoidal.Cartesian.Over': (
-      theorems: 4,
+      theorems: 51,
       definitions: 0,
     ),
     // 1 refused.
@@ -101,9 +101,9 @@ void main() {
       theorems: 65,
       definitions: 11,
     ),
-    // 68 refused.
+    // 13 refused. 40 before 0.157.0.
     'Mathlib.RepresentationTheory.Homological.GroupCohomology.Functoriality': (
-      theorems: 40,
+      theorems: 95,
       definitions: 0,
     ),
   });

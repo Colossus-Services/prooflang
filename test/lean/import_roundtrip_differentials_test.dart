@@ -51,8 +51,8 @@ void main() {
       theorems: 105,
       definitions: 3,
     ),
-    // 1 refused.
-    'Mathlib.Analysis.Normed.Operator.Banach': (theorems: 45, definitions: 1),
+    // None refused. 45 before 0.157.0.
+    'Mathlib.Analysis.Normed.Operator.Banach': (theorems: 46, definitions: 1),
     'Mathlib.Geometry.Manifold.ContMDiff.Defs': (theorems: 101, definitions: 5),
     'Mathlib.Geometry.Manifold.ContMDiff.NormedSpace': (
       theorems: 66,
