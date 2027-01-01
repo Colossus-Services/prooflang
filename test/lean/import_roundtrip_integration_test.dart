@@ -34,10 +34,9 @@ void main() {
     'Mathlib.Analysis.Calculus.MeanValue': (theorems: 68, definitions: 0),
     'Mathlib.Order.Ideal': (theorems: 90, definitions: 2),
     'Mathlib.Order.Zorn': (theorems: 20, definitions: 0),
-    // 5 refused: `edgeSetEquivSigmaConnectedComponent_apply`, at an
-    // eliminator, and 4 that read back with another meaning.
+    // 4 refused. 162 before 0.158.0.
     'Mathlib.Combinatorics.SimpleGraph.Connectivity.Connected': (
-      theorems: 162,
+      theorems: 163,
       definitions: 5,
     ),
     // 1 refused. 103 before 0.147.0, without the definitions that leave an

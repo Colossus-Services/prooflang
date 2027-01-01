@@ -23,8 +23,8 @@ void main() {
       theorems: 151,
       definitions: 3,
     ),
-    // 3 refused.
-    'Mathlib.Geometry.Manifold.MFDeriv.Basic': (theorems: 195, definitions: 0),
+    // None refused. 195 before 0.158.0.
+    'Mathlib.Geometry.Manifold.MFDeriv.Basic': (theorems: 198, definitions: 0),
     // 8 refused.
     'Mathlib.Geometry.Manifold.VectorBundle.Hom': (
       theorems: 22,
@@ -44,8 +44,8 @@ void main() {
     'Mathlib.Topology.Covering.Basic': (theorems: 63, definitions: 4),
     // 2 refused.
     'Mathlib.Topology.Homeomorph.Defs': (theorems: 131, definitions: 3),
-    // 25 refused.
-    'Mathlib.Topology.Homotopy.Lifting': (theorems: 47, definitions: 4),
+    // 11 refused. 47 before 0.158.0.
+    'Mathlib.Topology.Homotopy.Lifting': (theorems: 61, definitions: 4),
     'Mathlib.Topology.OpenPartialHomeomorph.Basic': (
       theorems: 48,
       definitions: 2,

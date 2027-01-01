@@ -22,10 +22,10 @@ void main() {
     ),
     // 3 refused. 37 before 0.154.0.
     'Mathlib.Algebra.Homology.ExactSequence': (theorems: 44, definitions: 1),
-    // 10 refused. 122 before 0.152.0, 127 before 0.157.0.
+    // 6 refused. 122 before 0.152.0, 127 before 0.157.0, 130 before 0.158.0.
     'Mathlib.Algebra.Homology.HomologicalComplex': (
-      theorems: 130,
-      definitions: 1,
+      theorems: 134,
+      definitions: 3,
     ),
     // None refused. 125 before 0.154.0.
     'Mathlib.Algebra.Homology.ShortComplex.Exact': (
@@ -83,11 +83,11 @@ void main() {
     'Mathlib.CategoryTheory.ShrinkYoneda': (theorems: 66, definitions: 0),
     // 11 refused. 31 before 0.151.0.
     'Mathlib.CategoryTheory.Sites.Sheaf': (theorems: 37, definitions: 10),
-    // 5 refused. 95 before 0.151.0, 96 before 0.152.0.
-    'Mathlib.CategoryTheory.Subobject.Basic': (theorems: 97, definitions: 19),
+    // 4 refused. 95 before 0.151.0, 96 before 0.152.0, 97 before 0.158.0.
+    'Mathlib.CategoryTheory.Subobject.Basic': (theorems: 98, definitions: 19),
     // 11 refused. 60 before 0.150.0, 61 before 0.155.0.
     'Mathlib.CategoryTheory.Subobject.Lattice': (theorems: 62, definitions: 7),
-    // 23 refused. 26 before 0.151.0, 34 before 0.154.0.
-    'Mathlib.Topology.Sheaves.Stalks': (theorems: 48, definitions: 2),
+    // 14 refused. 26 before 0.151.0, 34 before 0.154.0, 48 before 0.158.0.
+    'Mathlib.Topology.Sheaves.Stalks': (theorems: 57, definitions: 2),
   });
 }

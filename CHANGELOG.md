@@ -1,3 +1,55 @@
+## 0.158.0
+
+Fewer refusals: 441 more theorems in the modules imported before, most of them on
+schemes and their open parts, sums and joins of categories, homology and manifolds;
+and more of analysis, algebra, number theory, measure theory, order, category theory,
+combinatorics and topology: the 2223rd to 2322nd modules. 174698 theorems across
+2322 modules (171332 across 2222), each verified by Lean, and 5803 definitions
+(5610). The new modules are on functions of bounded variation, Taylor's theorem, the
+Bohr–Mollerup theorem, Gaussian integrals, slopes of convex functions, solvable
+groups and the transfer, cyclic and opposite subgroups, the Frobenius map, prime
+elements, `p`-adic valuations, ramification, residue fields, root systems, extensions
+of Lie algebras, the symplectic group, chosen pullbacks, binary products, the center
+of a monoidal category, simplices and nerves, Vitali families, likelihood ratios,
+trajectories of kernels, perpendicular bisectors, the Cantor set, nuclei, filters,
+intersecting families of sets and machines with stacks.
+
+- **Open sets are read as what they are made of**: `x ∈ (Opens.map f).obj V` is `f x ∈
+  V`, the preimage under a composition is one of a preimage, and the sections of a
+  presheaf pushed forward are those over the preimage. `AlgebraicGeometry.Restrict`
+  imports 131 theorems (106 with 0.157.0), `Scheme` 171 (158), `Pullbacks` 68 (48),
+  `Gluing` 39 (25), and `RingedSpace.OpenImmersion` 121 (105).
+- **An arrow is the type its category makes it**: in a sum or a join of two
+  categories, between quivers, in the free category on one, in the fundamental
+  groupoid, and where a category's arrows are given before its laws. `Join.Basic`
+  imports 56 theorems (40), `Sums.Basic` 25 (15), `ReflQuiv` 42 (26),
+  `Endofunctor.Algebra` 90 (74), and `Homotopy.Lifting` 61 (47).
+- **Homology data carried along a functor has its parts carried**:
+  `ShortComplex.PreservesHomology` imports 103 theorems (74).
+- **The tangent space of a vector space is that space**, its norm included:
+  `MFDeriv.SpecificFunctions` imports all of its 196 theorems (166).
+- **A coset space is the quotient by the relation of its cosets**, and a quotient by an
+  ideal is one at either of Mathlib's instances: `GroupTheory.Coset.Basic` imports 96
+  theorems (86).
+- **Partially defined linear maps and series in a relation unfold**, as structures
+  written out: `LinearPMap` imports 90 theorems (84), and `RelSeries` 138 (127).
+- **A projection in what a definition unfolds to stays one** (`i.1`, by `Prod.fst`),
+  where the definition was left opaque: `Hypercover.One` imports 137 theorems (114).
+  Of the other modules, `KanExtension.Pointwise` imports all of its 60 theorems (42).
+- **No earlier module lost a theorem.** 330 of the 2222 read otherwise than with
+  0.157.0, and Lean verified each again. One definition,
+  `SheafedSpace.IsOpenImmersion.invApp`, is now declared by its Mathlib name and no
+  longer written out, as another declaration mentions it.
+- **Two definitions stay opaque**, as Lean does not find in what they unfold to that a
+  map is an isomorphism: `Scheme.stalkMapIsoOfIsPullback` and
+  `morphismRestrictOpensRange`. None was wrongly accepted.
+- **An import of category theory or schemes takes up to 8% longer than with
+  0.156.0**, run beside it: `Comma.Over.Basic` 33.6 s (31.2), `Limits.Cones` 24.0
+  (22.5), `AlgebraicGeometry.Scheme` 18.3 (17.1). The modules timed of other parts take
+  the same.
+- **4093 declarations of the 2322 modules are refused**: 3877 in the earlier ones
+  (4341 with 0.157.0), and 216 in the 100 new ones, of which 69 refuse none.
+
 ## 0.157.0
 
 Fewer refusals: 677 more theorems in the modules imported before, most of them on

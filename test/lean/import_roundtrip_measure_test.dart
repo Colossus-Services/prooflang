@@ -22,7 +22,7 @@ void main() {
     // `inferInstance` whose class cannot be named.
     'Mathlib.MeasureTheory.MeasurableSpace.Constructions': (
       theorems: 196,
-      definitions: 2,
+      definitions: 4,
     ),
     'Mathlib.MeasureTheory.OuterMeasure.AE': (theorems: 61, definitions: 0),
     'Mathlib.MeasureTheory.Measure.Restrict': (theorems: 174, definitions: 0),

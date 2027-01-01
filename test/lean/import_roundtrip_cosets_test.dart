@@ -43,8 +43,9 @@ void main() {
     // 2 refused. 89 before 0.139.0, without a quotient group's own `*` and
     // `1`.
     'Mathlib.GroupTheory.QuotientGroup.Defs': (theorems: 107, definitions: 0),
-    // 18 refused: a coset space as the `Quotient` it unfolds to.
-    'Mathlib.GroupTheory.Coset.Basic': (theorems: 86, definitions: 8),
+    // 4 refused. 86 before 0.158.0, without a coset space as the `Quotient` it
+    // unfolds to.
+    'Mathlib.GroupTheory.Coset.Basic': (theorems: 96, definitions: 8),
     // None refused.
     'Mathlib.LinearAlgebra.BilinearMap': (theorems: 68, definitions: 2),
   });

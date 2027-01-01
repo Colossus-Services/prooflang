@@ -64,7 +64,7 @@ void main() {
     // 28 refused. 90 before 0.154.0, 99 before 0.157.0.
     'Mathlib.RepresentationTheory.Homological.GroupCohomology.LowDegree': (
       theorems: 131,
-      definitions: 12,
+      definitions: 13,
     ),
     // 35 refused. 103 before 0.154.0, 105 before 0.157.0.
     'Mathlib.RepresentationTheory.Homological.GroupHomology.LowDegree': (

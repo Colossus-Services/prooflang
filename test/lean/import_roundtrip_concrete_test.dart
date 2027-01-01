@@ -37,7 +37,7 @@ void main() {
     // None refused. 161 before 0.149.0, 168 before 0.157.0.
     'Mathlib.Algebra.Homology.ShortComplex.HomologicalComplex': (
       theorems: 169,
-      definitions: 10,
+      definitions: 12,
     ),
     // 10 refused. 35 before 0.152.0, 38 before 0.154.0.
     'Mathlib.Algebra.Homology.ShortComplex.ModuleCat': (
@@ -71,9 +71,9 @@ void main() {
       theorems: 105,
       definitions: 4,
     ),
-    // 4 refused. 134 before 0.149.0, 136 before 0.150.0.
+    // None refused. 134 before 0.149.0, 136 before 0.150.0, 142 before 0.158.0.
     'Mathlib.CategoryTheory.Limits.Shapes.BinaryProducts.BinaryProducts': (
-      theorems: 142,
+      theorems: 144,
       definitions: 2,
     ),
     // None refused. 40 before 0.150.0.
@@ -87,8 +87,8 @@ void main() {
     ),
     // 1 refused.
     'Mathlib.CategoryTheory.Shift.CommShift': (theorems: 78, definitions: 3),
-    // 24 refused.
-    'Mathlib.CategoryTheory.Sites.Over': (theorems: 29, definitions: 1),
+    // 9 refused. 29 before 0.158.0.
+    'Mathlib.CategoryTheory.Sites.Over': (theorems: 43, definitions: 1),
     'Mathlib.Topology.Category.TopCat.Basic': (theorems: 41, definitions: 3),
   });
 }

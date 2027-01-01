@@ -306,9 +306,9 @@ void main() {
     // Since 0.96.0 (0.95.0 imported 198 of its theorems): a type family
     // applied to bound variables builds no other instance, so `x i ∈ t i
     // a` at `Set.instMembership (β i)` imports (`Set.univ_pi_update` and
-    // the other `pi` lemmas, 8). Not (2): `toPullbackDiag`'s, self-check
-    // mismatches.
-    'Mathlib.Data.Set.Prod': (theorems: 206, definitions: 2),
+    // the other `pi` lemmas, 8). Since 0.158.0 every theorem of the module,
+    // `toPullbackDiag`'s (2) among them.
+    'Mathlib.Data.Set.Prod': (theorems: 208, definitions: 5),
     // Since 0.97.0 (0.96.0 imported 116 of its theorems and 15
     // definitions): an over-applied coercion of an equivalence takes its
     // family from `Equiv`'s instance (`piCongr_apply_apply`), a family not

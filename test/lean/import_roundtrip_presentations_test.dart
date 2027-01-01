@@ -28,8 +28,8 @@ void main() {
     'Mathlib.Algebra.MvPolynomial.CommRing': (theorems: 25, definitions: 0),
     // 1 refused.
     'Mathlib.FieldTheory.IsAlgClosed.Basic': (theorems: 53, definitions: 1),
-    // 2 refused.
-    'Mathlib.GroupTheory.Complement': (theorems: 155, definitions: 2),
+    // None refused. 155 before 0.158.0.
+    'Mathlib.GroupTheory.Complement': (theorems: 157, definitions: 5),
     // 4 refused.
     'Mathlib.GroupTheory.Finiteness': (theorems: 168, definitions: 0),
     'Mathlib.GroupTheory.GroupAction.SubMulAction': (

@@ -25,14 +25,14 @@ void main() {
       theorems: 47,
       definitions: 3,
     ),
-    // 6 refused.
+    // 5 refused. 38 before 0.158.0.
     'Mathlib.AlgebraicGeometry.ProjectiveSpectrum.Basic': (
-      theorems: 38,
+      theorems: 39,
       definitions: 0,
     ),
-    // 19 refused. 9 before 0.157.0.
+    // 17 refused. 9 before 0.157.0, 17 before 0.158.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.HoFunctorMonoidal': (
-      theorems: 17,
+      theorems: 19,
       definitions: 3,
     ),
     // 1 refused.

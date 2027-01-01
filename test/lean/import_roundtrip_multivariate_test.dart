@@ -26,9 +26,9 @@ void main() {
     'Mathlib.RingTheory.Multiplicity': (theorems: 139, definitions: 4),
     // 9 refused. 121 before 0.157.0.
     'Mathlib.RingTheory.Localization.Defs': (theorems: 122, definitions: 1),
-    // 21 refused, most of them on a quotient of a quotient ring
-    // (`quotEquivQuotMap_apply`). 107 before 0.148.0.
-    'Mathlib.RingTheory.AdjoinRoot': (theorems: 109, definitions: 3),
+    // 20 refused, most of them on a quotient of a quotient ring
+    // (`quotEquivQuotMap_apply`). 107 before 0.148.0, 109 before 0.158.0.
+    'Mathlib.RingTheory.AdjoinRoot': (theorems: 110, definitions: 3),
     // 2 refused.
     'Mathlib.RingTheory.Spectrum.Prime.Topology': (
       theorems: 143,

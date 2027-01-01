@@ -816,6 +816,7 @@ final class Unifier {
           _reflCoercionReduct(t) ??
           _symmSymmReduct(t) ??
           _literalCoercionReduct(t) ??
+          _baseOfCompositionApplied(t) ??
           _compositionApplied(t);
       final xReduct = reduct(x);
       final yReduct = xReduct == null ? reduct(y) : null;
@@ -860,6 +861,12 @@ final class Unifier {
       if (_oppositeArrowsMeet(x, y) || _oppositeArrowsMeet(y, x)) return true;
       meta.rollback(mark);
       if (_finOrderMeets(x, y) || _finOrderMeets(y, x)) return true;
+      meta.rollback(mark);
+      if (_quotientsMeet(x, y) || _quotientsMeet(y, x)) return true;
+      meta.rollback(mark);
+      if (_tangentInstanceMeets(x, y) || _tangentInstanceMeets(y, x)) {
+        return true;
+      }
       meta.rollback(mark);
     }
     if (!flex && viaMembership()) return true;
@@ -1516,6 +1523,7 @@ final class Unifier {
         IrSetOf(bound: null, :final predicate) => instantiate(predicate, left),
         _ =>
           _memberOfSetOperation(left, collection) ??
+              _memberOfOpenSet(left, collection) ??
               switch (_coercedCollection(collection)) {
                 final s? => IrBinary(IrBinaryOp.mem, left, s),
                 null => null,
@@ -1527,8 +1535,112 @@ final class Unifier {
     return null;
   }
 
+  /// Lean's names of the open sets of a space and of what is read off them. For
+  /// [_memberOfOpenSet], [_openSetAsSet] and [_functorObjReduct].
+  static const _opens = 'TopologicalSpace.Opens';
+
+  /// `x ∈ U` for an open set [collection] that says what its points are (since
+  /// 0.158.0): `x ∈ s` for `⟨s, h⟩`, and `f x ∈ V` for the preimage
+  /// `(Opens.map f).obj V`; null for any other. Mathlib's `Opens.mem_mk` and
+  /// `Opens.mem_map`, both `Iff.rfl`. For [_memberOfBuilder].
+  IrTerm? _memberOfOpenSet(IrTerm x, IrTerm collection) {
+    final lean = leanNameOf;
+    final (head, args) = appSpine(collection);
+    if (lean == null || head is! IrConst) return null;
+    final name = lean(head.ref);
+    // {α} [TopologicalSpace α] (carrier) (is_open')
+    if (name == '$_opens.mk' && args.length == 4) {
+      return IrBinary(IrBinaryOp.mem, x, args[2]);
+    }
+    // {C} [Category C] {D} [Category D] (F) (V)
+    if (name != _functorObj || args.length != 6) return null;
+    // {X} {Y} (f)
+    final (preimage, own) = appSpine(whnf(args[4]));
+    if (preimage is! IrConst ||
+        own.length != 3 ||
+        lean(preimage.ref) != '$_opens.map') {
+      return null;
+    }
+    final coe = siblingNamed?.call(head.ref, 'DFunLike.coe');
+    final map = siblingNamed?.call(
+      head.ref,
+      'CategoryTheory.ConcreteCategory.hom',
+    );
+    if (coe == null || map == null) return null;
+    const hole = IrHole();
+    return IrBinary(
+      IrBinaryOp.mem,
+      // {F} {α} {β} [self] (f) (x), of {C} [Category C] {FC} {CC} [_] [_] {X}
+      // {Y} (f): what is hidden is for the map itself to tell.
+      mkApps(IrConst(coe), [
+        hole,
+        hole,
+        hole,
+        hole,
+        mkApps(IrConst(map), [
+          for (var i = 0; i < 6; i++) hole,
+          own[0],
+          own[1],
+          own[2],
+        ]),
+        x,
+      ]),
+      args[5],
+    );
+  }
+
+  /// The set an open set is, when [t] is one of the two ways Mathlib writes that
+  /// and it can be told, else null (since 0.158.0): `s` for `↑⟨s, h⟩`, and `↑U`
+  /// for `U.carrier`, which is the coercion by definition
+  /// (`Opens.carrier_eq_coe`, `rfl`). For [_projectionReduct].
+  IrTerm? _openSetAsSet(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null || t is! IrApp) return null;
+    final (head, args) = appSpine(t);
+    if (head is! IrConst) return null;
+    switch ((lean(head.ref), args.length)) {
+      // {α} [TopologicalSpace α] (self): of `⟨s, h⟩` it is projected already.
+      case ('$_opens.carrier', 3):
+        final coe = siblingNamed?.call(head.ref, 'SetLike.coe');
+        final opens = siblingNamed?.call(head.ref, _opens);
+        return coe == null || opens == null
+            ? null
+            : mkApps(IrConst(coe), [
+                mkApps(IrConst(opens), [args[0], args[1]]),
+                args[0],
+                const IrHole(),
+                args[2],
+              ]);
+      // {A} {B} [SetLike A B] (a)
+      case ('SetLike.coe', 4) when _isOwnSetLike(args[2], args[0]):
+        final (mk, own) = appSpine(whnf(args[3]));
+        return mk is IrConst && own.length == 4 && lean(mk.ref) == '$_opens.mk'
+            ? own[2]
+            : null;
+      default:
+        return null;
+    }
+  }
+
+  /// Whether [instance], a `SetLike A B`, is left to search, or (since 0.158.0)
+  /// the one the type [collection] (`A`) declares, `Opens.instSetLike`, which
+  /// search finds. For [_coercedCollection] and [_openSetAsSet].
+  bool _isOwnSetLike(IrTerm instance, IrTerm collection) {
+    if (instance is IrHole) return true;
+    final (head, _) = appSpine(whnf(instance));
+    final (type, _) = appSpine(whnf(collection));
+    if (head is! IrConst || type is! IrConst) return false;
+    final name = leanNameOf?.call(type.ref);
+    return name != null &&
+        const {
+          '.instSetLike',
+          '.setLike',
+        }.any((own) => leanNameOf?.call(head.ref) == '$name$own');
+  }
+
   /// `s` when [collection] is `↑s`, Mathlib's `SetLike.coe {A} {B} [SetLike A
-  /// B] (s: A)` at an instance left to search, told by Lean name
+  /// B] (s: A)` at an instance left to search or the type's own, told by Lean
+  /// name
   /// ([leanNameOf]), and nothing in scope gives `∈` at `A` another meaning
   /// ([membershipCompetes]); null otherwise. `a ∈ ↑s` is then `a ∈ s`. For
   /// [_memberOfBuilder] and [_coercedCollectionAgainst].
@@ -1536,8 +1648,8 @@ final class Unifier {
     final (head, args) = appSpine(collection);
     if (head is! IrConst ||
         args.length != 4 ||
-        args[2] is! IrHole ||
         leanNameOf?.call(head.ref) != 'SetLike.coe' ||
+        !_isOwnSetLike(args[2], args[0]) ||
         _binderTypes.any(_givesMembership) ||
         (membershipCompetes?.call(meta.instantiate(args[0])) ?? false)) {
       return null;
@@ -2657,12 +2769,73 @@ final class Unifier {
         _tensorReduct(t) ??
         _tensorPartReduct(t) ??
         _selfActionReduct(t) ??
+        _mappedHomologyReduct(t) ??
+        _openSetAsSet(t) ??
+        _baseOfComposition(t) ??
         _unfoldedProjectionReduct(t) ??
         _caseReduct(t) ??
         _rebuiltStructure(t);
     // A field may be a composition of functions, applied (since 0.150.0): the
     // functor `Discrete.functor F` sends `X` to `(F ∘ Discrete.as) X`.
     return reduct == null ? null : _compositionApplied(reduct) ?? reduct;
+  }
+
+  /// The parts of the homology data of a short complex, by Lean name: of each
+  /// kind, its objects and its arrows. For [_mappedHomologyReduct].
+  static const _homologyParts = {
+    'CategoryTheory.ShortComplex.LeftHomologyData': (
+      objects: {'K', 'H'},
+      arrows: {'i', 'π'},
+    ),
+    'CategoryTheory.ShortComplex.RightHomologyData': (
+      objects: {'Q', 'H'},
+      arrows: {'p', 'ι'},
+    ),
+  };
+
+  /// A part of homology data carried along a functor ([t]), which is the functor
+  /// applied to that part (since 0.158.0): `(h.map F).K` is `F.obj h.K`, and
+  /// `(h.map F).i` is `F.map h.i`. Null for any other term. `rfl` in Mathlib
+  /// (`LeftHomologyData.map_K`); the importer gives `LeftHomologyData.map` no
+  /// unfolding, as its value is under the `have`s of a tactic block. For
+  /// [_projectionReduct].
+  IrTerm? _mappedHomologyReduct(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null || t is! IrApp) return null;
+    // {C} [Category C] [HasZeroMorphisms C] {S} (self)
+    final (part, args) = appSpine(t);
+    if (part is! IrConst || args.length != 5) return null;
+    final name = lean(part.ref);
+    if (name == null) return null;
+    final dot = name.lastIndexOf('.');
+    if (dot < 0) return null;
+    final kind = name.substring(0, dot);
+    final parts = _homologyParts[kind];
+    final field = name.substring(dot + 1);
+    final isArrow = parts != null && parts.arrows.contains(field);
+    if (parts == null || !isArrow && !parts.objects.contains(field)) {
+      return null;
+    }
+    // {C} {D} [Category C] [Category D] [HasZeroMorphisms C]
+    // [HasZeroMorphisms D] {S} (h) (F) [_] [_]
+    final (map, own) = appSpine(whnf(args[4]));
+    if (map is! IrConst || own.length != 11 || lean(map.ref) != '$kind.map') {
+      return null;
+    }
+    final applied = siblingNamed?.call(
+      part.ref,
+      isArrow ? _functorMap : _functorObj,
+    );
+    if (applied == null) return null;
+    final functor = [own[0], own[2], own[1], own[3], own[8]];
+    final original = mkApps(part, [own[0], own[2], own[4], own[6], own[7]]);
+    if (!isArrow) return mkApps(IrConst(applied), [...functor, original]);
+    // The arrow's ends are the objects `F` is given.
+    final type = typeOfTerm?.call(meta.instantiate(original));
+    if (type == null) return null;
+    final (hom, ends) = appSpine(whnf(type));
+    if (hom is! IrConst || ends.length != 4) return null;
+    return mkApps(IrConst(applied), [...functor, ...ends.sublist(2), original]);
   }
 
   /// What [t] is when it is a part of a fork made of one arrow (since 0.154.0):
@@ -3726,11 +3899,20 @@ final class Unifier {
         return mkApps(obj, [...own.sublist(2, 6), own[7], inner]);
       // `(Functor.const J).obj X`, itself an `obj` of six arguments.
       case _functorObj when own.length == 6:
-        final (constant, _) = appSpine(whnf(own[4]));
-        return constant is IrConst &&
-                lean(constant.ref) == 'CategoryTheory.Functor.const'
-            ? own[5]
-            : null;
+        final (constant, given) = appSpine(whnf(own[4]));
+        if (constant is! IrConst) return null;
+        return switch ((lean(constant.ref), given.length)) {
+          ('CategoryTheory.Functor.const', _) => own[5],
+          // (C) [Category C] {X} {Y} (f)
+          ('TopCat.Presheaf.pushforward', 5) => _pushforwardSections(
+            obj,
+            args,
+            presheaf: own[5],
+            arrow: given[4],
+            ends: given.sublist(2, 4),
+          ),
+          _ => null,
+        };
       // {C} [Category C] (X): the constant functor at `X` (since 0.147.0),
       // whose one object an object over or under another maps to.
       case 'CategoryTheory.Functor.fromPUnit' when own.length == 3:
@@ -3755,9 +3937,249 @@ final class Unifier {
       // The module a representation is on (since 0.153.0).
       case 'CategoryTheory.forget₂':
         return _forgottenRepresentation(own, args[5]);
+      // {X} {Y} (f): the preimage of an open set (since 0.158.0). That of the
+      // whole space is the whole space, and that under `f ≫ g` the preimage
+      // under `f` of the one under `g`.
+      case '$_opens.map' when own.length == 3:
+        // `unop (op U)`, as a functor of the opposite category has it, is `U`.
+        final set = whnf(args[5]);
+        final lookup = projectionOf;
+        final (open, _) = appSpine(
+          lookup == null
+              ? set
+              : projectionReduct(set, lookup, whnf: whnf) ?? set,
+        );
+        if (open is IrConst && lean(open.ref) == 'Top.top') {
+          // {α} [self]
+          return mkApps(open, [args[2], const IrHole()]);
+        }
+        final map = whnf(own[2]);
+        final (arrow, ends) = appSpine(_baseOfComposition(map) ?? map);
+        return switch ((
+          arrow is IrConst ? lean(arrow.ref) : null,
+          ends.length,
+        )) {
+          ('CategoryTheory.CategoryStruct.id', 3) => args[5],
+          // {obj} [self] {X} {Y} {Z} (f) (g)
+          ('CategoryTheory.CategoryStruct.comp', 7) => mkApps(obj, [
+            // The open sets of the space between are not written anywhere.
+            const IrHole(),
+            const IrHole(),
+            args[2],
+            args[3],
+            mkApps(functor, [ends[2], ends[3], ends[5]]),
+            mkApps(obj, [
+              args[0],
+              args[1],
+              const IrHole(),
+              const IrHole(),
+              mkApps(functor, [ends[3], ends[4], ends[6]]),
+              args[5],
+            ]),
+          ]),
+          _ => null,
+        };
+      // {C} [Category C] {D} [Category D] {E} [Category E] {E'} [Category E']
+      // (F) (G): of two joined categories (since 0.158.0), side by side.
+      case 'CategoryTheory.Join.mapPair' when own.length == 10:
+        final side = _sideOf(args[5]);
+        if (side == null) return null;
+        final (:constructor, :isLeft, :value) = side;
+        final image = mkApps(obj, [
+          ...isLeft
+              ? [own[0], own[1], own[4], own[5], own[8]]
+              : [own[2], own[3], own[6], own[7], own[9]],
+          value,
+        ]);
+        return mkApps(constructor, [...own.sublist(4, 8), image]);
       default:
-        return null;
+        final parts = _functorFromSides(functor, own);
+        final side = parts == null ? null : _sideOf(args[5]);
+        return side == null
+            ? null
+            : mkApps(obj, [...parts!(isLeft: side.isLeft), side.value]);
     }
+  }
+
+  /// The sections of a presheaf pushed forward along [arrow], between the two
+  /// spaces [ends] (since 0.158.0): `((pushforward C f).obj F).obj U` is `F.obj
+  /// ((Opens.map f).op.obj U)`, the sections of [presheaf] over the preimage,
+  /// by `rfl`. [args] are those of the outer `obj`. Null where the import has no
+  /// `Opens.map` or `Functor.op`. For [_functorObjReduct].
+  IrTerm? _pushforwardSections(
+    IrConst obj,
+    List<IrTerm> args, {
+    required IrTerm presheaf,
+    required IrTerm arrow,
+    required List<IrTerm> ends,
+  }) {
+    final preimage = siblingNamed?.call(obj.ref, '$_opens.map');
+    final op = siblingNamed?.call(obj.ref, 'CategoryTheory.Functor.op');
+    if (preimage == null || op == null) return null;
+    // The open sets of the two spaces are for the functors to tell.
+    const hole = IrHole();
+    final map = mkApps(IrConst(preimage), [...ends, arrow]);
+    return mkApps(obj, [
+      hole,
+      hole,
+      args[2],
+      args[3],
+      presheaf,
+      mkApps(obj, [
+        for (var i = 0; i < 4; i++) hole,
+        // {C} [Category C] {D} [Category D] (F)
+        mkApps(IrConst(op), [for (var i = 0; i < 4; i++) hole, map]),
+        args[5],
+      ]),
+    ]);
+  }
+
+  /// The arrows a map of schemes is made of, by Lean name, each a projection
+  /// whose last argument is the arrow before: a composition of the one is the
+  /// composition of the other. For [_baseOfComposition].
+  static const _schemeArrows = {
+    'AlgebraicGeometry.LocallyRingedSpace.Hom.toHom',
+    'AlgebraicGeometry.LocallyRingedSpace.Hom.toShHom',
+    'AlgebraicGeometry.Scheme.Hom.toLRSHom',
+    "AlgebraicGeometry.Scheme.Hom.toLRSHom'",
+    'CategoryTheory.InducedCategory.Hom.hom',
+    // Which turns a composition round.
+    _unopArrow,
+  };
+
+  /// Lean's name of the arrow `f.unop` of one in an opposite category. For
+  /// [_baseOfComposition].
+  static const _unopArrow = 'Quiver.Hom.unop';
+
+  /// `(f ≫ g).base` applied to a point ([t]), which is `g.base (f.base x)`, and
+  /// `(𝟙 X).base x`, which is `x` (since 0.158.0); null for any other term. By
+  /// `rfl`, as maps of spaces are functions. For [_unify].
+  IrTerm? _baseOfCompositionApplied(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null || t is! IrApp) return null;
+    // {F} {α} {β} [self] (f) (x)
+    final (coe, args) = appSpine(t);
+    if (coe is! IrConst ||
+        args.length != 6 ||
+        lean(coe.ref) != 'DFunLike.coe') {
+      return null;
+    }
+    // {C} [Category C] {FC} {CC} [_] [_] {X} {Y} (f)
+    final (hom, given) = appSpine(whnf(args[4]));
+    if (hom is! IrConst ||
+        given.length != 9 ||
+        lean(hom.ref) != 'CategoryTheory.ConcreteCategory.hom') {
+      return null;
+    }
+    final composed = _baseOfComposition(whnf(given[8]));
+    if (composed == null) return null;
+    final (_, parts) = appSpine(composed);
+    // An identity has no arrows: {obj} [self] (X).
+    if (parts.length == 3) return args[5];
+    const hole = IrHole();
+    IrTerm apply(IrTerm map, IrTerm x) => mkApps(coe, [
+      for (var i = 0; i < 4; i++) hole,
+      mkApps(hom, [...given.sublist(0, 6), hole, hole, map]),
+      x,
+    ]);
+    return apply(parts[6], apply(parts[5], args[5]));
+  }
+
+  /// The map of spaces under a composition of maps of schemes ([t]), or under an
+  /// identity, as the composition of theirs, or the identity (since 0.158.0):
+  /// `(f ≫ g).base` is `f.base ≫ g.base`, by `rfl`, through each of
+  /// [_schemeArrows]. Null for any other term. For [_projectionReduct].
+  IrTerm? _baseOfComposition(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null || t is! IrApp) return null;
+    // {C} [Category C] {X} {Y} (self)
+    final (base, args) = appSpine(t);
+    if (base is! IrConst ||
+        args.length != 5 ||
+        lean(base.ref) != 'AlgebraicGeometry.PresheafedSpace.Hom.base') {
+      return null;
+    }
+    const hole = IrHole();
+    // The projections from the arrow to its base, the outermost first, without
+    // the ends of each: those of `f` and `g` are for these to tell.
+    final through = <IrTerm Function(IrTerm)>[
+      (arrow) => mkApps(base, [args[0], args[1], hole, hole, arrow]),
+    ];
+    var arrow = whnf(args[4]);
+    var isReversed = false;
+    while (true) {
+      final (head, own) = appSpine(arrow);
+      if (head is! IrConst) return null;
+      final name = lean(head.ref);
+      if (_schemeArrows.contains(name) && own.length >= 3) {
+        if (name == _unopArrow) isReversed = !isReversed;
+        final parameters = own.sublist(0, own.length - 3);
+        through.add(
+          (inner) => mkApps(head, [...parameters, hole, hole, inner]),
+        );
+        arrow = whnf(own.last);
+        continue;
+      }
+      IrTerm baseOf(IrTerm inner) =>
+          through.reversed.fold(inner, (term, project) => project(term));
+      return switch ((name, own.length)) {
+        // {obj} [self] (X), and {obj} [self] {X} {Y} {Z} (f) (g)
+        ('CategoryTheory.CategoryStruct.id', 3) when through.length > 1 =>
+          mkApps(head, [hole, hole, hole]),
+        ('CategoryTheory.CategoryStruct.comp', 7) when through.length > 1 =>
+          mkApps(head, [
+            for (var i = 0; i < 5; i++) hole,
+            baseOf(own[isReversed ? 6 : 5]),
+            baseOf(own[isReversed ? 5 : 6]),
+          ]),
+        _ => null,
+      };
+    }
+  }
+
+  /// Which side of a sum or of a join of two categories the object [x] is of,
+  /// its [constructor] (`Sum.inl`, `Join.right`) and what that is given; null
+  /// when it is not known (since 0.158.0). For [_functorObjReduct] and
+  /// [_functorMapReduct].
+  ({IrConst constructor, bool isLeft, IrTerm value})? _sideOf(IrTerm x) {
+    // {α} {β} (a), and {C} [Category C] {D} [Category D] (a)
+    final (head, own) = appSpine(whnf(x));
+    if (head is! IrConst) return null;
+    final isLeft = switch ((leanNameOf?.call(head.ref), own.length)) {
+      ('Sum.inl', 3) || ('CategoryTheory.Join.left', 5) => true,
+      ('Sum.inr', 3) || ('CategoryTheory.Join.right', 5) => false,
+      _ => null,
+    };
+    return isLeft == null
+        ? null
+        : (constructor: head, isLeft: isLeft, value: own.last);
+  }
+
+  /// The functor out of a sum or a join of two categories that [functor],
+  /// applied to [own], is on each side: {C} [Category C] {D} [Category D] (F),
+  /// as `F.obj` takes them; null for any other functor (since 0.158.0).
+  /// `(F.sum' G).obj (inl X)` is `F.obj X`, and `(Join.mkFunctor F G α).obj
+  /// (right Y)` is `G.obj Y`, both `rfl`; the importer gives the two no
+  /// unfolding, as they tell the sides apart by a `match`. For
+  /// [_functorObjReduct] and [_functorMapReduct].
+  List<IrTerm> Function({required bool isLeft})? _functorFromSides(
+    IrConst functor,
+    List<IrTerm> own,
+  ) {
+    // {A} [Category A] {B} [Category B] {C} [Category C] (F) (G), and a join's
+    // arrow between the two.
+    final isKnown = switch (leanNameOf?.call(functor.ref)) {
+      "CategoryTheory.Functor.sum'" => own.length == 8,
+      'CategoryTheory.Join.mkFunctor' => own.length == 9,
+      _ => false,
+    };
+    if (!isKnown) return null;
+    return ({required isLeft}) => [
+      ...isLeft ? own.sublist(0, 2) : own.sublist(2, 4),
+      own[4],
+      own[5],
+      isLeft ? own[6] : own[7],
+    ];
   }
 
   /// `F.map f` ([t]) at a composition, `G.map (F.map f)` for `(F ⋙ G).map f`,
@@ -3799,7 +4221,24 @@ final class Unifier {
           mkApps(map, [...first, own[6], ...args.sublist(5)]),
         ]);
       default:
-        return null;
+        // An arrow of one side of a sum or of a join (since 0.158.0), which is
+        // `ULift.up f`: {α} (f).
+        final parts = _functorFromSides(functor, own);
+        if (parts == null) return null;
+        final (up, lifted) = appSpine(whnf(args[7]));
+        if (up is! IrConst ||
+            lifted.length != 2 ||
+            lean(up.ref) != 'ULift.up') {
+          return null;
+        }
+        final from = _sideOf(args[5]), to = _sideOf(args[6]);
+        if (from == null || to == null || from.isLeft != to.isLeft) return null;
+        return mkApps(map, [
+          ...parts(isLeft: from.isLeft),
+          from.value,
+          to.value,
+          lifted[1],
+        ]);
     }
   }
 
@@ -4214,6 +4653,119 @@ final class Unifier {
     'CategoryTheory.instCategoryCostructuredArrow',
   };
 
+  /// Mathlib's instances of `R ⧸ I` for an ideal `I`, by Lean name: each is the
+  /// quotient of `R` as a module, by `rfl`. For [_quotientsMeet].
+  static const _idealQuotients = {
+    'Ideal.instHasQuotient',
+    // For a commutative ring, a shortcut for search.
+    'Ideal.instHasQuotient_1',
+    'Submodule.hasQuotient',
+  };
+
+  /// The setoid whose classes are the cosets `α ⧸ s`, by the Lean name of the
+  /// type of subgroups, with the instance that says so. For [_quotientsMeet].
+  static const _cosets = {
+    'Subgroup': (
+      instance: 'QuotientGroup.instHasQuotientSubgroup',
+      relation: 'QuotientGroup.leftRel',
+    ),
+    'AddSubgroup': (
+      instance: 'QuotientAddGroup.instHasQuotientAddSubgroup',
+      relation: 'QuotientAddGroup.leftRel',
+    ),
+  };
+
+  /// Whether [x] is a quotient `α ⧸ s` (Lean's `HasQuotient.Quotient`) that
+  /// [y] writes another way (since 0.158.0): as the `Quotient` of the relation
+  /// it is defined by, for the cosets of a subgroup; or by another of an ideal's
+  /// instances ([_idealQuotients]). Both are `rfl` in Mathlib. For [_unify].
+  bool _quotientsMeet(IrTerm x, IrTerm y) {
+    final lean = leanNameOf;
+    if (lean == null) return false;
+    // (A) {B} [self] (b)
+    final (quotient, args) = appSpine(x);
+    if (quotient is! IrConst ||
+        args.length != 4 ||
+        lean(quotient.ref) != 'HasQuotient.Quotient') {
+      return false;
+    }
+    String? headOf(IrTerm t) => switch (appSpine(whnf(t)).$1) {
+      IrConst(:final ref) => lean(ref),
+      _ => null,
+    };
+    final instance = whnf(args[2]);
+    final (other, own) = appSpine(y);
+    if (other is! IrConst) return false;
+    if (other.ref == quotient.ref && own.length == 4) {
+      return _idealQuotients.contains(headOf(instance)) &&
+          _idealQuotients.contains(headOf(own[2])) &&
+          _unify(args[0], own[0]) &&
+          _unify(args[3], own[3]);
+    }
+    // {α} (s: Setoid α)
+    if (lean(other.ref) != 'Quotient' || own.length != 2) return false;
+    final cosets = _cosets[headOf(args[1])];
+    if (cosets == null ||
+        instance is! IrHole && headOf(instance) != cosets.instance) {
+      return false;
+    }
+    final relation = siblingNamed?.call(quotient.ref, cosets.relation);
+    return relation != null &&
+        _unify(args[0], own[0]) &&
+        _unify(
+          // {α} [Group α] (s)
+          mkApps(IrConst(relation), [args[0], const IrHole(), args[3]]),
+          own[1],
+        );
+  }
+
+  /// Mathlib's instances of a tangent space, by Lean name: each is the vector
+  /// space's own, as `TangentSpace I x` is that space by definition. With which
+  /// argument is the instance it is of, `NormedAddCommGroup E` or `NormedSpace 𝕜
+  /// E`. For [_tangentInstanceMeets].
+  static const _tangentInstances = {
+    'instTopologicalSpaceTangentSpace': 3,
+    'instAddCommGroupTangentSpace': 3,
+    'instModuleTangentSpace': 4,
+  };
+
+  /// Whether [x] is an instance of a tangent space `TangentSpace I p`, or taken
+  /// from one (its `AddCommMonoid`), and [y] the same of the vector space it is
+  /// (since 0.158.0): a derivative with values in `E'` has them in the tangent
+  /// space of `E'`. Only where the two are of one class, and come from one
+  /// instance in scope or from search: another of `E'` may differ. `rfl` in
+  /// Mathlib, which defines them by `inferInstanceAs`. For [_unify].
+  bool _tangentInstanceMeets(IrTerm x, IrTerm y) {
+    final lean = leanNameOf;
+    if (lean == null || x is! IrApp) return false;
+    // What the instance [t] is taken from, in the end.
+    IrTerm rootOf(IrTerm t) {
+      var term = whnf(t);
+      while (term is IrApp) {
+        term = whnf(appSpine(term).$2.last);
+      }
+      return term;
+    }
+
+    var instance = x as IrTerm;
+    IrTerm? source;
+    while (source == null) {
+      final (head, args) = appSpine(instance);
+      if (head is! IrConst || args.isEmpty) return false;
+      final at = _tangentInstances[lean(head.ref)];
+      if (at != null && args.length > at) {
+        source = args[at];
+      } else {
+        instance = whnf(args.last);
+      }
+    }
+    final root = rootOf(source), other = rootOf(y);
+    if (root is! IrHole && other is! IrHole && root != other) return false;
+    final xType = typeOfTerm?.call(meta.instantiate(x));
+    final yType = typeOfTerm?.call(meta.instantiate(y));
+    return xType != null && yType != null && _unify(xType, yType);
+  }
+
   /// Whether [x] and [y] are two different ones of [_commaCategories], at
   /// types of objects that meet (since 0.147.0): `Comma.preLeft`, a functor
   /// between comma categories, is `CostructuredArrow.pre`, one between those
@@ -4295,8 +4847,152 @@ final class Unifier {
         '$objects.category',
         // Of the shape of a limit (since 0.150.0): `WalkingMultispan.Hom`.
         '$objects.instSmallCategory',
+        // The structure a category extends, where Mathlib gives it first
+        // (since 0.158.0): `Endofunctor.Algebra.instCategoryStruct`.
+        '$objects.instCategoryStruct',
+        '$objects.categoryStruct',
+        '$objects.struct',
+        '$objects.instQuiver',
+        ?_arrowCategoriesNamedOtherwise[name],
       },
     );
+  }
+
+  /// The `Category` instances of arrows named after their objects that are not
+  /// (since 0.158.0), by the arrows' Lean name. As Lean lists the instances
+  /// whose `⟶` unfolds to each (Mathlib v4.36.0). For [_arrowStructureNamed].
+  static const _arrowCategoriesNamedOtherwise = {
+    'AlgebraicGeometry.PresheafedSpace.Hom':
+        'AlgebraicGeometry.PresheafedSpace.categoryOfPresheafedSpaces',
+    'CategoryTheory.Arrow.Hom': 'CategoryTheory.instCategoryArrow',
+    'CategoryTheory.Comonad.Coalgebra.Hom':
+        'CategoryTheory.Comonad.Coalgebra.eilenbergMoore',
+    'CategoryTheory.CostructuredArrow.Hom':
+        'CategoryTheory.instCategoryCostructuredArrow',
+    'CategoryTheory.DifferentialObject.Hom':
+        'CategoryTheory.DifferentialObject.categoryOfDifferentialObjects',
+    'CategoryTheory.Monad.Algebra.Hom':
+        'CategoryTheory.Monad.Algebra.eilenbergMoore',
+    'CategoryTheory.Over.Hom': 'CategoryTheory.instCategoryOver',
+    'CategoryTheory.Pretriangulated.TriangleMorphism':
+        'CategoryTheory.Pretriangulated.triangleCategory',
+    'CategoryTheory.SimplicialObject.Split.Hom':
+        'CategoryTheory.SimplicialObject.instCategorySplit',
+    'CategoryTheory.StructuredArrow.Hom':
+        'CategoryTheory.instCategoryStructuredArrow',
+    'CategoryTheory.Under.Hom': 'CategoryTheory.instCategoryUnder',
+    'ModuleCat.Hom': 'ModuleCat.moduleCategory',
+    'SemimoduleCat.Hom': 'SemimoduleCat.moduleCategory',
+  };
+
+  /// `X ⟶ Y`, given as the arguments [args] of its `Quiver.Hom` ([hom]), as the
+  /// type of [structure] that its category defines it to be of what `X` and `Y`
+  /// are made of (since 0.158.0), else null:
+  ///
+  /// - in a sum of categories, `inl X ⟶ inl Y` is `ULift (X ⟶ Y)`, and so are
+  ///   those of two `inr`; in a join of two, the same of `left` and `right`;
+  /// - between quivers as objects, `V ⟶ W` is `Prefunctor V.α W.α`, and between
+  ///   reflexive ones `ReflPrefunctor V.α W.α`;
+  /// - in the free category on a quiver, `a ⟶ b` is `Quiver.Path a b`;
+  /// - in the fundamental groupoid, `x ⟶ y` is a class of paths from `x.as` to
+  ///   `y.as`;
+  /// - between two hypercovers, an arrow of the families they are.
+  ///
+  /// Each is `rfl` in Mathlib, and only at its own instance. For [_arrowAs].
+  IrTerm? _arrowOfParts(IrConst hom, List<IrTerm> args, IrConst structure) {
+    final lean = leanNameOf!;
+    final name = lean(structure.ref);
+    final [objects, instance, x, y] = args;
+    final (type, own) = appSpine(whnf(objects));
+    final of = type is IrConst ? lean(type.ref) : null;
+    bool isAt(Set<String> instances) =>
+        _isCategory(instance, objects, instances);
+    // [part] of each end, a projection given [parameters] first.
+    List<IrTerm>? parts(String part, List<IrTerm> parameters) =>
+        switch (siblingNamed?.call(structure.ref, part)) {
+          final ref? => [
+            for (final end in [x, y])
+              mkApps(IrConst(ref), [...parameters, end]),
+          ],
+          null => null,
+        };
+
+    switch (name) {
+      case 'ULift':
+        // {α} {β} (a), and {C} [Category C] {D} [Category D] (a)
+        final (Set<String>, Map<String, int>)? read = switch (of) {
+          'Sum' when own.length == 2 => (
+            const {'CategoryTheory.sum'},
+            const {'Sum.inl': 0, 'Sum.inr': 1},
+          ),
+          'CategoryTheory.Join' when own.length == 4 => (
+            const {'CategoryTheory.Join.instCategory'},
+            const {
+              'CategoryTheory.Join.left': 0,
+              'CategoryTheory.Join.right': 2,
+            },
+          ),
+          _ => null,
+        };
+        if (read == null) return null;
+        final (instances, sides) = read;
+        final (xSide, xOwn) = appSpine(whnf(x));
+        final (ySide, yOwn) = appSpine(whnf(y));
+        if (xSide is! IrConst || ySide is! IrConst) return null;
+        final side = sides[lean(xSide.ref)];
+        if (side == null || xSide.ref != ySide.ref || !isAt(instances)) {
+          return null;
+        }
+        return IrApp(
+          structure,
+          mkApps(hom, [own[side], const IrHole(), xOwn.last, yOwn.last]),
+        );
+      case 'Prefunctor' || 'CategoryTheory.ReflPrefunctor':
+        final quivers = name == 'Prefunctor'
+            ? 'CategoryTheory.Quiv'
+            : 'CategoryTheory.ReflQuiv';
+        if (of != quivers || !isAt({'$quivers.category'})) return null;
+        // `Quiv` is `Bundled Quiver`.
+        final bundled = _argumentsOfType(objects, 'CategoryTheory.Bundled');
+        final types = bundled == null
+            ? null
+            : parts('CategoryTheory.Bundled.α', bundled);
+        if (types == null) return null;
+        // (V) [Quiver V] (W) [Quiver W]
+        return mkApps(structure, [
+          for (final type in types) ...[type, const IrHole()],
+        ]);
+      case 'Quiver.Path':
+        // {V} [Quiver V] (a) (b)
+        return of == 'CategoryTheory.Paths' &&
+                isAt(const {'CategoryTheory.Paths.categoryPaths'})
+            ? mkApps(structure, [own[0], const IrHole(), x, y])
+            : null;
+      case 'Path.Homotopic.Quotient':
+        // {X} [TopologicalSpace X] (x₀) (x₁)
+        if (of != 'FundamentalGroupoid' ||
+            !isAt(const {'FundamentalGroupoid.instGroupoid'})) {
+          return null;
+        }
+        final points = parts('FundamentalGroupoid.as', own);
+        return points == null
+            ? null
+            : mkApps(structure, [own[0], const IrHole(), ...points]);
+      case 'CategoryTheory.PreZeroHypercover.Hom' ||
+              'CategoryTheory.PreOneHypercover.Hom'
+          when own.length == 4:
+        final (covers, family) = name == 'CategoryTheory.PreZeroHypercover.Hom'
+            ? ('CategoryTheory.Precoverage.ZeroHypercover', 'Zero')
+            : ('CategoryTheory.GrothendieckTopology.OneHypercover', 'One');
+        if (of != covers || !isAt({'$covers.instCategory'})) return null;
+        final families = parts('$covers.toPre${family}Hypercover', own);
+        // {C} [Category C] (J) (S), then {C} [Category C] {S} (E) (F)
+        return families == null
+            ? null
+            : mkApps(structure, [own[0], own[1], own[3], ...families]);
+      default:
+        return null;
+    }
   }
 
   /// The discrete category on a type, and its arrows, by Lean name. For
@@ -4324,7 +5020,9 @@ final class Unifier {
   /// - `F ⟶ G` between arrows of `Cat` as `Cat.Hom₂ F G`
   ///   ([_categoryTransformationArrow]);
   /// - `X ⟶ Y` between families of objects as a family of arrows
-  ///   ([_familyArrow]).
+  ///   ([_familyArrow]);
+  /// - `X ⟶ Y` as a type of what the two are made of, in a sum of categories,
+  ///   between quivers and the like ([_arrowOfParts]).
   ///
   /// Only at Mathlib's own instance ([_isCategory]): under a local
   /// `[Category (C ⥤ D)]` the arrow is another type. For [_unify].
@@ -4367,6 +5065,7 @@ final class Unifier {
     if (lean(structure.ref) == _categoryTransformation) {
       return _categoryTransformationArrow(structure, args);
     }
+    if (_arrowOfParts(hom, args, structure) case final read?) return read;
     final known = _arrowStructureNamed(lean(structure.ref));
     if (known == null) return null;
     if (!_isCategory(args[1], args[0], known.categories)) return null;
@@ -4777,7 +5476,8 @@ final class Unifier {
       switch (leanNameOf?.call(head.ref)) {
         // {C} [self]
         case 'CategoryTheory.CategoryStruct.toQuiver' ||
-                'CategoryTheory.Category.toCategoryStruct'
+                'CategoryTheory.Category.toCategoryStruct' ||
+                'CategoryTheory.Groupoid.toCategory'
             when args.length == 2:
           term = whnf(args[1]);
         case final name:

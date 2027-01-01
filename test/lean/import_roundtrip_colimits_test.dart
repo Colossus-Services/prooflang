@@ -16,16 +16,16 @@ import 'roundtrip_suite.dart';
 /// group cohomology, added in 0.155.0.
 void main() {
   roundTripSuite(const {
-    // 19 refused.
+    // 16 refused. 35 before 0.158.0.
     'Mathlib.AlgebraicGeometry.IdealSheaf.Subscheme': (
-      theorems: 35,
+      theorems: 37,
       definitions: 1,
     ),
-    // 14 refused.
-    'Mathlib.AlgebraicGeometry.Limits': (theorems: 41, definitions: 0),
-    // 16 refused.
+    // 8 refused. 41 before 0.158.0.
+    'Mathlib.AlgebraicGeometry.Limits': (theorems: 44, definitions: 0),
+    // 12 refused. 25 before 0.158.0.
     'Mathlib.AlgebraicGeometry.ProjectiveSpectrum.Scheme': (
-      theorems: 25,
+      theorems: 29,
       definitions: 0,
     ),
     // 4 refused.
@@ -49,8 +49,8 @@ void main() {
       theorems: 48,
       definitions: 12,
     ),
-    // 23 refused.
-    'Mathlib.CategoryTheory.Category.ReflQuiv': (theorems: 26, definitions: 4),
+    // 5 refused. 26 before 0.158.0.
+    'Mathlib.CategoryTheory.Category.ReflQuiv': (theorems: 42, definitions: 6),
     // 1 refused.
     'Mathlib.CategoryTheory.Comma.Presheaf.Basic': (
       theorems: 66,
@@ -85,12 +85,12 @@ void main() {
       theorems: 51,
       definitions: 0,
     ),
-    // 1 refused.
-    'Mathlib.CategoryTheory.Sites.Grothendieck': (theorems: 92, definitions: 7),
+    // None refused. 92 before 0.158.0.
+    'Mathlib.CategoryTheory.Sites.Grothendieck': (theorems: 93, definitions: 7),
     // 2 refused.
     'Mathlib.CategoryTheory.Sites.Sieves.Presieve': (
       theorems: 51,
-      definitions: 7,
+      definitions: 8,
     ),
     // 8 refused.
     'Mathlib.CategoryTheory.Triangulated.TStructure.ETrunc': (

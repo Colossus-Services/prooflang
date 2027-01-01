@@ -15,12 +15,12 @@ import 'roundtrip_suite.dart';
 /// immersions and categories of spaces, added in 0.152.0.
 void main() {
   roundTripSuite(const {
-    // 21 refused. 128 before 0.154.0, 129 before 0.155.0, without the points of
-    // `Spec R` as the prime ideals of `R`.
-    'Mathlib.AlgebraicGeometry.AffineScheme': (theorems: 146, definitions: 9),
-    // 4 refused. 60 before 0.154.0.
+    // 19 refused. 128 before 0.154.0, 129 before 0.155.0, without the points of
+    // `Spec R` as the prime ideals of `R`, 146 before 0.158.0.
+    'Mathlib.AlgebraicGeometry.AffineScheme': (theorems: 148, definitions: 9),
+    // 3 refused. 60 before 0.154.0, 62 before 0.158.0.
     'Mathlib.AlgebraicGeometry.Birational.RationalMap': (
-      theorems: 62,
+      theorems: 63,
       definitions: 6,
     ),
     'Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Basic': (
@@ -31,31 +31,33 @@ void main() {
       theorems: 47,
       definitions: 8,
     ),
-    // 3 refused.
+    // 1 refused. 40 before 0.158.0.
     'Mathlib.AlgebraicGeometry.Morphisms.RingHomProperties': (
-      theorems: 40,
+      theorems: 42,
       definitions: 0,
     ),
-    // 9 refused. 40 before 0.155.0.
-    'Mathlib.AlgebraicGeometry.ResidueField': (theorems: 50, definitions: 4),
-    // 42 refused. 86 before 0.154.0, 92 before 0.155.0.
-    'Mathlib.AlgebraicGeometry.Restrict': (theorems: 106, definitions: 2),
-    // 21 refused. 34 before 0.154.0.
+    // 4 refused. 40 before 0.155.0, 50 before 0.158.0.
+    'Mathlib.AlgebraicGeometry.ResidueField': (theorems: 55, definitions: 4),
+    // 17 refused. 86 before 0.154.0, 92 before 0.155.0, 106 before 0.158.0.
+    'Mathlib.AlgebraicGeometry.Restrict': (theorems: 131, definitions: 2),
+    // 18 refused. 34 before 0.154.0, 35 before 0.158.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.HomotopyCat': (
-      theorems: 35,
+      theorems: 38,
       definitions: 0,
     ),
-    // 32 refused. 96 before 0.154.0, 104 before 0.155.0.
+    // 16 refused. 96 before 0.154.0, 104 before 0.155.0, 105 before 0.158.0, and
+    // 4 definitions: what `SheafedSpace.IsOpenImmersion.invApp` names is now
+    // declared, as another declaration mentions it.
     'Mathlib.Geometry.RingedSpace.OpenImmersion': (
-      theorems: 105,
-      definitions: 4,
+      theorems: 121,
+      definitions: 3,
     ),
     // 6 refused.
     'Mathlib.Topology.Category.Profinite.Nobeling.Basic': (
       theorems: 41,
       definitions: 13,
     ),
-    // 11 refused.
-    'Mathlib.Topology.Category.TopCat.Opens': (theorems: 55, definitions: 2),
+    // 10 refused. 55 before 0.158.0.
+    'Mathlib.Topology.Category.TopCat.Opens': (theorems: 56, definitions: 3),
   });
 }

@@ -31,8 +31,8 @@ void main() {
     'Mathlib.Geometry.Manifold.ContMDiff.Basic': (theorems: 60, definitions: 0),
     'Mathlib.Geometry.Manifold.Immersion': (theorems: 86, definitions: 5),
     'Mathlib.Geometry.Manifold.Instances.Real': (theorems: 53, definitions: 0),
-    // 2 refused.
-    'Mathlib.Geometry.Manifold.MFDeriv.Atlas': (theorems: 55, definitions: 0),
+    // None refused. 55 before 0.158.0.
+    'Mathlib.Geometry.Manifold.MFDeriv.Atlas': (theorems: 57, definitions: 0),
     'Mathlib.Geometry.Manifold.VectorField.Pullback': (
       theorems: 54,
       definitions: 2,

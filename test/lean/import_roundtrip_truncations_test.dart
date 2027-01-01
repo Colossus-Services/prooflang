@@ -39,10 +39,10 @@ void main() {
       theorems: 71,
       definitions: 12,
     ),
-    // 28 refused. 34 before 0.154.0, 36 before 0.155.0.
+    // 19 refused. 34 before 0.154.0, 36 before 0.155.0, 42 before 0.158.0.
     'Mathlib.AlgebraicGeometry.GammaSpecAdjunction': (
-      theorems: 42,
-      definitions: 3,
+      theorems: 51,
+      definitions: 4,
     ),
     'Mathlib.AlgebraicGeometry.IdealSheaf.Functorial': (
       theorems: 34,
@@ -82,8 +82,8 @@ void main() {
     ),
     // 11 refused. 17 before 0.154.0.
     'Mathlib.CategoryTheory.Sites.Subcanonical': (theorems: 22, definitions: 1),
-    // 26 refused.
-    'Mathlib.CategoryTheory.Sums.Basic': (theorems: 15, definitions: 6),
+    // 16 refused. 15 before 0.158.0.
+    'Mathlib.CategoryTheory.Sums.Basic': (theorems: 25, definitions: 6),
     // None refused. 85 before 0.154.0.
     'Mathlib.CategoryTheory.Triangulated.TStructure.TruncLTGE': (
       theorems: 97,

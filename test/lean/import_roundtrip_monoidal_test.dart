@@ -35,9 +35,10 @@ void main() {
       theorems: 44,
       definitions: 17,
     ),
-    // 32 refused. 140 before 0.152.0, 142 before 0.154.0, 145 before 0.155.0.
+    // 30 refused. 140 before 0.152.0, 142 before 0.154.0, 145 before 0.155.0,
+    // 148 before 0.158.0.
     'Mathlib.CategoryTheory.Sites.Hypercover.Zero': (
-      theorems: 148,
+      theorems: 150,
       definitions: 12,
     ),
     // 7 refused. 70 before 0.152.0, 72 before 0.154.0.
