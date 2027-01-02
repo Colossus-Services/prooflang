@@ -21,9 +21,9 @@ void main() {
       theorems: 19,
       definitions: 0,
     ),
-    // 11 refused.
+    // 4 refused. 14 before 0.162.0.
     'Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Range': (
-      theorems: 14,
+      theorems: 20,
       definitions: 0,
     ),
     // None refused.

@@ -31,9 +31,9 @@ void main() {
       theorems: 58,
       definitions: 2,
     ),
-    // 1 refused. 77 before 0.151.0.
+    // None refused. 77 before 0.151.0, 78 before 0.162.0.
     'Mathlib.Topology.Compactification.OnePoint.Basic': (
-      theorems: 78,
+      theorems: 79,
       definitions: 4,
     ),
     'Mathlib.Topology.Connected.LocallyPathConnected': (

@@ -17,8 +17,8 @@ import 'roundtrip_suite.dart';
 /// blocks of a group action, added in 0.154.0.
 void main() {
   roundTripSuite(const {
-    // 2 refused.
-    'Mathlib.Algebra.AddConstMap.Basic': (theorems: 67, definitions: 0),
+    // 1 refused. 67 before 0.162.0.
+    'Mathlib.Algebra.AddConstMap.Basic': (theorems: 68, definitions: 0),
     'Mathlib.Algebra.CubicDiscriminant': (theorems: 97, definitions: 4),
     'Mathlib.Algebra.Divisibility.Units': (theorems: 50, definitions: 1),
     // 3 refused.
@@ -47,8 +47,8 @@ void main() {
     'Mathlib.Algebra.Order.Ring.StandardPart': (theorems: 63, definitions: 0),
     'Mathlib.Algebra.QuadraticAlgebra.Defs': (theorems: 71, definitions: 1),
     'Mathlib.Algebra.Ring.BooleanRing': (theorems: 73, definitions: 6),
-    // 7 refused.
-    'Mathlib.Algebra.Ring.CentroidHom': (theorems: 60, definitions: 1),
+    // 6 refused. 60 before 0.162.0.
+    'Mathlib.Algebra.Ring.CentroidHom': (theorems: 61, definitions: 1),
     'Mathlib.Algebra.Star.Orthogonal': (theorems: 81, definitions: 0),
     // 6 refused.
     'Mathlib.GroupTheory.CoprodI': (theorems: 91, definitions: 4),

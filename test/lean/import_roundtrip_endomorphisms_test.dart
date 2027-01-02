@@ -36,7 +36,7 @@ void main() {
     // None refused.
     'Mathlib.Algebra.Ring.Prod': (theorems: 33, definitions: 2),
     // None refused in these two. 93 and 178 before 0.140.0.
-    'Mathlib.Algebra.Star.Basic': (theorems: 94, definitions: 2),
+    'Mathlib.Algebra.Star.Basic': (theorems: 94, definitions: 3),
     'Mathlib.Algebra.Order.Module.Defs': (theorems: 180, definitions: 0),
   });
 }

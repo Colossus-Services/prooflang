@@ -72,22 +72,23 @@ void main() {
       theorems: 167,
       definitions: 19,
     ),
-    // 5 refused. 36 before 0.150.0.
+    // 3 refused. 36 before 0.150.0, 40 before 0.162.0.
     'Mathlib.CategoryTheory.ObjectProperty.ColimitsOfShape': (
-      theorems: 40,
+      theorems: 42,
       definitions: 2,
     ),
-    // 1 refused.
-    'Mathlib.CategoryTheory.Presentable.Basic': (theorems: 40, definitions: 0),
+    // None refused. 40 before 0.162.0.
+    'Mathlib.CategoryTheory.Presentable.Basic': (theorems: 41, definitions: 0),
     // 1 refused.
     'Mathlib.CategoryTheory.ShrinkYoneda': (theorems: 66, definitions: 0),
     // 11 refused. 31 before 0.151.0.
     'Mathlib.CategoryTheory.Sites.Sheaf': (theorems: 37, definitions: 10),
-    // 4 refused. 95 before 0.151.0, 96 before 0.152.0, 97 before 0.158.0.
-    'Mathlib.CategoryTheory.Subobject.Basic': (theorems: 98, definitions: 19),
+    // 3 refused. 95 before 0.151.0, 96 before 0.152.0, 97 before 0.158.0, 98
+    // before 0.162.0.
+    'Mathlib.CategoryTheory.Subobject.Basic': (theorems: 99, definitions: 19),
     // 11 refused. 60 before 0.150.0, 61 before 0.155.0.
     'Mathlib.CategoryTheory.Subobject.Lattice': (theorems: 62, definitions: 7),
     // 14 refused. 26 before 0.151.0, 34 before 0.154.0, 48 before 0.158.0.
-    'Mathlib.Topology.Sheaves.Stalks': (theorems: 57, definitions: 2),
+    'Mathlib.Topology.Sheaves.Stalks': (theorems: 57, definitions: 3),
   });
 }

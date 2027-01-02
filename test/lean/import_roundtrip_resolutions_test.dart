@@ -22,8 +22,8 @@ void main() {
     ),
     // 14 refused. 25 before 0.158.0.
     'Mathlib.AlgebraicGeometry.Gluing': (theorems: 39, definitions: 1),
-    // 8 refused. 32 before 0.158.0, 33 before 0.159.0.
-    'Mathlib.AlgebraicGeometry.Stalk': (theorems: 34, definitions: 2),
+    // None refused. 32 before 0.158.0, 33 before 0.159.0, 34 before 0.162.0.
+    'Mathlib.AlgebraicGeometry.Stalk': (theorems: 42, definitions: 2),
     // 12 refused.
     'Mathlib.AlgebraicTopology.SimplicialSet.HornColimits': (
       theorems: 32,

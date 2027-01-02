@@ -359,8 +359,13 @@ Instead:
 `--all` imports every theorem and definition the module itself declares.
 Since 0.161.0 `prooflang import-lean <Module>... --all --output-dir <folder>
 [-j <count>]` imports many, `-j` at a time: `Mathlib.A.B` is written to
-`<folder>/Imported/Mathlib/A/B.prooflang`. Each has a Lean process of its own, as
-alone, and one that fails is reported and stops no other.
+`<folder>/Imported/Mathlib/A/B.prooflang`, and one that fails is reported and stops
+no other. Since 0.162.0 Lean exports 32 of them from one process, which loads what
+they import once, one such process at a time and one group ahead of the modules being
+checked. It takes 3 GB or more. What it says of a module does not depend on the
+others: all 2522 modules read as from a process each. Where a group fails (two of its
+modules declare one name, or one is missing), each of its modules that was not
+exported has a process of its own, as alone.
 The exporter skips generated declarations (equation lemmas, `match_`
 auxiliaries, functional-induction principles, instances, notation; since
 0.73.0 `noConfusion`, `ctorIdx` and derived congruence lemmas, since 0.76.0

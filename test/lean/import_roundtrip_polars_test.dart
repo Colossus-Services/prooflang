@@ -54,8 +54,8 @@ void main() {
       theorems: 18,
       definitions: 0,
     ),
-    // 11 refused.
-    'Mathlib.Analysis.Quaternion': (theorems: 22, definitions: 0),
+    // None refused. 22 before 0.162.0, without what `Quaternion` is defined as.
+    'Mathlib.Analysis.Quaternion': (theorems: 33, definitions: 1),
     'Mathlib.Analysis.SpecialFunctions.Arcosh': (theorems: 30, definitions: 2),
     'Mathlib.Analysis.SpecialFunctions.Log.ENNRealLog': (
       theorems: 31,

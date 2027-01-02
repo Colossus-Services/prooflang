@@ -41,9 +41,9 @@ void main() {
     'Mathlib.GroupTheory.FreeGroup.Reduce': (theorems: 120, definitions: 5),
     'Mathlib.GroupTheory.GroupAction.Basic': (theorems: 66, definitions: 0),
     'Mathlib.GroupTheory.GroupAction.ConjAct': (theorems: 37, definitions: 2),
-    // 14 refused. 98 before 0.157.0, 114 before 0.159.0.
+    // 10 refused. 98 before 0.157.0, 114 before 0.159.0, 120 before 0.162.0.
     'Mathlib.GroupTheory.MonoidLocalization.Maps': (
-      theorems: 120,
+      theorems: 124,
       definitions: 2,
     ),
   });

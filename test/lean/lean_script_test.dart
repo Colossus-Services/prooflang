@@ -64,9 +64,10 @@ unsafe def main (args : List String) : IO Unit := do
     return runLeanScript(
       script: p.join(folder.path, 'Script.lean'),
       modules: [name],
-      call:
-          'Script.write (← Lean.getEnv) "call" '
-          '${jsonEncode(output.path)} ${leanStrings(names)}',
+      calls: [
+        'Script.write (← Lean.getEnv) "call" '
+            '${jsonEncode(output.path)} ${leanStrings(names)}',
+      ],
       mainArguments: [output.path, name, ...names],
       leanPath: folder.path,
       workingDirectory: folder.path,
@@ -148,7 +149,9 @@ unsafe def main (args : List String) : IO Unit := do
     final r = await runLeanScript(
       script: p.join(folder.path, 'Script.lean'),
       modules: ['NoSuchModule'],
-      call: 'Script.write (← Lean.getEnv) "call" ${jsonEncode(output.path)} []',
+      calls: [
+        'Script.write (← Lean.getEnv) "call" ${jsonEncode(output.path)} []',
+      ],
       mainArguments: [output.path, 'Init'],
       leanPath: folder.path,
       workingDirectory: folder.path,

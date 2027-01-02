@@ -847,9 +847,9 @@ final class _ModuleWriter {
     final lean =
         gen.externOf(head.ref)?.leanName ?? Prelude.byRef(head.ref)?.leanName;
     final modules = NumberCasts.instanceModules[lean];
-    if (modules == null || args.isEmpty) return;
+    if (modules == null) return;
     yield* modules;
-    yield* _castImports(args.last);
+    if (args.isNotEmpty) yield* _castImports(args.last);
   }
 
   /// Base imports, the Mathlib modules of every std constant and extern
@@ -2982,10 +2982,22 @@ final class _ModuleWriter {
   /// finds. For [_hasUndeterminedImplicit].
   Set<int> _classInputs(IrTerm type, int position) {
     // A family of instances (`[∀ i, Ring (π i)]`), past its own binders.
+    // So for one of proofs (since 0.162.0), a `∀`: `[∀ F, HasLeftKanExtension L
+    // F]` of `Functor.lanUnit` waits for the category `F` goes to, as well.
     var depth = 0;
     var body = type;
-    while (body is IrPi) {
-      body = body.body;
+    while (true) {
+      if (body is IrPi) {
+        body = body.body;
+      } else if (body case IrQuant(
+        kind: IrQuantKind.forall,
+        bound: null,
+        body: final inner,
+      )) {
+        body = inner;
+      } else {
+        break;
+      }
       depth++;
     }
     final (head, args) = appSpine(body);
@@ -3589,9 +3601,31 @@ final class _ModuleWriter {
     // would a declaration of the project the module's namespace reaches
     // (since 0.98.0: `Imported.id` for Lean's `id`): qualify it.
     final short = leanName.split('.').first;
-    return s.contains(short) || _capturedByProject(rawLeanName.split('.').first)
+    return s.contains(short) ||
+            _capturedByProject(rawLeanName.split('.').first) ||
+            _capturedByModuleName(rawLeanName)
         ? '_root_.$leanName'
         : leanName;
+  }
+
+  /// Whether, inside the module's namespace `A.Pi`, Lean would resolve [leanName]
+  /// (`Pi.algebra`) to a declaration of the module, `A.Pi.algebra`, by the
+  /// module's own name (since 0.162.0): a module imported under its Lean name, as
+  /// `import-lean --output-dir` writes it, is as often named for what it is about.
+  /// For [_name].
+  bool _capturedByModuleName(String leanName) {
+    final parts = module.name.split('.');
+    final own = '${module.name}.';
+    for (var k = 1; k < parts.length; k++) {
+      final resolved = '${parts.sublist(0, k).join('.')}.$leanName';
+      if (resolved.startsWith(own) &&
+          _moduleNamesResolved.contains(
+            resolved.substring(own.length).split('.').first,
+          )) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Whether, inside the module's namespace `A.B`, Lean would resolve a

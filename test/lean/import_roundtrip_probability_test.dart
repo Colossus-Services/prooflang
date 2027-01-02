@@ -35,9 +35,9 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.MeasureTheory.Group.Arithmetic': (theorems: 213, definitions: 0),
-    // 2 refused. 105 before 0.159.0.
+    // None refused. 105 before 0.159.0, 107 before 0.162.0.
     'Mathlib.MeasureTheory.MeasurableSpace.Embedding': (
-      theorems: 107,
+      theorems: 109,
       definitions: 10,
     ),
     'Mathlib.MeasureTheory.Measure.ProbabilityMeasure': (

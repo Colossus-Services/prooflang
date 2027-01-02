@@ -16,9 +16,9 @@ import 'roundtrip_suite.dart';
 /// disintegration, and infinite products, added in 0.155.0.
 void main() {
   roundTripSuite(const {
-    // 2 refused.
+    // None refused. 39 before 0.162.0.
     'Mathlib.MeasureTheory.Constructions.BorelSpace.Metric': (
-      theorems: 39,
+      theorems: 41,
       definitions: 0,
     ),
     // 2 refused.

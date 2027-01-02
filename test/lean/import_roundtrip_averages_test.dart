@@ -35,8 +35,8 @@ void main() {
       theorems: 48,
       definitions: 0,
     ),
-    // 1 refused.
-    'Mathlib.Analysis.PSeries': (theorems: 35, definitions: 1),
+    // None refused. 35 before 0.162.0.
+    'Mathlib.Analysis.PSeries': (theorems: 36, definitions: 1),
     'Mathlib.Geometry.Euclidean.Angle.Unoriented.Affine': (
       theorems: 71,
       definitions: 1,
@@ -55,8 +55,8 @@ void main() {
       theorems: 65,
       definitions: 0,
     ),
-    // 9 refused.
-    'Mathlib.MeasureTheory.Measure.Haar.Unique': (theorems: 58, definitions: 0),
+    // None refused. 58 before 0.162.0.
+    'Mathlib.MeasureTheory.Measure.Haar.Unique': (theorems: 67, definitions: 0),
     'Mathlib.MeasureTheory.Measure.Typeclasses.Probability': (
       theorems: 40,
       definitions: 0,

@@ -27,9 +27,9 @@ void main() {
       definitions: 5,
     ),
     'Mathlib.MeasureTheory.Integral.SetToL1.L1': (theorems: 30, definitions: 0),
-    // 1 refused.
+    // None refused. 71 before 0.162.0.
     'Mathlib.MeasureTheory.MeasurableSpace.CountablyGenerated': (
-      theorems: 71,
+      theorems: 72,
       definitions: 6,
     ),
     'Mathlib.MeasureTheory.Measure.NullMeasurable': (

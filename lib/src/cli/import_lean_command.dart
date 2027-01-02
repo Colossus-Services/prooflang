@@ -54,8 +54,8 @@ final class ImportLeanCommand extends Command<bool> {
         abbr: 'j',
         defaultsTo: '1',
         help:
-            'With --output-dir, how many modules to import at once. Each takes '
-            'a Lean process of its own, often 1 GB or more.',
+            'With --output-dir, how many modules to import at once. One Lean '
+            'process, of 3 GB or more, exports them, 32 at a time.',
       )
       ..addOption(
         'module',

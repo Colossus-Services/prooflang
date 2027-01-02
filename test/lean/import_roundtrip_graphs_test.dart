@@ -44,9 +44,9 @@ void main() {
       theorems: 33,
       definitions: 1,
     ),
-    // 1 refused.
+    // None refused. 33 before 0.162.0.
     'Mathlib.Combinatorics.SimpleGraph.Extremal.Turan': (
-      theorems: 33,
+      theorems: 34,
       definitions: 1,
     ),
     'Mathlib.Combinatorics.SimpleGraph.Operations': (

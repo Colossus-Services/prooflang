@@ -163,6 +163,82 @@ theorem t(z: ℤ, x: ENat): (z: ENat) = x
       }
     });
 
+    test('binary numbers and the integers of a number field (0.162.0)', () {
+      const types =
+          'extern Num → Type = Num\n'
+          'extern ZNum → Type = ZNum\n'
+          'extern Integers(K: Type, i: Field(K)) → Type = '
+          'NumberField.RingOfIntegers\n\n';
+      for (final type in ['Num', 'ZNum', 'Integers(K)']) {
+        expect(
+          castsOf(
+            '${types}theorem t(K: Type, i: Field(K), n: ℕ, x: $type): '
+            '(n: $type) = x',
+          ),
+          hasLength(1),
+        );
+      }
+      for (final type in ['ZNum', 'Integers(K)']) {
+        expect(
+          castsOf(
+            '${types}theorem t(K: Type, i: Field(K), z: ℤ, x: $type): '
+            '(z: $type) = x',
+          ),
+          hasLength(1),
+        );
+      }
+      // A `Num` is no negative number.
+      expectMismatch('${types}theorem t(z: ℤ, x: Num): (z: Num) = x');
+    });
+
+    test('quaternions, over a ring only (0.162.0)', () {
+      const quaternion =
+          'extern class Semiring(R: Type) → Type = Semiring\n'
+          'extern Quaternion(R: Type) → Type = Quaternion\n\n';
+      for (final number in ['ℕ', 'ℤ']) {
+        String cast(String classOf) =>
+            '${quaternion}theorem t(R: Type, i: $classOf(R), n: $number, '
+            'q: Quaternion(R)): (n: Quaternion(R)) = q';
+        expect(castsOf(cast('CommRing')), hasLength(1));
+        expectMismatch(cast('Semiring'));
+      }
+      // Of numbers, where those have a negation.
+      expect(
+        castsOf(
+          '${quaternion}theorem t(n: ℕ, q: Quaternion(ℝ)): '
+          '(n: Quaternion(ℝ)) = q',
+        ),
+        hasLength(1),
+      );
+      expectMismatch(
+        '${quaternion}theorem t(n: ℕ, q: Quaternion(ℕ)): '
+        '(n: Quaternion(ℕ)) = q',
+      );
+    });
+
+    test('a monoid algebra, by its exponents too (0.162.0)', () {
+      const algebra =
+          'extern class Semiring(R: Type) → Type = Semiring\n'
+          'extern class Zero(M: Type) → Type = Zero\n'
+          'extern A(R: Type, M: Type, i: Semiring(R)) → Type = '
+          'AddMonoidAlgebra\n'
+          'extern MvPolynomial(σ: Type, R: Type, i: Semiring(R)) → Type = '
+          'MvPolynomial\n\n';
+      String cast(String exponents, String type) =>
+          '${algebra}theorem t(R: Type, M: Type, i: Semiring(R), '
+          '${exponents}n: ℕ, a: $type): (n: $type) = a';
+      expect(castsOf(cast('m: AddMonoid(M), ', 'A(R, M)')), hasLength(1));
+      // Lean finds no `1` of it where the exponents do not add, which a
+      // polynomial's always do.
+      expectMismatch(cast('m: Zero(M), ', 'A(R, M)'));
+      expectMismatch(cast('m: Monoid(M), ', 'A(R, M)'));
+      expect(castsOf(cast('', 'MvPolynomial(M, R)')), hasLength(1));
+      // From ℤ over a ring, as a polynomial's.
+      expectMismatch(
+        cast('', 'MvPolynomial(M, R)').replaceFirst('n: ℕ', 'n: ℤ'),
+      );
+    });
+
     test('a polynomial, from ℤ only over a ring (0.138.0)', () {
       const polynomial =
           'extern class Semiring(R: Type) → Type = Semiring\n'

@@ -54,7 +54,7 @@ void main() {
     'Mathlib.LinearAlgebra.Matrix.Notation': (theorems: 64, definitions: 1),
     'Mathlib.LinearAlgebra.Matrix.NonsingularInverse': (
       theorems: 105,
-      definitions: 3,
+      definitions: 4,
     ),
     'Mathlib.LinearAlgebra.Dimension.StrongRankCondition': (
       theorems: 62,

@@ -22,8 +22,8 @@ void main() {
       theorems: 28,
       definitions: 0,
     ),
-    // 1 refused.
-    'Mathlib.Algebra.MvPolynomial.PDeriv': (theorems: 21, definitions: 0),
+    // None refused. 21 before 0.162.0.
+    'Mathlib.Algebra.MvPolynomial.PDeriv': (theorems: 22, definitions: 0),
     // None refused.
     'Mathlib.Algebra.Polynomial.Mirror': (theorems: 22, definitions: 1),
     // None refused.

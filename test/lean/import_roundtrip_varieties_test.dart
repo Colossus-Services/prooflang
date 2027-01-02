@@ -15,12 +15,12 @@ import 'roundtrip_suite.dart';
 /// immersions and categories of spaces, added in 0.152.0.
 void main() {
   roundTripSuite(const {
-    // 19 refused. 128 before 0.154.0, 129 before 0.155.0, without the points of
-    // `Spec R` as the prime ideals of `R`, 146 before 0.158.0.
-    'Mathlib.AlgebraicGeometry.AffineScheme': (theorems: 148, definitions: 9),
-    // 3 refused. 60 before 0.154.0, 62 before 0.158.0.
+    // 14 refused. 128 before 0.154.0, 129 before 0.155.0, without the points of
+    // `Spec R` as the prime ideals of `R`, 146 before 0.158.0, 148 before 0.162.0.
+    'Mathlib.AlgebraicGeometry.AffineScheme': (theorems: 153, definitions: 9),
+    // 2 refused. 60 before 0.154.0, 62 before 0.158.0, 63 before 0.162.0.
     'Mathlib.AlgebraicGeometry.Birational.RationalMap': (
-      theorems: 63,
+      theorems: 64,
       definitions: 6,
     ),
     'Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Basic': (
@@ -36,8 +36,9 @@ void main() {
       theorems: 42,
       definitions: 0,
     ),
-    // 3 refused. 40 before 0.155.0, 50 before 0.158.0, 55 before 0.159.0.
-    'Mathlib.AlgebraicGeometry.ResidueField': (theorems: 56, definitions: 4),
+    // 1 refused. 40 before 0.155.0, 50 before 0.158.0, 55 before 0.159.0, 56
+    // before 0.162.0.
+    'Mathlib.AlgebraicGeometry.ResidueField': (theorems: 58, definitions: 5),
     // 15 refused. 86 before 0.154.0, 92 before 0.155.0, 106 before 0.158.0, 131
     // before 0.159.0.
     'Mathlib.AlgebraicGeometry.Restrict': (theorems: 133, definitions: 2),

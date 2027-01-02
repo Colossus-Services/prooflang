@@ -47,9 +47,9 @@ void main() {
       theorems: 88,
       definitions: 1,
     ),
-    // 2 refused.
+    // None refused. 108 before 0.162.0.
     'Mathlib.Analysis.InnerProductSpace.Projection.Basic': (
-      theorems: 108,
+      theorems: 110,
       definitions: 1,
     ),
     'Mathlib.Analysis.MellinTransform': (theorems: 28, definitions: 5),

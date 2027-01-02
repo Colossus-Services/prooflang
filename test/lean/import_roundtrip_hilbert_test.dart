@@ -21,9 +21,9 @@ void main() {
       theorems: 63,
       definitions: 0,
     ),
-    // 6 refused.
+    // 4 refused. 25 before 0.162.0.
     'Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Unique': (
-      theorems: 25,
+      theorems: 26,
       definitions: 1,
     ),
     'Mathlib.Analysis.Convex.Gauge': (theorems: 80, definitions: 2),

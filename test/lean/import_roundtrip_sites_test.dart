@@ -25,18 +25,20 @@ void main() {
       theorems: 35,
       definitions: 1,
     ),
-    // 14 refused. 17 before 0.152.0, 35 before 0.154.0, 37 before 0.158.0.
-    'Mathlib.AlgebraicGeometry.Morphisms.Basic': (theorems: 38, definitions: 3),
-    // 10 refused. 124 before 0.154.0, 142 before 0.155.0, 158 before 0.158.0.
-    'Mathlib.AlgebraicGeometry.Scheme': (theorems: 171, definitions: 15),
+    // 6 refused. 17 before 0.152.0, 35 before 0.154.0, 37 before 0.158.0, 38
+    // before 0.162.0.
+    'Mathlib.AlgebraicGeometry.Morphisms.Basic': (theorems: 46, definitions: 4),
+    // 9 refused. 124 before 0.154.0, 142 before 0.155.0, 158 before 0.158.0, 171
+    // before 0.162.0.
+    'Mathlib.AlgebraicGeometry.Scheme': (theorems: 172, definitions: 15),
     // 7 refused. 34 before 0.158.0.
     'Mathlib.AlgebraicTopology.FundamentalGroupoid.Basic': (
       theorems: 39,
       definitions: 3,
     ),
-    // 4 refused.
+    // 2 refused. 28 before 0.162.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.Degenerate': (
-      theorems: 28,
+      theorems: 30,
       definitions: 2,
     ),
     // None refused. 38 before 0.154.0, 42 before 0.158.0.

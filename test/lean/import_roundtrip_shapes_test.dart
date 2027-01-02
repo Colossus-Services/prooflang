@@ -39,11 +39,11 @@ void main() {
     ),
     // None refused.
     'Mathlib.CategoryTheory.Filtered.Basic': (theorems: 77, definitions: 14),
-    // 2 refused. 127 before 0.148.0.
-    'Mathlib.CategoryTheory.Generator.Basic': (theorems: 129, definitions: 8),
-    // 7 refused.
+    // None refused. 127 before 0.148.0, 129 before 0.162.0.
+    'Mathlib.CategoryTheory.Generator.Basic': (theorems: 131, definitions: 8),
+    // 3 refused. 104 before 0.162.0.
     'Mathlib.CategoryTheory.MorphismProperty.Limits': (
-      theorems: 104,
+      theorems: 108,
       definitions: 3,
     ),
     // 1 refused. 105 before 0.148.0, 106 before 0.149.0.

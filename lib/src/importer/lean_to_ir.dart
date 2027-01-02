@@ -2853,6 +2853,15 @@ final class LeanToIr {
     'Topology',
   };
 
+  /// What a numeral at a type's own `1` or `0`, and its negation, are made of.
+  /// Any unfolding may add these (since 0.162.0). For [_newExtern].
+  static const _numeralForms = {
+    'Neg.neg',
+    'OfNat.ofNat',
+    'One.toOfNat1',
+    'Zero.toOfNat0',
+  };
+
   /// Whether the Lean constant [lean] is one of Mathlib's category theory, or
   /// of what it states in terms of it ([_categoryRoots]). For
   /// [_isStructureLiteral], [_givesCategoryStructure] and [_unfolding].
@@ -3614,6 +3623,24 @@ final class LeanToIr {
     );
   }
 
+  /// Whether [body], under an `∃`'s variable, begins with a condition on that
+  /// variable alone, `x ∈ S ∧ …` or `x ≤ e ∧ …`, which the printer writes in the
+  /// binder (`∃ x ∈ S: …`, [ImportPrinter]). For [_app]'s `Exists` (since
+  /// 0.162.0).
+  static bool _isConditioned(IrTerm body) {
+    if (body
+        case IrBinary(
+          op: IrBinaryOp.and,
+          left: IrBinary(:final op, :final left, :final right),
+        )
+        when op.opClass == IrOpClass.relation) {
+      bool isVariable(IrTerm t) => t is IrBVar && t.index == 0;
+      return isVariable(left) && !hasLooseBVar(right, 0) ||
+          isVariable(right) && !hasLooseBVar(left, 0);
+    }
+    return false;
+  }
+
   /// Records the class of the instance binder type [domain] (`Lattice(α)`)
   /// as an `extern class` when it is one of this import's externs: the
   /// printed binder is then an instance, as Lean's is. For [_term]'s
@@ -3719,6 +3746,10 @@ final class LeanToIr {
                   lean == 'TopCat.of' ||
                   lean == 'TopologicalSpace.Opens.mk') =>
         true,
+      // And what makes a numeral of a type's own `1` and `0` (since 0.162.0):
+      // `Quaternion R`, over any `[Zero R] [One R] [Neg R]`, is
+      // `QuaternionAlgebra R (-1) 0 (-1)`.
+      'definition' when _numeralForms.contains(lean) => true,
       // What tells cases apart, and the constructors its type is about (since
       // 0.150.0).
       'definition' when _isCasesOn(lean) || _isMatcher(lean) => true,
@@ -4312,10 +4343,13 @@ final class LeanToIr {
         // `invFun`); it stays `∀ inst: Nonempty(α): P`, an instance binder.
         // Nor an implicit one (since 0.77.0): `∀ {h : P}, Q` keeps its
         // binder information, which an implication has not.
+        // Each a proposition as the elaborator tells them (since 0.162.0): `(∀ i,
+        // P (f i)) → P g`, of `P : MorphismProperty C`, which only what that
+        // unfolds to shows.
         if (info.isExplicit &&
             !hasLooseBVar(b, 0) &&
-            _isProp(t, s) &&
-            _isProp(shiftLooseBVars(b, -1), s)) {
+            _isHypothesis(t, s) &&
+            _isHypothesis(shiftLooseBVars(b, -1), s)) {
           return IrBinary(IrBinaryOp.implies, t, shiftLooseBVars(b, -1));
         }
         if (_isPropValued(b, inner)) {
@@ -4635,7 +4669,12 @@ final class LeanToIr {
     // `setOf p`) is `∃ x, p x`, and the former applied to its type alone
     // (`Injective (@setOf α)`) is `λ p ↦ {x | p x}`. Equal to Lean's by η,
     // which the checker and the semantic hash have since 0.69.0.
-    IrTerm predicateBinder(IrTerm Function(IrBinder, IrTerm) make) {
+    // [bindsInstances]: whether a variable of a class is an instance under it,
+    // as the elaborator reads `∃ x: C`, not `{x: C | P}`.
+    IrTerm predicateBinder(
+      IrTerm Function(IrBinder, IrTerm) make, {
+      bool bindsInstances = false,
+    }) {
       if (args.length == 1) {
         final t = arg(0);
         final predicate = s.child('p', IrPi(IrBinder('x', t), IrSort.prop));
@@ -4653,8 +4692,33 @@ final class LeanToIr {
         final t = arg(0);
         final p = args[1];
         if (p is LeanLam) {
-          final inner = s.child(p.name, t);
-          return make(IrBinder(inner.innermost, t), _term(p.body, inner));
+          IrTerm bound({required bool asInstance}) {
+            final inner = s.child(p.name, t, instance: asInstance);
+            return make(
+              IrBinder(
+                inner.innermost,
+                t,
+                info: asInstance ? BinderInfo.instance : BinderInfo.explicit,
+              ),
+              _term(p.body, inner),
+            );
+          }
+
+          // One of a class is an instance for what is under it (since 0.162.0),
+          // as the elaborator reads it and Lean's search finds it: `∃ (_ :
+          // DivisionRing D), Nonempty (R ≃+* Matrix n n D)`. Not one written
+          // with its condition, `∃ r ∈ S: …` of `S : Set (Setoid α)`, which is
+          // read as a variable.
+          if (!bindsInstances || !_isClassDomain(t)) {
+            return bound(asInstance: false);
+          }
+          final (joined, _) = _leanSpine(p.body);
+          if (joined is LeanConst && joined.name == 'And') {
+            final plain = bound(asInstance: false);
+            if (plain is IrQuant && _isConditioned(plain.body)) return plain;
+          }
+          _markClassExtern(t);
+          return bound(asInstance: true);
         }
         final x = s.child('x', t).innermost;
         final predicate = shiftLooseBVars(_term(p, s), 1);
@@ -4870,6 +4934,7 @@ final class LeanToIr {
             null,
             body,
           ),
+          bindsInstances: true,
         );
       case 'Set':
         return need(1, () => IrApp(Prelude.set.term, arg(0)));

@@ -26,8 +26,8 @@ void main() {
       theorems: 58,
       definitions: 2,
     ),
-    // 2 refused.
-    'Mathlib.RingTheory.FiniteType': (theorems: 50, definitions: 2),
+    // None refused. 50 before 0.162.0.
+    'Mathlib.RingTheory.FiniteType': (theorems: 52, definitions: 2),
     'Mathlib.RingTheory.Flat.FaithfullyFlat.Basic': (
       theorems: 47,
       definitions: 0,

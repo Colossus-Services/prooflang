@@ -44,13 +44,13 @@ void main() {
     // Its order is an instance only where `ComplexOrder` is open, so the
     // theorems on it state it.
     'Mathlib.Analysis.Complex.Basic': (theorems: 128, definitions: 5),
-    // 13 refused, some on casts of naturals and integers (`conj_natCast`).
-    // The order as in `Complex.Basic`.
-    'Mathlib.Analysis.RCLike.Basic': (theorems: 263, definitions: 8),
-    // 5 refused. 116 before 0.148.0, without those on direct sums
-    // (`DirectSum.IsInternal`). `EuclideanSpace` is seen as the `PiLp 2` it
-    // abbreviates.
-    'Mathlib.Analysis.InnerProductSpace.PiL2': (theorems: 121, definitions: 1),
+    // None refused. 263 before 0.162.0, without casts of naturals and integers
+    // (`conj_natCast`). The order as in `Complex.Basic`.
+    'Mathlib.Analysis.RCLike.Basic': (theorems: 275, definitions: 8),
+    // 3 refused. 116 before 0.148.0, without those on direct sums
+    // (`DirectSum.IsInternal`), 121 before 0.162.0. `EuclideanSpace` is seen as
+    // the `PiLp 2` it abbreviates.
+    'Mathlib.Analysis.InnerProductSpace.PiL2': (theorems: 122, definitions: 1),
     'Mathlib.MeasureTheory.Constructions.BorelSpace.Basic': (
       theorems: 104,
       definitions: 3,

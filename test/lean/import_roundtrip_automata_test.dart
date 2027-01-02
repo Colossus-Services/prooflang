@@ -50,8 +50,8 @@ void main() {
       theorems: 34,
       definitions: 1,
     ),
-    // 1 refused. 46 before 0.157.0.
-    'Mathlib.Computability.DFA': (theorems: 50, definitions: 7),
+    // None refused. 46 before 0.157.0, 50 before 0.162.0.
+    'Mathlib.Computability.DFA': (theorems: 51, definitions: 8),
     // 4 refused. 46 before 0.157.0.
     'Mathlib.Computability.NFA': (theorems: 54, definitions: 8),
     'Mathlib.Data.Finset.Empty': (theorems: 36, definitions: 2),

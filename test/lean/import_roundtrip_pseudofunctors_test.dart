@@ -18,9 +18,9 @@ void main() {
   roundTripSuite(const {
     // None refused.
     'Mathlib.CategoryTheory.Abelian.Basic': (theorems: 68, definitions: 2),
-    // 44 refused. 44 before 0.160.0.
+    // 24 refused. 44 before 0.160.0, 66 before 0.162.0.
     'Mathlib.CategoryTheory.Bicategory.Functor.Pseudofunctor': (
-      theorems: 66,
+      theorems: 86,
       definitions: 2,
     ),
     // None refused.
@@ -28,9 +28,9 @@ void main() {
       theorems: 32,
       definitions: 36,
     ),
-    // 8 refused. 41 before 0.160.0.
+    // None refused. 41 before 0.160.0, 61 before 0.162.0.
     'Mathlib.CategoryTheory.Bicategory.Strict.Pseudofunctor': (
-      theorems: 61,
+      theorems: 69,
       definitions: 0,
     ),
     // None refused.

@@ -24,8 +24,8 @@ void main() {
     'Mathlib.Analysis.Calculus.Deriv.Add': (theorems: 114, definitions: 0),
     'Mathlib.Analysis.Calculus.Deriv.Inv': (theorems: 40, definitions: 0),
     'Mathlib.Analysis.Calculus.Deriv.Slope': (theorems: 30, definitions: 0),
-    // 1 refused. 56 before 0.151.0.
-    'Mathlib.Analysis.Calculus.FDeriv.Analytic': (theorems: 80, definitions: 0),
+    // None refused. 56 before 0.151.0, 80 before 0.162.0.
+    'Mathlib.Analysis.Calculus.FDeriv.Analytic': (theorems: 81, definitions: 0),
     'Mathlib.Analysis.Calculus.LineDeriv.Basic': (theorems: 81, definitions: 4),
     'Mathlib.Analysis.Calculus.TangentCone.Basic': (
       theorems: 38,

@@ -71,4 +71,19 @@ theorem t(m: Type, i: Fintype(m), a: ℕ, b: ℕ): boxed{m := m}(a) = boxed{m :=
 ''');
     expect(lean, contains('@Foo.boxed m ℕ _ a = @Foo.boxed m ℕ _ b'));
   });
+
+  test('and one only a family of proofs mentions (0.162.0)', () {
+    // `Functor.lanUnit`'s `H`, by `[∀ F : C ⥤ H, HasLeftKanExtension L F]`: a
+    // `∀`, where a family of data is a Π.
+    final lean = leanOf('''
+extern class Good(m: Type, α: Type) → Prop = Foo.Good from Foo.Defs
+
+extern Box(m: Type, α: Type) → Type = Foo.Box from Foo.Defs
+
+extern boxed({m: Type}, {α: Type}, i: (∀ n: ℕ: Good(m, α)), a: α) → Box(m, α) = Foo.boxed from Foo.Defs
+
+theorem t(m: Type, i: (∀ n: ℕ: Good(m, ℕ)), a: ℕ, b: ℕ): boxed{m := m}(a) = boxed{m := m}(b)
+''');
+    expect(lean, contains('@Foo.boxed m ℕ _ a = @Foo.boxed m ℕ _ b'));
+  });
 }

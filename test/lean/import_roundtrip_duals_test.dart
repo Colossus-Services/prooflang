@@ -16,7 +16,7 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     // None refused, but for the modules that say otherwise.
-    'Mathlib.Algebra.Ring.Defs': (theorems: 90, definitions: 9),
+    'Mathlib.Algebra.Ring.Defs': (theorems: 90, definitions: 11),
     'Mathlib.Algebra.Order.Star.Basic': (theorems: 64, definitions: 0),
     'Mathlib.Algebra.Order.Archimedean.Basic': (theorems: 47, definitions: 0),
     // 1 refused.
@@ -34,9 +34,9 @@ void main() {
     // 1 refused.
     'Mathlib.LinearAlgebra.Determinant': (theorems: 87, definitions: 1),
     'Mathlib.LinearAlgebra.Matrix.ToLin': (theorems: 152, definitions: 1),
-    // 4 refused. 8 before 0.152.0, without a property of ring homomorphisms
-    // applied to types it leaves implicit.
-    'Mathlib.RingTheory.LocalProperties.Basic': (theorems: 36, definitions: 12),
+    // 1 refused. 8 before 0.152.0, without a property of ring homomorphisms
+    // applied to types it leaves implicit. 36 before 0.162.0.
+    'Mathlib.RingTheory.LocalProperties.Basic': (theorems: 39, definitions: 12),
     // 7 refused. 65 before 0.157.0.
     'Mathlib.RingTheory.Localization.FractionRing': (
       theorems: 68,

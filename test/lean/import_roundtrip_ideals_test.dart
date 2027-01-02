@@ -44,9 +44,9 @@ void main() {
     // None refused. 61 before 0.142.0, which states the universe `w` of
     // `Small.{w}` (`Module.Finite.shrink`).
     'Mathlib.RingTheory.Finiteness.Basic': (theorems: 62, definitions: 0),
-    // 1 refused, at an instance an `∃` binds
-    // (`Module.exists_finite_presentation`).
-    'Mathlib.RingTheory.Noetherian.Basic': (theorems: 44, definitions: 0),
+    // None refused. 44 before 0.162.0, without the one at an instance an `∃`
+    // binds (`Module.exists_finite_presentation`).
+    'Mathlib.RingTheory.Noetherian.Basic': (theorems: 45, definitions: 0),
     // None refused.
     'Mathlib.RingTheory.Coprime.Basic': (theorems: 140, definitions: 1),
   });

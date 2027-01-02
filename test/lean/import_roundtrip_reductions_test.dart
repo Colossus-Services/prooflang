@@ -21,9 +21,9 @@ void main() {
     // 2 refused. 28 before 0.157.0, which raises Lean's time limit for one, 29
     // before 0.159.0.
     'Mathlib.AlgebraicGeometry.AffineSpace': (theorems: 52, definitions: 2),
-    // 1 refused.
+    // None refused. 47 before 0.162.0.
     'Mathlib.AlgebraicGeometry.EllipticCurve.Reduction': (
-      theorems: 47,
+      theorems: 48,
       definitions: 3,
     ),
     // 5 refused. 38 before 0.158.0.

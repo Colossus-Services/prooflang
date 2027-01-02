@@ -20,9 +20,9 @@ void main() {
     'Mathlib.Algebra.Polynomial.Taylor': (theorems: 36, definitions: 0),
     // 1 refused.
     'Mathlib.RingTheory.HahnSeries.Summable': (theorems: 90, definitions: 0),
-    // 1 refused.
+    // None refused. 51 before 0.162.0.
     'Mathlib.RingTheory.MvPolynomial.Symmetric.Defs': (
-      theorems: 51,
+      theorems: 52,
       definitions: 9,
     ),
     'Mathlib.RingTheory.MvPowerSeries.Order': (theorems: 78, definitions: 4),

@@ -15,9 +15,9 @@ import 'roundtrip_suite.dart';
 /// projections, traces and Kronecker products, added in 0.149.0.
 void main() {
   roundTripSuite(const {
-    // 7 refused.
+    // 6 refused. 92 before 0.162.0.
     'Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Isometric': (
-      theorems: 92,
+      theorems: 93,
       definitions: 0,
     ),
     // 2 refused.
@@ -37,8 +37,8 @@ void main() {
       theorems: 124,
       definitions: 7,
     ),
-    // 2 refused.
-    'Mathlib.Analysis.Normed.Group.Hom': (theorems: 114, definitions: 8),
+    // 1 refused. 114 before 0.162.0.
+    'Mathlib.Analysis.Normed.Group.Hom': (theorems: 115, definitions: 8),
     'Mathlib.Analysis.Normed.Module.Ball.Pointwise': (
       theorems: 49,
       definitions: 0,
@@ -60,8 +60,8 @@ void main() {
     'Mathlib.LinearAlgebra.Matrix.Basis': (theorems: 28, definitions: 0),
     'Mathlib.LinearAlgebra.Matrix.Kronecker': (theorems: 73, definitions: 3),
     'Mathlib.LinearAlgebra.Matrix.Symmetric': (theorems: 32, definitions: 1),
-    // 3 refused. 115 before 0.152.0.
-    'Mathlib.LinearAlgebra.Multilinear.Basic': (theorems: 116, definitions: 4),
+    // 2 refused. 115 before 0.152.0, 116 before 0.162.0.
+    'Mathlib.LinearAlgebra.Multilinear.Basic': (theorems: 117, definitions: 4),
     // 3 refused.
     'Mathlib.LinearAlgebra.Projection': (theorems: 144, definitions: 0),
     'Mathlib.LinearAlgebra.Trace': (theorems: 41, definitions: 0),

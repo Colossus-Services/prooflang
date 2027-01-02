@@ -18,8 +18,8 @@ void main() {
   roundTripSuite(const {
     // None refused.
     'Mathlib.Basic.Denumerable': (theorems: 22, definitions: 6),
-    // 1 refused.
-    'Mathlib.Basic.Nonempty': (theorems: 21, definitions: 1),
+    // None refused. 21 before 0.162.0.
+    'Mathlib.Basic.Nonempty': (theorems: 22, definitions: 1),
     // None refused.
     'Mathlib.Control.Monad.Cont': (theorems: 30, definitions: 9),
     // 1 refused.

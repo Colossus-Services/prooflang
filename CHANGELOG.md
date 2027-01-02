@@ -1,3 +1,51 @@
+## 0.162.0
+
+Many modules share one Lean process, and the commonest causes of refusals are read:
+344 more theorems in 103 of the modules imported before; and more of algebra,
+algebraic geometry, analysis, category theory, number theory, probability and
+topology: the 2523rd to 2622nd modules. 183805 theorems across 2622 modules (180862
+across 2522), each verified by Lean, and 6303 definitions (6163). The new modules are
+on positive linear maps, bialgebras, divided powers, étale and unramified algebras,
+flat and quasi-compact morphisms, closed immersions, normalization, the Dold–Kan
+projections, the nerve's adjunction, idempotent completions, Kan extensions as
+adjoints, simple objects and skeletons, holomorphic functions and Poisson's formula,
+Dedekind's η, Gauss sums, discriminants of number fields, Stirling numbers, Bernoulli
+and binomial distributions, Polish and Noetherian spaces, linear topologies, and
+types of a first-order theory.
+
+- **`import-lean` of many modules exports 32 of them from one Lean process**, which
+  loads what they import once. 121 modules, three at a time, take 66 s (115 s with
+  0.161.0, one after the other) and 4.2 GB of memory at most (7.6), and 31 take 19 s
+  (26). Each module reads as from a process of its own: all 2522 were compared. A
+  group Lean cannot load together has a process each.
+- **More statements read back**, 3482 refused in those 2522 modules (3839 with
+  0.161.0):
+  - an instance an `∃` binds is one for what is under it: `∃ _: DivisionRing(D): …`;
+  - `a * b` at a stated instance meets the plain one where no other instance in scope
+    may provide it, and so `+`, `-` and `/`;
+  - an instance is the same by either of two ways up its class's parents, as a
+    semiring's zero;
+  - an arrow between propositions that only a definition's value shows are ones, as of
+    a `MorphismProperty`;
+  - `1` in Lean's own form is a numeral inside a statement too;
+  - `x ∈ ⊤` holds of an open set, and `Quaternion(R)` is what it is defined as in any
+    module;
+  - 15 more equations, 156 in all, each checked by Lean: on the functor of an identity
+    of `Cat`, maps of monoids restricted to a submonoid, and the objects that chosen
+    pullbacks give. `Functor.Pseudofunctor` imports 86 theorems (66).
+- **A number is cast into more types**, `(n: R)`: an `RCLike` field, the integers of a
+  number field, `Num`, `ZNum`, quaternions, `MvPolynomial` and monoid algebras.
+  `Algebra.Quaternion`, `RCLike.Basic` and `MonoidAlgebra.Defs` import whole.
+- **Fixed: the generated Lean took a constant of Mathlib for the module's own** where
+  the module's name ends as the constant's begins: `Pi.algebra`, in a module
+  `Imported.Mathlib.Algebra.Algebra.Pi` that declares `algebra`. So named a module is
+  by `--output-dir`.
+- **Fixed: an argument only a family of proofs mentions is stated in the generated
+  Lean**, as the category `H` of `Functor.lanUnit`.
+- **No earlier module lost a theorem.** 191 of the 2522 read otherwise than with
+  0.161.0, and Lean verified each again, and 6 more whose generated Lean alone is
+  other.
+
 ## 0.161.0
 
 Imports take less: many modules in one run, and what each repeated is done once. 180862

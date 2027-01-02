@@ -51,6 +51,7 @@ abstract final class NumberCasts {
     'DenselyNormedField',
     'CStarAlgebra',
     'CommCStarAlgebra',
+    'RCLike',
   };
 
   static final Set<String> _naturalClasses = {
@@ -74,9 +75,13 @@ abstract final class NumberCasts {
     'ZMod',
     'Cardinal',
     'Ordinal',
+    // Since 0.162.0.
+    'Num',
+    'ZNum',
+    'NumberField.RingOfIntegers',
   };
 
-  static const _integerTypes = {'ZMod'};
+  static const _integerTypes = {'ZMod', 'ZNum', 'NumberField.RingOfIntegers'};
 
   /// The types with a cast wherever their last argument has one, from ℕ and
   /// from ℤ (`OrderDual.instNatCast`, `MulOpposite.instIntCast`).
@@ -87,10 +92,41 @@ abstract final class NumberCasts {
   /// degree is a `WithBot ℕ`.
   static const _naturalWrappers = {'WithBot', 'WithTop'};
 
-  /// The types over a semiring, their first argument, that have a cast from
-  /// ℕ always, and one from ℤ where it is a ring ([ringClasses]), since
-  /// 0.138.0.
-  static const _algebras = {'Polynomial'};
+  /// The types over a semiring that have a cast from ℕ, and one from ℤ where it
+  /// is a ring ([ringClasses]), since 0.138.0: at which of their arguments that
+  /// semiring's type is, its instance being the last. The [exponents] of some
+  /// must be of a class too.
+  static const _algebras = {
+    'Polynomial': (coefficients: 0, arguments: 2),
+    // Since 0.162.0.
+    'MvPolynomial': (coefficients: 1, arguments: 3),
+    'AddMonoidAlgebra': (coefficients: 0, arguments: 3),
+    'MonoidAlgebra': (coefficients: 0, arguments: 3),
+  };
+
+  /// The classes one of which the exponents, the second argument, of each of
+  /// these [_algebras] must be of, for its `1` (since 0.162.0): a zero that adds,
+  /// or a `1` that multiplies.
+  static const _exponentClasses = {
+    'AddMonoidAlgebra': {
+      'AddZeroClass',
+      'AddMonoid',
+      'AddCommMonoid',
+      'AddGroup',
+      'AddCommGroup',
+    },
+    'MonoidAlgebra': {
+      'MulOneClass',
+      'Monoid',
+      'CommMonoid',
+      'Group',
+      'CommGroup',
+    },
+  };
+
+  /// The types with both casts where their first argument is a ring, and none
+  /// where it is only a semiring (since 0.162.0, `Quaternion.instRing`).
+  static const _overRings = {'Quaternion'};
 
   /// The [_integerClasses] that give their type a `Ring`, which the cast from
   /// ℤ to the [_algebras] needs: with a `Semiring` and one of the others
@@ -154,6 +190,9 @@ abstract final class NumberCasts {
     'MulOpposite': ['Mathlib.Algebra.Ring.Opposite'],
     'WithBot': ['Mathlib.Algebra.Order.Monoid.Unbundled.WithTop'],
     'WithTop': ['Mathlib.Algebra.Order.Monoid.Unbundled.WithTop'],
+    'MvPolynomial': ['Mathlib.Algebra.MvPolynomial.CommRing'],
+    'Num': ['Mathlib.Data.Num.Lemmas'],
+    'ZNum': ['Mathlib.Data.Num.ZNum'],
   };
 
   /// Whether the type constant [lean] has a cast of its own.
@@ -166,6 +205,15 @@ abstract final class NumberCasts {
       _wrappers.contains(lean) ||
       !fromInteger && _naturalWrappers.contains(lean);
 
-  /// Whether the type constant [lean] is one of the [_algebras].
-  static bool isAlgebra(String? lean) => _algebras.contains(lean);
+  /// How the type constant [lean] is over its semiring, when it is one of the
+  /// [_algebras]: null for any other.
+  static ({int coefficients, int arguments})? algebra(String? lean) =>
+      _algebras[lean];
+
+  /// The classes of [_exponentClasses] for the type constant [lean]; null where
+  /// its other arguments may be anything.
+  static Set<String>? exponents(String? lean) => _exponentClasses[lean];
+
+  /// Whether the type constant [lean] is one of those [_overRings].
+  static bool isOverRing(String? lean) => _overRings.contains(lean);
 }

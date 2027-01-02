@@ -21,8 +21,8 @@ void main() {
       theorems: 54,
       definitions: 0,
     ),
-    // 4 refused. 56 before 0.159.0.
-    'Mathlib.Geometry.Euclidean.Circumcenter': (theorems: 58, definitions: 3),
+    // 2 refused. 56 before 0.159.0, 58 before 0.162.0.
+    'Mathlib.Geometry.Euclidean.Circumcenter': (theorems: 60, definitions: 3),
     // None refused. 83 before 0.159.0.
     'Mathlib.Geometry.Euclidean.Sphere.Basic': (theorems: 85, definitions: 1),
     'Mathlib.Geometry.Euclidean.Sphere.Tangent': (theorems: 63, definitions: 8),
