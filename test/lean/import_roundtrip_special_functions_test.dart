@@ -32,9 +32,9 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.Analysis.Complex.Circle': (theorems: 51, definitions: 1),
-    // 2 refused.
+    // None refused. 25 before 0.159.0.
     'Mathlib.Analysis.Complex.UpperHalfPlane.Topology': (
-      theorems: 25,
+      theorems: 27,
       definitions: 2,
     ),
     'Mathlib.Analysis.Convex.Extreme': (theorems: 38, definitions: 1),

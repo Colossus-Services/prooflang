@@ -47,6 +47,6 @@ void main() {
     // unfolds to.
     'Mathlib.GroupTheory.Coset.Basic': (theorems: 96, definitions: 8),
     // None refused.
-    'Mathlib.LinearAlgebra.BilinearMap': (theorems: 68, definitions: 2),
+    'Mathlib.LinearAlgebra.BilinearMap': (theorems: 68, definitions: 3),
   });
 }

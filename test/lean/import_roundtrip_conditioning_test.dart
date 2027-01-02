@@ -53,9 +53,9 @@ void main() {
       theorems: 115,
       definitions: 0,
     ),
-    // 4 refused.
+    // None refused. 92 before 0.159.0.
     'Mathlib.Probability.Independence.Conditional': (
-      theorems: 92,
+      theorems: 96,
       definitions: 8,
     ),
     'Mathlib.Probability.Independence.Kernel.Indep': (

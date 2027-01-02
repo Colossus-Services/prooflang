@@ -36,9 +36,9 @@ void main() {
       theorems: 31,
       definitions: 0,
     ),
-    // 2 refused.
+    // 1 refused. 34 before 0.159.0.
     'Mathlib.MeasureTheory.MeasurableSpace.MeasurablyGenerated': (
-      theorems: 34,
+      theorems: 35,
       definitions: 0,
     ),
     'Mathlib.MeasureTheory.Measure.AbsolutelyContinuous': (

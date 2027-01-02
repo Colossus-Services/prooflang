@@ -40,8 +40,8 @@ void main() {
     'Mathlib.Topology.Covering.Quotient': (theorems: 68, definitions: 1),
     'Mathlib.Topology.EMetricSpace.Basic': (theorems: 36, definitions: 0),
     'Mathlib.Topology.Homotopy.Basic': (theorems: 87, definitions: 7),
-    // 3 refused.
-    'Mathlib.Topology.Homotopy.Path': (theorems: 44, definitions: 6),
+    // 2 refused. 44 before 0.159.0.
+    'Mathlib.Topology.Homotopy.Path': (theorems: 45, definitions: 6),
     'Mathlib.Topology.Order.AtTopBotIxx': (theorems: 26, definitions: 0),
     'Mathlib.Topology.Order.LiminfLimsup': (theorems: 66, definitions: 0),
     'Mathlib.Topology.Order.UpperLowerSetTopology': (

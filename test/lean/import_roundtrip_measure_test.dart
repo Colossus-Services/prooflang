@@ -18,10 +18,10 @@ void main() {
       theorems: 93,
       definitions: 1,
     ),
-    // 2 refused: `comap_le_comap_pi` and `comap_process_pi`, at an
-    // `inferInstance` whose class cannot be named.
+    // None refused. 196 before 0.159.0: `comap_le_comap_pi` and
+    // `comap_process_pi` are at an `inferInstance`.
     'Mathlib.MeasureTheory.MeasurableSpace.Constructions': (
-      theorems: 196,
+      theorems: 198,
       definitions: 4,
     ),
     'Mathlib.MeasureTheory.OuterMeasure.AE': (theorems: 61, definitions: 0),

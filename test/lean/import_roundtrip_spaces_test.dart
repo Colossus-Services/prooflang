@@ -17,11 +17,12 @@ void main() {
     // None refused. 131 before 0.135.0: membership at an instance its
     // collection's type fixes; 134 before 0.140.0, without its `Quotient`s.
     'Mathlib.Topology.Bases': (theorems: 136, definitions: 4),
-    // 11 refused: about `Fin.cons` and the like, which read back with another
-    // meaning (9), and `inferInstance` (2). 228 before 0.135.0, as `Bases`.
+    // 9 refused, about `Fin.cons` and the like, which read back with another
+    // meaning. 228 before 0.135.0, as `Bases`; 243 before 0.159.0, without two
+    // at an `inferInstance`.
     // 3 definitions before 0.142.0: `ULift(X)`'s topology is an extern, as
     // it states its universe levels.
-    'Mathlib.Topology.Constructions': (theorems: 243, definitions: 2),
+    'Mathlib.Topology.Constructions': (theorems: 245, definitions: 2),
     'Mathlib.Topology.Inseparable': (theorems: 168, definitions: 5),
     // Its theorems on `⨅ i, t i` and `sInf T` of topologies state them. None
     // refused. 182 before 0.151.0, without `nhds_mkOfNhds_filterBasis`.

@@ -41,9 +41,9 @@ void main() {
       theorems: 29,
       definitions: 1,
     ),
-    // 2 refused.
+    // None refused. 32 before 0.159.0.
     'Mathlib.Topology.Algebra.Module.ModuleTopology': (
-      theorems: 32,
+      theorems: 34,
       definitions: 0,
     ),
     'Mathlib.Topology.Algebra.Order.Floor': (theorems: 33, definitions: 0),

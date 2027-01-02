@@ -20,8 +20,8 @@ void main() {
     'Mathlib.Computability.Language': (theorems: 62, definitions: 1),
     // 4 refused.
     'Mathlib.Computability.PartrecCode': (theorems: 50, definitions: 2),
-    // 6 refused.
-    'Mathlib.ModelTheory.Definability': (theorems: 70, definitions: 6),
+    // None refused. 70 before 0.159.0.
+    'Mathlib.ModelTheory.Definability': (theorems: 76, definitions: 6),
     'Mathlib.Probability.Kernel.Composition.CompProd': (
       theorems: 44,
       definitions: 0,

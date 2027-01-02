@@ -27,8 +27,8 @@ void main() {
       theorems: 32,
       definitions: 1,
     ),
-    // 8 refused.
-    'Mathlib.Geometry.Euclidean.Altitude': (theorems: 26, definitions: 2),
+    // 4 refused. 26 before 0.159.0.
+    'Mathlib.Geometry.Euclidean.Altitude': (theorems: 30, definitions: 2),
     'Mathlib.Geometry.Euclidean.Angle.Oriented.Affine': (
       theorems: 120,
       definitions: 1,
@@ -37,8 +37,8 @@ void main() {
       theorems: 29,
       definitions: 1,
     ),
-    // 2 refused.
-    'Mathlib.Geometry.Manifold.ContMDiff.Atlas': (theorems: 28, definitions: 0),
+    // None refused. 28 before 0.159.0.
+    'Mathlib.Geometry.Manifold.ContMDiff.Atlas': (theorems: 30, definitions: 0),
     // None refused. 161 before 0.157.0, 166 before 0.158.0.
     'Mathlib.Geometry.Manifold.MFDeriv.SpecificFunctions': (
       theorems: 196,

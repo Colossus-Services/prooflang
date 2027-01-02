@@ -28,8 +28,8 @@ void main() {
     ),
     // 4 refused.
     'Mathlib.Algebra.Polynomial.Laurent': (theorems: 89, definitions: 4),
-    // 10 refused.
-    'Mathlib.Algebra.QuadraticAlgebra.Basic': (theorems: 81, definitions: 2),
+    // 8 refused. 81 before 0.159.0.
+    'Mathlib.Algebra.QuadraticAlgebra.Basic': (theorems: 83, definitions: 2),
     // 7 refused.
     'Mathlib.Algebra.TrivSqZeroExt.Basic': (theorems: 120, definitions: 6),
     // 2 refused.
@@ -62,8 +62,8 @@ void main() {
     ),
     // 1 refused.
     'Mathlib.NumberTheory.Padics.PadicIntegers': (theorems: 84, definitions: 1),
-    // 2 refused.
-    'Mathlib.NumberTheory.Padics.PadicNumbers': (theorems: 118, definitions: 5),
+    // 1 refused. 118 before 0.159.0.
+    'Mathlib.NumberTheory.Padics.PadicNumbers': (theorems: 119, definitions: 5),
     // 16 refused.
     'Mathlib.RingTheory.DedekindDomain.AdicValuation.Completion': (
       theorems: 52,

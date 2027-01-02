@@ -35,9 +35,9 @@ void main() {
       theorems: 38,
       definitions: 1,
     ),
-    // 35 refused.
+    // 2 refused. 5 before 0.159.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.Nerve': (
-      theorems: 5,
+      theorems: 32,
       definitions: 0,
     ),
     // 1 refused.

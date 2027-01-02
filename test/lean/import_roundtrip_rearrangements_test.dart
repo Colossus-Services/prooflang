@@ -25,17 +25,17 @@ void main() {
     'Mathlib.Algebra.Lie.Subalgebra': (theorems: 97, definitions: 3),
     // 3 refused.
     'Mathlib.Algebra.Lie.Weights.Killing': (theorems: 50, definitions: 0),
-    // 13 refused.
+    // None refused. 59 before 0.159.0.
     'Mathlib.Algebra.Module.LinearMap.FiniteRange': (
-      theorems: 59,
+      theorems: 72,
       definitions: 2,
     ),
     'Mathlib.Algebra.Module.LinearMap.Polynomial': (
       theorems: 49,
       definitions: 1,
     ),
-    // 1 refused.
-    'Mathlib.Algebra.Order.CauSeq.Completion': (theorems: 46, definitions: 3),
+    // None refused. 46 before 0.159.0.
+    'Mathlib.Algebra.Order.CauSeq.Completion': (theorems: 47, definitions: 3),
     'Mathlib.Algebra.Order.Floor.Extended': (theorems: 74, definitions: 0),
     'Mathlib.Algebra.Order.Module.HahnEmbedding': (
       theorems: 63,

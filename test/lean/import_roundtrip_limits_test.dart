@@ -39,7 +39,7 @@ void main() {
     'Mathlib.CategoryTheory.Limits.IsLimit': (theorems: 108, definitions: 26),
     // None refused. 97 before 0.146.0, with `limit` and `colimit` as `Arrow`'s;
     // 160 before 0.147.0, 180 before 0.149.0.
-    'Mathlib.CategoryTheory.Limits.HasLimits': (theorems: 184, definitions: 31),
+    'Mathlib.CategoryTheory.Limits.HasLimits': (theorems: 184, definitions: 35),
     // 4 refused. 141 before 0.149.0, 145 before 0.150.0, 159 before 0.152.0, 163
     // before 0.157.0.
     'Mathlib.CategoryTheory.Limits.Shapes.Products': (

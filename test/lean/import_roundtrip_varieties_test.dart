@@ -36,10 +36,11 @@ void main() {
       theorems: 42,
       definitions: 0,
     ),
-    // 4 refused. 40 before 0.155.0, 50 before 0.158.0.
-    'Mathlib.AlgebraicGeometry.ResidueField': (theorems: 55, definitions: 4),
-    // 17 refused. 86 before 0.154.0, 92 before 0.155.0, 106 before 0.158.0.
-    'Mathlib.AlgebraicGeometry.Restrict': (theorems: 131, definitions: 2),
+    // 3 refused. 40 before 0.155.0, 50 before 0.158.0, 55 before 0.159.0.
+    'Mathlib.AlgebraicGeometry.ResidueField': (theorems: 56, definitions: 4),
+    // 15 refused. 86 before 0.154.0, 92 before 0.155.0, 106 before 0.158.0, 131
+    // before 0.159.0.
+    'Mathlib.AlgebraicGeometry.Restrict': (theorems: 133, definitions: 2),
     // 18 refused. 34 before 0.154.0, 35 before 0.158.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.HomotopyCat': (
       theorems: 38,

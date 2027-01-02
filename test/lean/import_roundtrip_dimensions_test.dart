@@ -37,7 +37,7 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.SetTheory.Cardinal.Ordinal': (theorems: 31, definitions: 0),
-    // 3 refused.
-    'Mathlib.SetTheory.ZFC.Basic': (theorems: 102, definitions: 15),
+    // None refused. 102 before 0.159.0.
+    'Mathlib.SetTheory.ZFC.Basic': (theorems: 105, definitions: 15),
   });
 }

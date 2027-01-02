@@ -20,7 +20,7 @@ void main() {
     // 4 refused.
     'Mathlib.Algebra.Module.LinearMap.End': (theorems: 47, definitions: 0),
     // None refused.
-    'Mathlib.Algebra.Module.LinearMap.Defs': (theorems: 130, definitions: 2),
+    'Mathlib.Algebra.Module.LinearMap.Defs': (theorems: 130, definitions: 4),
     // 4 refused.
     'Mathlib.Algebra.Module.Equiv.Defs': (theorems: 101, definitions: 3),
     // 3 refused, at `Sᵈᵐᵃ`, whose instances Lean does not see as equal.
@@ -33,9 +33,9 @@ void main() {
     'Mathlib.Algebra.Module.Submodule.Ker': (theorems: 46, definitions: 1),
     // 1 refused.
     'Mathlib.Algebra.Module.Submodule.Map': (theorems: 113, definitions: 2),
-    // 2 refused.
+    // 1 refused. 34 before 0.159.0.
     'Mathlib.Algebra.Module.Submodule.LinearMap': (
-      theorems: 34,
+      theorems: 35,
       definitions: 1,
     ),
     // None refused.

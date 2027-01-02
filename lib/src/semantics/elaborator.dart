@@ -4333,7 +4333,60 @@ final class _ModuleElaborator {
       _globalCollectionsOfSets.containsKey(name) ||
       _globalCollectionsOfThemselves.contains(name) ||
       _globalCollectionsOfArgumentType.containsKey(name) ||
+      const {
+        'AddCon',
+        'Associates.FactorSet',
+        'Con',
+        'StructureGroupoid',
+      }.contains(name) ||
       name == _boxCollection;
+
+  /// The type of the elements of [collection] applied to [args], one of
+  /// Mathlib's types of subobjects whose elements' type is built of its
+  /// arguments (since 0.159.0), as Lean lists its instances: the cells of a
+  /// Young diagram are pairs of numbers, and the members of a structure groupoid
+  /// on `H` partial homeomorphisms of `H`. Null for any other, and where the
+  /// module declares no extern for that type. For [_globalMembershipElement].
+  IrTerm? _builtElementType(ConstRef collection, List<IrTerm> args) {
+    IrTerm pairOf(IrTerm a, IrTerm b) => IrBinary(IrBinaryOp.prod, a, b);
+    IrTerm? sibling(String leanName, List<IrTerm> arguments) =>
+        switch (env.siblingNamed(collection, leanName)) {
+          final ref? => mkApps(IrConst(ref), arguments),
+          null => null,
+        };
+    return switch ((env.leanName(collection), args)) {
+      ('YoungDiagram', []) => pairOf(Prelude.nat.term, Prelude.nat.term),
+      // (M) [Mul M]: a congruence is a set of pairs.
+      ('Con' || 'AddCon', [final m, _]) => pairOf(m, m),
+      // (ι): its faces.
+      (
+        'AbstractSimplicialComplex' || 'PreAbstractSimplicialComplex',
+        [final vertices],
+      ) =>
+        IrApp(Prelude.finset.term, vertices),
+      // (H) [TopologicalSpace H]
+      ('StructureGroupoid', [final h, final space]) => sibling(
+        'OpenPartialHomeomorph',
+        [h, h, space, space],
+      ),
+      // (α) [CommMonoidWithZero α], of `(M) [Monoid M]`.
+      ('Associates.FactorSet', [final m, _]) => sibling('Associates', [
+        m,
+        const IrHole(),
+      ]),
+      // (K) (V) [DivisionRing K] [AddCommGroup V] [Module K V]: its points.
+      ('Projectivization.Subspace', [_, _, _, _, _]) => sibling(
+        'Projectivization',
+        args,
+      ),
+      // (L) {M} [L.Structure M] (A) (α): assignments of the variables `α`.
+      ('FirstOrder.Language.DefinableSet', [_, final m, _, _, final a]) => IrPi(
+        IrBinder('_', a),
+        m,
+      ),
+      _ => null,
+    };
+  }
 
   /// Mathlib's types of subobjects with a global `SetLike` instance, which
   /// gives them `∈` (since 0.135.0), by Lean name, with the position of the
@@ -4517,7 +4570,8 @@ final class _ModuleElaborator {
     }
     return argumentOf(_globalMembershipCollections) ??
         _setLikeElement(type) ??
-        argumentOf(_setLikeCollections);
+        argumentOf(_setLikeCollections) ??
+        (head is IrConst ? _builtElementType(head.ref, args) : null);
   }
 
   /// `α` if [type] is `C(α)` for a `C` of [_globalSetOperatorCollections].

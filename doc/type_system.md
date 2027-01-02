@@ -362,6 +362,21 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
   - (Since 0.158.0) *Tangent spaces*: the instances of `TangentSpace I x` are those
     of the vector space it is, where both come from one in scope. A derivative
     with values in `E` has them in the tangent space of `E`.
+  - (Since 0.159.0) *Functors that agree*: two functors, one of them `𝟭 C` or `F ⋙
+    G`, are one where they take every object and every arrow to the same, so
+    `Iso.refl` is an isomorphism between them. Cones, objects and arrows of comma
+    categories, isomorphisms and opposites are compared by their parts too, by η
+    for structures, and a `match` on a pair reads `p` as `(p.1, p.2)`.
+  - (Since 0.159.0) *Objects a definition builds*: the product in a center is
+    `Center.tensorObj`; the category of a simplex `⦋n⦌` is that of `Fin (n + 1)`;
+    the cycles of a short complex of modules are the kernel of its second map.
+  - (Since 0.159.0) *Maps and sums*: `⇑(g.comp f) x` is `⇑g (⇑f x)`, and an
+    identity map gives `x`; `Sum.elim f g (inl a)` is `f a`; every arrow has the
+    property `⊤`; `H ≤ K` of subobjects is `↑H ⊆ ↑K`. Not at a local instance.
+  - (Since 0.159.0) *More collections*: `∈` is read of Young diagrams, structure
+    groupoids, congruences, simplicial complexes, divisors, subspaces of a
+    projective space and definable sets, whose elements' type is built of their
+    arguments.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

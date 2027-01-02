@@ -9,6 +9,7 @@ import '../ir/ir_canonical.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_ops.dart';
 import '../ir/ir_term.dart';
+import '../ir/lean_maps.dart';
 import '../proof/proof_planner.dart';
 import '../source/source_file.dart';
 import '../std/number_casts.dart';
@@ -168,6 +169,18 @@ final class _ModuleWriter {
   /// constants, `@f a b` ([_writesCategoryStructure], since 0.144.0). Set
   /// with [_current], and read by [_needsExplicitForm].
   bool _statesArguments = false;
+
+  /// The proof [_term] is writing for Lean to read before what is expected of
+  /// it, `(… :)`, which it writes once (since 0.159.0).
+  IrTerm? _readAlone;
+
+  /// The Lean names of the proofs that a composition of functions has a property
+  /// both have: `{α} {β} {γ} {g} {f} (hg) (hf)`. For [_term].
+  static const _composedProperties = {
+    'Function.Bijective.comp',
+    'Function.Injective.comp',
+    'Function.Surjective.comp',
+  };
 
   /// The universe variables the declaration being written mentions (since
   /// 0.154.0). Set with [_current], and read by [_instanceBoundResultOf], which
@@ -1009,7 +1022,12 @@ final class _ModuleWriter {
           // 0.154.0), as those of category theory are defined below: the
           // sections over `U` act on a module's only once both are unfolded
           // (`StructureSheaf.sectionsSubalgebraSubmodule`).
-          if (leanName.startsWith('AlgebraicGeometry.')) {
+          // So it does the image an abelian category has by its coimage (since
+          // 0.159.0), whose inverse is between objects equal once unfolded.
+          if (leanName.startsWith('AlgebraicGeometry.') ||
+              leanName.startsWith(
+                'CategoryTheory.Abelian.OfCoimageImageComparisonIsIso.',
+              )) {
             _line('set_option backward.isDefEq.respectTransparency false in');
           }
           _line('example$binders : $typeText :=');
@@ -2638,7 +2656,9 @@ final class _ModuleWriter {
         !_isClassField(head.ref);
     if (takesEveryArgument && _givesLambdaFamily(head.ref, args)) return true;
     if (takesEveryArgument &&
-        (_statesArguments || _isOfConditionalArrow(head.ref, args)) &&
+        (_statesArguments ||
+            _isOfConditionalArrow(head.ref, args) ||
+            _provesOfBuiltMap(head.ref, args)) &&
         _knowsEveryImplicit(head.ref, args)) {
       return true;
     }
@@ -2705,6 +2725,34 @@ final class _ModuleWriter {
         final (head, _) = appSpine(a);
         return head is IrConst && gen.externOf(head.ref)?.leanName == 'dite';
       });
+
+  /// Whether an implicit argument of [ref] is a composition of maps or an
+  /// identity ([mapCompositions], [identityMaps]), and an explicit one a proof
+  /// (since 0.159.0): `f.map {g := MonoidHom.id M} (fun y => y.property)`, of `hy :
+  /// ∀ y : S, g y ∈ T`. The proof's type is what the map does, `y ∈ S`, which
+  /// tells Lean no `g`, as Mathlib's own statement names it. For
+  /// [_needsExplicitForm].
+  bool _provesOfBuiltMap(ConstRef ref, List<IrTerm> args) {
+    var type = gen.typeOf(ref);
+    var hasMap = false;
+    var hasProof = false;
+    for (final a in args) {
+      if (type is! IrPi) break;
+      final info = type.binder.info;
+      if (info == BinderInfo.implicit || info == BinderInfo.strictImplicit) {
+        final (head, _) = appSpine(a);
+        final lean = head is IrConst ? gen.externOf(head.ref)?.leanName : null;
+        hasMap =
+            hasMap ||
+            mapCompositions.contains(lean) ||
+            identityMaps.contains(lean);
+      } else if (info != BinderInfo.instance) {
+        hasProof = hasProof || _isProposition(type.binder.type);
+      }
+      type = type.body;
+    }
+    return hasMap && hasProof;
+  }
 
   /// Whether [args] give a value to an implicit parameter of [ref] that is a
   /// class's (`{a''' : MonoidalCategory D}`), not a hole (since 0.151.0). For
@@ -3570,6 +3618,22 @@ final class _ModuleWriter {
             return _term(t, s);
           } finally {
             _statesArguments = false;
+          }
+        }
+        // `(Function.Injective.comp hg hf :)` (since 0.159.0), which Lean reads
+        // before it looks at what is expected: `Injective ⇑(g.comp f)`, which
+        // `Injective (?g ∘ ?f)` is not solved against (`Affine.Simplex
+        // .map_comp`). Mathlib writes `hg.comp hf`, read so too.
+        if (head is IrConst &&
+            args.length == 7 &&
+            !identical(t, _readAlone) &&
+            _composedProperties.contains(gen.externOf(head.ref)?.leanName)) {
+          final outer = _readAlone;
+          _readAlone = t;
+          try {
+            return '(${_term(t, s)} :)';
+          } finally {
+            _readAlone = outer;
           }
         }
         // `finsetFilter` without its predicate (since 0.130.0): Lean's

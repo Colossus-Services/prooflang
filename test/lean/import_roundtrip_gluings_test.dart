@@ -23,9 +23,9 @@ void main() {
       definitions: 4,
     ),
     'Mathlib.Topology.Algebra.AsymptoticCone': (theorems: 36, definitions: 1),
-    // 3 refused.
+    // None refused. 39 before 0.159.0.
     'Mathlib.Topology.Algebra.RestrictedProduct.TopologicalSpace': (
-      theorems: 39,
+      theorems: 42,
       definitions: 0,
     ),
     'Mathlib.Topology.Bornology.Absorbs': (theorems: 46, definitions: 2),

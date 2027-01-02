@@ -39,9 +39,9 @@ void main() {
       theorems: 169,
       definitions: 12,
     ),
-    // 10 refused. 35 before 0.152.0, 38 before 0.154.0.
+    // 8 refused. 35 before 0.152.0, 38 before 0.154.0, 42 before 0.159.0.
     'Mathlib.Algebra.Homology.ShortComplex.ModuleCat': (
-      theorems: 42,
+      theorems: 44,
       definitions: 0,
     ),
     // None refused. 49 before 0.154.0.
@@ -56,9 +56,9 @@ void main() {
       theorems: 173,
       definitions: 27,
     ),
-    // 4 refused. 100 before 0.149.0, 103 before 0.154.0.
+    // 2 refused. 100 before 0.149.0, 103 before 0.154.0, 108 before 0.159.0.
     'Mathlib.AlgebraicTopology.SimplicialSet.StdSimplex': (
-      theorems: 108,
+      theorems: 110,
       definitions: 2,
     ),
     'Mathlib.CategoryTheory.Adjunction.Mates': (theorems: 42, definitions: 1),

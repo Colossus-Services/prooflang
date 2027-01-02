@@ -46,7 +46,7 @@ void main() {
     // None refused. 60 before 0.151.0.
     'Mathlib.CategoryTheory.EqToHom': (theorems: 62, definitions: 0),
     'Mathlib.CategoryTheory.IsConnected': (theorems: 60, definitions: 1),
-    'Mathlib.CategoryTheory.Limits.Opposites': (theorems: 100, definitions: 8),
+    'Mathlib.CategoryTheory.Limits.Opposites': (theorems: 100, definitions: 20),
     // 16 refused. 144 before 0.150.0, 173 before 0.154.0.
     'Mathlib.CategoryTheory.Limits.Shapes.BinaryBiproducts': (
       theorems: 181,
@@ -70,12 +70,12 @@ void main() {
     // 40 refused. 86 before 0.150.0, 138 before 0.154.0.
     'Mathlib.CategoryTheory.MorphismProperty.Comma': (
       theorems: 139,
-      definitions: 17,
+      definitions: 19,
     ),
     // 5 refused. 36 before 0.150.0.
     'Mathlib.CategoryTheory.ObjectProperty.ColimitsOfShape': (
       theorems: 40,
-      definitions: 1,
+      definitions: 2,
     ),
     // 1 refused.
     'Mathlib.CategoryTheory.Presentable.Basic': (theorems: 40, definitions: 0),

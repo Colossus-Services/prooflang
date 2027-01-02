@@ -1509,6 +1509,16 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   order, category theory, combinatorics and topology: 174698 theorems across 2322
   modules, 3366 more, and 5803 definitions, 193 more.
 
+**Done in 0.159.0:**
+- `inferInstance` read as the instance it is given, objects that a definition of
+  category theory builds (in a center, in an opposite, by a functor composed with
+  its inverse), nerves, kernels in the low-degree homology of groups, `∈` of
+  Young diagrams and structure groupoids, `≈`, and sums of languages: 460 more
+  theorems in the modules imported before.
+- The 2323rd to 2422nd modules, of algebra, category theory, topology, analysis,
+  probability, number theory and combinatorics: 178129 theorems across 2422
+  modules, 3431 more, and 6010 definitions, 207 more.
+
 **Remaining:**
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
   classes would have to be set another way
@@ -1516,20 +1526,22 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   instance stays opaque: the import cannot tell one that search finds
   (`Submodule.module`, by `IsScalarTower.left`) from one it does not
   (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`)
-- 867 declarations of the 144 category theory modules are refused, most of them
-  as they do not read back with the same meaning. A quarter are in four modules:
+- 918 declarations of the 157 category theory modules are refused, most of them
+  as they do not read back with the same meaning. Two fifths are in seven modules:
   `ComposableArrows.Basic` (77, many of which cite private proofs of the module,
-  which have no ProofLang spelling), `Monoidal.Grp` (52: the group structure of
-  `F.obj X`, and that of a tensor product, are built in two ways the checker does not
-  compare, as it unfolds no instance), `Monoidal.DayConvolution` (45) and
-  `MorphismProperty.Comma` (40)
+  which have no ProofLang spelling), `Bicategory.Functor.Pseudofunctor` (66) and
+  `Bicategory.Strict.Pseudofunctor` (28), `Limits.FormalCoproducts.Basic` (64),
+  `Monoidal.Grp` (52: the group structure of `F.obj X`, and that of a tensor
+  product, are built in two ways the checker does not compare, as it unfolds no
+  instance), `Monoidal.DayConvolution` (45) and `MorphismProperty.Comma` (40)
 - some statements on the homology and cohomology of a group
-  (`GroupHomology.LowDegree`, 35 refused, `GroupCohomology.LowDegree`, 28), on nerves
-  (`SimplicialSet.Nerve`, 35), on the modules over a scheme
+  (`GroupHomology.LowDegree`, 15 refused, `GroupCohomology.LowDegree`, 12), on the
+  modules over a scheme
   (`AlgebraicGeometry.Modules.Sheaf`, 35) and on pullbacks of schemes
-  (`AlgebraicGeometry.Pullbacks`, 38: the index set of a gluing that a definition
+  (`AlgebraicGeometry.Pullbacks`, 32: the index set of a gluing that a definition
   builds is not read as the one it was given) do not read back with the same meaning
-- an import of category theory takes up to 8% longer than with 0.156.0
+- an import of category theory takes 13 to 26% longer than with 0.158.0, which took up
+  to 8% longer than 0.156.0
 - a statement Lean checks only with more than its usual limit of heartbeats is
   listed by name, for its limit to be raised
   (`AlgebraicGeometry.AffineSpace.isoOfIsAffine_inv_appTop_coord`)
@@ -1566,10 +1578,9 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   Fintype(α): Fintype.card α = n`, `Cardinal.mk_eq_nat_iff_fintype`), which is
   refused
 - a cast into a quotient ring, or into an `AddMonoidAlgebra`, is refused
-- a statement Lean reads by unfolding a homomorphism's coercion (`↑(g.comp f)
-  x` as `g (f x)`, or a submodule's `comap` along a composition) is refused:
-  ProofLang's checker does not unfold these (`LinearMap.comp_codRestrict`,
-  `Submodule.mapQ_comp`)
+- a statement Lean reads by unfolding a submodule's `comap` along a composition is
+  refused: ProofLang's checker does not unfold it (`Submodule.mapQ_comp`); since
+  0.159.0 it reads `↑(g.comp f) x` as `g (f x)`
 - an operator at an instance stated since 0.139.0 has no shorter notation:
   the product of two sets is `HMulHMul{instHMul{SetMul}}(s, t)`, and so is
   one search may find after all, as `f + g` of linear maps, whose instance

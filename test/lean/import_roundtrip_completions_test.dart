@@ -22,9 +22,9 @@ void main() {
       theorems: 100,
       definitions: 0,
     ),
-    // 17 refused. 47 before 0.157.0.
+    // 15 refused. 47 before 0.157.0, 110 before 0.159.0.
     'Mathlib.RepresentationTheory.Homological.GroupHomology.Functoriality': (
-      theorems: 110,
+      theorems: 112,
       definitions: 0,
     ),
     'Mathlib.RingTheory.AlgebraicIndependent.Basic': (
@@ -69,9 +69,9 @@ void main() {
     ),
     // 2 refused.
     'Mathlib.RingTheory.SimpleModule.Isotypic': (theorems: 48, definitions: 3),
-    // 8 refused.
+    // 1 refused. 57 before 0.159.0.
     'Mathlib.RingTheory.UniqueFactorizationDomain.FactorSet': (
-      theorems: 57,
+      theorems: 64,
       definitions: 2,
     ),
     // 2 refused.

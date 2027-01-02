@@ -43,9 +43,9 @@ void main() {
     'Mathlib.Topology.Constructions.SumProd': (theorems: 185, definitions: 2),
     'Mathlib.Topology.MetricSpace.PiNat': (theorems: 83, definitions: 4),
     'Mathlib.Topology.MetricSpace.Thickening': (theorems: 96, definitions: 2),
-    // 6 refused.
+    // 1 refused. 37 before 0.159.0.
     'Mathlib.Topology.OpenPartialHomeomorph.Composition': (
-      theorems: 37,
+      theorems: 42,
       definitions: 0,
     ),
     'Mathlib.Topology.OpenPartialHomeomorph.Continuity': (
@@ -57,9 +57,9 @@ void main() {
     // None refused. 84 before 0.151.0.
     'Mathlib.Topology.Path': (theorems: 86, definitions: 4),
     'Mathlib.Topology.Sequences': (theorems: 40, definitions: 0),
-    // 6 refused.
+    // 4 refused. 23 before 0.159.0.
     'Mathlib.Topology.UniformSpace.CompactConvergence': (
-      theorems: 23,
+      theorems: 25,
       definitions: 1,
     ),
     'Mathlib.Topology.UniformSpace.Equicontinuity': (

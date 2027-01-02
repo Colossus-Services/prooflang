@@ -29,12 +29,12 @@ void main() {
     'Mathlib.Data.Matrix.Diagonal': (theorems: 75, definitions: 3),
     'Mathlib.Data.Nat.Digits.Lemmas': (theorems: 59, definitions: 2),
     'Mathlib.Data.Nat.PrimeFin': (theorems: 29, definitions: 1),
-    // 4 refused.
-    'Mathlib.Data.Quot': (theorems: 74, definitions: 20),
+    // None refused. 74 before 0.159.0.
+    'Mathlib.Data.Quot': (theorems: 76, definitions: 20),
     'Mathlib.Data.Set.Restrict': (theorems: 79, definitions: 4),
     'Mathlib.Data.WSeq.Basic': (theorems: 85, definitions: 18),
     'Mathlib.Data.WSeq.Relation': (theorems: 54, definitions: 3),
-    // 2 refused.
-    'Mathlib.Logic.Equiv.Prod': (theorems: 95, definitions: 10),
+    // None refused. 95 before 0.159.0.
+    'Mathlib.Logic.Equiv.Prod': (theorems: 97, definitions: 11),
   });
 }

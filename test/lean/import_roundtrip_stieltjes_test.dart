@@ -33,9 +33,9 @@ void main() {
     ),
     'Mathlib.MeasureTheory.Measure.Basic': (theorems: 76, definitions: 0),
     'Mathlib.MeasureTheory.Measure.Hausdorff': (theorems: 75, definitions: 5),
-    // 2 refused.
+    // None refused. 37 before 0.159.0.
     'Mathlib.MeasureTheory.Measure.LevyProkhorovMetric': (
-      theorems: 37,
+      theorems: 39,
       definitions: 2,
     ),
     'Mathlib.MeasureTheory.Measure.Real': (theorems: 87, definitions: 0),

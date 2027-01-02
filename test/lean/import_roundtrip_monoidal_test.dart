@@ -29,17 +29,17 @@ void main() {
     ),
     // 52 refused. 140 before 0.151.0, 182 before 0.157.0.
     'Mathlib.CategoryTheory.Monoidal.Grp': (theorems: 214, definitions: 16),
-    // 38 refused. 36 before 0.151.0.
-    'Mathlib.CategoryTheory.Monoidal.Opposite': (theorems: 94, definitions: 1),
+    // 14 refused. 36 before 0.151.0, 94 before 0.159.0.
+    'Mathlib.CategoryTheory.Monoidal.Opposite': (theorems: 118, definitions: 1),
     'Mathlib.CategoryTheory.Monoidal.Rigid.Basic': (
       theorems: 44,
       definitions: 17,
     ),
-    // 30 refused. 140 before 0.152.0, 142 before 0.154.0, 145 before 0.155.0,
-    // 148 before 0.158.0.
+    // 17 refused. 140 before 0.152.0, 142 before 0.154.0, 145 before 0.155.0,
+    // 148 before 0.158.0, 150 before 0.159.0.
     'Mathlib.CategoryTheory.Sites.Hypercover.Zero': (
-      theorems: 150,
-      definitions: 12,
+      theorems: 162,
+      definitions: 13,
     ),
     // 7 refused. 70 before 0.152.0, 72 before 0.154.0.
     'Mathlib.CategoryTheory.Sites.IsSheafFor': (theorems: 73, definitions: 14),

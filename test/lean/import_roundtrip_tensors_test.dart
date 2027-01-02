@@ -19,9 +19,9 @@ void main() {
     // None refused, but for the modules that say otherwise.
     // 2 refused.
     'Mathlib.RingTheory.TensorProduct.Maps': (theorems: 99, definitions: 0),
-    // 2 refused.
+    // None refused. 113 before 0.159.0.
     'Mathlib.LinearAlgebra.TensorProduct.Tower': (
-      theorems: 113,
+      theorems: 115,
       definitions: 2,
     ),
     // 6 refused. 65 before 0.148.0.

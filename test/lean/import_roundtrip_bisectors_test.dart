@@ -15,9 +15,9 @@ import 'roundtrip_suite.dart';
 /// and partial homeomorphisms, added in 0.158.0.
 void main() {
   roundTripSuite(const {
-    // 6 refused.
+    // 3 refused. 19 before 0.159.0.
     'Mathlib.Geometry.Euclidean.Incenter.SouthPole': (
-      theorems: 19,
+      theorems: 22,
       definitions: 2,
     ),
     // None refused.
