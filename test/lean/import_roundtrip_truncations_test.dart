@@ -71,9 +71,9 @@ void main() {
       theorems: 96,
       definitions: 0,
     ),
-    // 45 refused.
+    // 17 refused. 23 before 0.160.0.
     'Mathlib.CategoryTheory.Monoidal.DayConvolution': (
-      theorems: 23,
+      theorems: 51,
       definitions: 1,
     ),
     'Mathlib.CategoryTheory.ObjectProperty.Basic': (

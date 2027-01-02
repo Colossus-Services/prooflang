@@ -27,8 +27,8 @@ void main() {
       theorems: 82,
       definitions: 4,
     ),
-    // 52 refused. 140 before 0.151.0, 182 before 0.157.0.
-    'Mathlib.CategoryTheory.Monoidal.Grp': (theorems: 214, definitions: 16),
+    // 16 refused. 140 before 0.151.0, 182 before 0.157.0, 214 before 0.160.0.
+    'Mathlib.CategoryTheory.Monoidal.Grp': (theorems: 246, definitions: 16),
     // 14 refused. 36 before 0.151.0, 94 before 0.159.0.
     'Mathlib.CategoryTheory.Monoidal.Opposite': (theorems: 118, definitions: 1),
     'Mathlib.CategoryTheory.Monoidal.Rigid.Basic': (

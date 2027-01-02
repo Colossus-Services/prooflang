@@ -67,9 +67,9 @@ void main() {
       theorems: 109,
       definitions: 14,
     ),
-    // 40 refused. 86 before 0.150.0, 138 before 0.154.0.
+    // 12 refused. 86 before 0.150.0, 138 before 0.154.0, 139 before 0.160.0.
     'Mathlib.CategoryTheory.MorphismProperty.Comma': (
-      theorems: 139,
+      theorems: 167,
       definitions: 19,
     ),
     // 5 refused. 36 before 0.150.0.

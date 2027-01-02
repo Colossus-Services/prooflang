@@ -1,3 +1,44 @@
+## 0.160.0
+
+What Mathlib's definitions are is now a table that Lean checks, and reads 191 more
+theorems in ten of the modules imported before, nine of them of category theory; and
+more of algebra, analysis, category theory, order, number theory, probability and
+topology: the 2423rd to 2522nd modules. 180858 theorems across 2522 modules (178129
+across 2422), each verified by Lean, and 6163 definitions (6010). The new modules are
+on dual numbers, free algebras, complexes of one object and extended ones, mapping
+cocones, t-structures, Reedy categories, partial adjoints, Kan extensions and lifts in
+a bicategory, objects with an action, quasi-finite morphisms, the content and the
+mirror of a polynomial, Bernstein polynomials, valuation rings, associated primes, the
+Wedderburn–Artin theorem, Chevalley's theorem, characters, irreducible root systems,
+the continuous functional calculus, Sobolev spaces, the discrete Fourier transform,
+the Hahn decomposition, the Borel–Cantelli lemma for martingales, graded orders,
+triangles in graphs, Schur complements, primorials and the continuation monad.
+
+- **What a definition is where it meets another is a table of equations**, one line
+  each: `(F ⋙ G).obj X` is `G.obj (F.obj X)`. A test has Lean check that each of the
+  122 holds by definition, which the functions some of them replace never had.
+- **More of category theory is read by it**: functors at monoid and group objects, the
+  external product of two functors, pseudofunctors composed and the functors of arrows
+  of `Cat`, formal coproducts, chosen pullbacks, objects with an action of a group,
+  complexes of one object, and comma categories with properties of their arrows.
+  `FormalCoproducts.Basic` imports 62 theorems (23 with 0.159.0), `Monoidal.Grp` 246
+  (214), `MorphismProperty.Comma` 167 (139), `Monoidal.DayConvolution` 51 (23),
+  `Functor.Pseudofunctor` 66 (44), `Strict.Pseudofunctor` 61 (41), and
+  `RepresentationTheory.Action` all of its 30 (19).
+- **The generated Lean says which category composes an arrow taken as the structure it
+  is**, as Mathlib's `@[simps]` states `(α ≫ β).f`: Lean could not tell.
+- **An import of category theory takes less than with 0.159.0**, and about what it took
+  with 0.158.0, the three run at once: `Comma.Over.Basic` 61.7 s (72.0 with 0.159.0,
+  60.0 with 0.158.0), `Limits.Cones` 44.7 (50.7, 46.6), `StructuredArrow.Basic` 41.0
+  (47.6, 44.1) and `Products.Basic` 10.2 (10.6, 9.8). Terms tell whether they hold a
+  universe level or a redex, so that most are not rewritten, and compute their hash
+  only when it is asked. `InnerProductSpace.Basic`, of analysis, takes the same.
+- **No earlier module lost a theorem.** 13 of the 2422 read otherwise than with
+  0.159.0, and Lean verified each again, and 5 more whose generated Lean alone is
+  other.
+- **3843 declarations of the 2522 modules are refused**: 3672 in the earlier ones
+  (3873 with 0.159.0), and 171 in the 100 new ones, of which 72 refuse none.
+
 ## 0.159.0
 
 Fewer refusals: 460 more theorems in 82 of the modules imported before, most of them

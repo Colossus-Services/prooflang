@@ -621,6 +621,10 @@ The steps:
      is a composition of maps or an identity and an explicit one is a proof, every
      argument is stated: `@Foo.lift A A (MonoidHom.id A) h`. The proof's type says
      what the map does, `y ∈ S`, from which Lean does not find the map.
+   - **Arrows taken as the structure they are** (since 0.160.0). Mathlib's `@[simps]`
+     states `(α ≫ β).f` of `α : FormalCoproduct.Hom X Y`, not of an arrow `X ⟶ Y`. A
+     theorem that composes such a variable states every argument, and so which
+     category composes it.
    - **Lean's time limit** (since 0.157.0). A `by:` proof that opens with
      `set_option maxHeartbeats N in` sets the limit of the whole theorem, its
      statement too. The importer writes one for the theorems it lists as past

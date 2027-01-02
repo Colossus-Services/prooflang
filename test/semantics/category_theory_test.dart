@@ -123,6 +123,31 @@ theorem t(C: Cat, D: Cat$local, F: Hom(C, D), G: Hom(C, D), η: Hom(F, G), k: (�
       );
     });
 
+    test('of Cat is so in any category of them left to search (0.160.0)', () {
+      // A functor of bicategories takes a quiver of each `X ⟶ Y`, which the
+      // text leaves out: what it gives is an arrow in that one, `_ X Y`.
+      String given(String quivers) =>
+          '''
+$categories
+extern Cat → Type(1) = CategoryTheory.Cat from Mathlib.CategoryTheory.Category.Cat
+
+extern catCategory → Category.{0, 1}(Cat) = CategoryTheory.Cat.category from Mathlib.CategoryTheory.Category.Cat
+
+extern Between({C: Cat}, {D: Cat}, F: Hom(C, D), G: Hom(C, D)) → Type = CategoryTheory.Cat.Hom₂ from Mathlib.CategoryTheory.Category.Cat
+
+extern arrows({C: Cat}, {D: Cat}) → Category.{0, 0}(Hom(C, D)) = CategoryTheory.Cat.Hom.instCategory from Mathlib.CategoryTheory.Category.Cat
+
+extern Given({B: Type(u)}, b: Category.{v, u}(B), q: (X: B) → (Y: B) → Quiver.{w, v}(Hom(X, Y)), {X: B}, {Y: B}, F: Hom(X, Y), G: Hom(X, Y)) → Hom{q(X, Y)}(F, G) = Foo.given from Foo.Bar
+
+theorem t(C: Cat, D: Cat, F: Hom(C, D), G: Hom(C, D)$quivers, k: (θ: Between(F, G)) → ℕ): k(Given(F, G)) = 0
+''';
+      expectClean(compileOne(given('')));
+      expect(
+        errorCodes(compileOne(given(', b: Category.{0, 0}(Hom(C, D))'))),
+        contains('PL3001'),
+      );
+    });
+
     test('between other objects is not', () {
       final c = compileOne('''
 $categories
@@ -911,6 +936,25 @@ extern Proof2($cd, F: Functor(C, D), G: Functor(C, D), α: NatTrans(F, G), X: C)
 ''');
       expectClean(c);
       expect(leanOf(c), contains('@CategoryTheory.NatTrans.app C _ D _ F G α'));
+    });
+
+    test('where what is composed is taken as a structure (0.160.0)', () {
+      // As Mathlib's `@[simps]` states `(α ≫ β).app X` of the category of
+      // functors itself: an `α` that is no arrow yet does not tell Lean which
+      // category it is one of.
+      String composed(String arrow) {
+        final c = compileOne('''
+$categories
+theorem t($cd, F: Functor(C, D), G: Functor(C, D), H: Functor(C, D), α: $arrow(F, G), β: $arrow(G, H), X: C): App(Comp{obj := Functor(C, D), X := F, Y := G, Z := H}(α, β), X) = App(Comp{obj := Functor(C, D), X := F, Y := G, Z := H}(α, β), X)
+''');
+        expectClean(c);
+        return leanOf(c).split('theorem t').last;
+      }
+
+      const stated =
+          '@CategoryTheory.CategoryStruct.comp (CategoryTheory.Functor C D)';
+      expect(composed('NatTrans'), contains(stated));
+      expect(composed('Hom'), isNot(contains(stated)));
     });
 
     test('and nowhere else', () {

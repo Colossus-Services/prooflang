@@ -582,7 +582,54 @@ final class _ModuleWriter {
       });
       if (found) return true;
     }
-    return false;
+    return d is IrTheorem && _composesStructures(d);
+  }
+
+  /// Whether the theorem [d] composes as an arrow one of its own variables that
+  /// it takes as the structure the arrows are (since 0.160.0): `(α ≫ β).f`, of
+  /// `α : FormalCoproduct.Hom X Y`, which Mathlib's `@[simps]` states of the
+  /// category that makes them arrows. Nothing in it tells Lean which category,
+  /// before that is asked of `f`. For [_writesCategoryStructure].
+  bool _composesStructures(IrTheorem d) {
+    final types = _typesOf(d.context).toList();
+    var body = d.statement;
+    while (true) {
+      if (body case IrPi(:final binder, body: final inner)) {
+        types.add(binder.type);
+        body = inner;
+      } else if (body case IrQuant(
+        kind: IrQuantKind.forall,
+        :final binder,
+        bound: null,
+        body: final inner,
+      )) {
+        types.add(binder.type);
+        body = inner;
+      } else {
+        break;
+      }
+    }
+    bool isStructure(IrTerm type) {
+      final head = appSpine(type).$1;
+      return head is IrConst && _isOfCategoryTheory(head.ref);
+    }
+
+    return anySubterm(body, (t, depth) {
+      if (t is! IrApp) return false;
+      final (head, args) = appSpine(t);
+      if (head is! IrConst ||
+          args.length != 7 ||
+          gen.externOf(head.ref)?.leanName !=
+              'CategoryTheory.CategoryStruct.comp') {
+        return false;
+      }
+      // {obj} [self] {X} {Y} {Z} (f) (g)
+      return args.skip(5).any((arrow) {
+        if (arrow is! IrBVar) return false;
+        final at = types.length - 1 - (arrow.index - depth);
+        return at >= 0 && at < types.length && isStructure(types[at]);
+      });
+    });
   }
 
   /// Whether [ref] has an implicit parameter that its explicit ones mention, but

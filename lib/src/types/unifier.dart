@@ -5,6 +5,7 @@
 import '../ir/ir_ops.dart';
 import '../ir/ir_term.dart';
 import '../ir/lean_maps.dart';
+import 'definition_equations.dart';
 
 /// Why a metavariable was created; drives defaulting at the end of a
 /// declaration (`doc/type_system.md` §4).
@@ -79,6 +80,29 @@ final class MetaContext {
   /// Numbers the uses [atUse] gave level variables of their own.
   int _nextUse = 0;
 
+  /// The universe parameters that the constants of a type state, by the type
+  /// itself (since 0.160.0): [atUse] asks it of a constant's at each use, and
+  /// each time one is unfolded. Kept as long as the type is.
+  static final Expando<Set<String>> _statedParametersCache = Expando();
+
+  /// What [atUse] gives for a type whose constants state none, the same at every
+  /// use; as [_statedParametersCache].
+  static final Expando<IrTerm> _flexibleLevelsCache = Expando();
+
+  /// The universe parameters that the constants in [type] state. For [atUse].
+  static Set<String> _statedParameters(IrTerm type) {
+    final stated = <String>{};
+    anySubterm(type, (t, _) {
+      if (t is IrConst) {
+        for (final l in t.levels) {
+          stated.addAll(l.parameters);
+        }
+      }
+      return false;
+    });
+    return stated;
+  }
+
   /// [type], a constant's, at one use: its universe parameters flexible
   /// ([flexibleLevels]); and since 0.142.0 those it states of another
   /// constant (`Cardinal.mk: (α: Type(u)) → Cardinal.{u}`'s `u`) variables of
@@ -86,15 +110,11 @@ final class MetaContext {
   /// what the use's own terms state of that constant depends on it. No type
   /// had such a parameter before, so other constants' uses are as they were.
   IrTerm atUse(IrTerm type) {
-    final stated = <String>{};
-    visitTerm(type, (t, _) {
-      if (t is IrConst) {
-        for (final l in t.levels) {
-          stated.addAll(l.parameters);
-        }
-      }
-    });
-    if (stated.isEmpty) return flexibleLevels(type);
+    if (!type.holdsLevel) return type;
+    final stated = _statedParametersCache[type] ??= _statedParameters(type);
+    if (stated.isEmpty) {
+      return _flexibleLevelsCache[type] ??= flexibleLevels(type);
+    }
     final use = _nextUse++;
     return mapLevels(
       type,
@@ -435,6 +455,18 @@ final class Unifier {
     this.categoryCompetes,
     this.searchAgrees,
   });
+
+  /// What reads terms by [definitionEquations] (since 0.160.0); null where
+  /// constants have no Lean name to tell them by. For [_projectionReductImpl].
+  late final DefinitionEquations? _equationsResolved = switch (leanNameOf) {
+    final leanNameOf? => DefinitionEquations(
+      leanNameOf: leanNameOf,
+      siblingNamed: siblingNamed,
+      whnf: whnf,
+      isInstance: (instance, type, name) => _isCategory(instance, type, {name}),
+    ),
+    null => null,
+  };
 
   /// Set by [unifyReducible] for its call: definitions do not unfold.
   bool _reducibleOnly = false;
@@ -2004,11 +2036,7 @@ final class Unifier {
 
   /// Whether [t] holds a metavariable not yet assigned. For
   /// [_structuresMeet].
-  bool _hasUnsolved(IrTerm t) {
-    var found = false;
-    visitTerm(meta.instantiate(t), (u, _) => found = found || u is IrMVar);
-    return found;
-  }
+  bool _hasUnsolved(IrTerm t) => meta.instantiate(t).holdsMVar;
 
   /// Whether [type] is a proposition by its form: under its Πs and `∀`s,
   /// a relation (`=`, `≤`, `∈`, …), a connective, a negation, a quantifier
@@ -2849,9 +2877,9 @@ final class Unifier {
     final reduct =
         projected ??
         _pairProjectionReduct(t) ??
+        _equationsResolved?.reduct(t) ??
         _functorObjReduct(t) ??
         _functorMapReduct(t) ??
-        _forkReduct(t) ??
         _tensorReduct(t) ??
         _tensorPartReduct(t) ??
         _selfActionReduct(t) ??
@@ -2862,7 +2890,6 @@ final class Unifier {
         _baseOfComposition(t) ??
         _unfoldedProjectionReduct(t) ??
         _caseReduct(t) ??
-        _sumElimReduct(t) ??
         _everyArrowReduct(t) ??
         _rebuiltStructure(t);
     // A field may be a composition of functions, applied (since 0.150.0): the
@@ -2982,28 +3009,6 @@ final class Unifier {
         : mkApps(IrConst(category), [order, const IrHole()]);
   }
 
-  /// `f a` for `Sum.elim f g (inl a)`, and `g b` at `inr b` ([t]), else null
-  /// (since 0.159.0): Mathlib's `Sum.elim_inl` and `Sum.elim_inr`, both `rfl`. So
-  /// do the objects of a sum of two hypercovers. For [_projectionReduct].
-  IrTerm? _sumElimReduct(IrTerm t) {
-    final lean = leanNameOf;
-    if (lean == null || t is! IrApp) return null;
-    // {α} {β} {γ} (f) (g) (x)
-    final (head, args) = appSpine(t);
-    if (head is! IrConst || args.length < 6 || lean(head.ref) != 'Sum.elim') {
-      return null;
-    }
-    final (side, own) = appSpine(whnf(args[5]));
-    // {α} {β} (a)
-    if (side is! IrConst || own.length != 3) return null;
-    final branch = switch (lean(side.ref)) {
-      'Sum.inl' => args[3],
-      'Sum.inr' => args[4],
-      _ => null,
-    };
-    return branch == null ? null : mkApps(branch, [own[2], ...args.sublist(6)]);
-  }
-
   /// `True` for `⊤ f` ([t]), the property of arrows that every one has, at an
   /// arrow, else null (since 0.159.0): `MorphismProperty.top_apply`, by `rfl`.
   /// Only at Mathlib's own order, left to search or a projection of it, as a
@@ -3080,64 +3085,6 @@ final class Unifier {
     final (hom, ends) = appSpine(whnf(type));
     if (hom is! IrConst || ends.length != 4) return null;
     return mkApps(IrConst(applied), [...functor, ...ends.sublist(2), original]);
-  }
-
-  /// What [t] is when it is a part of a fork made of one arrow (since 0.154.0):
-  /// the point of `Fork.ofι ι w` is where `ι` starts, and its arrow is `ι`;
-  /// the same of `KernelFork.ofι`, `Cofork.ofπ` and `CokernelCofork.ofπ`. Null
-  /// for any other term. Mathlib's `Fork.ofι_pt` and `Fork.ι_ofι`, both `rfl`;
-  /// the importer gives these definitions no unfolding, as their values tell
-  /// the two points of the diagram apart by an `Eq.rec`. For
-  /// [_projectionReduct].
-  IrTerm? _forkReduct(IrTerm t) {
-    final lean = leanNameOf;
-    if (lean == null || t is! IrApp) return null;
-    final (part, args) = appSpine(t);
-    if (part is! IrConst) return null;
-    // The fork a part is of, with whether that is its point.
-    final IrTerm fork;
-    final bool isPoint;
-    switch (lean(part.ref)) {
-      // {J} [Category J] {C} [Category C] {F} (self)
-      case 'CategoryTheory.Limits.Cone.pt' || 'CategoryTheory.Limits.Cocone.pt'
-          when args.length == 6:
-        (fork, isPoint) = (args[5], true);
-      // {C} {X} {Y} [Category C] {f} {g} (t)
-      case 'CategoryTheory.Limits.Fork.ι' || 'CategoryTheory.Limits.Cofork.π'
-          when args.length == 7:
-        (fork, isPoint) = (args[6], false);
-      // `t.π.app zero` and `t.ι.app one`, what the two are.
-      // {C} [Category C] {D} [Category D] {F} {G} (self) (X)
-      case 'CategoryTheory.NatTrans.app' when args.length == 8:
-        final (legs, own) = appSpine(whnf(args[6]));
-        final (at, _) = appSpine(whnf(args[7]));
-        if (legs is! IrConst || at is! IrConst || own.length != 6) return null;
-        const shape = 'CategoryTheory.Limits.WalkingParallelPair';
-        final isArrow = switch (lean(legs.ref)) {
-          'CategoryTheory.Limits.Cone.π' => lean(at.ref) == '$shape.zero',
-          'CategoryTheory.Limits.Cocone.ι' => lean(at.ref) == '$shape.one',
-          _ => false,
-        };
-        if (!isArrow) return null;
-        (fork, isPoint) = (own[5], false);
-      default:
-        return null;
-    }
-    // {C} {X} {Y} [Category C] {f} {g} {P} (ι) (w), or {C} [Category C]
-    // [HasZeroMorphisms C] {X} {Y} {f} {Z} (ι) (w): the point and the arrow are
-    // the same arguments of each.
-    final (made, parts) = appSpine(whnf(fork));
-    if (made is! IrConst ||
-        parts.length != 9 ||
-        !const {
-          'CategoryTheory.Limits.Fork.ofι',
-          'CategoryTheory.Limits.KernelFork.ofι',
-          'CategoryTheory.Limits.Cofork.ofπ',
-          'CategoryTheory.Limits.CokernelCofork.ofπ',
-        }.contains(lean(made.ref))) {
-      return null;
-    }
-    return parts[isPoint ? 6 : 7];
   }
 
   /// What the coercion of a composition of maps ([mapCompositions]) does (since
@@ -3872,6 +3819,10 @@ final class Unifier {
   /// to that, the category and its monoidal structures. The other category is
   /// the first parameter of each. For [_tensorPartReduct].
   static const _tensorByParts = {
+    'Action.V': (
+      category: 'Action',
+      structures: {'Action.instMonoidalCategory'},
+    ),
     'CategoryTheory.Mon.X': (
       category: 'CategoryTheory.Mon',
       structures: {
@@ -4243,12 +4194,12 @@ final class Unifier {
   static const _representations = 'Rep';
 
   /// `F.obj X` ([t]) at a functor Mathlib defines by what it does to objects
-  /// (since 0.144.0): `(F ⋙ G).obj X` is `G.obj (F.obj X)`, `(𝟭 C).obj X` is
-  /// `X`, and `((Functor.const J).obj X).obj j` is `X`. Null at any other.
-  /// Each is a structure instance whose `obj` field Lean projects by `rfl`
-  /// (`Functor.comp_obj`, `Functor.id_obj`, `Functor.const_obj_obj`); the
-  /// importer keeps the functors themselves folded, as Mathlib states them.
-  /// All are told by Lean name ([leanNameOf]). For [_projectionReduct].
+  /// (since 0.144.0), where that takes more than an equation tells
+  /// ([definitionEquations] has the others): which side of a join `X` is on, or
+  /// what an arrow of schemes does to points. Null at any other. Each is a
+  /// structure instance whose `obj` field Lean projects by `rfl`; the importer
+  /// keeps the functors themselves folded, as Mathlib states them. All are told
+  /// by Lean name ([leanNameOf]). For [_projectionReduct].
   IrTerm? _functorObjReduct(IrTerm t) {
     final lean = leanNameOf;
     if (lean == null) return null;
@@ -4260,19 +4211,11 @@ final class Unifier {
     final (functor, own) = appSpine(whnf(args[4]));
     if (functor is! IrConst) return null;
     switch (lean(functor.ref)) {
-      // (C) [Category C]
-      case 'CategoryTheory.Functor.id' when own.length == 2:
-        return args[5];
-      // {C} [Category C] {D} [Category D] {E} [Category E] (F) (G)
-      case 'CategoryTheory.Functor.comp' when own.length == 8:
-        final inner = mkApps(obj, [...own.sublist(0, 4), own[6], args[5]]);
-        return mkApps(obj, [...own.sublist(2, 6), own[7], inner]);
-      // `(Functor.const J).obj X`, itself an `obj` of six arguments.
+      // `(TopCat.Presheaf.pushforward C f).obj P`, itself an `obj`.
       case _functorObj when own.length == 6:
         final (constant, given) = appSpine(whnf(own[4]));
         if (constant is! IrConst) return null;
         return switch ((lean(constant.ref), given.length)) {
-          ('CategoryTheory.Functor.const', _) => own[5],
           // (C) [Category C] {X} {Y} (f)
           ('TopCat.Presheaf.pushforward', 5) => _pushforwardSections(
             obj,
@@ -4281,27 +4224,6 @@ final class Unifier {
             arrow: given[4],
             ends: given.sublist(2, 4),
           ),
-          _ => null,
-        };
-      // {C} [Category C] (X): the constant functor at `X` (since 0.147.0),
-      // whose one object an object over or under another maps to.
-      case 'CategoryTheory.Functor.fromPUnit' when own.length == 3:
-        return own[2];
-      // {C} [Category C] {X} {Y} {Z} (f) (g): the diagrams of a pullback and of
-      // a pushout (since 0.154.0), `f : X ⟶ Z` and `g : Y ⟶ Z`, or `f : X ⟶ Y`
-      // and `g : X ⟶ Z`.
-      case _cospan when own.length == 7:
-        return switch (_pointOfSpan(args[5])) {
-          'left' => own[2],
-          'right' => own[3],
-          'center' => own[4],
-          _ => null,
-        };
-      case _span when own.length == 7:
-        return switch (_pointOfSpan(args[5])) {
-          'left' => own[3],
-          'right' => own[4],
-          'center' => own[2],
           _ => null,
         };
       // The module a representation is on (since 0.153.0).
@@ -4552,10 +4474,10 @@ final class Unifier {
     ];
   }
 
-  /// `F.map f` ([t]) at a composition, `G.map (F.map f)` for `(F ⋙ G).map f`,
-  /// or at the identity functor, `f` (since 0.150.0): what
-  /// [_functorObjReduct] is for objects (`Functor.comp_map`, `Functor.id_map`,
-  /// both `rfl`). Null at any other. For [_projectionReduct].
+  /// `F.map f` ([t]) at a functor from a sum or a join of two categories, at an
+  /// arrow of one of them (since 0.158.0): what [_functorObjReduct] is for
+  /// objects. Null at any other; [definitionEquations] has those an equation
+  /// tells. For [_projectionReduct].
   IrTerm? _functorMapReduct(IrTerm t) {
     final lean = leanNameOf;
     if (lean == null) return null;
@@ -4566,85 +4488,21 @@ final class Unifier {
     }
     final (functor, own) = appSpine(whnf(args[4]));
     if (functor is! IrConst) return null;
-    switch (lean(functor.ref)) {
-      case _functorId when own.length == 2:
-        return args[7];
-      case _cospan || _span when own.length == 7:
-        final (arrow, _) = appSpine(whnf(args[7]));
-        return switch (arrow is IrConst ? lean(arrow.ref) : null) {
-          'CategoryTheory.Limits.WalkingCospan.Hom.inl' ||
-          'CategoryTheory.Limits.WalkingSpan.Hom.fst' => own[5],
-          'CategoryTheory.Limits.WalkingCospan.Hom.inr' ||
-          'CategoryTheory.Limits.WalkingSpan.Hom.snd' => own[6],
-          _ => null,
-        };
-      case _functorComp when own.length == 8:
-        final obj = siblingNamed?.call(map.ref, _functorObj);
-        if (obj == null) return null;
-        final first = own.sublist(0, 4);
-        IrTerm image(IrTerm x) => mkApps(IrConst(obj), [...first, own[6], x]);
-        return mkApps(map, [
-          ...own.sublist(2, 6),
-          own[7],
-          image(args[5]),
-          image(args[6]),
-          mkApps(map, [...first, own[6], ...args.sublist(5)]),
-        ]);
-      default:
-        // An arrow of one side of a sum or of a join (since 0.158.0), which is
-        // `ULift.up f`: {α} (f).
-        final parts = _functorFromSides(functor, own);
-        if (parts == null) return null;
-        final (up, lifted) = appSpine(whnf(args[7]));
-        if (up is! IrConst ||
-            lifted.length != 2 ||
-            lean(up.ref) != 'ULift.up') {
-          return null;
-        }
-        final from = _sideOf(args[5]), to = _sideOf(args[6]);
-        if (from == null || to == null || from.isLeft != to.isLeft) return null;
-        return mkApps(map, [
-          ...parts(isLeft: from.isLeft),
-          from.value,
-          to.value,
-          lifted[1],
-        ]);
+    // An arrow of one side is `ULift.up f`: {α} (f).
+    final parts = _functorFromSides(functor, own);
+    if (parts == null) return null;
+    final (up, lifted) = appSpine(whnf(args[7]));
+    if (up is! IrConst || lifted.length != 2 || lean(up.ref) != 'ULift.up') {
+      return null;
     }
-  }
-
-  /// Lean's names of the diagrams of a pullback and of a pushout. For
-  /// [_functorObjReduct] and [_functorMapReduct].
-  static const _cospan = 'CategoryTheory.Limits.cospan';
-  static const _span = 'CategoryTheory.Limits.span';
-
-  /// Which point of a pullback's or a pushout's diagram [t] is, `left`, `right`
-  /// or `center`, or null when it is not known (since 0.154.0). Mathlib's
-  /// `WalkingCospan.left` is an abbreviation of `some WalkingPair.left`, and
-  /// `WalkingCospan.one` of `none`: either is read. `cospan_left`, `span_zero`
-  /// and the like are `rfl`. For [_functorObjReduct].
-  String? _pointOfSpan(IrTerm t) {
-    final (head, args) = appSpine(whnf(t));
-    if (head is! IrConst) return null;
-    const limits = 'CategoryTheory.Limits';
-    switch (leanNameOf?.call(head.ref)) {
-      case '$limits.WalkingCospan.left' || '$limits.WalkingSpan.left':
-        return 'left';
-      case '$limits.WalkingCospan.right' || '$limits.WalkingSpan.right':
-        return 'right';
-      case '$limits.WalkingCospan.one' ||
-          '$limits.WalkingSpan.zero' ||
-          'Option.none':
-        return 'center';
-      case 'Option.some' when args.isNotEmpty:
-        final (side, _) = appSpine(whnf(args.last));
-        return switch (side is IrConst ? leanNameOf?.call(side.ref) : null) {
-          '$limits.WalkingPair.left' => 'left',
-          '$limits.WalkingPair.right' => 'right',
-          _ => null,
-        };
-      default:
-        return null;
-    }
+    final from = _sideOf(args[5]), to = _sideOf(args[6]);
+    if (from == null || to == null || from.isLeft != to.isLeft) return null;
+    return mkApps(map, [
+      ...parts(isLeft: from.isLeft),
+      from.value,
+      to.value,
+      lifted[1],
+    ]);
   }
 
   /// Whether [x] and [y] are one composition of functors (since 0.150.0),
@@ -5613,6 +5471,11 @@ final class Unifier {
       return _categoryTransformationArrow(structure, args);
     }
     if (_arrowOfParts(hom, args, structure) case final read?) return read;
+    // One that an equation tells (since 0.160.0), where it is of this type.
+    if (_equationsResolved?.reduct(arrow) case final read?) {
+      final (head, _) = appSpine(read);
+      return head is IrConst && head.ref == structure.ref ? read : null;
+    }
     final known = _arrowStructureNamed(lean(structure.ref));
     if (known == null) return null;
     if (!_isCategory(args[1], args[0], known.categories)) return null;
@@ -5718,6 +5581,8 @@ final class Unifier {
         !_isCategory(args[1], args[0], const {
           'CategoryTheory.Cat.Hom.instCategory',
           'CategoryTheory.Cat.Hom.instQuiver',
+          // As those of any bicategory (since 0.160.0), which `Cat` is.
+          'CategoryTheory.Bicategory.homCategory',
         })) {
       return null;
     }
@@ -6017,13 +5882,16 @@ final class Unifier {
   bool _isCategory(IrTerm instance, IrTerm objects, Set<String> names) {
     var term = whnf(instance);
     while (true) {
-      if (term is IrHole) return !(categoryCompetes?.call(objects) ?? false);
       final (head, args) = appSpine(term);
+      // Or a family of them left to search, at its indices (since 0.160.0): the
+      // `[(a b : C) → Quiver (a ⟶ b)]` of a prelax functor.
+      if (head is IrHole) return !(categoryCompetes?.call(objects) ?? false);
       if (head is! IrConst) return false;
       switch (leanNameOf?.call(head.ref)) {
         // {C} [self]
         case 'CategoryTheory.CategoryStruct.toQuiver' ||
                 'CategoryTheory.Category.toCategoryStruct' ||
+                'CategoryTheory.Bicategory.toCategoryStruct' ||
                 'CategoryTheory.Groupoid.toCategory'
             when args.length == 2:
           term = whnf(args[1]);
