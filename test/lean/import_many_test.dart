@@ -15,7 +15,9 @@ import 'package:prooflang/src/lean/lean_project.dart';
 import 'package:test/test.dart';
 
 /// `import-lean` of many modules in one run (since 0.161.0): each is what it is
-/// imported alone, and one that fails is told and stops no other.
+/// imported alone, whether Lean exports them from one process (since 0.162.0) or,
+/// where one of them is missing, from a process each; and one that fails is told
+/// and stops no other.
 void main() {
   String? skip;
   try {
@@ -52,6 +54,14 @@ void main() {
         err,
         contains('Mathlib.NoSuchModule: prooflang: the Lean exporter'),
       );
+      final shared = '${tmp.path}/shared';
+      final (sharedCode, _, sharedErr) = await run([
+        ...modules,
+        '--all',
+        '--output-dir',
+        shared,
+      ]);
+      expect(sharedCode, 0, reason: sharedErr);
       for (final m in modules) {
         expect(out, contains('$m: Imported '));
         final alone = '${tmp.path}/alone.prooflang';
@@ -64,10 +74,12 @@ void main() {
           alone,
         ]);
         expect(aloneCode, 0, reason: aloneErr);
-        expect(
-          File(fileOfModule(tmp.path, 'Imported.$m')).readAsStringSync(),
-          File(alone).readAsStringSync(),
-        );
+        for (final folder in [tmp.path, shared]) {
+          expect(
+            File(fileOfModule(folder, 'Imported.$m')).readAsStringSync(),
+            File(alone).readAsStringSync(),
+          );
+        }
       }
     },
     skip: skip,

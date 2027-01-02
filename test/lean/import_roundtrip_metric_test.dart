@@ -24,7 +24,8 @@ void main() {
       theorems: 113,
       definitions: 5,
     ),
-    // 1 refused: `IsometryEquiv.piFinTwo_symm_apply`.
-    'Mathlib.Topology.MetricSpace.Isometry': (theorems: 154, definitions: 6),
+    // None refused. 154 before 0.162.0, without
+    // `IsometryEquiv.piFinTwo_symm_apply`.
+    'Mathlib.Topology.MetricSpace.Isometry': (theorems: 155, definitions: 6),
   });
 }

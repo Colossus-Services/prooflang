@@ -38,9 +38,9 @@ void main() {
       theorems: 22,
       definitions: 0,
     ),
-    // 11 refused.
+    // None refused. 11 before 0.162.0, without the division rings an `∃` binds.
     'Mathlib.RingTheory.SimpleModule.WedderburnArtin': (
-      theorems: 11,
+      theorems: 22,
       definitions: 0,
     ),
     // 3 refused.
@@ -48,8 +48,8 @@ void main() {
       theorems: 9,
       definitions: 2,
     ),
-    // 1 refused.
-    'Mathlib.RingTheory.Spectrum.Prime.RingHom': (theorems: 22, definitions: 0),
+    // None refused. 22 before 0.162.0.
+    'Mathlib.RingTheory.Spectrum.Prime.RingHom': (theorems: 23, definitions: 0),
     // None refused.
     'Mathlib.RingTheory.Valuation.ValuationRing': (
       theorems: 29,

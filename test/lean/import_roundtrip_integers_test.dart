@@ -22,8 +22,8 @@ void main() {
     // 2 refused.
     'Mathlib.Data.Nat.Choose.Multinomial': (theorems: 38, definitions: 3),
     'Mathlib.Data.Nat.Count': (theorems: 29, definitions: 1),
-    // 7 refused.
-    'Mathlib.Data.Num.Lemmas': (theorems: 112, definitions: 5),
+    // None refused. 112 before 0.162.0, without casts into it.
+    'Mathlib.Data.Num.Lemmas': (theorems: 119, definitions: 5),
     'Mathlib.Data.Rat.Lemmas': (theorems: 64, definitions: 1),
     'Mathlib.NumberTheory.ArithmeticFunction.Moebius': (
       theorems: 35,

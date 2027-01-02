@@ -21,9 +21,9 @@ void main() {
     ),
     // 5 refused.
     'Mathlib.MeasureTheory.Constructions.Pi': (theorems: 103, definitions: 5),
-    // 3 refused.
+    // None refused. 65 before 0.162.0.
     'Mathlib.MeasureTheory.Constructions.Polish.Basic': (
-      theorems: 65,
+      theorems: 68,
       definitions: 3,
     ),
     // 1 refused.

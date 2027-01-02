@@ -174,9 +174,10 @@ Future<int> exportCertificate({
   final r = await runLeanScript(
     script: script.toFilePath(),
     modules: modules,
-    call:
-        'ProofLangCertify.certify (← Lean.getEnv) ${jsonEncode(outPath)} '
-        '${leanStrings(requested)}',
+    calls: [
+      'ProofLangCertify.certify (← Lean.getEnv) ${jsonEncode(outPath)} '
+          '${leanStrings(requested)}',
+    ],
     mainArguments: [outPath, ...modules, '--', ...requested],
     leanPath: leanPath,
     workingDirectory: projectDir,

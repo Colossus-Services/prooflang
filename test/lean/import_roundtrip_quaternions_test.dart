@@ -22,8 +22,8 @@ void main() {
     ),
     // 1 refused.
     'Mathlib.Algebra.EuclideanDomain.Basic': (theorems: 56, definitions: 0),
-    // 1 refused.
-    'Mathlib.Algebra.Lie.Derivation.Basic': (theorems: 45, definitions: 2),
+    // None refused. 45 before 0.162.0.
+    'Mathlib.Algebra.Lie.Derivation.Basic': (theorems: 46, definitions: 2),
     'Mathlib.Algebra.MvPolynomial.Monad': (theorems: 47, definitions: 4),
     'Mathlib.Algebra.MvPolynomial.Rename': (theorems: 56, definitions: 2),
     // 1 refused.
@@ -36,8 +36,8 @@ void main() {
       theorems: 30,
       definitions: 1,
     ),
-    // 14 refused.
-    'Mathlib.Algebra.Quaternion': (theorems: 290, definitions: 7),
+    // None refused. 290 before 0.162.0, without casts into it.
+    'Mathlib.Algebra.Quaternion': (theorems: 304, definitions: 7),
     'Mathlib.Algebra.Ring.Commute': (theorems: 47, definitions: 0),
     'Mathlib.Algebra.Ring.Int.Parity': (theorems: 49, definitions: 0),
     // 5 refused.
@@ -47,7 +47,7 @@ void main() {
     'Mathlib.Algebra.SkewMonoidAlgebra.Basic': (theorems: 170, definitions: 5),
     // 4 refused.
     'Mathlib.Algebra.Star.NonUnitalSubalgebra': (theorems: 155, definitions: 0),
-    // 3 refused.
-    'Mathlib.Algebra.Star.StarRingHom': (theorems: 53, definitions: 3),
+    // 2 refused. 53 before 0.162.0.
+    'Mathlib.Algebra.Star.StarRingHom': (theorems: 54, definitions: 3),
   });
 }

@@ -28,9 +28,9 @@ void main() {
     ),
     // 23 refused.
     'Mathlib.CategoryTheory.Action.Monoidal': (theorems: 16, definitions: 0),
-    // 4 refused.
+    // None refused. 26 before 0.162.0.
     'Mathlib.CategoryTheory.Adjunction.PartialAdjoint': (
-      theorems: 26,
+      theorems: 30,
       definitions: 6,
     ),
     // None refused.
@@ -38,9 +38,9 @@ void main() {
       theorems: 36,
       definitions: 18,
     ),
-    // 26 refused.
+    // 21 refused. 40 before 0.162.0.
     'Mathlib.CategoryTheory.LocallyCartesianClosed.ChosenPullbacksAlong': (
-      theorems: 40,
+      theorems: 45,
       definitions: 2,
     ),
     // None refused.

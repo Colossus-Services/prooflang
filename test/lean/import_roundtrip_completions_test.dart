@@ -50,8 +50,8 @@ void main() {
     'Mathlib.RingTheory.HahnSeries.Addition': (theorems: 63, definitions: 1),
     // 2 refused.
     'Mathlib.RingTheory.HahnSeries.Basic': (theorems: 90, definitions: 2),
-    // 3 refused.
-    'Mathlib.RingTheory.LinearDisjoint': (theorems: 66, definitions: 0),
+    // 2 refused. 66 before 0.162.0.
+    'Mathlib.RingTheory.LinearDisjoint': (theorems: 67, definitions: 0),
     'Mathlib.RingTheory.MvPowerSeries.Restricted': (
       theorems: 48,
       definitions: 0,

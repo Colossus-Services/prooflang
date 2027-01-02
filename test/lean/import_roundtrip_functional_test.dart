@@ -18,12 +18,12 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     // None refused, but for the modules that say otherwise.
-    // 3 refused. 92 before 0.148.0, 93 before 0.157.0.
-    'Mathlib.Topology.Homeomorph.Lemmas': (theorems: 96, definitions: 3),
+    // 2 refused. 92 before 0.148.0, 93 before 0.157.0, 96 before 0.162.0.
+    'Mathlib.Topology.Homeomorph.Lemmas': (theorems: 97, definitions: 3),
     // 1 refused.
     'Mathlib.Topology.CompactOpen': (theorems: 71, definitions: 3),
-    // 1 refused. 77 before 0.151.0, 78 before 0.158.0.
-    'Mathlib.Topology.Sets.Opens': (theorems: 80, definitions: 3),
+    // None refused. 77 before 0.151.0, 78 before 0.158.0, 80 before 0.162.0.
+    'Mathlib.Topology.Sets.Opens': (theorems: 81, definitions: 3),
     // 1 refused. 95 before 0.148.0.
     'Mathlib.Topology.Sets.Closeds': (theorems: 98, definitions: 6),
     'Mathlib.Topology.Algebra.ConstMulAction': (theorems: 158, definitions: 0),
@@ -39,8 +39,8 @@ void main() {
       theorems: 99,
       definitions: 2,
     ),
-    // 1 refused.
-    'Mathlib.Analysis.Convex.Combination': (theorems: 56, definitions: 1),
+    // None refused. 56 before 0.162.0.
+    'Mathlib.Analysis.Convex.Combination': (theorems: 57, definitions: 1),
     // None refused. 80 before 0.148.0, when the class of the calculus read back
     // with another path to an instance.
     'Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Order': (

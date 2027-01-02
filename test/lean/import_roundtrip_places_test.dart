@@ -31,9 +31,9 @@ void main() {
       theorems: 50,
       definitions: 5,
     ),
-    // 9 refused. 33 before 0.153.0, 34 before 0.157.0.
+    // 4 refused. 33 before 0.153.0, 34 before 0.157.0, 52 before 0.162.0.
     'Mathlib.NumberTheory.NumberField.Cyclotomic.Basic': (
-      theorems: 52,
+      theorems: 57,
       definitions: 0,
     ),
     'Mathlib.NumberTheory.NumberField.InfinitePlace.Basic': (

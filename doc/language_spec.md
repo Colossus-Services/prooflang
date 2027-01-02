@@ -458,7 +458,10 @@ Notes:
   matrix's indices need decidable equality too, and its values a zero). Since
   0.138.0 also a `Polynomial(R)`, from ℤ where `R` is a ring, and a
   `WithBot(R)` or `WithTop(R)`, from ℕ alone, where `R` has one: `(n:
-  WithBot(ℕ))`, a polynomial's degree. A
+  WithBot(ℕ))`, a polynomial's degree. Since 0.162.0 also an `RCLike` field, the
+  ring of integers of a number field, a `ZNum` and, from ℕ alone, a `Num`; an
+  `MvPolynomial(σ, R)` and a `MonoidAlgebra(R, M)` or `AddMonoidAlgebra(R, M)` of a
+  monoid `M`, as a polynomial; and a `Quaternion(R)` over a ring. A
   `coercion f` declared from ℕ or ℤ to `R` is used instead. A cast is
   never inserted unasked: `x * n` at `x: R` is an error. Arithmetic states
   its own type, `((n - 1: ℕ): R)`, since Lean reads `(n - 1 : R)` as `↑n -

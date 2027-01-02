@@ -1540,25 +1540,41 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   categories, and the points of an open set. Four more theorems (`Join.Basic`):
   180862 across 2522 modules.
 
+**Done in 0.162.0:**
+- `import-lean` of many modules exports 32 of them from one Lean process, which loads
+  what they import once; each reads as from a process of its own.
+- Every refusal of the 402 modules with three or more was traced to its cause, and the
+  commonest read: an instance an `∃` binds, arithmetic at a stated instance, one
+  instance by two ways up its class's parents, an arrow between propositions a
+  definition hides, a numeral in Lean's own form, casts into more types, what
+  `Quaternion` is, the whole open set, `Cat`'s identity, restricted maps of monoids
+  and the objects of chosen pullbacks. 344 more theorems in the modules imported
+  before, and 357 fewer refusals.
+- The generated Lean tells a constant of Mathlib from the module's own where the
+  module's name ends as the constant's begins (`Pi.algebra` in a module `….Pi`), and
+  states an argument only a family of proofs mentions.
+- The 2523rd to 2622nd modules, of algebra, algebraic geometry, analysis, category
+  theory, number theory, probability and topology: 183805 theorems across 2622
+  modules, 2943 more, and 6303 definitions, 140 more.
+
 **Remaining:**
 - what an equation cannot state is still a function of the unifier, which no test has
   Lean check: one that builds a function (`_moduleKernelReduct`) or a numeral
   (`_simplexAsCategory`), or asks what instance a type declares (`_tensorPartReduct`,
   `_selfActionReduct`, `_openSetAsSet`)
-- each module imported has a Lean process of its own, which loads what the module
-  imports, half a second and more: several could share one, if what Lean says of a
-  module is shown not to depend on the others
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
   classes would have to be set another way
 - an extern whose body takes an abstracted proof (`._proof_1`) as a whole
   instance stays opaque: the import cannot tell one that search finds
   (`Submodule.module`, by `IsScalarTower.left`) from one it does not
   (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`)
-- 781 declarations of the 167 category theory modules are refused, most of them
+- 816 declarations of the 176 category theory modules are refused, most of them
   as they do not read back with the same meaning. The most are in
   `ComposableArrows.Basic` (77, many of which cite private proofs of the module,
-  which have no ProofLang spelling), `Bicategory.Functor.Pseudofunctor` (44),
-  `LocallyCartesianClosed.ChosenPullbacksAlong` (26), `Action.Monoidal` (23),
+  which have no ProofLang spelling), `Limits.Shapes.Pullback.Categorical
+  .CatCospanTransform` (58), `Sites.Hypercover.One` (34),
+  `Bicategory.Functor.Pseudofunctor` (24), `Action.Monoidal` (23),
+  `LocallyCartesianClosed.ChosenPullbacksAlong` (21),
   `Limits.FormalCoproducts.Basic` (19), `Monoidal.DayConvolution` (17) and
   `Monoidal.Grp` (16: the group structure of `F.obj X`, and that of a tensor
   product, are built in two ways the checker does not compare, as it unfolds no
@@ -1584,8 +1600,11 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   `ArchimedeanClass.FiniteResidueField.ordConnected_preimage_mk'`)
 - the restriction of scalars along a composition or an identity of rings is not
   seen through (`ModuleCat.Presheaf`, 26 refused, `ModuleCat.ChangeOfRings`, 18),
-  and some of what `AlgebraicGeometry.Scheme` refuses (10) is at a universe level
+  and some of what `AlgebraicGeometry.Scheme` refuses (9) is at a universe level
   no argument gives
+- a warning of Lean's quotes the whole line of ProofLang it is about, which an
+  import may make hundreds of kilobytes long: `verify` prints a gigabyte for
+  `AlgebraicGeometry.ProjectiveSpectrum.StructureSheaf`, all style warnings
 - a value of `forget₂`, a functor from one concrete category to another, is seen
   through only from representations to modules (since 0.153.0)
 - an instance stated by an abbreviation of its class is refused where the import
@@ -1601,10 +1620,8 @@ Supporting language additions: `extern`, relation binders and `import lean`.
 - a ProofLang definition declares no universe levels (only an extern does), so
   `import-lean` writes one that needs them, as `Cardinal.lift`, as an extern
   that unfolds to its body
-- an instance an `∃` binds is not one for the statement under it (`∃ _:
-  Fintype(α): Fintype.card α = n`, `Cardinal.mk_eq_nat_iff_fintype`), which is
+- a cast into a quotient ring, a subring, or a ring of linear or continuous maps is
   refused
-- a cast into a quotient ring, or into an `AddMonoidAlgebra`, is refused
 - a statement Lean reads by unfolding a submodule's `comap` along a composition is
   refused: ProofLang's checker does not unfold it (`Submodule.mapQ_comp`); since
   0.159.0 it reads `↑(g.comp f) x` as `g (f x)`

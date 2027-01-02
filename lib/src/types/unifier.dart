@@ -439,6 +439,11 @@ final class Unifier {
   )?
   searchAgrees;
 
+  /// Whether [local] is an instance: a local of a class (since 0.162.0).
+  /// Supplied by the elaborator; null (the IR validator, which re-checks what
+  /// the elaborator accepted) is yes. For [_projectionsOfOneInstance].
+  final bool Function(IrFVar local)? isLocalInstance;
+
   Unifier(
     this.meta, {
     this.unfoldingOf,
@@ -454,6 +459,7 @@ final class Unifier {
     this.membershipCompetes,
     this.categoryCompetes,
     this.searchAgrees,
+    this.isLocalInstance,
   });
 
   /// What reads terms by [definitionEquations] (since 0.160.0); null where
@@ -770,6 +776,9 @@ final class Unifier {
     if (_structural(x, y)) return true;
     meta.rollback(mark);
     if (_sumsMeet(x, y)) return true;
+    meta.rollback(mark);
+    // One instance, by two ways up its class's parents (since 0.162.0).
+    if (_projectionsOfOneInstance(x, y)) return true;
     // The fallbacks below (since 0.65.0) each start from the state before
     // the failed attempt (since 0.69.0, by [MetaContext.rollback]; before,
     // they ran only when it had assigned nothing): `?b p` against
@@ -1159,6 +1168,9 @@ final class Unifier {
   /// For [_unify]'s fallback.
   IrTerm? _operatorOfForm(IrTerm form, IrTerm other) {
     final (head, args) = appSpine(form);
+    if (head is IrConst && args.length == 6) {
+      return _arithmeticOfForm(form, other);
+    }
     // {α} [self] (a) (b)
     if (head is! IrConst || args.length != 4) return null;
     // `min{i}(a, b)`, `max{i}(a, b)` (since 0.102.0): the prelude's `min`
@@ -1206,6 +1218,40 @@ final class Unifier {
     return swapped
         ? IrBinary(written, args[3], args[2], at: at, span: form.span)
         : IrBinary(written, args[2], args[3], at: at, span: form.span);
+  }
+
+  /// Lean's forms of arithmetic at an instance, by Lean name: the operator each
+  /// is, the instance that gives it from one of a class of one type, and that
+  /// class. For [_arithmeticOfForm].
+  static const _arithmeticForms = {
+    'HAdd.hAdd': (op: IrBinaryOp.add, instance: 'instHAdd', of: 'Add'),
+    'HSub.hSub': (op: IrBinaryOp.sub, instance: 'instHSub', of: 'Sub'),
+    'HMul.hMul': (op: IrBinaryOp.mul, instance: 'instHMul', of: 'Mul'),
+    'HDiv.hDiv': (op: IrBinaryOp.div, instance: 'instHDiv', of: 'Div'),
+  };
+
+  /// [form], `@HMul.hMul α α α (instHMul i) a b`, as `a * b` when [other] is a
+  /// product too, and so for the others of [_arithmeticForms]; null otherwise
+  /// (since 0.162.0). Only at an instance search finds ([_searchFinds]), as an
+  /// order's form: the product of a law of `Semiring`'s, `Semiring.left_distrib`,
+  /// where another structure asks for that law of the same ring's `*`. For
+  /// [_operatorOfForm].
+  IrTerm? _arithmeticOfForm(IrTerm form, IrTerm other) {
+    final (head, args) = appSpine(form);
+    if (other is! IrBinary || head is! IrConst) return null;
+    final known = _arithmeticForms[leanNameOf?.call(head.ref)];
+    if (known == null || other.op != known.op) return null;
+    // {α} {β} {γ} [self] (a) (b), and {α} [self]
+    final (lifted, own) = appSpine(whnf(args[3]));
+    if (lifted is! IrConst ||
+        own.length != 2 ||
+        leanNameOf?.call(lifted.ref) != known.instance ||
+        !_searchFinds(own[1], own[0], known.of)) {
+      return null;
+    }
+    final operandType = typeOfTerm?.call(meta.instantiate(args[4]));
+    if (operandType != null && !_unify(args[0], operandType)) return null;
+    return IrBinary(known.op, args[4], args[5], span: form.span);
   }
 
   /// The prelude's `max` and `min` (their instance left to search), each
@@ -1469,8 +1515,9 @@ final class Unifier {
   /// to search), itself or under a class's parent projections (`Preorder.toLE
   /// p`, `PartialOrder.toPreorder q`: an extern whose Lean name's last part
   /// is `to` and a class name, its structure value last), told by Lean name
-  /// ([leanNameOf]), or (since 0.157.0) one of [_naturalOrders]; a null root for
-  /// anything else. A free variable only:
+  /// ([leanNameOf]), or (since 0.157.0) one of [_naturalOrders], or (since
+  /// 0.162.0) a local family's at an index, `i(j)`; a null root for anything
+  /// else. A free variable only:
   /// one bound inside the terms unified (an instance binder of a Π) has
   /// competitors [competingInstance] cannot see. `searchedClass` is the
   /// class the innermost projection projects from (`Preorder`), which a hole
@@ -1484,6 +1531,9 @@ final class Unifier {
       }
       const none = (root: null, searchedClass: null);
       final (head, args) = appSpine(t);
+      // A family's instance, `i(j)` of `i: (j: ι) → C(M(j))` (since 0.162.0),
+      // which no caller takes for one search finds.
+      if (head is IrFVar) return (root: t, searchedClass: searchedClass);
       if (head is! IrConst) return none;
       final lean = leanNameOf?.call(head.ref);
       if (args.isEmpty) {
@@ -1499,6 +1549,12 @@ final class Unifier {
         t = whnf(args.last);
         continue;
       }
+      // Nor is this one, but it is found by the parents alone (since 0.162.0).
+      if (lean == 'instMulZeroClassOfSemiring') {
+        searchedClass = 'Semiring';
+        t = whnf(args.last);
+        continue;
+      }
       final dot = lean.lastIndexOf('.');
       if (dot < 0 || !_parentProjectionName.hasMatch(lean.substring(dot + 1))) {
         return none;
@@ -1508,8 +1564,45 @@ final class Unifier {
     }
   }
 
+  /// Whether [x] and [y] are instances of one class at one type, both projected
+  /// from the same local instance by its classes' parents ([_instanceRoot]),
+  /// unifying that type (since 0.162.0): the zero of a semiring as its additive
+  /// monoid's, `AddZero.toZero …`, and as `MulZeroClass.toZero …`. Lean's classes
+  /// share the fields of a common parent, so both ways up give one instance, by
+  /// `rfl`. Only from an instance of a class ([isLocalInstance]): a structure's
+  /// `toX` may be a conversion that changes its data. For [_unify], where two
+  /// different projections differ as written.
+  bool _projectionsOfOneInstance(IrTerm x, IrTerm y) {
+    bool isProjection(IrTerm t) {
+      if (t is! IrApp) return false;
+      final (head, _) = appSpine(t);
+      if (head is! IrConst) return false;
+      final lean = leanNameOf?.call(head.ref);
+      return lean != null &&
+          _parentProjectionName.hasMatch(
+            lean.substring(lean.lastIndexOf('.') + 1),
+          );
+    }
+
+    if (!isProjection(x) || !isProjection(y)) return false;
+    final root = _instanceRoot(x).root;
+    // The local itself, or a family of instances at one index.
+    final local = root == null ? null : appSpine(root).$1;
+    if (local is! IrFVar || _instanceRoot(y).root != root) return false;
+    if (!(isLocalInstance?.call(local) ?? true)) return false;
+    final xType = typeOfTerm?.call(meta.instantiate(x));
+    final yType = typeOfTerm?.call(meta.instantiate(y));
+    if (xType == null || yType == null) return false;
+    final (xClass, _) = appSpine(xType);
+    final (yClass, _) = appSpine(yType);
+    return xClass is IrConst &&
+        yClass is IrConst &&
+        xClass.ref == yClass.ref &&
+        _unify(xType, yType);
+  }
+
   /// The last part of a class's parent projection's Lean name (`toLE`,
-  /// `toPreorder`). For [_instanceRoot].
+  /// `toPreorder`). For [_instanceRoot] and [_projectionsOfOneInstance].
   static final _parentProjectionName = RegExp(r'^to[A-Z]');
 
   /// [negation] (`¬p`) as the arrow `p → False` in [other]'s form — an
@@ -1587,8 +1680,9 @@ final class Unifier {
 
   /// `x ∈ U` for an open set [collection] that says what its points are (since
   /// 0.158.0): `x ∈ s` for `⟨s, h⟩`, and `f x ∈ V` for the preimage
-  /// `(Opens.map f).obj V`; null for any other. Mathlib's `Opens.mem_mk` and
-  /// `Opens.mem_map`, both `Iff.rfl`. For [_memberOfBuilder].
+  /// `(Opens.map f).obj V`, and `True` for `⊤`; null for any other. Mathlib's
+  /// `Opens.mem_mk` and `Opens.mem_map`, both `Iff.rfl`, and `Opens.mem_top`,
+  /// which is `trivial`. For [_memberOfBuilder].
   IrTerm? _memberOfOpenSet(IrTerm x, IrTerm collection) {
     final lean = leanNameOf;
     final (head, args) = appSpine(collection);
@@ -1597,6 +1691,22 @@ final class Unifier {
     // {α} [TopologicalSpace α] (carrier) (is_open')
     if (name == '$_opens.mk' && args.length == 4) {
       return IrBinary(IrBinaryOp.mem, x, args[2]);
+    }
+    // {α} [Top α]: every point is in the whole space (since 0.162.0), unless a
+    // local instance gives another `⊤`.
+    if (name == 'Top.top' && args.length == 2) {
+      final (type, _) = appSpine(_headUnfolded(args[0]));
+      return type is IrConst &&
+              lean(type.ref) == _opens &&
+              _instanceRoot(args[1]).root is! IrFVar &&
+              !(competingInstance?.call(
+                    null,
+                    meta.instantiate(args[0]),
+                    'Top',
+                  ) ??
+                  false)
+          ? const IrBoolProp(true)
+          : null;
     }
     // {C} [Category C] {D} [Category D] (F) (V)
     if (name != _functorObj || args.length != 6) return null;
@@ -1948,6 +2058,16 @@ final class Unifier {
     'LinearIsometry.toContinuousLinearMap': 12,
     'LinearIsometryEquiv.toLinearEquiv': 15,
     'Homeomorph.toEquiv': 5,
+    // Of affine, star and Lie maps (since 0.162.0), confirmed likewise.
+    'AffineEquiv.toAffineMap': 13,
+    'AffineEquiv.toEquiv': 13,
+    'AffineIsometry.toAffineMap': 15,
+    'AffineIsometryEquiv.toAffineIsometry': 15,
+    'AffineIsometryEquiv.toAffineEquiv': 15,
+    'ContinuousAffineMap.toAffineMap': 15,
+    'StarAlgHom.toAlgHom': 11,
+    'StarRingEquiv.toRingEquiv': 9,
+    'LieHom.toLinearMap': 9,
   };
 
   /// Whether [x] and [y] are proofs of one proposition, unifying their
@@ -5873,7 +5993,9 @@ final class Unifier {
       case IrApp(fn: IrApp(fn: IrApp(:final IrConst fn, arg: final type)))
           when leanNameOf?.call(fn.ref) == 'OfNat.ofNat' && _isNat(type):
         final [_, numeral, instance] = appSpine(x).$2;
-        return switch (appSpine(instance).$1) {
+        // Resolved first (since 0.162.0): in a statement it may be a
+        // metavariable already assigned.
+        return switch (appSpine(whnf(instance)).$1) {
           IrHole() => _natValue(numeral),
           IrConst(:final ref) when leanNameOf?.call(ref) == 'instOfNatNat' =>
             _natValue(numeral),

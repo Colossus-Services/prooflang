@@ -16,23 +16,23 @@ import 'lean_launcher.dart';
 ///
 /// The script is compiled into a folder of its own, removed afterwards, unless it
 /// is among the [compiled] ones, where it is then kept (since 0.161.0); a Lean
-/// file that imports it and [modules] then runs the command [call], which reads
-/// the modules from its own environment. `lean --run` with a `main` that loads
+/// file that imports it and [modules] then runs the commands [calls], which read
+/// the modules from its own environment: one that fails stops no other. `lean --run` with a `main` that loads
 /// them (`importModules`) has the script's `Lean` loaded beside them: a compiled
 /// file is mapped at one fixed address, so the second load of each is a private
 /// copy, 1.5 GB and more in all.
 ///
 /// The script's `main` with [mainArguments] must do the same work. It is run
 /// only where a module declares a name `Lean` has as well: one environment
-/// cannot hold both.
+/// cannot hold both. Without them that failure is returned.
 ///
 /// [leanPath] is the `LEAN_PATH` that finds [modules]. Lean runs in
 /// [workingDirectory], whose `lean-toolchain` file picks its version.
 Future<ProcessResult> runLeanScript({
   required String script,
   required List<String> modules,
-  required String call,
-  required List<String> mainArguments,
+  required List<String> calls,
+  required List<String>? mainArguments,
   required String leanPath,
   required String workingDirectory,
   LeanLauncher launcher = const LeanLauncher(),
@@ -54,7 +54,7 @@ Future<ProcessResult> runLeanScript({
         [
           'import $scriptModule',
           for (final m in modules) 'import $m',
-          'run_cmd $call',
+          for (final call in calls) 'run_cmd $call',
           '',
         ].join('\n'),
       );
@@ -90,6 +90,7 @@ Future<ProcessResult> runLeanScript({
       result = await callWith(folder.path);
     }
     if (result.exitCode == 0 ||
+        mainArguments == null ||
         !'${result.stdout}${result.stderr}'.contains(_nameClash)) {
       return result;
     }
@@ -103,7 +104,7 @@ Future<ProcessResult> runLeanScript({
 /// imported one has. For [runLeanScript].
 const _nameClash = 'environment already contains';
 
-/// [strings] as a Lean list literal, for [runLeanScript]'s `call`: JSON's
+/// [strings] as a Lean list literal, for [runLeanScript]'s `calls`: JSON's
 /// escapes, as Dart writes them for names and paths, are Lean's too.
 String leanStrings(Iterable<String> strings) =>
     '[${strings.map(jsonEncode).join(', ')}]';

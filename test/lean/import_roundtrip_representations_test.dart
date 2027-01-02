@@ -25,9 +25,9 @@ void main() {
     ),
     // 8 refused.
     'Mathlib.Algebra.Free': (theorems: 136, definitions: 14),
-    'Mathlib.Algebra.Group.Invertible.Defs': (theorems: 33, definitions: 1),
-    // 2 refused.
-    'Mathlib.Algebra.Group.Subsemigroup.Defs': (theorems: 76, definitions: 2),
+    'Mathlib.Algebra.Group.Invertible.Defs': (theorems: 33, definitions: 2),
+    // None refused. 76 before 0.162.0.
+    'Mathlib.Algebra.Group.Subsemigroup.Defs': (theorems: 78, definitions: 2),
     // 3 refused.
     'Mathlib.Algebra.Lie.Nilpotent': (theorems: 88, definitions: 7),
     // 3 refused.

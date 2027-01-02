@@ -62,10 +62,10 @@ void main() {
       definitions: 2,
     ),
     'Mathlib.CategoryTheory.Adjunction.Mates': (theorems: 42, definitions: 1),
-    // 13 refused. 21 before 0.149.0, 22 before 0.150.0, 27 before 0.154.0,
+    // 8 refused. 21 before 0.149.0, 22 before 0.150.0, 27 before 0.154.0,
     // without natural transformations as the arrows of `Cat`'s arrows. 59
-    // before 0.160.0.
-    'Mathlib.CategoryTheory.Category.Cat': (theorems: 62, definitions: 4),
+    // before 0.160.0, 62 before 0.162.0.
+    'Mathlib.CategoryTheory.Category.Cat': (theorems: 67, definitions: 4),
     // None refused. 48 before 0.149.0.
     'Mathlib.CategoryTheory.Filtered.Final': (theorems: 49, definitions: 0),
     'Mathlib.CategoryTheory.Limits.Preserves.Basic': (

@@ -31,9 +31,9 @@ void main() {
       theorems: 45,
       definitions: 0,
     ),
-    // 19 refused.
+    // 10 refused. 18 before 0.162.0.
     'Mathlib.Topology.ContinuousMap.StoneWeierstrass': (
-      theorems: 18,
+      theorems: 26,
       definitions: 0,
     ),
     // 2 refused.
@@ -51,7 +51,7 @@ void main() {
     'Mathlib.Topology.Semicontinuity.Basic': (theorems: 192, definitions: 0),
     'Mathlib.Topology.Semicontinuity.Defs': (theorems: 191, definitions: 4),
     'Mathlib.Topology.UniformSpace.Completion': (theorems: 62, definitions: 5),
-    // 1 refused.
-    'Mathlib.Topology.UniformSpace.Equiv': (theorems: 75, definitions: 7),
+    // None refused. 75 before 0.162.0.
+    'Mathlib.Topology.UniformSpace.Equiv': (theorems: 76, definitions: 7),
   });
 }

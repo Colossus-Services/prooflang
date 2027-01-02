@@ -41,9 +41,9 @@ void main() {
       theorems: 25,
       definitions: 0,
     ),
-    // 1 refused.
+    // None refused. 40 before 0.162.0.
     'Mathlib.RingTheory.NonUnitalSubsemiring.Defs': (
-      theorems: 40,
+      theorems: 41,
       definitions: 0,
     ),
     // 4 refused. 64 before 0.154.0.

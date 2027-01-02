@@ -20,8 +20,8 @@ void main() {
     'Mathlib.Algebra.Exact.Basic': (theorems: 67, definitions: 2),
     // 1 refused.
     'Mathlib.Algebra.Lie.OfAssociative': (theorems: 41, definitions: 1),
-    // 1 refused.
-    'Mathlib.Algebra.Module.FinitePresentation': (theorems: 35, definitions: 0),
+    // None refused. 35 before 0.162.0.
+    'Mathlib.Algebra.Module.FinitePresentation': (theorems: 36, definitions: 0),
     // 5 refused. 69 before 0.152.0.
     'Mathlib.Algebra.Module.Presentation.Basic': (theorems: 72, definitions: 3),
     'Mathlib.Algebra.Module.Torsion.Free': (theorems: 37, definitions: 0),
@@ -30,8 +30,8 @@ void main() {
     'Mathlib.FieldTheory.IsAlgClosed.Basic': (theorems: 53, definitions: 1),
     // None refused. 155 before 0.158.0.
     'Mathlib.GroupTheory.Complement': (theorems: 157, definitions: 5),
-    // 4 refused.
-    'Mathlib.GroupTheory.Finiteness': (theorems: 168, definitions: 0),
+    // None refused. 168 before 0.162.0.
+    'Mathlib.GroupTheory.Finiteness': (theorems: 172, definitions: 0),
     'Mathlib.GroupTheory.GroupAction.SubMulAction': (
       theorems: 102,
       definitions: 2,

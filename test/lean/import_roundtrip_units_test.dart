@@ -37,8 +37,8 @@ void main() {
       theorems: 44,
       definitions: 0,
     ),
-    // 1 refused.
-    'Mathlib.Algebra.Order.CompleteField': (theorems: 25, definitions: 2),
+    // None refused. 25 before 0.162.0.
+    'Mathlib.Algebra.Order.CompleteField': (theorems: 26, definitions: 2),
     // None refused.
     'Mathlib.Algebra.Star.Conjneg': (theorems: 24, definitions: 2),
     // None refused.

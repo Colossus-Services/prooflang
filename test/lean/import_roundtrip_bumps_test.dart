@@ -37,9 +37,9 @@ void main() {
       theorems: 23,
       definitions: 1,
     ),
-    // 4 refused.
+    // 3 refused. 53 before 0.162.0.
     'Mathlib.Analysis.Normed.Unbundled.RingSeminorm': (
-      theorems: 53,
+      theorems: 54,
       definitions: 0,
     ),
     // None refused.

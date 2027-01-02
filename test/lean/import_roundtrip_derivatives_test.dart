@@ -22,9 +22,9 @@ void main() {
       definitions: 4,
     ),
     'Mathlib.Analysis.Normed.Lp.PiLp': (theorems: 134, definitions: 6),
-    // 8 refused. 127 before 0.148.0.
+    // 6 refused. 127 before 0.148.0, 130 before 0.162.0.
     'Mathlib.Analysis.InnerProductSpace.Adjoint': (
-      theorems: 130,
+      theorems: 132,
       definitions: 0,
     ),
     'Mathlib.Analysis.Convex.Between': (theorems: 164, definitions: 3),

@@ -87,9 +87,9 @@ void main() {
       theorems: 35,
       definitions: 1,
     ),
-    // 6 refused.
+    // None refused. 38 before 0.162.0.
     'Mathlib.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Abs': (
-      theorems: 38,
+      theorems: 43,
       definitions: 0,
     ),
     'Mathlib.Analysis.SpecialFunctions.RegularizedHypergeometric': (

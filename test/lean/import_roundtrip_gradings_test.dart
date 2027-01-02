@@ -26,7 +26,7 @@ void main() {
     'Mathlib.Algebra.CharP.Two': (theorems: 38, definitions: 0),
     'Mathlib.Algebra.DirectSum.Internal': (theorems: 37, definitions: 0),
     // 6 refused.
-    'Mathlib.Algebra.GradedMonoid': (theorems: 51, definitions: 6),
+    'Mathlib.Algebra.GradedMonoid': (theorems: 51, definitions: 7),
     'Mathlib.Algebra.Group.Submonoid.MulOpposite': (
       theorems: 96,
       definitions: 2,
@@ -39,9 +39,9 @@ void main() {
       theorems: 49,
       definitions: 0,
     ),
-    // 3 refused.
+    // None refused. 1 before 0.162.0.
     'Mathlib.Algebra.Homology.Factorizations.CM5a': (
-      theorems: 1,
+      theorems: 4,
       definitions: 0,
     ),
     'Mathlib.Algebra.Lie.IdealOperations': (theorems: 35, definitions: 1),

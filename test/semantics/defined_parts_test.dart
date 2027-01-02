@@ -86,6 +86,27 @@ extern Preimage({X: Space}, {Y: Space}, f: Hom(X, Y)) → Functor(Opens(Points(Y
       },
     );
 
+    test('that is the whole space has every point (0.162.0)', () {
+      const whole =
+          '${opens}extern class HasTop(α: Type) → Type = Top from '
+          'Mathlib.Order.Notation\n\n'
+          'extern Whole({α: Type}, self: HasTop(α)) → α = Top.top from '
+          'Mathlib.Order.Notation\n\n';
+      const params = '$space, t: HasTop(Set(X)), P: Prop → Type';
+      const all = 'P(x ∈ Whole{α := Opens(X)})';
+      expectMeets(whole, params, all, 'P(true)');
+      expectMeets(whole, params, all, 'P(false)', meets: false);
+      expectMeets(whole, params, 'P(x ∈ Open(s, h))', 'P(true)', meets: false);
+      // Not where another `⊤` of the open sets may be meant.
+      expectMeets(
+        whole,
+        '$space, o: HasTop(Opens(X)), P: Prop → Type',
+        all,
+        'P(true)',
+        meets: false,
+      );
+    });
+
     test('has the preimage under a composition of a preimage', () {
       const params =
           'X: Space, Y: Space, Z: Space, f: Hom(X, Y), g: Hom(Y, Z), '

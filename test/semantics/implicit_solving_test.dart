@@ -196,6 +196,28 @@ void main() {
       expect(leanOf(c, 'A.B'), contains('_root_.twice 3 = _root_.twice 3'));
     });
 
+    test("a Lean constant that the module's own name makes one of its "
+        'declarations is qualified (0.162.0)', () {
+      // Module `A.Pi` inside `namespace A.Pi`: Lean's `Pi.twice` would be
+      // `A.Pi.twice`. Not `Pi.thrice`, which the module does not declare.
+      final c = compileSources({
+        'proj/A/Pi.prooflang':
+            'module A.Pi\n'
+            'extern Twice(n ∈ ℕ) → ℕ = Pi.twice\n'
+            '\n'
+            'extern Thrice(n ∈ ℕ) → ℕ = Pi.thrice\n'
+            '\n'
+            'definition twice(n ∈ ℕ) → ℕ: n + n\n'
+            '\n'
+            'theorem t: Twice(3) = Thrice(twice(2))\n',
+      }, project: true);
+      expectClean(c);
+      expect(
+        leanOf(c, 'A.Pi'),
+        contains('_root_.Pi.twice 3 = Pi.thrice (A.Pi.twice 2)'),
+      );
+    });
+
     test('a Lean constant named as a declaration of the module is '
         'qualified', () {
       // Inside the module's namespace, `twice` would be `M.twice`.

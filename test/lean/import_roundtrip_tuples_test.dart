@@ -28,7 +28,7 @@ void main() {
     // 5 refused. 38 before 0.155.0.
     'Mathlib.Data.Nat.Init': (theorems: 43, definitions: 2),
     'Mathlib.Data.PNat.Prime': (theorems: 47, definitions: 3),
-    'Mathlib.Data.Rat.Defs': (theorems: 51, definitions: 0),
+    'Mathlib.Data.Rat.Defs': (theorems: 51, definitions: 1),
     'Mathlib.Data.Seq.Defs': (theorems: 58, definitions: 19),
     'Mathlib.Data.Set.Sigma': (theorems: 56, definitions: 1),
     // 3 refused.

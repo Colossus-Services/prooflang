@@ -34,8 +34,8 @@ void main() {
       theorems: 53,
       definitions: 1,
     ),
-    // 2 refused.
-    'Mathlib.Geometry.Euclidean.Projection': (theorems: 68, definitions: 1),
+    // 1 refused. 68 before 0.162.0.
+    'Mathlib.Geometry.Euclidean.Projection': (theorems: 69, definitions: 1),
     'Mathlib.LinearAlgebra.AffineSpace.Combination': (
       theorems: 89,
       definitions: 2,

@@ -22,8 +22,8 @@ void main() {
     'Mathlib.Data.List.Permutation': (theorems: 53, definitions: 0),
     'Mathlib.Data.Nat.Digits.Defs': (theorems: 61, definitions: 1),
     'Mathlib.Data.Nat.Nth': (theorems: 78, definitions: 1),
-    // 9 refused.
-    'Mathlib.Data.Num.ZNum': (theorems: 74, definitions: 0),
+    // None refused. 74 before 0.162.0, without casts into it.
+    'Mathlib.Data.Num.ZNum': (theorems: 83, definitions: 0),
     'Mathlib.Data.Ordmap.Invariants': (theorems: 113, definitions: 7),
     'Mathlib.Data.Seq.Computation': (theorems: 141, definitions: 11),
     'Mathlib.Data.Set.Sups': (theorems: 80, definitions: 0),

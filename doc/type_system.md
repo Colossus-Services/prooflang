@@ -88,7 +88,9 @@ over metavariables. That is enough for what the surface syntax needs:
   or a family's (`[∀ i, Ring (π i)]`); a function type by its codomain, a
   square matrix by its entries, with a zero for them and decidable equality
   of its indices; since 0.138.0 a polynomial, from ℤ by a `Ring` of its
-  coefficients, and `WithBot` and `WithTop` by their argument, from ℕ alone.
+  coefficients, and `WithBot` and `WithTop` by their argument, from ℕ alone; since
+  0.162.0 polynomials of many variables and monoid algebras, the latter by a class
+  of their exponents too, and quaternions by a `Ring` of their parts.
   A declared `coercion f` between the two types comes first.
   Anything else is a type mismatch, whose hint gives the cast where there is
   one. In the generated Lean, an operand whose text does not tell its type
@@ -388,7 +390,19 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     on, a complex of one object, and comma categories with properties of their
     arrows, moved along a transformation. A line may ask for Mathlib's own instance:
     it does not apply at a local one. Since 0.161.0 homology data carried along a
-    functor and functors out of a sum or a join, above, are lines of it too.
+    functor and functors out of a sum or a join, above, are lines of it too. Since
+    0.162.0 so are a map of monoids restricted to a submonoid, at an element, and
+    the objects whole that Mathlib's chosen pullbacks give.
+  - (Since 0.162.0) *One instance, by two ways*: two projections by the parents of
+    classes, from one local instance or one member of a family of them, to one class
+    at one type are equal: a semiring's zero as its additive monoid's and as its
+    `MulZeroClass`'s. Not from a structure that is no class, whose `toX` may convert
+    it.
+  - (Since 0.162.0) *Arithmetic at an instance*: `HMul.hMul` at a local instance's
+    `Mul` is `a * b`, and so for `+`, `-` and `/`, as `le{i}(a, b)` is `a ≤ b`:
+    only while no other local instance may provide the operator.
+  - (Since 0.162.0) *Every point of a space* is in the open set `⊤`: `x ∈ ⊤` is
+    `True`.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

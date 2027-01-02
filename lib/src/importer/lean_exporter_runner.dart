@@ -38,12 +38,7 @@ Future<LeanExport> runLeanExporter({
   CompiledScripts? compiled,
   String? leanPath,
 }) async {
-  final script = await Isolate.resolvePackageUri(
-    Uri.parse('package:prooflang/src/importer/ProofLangExport.lean'),
-  );
-  if (script == null) {
-    throw LeanExportError('cannot locate ProofLangExport.lean in the package');
-  }
+  final script = await _exporterScript();
   // The output goes through a file: Lean's messages have standard output.
   final folder = Directory.systemTemp.createTempSync('prooflang_export_');
   try {
@@ -52,11 +47,9 @@ Future<LeanExport> runLeanExporter({
     final path = leanPath ?? await leanPathOfWorkspace(workspace, launcher);
     _succeeded(
       await runLeanScript(
-        script: script.toFilePath(),
+        script: script,
         modules: [module],
-        call:
-            'ProofLangExport.exportTo (← Lean.getEnv) '
-            '${jsonEncode(output.path)} ${leanStrings(arguments)}',
+        calls: [_exportCall(output.path, arguments)],
         mainArguments: [output.path, ...arguments],
         leanPath: path,
         workingDirectory: workspace,
@@ -67,15 +60,90 @@ Future<LeanExport> runLeanExporter({
     if (!output.existsSync()) {
       throw LeanExportError('the Lean exporter wrote no JSON');
     }
-    return LeanExport.fromJson(
-      jsonDecode(output.readAsStringSync()) as Map<String, Object?>,
-    );
+    return readLeanExport(output.path);
   } on ProcessException catch (e) {
     throw _notFound(e);
   } finally {
     folder.deleteSync(recursive: true);
   }
 }
+
+/// Exports every declaration of each of [modules] from one Lean process (since
+/// 0.162.0), which loads what they import once, where a process each loads it
+/// again: most of the time a small module takes. Each is written to a file of its
+/// own in [folder]; those written are returned, by module, for [readLeanExport].
+///
+/// What is written is what [runLeanExporter] reads: nothing of it depends on the
+/// other modules loaded. One that is missing could not be exported so, alone or
+/// for another of them, as where two declare one name: it is left to
+/// [runLeanExporter], which says why it fails if it does.
+Future<Map<String, String>> exportLeanModules({
+  required String workspace,
+  required List<String> modules,
+  required String folder,
+  required String leanPath,
+  LeanLauncher launcher = const LeanLauncher(),
+  CompiledScripts? compiled,
+}) async {
+  final written = {for (final m in modules) m: p.join(folder, '$m.json')};
+  final ProcessResult result;
+  try {
+    result = await runLeanScript(
+      script: await _exporterScript(),
+      modules: modules,
+      calls: [
+        for (final MapEntry(key: module, value: file) in written.entries)
+          _exportCall(file, ['--values', module, '--all']),
+      ],
+      mainArguments: null,
+      leanPath: leanPath,
+      workingDirectory: workspace,
+      launcher: launcher,
+      compiled: compiled,
+    );
+  } on ProcessException catch (e) {
+    throw _notFound(e);
+  }
+  return {
+    for (final MapEntry(key: module, value: file) in written.entries)
+      if (File(file).existsSync() &&
+          (result.exitCode == 0 || _isWholeJson(file)))
+        module: file,
+  };
+}
+
+/// Whether [file] has a whole JSON value: Lean may have been stopped as it wrote.
+/// For [exportLeanModules], when Lean fails.
+bool _isWholeJson(String file) {
+  try {
+    jsonDecode(File(file).readAsStringSync());
+    return true;
+  } on FormatException {
+    return false;
+  }
+}
+
+/// What the exporter wrote to [file].
+LeanExport readLeanExport(String file) => LeanExport.fromJson(
+  jsonDecode(File(file).readAsStringSync()) as Map<String, Object?>,
+);
+
+/// The path of `ProofLangExport.lean`, or a [LeanExportError].
+Future<String> _exporterScript() async {
+  final script = await Isolate.resolvePackageUri(
+    Uri.parse('package:prooflang/src/importer/ProofLangExport.lean'),
+  );
+  if (script == null) {
+    throw LeanExportError('cannot locate ProofLangExport.lean in the package');
+  }
+  return script.toFilePath();
+}
+
+/// The Lean command that exports to [file] what [arguments] say. For
+/// [runLeanScript].
+String _exportCall(String file, List<String> arguments) =>
+    'ProofLangExport.exportTo (← Lean.getEnv) '
+    '${jsonEncode(file)} ${leanStrings(arguments)}';
 
 /// The `LEAN_PATH` of each workspace asked about, by its path (since 0.161.0):
 /// Lake takes as long to tell it as Lean to export a small module, and it does

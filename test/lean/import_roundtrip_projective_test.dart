@@ -80,7 +80,7 @@ void main() {
     // 32 refused. 47 before 0.155.0, 48 before 0.158.0, 68 before 0.159.0.
     'Mathlib.AlgebraicGeometry.Pullbacks': (theorems: 71, definitions: 0),
     // 18 refused. 28 before 0.155.0.
-    'Mathlib.AlgebraicGeometry.StructureSheaf': (theorems: 34, definitions: 1),
+    'Mathlib.AlgebraicGeometry.StructureSheaf': (theorems: 34, definitions: 2),
     // 6 refused.
     'Mathlib.CategoryTheory.Limits.Shapes.Biproducts': (
       theorems: 162,
@@ -95,9 +95,9 @@ void main() {
       theorems: 58,
       definitions: 0,
     ),
-    // 5 refused.
+    // 4 refused. 72 before 0.162.0.
     'Mathlib.CategoryTheory.MorphismProperty.Representable': (
-      theorems: 72,
+      theorems: 73,
       definitions: 11,
     ),
   });

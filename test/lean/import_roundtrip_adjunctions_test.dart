@@ -22,15 +22,15 @@ void main() {
       theorems: 116,
       definitions: 3,
     ),
-    // 7 refused.
-    'Mathlib.FieldTheory.LinearDisjoint': (theorems: 61, definitions: 0),
+    // 6 refused. 61 before 0.162.0.
+    'Mathlib.FieldTheory.LinearDisjoint': (theorems: 62, definitions: 0),
     'Mathlib.FieldTheory.Normal.Closure': (theorems: 33, definitions: 0),
     'Mathlib.FieldTheory.SeparableClosure': (theorems: 56, definitions: 0),
     'Mathlib.FieldTheory.SeparableDegree': (theorems: 77, definitions: 1),
     'Mathlib.NumberTheory.Cyclotomic.Basic': (theorems: 64, definitions: 0),
-    // 1 refused.
+    // None refused. 43 before 0.162.0.
     'Mathlib.NumberTheory.LSeries.AbstractFuncEq': (
-      theorems: 43,
+      theorems: 44,
       definitions: 4,
     ),
     // 3 refused.

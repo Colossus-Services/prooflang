@@ -27,8 +27,8 @@ void main() {
       theorems: 32,
       definitions: 1,
     ),
-    // 4 refused. 26 before 0.159.0.
-    'Mathlib.Geometry.Euclidean.Altitude': (theorems: 30, definitions: 2),
+    // 1 refused. 26 before 0.159.0, 30 before 0.162.0.
+    'Mathlib.Geometry.Euclidean.Altitude': (theorems: 33, definitions: 2),
     'Mathlib.Geometry.Euclidean.Angle.Oriented.Affine': (
       theorems: 120,
       definitions: 1,

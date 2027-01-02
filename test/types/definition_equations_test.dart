@@ -138,6 +138,66 @@ void main() {
     expect(reading().reduct(degree(hole)), isNull);
   });
 
+  test("the functor of Cat's identity, with no identity functor to write it "
+      'by (0.162.0)', () {
+    const ct = 'CategoryTheory';
+    final cat = constant('$ct.Cat');
+    IrTerm toFunctor(IrTerm arrow) =>
+        app('$ct.Cat.Hom.toFunctor', [f, g, arrow]);
+    final identity = toFunctor(app('$ct.CategoryStruct.id', [cat, hole, f]));
+    final composed = toFunctor(
+      app('$ct.CategoryStruct.comp', [
+        cat,
+        hole,
+        f,
+        const IrFVar(7, 'b'),
+        g,
+        const IrFVar(8, 'F'),
+        const IrFVar(9, 'G'),
+      ]),
+    );
+    IrTerm at(IrTerm by, IrTerm object) =>
+        app('$functor.obj', [hole, hole, hole, hole, by, object]);
+    DefinitionEquations asking({required bool cats}) => DefinitionEquations(
+      leanNameOf: (ref) => ref.name,
+      siblingNamed: (beside, lean) => switch (lean) {
+        '$functor.id' || '$functor.comp' => null,
+        _ => ConstRef(beside.module, lean),
+      },
+      whnf: (t) => t,
+      isInstance: (instance, type, name) => cats && type == cat,
+    );
+    final reader = asking(cats: true);
+    expect(reader.reduct(identity), isNull);
+    expect(reader.reduct(at(identity, x)), x);
+    expect(
+      reader.reduct(
+        app('$functor.map', [hole, hole, hole, hole, identity, x, x, g]),
+      ),
+      g,
+    );
+    expect(
+      reader.reduct(at(composed, x)),
+      at(
+        app('$ct.Cat.Hom.toFunctor', [
+          const IrFVar(7, 'b'),
+          g,
+          const IrFVar(9, 'G'),
+        ]),
+        at(
+          app('$ct.Cat.Hom.toFunctor', [
+            f,
+            const IrFVar(7, 'b'),
+            const IrFVar(8, 'F'),
+          ]),
+          x,
+        ),
+      ),
+    );
+    // Of another category's identity it says nothing.
+    expect(asking(cats: false).reduct(at(identity, x)), isNull);
+  });
+
   test('every equation is well formed, and no two begin alike', () {
     for (final source in definitionEquations) {
       expect(() => DefinitionEquation.parse(source), returnsNormally);

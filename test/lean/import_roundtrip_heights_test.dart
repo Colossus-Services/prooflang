@@ -31,8 +31,8 @@ void main() {
     'Mathlib.RingTheory.Filtration': (theorems: 43, definitions: 0),
     // 2 refused. 36 before 0.154.0.
     'Mathlib.RingTheory.GradedAlgebra.RingHom': (theorems: 42, definitions: 3),
-    // 1 refused. 48 before 0.159.0.
-    'Mathlib.RingTheory.Ideal.Height': (theorems: 49, definitions: 0),
+    // None refused. 48 before 0.159.0, 49 before 0.162.0.
+    'Mathlib.RingTheory.Ideal.Height': (theorems: 50, definitions: 0),
     'Mathlib.RingTheory.Idempotents': (theorems: 60, definitions: 0),
     'Mathlib.RingTheory.IntegralClosure.IsIntegralClosure.Basic': (
       theorems: 87,

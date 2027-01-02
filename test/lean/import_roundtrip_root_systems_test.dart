@@ -19,9 +19,9 @@ void main() {
     'Mathlib.Algebra.Lie.Extension': (theorems: 33, definitions: 1),
     // 1 refused.
     'Mathlib.Algebra.Lie.Weights.Cartan': (theorems: 23, definitions: 0),
-    // 18 refused.
+    // None refused. 1 before 0.162.0.
     'Mathlib.Analysis.CStarAlgebra.Module.Constructions': (
-      theorems: 1,
+      theorems: 16,
       definitions: 0,
     ),
     // None refused.

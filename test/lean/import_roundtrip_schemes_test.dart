@@ -31,8 +31,8 @@ void main() {
       theorems: 32,
       definitions: 2,
     ),
-    // 1 refused. 31 before 0.152.0.
-    'Mathlib.RingTheory.FinitePresentation': (theorems: 32, definitions: 2),
+    // None refused. 31 before 0.152.0, 32 before 0.162.0.
+    'Mathlib.RingTheory.FinitePresentation': (theorems: 33, definitions: 2),
     // None refused. 66 before 0.151.0.
     'Mathlib.RingTheory.GradedAlgebra.Homogeneous.Ideal': (
       theorems: 71,

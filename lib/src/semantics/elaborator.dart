@@ -683,6 +683,11 @@ final class _ModuleElaborator {
       // 0.144.0).
       categoryCompetes: _categoryCompetes,
       searchAgrees: _searchAgrees,
+      // Two ways up one instance's parents give one instance (since 0.162.0).
+      isLocalInstance: (local) => switch (_localType(local.id)) {
+        final type? => _isClassApp(type),
+        null => false,
+      },
     );
     _locals.clear();
     _localTypesCache.clear();
@@ -4671,6 +4676,32 @@ final class _ModuleElaborator {
     'LT': {'LT', 'Preorder', 'PartialOrder', 'LinearOrder'},
     'Min': {'Min', 'LinearOrder'},
     'Max': {'Max', 'LinearOrder'},
+    // Arithmetic (since 0.162.0), as the importer's `_operatorClassProviders`.
+    'Add': _additiveProviders,
+    'Sub': _additiveProviders,
+    'Mul': _multiplicativeProviders,
+    'Div': _multiplicativeProviders,
+  };
+
+  /// The prelude classes that may provide `+` and `-`, and those that may
+  /// provide `*` and `/`. For [_operatorProviders].
+  static const _additiveProviders = {
+    'AddMonoid',
+    'AddCommMonoid',
+    'AddGroup',
+    'AddCommGroup',
+    'Ring',
+    'CommRing',
+    'Field',
+  };
+  static const _multiplicativeProviders = {
+    'Monoid',
+    'CommMonoid',
+    'Group',
+    'CommGroup',
+    'Ring',
+    'CommRing',
+    'Field',
   };
 
   /// Whether a local instance other than [root] may provide
@@ -4876,8 +4907,14 @@ final class _ModuleElaborator {
               false,
         null =>
           !_operatorFreeClasses.contains(env.leanName(instanceClass)) &&
+              (_arithmeticClasses.contains(operatorClass) ||
+                  !_orderFreeClasses.contains(env.leanName(instanceClass))) &&
               !_isPropositionClass(instanceClass),
       };
+
+  /// The classes of arithmetic's operators (since 0.162.0), by Lean name, which
+  /// an algebraic class provides. For [_mayProvide].
+  static const _arithmeticClasses = {'Add', 'Sub', 'Mul', 'Div'};
 
   /// The local instances from which one of [operatorClass] at [carrier] may
   /// be built (since 0.130.0): those at a type [carrier] is made of (`LE(α)`,
@@ -4990,8 +5027,13 @@ final class _ModuleElaborator {
     'DecidableEq',
     'TopologicalSpace',
     'Fintype',
-    // The algebraic classes with no order (since 0.153.0): `[NonAssocRing R]
-    // [LinearOrder R]`, where `<` is the linear order's.
+  };
+
+  /// The algebraic classes with no order (since 0.153.0): `[NonAssocRing R]
+  /// [LinearOrder R]`, where `<` is the linear order's. They provide arithmetic
+  /// ([_arithmeticClasses]), so beside its operators any of them competes. For
+  /// [_mayProvide].
+  static const _orderFreeClasses = {
     'AddMonoid',
     'AddCommMonoid',
     'AddGroup',
@@ -5715,10 +5757,28 @@ final class _ModuleElaborator {
     }
     // A polynomial's coefficients are a semiring by its own argument, which
     // for a cast from ℤ must be their ring's.
-    if (NumberCasts.isAlgebra(lean)) {
-      return args.length == 2 &&
-          (!fromInteger ||
-              found(args[0], ring: true) && _isRingsSemiring(args[1], args[0]));
+    if (NumberCasts.algebra(lean) case (
+      :final coefficients,
+      :final arguments,
+    )) {
+      if (args.length != arguments) return false;
+      if (NumberCasts.exponents(lean) case final classes?
+          when !_hasLocalInstance(args[1], classes)) {
+        return false;
+      }
+      return !fromInteger ||
+          found(args[coefficients], ring: true) &&
+              _isRingsSemiring(args.last, args[coefficients]);
+    }
+    // A quaternion's, from ℕ too, by the ring its parts are of.
+    if (NumberCasts.isOverRing(lean)) {
+      return args.isNotEmpty &&
+          _findNumberCast(
+            args[0],
+            fromInteger: true,
+            depth: depth + 1,
+            needsRing: true,
+          );
     }
     return NumberCasts.isCastType(lean, fromInteger: fromInteger);
   }

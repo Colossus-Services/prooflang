@@ -2,10 +2,10 @@
 // This code is governed by the Apache License, Version 2.0.
 // Please refer to the LICENSE and AUTHORS files for details.
 
-import 'dart:collection';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
@@ -41,6 +41,10 @@ final class ModuleImportRequest {
   final LeanLauncher launcher;
   final CompiledScripts? compiled;
 
+  /// The file with what Lean exported of the module (since 0.162.0), or null when
+  /// that is still to do.
+  final String? exported;
+
   const ModuleImportRequest({
     required this.leanModule,
     required this.module,
@@ -50,7 +54,21 @@ final class ModuleImportRequest {
     required this.launcher,
     this.leanPath,
     this.compiled,
+    this.exported,
   });
+
+  /// This, with what Lean exported in the file [exported], if anywhere.
+  ModuleImportRequest withExported(String? exported) => ModuleImportRequest(
+    leanModule: leanModule,
+    module: module,
+    declarations: declarations,
+    output: output,
+    workspace: workspace,
+    launcher: launcher,
+    leanPath: leanPath,
+    compiled: compiled,
+    exported: exported,
+  );
 
   /// Whether the whole module is imported: what does not read back is then left
   /// out, not an error.
@@ -72,16 +90,19 @@ Future<ModuleImportResult> importLeanModule(ModuleImportRequest request) async {
   ImportedModule imported;
   final LeanExport export;
   try {
-    export = await runLeanExporter(
-      workspace: request.workspace,
-      module: request.leanModule,
-      declarations: request.declarations,
-      // Definition bodies, so definitions import as definitions.
-      values: true,
-      launcher: request.launcher,
-      compiled: request.compiled,
-      leanPath: request.leanPath,
-    );
+    final exported = request.exported;
+    export = exported != null
+        ? readLeanExport(exported)
+        : await runLeanExporter(
+            workspace: request.workspace,
+            module: request.leanModule,
+            declarations: request.declarations,
+            // Definition bodies, so definitions import as definitions.
+            values: true,
+            launcher: request.launcher,
+            compiled: request.compiled,
+            leanPath: request.leanPath,
+          );
     imported = LeanToIr(export, module: request.module).convert();
   } on LeanExportError catch (e) {
     err.writeln('prooflang: $e');
@@ -155,37 +176,115 @@ Future<ModuleImportResult> importLeanModule(ModuleImportRequest request) async {
   return result(ok: true);
 }
 
-/// Imports many modules in one run (since 0.161.0), [jobs] at a time, each in an
-/// isolate of its own, which shares the program's compiled code with the others.
-/// [done] is given each as it ends, in that order; one that fails stops no other.
-/// Each has its own Lean process, as alone: what Lean says of a module may depend
-/// on what else its environment holds.
+/// Exports the modules of [group] to files in [folder], from one Lean process, and
+/// gives the file of each it could, by its Lean name. For [importLeanModules].
+typedef GroupExporter = Future<Map<String, String>> Function(
+  List<ModuleImportRequest> group,
+  String folder,
+);
+
+/// Imports many whole modules in one run (since 0.161.0), [jobs] at a time, each
+/// in an isolate of its own, which shares the program's compiled code with the
+/// others. [done] is given each as it ends, in that order; one that fails stops
+/// no other.
 ///
-/// [run] imports one, for the tests.
+/// Lean exports them [groupSize] to a process (since 0.162.0), one process at a
+/// time, as it takes 3 GB and more, and one group ahead of what is imported. A
+/// module its group's process did not export has one of its own.
+///
+/// [run] imports one and [exportGroup] exports a group, for the tests.
 Future<void> importLeanModules(
   List<ModuleImportRequest> requests, {
   required int jobs,
   required void Function(ModuleImportRequest request, ModuleImportResult result)
   done,
+  int groupSize = 32,
   Future<ModuleImportResult> Function(ModuleImportRequest request) run =
       _importInIsolate,
+  GroupExporter exportGroup = _exportInOneProcess,
 }) async {
-  final waiting = Queue.of(requests);
-  Future<void> worker() async {
-    while (waiting.isNotEmpty) {
-      final request = waiting.removeFirst();
-      ModuleImportResult result;
-      try {
-        result = await run(request);
-      } on Object catch (e) {
-        // An error of ProofLang's own, in one module: the others go on.
-        result = (ok: false, out: '', err: 'prooflang: internal error: $e\n');
+  final folder = Directory.systemTemp.createTempSync('prooflang_exports_');
+  try {
+    final exports = _GroupedExports(
+      requests.slices(groupSize).toList(),
+      folder.path,
+      exportGroup,
+    );
+    var next = 0;
+    Future<void> worker() async {
+      while (next < requests.length) {
+        final at = next++;
+        final request = requests[at];
+        final exported = await exports.fileOf(at ~/ groupSize, request);
+        ModuleImportResult result;
+        try {
+          result = await run(request.withExported(exported));
+        } on Object catch (e) {
+          // An error of ProofLang's own, in one module: the others go on.
+          result = (ok: false, out: '', err: 'prooflang: internal error: $e\n');
+        }
+        if (exported != null) File(exported).deleteSync();
+        done(request, result);
       }
-      done(request, result);
     }
+
+    await Future.wait([for (var i = 0; i < jobs; i++) worker()]);
+  } finally {
+    folder.deleteSync(recursive: true);
+  }
+}
+
+/// What Lean exports of groups of modules, a group at a time and in order, each
+/// when it is first asked for or the one before it is. For [importLeanModules].
+final class _GroupedExports {
+  final List<List<ModuleImportRequest>> groups;
+  final String folder;
+  final GroupExporter exportGroup;
+
+  /// What each group asked for so far exported, by module.
+  final _exportsCache = <Future<Map<String, String>>>[];
+
+  _GroupedExports(this.groups, this.folder, this.exportGroup);
+
+  /// The file with what was exported of [request], of the group [index], or null
+  /// where that group's process did not export it.
+  Future<String?> fileOf(int index, ModuleImportRequest request) async {
+    // The next group too, for Lean to export while this one is imported.
+    while (_exportsCache.length < groups.length &&
+        _exportsCache.length <= index + 1) {
+      _exportsCache.add(_export(_exportsCache.length));
+    }
+    return (await _exportsCache[index])[request.leanModule];
   }
 
-  await Future.wait([for (var i = 0; i < jobs; i++) worker()]);
+  /// Exports the group [index] once the one before it is. A failure leaves every
+  /// module of it to a process of its own, which then says what is wrong.
+  Future<Map<String, String>> _export(int index) async {
+    if (index > 0) await _exportsCache[index - 1];
+    try {
+      return await exportGroup(groups[index], folder);
+    } on Object {
+      return const {};
+    }
+  }
+}
+
+/// [exportLeanModules] of [group], whose requests are of one workspace. For
+/// [importLeanModules].
+Future<Map<String, String>> _exportInOneProcess(
+  List<ModuleImportRequest> group,
+  String folder,
+) async {
+  final ModuleImportRequest(:workspace, :launcher, :compiled, :leanPath) =
+      group.first;
+  return exportLeanModules(
+    workspace: workspace,
+    modules: [for (final r in group) r.leanModule],
+    folder: folder,
+    leanPath: leanPath ?? await leanPathOfWorkspace(workspace, launcher),
+    launcher: launcher,
+    compiled: compiled,
+  );
 }
 
 /// [importLeanModule] in an isolate of its own. For [importLeanModules].

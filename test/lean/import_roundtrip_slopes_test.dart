@@ -21,9 +21,9 @@ void main() {
       theorems: 81,
       definitions: 0,
     ),
-    // 9 refused. 142 before 0.159.0.
+    // None refused. 142 before 0.159.0, 151 before 0.162.0.
     'Mathlib.Geometry.Euclidean.Incenter.Basic': (
-      theorems: 151,
+      theorems: 160,
       definitions: 9,
     ),
     // 1 refused.

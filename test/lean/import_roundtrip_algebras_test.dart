@@ -15,8 +15,8 @@ import 'roundtrip_suite.dart';
 /// polynomials, perfect fields and localized modules, added in 0.149.0.
 void main() {
   roundTripSuite(const {
-    // 1 refused.
-    'Mathlib.Algebra.Algebra.NonUnitalHom': (theorems: 54, definitions: 4),
+    // None refused. 54 before 0.162.0.
+    'Mathlib.Algebra.Algebra.NonUnitalHom': (theorems: 55, definitions: 4),
     // 1 refused.
     'Mathlib.Algebra.Algebra.Spectrum.Basic': (theorems: 66, definitions: 3),
     'Mathlib.Algebra.Algebra.Spectrum.Quasispectrum': (
@@ -27,14 +27,14 @@ void main() {
     'Mathlib.Algebra.Field.Subfield.Basic': (theorems: 83, definitions: 1),
     // 2 refused.
     'Mathlib.Algebra.Field.Subfield.Defs': (theorems: 52, definitions: 1),
-    // 2 refused.
-    'Mathlib.Algebra.Lie.Basic': (theorems: 157, definitions: 6),
+    // 1 refused. 157 before 0.162.0.
+    'Mathlib.Algebra.Lie.Basic': (theorems: 158, definitions: 6),
     'Mathlib.Algebra.Module.LocalizedModule.Basic': (
       theorems: 131,
       definitions: 2,
     ),
-    // 10 refused.
-    'Mathlib.Algebra.MonoidAlgebra.Defs': (theorems: 261, definitions: 17),
+    // None refused. 261 before 0.162.0, without casts into it.
+    'Mathlib.Algebra.MonoidAlgebra.Defs': (theorems: 271, definitions: 17),
     // 14 refused.
     'Mathlib.Algebra.MonoidAlgebra.Module': (theorems: 69, definitions: 6),
     'Mathlib.Algebra.MvPolynomial.Variables': (theorems: 37, definitions: 1),

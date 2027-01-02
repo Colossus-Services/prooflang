@@ -149,7 +149,29 @@ final List<String> definitionEquations = [
         ' ⇒ ($_functor.comp _ _ _ _ _ _ ($_ct.Cat.Hom.toFunctor ?A ?B ?F)'
         ' ($_ct.Cat.Hom.toFunctor ?B ?C ?G))',
     '($_ct.Cat.Hom.toFunctor ?A _ ($_ct.CategoryStruct.id _ [$instance] _))'
-        ' ⇒ ($_functor.id ($_ct.Bundled.α _ ?A) ($_ct.Cat.str ?A))',
+        // Its category, `Cat.str ?A`, is left: where that is declared it is no
+        // constant of another module (since 0.162.0).
+        ' ⇒ ($_functor.id ($_ct.Bundled.α _ ?A) _)',
+    // And what that functor does to an object and to an arrow (since 0.162.0),
+    // for a module that mentions neither the identity nor a composition.
+    for (final (made, object, arrow) in [
+      ('($_ct.CategoryStruct.id _ [$instance] _)', '?X', '?f'),
+      (
+        '($_ct.CategoryStruct.comp _ [$instance] ?A ?B ?C ?F ?G)',
+        '($_functor.obj _ _ _ _ ($_ct.Cat.Hom.toFunctor ?B ?C ?G)'
+            ' ($_functor.obj _ _ _ _ ($_ct.Cat.Hom.toFunctor ?A ?B ?F) ?X))',
+        '($_functor.map _ _ _ _ ($_ct.Cat.Hom.toFunctor ?B ?C ?G)'
+            ' ($_functor.obj _ _ _ _ ($_ct.Cat.Hom.toFunctor ?A ?B ?F) ?X)'
+            ' ($_functor.obj _ _ _ _ ($_ct.Cat.Hom.toFunctor ?A ?B ?F) ?Y)'
+            ' ($_functor.map _ _ _ _ ($_ct.Cat.Hom.toFunctor ?A ?B ?F)'
+            ' ?X ?Y ?f))',
+      ),
+    ]) ...[
+      '($_functor.obj _ _ _ _ ($_ct.Cat.Hom.toFunctor _ _ $made) ?X)'
+          ' ⇒ $object',
+      '($_functor.map _ _ _ _ ($_ct.Cat.Hom.toFunctor _ _ $made) ?X ?Y ?f)'
+          ' ⇒ $arrow',
+    ],
   ],
   // A formal coproduct: its arrows, and what one object alone is of.
   '(Quiver.Hom ($_formal ?C) [$_ct.CategoryStruct.toQuiver ($_formal ?C)'
@@ -182,6 +204,49 @@ final List<String> definitionEquations = [
     '($_ct.Comma.left ${_any(8)} ($_functor.obj _ _ _ _'
         ' ($_chosen.pullback _ _ _ _ _ ($_chosen.$choice)) ?Z)) ⇒ '
         '${_cartesian(object)}',
+  // And that object whole, with its arrow (since 0.162.0), where the module has
+  // what it is written by: `Z.hom ≫ f⁻¹`, `Z.hom ▷ Y`, `X ◁ Z.hom` and the
+  // second projection of `Z ⊗ X`.
+  for (final (choice, base, over, source, arrow) in [
+    for (final (name, from, to, back) in [
+      ('iso', '?X', '?Y', 'inv'),
+      ('isoInv', '?Y', '?X', 'hom'),
+    ])
+      (
+        '$name ?C ?c ?Y ?X ?f',
+        from,
+        to,
+        '?Z',
+        '$_ct.CategoryStruct.comp ?C [$_ct.Category.toCategoryStruct ?C ?c]'
+            ' ?Z $from $to ?h ($_ct.Iso.$back ?C ?c ?Y ?X ?f)',
+      ),
+    (
+      'cartesianMonoidalCategoryFst ?C ?c ?m ?X ?Y',
+      '?X',
+      '⊗ ?X ?Y',
+      '⊗ ?Z ?Y',
+      '$_ct.MonoidalCategoryStruct.whiskerRight ?C ?c $_tensorOf ?Z ?X ?h ?Y',
+    ),
+    (
+      'cartesianMonoidalCategorySnd ?C ?c ?m ?X ?Y',
+      '?Y',
+      '⊗ ?X ?Y',
+      '⊗ ?X ?Z',
+      '$_ct.MonoidalCategoryStruct.whiskerLeft ?C ?c $_tensorOf ?X ?Z ?Y ?h',
+    ),
+    (
+      'cartesianMonoidalCategoryToUnit ?C ?c ?m ?X _',
+      '',
+      '?X',
+      '⊗ ?Z ?X',
+      '$_ct.SemiCartesianMonoidalCategory.snd ?C ?c [$_semiCartesian] ?Z ?X',
+    ),
+  ])
+    '($_functor.obj _ _ _ _'
+        ' ($_chosen.pullback _ _ _ _ _ ($_chosen.$choice)) ?Z)'
+        ' ⇒ ($_ct.Over.mk ?C ?c ${_cartesian(over)} ${_cartesian(source)}'
+        // `?h` is the arrow of `?Z` itself, whose point `?Z` stands for above.
+        ' (${_cartesian(arrow).replaceAll('?h', '($_ct.Over.hom ?C ?c $base ?Z)')}))',
   '($_chosen.pullback _ _ _ _ _ ($_chosen.id ?C ?c ?X))'
       ' ⇒ ($_functor.id ($_ct.Over ?C ?c ?X) _)',
   '($_chosen.pullback _ _ _ _ _ ($_chosen.comp ?C ?c ?X ?Y ?Z ?f ?g ?p ?q))'
@@ -300,6 +365,16 @@ final List<String> definitionEquations = [
           ' ($_comma.Hom.toCommaMorphism ${_any(13)} ?f))',
     ],
   ],
+  // A map of monoids restricted to a submonoid, at one of its elements (since
+  // 0.162.0).
+  for (final (map, classOf) in [
+    ('MonoidHom', 'MulOneClass.toMulOne'),
+    ('AddMonoidHom', 'AddZeroClass.toAddZero'),
+  ])
+    '(DFunLike.coe _ _ _ [$map.instFunLike _ ?N _ ($classOf ?N ?n)]'
+        ' ($map.domRestrict ?M ?m ?N _ ?n _ _ ?f _) ?x)'
+        ' ⇒ (DFunLike.coe _ ?M _ [$map.instFunLike ?M ?N ($classOf ?M ?m)'
+        ' ($classOf ?N ?n)] ?f (Subtype.val ?M _ ?x))',
 ];
 
 /// [count] terms of any kind, `_ _ …`.
@@ -320,16 +395,20 @@ String _mappedData(String kind) =>
 String _cartesian(String object) {
   const point = '($_ct.Comma.left _ _ _ _ _ _ _ _ ?Z)';
   final read = object.replaceAll('?Z', point);
-  const semi =
-      '($_ct.CartesianMonoidalCategory.toSemiCartesianMonoidalCategory'
-      ' ?C ?c ?m)';
   return read.startsWith('⊗')
       ? '($_ct.MonoidalCategoryStruct.tensorObj ?C ?c'
-            ' [$_ct.MonoidalCategory.toMonoidalCategoryStruct ?C ?c'
-            ' ($_ct.SemiCartesianMonoidalCategory.toMonoidalCategory ?C ?c'
-            ' $semi)]${read.substring(1)})'
+            ' $_tensorOf${read.substring(1)})'
       : read;
 }
+
+/// The structure of the cartesian category `?C` that gives its projections, and
+/// the one that gives its products.
+const _semiCartesian =
+    '$_ct.CartesianMonoidalCategory.toSemiCartesianMonoidalCategory ?C ?c ?m';
+const _tensorOf =
+    '[$_ct.MonoidalCategory.toMonoidalCategoryStruct ?C ?c'
+    ' ($_ct.SemiCartesianMonoidalCategory.toMonoidalCategory ?C ?c'
+    ' ($_semiCartesian))]';
 
 const _formal = 'CategoryTheory.Limits.FormalCoproduct';
 const _comma = 'CategoryTheory.MorphismProperty.Comma';

@@ -20,14 +20,14 @@ void main() {
       theorems: 27,
       definitions: 1,
     ),
-    // 2 refused.
-    'Mathlib.Analysis.Analytic.Binomial': (theorems: 24, definitions: 1),
+    // None refused. 24 before 0.162.0.
+    'Mathlib.Analysis.Analytic.Binomial': (theorems: 26, definitions: 1),
     'Mathlib.Analysis.BoxIntegral.Partition.Filter': (
       theorems: 40,
       definitions: 9,
     ),
-    // 15 refused.
-    'Mathlib.Analysis.CStarAlgebra.Module.Defs': (theorems: 22, definitions: 1),
+    // None refused. 22 before 0.162.0.
+    'Mathlib.Analysis.CStarAlgebra.Module.Defs': (theorems: 34, definitions: 1),
     'Mathlib.Analysis.CStarAlgebra.Spectrum': (theorems: 30, definitions: 0),
     'Mathlib.Analysis.InnerProductSpace.Rayleigh': (
       theorems: 26,
@@ -74,8 +74,8 @@ void main() {
       theorems: 32,
       definitions: 2,
     ),
-    // 1 refused.
-    'Mathlib.Topology.MetricSpace.Pseudo.Basic': (theorems: 30, definitions: 0),
+    // None refused. 30 before 0.162.0.
+    'Mathlib.Topology.MetricSpace.Pseudo.Basic': (theorems: 31, definitions: 0),
     'Mathlib.Topology.MetricSpace.Similarity': (theorems: 45, definitions: 1),
     // None refused. 18 before 0.158.0.
     'Mathlib.Topology.SeparatedMap': (theorems: 27, definitions: 2),

@@ -23,7 +23,7 @@ void main() {
       definitions: 0,
     ),
     // 6 refused.
-    'Mathlib.Algebra.DirectSum.Ring': (theorems: 38, definitions: 1),
+    'Mathlib.Algebra.DirectSum.Ring': (theorems: 38, definitions: 2),
     // None refused.
     'Mathlib.Algebra.Polynomial.CoeffList': (theorems: 25, definitions: 1),
     // None refused.

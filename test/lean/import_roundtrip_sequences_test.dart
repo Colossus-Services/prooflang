@@ -16,9 +16,9 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     'Mathlib.Combinatorics.Pigeonhole': (theorems: 30, definitions: 0),
-    // 1 refused.
+    // None refused. 43 before 0.162.0.
     'Mathlib.Combinatorics.SimpleGraph.CompleteMultipartite': (
-      theorems: 43,
+      theorems: 44,
       definitions: 2,
     ),
     'Mathlib.Combinatorics.SimpleGraph.CycleGraph': (

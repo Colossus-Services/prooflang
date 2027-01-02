@@ -19,8 +19,9 @@ void main() {
     'Mathlib.Algebra.GCDMonoid.Finset': (theorems: 44, definitions: 2),
     'Mathlib.Algebra.Group.Center': (theorems: 87, definitions: 8),
     'Mathlib.Algebra.Group.Hom.Basic': (theorems: 60, definitions: 0),
-    // 2 refused.
-    'Mathlib.Algebra.Group.Monoid': (theorems: 122, definitions: 16),
+    // 2 refused. 16 definitions before 0.162.0, without what its classes get from
+    // a law of another, at their own `+` or `*`.
+    'Mathlib.Algebra.Group.Monoid': (theorems: 122, definitions: 24),
     'Mathlib.Algebra.Group.Pointwise.Finset.Scalar': (
       theorems: 154,
       definitions: 0,
@@ -33,13 +34,13 @@ void main() {
       theorems: 26,
       definitions: 0,
     ),
-    'Mathlib.Algebra.GroupWithZero.Defs': (theorems: 76, definitions: 3),
+    'Mathlib.Algebra.GroupWithZero.Defs': (theorems: 76, definitions: 4),
     // 1 refused.
     'Mathlib.Algebra.GroupWithZero.WithZero': (theorems: 70, definitions: 8),
     'Mathlib.Algebra.Squarefree.Basic': (theorems: 39, definitions: 1),
-    // 10 refused.
+    // None refused. 182 before 0.162.0.
     'Mathlib.GroupTheory.MonoidLocalization.Basic': (
-      theorems: 182,
+      theorems: 192,
       definitions: 8,
     ),
   });

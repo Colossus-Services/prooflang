@@ -16,19 +16,20 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     // None refused, but for the modules that say otherwise.
-    // 4 refused.
-    'Mathlib.Algebra.MvPolynomial.Basic': (theorems: 176, definitions: 5),
-    // 1 refused.
-    'Mathlib.Algebra.MvPolynomial.Eval': (theorems: 132, definitions: 5),
+    // 2 refused. 176 before 0.162.0.
+    'Mathlib.Algebra.MvPolynomial.Basic': (theorems: 178, definitions: 5),
+    // None refused. 132 before 0.162.0.
+    'Mathlib.Algebra.MvPolynomial.Eval': (theorems: 133, definitions: 5),
     'Mathlib.RingTheory.MvPowerSeries.Basic': (theorems: 113, definitions: 8),
     // 3 refused.
     'Mathlib.RingTheory.Valuation.Basic': (theorems: 203, definitions: 8),
     'Mathlib.RingTheory.Multiplicity': (theorems: 139, definitions: 4),
-    // 9 refused. 121 before 0.157.0.
-    'Mathlib.RingTheory.Localization.Defs': (theorems: 122, definitions: 2),
-    // 20 refused, most of them on a quotient of a quotient ring
-    // (`quotEquivQuotMap_apply`). 107 before 0.148.0, 109 before 0.158.0.
-    'Mathlib.RingTheory.AdjoinRoot': (theorems: 110, definitions: 3),
+    // 7 refused. 121 before 0.157.0, 122 before 0.162.0.
+    'Mathlib.RingTheory.Localization.Defs': (theorems: 124, definitions: 2),
+    // 19 refused, most of them on a quotient of a quotient ring
+    // (`quotEquivQuotMap_apply`). 107 before 0.148.0, 109 before 0.158.0, 110
+    // before 0.162.0.
+    'Mathlib.RingTheory.AdjoinRoot': (theorems: 111, definitions: 3),
     // 2 refused.
     'Mathlib.RingTheory.Spectrum.Prime.Topology': (
       theorems: 143,
