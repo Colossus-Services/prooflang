@@ -30,9 +30,9 @@ void main() {
       theorems: 40,
       definitions: 0,
     ),
-    // 9 refused. 16 before 0.157.0, 59 before 0.159.0.
+    // 7 refused. 16 before 0.157.0, 59 before 0.159.0, 60 before 0.160.0.
     'Mathlib.CategoryTheory.LocallyCartesianClosed.Over': (
-      theorems: 60,
+      theorems: 62,
       definitions: 2,
     ),
     'Mathlib.CategoryTheory.Sites.LocallySurjective': (

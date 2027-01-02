@@ -306,6 +306,14 @@ sealed class IrTerm {
   /// Whether some free variable ([IrFVar]) is in this term.
   bool get holdsFVar => _contentsOf(this) & _fvarBit != 0;
 
+  /// Whether some universe level that is not a number is in this term, in a sort
+  /// or stated for a constant (since 0.160.0): what `mapLevels` may change.
+  bool get holdsLevel => _contentsOf(this) & _levelBit != 0;
+
+  /// Whether some part of this term is a λ applied to an argument (since
+  /// 0.160.0): what `betaReduce` reduces.
+  bool get holdsRedex => _contentsOf(this) & _redexBit != 0;
+
   /// One more than the greatest index of this term's loose bound variables, 0
   /// where it has none: under this many binders or more, all are bound.
   int get looseBound => _contentsOf(this) >> _looseShift;
@@ -321,11 +329,14 @@ sealed class IrTerm {
   int get hashCode => Object.hash(runtimeType, _listEquality.hash(props));
 }
 
-/// The parts of a [_contentsOf] value: two flags, and [IrTerm.looseBound]
+/// The parts of a [_contentsOf] value: four flags, and [IrTerm.looseBound]
 /// above them.
 const _mvarBit = 1;
 const _fvarBit = 2;
-const _looseShift = 2;
+const _levelBit = 4;
+const _redexBit = 8;
+const _flagBits = _mvarBit | _fvarBit | _levelBit | _redexBit;
+const _looseShift = 4;
 
 /// What [term] holds: whether a metavariable and a free variable are in it, and
 /// how far its loose bound variables reach, packed in one number
@@ -337,7 +348,9 @@ int _contentsOf(IrTerm term) => switch (term) {
   IrBVar(:final index) => (index + 1) << _looseShift,
   IrMVar() => _mvarBit,
   IrFVar() => _fvarBit,
-  IrSort() || IrHole() || IrConst() || IrStrLit() || IrBoolProp() => 0,
+  IrSort(:final level) => level.concrete == null ? _levelBit : 0,
+  IrConst(:final levels) => levels.isEmpty ? 0 : _levelBit,
+  IrHole() || IrStrLit() || IrBoolProp() => 0,
   IrLam(:final binder, :final body) ||
   IrPi(:final binder, :final body) ||
   IrSigma(
@@ -384,17 +397,15 @@ int _contentsOf(IrTerm term) => switch (term) {
 /// What two terms with the contents [a] and [b] hold together. For
 /// [_contentsOf].
 int _joined(int a, int b) {
-  const flags = _mvarBit | _fvarBit;
   final reach = a > b ? a : b;
-  return (reach & ~flags) | ((a | b) & flags);
+  return (reach & ~_flagBits) | ((a | b) & _flagBits);
 }
 
 /// [contents], of a term under [binders] binders, seen from outside them. For
 /// [_contentsOf].
 int _outside(int contents, [int binders = 1]) {
   final loose = (contents >> _looseShift) - binders;
-  return (contents & (_mvarBit | _fvarBit)) |
-      ((loose < 0 ? 0 : loose) << _looseShift);
+  return (contents & _flagBits) | ((loose < 0 ? 0 : loose) << _looseShift);
 }
 
 /// What the terms of [terms] hold together. For [_contentsOf].
@@ -491,47 +502,71 @@ final class IrApp extends IrTerm {
   final IrTerm fn;
   final IrTerm arg;
 
-  /// What this application holds ([_contentsOf]), told once when it is built;
-  /// null for one of the `const` constructor, which is asked its parts each
-  /// time. Lean's `Expr` keeps the same.
-  final int? _contentsResolved;
-
-  int get _contents =>
-      _contentsResolved ?? _joined(_contentsOf(fn), _contentsOf(arg));
-
-  /// This application's hash, told once when it is built, as
-  /// [_contentsResolved] is, and null where that is (since 0.159.0): two of
-  /// another hash are two terms, without a look inside, and one may be the key of
-  /// a cache.
-  final int? _hashResolved;
-
-  const IrApp(this.fn, this.arg, {super.span})
-    : _contentsResolved = null,
-      _hashResolved = null;
+  const IrApp(this.fn, this.arg, {super.span});
 
   /// The same term, which keeps what it holds (since 0.149.0): for the
   /// functions that build most terms (`transformTerm`, `mkApps`). Terms are
   /// mostly applications, and what is asked of one is most often whether it
   /// holds any variable to replace.
-  IrApp.indexed(this.fn, this.arg, {super.span})
-    : _contentsResolved = _joined(_contentsOf(fn), _contentsOf(arg)),
-      _hashResolved = Object.hash(IrApp, fn, arg);
+  factory IrApp.indexed(IrTerm fn, IrTerm arg, {SourceSpan? span}) =
+      _IndexedApp;
+
+  /// What this application holds ([_contentsOf]), asked of its parts each time.
+  int get _contents => _joinedApp(fn, _contentsOf(fn), _contentsOf(arg));
+
+  /// This application's hash where it is known without being computed.
+  int? get _hashKnown => null;
 
   @override
   List<Object?> get props => [fn, arg];
 
   @override
-  int get hashCode => _hashResolved ?? Object.hash(IrApp, fn, arg);
+  int get hashCode => Object.hash(IrApp, fn, arg);
 
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     if (other is! IrApp) return false;
-    final hash = _hashResolved;
-    final otherHash = other._hashResolved;
+    final hash = _hashKnown;
+    final otherHash = other._hashKnown;
     if (hash != null && otherHash != null && hash != otherHash) return false;
     return fn == other.fn && arg == other.arg;
   }
+}
+
+/// What an application of [fn] holds, its parts holding [ofFn] and [ofArg]. For
+/// [IrApp]'s.
+int _joinedApp(IrTerm fn, int ofFn, int ofArg) =>
+    _joined(ofFn, ofArg) | (fn is IrLam ? _redexBit : 0);
+
+/// An application that keeps what it holds and its hash ([IrApp.indexed]), which
+/// a class with a `const` constructor cannot. Equal as [IrApp]s are; only what
+/// is already told of it changes, never what it is.
+// ignore: must_be_immutable
+final class _IndexedApp extends IrApp {
+  _IndexedApp(super.fn, super.arg, {super.span})
+    : _contents = _joinedApp(fn, _contentsOf(fn), _contentsOf(arg));
+
+  /// Told once when it is built. Lean's `Expr` keeps the same.
+  @override
+  final int _contents;
+
+  /// This application's hash, kept once asked for (since 0.160.0; in 0.159.0
+  /// computed for every one built): two of another hash are two terms, without
+  /// a look inside, and one may be the key of a cache.
+  int? _hashResolved;
+
+  @override
+  int? get _hashKnown => _hashResolved;
+
+  // The same hash, kept, so `==` stays [IrApp]'s.
+  @override
+  // ignore: hash_and_equals
+  int get hashCode => _hashResolved ??= Object.hash(IrApp, fn, arg);
+
+  /// One term with [IrApp]'s, which what compares two by their type reads so.
+  @override
+  Type get runtimeType => IrApp;
 }
 
 final class IrLam extends IrTerm {

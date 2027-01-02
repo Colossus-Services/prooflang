@@ -1519,29 +1519,45 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   probability, number theory and combinatorics: 178129 theorems across 2422
   modules, 3431 more, and 6010 definitions, 207 more.
 
+**Done in 0.160.0:**
+- What Mathlib's definitions are where they meet others is a table of 122 equations,
+  which a test has Lean check, in place of some of the unifier's functions. With new
+  ones on group objects, external products, pseudofunctors, formal coproducts, chosen
+  pullbacks, objects with an action and comma categories: 191 more theorems in the
+  modules imported before.
+- Imports of category theory are faster than with 0.159.0: terms tell whether they
+  hold a universe level or a redex, and compute their hash only when it is asked.
+- The 2423rd to 2522nd modules, of algebra, analysis, category theory, order, number
+  theory, probability and topology: 180858 theorems across 2522 modules, 2729 more,
+  and 6163 definitions, 153 more.
+
 **Remaining:**
+- nine of the unifier's rules are still functions, which no test has Lean check
+  (`_moduleKernelReduct`, `_mappedHomologyReduct`, `_tensorPartReduct`), and some of
+  these the table could state
+- each import starts Dart and Lean anew, about 5 s, most of the time a small module
+  takes: many modules are not imported in one run
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
   classes would have to be set another way
 - an extern whose body takes an abstracted proof (`._proof_1`) as a whole
   instance stays opaque: the import cannot tell one that search finds
   (`Submodule.module`, by `IsScalarTower.left`) from one it does not
   (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`)
-- 918 declarations of the 157 category theory modules are refused, most of them
-  as they do not read back with the same meaning. Two fifths are in seven modules:
+- 785 declarations of the 167 category theory modules are refused, most of them
+  as they do not read back with the same meaning. The most are in
   `ComposableArrows.Basic` (77, many of which cite private proofs of the module,
-  which have no ProofLang spelling), `Bicategory.Functor.Pseudofunctor` (66) and
-  `Bicategory.Strict.Pseudofunctor` (28), `Limits.FormalCoproducts.Basic` (64),
-  `Monoidal.Grp` (52: the group structure of `F.obj X`, and that of a tensor
+  which have no ProofLang spelling), `Bicategory.Functor.Pseudofunctor` (44),
+  `LocallyCartesianClosed.ChosenPullbacksAlong` (26), `Action.Monoidal` (23),
+  `Limits.FormalCoproducts.Basic` (19), `Monoidal.DayConvolution` (17) and
+  `Monoidal.Grp` (16: the group structure of `F.obj X`, and that of a tensor
   product, are built in two ways the checker does not compare, as it unfolds no
-  instance), `Monoidal.DayConvolution` (45) and `MorphismProperty.Comma` (40)
+  instance)
 - some statements on the homology and cohomology of a group
   (`GroupHomology.LowDegree`, 15 refused, `GroupCohomology.LowDegree`, 12), on the
   modules over a scheme
   (`AlgebraicGeometry.Modules.Sheaf`, 35) and on pullbacks of schemes
   (`AlgebraicGeometry.Pullbacks`, 32: the index set of a gluing that a definition
   builds is not read as the one it was given) do not read back with the same meaning
-- an import of category theory takes 13 to 26% longer than with 0.158.0, which took up
-  to 8% longer than 0.156.0
 - a statement Lean checks only with more than its usual limit of heartbeats is
   listed by name, for its limit to be raised
   (`AlgebraicGeometry.AffineSpace.isoOfIsAffine_inv_appTop_coord`)

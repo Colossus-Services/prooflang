@@ -55,7 +55,7 @@ void main() {
     'Mathlib.GroupTheory.Solvable': (theorems: 74, definitions: 2),
     // 3 refused.
     'Mathlib.GroupTheory.Transfer': (theorems: 27, definitions: 2),
-    // 11 refused.
-    'Mathlib.RepresentationTheory.Action': (theorems: 19, definitions: 0),
+    // None refused. 19 before 0.160.0.
+    'Mathlib.RepresentationTheory.Action': (theorems: 30, definitions: 0),
   });
 }

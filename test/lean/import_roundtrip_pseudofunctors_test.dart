@@ -18,9 +18,9 @@ void main() {
   roundTripSuite(const {
     // None refused.
     'Mathlib.CategoryTheory.Abelian.Basic': (theorems: 68, definitions: 2),
-    // 66 refused.
+    // 44 refused. 44 before 0.160.0.
     'Mathlib.CategoryTheory.Bicategory.Functor.Pseudofunctor': (
-      theorems: 44,
+      theorems: 66,
       definitions: 2,
     ),
     // None refused.
@@ -28,19 +28,19 @@ void main() {
       theorems: 32,
       definitions: 36,
     ),
-    // 28 refused.
+    // 8 refused. 41 before 0.160.0.
     'Mathlib.CategoryTheory.Bicategory.Strict.Pseudofunctor': (
-      theorems: 41,
+      theorems: 61,
       definitions: 0,
     ),
     // None refused.
     'Mathlib.CategoryTheory.Galois.Basic': (theorems: 42, definitions: 1),
     // None refused.
     'Mathlib.CategoryTheory.GlueData': (theorems: 60, definitions: 3),
-    // 64 refused.
+    // 19 refused. 23 before 0.160.0.
     'Mathlib.CategoryTheory.Limits.FormalCoproducts.Basic': (
-      theorems: 23,
-      definitions: 1,
+      theorems: 62,
+      definitions: 5,
     ),
     // 1 refused.
     'Mathlib.CategoryTheory.Limits.Preserves.Shapes.Biproducts': (
@@ -59,9 +59,9 @@ void main() {
     ),
     // 10 refused.
     'Mathlib.CategoryTheory.Quotient': (theorems: 32, definitions: 2),
-    // 9 refused.
+    // 3 refused. 57 before 0.160.0.
     'Mathlib.CategoryTheory.Sites.Descent.DescentData': (
-      theorems: 57,
+      theorems: 63,
       definitions: 1,
     ),
     // None refused.

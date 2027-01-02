@@ -93,6 +93,33 @@ extern OverMonoidal({C: Type(u)}, a: Category.{v, u}(C), X: C) → Monoidal(Over
       );
     });
 
+    test('what a group acts on is the product of theirs (0.160.0)', () {
+      const actions =
+          '''
+${categories}extern Act(V: Type(u), a: Category.{v, u}(V), G: Type(w), a': Monoid(G)) → Type(max(u, max(v, w))) = Action from Mathlib.CategoryTheory.Action.Basic
+
+extern ActV({V: Type(u)}, a: Category.{v, u}(V), {G: Type(w)}, a': Monoid(G), self: Act(V, G)) → V = Action.V from Mathlib.CategoryTheory.Action.Basic
+
+''';
+      const params = '$c, G: Type(w), g: Monoid(G), M: Act(C, G), N: Act(C, G)';
+      const whole = 'ActV(Tensor(M, N))';
+      expectClean(
+        meet(actions, params, 'C', whole, 'Tensor(ActV(M), ActV(N))'),
+      );
+      expectApart(
+        meet(actions, params, 'C', whole, 'Tensor(ActV(N), ActV(M))'),
+      );
+      expectApart(
+        meet(
+          actions,
+          '$params, b: Monoidal(Act(C, G))',
+          'C',
+          whole,
+          'Tensor(ActV(M), ActV(N))',
+        ),
+      );
+    });
+
     test('the values of functors are the products of theirs', () {
       const params =
           '$c, J: Type(w), b: Category.{z, w}(J), F: Functor(J, C), '

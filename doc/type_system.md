@@ -377,6 +377,17 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     groupoids, congruences, simplicial complexes, divisors, subspaces of a
     projective space and definable sets, whose elements' type is built of their
     arguments.
+  - (Since 0.160.0) *A table of equations*
+    (`lib/src/types/definition_equations.dart`): what a definition of Mathlib is
+    where it meets what another builds, one line each, as `(F ⋙ G).obj X` is
+    `G.obj (F.obj X)`. A test has Lean check that every line holds by definition.
+    Some of the steps above are lines of it. New ones read monoid and group
+    objects under a functor (`(F.mapGrp.obj A).X` is `F.obj A.X`), the external
+    product of two functors, a pseudofunctor composed with another and the functor
+    of an arrow of `Cat`, formal coproducts, chosen pullbacks, objects a group acts
+    on, a complex of one object, and comma categories with properties of their
+    arrows, moved along a transformation. A line may ask for Mathlib's own instance:
+    it does not apply at a local one.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

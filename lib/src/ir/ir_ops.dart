@@ -20,7 +20,8 @@ IrTerm mapLevels(
       return constant?.call(t) ??
           IrConst(ref, levels: [for (final l in levels) f(l)], span: t.span);
     default:
-      return null;
+      // Nothing in it has a level [f] may change (since 0.160.0).
+      return t is IrApp && !t.holdsLevel ? t : null;
   }
 });
 
@@ -302,6 +303,8 @@ IrTerm instantiateBeta(IrTerm body, IrTerm value) {
 /// (`doc/semantic_model.md` §7); used to present instantiated structure
 /// laws as `0 + a = a` rather than `(λ a b ↦ a + b)(0, a) = a`.
 IrTerm betaReduce(IrTerm term) {
+  // As most terms (since 0.160.0): an application tells it at once.
+  if (!term.holdsRedex) return term;
   final reducedChildren = transformTerm(
     term,
     (t, _) => identical(t, term) ? null : betaReduce(t),
