@@ -56,7 +56,7 @@ still needs Lean to find its proof
 
 ## Status
 
-Version 0.160.0. See [`doc/roadmap.md`](doc/roadmap.md) and
+Version 0.161.0. See [`doc/roadmap.md`](doc/roadmap.md) and
 [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Phases 0–3, done:**
@@ -123,7 +123,7 @@ Version 0.160.0. See [`doc/roadmap.md`](doc/roadmap.md) and
   symmetric polynomials, pseudofunctors, projective spaces, Gaussian laws,
   regulators of number fields, t-structures, valuation rings, functional
   calculus, Sobolev spaces,
-  lists, iteration and logic included, 180858 theorems, each
+  lists, iteration and logic included, 180862 theorems, each
   kernel-verified through the generated Lean).
 - **Phase 5, proof automation:** structured `have` proofs, `calc` chains,
   and the `induction`, `simplify`, `rewrite` and `search` strategies. The

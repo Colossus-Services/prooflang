@@ -387,7 +387,8 @@ Implementation notes (`lib/src/types/unifier.dart`, `lib/src/semantics/elaborato
     of an arrow of `Cat`, formal coproducts, chosen pullbacks, objects a group acts
     on, a complex of one object, and comma categories with properties of their
     arrows, moved along a transformation. A line may ask for Mathlib's own instance:
-    it does not apply at a local one.
+    it does not apply at a local one. Since 0.161.0 homology data carried along a
+    functor and functors out of a sum or a join, above, are lines of it too.
 
   Lean takes these steps too, and checks each unfolding with `rfl`. The
   constant approximation is a guess Lean may not make; it is tried only where

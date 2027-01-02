@@ -14,6 +14,7 @@ import '../diagnostics/diagnostic.dart';
 import '../diagnostics/diagnostic_codes.dart';
 import '../ir/ir_decl.dart';
 import '../ir/ir_term.dart';
+import '../process/compiled_scripts.dart';
 import '../process/lean_launcher.dart';
 import '../proof/proof_planner.dart';
 import '../source/source_file.dart';
@@ -65,6 +66,10 @@ final class LeanBuildOptions {
   /// part of what the build's cache compares: it changes no result.
   final LeanLauncher launcher;
 
+  /// Where the certificate's exporter is kept compiled, if anywhere (since
+  /// 0.161.0). Like [launcher], it changes no result.
+  final CompiledScripts? compiledScripts;
+
   const LeanBuildOptions({
     required this.outputDir,
     this.sharedPackages,
@@ -77,6 +82,7 @@ final class LeanBuildOptions {
     this.explain = false,
     this.incremental = false,
     this.launcher = const LeanLauncher(),
+    this.compiledScripts,
   });
 }
 
@@ -360,6 +366,7 @@ Future<LeanBuildResult> buildLean({
         projectDir: options.outputDir,
         leanPath: await driver.leanPath(),
         launcher: options.launcher,
+        compiled: options.compiledScripts,
         outputs: outputs,
         records: records,
         scriptsUsed: scriptsUsed,

@@ -44,8 +44,8 @@ void main() {
       theorems: 60,
       definitions: 12,
     ),
-    // 20 refused. 34 before 0.154.0, 40 before 0.158.0.
-    'Mathlib.CategoryTheory.Join.Basic': (theorems: 56, definitions: 1),
+    // 16 refused. 34 before 0.154.0, 40 before 0.158.0, 56 before 0.161.0.
+    'Mathlib.CategoryTheory.Join.Basic': (theorems: 60, definitions: 1),
     'Mathlib.CategoryTheory.Limits.Preserves.Opposites': (
       theorems: 176,
       definitions: 0,

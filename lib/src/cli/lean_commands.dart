@@ -19,6 +19,7 @@ import '../lean/lean_names.dart';
 import '../lean/lean_project.dart';
 import '../lean/mathlib_locator.dart';
 import '../lean/verification.dart';
+import '../process/compiled_scripts.dart';
 import '../process/lean_launcher.dart';
 import '../proof/proof_planner.dart';
 import '../semantics/compilation.dart';
@@ -42,6 +43,14 @@ MathlibLocator hostMathlibLocator() => MathlibLocator(
   home: Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'],
   exists: (path) => Directory(path).existsSync(),
 );
+
+/// Where this machine keeps ProofLang's Lean programs compiled (since 0.161.0),
+/// or null where it has no folder for caches.
+CompiledScripts? hostCompiledScripts() =>
+    switch (hostMathlibLocator().compiledScriptsFolder) {
+      final folder? => CompiledScripts(folder),
+      null => null,
+    };
 
 /// How [command] starts Lean: at a lower priority with the command line's
 /// `--nice` (since 0.150.0).
@@ -148,6 +157,7 @@ abstract base class _LeanCommand extends SourceCommand {
       explain: explain,
       incremental: incremental,
       launcher: leanLauncherFor(this),
+      compiledScripts: hostCompiledScripts(),
     ),
   );
 }

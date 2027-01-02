@@ -216,6 +216,54 @@ final List<String> definitionEquations = [
   for (final complex in ['ChainComplex', 'CochainComplex'])
     '(HomologicalComplex.X _ _ _ _ _ ($_functor.obj _ _ _ _'
         ' ($complex.single₀ _ _ _ _) ?X) 0) ⇒ ?X',
+  // Homology data carried along a functor: the functor at each of its parts.
+  for (final (kind, objects, arrows) in [
+    ('LeftHomologyData', ['K', 'H'], ['i', 'π']),
+    ('RightHomologyData', ['Q', 'H'], ['p', 'ι']),
+  ]) ...[
+    for (final part in objects)
+      '($_complex.$kind.$part _ _ _ _ ${_mappedData(kind)})'
+          ' ⇒ ($_functor.obj ?C ?c ?D ?d ?F'
+          ' ($_complex.$kind.$part ?C ?c ?z ?S ?h))',
+    for (final part in arrows)
+      '($_complex.$kind.$part _ _ _ _ ${_mappedData(kind)})'
+          ' ⇒ ($_functor.map ?C ?c ?D ?d ?F _ _'
+          ' ($_complex.$kind.$part ?C ?c ?z ?S ?h))',
+  ],
+  // A functor out of a sum or a join of two categories, on each side: at its
+  // objects, and at its arrows, which are those of the side lifted.
+  for (final (functor, left, right) in [
+    (
+      "($_functor.sum' ?A ?a ?B ?b ?E ?e ?F ?G)",
+      '(Sum.inl _ _ ',
+      '(Sum.inr _ _ ',
+    ),
+    (
+      '($_ct.Join.mkFunctor ?A ?a ?B ?b ?E ?e ?F ?G _)',
+      '($_ct.Join.left _ _ _ _ ',
+      '($_ct.Join.right _ _ _ _ ',
+    ),
+  ])
+    for (final (side, own) in [
+      (left, '?A ?a ?E ?e ?F'),
+      (right, '?B ?b ?E ?e ?G'),
+    ]) ...[
+      '($_functor.obj _ _ _ _ $functor $side?X)) ⇒ ($_functor.obj $own ?X)',
+      '($_functor.map _ _ _ _ $functor $side?X) $side?Y) (ULift.up _ ?f))'
+          ' ⇒ ($_functor.map $own ?X ?Y ?f)',
+    ],
+  // Two functors side by side, between joins.
+  for (final (side, own) in [
+    ('left', '?A ?a ?E ?e ?F'),
+    ('right', '?B ?b ?D ?d ?G'),
+  ])
+    '($_functor.obj _ _ _ _'
+        ' ($_ct.Join.mapPair ?A ?a ?B ?b ?E ?e ?D ?d ?F ?G)'
+        ' ($_ct.Join.$side _ _ _ _ ?X))'
+        ' ⇒ ($_ct.Join.$side ?E ?e ?D ?d ($_functor.obj $own ?X))',
+  // The set of points of an open set, which is the set it is read as.
+  '($_opens.carrier ?A ?a ?U)'
+      ' ⇒ (SetLike.coe ($_opens ?A ?a) ?A [$_opens.instSetLike ?A ?a] ?U)',
   // A comma category with properties of its arrows, moved along a transformation,
   // or an isomorphism one way or the other: an object is the one moved without
   // the properties, with a proof that it has them.
@@ -259,6 +307,13 @@ String _any(int count) => List.filled(count, '_').join(' ');
 
 const _ct = 'CategoryTheory';
 const _chosen = 'CategoryTheory.ChosenPullbacksAlong';
+const _complex = 'CategoryTheory.ShortComplex';
+const _opens = 'TopologicalSpace.Opens';
+
+/// The homology data `?h` of the short complex `?S` in `?C`, of [kind], carried to
+/// `?D` along `?F`.
+String _mappedData(String kind) =>
+    '($_complex.$kind.map ?C ?D ?c ?d ?z _ ?S ?h ?F _ _)';
 
 /// [object] of an object `?Z` over another: where its point is, or `⊗ a b`, the
 /// product of the cartesian category `?C` of two, one of them that point.

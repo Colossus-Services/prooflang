@@ -1,3 +1,25 @@
+## 0.161.0
+
+Imports take less: many modules in one run, and what each repeated is done once. 180862
+theorems and 6163 definitions across 2522 modules, four theorems more than with
+0.160.0, each verified by Lean.
+
+- **`import-lean` takes many modules in one run**: `prooflang import-lean <module>...
+  --all --output-dir <folder> -j 3` writes `Mathlib.A.B` to
+  `<folder>/Imported/Mathlib/A/B.prooflang`. One that fails is reported, by name, and
+  stops no other. 31 modules, three at a time, take 31 s (70 s with 0.160.0, a run
+  each).
+- **ProofLang's Lean programs are kept compiled** between runs, in `prooflang/scripts`
+  in the user's folder for caches, where each import and each certificate compiled its
+  own again. An import alone takes about 0.75 s less: `Logic.Relator` 1.4 s (2.2). One
+  that Lean cannot read is compiled anew, and the folder may be deleted at any time.
+- **19 more equations**, 141 in all, which a test has Lean check, in place of functions
+  of the checker: on homology data carried along a functor, functors out of a sum or a
+  join of two categories, and the points of an open set. `CategoryTheory.Join.Basic`
+  imports 60 theorems (56), which Lean verified. The other 2521 modules, each imported
+  again, read as with 0.160.0.
+- 3839 declarations of the 2522 modules are refused (3843 with 0.160.0).
+
 ## 0.160.0
 
 What Mathlib's definitions are is now a table that Lean checks, and reads 191 more
