@@ -170,6 +170,106 @@ void main() {
     expect(statementOf(taking((n) => n)), contains('lift(n) = lift(n)'));
   });
 
+  test('`inferInstance` at a given instance is that instance (0.159.0)', () {
+    // `∀ (n : ℕ) [h : Ready n], size n = size n`, where the instance is
+    // `@inferInstance (Ready n) h`: its own `[i : α]` is of no class that can be
+    // named.
+    final size = app(leanConst('size'), [
+      bvar(1),
+      app(leanConst('inferInstance', [one]), [ready(bvar(1)), bvar(0)]),
+    ]);
+    final m = convert(
+      [
+        decl(
+          'Foo.t',
+          'theorem',
+          pi('n', nat, pi('h', ready(bvar(0)), equal(size), 'instImplicit')),
+        ),
+      ],
+      [
+        {
+          ...decl(
+            'inferInstance',
+            'definition',
+            pi(
+              'α',
+              {
+                'k': 'sort',
+                'l': {'k': 'param', 'n': 'u'},
+              },
+              pi('i', bvar(0), bvar(1), 'instImplicit'),
+              'implicit',
+            ),
+          ),
+          'levelParams': ['u'],
+        },
+      ],
+    );
+    expect(m.theorems, hasLength(1));
+    expect(importAndCheck(m).mismatches, isEmpty);
+    expect(statementOf(m), contains('size(n){h} = size(n){h}'));
+  });
+
+  test('a definition with `inferInstance` in its body stays by name '
+      '(0.159.0)', () {
+    // `def Foo.double (n : ℕ) [Ready n] : ℕ := size n`, the instance passed on
+    // by `inferInstance` or as it is: a copy of the first does not unfold.
+    ImportedModule defining({required bool inferred}) {
+      const sort = {
+        'k': 'sort',
+        'l': {'k': 'param', 'n': 'u'},
+      };
+      final instance = inferred
+          ? app(leanConst('inferInstance', [one]), [ready(bvar(1)), bvar(0)])
+          : bvar(0);
+      Map<String, Object?> lam(
+        String name,
+        Object domain,
+        Object body, [
+        String info = 'default',
+      ]) => {'k': 'lam', 'n': name, 'bi': info, 't': domain, 'b': body};
+      return convert(
+        [
+          decl(
+            'Foo.double',
+            'definition',
+            pi('n', nat, pi('h', ready(bvar(0)), nat, 'instImplicit')),
+            value: lam(
+              'n',
+              nat,
+              lam(
+                'h',
+                ready(bvar(0)),
+                app(leanConst('size'), [bvar(1), instance]),
+                'instImplicit',
+              ),
+            ),
+          ),
+        ],
+        [
+          {
+            ...decl(
+              'inferInstance',
+              'definition',
+              pi(
+                'α',
+                sort,
+                pi('i', bvar(0), bvar(1), 'instImplicit'),
+                'implicit',
+              ),
+            ),
+            'levelParams': ['u'],
+          },
+        ],
+      );
+    }
+
+    expect(defining(inferred: false).definitions, hasLength(1));
+    final inferred = defining(inferred: true);
+    expect(inferred.definitions, isEmpty);
+    expect(inferred.externs.map((e) => e.leanName), contains('Foo.double'));
+  });
+
   test('a member of a family at an index of another type is stated', () {
     // `∀ (a : ℕ) (f : Index a → ℕ) (h : ∀ i : Index a, Ready (f i)) (i :
     // Index _), size (f i) = size (f i)` at `h i`.

@@ -16,8 +16,8 @@ import 'roundtrip_suite.dart';
 /// convex bodies of number fields, added in 0.155.0.
 void main() {
   roundTripSuite(const {
-    // 2 refused.
-    'Mathlib.Geometry.Euclidean.MongePoint': (theorems: 40, definitions: 4),
+    // 1 refused. 40 before 0.159.0.
+    'Mathlib.Geometry.Euclidean.MongePoint': (theorems: 41, definitions: 4),
     'Mathlib.Geometry.Manifold.BumpFunction': (theorems: 44, definitions: 1),
     // None refused. 46 before 0.157.0.
     'Mathlib.Geometry.Manifold.ChartedSpace': (theorems: 49, definitions: 4),

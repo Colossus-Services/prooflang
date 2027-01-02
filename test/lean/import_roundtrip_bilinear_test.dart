@@ -20,9 +20,9 @@ void main() {
       theorems: 69,
       definitions: 3,
     ),
-    // 1 refused.
+    // None refused. 35 before 0.159.0.
     'Mathlib.LinearAlgebra.CliffordAlgebra.Basic': (
-      theorems: 35,
+      theorems: 36,
       definitions: 0,
     ),
     'Mathlib.LinearAlgebra.CliffordAlgebra.Conjugation': (
@@ -30,9 +30,9 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.LinearAlgebra.Dual.Defs': (theorems: 63, definitions: 1),
-    // 1 refused.
+    // None refused. 52 before 0.159.0.
     'Mathlib.LinearAlgebra.ExteriorAlgebra.Basic': (
-      theorems: 52,
+      theorems: 53,
       definitions: 0,
     ),
     // 10 refused.

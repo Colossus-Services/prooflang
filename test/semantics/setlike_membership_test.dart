@@ -179,6 +179,44 @@ ${subgroup}theorem t(G: Type, i: Group(G), H: Subgroup(G), K: Subgroup(G), x: G,
       );
     });
 
+    test('one whose elements are of a type built of its arguments (0.159.0)', () {
+      // A Young diagram's cells, a congruence's pairs, a complex's faces.
+      for (final (extern, type, element) in [
+        ('extern C → Type = YoungDiagram', 'C', 'ℕ × ℕ'),
+        ('extern C(A: Type, m: Mul(A)) → Type = Con', 'C(A)', 'A × A'),
+        (
+          'extern C(A: Type) → Type = AbstractSimplicialComplex',
+          'C(A)',
+          'Finset(A)',
+        ),
+      ]) {
+        String theorem(String member) =>
+            'extern class Mul(A: Type) → Type = Mul\n$extern\n'
+            'theorem t(A: Type, m: Mul(A), c: $type, x: $member, y: A): '
+            'x ∈ c → x ∈ c\n';
+        expectClean(compileOne(theorem(element)));
+        expect(
+          errorCodes(compileOne(theorem('A'))),
+          contains('PL3001'),
+          reason: type,
+        );
+      }
+      // A structure groupoid's partial homeomorphisms, which the module names.
+      const groupoid =
+          'extern class Space(X: Type) → Type = TopologicalSpace\n'
+          'extern Partial(X: Type, Y: Type, a: Space(X), b: Space(Y)) → Type = '
+          'OpenPartialHomeomorph\n'
+          'extern Groupoid(H: Type, a: Space(H)) → Type = StructureGroupoid\n';
+      String member(String type) =>
+          '${groupoid}theorem t(H: Type, M: Type, a: Space(H), b: Space(M), '
+          'G: Groupoid(H), e: $type): e ∈ G → e ∈ G\n';
+      expectClean(compileOne(member('Partial(H, H)')));
+      expect(
+        errorCodes(compileOne(member('Partial(M, H)'))),
+        contains('PL3001'),
+      );
+    });
+
     test('one whose elements are of its own type (0.153.0)', () {
       // The members of a `ZFSet` are `ZFSet`s.
       const zfSet = 'extern Z → Type = ZFSet\n';

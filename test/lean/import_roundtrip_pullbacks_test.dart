@@ -41,7 +41,7 @@ void main() {
       theorems: 62,
       definitions: 4,
     ),
-    // 30 refused.
-    'Mathlib.CategoryTheory.Monoidal.Center': (theorems: 28, definitions: 0),
+    // None refused. 28 before 0.159.0.
+    'Mathlib.CategoryTheory.Monoidal.Center': (theorems: 58, definitions: 2),
   });
 }

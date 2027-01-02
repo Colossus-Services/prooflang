@@ -499,17 +499,39 @@ final class IrApp extends IrTerm {
   int get _contents =>
       _contentsResolved ?? _joined(_contentsOf(fn), _contentsOf(arg));
 
-  const IrApp(this.fn, this.arg, {super.span}) : _contentsResolved = null;
+  /// This application's hash, told once when it is built, as
+  /// [_contentsResolved] is, and null where that is (since 0.159.0): two of
+  /// another hash are two terms, without a look inside, and one may be the key of
+  /// a cache.
+  final int? _hashResolved;
+
+  const IrApp(this.fn, this.arg, {super.span})
+    : _contentsResolved = null,
+      _hashResolved = null;
 
   /// The same term, which keeps what it holds (since 0.149.0): for the
   /// functions that build most terms (`transformTerm`, `mkApps`). Terms are
   /// mostly applications, and what is asked of one is most often whether it
   /// holds any variable to replace.
   IrApp.indexed(this.fn, this.arg, {super.span})
-    : _contentsResolved = _joined(_contentsOf(fn), _contentsOf(arg));
+    : _contentsResolved = _joined(_contentsOf(fn), _contentsOf(arg)),
+      _hashResolved = Object.hash(IrApp, fn, arg);
 
   @override
   List<Object?> get props => [fn, arg];
+
+  @override
+  int get hashCode => _hashResolved ?? Object.hash(IrApp, fn, arg);
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! IrApp) return false;
+    final hash = _hashResolved;
+    final otherHash = other._hashResolved;
+    if (hash != null && otherHash != null && hash != otherHash) return false;
+    return fn == other.fn && arg == other.arg;
+  }
 }
 
 final class IrLam extends IrTerm {

@@ -18,8 +18,8 @@ import 'roundtrip_suite.dart';
 void main() {
   roundTripSuite(const {
     'Mathlib.Geometry.Convex.Cone.Face.Basic': (theorems: 34, definitions: 0),
-    // 15 refused.
-    'Mathlib.Geometry.Manifold.HasGroupoid': (theorems: 22, definitions: 0),
+    // 1 refused. 22 before 0.159.0.
+    'Mathlib.Geometry.Manifold.HasGroupoid': (theorems: 35, definitions: 1),
     'Mathlib.Topology.Algebra.Module.Spaces.UniformConvergenceCLM': (
       theorems: 43,
       definitions: 0,

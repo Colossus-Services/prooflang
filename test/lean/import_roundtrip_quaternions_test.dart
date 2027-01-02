@@ -31,7 +31,7 @@ void main() {
     'Mathlib.Algebra.Polynomial.EraseLead': (theorems: 52, definitions: 1),
     'Mathlib.Algebra.Polynomial.Module.Basic': (theorems: 64, definitions: 3),
     'Mathlib.Algebra.Polynomial.Reverse': (theorems: 52, definitions: 3),
-    'Mathlib.Algebra.Polynomial.RingDivision': (theorems: 39, definitions: 0),
+    'Mathlib.Algebra.Polynomial.RingDivision': (theorems: 39, definitions: 2),
     'Mathlib.Algebra.QuadraticAlgebra.Discriminant': (
       theorems: 30,
       definitions: 1,

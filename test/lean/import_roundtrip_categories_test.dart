@@ -33,17 +33,17 @@ void main() {
     'Mathlib.CategoryTheory.Equivalence': (theorems: 164, definitions: 11),
     // None refused. 107 before 0.144.0, 154 before 0.148.0, 156 before 0.149.0.
     'Mathlib.CategoryTheory.Opposites': (theorems: 191, definitions: 14),
-    // 16 refused. 33 before 0.144.0, 64 before 0.148.0, 66 before 0.149.0, 78
-    // before 0.150.0.
-    'Mathlib.CategoryTheory.Products.Basic': (theorems: 86, definitions: 6),
+    // 4 refused. 33 before 0.144.0, 64 before 0.148.0, 66 before 0.149.0, 78
+    // before 0.150.0, 86 before 0.159.0.
+    'Mathlib.CategoryTheory.Products.Basic': (theorems: 96, definitions: 6),
     // 10 refused. 50 before 0.144.0, 83 before 0.147.0, 89 before 0.148.0,
     // 96 before 0.149.0, 123 before 0.150.0, 130 before 0.152.0, 136 before
     // 0.154.0.
     'Mathlib.CategoryTheory.Yoneda': (theorems: 139, definitions: 21),
     // None refused. 43 before 0.144.0, 123 before 0.149.0.
     'Mathlib.CategoryTheory.Adjunction.Basic': (theorems: 130, definitions: 3),
-    // 36 refused. 78 before 0.144.0, 146 before 0.147.0, 184 before 0.149.0,
-    // 224 before 0.154.0, 228 before 0.155.0.
-    'Mathlib.CategoryTheory.Limits.Cones': (theorems: 232, definitions: 34),
+    // 4 refused. 78 before 0.144.0, 146 before 0.147.0, 184 before 0.149.0,
+    // 224 before 0.154.0, 228 before 0.155.0, 232 before 0.159.0.
+    'Mathlib.CategoryTheory.Limits.Cones': (theorems: 264, definitions: 34),
   });
 }

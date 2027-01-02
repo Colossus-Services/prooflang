@@ -48,9 +48,9 @@ void main() {
       theorems: 42,
       definitions: 1,
     ),
-    // 14 refused.
+    // 6 refused. 74 before 0.159.0.
     'Mathlib.LinearAlgebra.AffineSpace.Simplex.Basic': (
-      theorems: 74,
+      theorems: 82,
       definitions: 3,
     ),
     // 4 refused.

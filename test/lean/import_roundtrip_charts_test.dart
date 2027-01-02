@@ -50,18 +50,18 @@ void main() {
       theorems: 48,
       definitions: 2,
     ),
-    // 5 refused.
+    // 3 refused. 41 before 0.159.0.
     'Mathlib.Topology.OpenPartialHomeomorph.Constructions': (
-      theorems: 41,
+      theorems: 43,
       definitions: 1,
     ),
     'Mathlib.Topology.OpenPartialHomeomorph.Defs': (
       theorems: 55,
       definitions: 3,
     ),
-    // 9 refused.
+    // 1 refused. 70 before 0.159.0.
     'Mathlib.Topology.OpenPartialHomeomorph.IsImage': (
-      theorems: 70,
+      theorems: 78,
       definitions: 3,
     ),
     // 4 refused.

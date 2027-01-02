@@ -38,9 +38,9 @@ void main() {
       definitions: 2,
     ),
     'Mathlib.LinearAlgebra.AffineSpace.Ordered': (theorems: 47, definitions: 0),
-    // 4 refused.
+    // None refused. 46 before 0.159.0.
     'Mathlib.LinearAlgebra.AffineSpace.Simplex.Centroid': (
-      theorems: 46,
+      theorems: 50,
       definitions: 2,
     ),
     'Mathlib.LinearAlgebra.LinearDisjoint': (theorems: 51, definitions: 0),

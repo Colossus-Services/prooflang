@@ -606,6 +606,21 @@ The steps:
      it; any two are equal, so the self-check compares the two without it. Only
      for a class that is a property of arrows, whose ends neither the text nor
      the generated Lean writes.
+   - **`inferInstance`** (since 0.159.0) at an instance it is given is that
+     instance. Itself it takes one of any type, which no class names. A
+     definition with one in its body is declared by its Lean name, not copied:
+     the copy would not unfold.
+   - **A relation that may be a type** (since 0.159.0), as `HasEquiv.Equiv : α → α
+     → Sort v` (`≈`), is written with its universe levels: only its instance says
+     that `v` is `0`, and that `f ≈ g` is a proposition, a hypothesis where a
+     theorem assumes it.
+   - **Proofs read on their own** (since 0.159.0). `Function.Injective.comp hg hf`
+     is generated as `(… :)`, which Lean reads before it compares it with what is
+     expected, `Injective ⇑(g.comp f)`.
+   - **Maps that only a proof is about** (since 0.159.0). Where an implicit argument
+     is a composition of maps or an identity and an explicit one is a proof, every
+     argument is stated: `@Foo.lift A A (MonoidHom.id A) h`. The proof's type says
+     what the map does, `y ∈ S`, from which Lean does not find the map.
    - **Lean's time limit** (since 0.157.0). A `by:` proof that opens with
      `set_option maxHeartbeats N in` sets the limit of the whole theorem, its
      statement too. The importer writes one for the theorems it lists as past

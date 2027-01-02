@@ -18,8 +18,9 @@ import 'roundtrip_suite.dart';
 /// 0.156.0.
 void main() {
   roundTripSuite(const {
-    // 25 refused. 28 before 0.157.0, which raises Lean's time limit for one.
-    'Mathlib.AlgebraicGeometry.AffineSpace': (theorems: 29, definitions: 2),
+    // 2 refused. 28 before 0.157.0, which raises Lean's time limit for one, 29
+    // before 0.159.0.
+    'Mathlib.AlgebraicGeometry.AffineSpace': (theorems: 52, definitions: 2),
     // 1 refused.
     'Mathlib.AlgebraicGeometry.EllipticCurve.Reduction': (
       theorems: 47,
@@ -35,8 +36,8 @@ void main() {
       theorems: 19,
       definitions: 3,
     ),
-    // 1 refused.
-    'Mathlib.FieldTheory.KummerExtension': (theorems: 37, definitions: 0),
+    // None refused. 37 before 0.159.0.
+    'Mathlib.FieldTheory.KummerExtension': (theorems: 38, definitions: 0),
     'Mathlib.FieldTheory.PurelyInseparable.PerfectClosure': (
       theorems: 37,
       definitions: 0,

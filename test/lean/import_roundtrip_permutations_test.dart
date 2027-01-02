@@ -30,7 +30,7 @@ void main() {
     'Mathlib.GroupTheory.Nilpotent': (theorems: 159, definitions: 8),
     'Mathlib.GroupTheory.Perm.Cycle.Type': (theorems: 82, definitions: 2),
     'Mathlib.GroupTheory.Perm.Support': (theorems: 94, definitions: 3),
-    // 6 refused. 62 before 0.152.0, 64 before 0.158.0.
-    'Mathlib.GroupTheory.QuotientGroup.Basic': (theorems: 70, definitions: 2),
+    // 4 refused. 62 before 0.152.0, 64 before 0.158.0, 70 before 0.159.0.
+    'Mathlib.GroupTheory.QuotientGroup.Basic': (theorems: 72, definitions: 2),
   });
 }

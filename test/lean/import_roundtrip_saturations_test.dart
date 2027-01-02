@@ -38,8 +38,8 @@ void main() {
       theorems: 34,
       definitions: 0,
     ),
-    // 2 refused.
-    'Mathlib.Algebra.RingQuot': (theorems: 32, definitions: 2),
+    // None refused. 32 before 0.159.0.
+    'Mathlib.Algebra.RingQuot': (theorems: 34, definitions: 2),
     'Mathlib.Algebra.Star.LinearMap': (theorems: 31, definitions: 0),
     // 3 refused.
     'Mathlib.GroupTheory.SpecificGroups.Dihedral': (

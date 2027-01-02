@@ -21,25 +21,25 @@ void main() {
       theorems: 54,
       definitions: 0,
     ),
-    // 6 refused.
-    'Mathlib.Geometry.Euclidean.Circumcenter': (theorems: 56, definitions: 3),
-    // 3 refused.
-    'Mathlib.Geometry.Euclidean.Sphere.Basic': (theorems: 83, definitions: 1),
+    // 4 refused. 56 before 0.159.0.
+    'Mathlib.Geometry.Euclidean.Circumcenter': (theorems: 58, definitions: 3),
+    // None refused. 83 before 0.159.0.
+    'Mathlib.Geometry.Euclidean.Sphere.Basic': (theorems: 85, definitions: 1),
     'Mathlib.Geometry.Euclidean.Sphere.Tangent': (theorems: 63, definitions: 8),
     'Mathlib.Geometry.Manifold.Diffeomorph': (theorems: 87, definitions: 1),
-    // 12 refused. 82 before 0.157.0.
+    // 6 refused. 82 before 0.157.0, 84 before 0.159.0.
     'Mathlib.Geometry.Manifold.IsManifold.Basic': (
-      theorems: 84,
+      theorems: 90,
       definitions: 7,
     ),
     'Mathlib.Geometry.Manifold.IsManifold.InteriorBoundary': (
       theorems: 57,
       definitions: 4,
     ),
-    // 11 refused.
+    // None refused. 69 before 0.159.0.
     'Mathlib.Geometry.Manifold.LocalInvariantProperties': (
-      theorems: 69,
-      definitions: 3,
+      theorems: 80,
+      definitions: 4,
     ),
     // None refused. 68 before 0.157.0.
     'Mathlib.Geometry.Manifold.VectorBundle.Basic': (
@@ -56,8 +56,8 @@ void main() {
       theorems: 109,
       definitions: 2,
     ),
-    // 3 refused.
-    'Mathlib.Topology.FiberBundle.Basic': (theorems: 76, definitions: 2),
+    // 2 refused. 76 before 0.159.0.
+    'Mathlib.Topology.FiberBundle.Basic': (theorems: 77, definitions: 2),
     // 2 refused.
     'Mathlib.Topology.PartitionOfUnity': (theorems: 69, definitions: 5),
   });

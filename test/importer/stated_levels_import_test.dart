@@ -291,6 +291,74 @@ void main() {
     expect(source, contains('FooSize.{w, u}(α) = FooSize.{w, u}(α)'));
   });
 
+  test('a relation that may be a type states which (0.159.0)', () {
+    // `HasEquiv.Equiv {α : Type u} [HasEquiv.{u, v} α] : α → α → Sort v`, `≈`,
+    // at an instance that gives propositions: read without its level, `x ≈ x`
+    // is not known to be one. Both as a conclusion and as a hypothesis, which
+    // the import is to take for one as the checker does
+    // (`PartialEquiv.EqOnSource.source_eq`).
+    Map<String, Object?> sortAt(Object l) => {'k': 'sort', 'l': l};
+    // `x ≈ x`, with [binders] between `x` and it.
+    Map<String, Object?> relation(int binders) => app(
+      'Foo.Equiv',
+      [
+        u,
+        {'k': 'zero'},
+      ],
+      [bvar(binders + 2), bvar(binders + 1), bvar(binders), bvar(binders)],
+    );
+    final module = LeanToIr(
+      LeanExport.fromJson({
+        'version': 1,
+        'module': 'Foo',
+        'declarations': [
+          decl(
+            'Foo.related',
+            'theorem',
+            const ['u'],
+            pis([
+              ('α', typeAt(u), explicit),
+              (
+                'i',
+                app(
+                  'Foo.HasEquiv',
+                  [
+                    u,
+                    {'k': 'zero'},
+                  ],
+                  [bvar(0)],
+                ),
+                instance,
+              ),
+              ('x', bvar(1), explicit),
+              ('h', relation(0), explicit),
+            ], relation(1)),
+          ),
+        ],
+        'constants': [
+          decl('Foo.HasEquiv', 'inductive', const [
+            'u',
+            'v',
+          ], pis([('α', typeAt(u), explicit)], typeAt(level('v')))),
+          decl(
+            'Foo.Equiv',
+            'definition',
+            const ['u', 'v'],
+            pis([
+              ('α', typeAt(u), implicit),
+              ('self', app('Foo.HasEquiv', [u, v], [bvar(0)]), instance),
+              ('a', bvar(1), explicit),
+              ('b', bvar(2), explicit),
+            ], sortAt(v)),
+          ),
+        ],
+      }),
+      module: 'Imported',
+    ).convert();
+    final source = readsBack(module);
+    expect(source, contains('FooEquiv.{u, 0}(x, x)'));
+  });
+
   test('a constant whose arguments fix its levels states none', () {
     // Foo.box.{u} : ∀ (α : Type u) (b : Box.{u} α), b = b.
     final source = readsBack(

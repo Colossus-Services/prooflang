@@ -155,6 +155,62 @@ definition Plain(C: Type(u), a: Category(C)) → Type(u): C
     });
   });
 
+  test('a composition of injective maps is read on its own (0.159.0)', () {
+    // `Affine.Simplex.map_comp`: Lean does not solve `Injective (?g ∘ ?f)`
+    // against `Injective ⇑(g.comp f)`. Another proof is written as before.
+    final text = lean('''
+extern Injective({α: Type}, {β: Type}, f: α → β) → Prop = Function.Injective from Init.Data.Function
+
+extern Composed({α: Type}, {β: Type}, {γ: Type}, {g: β → γ}, {f: α → β}, hg: Injective(g), hf: Injective(f)) → Injective(λ x: α ↦ g(f(x))) = Function.Injective.comp from Init.Data.Function
+
+extern Again({α: Type}, {β: Type}, {f: α → β}, hf: Injective(f)) → Injective(f) = Foo.again from Foo
+
+theorem composed(A: Type, B: Type, C: Type, g: B → C, f: A → B, hg: Injective(g), hf: Injective(f), P: (p: Injective(λ x: A ↦ g(f(x)))) → Prop): P(Composed(hg, hf)) → P(Composed(hg, hf))
+
+theorem again(A: Type, B: Type, f: A → B, hf: Injective(f), P: (p: Injective(f)) → Prop): P(Again(hf)) → P(Again(hf))
+''');
+    // With every argument, as a λ does not tell `g` and `f`.
+    expect(text, contains('(@Function.Injective.comp A B C g f hg hf :)'));
+    expect(text, contains('Foo.again hf'));
+    expect(text, isNot(contains('Foo.again hf :)')));
+  });
+
+  test('a map that only a proof is about is stated (0.159.0)', () {
+    // `Submonoid.LocalizationMap.map_id`: `hy : ∀ y : S, g y ∈ T` at `g := id`
+    // is `∀ y : S, y ∈ S`, which does not tell Lean `g`.
+    String lifting(String map) => lean('''
+extern Maps(A: Type, B: Type) → Type = MonoidHom from Foo
+
+extern Same(A: Type) → Maps(A, A) = MonoidHom.id from Foo
+
+extern Other(A: Type) → Maps(A, A) = Foo.other from Foo
+
+extern Fits({A: Type}, {B: Type}, g: Maps(A, B)) → Prop = Foo.Fits from Foo
+
+extern Lift({A: Type}, {B: Type}, {g: Maps(A, B)}, hy: Fits(g)) → ℕ = Foo.lift from Foo
+
+theorem t(A: Type, h: Fits($map(A))): Lift(h) = Lift(h)
+''');
+    expect(lifting('Same'), contains('@Foo.lift A A (MonoidHom.id A) h'));
+    expect(lifting('Other'), contains('Foo.lift h'));
+    expect(lifting('Other'), isNot(contains('@Foo.lift')));
+  });
+
+  test('the image by a coimage is stated as Mathlib does (0.159.0)', () {
+    // `CategoryTheory.Abelian.OfCoimageImageComparisonIsIso.imageFactorisation`
+    // is compiled so; the option is set for no other abelian category's.
+    String stated(String name) => lean(
+      'extern Image(n: ℕ) → ℕ = CategoryTheory.Abelian.$name from Foo\n'
+      'theorem t: 0 = 0\n',
+    );
+    const option = 'set_option backward.isDefEq.respectTransparency false in';
+    expect(
+      stated('OfCoimageImageComparisonIsIso.imageFactorisation'),
+      contains(option),
+    );
+    expect(stated('image'), isNot(contains(option)));
+  });
+
   group('any two proofs of a proposition are equal', () {
     const points = '''
 extern Point → Type = Foo.Point from Foo

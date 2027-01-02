@@ -45,10 +45,10 @@ void main() {
     'Mathlib.Dynamics.BirkhoffSum.Basic': (theorems: 28, definitions: 1),
     'Mathlib.Logic.Equiv.Sum': (theorems: 39, definitions: 5),
     'Mathlib.Logic.Function.Conjugate': (theorems: 28, definitions: 3),
-    // 6 refused.
-    'Mathlib.ModelTheory.DirectLimit': (theorems: 27, definitions: 1),
-    // 17 refused.
-    'Mathlib.ModelTheory.LanguageMap': (theorems: 65, definitions: 9),
+    // 4 refused. 27 before 0.159.0.
+    'Mathlib.ModelTheory.DirectLimit': (theorems: 29, definitions: 1),
+    // 2 refused. 65 before 0.159.0.
+    'Mathlib.ModelTheory.LanguageMap': (theorems: 80, definitions: 14),
     'Mathlib.SetTheory.ZFC.Rank': (theorems: 29, definitions: 0),
   });
 }

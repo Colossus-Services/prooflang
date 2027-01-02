@@ -1,3 +1,60 @@
+## 0.159.0
+
+Fewer refusals: 460 more theorems in 82 of the modules imported before, most of them
+of category theory, geometry, topology and algebra; and more of algebra, category
+theory, topology, analysis, probability, number theory and combinatorics: the 2323rd
+to 2422nd modules. 178129 theorems across 2422 modules (174698 across 2322), each
+verified by Lean, and 6010 definitions (5803). The new modules are on units and
+divisibility, symmetric polynomials, divided powers, Nakayama's lemma, smooth ring
+maps, Witt vectors, abelian and Galois categories, pseudofunctors, Kan extensions in a
+bicategory, gluing and descent data, quotient categories, split simplicial objects,
+simplicial sets, spectra of rings, orders of vanishing, bump functions, the
+Phragmén–Lindelöf principle, Lie groups, Gaussian laws and Fernique's theorem,
+posterior kernels, the volume of balls, projective spaces, symmetric and tensor
+algebras, Turing machines, Fraïssé limits, Fermat numbers, primes in an arithmetic
+progression, regulators of number fields, Mahler's basis and completely regular
+spaces.
+
+- **`inferInstance` is read as the instance it is given**, where a statement is at one:
+  it takes an instance of any type, which no class names. `AlgebraicGeometry.AffineSpace`
+  imports 52 theorems (29 with 0.158.0), `Euclidean.Incenter.Basic` 151 (142), and
+  `MeasurableSpace.Constructions` and `Topology.NhdsWithin` all of theirs.
+- **Objects that a definition of category theory builds are read as what they are made
+  of**: a product in a center, an object of the opposite of a monoidal category, and a
+  functor composed with its inverse, which is the identity where it sends every object
+  and every arrow to itself. `Limits.Cones` imports 264 theorems (232),
+  `Monoidal.Center` all of its 58 (28), and `Monoidal.Opposite` 118 (94).
+- **The category of a simplex is that of `Fin (n + 1)`**: `SimplicialSet.Nerve`
+  imports 32 theorems (5).
+- **The cycles of a complex of modules are a kernel**:
+  `GroupHomology.LowDegree` imports 150 theorems (130), and `GroupCohomology.LowDegree`
+  147 (131).
+- **`∈` is read of more collections**, whose elements' type is built of their
+  arguments: Young diagrams, structure groupoids, congruences, simplicial complexes,
+  divisors, subspaces of a projective space and definable sets. `YoungDiagram` imports
+  all of its 59 theorems (44), and `Manifold.HasGroupoid` 35 (22).
+- **`f ≈ g` is a proposition where its instance says so**: the import states its
+  universe levels. `CauSeq.Basic` imports all of its 125 theorems (108), and
+  `LinearMap.FiniteRange` all of its 72 (59).
+- **Maps and sums are read as what they do**: `⇑(g.comp f) x` is `g (f x)`, and
+  `Sum.elim f g (inl a)` is `f a`; the sum of two first-order languages is written out.
+  `ModelTheory.LanguageMap` imports 80 theorems (65).
+- **No earlier module lost a theorem.** 297 of the 2322 read otherwise than with
+  0.158.0, and Lean verified each again, and 29 more whose generated Lean alone is
+  other. Two definitions of `GroupCohomology.LowDegree`, `H1π` and `H2π`, are now
+  declared by their Mathlib names, with what they unfold to, as other declarations
+  mention them.
+- **Three forms that Lean rejected are generated otherwise**: a proof that a composition
+  of injective maps is injective is read on its own, `(… :)`; a composition of maps or an
+  identity that only a proof is about is stated; and what Mathlib states of the image of
+  an arrow by its coimage is stated with the option Mathlib sets.
+- **An import of category theory takes longer than with 0.158.0**, run beside it, as
+  more is compared part by part: `Comma.Over.Basic` 47.6 s (37.9), `Limits.Cones` 30.2
+  (26.4), `StructuredArrow.Basic` 30.0 (26.6) and `Products.Basic` 6.1 (5.4). The modules
+  timed of other parts take the same.
+- **3873 declarations of the 2422 modules are refused**: 3609 in the earlier ones
+  (3877 with 0.158.0), and 264 in the 100 new ones, of which 73 refuse none.
+
 ## 0.158.0
 
 Fewer refusals: 441 more theorems in the modules imported before, most of them on

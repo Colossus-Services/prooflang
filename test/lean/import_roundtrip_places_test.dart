@@ -44,7 +44,7 @@ void main() {
       theorems: 40,
       definitions: 2,
     ),
-    // 5 refused.
-    'Mathlib.NumberTheory.Padics.RingHoms': (theorems: 55, definitions: 2),
+    // 2 refused. 55 before 0.159.0.
+    'Mathlib.NumberTheory.Padics.RingHoms': (theorems: 58, definitions: 2),
   });
 }

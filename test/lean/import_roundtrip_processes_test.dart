@@ -59,8 +59,8 @@ void main() {
       theorems: 33,
       definitions: 0,
     ),
-    // 2 refused.
-    'Mathlib.Probability.Process.Filtration': (theorems: 41, definitions: 0),
+    // 1 refused. 41 before 0.159.0.
+    'Mathlib.Probability.Process.Filtration': (theorems: 42, definitions: 0),
     'Mathlib.Probability.Process.Stopping': (theorems: 142, definitions: 2),
   });
 }

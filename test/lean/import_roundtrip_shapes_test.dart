@@ -22,13 +22,13 @@ import 'roundtrip_suite.dart';
 /// checker does.
 void main() {
   roundTripSuite(const {
-    // 22 refused. 171 before 0.149.0, 208 before 0.150.0, 236 before 0.152.0,
-    // 244 before 0.154.0, 264 before 0.158.0.
-    'Mathlib.CategoryTheory.Comma.Over.Basic': (theorems: 270, definitions: 37),
-    // 22 refused. 184 before 0.149.0, 256 before 0.150.0, 294 before 0.152.0,
-    // 296 before 0.155.0.
+    // 14 refused. 171 before 0.149.0, 208 before 0.150.0, 236 before 0.152.0,
+    // 244 before 0.154.0, 264 before 0.158.0, 270 before 0.159.0.
+    'Mathlib.CategoryTheory.Comma.Over.Basic': (theorems: 274, definitions: 37),
+    // 16 refused. 184 before 0.149.0, 256 before 0.150.0, 294 before 0.152.0,
+    // 296 before 0.155.0, 298 before 0.159.0.
     'Mathlib.CategoryTheory.Comma.StructuredArrow.Basic': (
-      theorems: 298,
+      theorems: 302,
       definitions: 28,
     ),
     // 77 refused. 79 before 0.148.0, 81 before 0.150.0, 101 before 0.155.0, 102
@@ -86,9 +86,10 @@ void main() {
       theorems: 72,
       definitions: 14,
     ),
-    // 14 refused. 174 before 0.149.0, 176 before 0.150.0, 177 before 0.157.0.
+    // 13 refused. 174 before 0.149.0, 176 before 0.150.0, 177 before 0.157.0,
+    // 181 before 0.159.0.
     'Mathlib.CategoryTheory.Monoidal.Cartesian.Basic': (
-      theorems: 181,
+      theorems: 182,
       definitions: 7,
     ),
     // 12 refused. 219 before 0.149.0, 239 before 0.150.0, 295 before 0.157.0.

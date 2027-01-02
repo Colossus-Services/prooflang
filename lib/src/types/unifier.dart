@@ -4,6 +4,7 @@
 
 import '../ir/ir_ops.dart';
 import '../ir/ir_term.dart';
+import '../ir/lean_maps.dart';
 
 /// Why a metavariable was created; drives defaulting at the end of a
 /// declaration (`doc/type_system.md` §4).
@@ -556,12 +557,23 @@ final class Unifier {
   /// [_binderTypes] for its duration. For [unify]'s Π, Σ and λ cases.
   T _under<T>(IrTerm a, IrTerm b, T Function() body) {
     _binderTypes.add(meta.instantiate(a is IrHole ? b : a));
+    _projectionReductsCache.add({});
     try {
       return body();
     } finally {
       _binderTypes.removeLast();
+      _projectionReductsCache.removeLast();
     }
   }
+
+  /// What [_projectionReduct] gave for each term, and how much of the unfolding
+  /// budget that spent (since 0.159.0), while one outermost [unify] runs: a
+  /// comparison that fails tries many ways, each reading the same terms again.
+  /// Only for terms with nothing left to solve. One map for the closed terms,
+  /// then one for each binder [unify] is under, whose type a term that mentions
+  /// it may be read by.
+  final List<Map<IrTerm, ({IrTerm? reduct, int spent})>>
+  _projectionReductsCache = [{}];
 
   /// The prelude's `outParam` (`Prelude.outParam.ref`), which [whnf] reads
   /// through (since 0.95.0); spelled here because the types layer may not
@@ -650,6 +662,7 @@ final class Unifier {
       return _unify(a, b);
     } finally {
       _unfoldingsLeft = null;
+      _projectionReductsCache.first.clear();
     }
   }
 
@@ -817,6 +830,7 @@ final class Unifier {
           _symmSymmReduct(t) ??
           _literalCoercionReduct(t) ??
           _baseOfCompositionApplied(t) ??
+          _composedMapApplied(t) ??
           _compositionApplied(t);
       final xReduct = reduct(x);
       final yReduct = xReduct == null ? reduct(y) : null;
@@ -2316,8 +2330,54 @@ final class Unifier {
           !(setOperatorCompetes?.call(type, 'LE') ?? false)) {
         return IrBinary(IrBinaryOp.subset, left, right, span: relation.span);
       }
+      return _subobjectOrderAsSubset(relation, type, left, right);
     }
     return null;
+  }
+
+  /// Mathlib's types of subobjects whose order is, by definition, the inclusion
+  /// of their sets, by Lean name. For [_subobjectOrderAsSubset].
+  static const _subobjectsByInclusion = {
+    'AddSubgroup',
+    'AddSubmonoid',
+    'AffineSubspace',
+    'Ideal',
+    'Subalgebra',
+    'Subgroup',
+    'Submodule',
+    'Submonoid',
+    'Subring',
+    'Subsemiring',
+    'TopologicalSpace.Opens',
+  };
+
+  /// `↑a ⊆ ↑b` for [relation], `a ≤ b` ([left], [right]) between two subobjects
+  /// of [type], one of [_subobjectsByInclusion] (since 0.159.0); null for any
+  /// other type, and where a local instance may order it. `Set.inclusion h` takes
+  /// an `h : S₁ ≤ S₂` so, by `rfl`. For [_setOrderAsSubset].
+  IrTerm? _subobjectOrderAsSubset(
+    IrTerm relation,
+    IrTerm type,
+    IrTerm left,
+    IrTerm right,
+  ) {
+    final (head, _) = appSpine(type);
+    if (head is! IrConst ||
+        !_subobjectsByInclusion.contains(leanNameOf?.call(head.ref)) ||
+        (setOperatorCompetes?.call(type, 'LE') ?? false)) {
+      return null;
+    }
+    final coe = siblingNamed?.call(head.ref, 'SetLike.coe');
+    if (coe == null) return null;
+    // {A} {B} [SetLike A B] (a)
+    IrTerm asSet(IrTerm a) =>
+        mkApps(IrConst(coe), [type, const IrHole(), const IrHole(), a]);
+    return IrBinary(
+      IrBinaryOp.subset,
+      asSet(left),
+      asSet(right),
+      span: relation.span,
+    );
   }
 
   /// [t], `max(a, b)` (or `min`) at `Set(T)` or `Finset(T)`, as `a ∪ b` (or
@@ -2755,7 +2815,33 @@ final class Unifier {
   ///
   /// Since 0.100.0 also the prelude's pair projections at a pair
   /// ([_pairProjectionReduct]).
+  ///
+  /// Within one [unify], a term read before is not read again
+  /// ([_projectionReductsCache]).
   IrTerm? _projectionReduct(IrTerm t) {
+    final left = _unfoldingsLeft;
+    if (left == null || t is! IrApp) return _projectionReductImpl(t);
+    final term = containsMVar(t) ? meta.instantiate(t) : t;
+    if (containsMVar(term)) return _projectionReductImpl(t);
+    final known = hasLooseBVars(term)
+        ? _projectionReductsCache.last
+        : _projectionReductsCache.first;
+    final before = known[term];
+    if (before != null && before.spent <= left) {
+      _unfoldingsLeft = left - before.spent;
+      return before.reduct;
+    }
+    final reduct = _projectionReductImpl(term);
+    final after = _unfoldingsLeft!;
+    // None may be for want of budget, which another attempt may have.
+    if (reduct != null || after > 0) {
+      known[term] = (reduct: reduct, spent: left - after);
+    }
+    return reduct;
+  }
+
+  /// [_projectionReduct]'s work.
+  IrTerm? _projectionReductImpl(IrTerm t) {
     final lookup = projectionOf;
     final projected = lookup == null
         ? null
@@ -2770,14 +2856,172 @@ final class Unifier {
         _tensorPartReduct(t) ??
         _selfActionReduct(t) ??
         _mappedHomologyReduct(t) ??
+        _moduleKernelReduct(t) ??
+        _simplexAsCategory(t) ??
         _openSetAsSet(t) ??
         _baseOfComposition(t) ??
         _unfoldedProjectionReduct(t) ??
         _caseReduct(t) ??
+        _sumElimReduct(t) ??
+        _everyArrowReduct(t) ??
         _rebuiltStructure(t);
     // A field may be a composition of functions, applied (since 0.150.0): the
     // functor `Discrete.functor F` sends `X` to `(F ∘ Discrete.as) X`.
     return reduct == null ? null : _compositionApplied(reduct) ?? reduct;
+  }
+
+  /// The module of cycles in the homology data Mathlib gives a short complex [S]
+  /// of modules ([t] is `S.moduleCatLeftHomologyData.K`), which is the kernel of
+  /// its second map, `ModuleCat.of R (LinearMap.ker S.g.hom)`, by `rfl`; null for
+  /// any other term (since 0.159.0). The importer gives that data no unfolding,
+  /// as part of it is proved by tactics. For [_projectionReduct].
+  IrTerm? _moduleKernelReduct(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null || t is! IrApp) return null;
+    // {C} [Category C] [HasZeroMorphisms C] {S} (self)
+    final (part, args) = appSpine(t);
+    if (part is! IrConst ||
+        args.length != 5 ||
+        lean(part.ref) != 'CategoryTheory.ShortComplex.LeftHomologyData.K') {
+      return null;
+    }
+    // {R} [Ring R] (S)
+    final (data, own) = appSpine(whnf(args[4]));
+    if (data is! IrConst ||
+        own.length != 3 ||
+        lean(data.ref) !=
+            'CategoryTheory.ShortComplex.moduleCatLeftHomologyData') {
+      return null;
+    }
+    IrTerm? applied(String leanName, int hidden, List<IrTerm> shown) =>
+        switch (siblingNamed?.call(part.ref, leanName)) {
+          final ref? => mkApps(IrConst(ref), [
+            for (var i = 0; i < hidden; i++) const IrHole(),
+            ...shown,
+          ]),
+          null => null,
+        };
+    // {C} [Category C] [HasZeroMorphisms C] (S)
+    final second = applied('CategoryTheory.ShortComplex.g', 3, [own[2]]);
+    if (second == null) return null;
+    // {R} [Ring R] {A} {B} (f)
+    final map = applied('ModuleCat.Hom.hom', 4, [second]);
+    if (map == null) return null;
+    // Eleven hidden arguments: the two rings, the two modules, what makes them
+    // so, and the ring map between.
+    final kernel = applied('LinearMap.ker', 11, [map]);
+    if (kernel == null) return null;
+    // {α} (p): the elements of the kernel, as the import writes them.
+    final elements = applied('Subtype', 1, [
+      IrLam(
+        const IrBinder('x', IrHole()),
+        IrBinary(
+          IrBinaryOp.mem,
+          const IrBVar(0, 'x'),
+          shiftLooseBVars(kernel, 1),
+        ),
+      ),
+    ]);
+    final of = siblingNamed?.call(part.ref, 'ModuleCat.of');
+    if (elements == null || of == null) return null;
+    // (R) [Ring R] (X) [AddCommGroup X] [Module R X]
+    return mkApps(IrConst(of), [
+      own[0],
+      own[1],
+      elements,
+      const IrHole(),
+      const IrHole(),
+    ]);
+  }
+
+  /// The ordered set `{0, …, n}` that [t] is where it is the type of objects of
+  /// the category a simplex `⦋n⦌` stands for, `Fin (n.len + 1)`, or that
+  /// category's structure, the one of an order; null for any other term (since
+  /// 0.159.0). `SimplexCategory.toCat` goes through six functors between
+  /// categories of orders, and Mathlib's `toCat.obj_eq_Fin` is `rfl`. So is a
+  /// simplex of a nerve a functor from `Fin (n + 1)`. For [_projectionReduct].
+  IrTerm? _simplexAsCategory(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null || t is! IrApp) return null;
+    final (head, args) = appSpine(t);
+    if (head is! IrConst) return null;
+    final isStructure = switch ((lean(head.ref), args.length)) {
+      // {c} (self)
+      ('CategoryTheory.Bundled.α', 2) => false,
+      ('CategoryTheory.Bundled.str', 2) ||
+      ('CategoryTheory.Cat.str', 1) => true,
+      _ => null,
+    };
+    if (isStructure == null) return null;
+    final bundled = whnf(args.last);
+    // {C} [Category C] {D} [Category D] (F) (X)
+    final (obj, own) = appSpine(
+      bundled is IrCoe ? whnf(bundled.term) : bundled,
+    );
+    if (obj is! IrConst || own.length != 6 || lean(obj.ref) != _functorObj) {
+      return null;
+    }
+    final (functor, _) = appSpine(whnf(own[4]));
+    if (functor is! IrConst || lean(functor.ref) != 'SimplexCategory.toCat') {
+      return null;
+    }
+    final length = siblingNamed?.call(functor.ref, 'SimplexCategory.len');
+    if (length == null) return null;
+    final order = IrApp(
+      const IrConst(ConstRef.std('Fin')),
+      IrBinary(
+        IrBinaryOp.add,
+        IrApp(IrConst(length), own[5]),
+        IrNatLit(BigInt.one, _nat),
+      ),
+    );
+    if (!isStructure) return order;
+    final category = siblingNamed?.call(functor.ref, 'Preorder.smallCategory');
+    return category == null
+        ? null
+        : mkApps(IrConst(category), [order, const IrHole()]);
+  }
+
+  /// `f a` for `Sum.elim f g (inl a)`, and `g b` at `inr b` ([t]), else null
+  /// (since 0.159.0): Mathlib's `Sum.elim_inl` and `Sum.elim_inr`, both `rfl`. So
+  /// do the objects of a sum of two hypercovers. For [_projectionReduct].
+  IrTerm? _sumElimReduct(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null || t is! IrApp) return null;
+    // {α} {β} {γ} (f) (g) (x)
+    final (head, args) = appSpine(t);
+    if (head is! IrConst || args.length < 6 || lean(head.ref) != 'Sum.elim') {
+      return null;
+    }
+    final (side, own) = appSpine(whnf(args[5]));
+    // {α} {β} (a)
+    if (side is! IrConst || own.length != 3) return null;
+    final branch = switch (lean(side.ref)) {
+      'Sum.inl' => args[3],
+      'Sum.inr' => args[4],
+      _ => null,
+    };
+    return branch == null ? null : mkApps(branch, [own[2], ...args.sublist(6)]);
+  }
+
+  /// `True` for `⊤ f` ([t]), the property of arrows that every one has, at an
+  /// arrow, else null (since 0.159.0): `MorphismProperty.top_apply`, by `rfl`.
+  /// Only at Mathlib's own order, left to search or a projection of it, as a
+  /// local one may have another `⊤`. For [_projectionReduct].
+  IrTerm? _everyArrowReduct(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null || t is! IrApp) return null;
+    // {α} [Top α], then {X} {Y} (f)
+    final (head, args) = appSpine(t);
+    if (head is! IrConst || args.length != 5 || lean(head.ref) != 'Top.top') {
+      return null;
+    }
+    final (properties, _) = appSpine(whnf(args[0]));
+    return properties is IrConst &&
+            lean(properties.ref) == 'CategoryTheory.MorphismProperty' &&
+            _instanceRoot(args[1]).root is! IrFVar
+        ? const IrBoolProp(true)
+        : null;
   }
 
   /// The parts of the homology data of a short complex, by Lean name: of each
@@ -2894,6 +3138,38 @@ final class Unifier {
       return null;
     }
     return parts[isPoint ? 6 : 7];
+  }
+
+  /// What the coercion of a composition of maps ([mapCompositions]) does (since
+  /// 0.159.0): `⇑(g.comp f) x` is `⇑g (⇑f x)`, and `x` for an identity's. Null
+  /// for any other term, `⇑(g.comp f)` alone too: what is said of it, as that it
+  /// is injective, unfolds to what it does to an `x`. The `comp_apply` and
+  /// `id_apply` lemmas are `rfl`. Only at an instance left to search or one of
+  /// Mathlib's. For [_unify].
+  IrTerm? _composedMapApplied(IrTerm t) {
+    final lean = leanNameOf;
+    if (lean == null || t is! IrApp) return null;
+    // {F} {α} {β} [self] (f), and the arguments the function takes.
+    final (coe, args) = appSpine(t);
+    if (coe is! IrConst ||
+        args.length < 6 ||
+        lean(coe.ref) != 'DFunLike.coe' ||
+        _instanceRoot(args[3]).root is IrFVar) {
+      return null;
+    }
+    final (map, own) = appSpine(whnf(args[4]));
+    final name = map is IrConst ? lean(map.ref) : null;
+    final isIdentity = identityMaps.contains(name);
+    if (!isIdentity && (!mapCompositions.contains(name) || own.length < 2)) {
+      return null;
+    }
+    // What is hidden is for the two maps to tell.
+    IrTerm apply(IrTerm function, IrTerm x) =>
+        mkApps(coe, [for (var i = 0; i < 4; i++) const IrHole(), function, x]);
+    final value = isIdentity
+        ? args[5]
+        : apply(own[own.length - 2], apply(own.last, args[5]));
+    return mkApps(value, args.sublist(6));
   }
 
   /// `f (g x)` when [t] is `(f ∘ g) x` (since 0.150.0), else null: Lean's
@@ -3086,6 +3362,16 @@ final class Unifier {
         constructors,
       );
     }
+    // A pair written `(x, y)`, against the components of any pair (since
+    // 0.159.0).
+    if (pattern case IrTuple(elements: [final first, final second])) {
+      final components = _componentsOf(_headUnfolded(value));
+      if (components == null) return null;
+      final [_, _, left, right] = components;
+      final one = _matchesPattern(first, left, bound, constructors);
+      if (one != true) return one;
+      return _matchesPattern(second, right, bound, constructors);
+    }
     final (constructor, patterns) = appSpine(pattern);
     if (constructor is! IrConst) return null;
     final seen = _headUnfolded(value);
@@ -3100,6 +3386,16 @@ final class Unifier {
       if (numeral >= atLeast) return null;
       head = constructor;
       own = [sizes.single, IrNatLit(numeral, _nat), const IrHole()];
+    }
+    // Any pair is one of its components, by η for structures (since 0.159.0),
+    // as Lean takes it when it matches on one: `match p with | (a, b) => …`.
+    if (patterns.length == 4 &&
+        (head is! IrConst || head.ref != constructor.ref) &&
+        leanNameOf?.call(constructor.ref) == 'Prod.mk') {
+      final components = _componentsOf(seen);
+      if (components == null) return null;
+      head = constructor;
+      own = components;
     }
     if (head is! IrConst) return null;
     if (head.ref != constructor.ref) {
@@ -3117,6 +3413,58 @@ final class Unifier {
       if (one == null) all = null;
     }
     return all;
+  }
+
+  /// The type of [t] as [typeOfTerm] tells it, and where that stops at a bound
+  /// variable, by the binder [unify] is under ([_binderTypes]), else null (since
+  /// 0.159.0): `X.1` of the `X` two functors are compared at. For
+  /// [_componentsOf], [_pairsMeet] and [_rebuiltStructure].
+  IrTerm? _typeUnderBinders(IrTerm t) {
+    if (typeOfTerm?.call(t) case final type?) return type;
+    switch (t) {
+      case IrBVar(:final index) when index < _binderTypes.length:
+        // Shifted past the binders after it, as [_isSetValued] reads one.
+        return shiftLooseBVars(
+          _binderTypes[_binderTypes.length - 1 - index],
+          index + 1,
+        );
+      case IrApp(:final fn, :final arg):
+        final type = _typeUnderBinders(fn);
+        final pi = type == null ? null : whnf(type);
+        return pi is IrPi ? instantiate(pi.body, arg) : null;
+      default:
+        return null;
+    }
+  }
+
+  /// The type of [pair] where that is a product, or an arrow of a product
+  /// category, which is a pair of arrows ([productArrow]); else null (since
+  /// 0.159.0). For [_componentsOf] and [_pairsMeet].
+  IrBinary? _productTypeOf(IrTerm pair) {
+    final type = _typeUnderBinders(pair);
+    if (type == null) return null;
+    final known = whnf(type);
+    final product = known is IrBinary ? known : productArrow(known);
+    return product is IrBinary && product.op == IrBinaryOp.prod
+        ? product
+        : null;
+  }
+
+  /// What `Prod.mk {α} {β} a b` is applied to where it is the pair [pair]: its
+  /// components, written there or projected (`p.1`, `p.2`); null where its type
+  /// is not known to be a product's (since 0.159.0). For [_matchesPattern].
+  List<IrTerm>? _componentsOf(IrTerm pair) {
+    final product = _productTypeOf(pair);
+    if (product == null) return null;
+    final sides = [product.left, product.right];
+    if (pair case IrTuple(elements: [final first, final second])) {
+      return [...sides, first, second];
+    }
+    return [
+      ...sides,
+      for (final projection in [_fst, _snd])
+        mkApps(IrConst(projection), [...sides, pair]),
+    ];
   }
 
   /// The case [t] comes to (since 0.150.0) when it is a constant that tells
@@ -3198,7 +3546,7 @@ final class Unifier {
     // The parameters come first, and the structure's own count of them is its
     // type's arguments' (`Opposite(α)`: one). A partial application, which
     // lacks its last fields, is a function, no structure.
-    final type = typeOfTerm?.call(t);
+    final type = _typeUnderBinders(t);
     final structureType = type == null ? null : whnf(type);
     if (structureType != null && structureType is! IrPi) {
       final params = appSpine(structureType).$2.length;
@@ -3219,7 +3567,7 @@ final class Unifier {
     // At the same parameters (since 0.152.0): `M`'s carrier as a module over
     // `R` is not `M`, a module over `S`, though it is `M`'s carrier.
     if (rebuilt != null) {
-      final own = typeOfTerm?.call(rebuilt);
+      final own = _typeUnderBinders(rebuilt);
       final mark = meta.assignmentCount;
       if (own != null && !_unify(own, structureType!)) rebuilt = null;
       meta.rollback(mark);
@@ -3234,8 +3582,16 @@ final class Unifier {
   ///
   /// Since 0.148.0 also `._mkInternal`, the constructor Mathlib keeps for itself
   /// in the arrows of its concrete categories (`GrpCat.Hom`), and `.of`, that
-  /// of some of the categories' objects (`structure TopCat where of ::`).
-  static const _constructorNames = ['.mk', '.op', '.up', '._mkInternal', '.of'];
+  /// of some of the categories' objects (`structure TopCat where of ::`); and
+  /// since 0.159.0 `MonoidalOpposite.mop`.
+  static const _constructorNames = [
+    '.mk',
+    '.op',
+    '.up',
+    '._mkInternal',
+    '.of',
+    '.mop',
+  ];
 
   /// [t]'s field when [t] is a projection extern applied to a constant that
   /// unfolds to its constructor (since 0.144.0): `F.op.obj X`, `Functor.op`
@@ -3321,6 +3677,20 @@ final class Unifier {
               mkApps(IrConst(unmop), [own[0], factor]),
           ]),
         ]);
+      // {C} [Category C] [MonoidalCategory C] (since 0.159.0): the objects of a
+      // center, whose product Mathlib names.
+      case 'CategoryTheory.Center'
+          when own.length == 3 &&
+              isAt(const {'CategoryTheory.Center.instMonoidalCategory'}):
+        final product = sibling(
+          type.ref,
+          isUnit
+              ? 'CategoryTheory.Center.tensorUnit'
+              : 'CategoryTheory.Center.tensorObj',
+        );
+        return product == null
+            ? null
+            : mkApps(IrConst(product), [...own, ...args.sublist(3)]);
       case _opposite
           when own.length == 1 &&
               isAt(const {'CategoryTheory.monoidalCategoryOp'}):
@@ -4424,22 +4794,100 @@ final class Unifier {
   }
 
   /// The structures [_functorsMeet] compares part by part, by their
-  /// constructor's Lean name: how many parameters it takes first, and the
-  /// projections of its next arguments, the data. All are of eight arguments,
-  /// the laws last:
+  /// constructor's Lean name: how many parameters it takes first, the
+  /// projections of its next arguments, the data, and how many arguments it has
+  /// in all, the laws last:
   /// - `Functor.mk {C} [Category C] {D} [Category D] obj map`;
   /// - `NatTrans.mk {C} [Category C] {D} [Category D] {F} {G} app` (since
-  ///   0.150.0: `𝟭 C ◁ α` is `α`, as an arrow from `𝟭 C ⋙ F`, which is `F`).
+  ///   0.150.0: `𝟭 C ◁ α` is `α`, as an arrow from `𝟭 C ⋙ F`, which is `F`);
+  /// - since 0.159.0 cones, objects of comma categories, isomorphisms, the arrows
+  ///   of each, and what wraps an object of another category: a cone's opposite,
+  ///   taken back, is the cone.
   static const _comparedByParts = {
-    'CategoryTheory.Functor.mk': (params: 4, parts: [_functorObj, _functorMap]),
+    'CategoryTheory.Functor.mk': (
+      params: 4,
+      parts: [_functorObj, _functorMap],
+      arity: 8,
+    ),
     'CategoryTheory.NatTrans.mk': (
       params: 6,
       parts: ['CategoryTheory.NatTrans.app'],
+      arity: 8,
     ),
+    // {J} [Category J] {C} [Category C] {F}
+    'CategoryTheory.Limits.Cone.mk': (
+      params: 5,
+      parts: ['CategoryTheory.Limits.Cone.pt', 'CategoryTheory.Limits.Cone.π'],
+      arity: 7,
+    ),
+    'CategoryTheory.Limits.Cocone.mk': (
+      params: 5,
+      parts: [
+        'CategoryTheory.Limits.Cocone.pt',
+        'CategoryTheory.Limits.Cocone.ι',
+      ],
+      arity: 7,
+    ),
+    // … {A} {B}
+    'CategoryTheory.Limits.ConeMorphism.mk': (
+      params: 7,
+      parts: ['CategoryTheory.Limits.ConeMorphism.hom'],
+      arity: 9,
+    ),
+    'CategoryTheory.Limits.CoconeMorphism.mk': (
+      params: 7,
+      parts: ['CategoryTheory.Limits.CoconeMorphism.hom'],
+      arity: 9,
+    ),
+    // {C} [Category C] {X} {Y}
+    'CategoryTheory.Iso.mk': (
+      params: 4,
+      parts: ['CategoryTheory.Iso.hom', 'CategoryTheory.Iso.inv'],
+      arity: 8,
+    ),
+    // {A} [Category A] {B} [Category B] {T} [Category T] {L} {R}
+    'CategoryTheory.Comma.mk': (
+      params: 8,
+      parts: [
+        'CategoryTheory.Comma.left',
+        'CategoryTheory.Comma.right',
+        'CategoryTheory.Comma.hom',
+      ],
+      arity: 11,
+    ),
+    // … {X} {Y}
+    'CategoryTheory.CommaMorphism.mk': (
+      params: 10,
+      parts: [
+        'CategoryTheory.CommaMorphism.left',
+        'CategoryTheory.CommaMorphism.right',
+      ],
+      arity: 13,
+    ),
+    // … {L} {R} {P} {Q} {W}
+    'CategoryTheory.MorphismProperty.Comma.mk': (
+      params: 11,
+      parts: ['CategoryTheory.MorphismProperty.Comma.toComma'],
+      arity: 13,
+    ),
+    // … {X} {Y}
+    'CategoryTheory.MorphismProperty.Comma.Hom.mk': (
+      params: 13,
+      parts: ['CategoryTheory.MorphismProperty.Comma.Hom.toCommaMorphism'],
+      arity: 16,
+    ),
+    // {C} {D} [Category D] {F} {X} {Y}
+    'CategoryTheory.InducedCategory.Hom.mk': (
+      params: 6,
+      parts: ['CategoryTheory.InducedCategory.Hom.hom'],
+      arity: 7,
+    ),
+    // {α}
+    'Opposite.op': (params: 1, parts: ['Opposite.unop'], arity: 2),
   };
 
-  /// Whether functors, or natural transformations, [x] and [y] are equal by
-  /// Lean's η for structures (since 0.149.0): one unfolds to `Functor.mk obj
+  /// Whether functors, or other structures of [_comparedByParts], [x] and [y]
+  /// are equal by Lean's η for structures (since 0.149.0): one unfolds to `Functor.mk obj
   /// map …`, the other to none, and `obj` and `map` are the other's own. `F ⋙
   /// 𝟭 D` is `F`, and an object over `X` along the one is one along the other.
   /// Every part of the data is compared ([_comparedByParts]): two functors may
@@ -4454,8 +4902,7 @@ final class Unifier {
       final before = _unfoldingsLeft;
       final (head, args) = appSpine(_headUnfolded(t));
       if (head is IrConst &&
-          args.length == 8 &&
-          _comparedByParts.containsKey(leanNameOf?.call(head.ref))) {
+          args.length == _comparedByParts[leanNameOf?.call(head.ref)]?.arity) {
         return (head, args);
       }
       _unfoldingsLeft = before;
@@ -4464,7 +4911,12 @@ final class Unifier {
 
     final left = written(x);
     final right = written(y);
-    if ((left == null) == (right == null)) {
+    if (left == null && right == null) {
+      if (_functorsAgree(x, y)) return true;
+      _unfoldingsLeft = budget;
+      return false;
+    }
+    if (left != null && right != null) {
       _unfoldingsLeft = budget;
       return false;
     }
@@ -4476,15 +4928,111 @@ final class Unifier {
         ?siblingNamed?.call(constructor.ref, name),
     ];
     if (parts.length != structure.parts.length) return false;
-    for (final (i, projection) in parts.indexed) {
-      final part = mkApps(IrConst(projection), [
-        ...args.take(structure.params),
-        other,
-      ]);
-      if (!_unify(args[structure.params + i], part)) return false;
+    final isOutermost = !_comparesParts;
+    _comparesParts = true;
+    try {
+      for (final (i, projection) in parts.indexed) {
+        final part = mkApps(IrConst(projection), [
+          ...args.take(structure.params),
+          other,
+        ]);
+        if (_unify(args[structure.params + i], part)) continue;
+        // Given back (since 0.159.0): objects over another are compared so
+        // wherever two differ, which would leave what follows nothing to unfold
+        // with. By the outermost comparison only, as one inside another would
+        // spend it over and over.
+        if (isOutermost) _unfoldingsLeft = budget;
+        return false;
+      }
+      return true;
+    } finally {
+      if (isOutermost) _comparesParts = false;
     }
-    return true;
   }
+
+  /// Whether [_functorsMeet] is comparing two structures part by part.
+  bool _comparesParts = false;
+
+  /// Whether the functors [x] and [y], neither of which is written out and one
+  /// of which is an identity or a composition, take every object and every arrow
+  /// to the same (since 0.159.0): `Prod.swap C D ⋙ Prod.swap D C` is `𝟭 (C ×
+  /// D)`, of which `Iso.refl` is then an isomorphism. By Lean's η for structures
+  /// too, as the laws are propositions; the importer keeps the two folded, as
+  /// Mathlib states them, so neither unfolds to `Functor.mk`. For
+  /// [_functorsMeet].
+  bool _functorsAgree(IrTerm x, IrTerm y) {
+    final lean = leanNameOf;
+    if (lean == null || _comparesFunctors) return false;
+    // The two categories of an identity or a composition, each with its
+    // instance, and the constant itself.
+    (IrConst, List<IrTerm>)? categoriesOf(IrTerm functor) {
+      final (head, own) = appSpine(functor);
+      if (head is! IrConst) return null;
+      return switch ((lean(head.ref), own.length)) {
+        // (C) [Category C]
+        (_functorId, 2) => (head, [...own, ...own]),
+        // {C} [Category C] {D} [Category D] {E} [Category E] (F) (G)
+        (_functorComp, 8) => (
+          head,
+          [...own.sublist(0, 2), ...own.sublist(4, 6)],
+        ),
+        _ => null,
+      };
+    }
+
+    final known = categoriesOf(x) ?? categoriesOf(y);
+    if (known == null) return false;
+    final (beside, categories) = known;
+    final obj = siblingNamed?.call(beside.ref, _functorObj);
+    final map = siblingNamed?.call(beside.ref, _functorMap);
+    final hom = siblingNamed?.call(beside.ref, 'Quiver.Hom');
+    if (obj == null || map == null || hom == null) return false;
+    final source = categories.first;
+    IrTerm onObjects(IrTerm functor) => IrLam(
+      IrBinder('X', source),
+      mkApps(IrConst(obj), [
+        for (final c in categories) shiftLooseBVars(c, 1),
+        shiftLooseBVars(functor, 1),
+        const IrBVar(0, 'X'),
+      ]),
+    );
+    IrTerm onArrows(IrTerm functor) => IrLam(
+      IrBinder('X', source),
+      IrLam(
+        IrBinder('Y', shiftLooseBVars(source, 1)),
+        IrLam(
+          IrBinder(
+            'f',
+            // {V} [Quiver V] (a) (b)
+            mkApps(IrConst(hom), [
+              shiftLooseBVars(source, 2),
+              const IrHole(),
+              const IrBVar(1, 'X'),
+              const IrBVar(0, 'Y'),
+            ]),
+          ),
+          mkApps(IrConst(map), [
+            for (final c in categories) shiftLooseBVars(c, 3),
+            shiftLooseBVars(functor, 3),
+            const IrBVar(2, 'X'),
+            const IrBVar(1, 'Y'),
+            const IrBVar(0, 'f'),
+          ]),
+        ),
+      ),
+    );
+    _comparesFunctors = true;
+    try {
+      return _unify(onObjects(x), onObjects(y)) &&
+          _unify(onArrows(x), onArrows(y));
+    } finally {
+      _comparesFunctors = false;
+    }
+  }
+
+  /// Whether [_functorsAgree] is comparing two functors: `F.obj X` and `G.obj X`
+  /// meet where `F` and `G` do, which would compare the two again, without end.
+  bool _comparesFunctors = false;
 
   /// Whether [x] and [y] are one pair by Lean's η for structures (since
   /// 0.149.0): one is written out, `(a, b)`, the other is not, and `a` and `b`
@@ -4511,9 +5059,8 @@ final class Unifier {
     if (_hasUnsolved(x) || _hasUnsolved(y)) return false;
     final (first, second) = (left ?? right)!;
     final other = left == null ? x : y;
-    final type = typeOfTerm?.call(other);
-    final product = type == null ? null : whnf(type);
-    if (product is! IrBinary || product.op != IrBinaryOp.prod) return false;
+    final product = _productTypeOf(other);
+    if (product == null) return false;
     IrTerm component(ConstRef projection) =>
         mkApps(IrConst(projection), [product.left, product.right, other]);
     return _unify(first, component(_fst)) && _unify(second, component(_snd));

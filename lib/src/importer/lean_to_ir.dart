@@ -816,9 +816,16 @@ final class LeanToIr {
         // `P.Respects (isomorphisms C)`. Only an `extern class` is read as a
         // class, and Lean's search does not see through a definition.
         // So are two whose copy would read back but not serve ([_keptAsLeans]).
+        // So is one with an `inferInstance` in its body, as before its uses
+        // were read through (0.159.0): a copy states the instance it stands for
+        // beside others left to search, and a body with any of these is not
+        // unfolded (`LaxBraidedFunctor.toLaxMonoidalFunctor`, whose functor is
+        // the one given).
         final asExtern =
             d.irreducible ||
             _keptAsLeans.contains(d.name) ||
+            (d.value != null &&
+                _leanConstantNames(d.value!).contains('inferInstance')) ||
             _instanceClassesResolved.contains(d.name) ||
             opaqueDefinitions.contains(d.name) ||
             instanceKeyed.contains(d.name) ||
@@ -2778,7 +2785,8 @@ final class LeanToIr {
   /// `ModuleCat.of` makes, since 0.152.0; a representation as one, which
   /// `Rep.of` makes, since 0.153.0), and since 0.158.0 a partially defined
   /// linear map and a series in a relation, whose domain and length their
-  /// theorems compute. The exporter's
+  /// theorems compute; since 0.159.0 a first-order language, as the sum of two,
+  /// and a dependent pair, as the objects of a center are. The exporter's
   /// `structureLiterals` (`ProofLangExport.lean`) lists the same.
   static const _structureLiterals = {
     'Equiv.mk': 6,
@@ -2809,6 +2817,8 @@ final class LeanToIr {
     'Rep._mkInternal': 8,
     'LinearPMap.mk': 13,
     'RelSeries.mk': 5,
+    'FirstOrder.Language.mk': 2,
+    'Sigma.mk': 4,
   };
 
   /// The first name components of what Mathlib builds from categories:
@@ -3880,7 +3890,11 @@ final class LeanToIr {
   /// Since 0.152.0 also a type's own level, where some declaration has two
   /// instances of such a class that differ in it ([_rivalLevelClassesResolved]):
   /// `Abelian.Ext.{w} X Y n : Type w`, of `[HasExt.{w} C]`, in `Ext.chgUniv
-  /// [HasExt.{w} C] [HasExt.{w'} C] : Ext.{w} X Y n ≃ Ext.{w'} X Y n`. For
+  /// [HasExt.{w} C] [HasExt.{w'} C] : Ext.{w} X Y n ≃ Ext.{w'} X Y n`.
+  ///
+  /// Since 0.159.0 also the level of a result that may be a proposition or a
+  /// type (`HasEquiv.Equiv : α → α → Sort v`, `≈`): which it is its place does
+  /// not tell, and `f ≈ g → …` is read as a type where it is not known. For
   /// [_statedLevelParams].
   bool _onlySearchFixesLevel(LeanDecl c) {
     final result = _leanPiBody(c.type);
@@ -3888,7 +3902,7 @@ final class LeanToIr {
     final hasRivals = _instanceClassNames(c.type)
         .any(_rivalLevelClassesResolved.contains);
     // A type's own level (`Shrink.{w} α : Type w`) its place gives first.
-    if (result is LeanSort && !hasRivals) {
+    if (result is LeanSort && !hasRivals && result.level is! LeanLevelParam) {
       _collectLevelParams(result, fixed, constants: true);
     }
     for (var t = c.type; t is LeanPi; t = t.body) {
@@ -4923,6 +4937,13 @@ final class LeanToIr {
     }
     if (_instanceProjectionUnfolded(head, args, s) case final unfolded?) {
       return _term(unfolded, s);
+    }
+    // `@inferInstance α i` is `i` (since 0.159.0), to which Lean reduces it
+    // wherever it looks at an instance. Itself it has an instance parameter of
+    // any type, `[i : α]`, which no class names (`Nonempty.map f
+    // inferInstance`, of a simplex restricted to a subspace).
+    if (head.name == 'inferInstance' && args.length >= 2) {
+      return _term(leanBeta(args[1], args.sublist(2)), s);
     }
     if (_reducibleInlined(head, args) case final inlined?) {
       return _term(inlined, s);
@@ -6771,6 +6792,12 @@ final class LeanToIr {
           type = head.ref.isStd
               ? Prelude.byRef(head.ref)?.type
               : knownType?.call(head.ref) ?? _externType(head.ref);
+          // At the levels it states (since 0.159.0): `x ≈ y` is of `Sort v`,
+          // and a proposition where `v` is 0.
+          final declared = _externByRef[head.ref]?.levelParams;
+          if (type != null && declared != null && declared.isNotEmpty) {
+            type = typeAtStatedLevels(type, declared, head);
+          }
         }
         if (head is IrBVar) type = s.typeOf(head.index);
         for (var i = 0; i < args.length && type is IrPi; i++) {

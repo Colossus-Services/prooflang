@@ -34,9 +34,9 @@ void main() {
     'Mathlib.Analysis.Normed.Group.Uniform': (theorems: 194, definitions: 0),
     'Mathlib.Analysis.Normed.Ring.Basic': (theorems: 132, definitions: 2),
     'Mathlib.Analysis.Normed.Operator.Bilinear': (theorems: 54, definitions: 0),
-    // 3 refused.
+    // 1 refused. 97 before 0.159.0.
     'Mathlib.Analysis.LocallyConvex.WithSeminorms': (
-      theorems: 97,
+      theorems: 99,
       definitions: 2,
     ),
     // 1 refused.

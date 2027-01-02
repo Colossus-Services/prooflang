@@ -53,8 +53,8 @@ void main() {
       definitions: 0,
     ),
     'Mathlib.RingTheory.RingHom.Flat': (theorems: 25, definitions: 1),
-    // 1 refused.
-    'Mathlib.RingTheory.Spectrum.Prime.Basic': (theorems: 64, definitions: 2),
+    // None refused. 64 before 0.159.0.
+    'Mathlib.RingTheory.Spectrum.Prime.Basic': (theorems: 65, definitions: 2),
     'Mathlib.RingTheory.Support': (theorems: 27, definitions: 0),
   });
 }

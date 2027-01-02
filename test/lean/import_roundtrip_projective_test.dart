@@ -41,9 +41,9 @@ void main() {
       theorems: 84,
       definitions: 11,
     ),
-    // 5 refused.
+    // None refused. 68 before 0.159.0.
     'Mathlib.AlgebraicGeometry.EllipticCurve.Jacobian.Basic': (
-      theorems: 68,
+      theorems: 73,
       definitions: 6,
     ),
     'Mathlib.AlgebraicGeometry.EllipticCurve.Jacobian.Formula': (
@@ -54,9 +54,9 @@ void main() {
       theorems: 119,
       definitions: 6,
     ),
-    // 5 refused.
+    // None refused. 67 before 0.159.0.
     'Mathlib.AlgebraicGeometry.EllipticCurve.Projective.Basic': (
-      theorems: 67,
+      theorems: 72,
       definitions: 6,
     ),
     'Mathlib.AlgebraicGeometry.EllipticCurve.Projective.Formula': (
@@ -77,8 +77,8 @@ void main() {
       theorems: 68,
       definitions: 3,
     ),
-    // 38 refused. 47 before 0.155.0, 48 before 0.158.0.
-    'Mathlib.AlgebraicGeometry.Pullbacks': (theorems: 68, definitions: 0),
+    // 32 refused. 47 before 0.155.0, 48 before 0.158.0, 68 before 0.159.0.
+    'Mathlib.AlgebraicGeometry.Pullbacks': (theorems: 71, definitions: 0),
     // 18 refused. 28 before 0.155.0.
     'Mathlib.AlgebraicGeometry.StructureSheaf': (theorems: 34, definitions: 1),
     // 6 refused.

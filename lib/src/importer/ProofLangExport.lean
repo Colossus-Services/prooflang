@@ -335,7 +335,8 @@ of cones and comma objects since 0.145.0; monoid objects, and the arrows of
 these and of lax monoidal functors, since 0.147.0; these functors themselves,
 and a type with its structure, since 0.149.0; a module as an object of its
 category, since 0.152.0), and since 0.158.0 a partially defined linear map and a
-series in a relation. The importer's
+series in a relation, since 0.159.0 a first-order language and a dependent
+pair. The importer's
 `_structureLiterals` (`lean_to_ir.dart`) lists the same. Spelled as plain
 names: this file imports no Mathlib, so the quoted ``Equiv.mk would not
 resolve. -/
@@ -367,7 +368,9 @@ def structureLiterals : List (Name × Nat) := [
   (`SemimoduleCat._mkInternal, 5),
   (`Rep._mkInternal, 8),
   (`LinearPMap.mk, 13),
-  (`RelSeries.mk, 5)]
+  (`RelSeries.mk, 5),
+  (`FirstOrder.Language.mk, 2),
+  (`Sigma.mk, 4)]
 
 /-- Whether [d]'s value is a structure written out: one of
 `structureLiterals`, or since ProofLang 0.154.0 any structure of category

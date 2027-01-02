@@ -55,8 +55,8 @@ void main() {
       theorems: 49,
       definitions: 2,
     ),
-    // 16 refused.
-    'Mathlib.Combinatorics.Young.YoungDiagram': (theorems: 44, definitions: 4),
+    // None refused. 44 before 0.159.0.
+    'Mathlib.Combinatorics.Young.YoungDiagram': (theorems: 59, definitions: 5),
     // 3 refused.
     'Mathlib.Computability.AkraBazzi.SumTransform': (
       theorems: 75,

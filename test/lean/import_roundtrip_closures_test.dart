@@ -31,8 +31,8 @@ void main() {
     'Mathlib.Data.Set.Operations': (theorems: 52, definitions: 20),
     // 31 before 0.150.0: `piecewise_comp` is at an instance given by hand.
     'Mathlib.Data.Set.Piecewise': (theorems: 32, definitions: 0),
-    // 3 refused. 39 before 0.150.0.
-    'Mathlib.Data.Subtype': (theorems: 40, definitions: 2),
+    // None refused. 39 before 0.150.0, 40 before 0.159.0.
+    'Mathlib.Data.Subtype': (theorems: 43, definitions: 2),
     'Mathlib.Logic.Encodable.Basic': (theorems: 55, definitions: 15),
     'Mathlib.Order.Closure': (theorems: 93, definitions: 6),
     'Mathlib.Order.CompleteLattice.Finset': (theorems: 46, definitions: 0),

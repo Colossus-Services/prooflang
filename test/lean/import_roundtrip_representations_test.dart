@@ -41,8 +41,8 @@ void main() {
     ),
     'Mathlib.Algebra.MonoidAlgebra.Degree': (theorems: 71, definitions: 1),
     'Mathlib.Algebra.MonoidAlgebra.MapDomain': (theorems: 141, definitions: 4),
-    // 17 refused.
-    'Mathlib.Algebra.Order.CauSeq.Basic': (theorems: 108, definitions: 5),
+    // None refused. 108 before 0.159.0.
+    'Mathlib.Algebra.Order.CauSeq.Basic': (theorems: 125, definitions: 5),
     'Mathlib.Algebra.Order.Group.PosPart': (theorems: 118, definitions: 0),
     'Mathlib.Algebra.Order.Monovary': (theorems: 212, definitions: 0),
     'Mathlib.Algebra.Order.ToIntervalMod': (theorems: 263, definitions: 2),
@@ -61,14 +61,16 @@ void main() {
     ),
     // 6 refused. 38 before 0.154.0, 40 before 0.157.0.
     'Mathlib.RepresentationTheory.Coinvariants': (theorems: 44, definitions: 0),
-    // 28 refused. 90 before 0.154.0, 99 before 0.157.0.
+    // 12 refused. 90 before 0.154.0, 99 before 0.157.0, 131 before 0.159.0.
+    // 13 definitions before 0.159.0: `H1π` and `H2π` are externs, as others
+    // mention them.
     'Mathlib.RepresentationTheory.Homological.GroupCohomology.LowDegree': (
-      theorems: 131,
-      definitions: 13,
+      theorems: 147,
+      definitions: 11,
     ),
-    // 35 refused. 103 before 0.154.0, 105 before 0.157.0.
+    // 15 refused. 103 before 0.154.0, 105 before 0.157.0, 130 before 0.159.0.
     'Mathlib.RepresentationTheory.Homological.GroupHomology.LowDegree': (
-      theorems: 130,
+      theorems: 150,
       definitions: 19,
     ),
   });
