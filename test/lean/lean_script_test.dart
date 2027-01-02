@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:prooflang/src/lean/toolchain.dart';
+import 'package:prooflang/src/process/compiled_scripts.dart';
 import 'package:prooflang/src/process/lean_script.dart';
 import 'package:test/test.dart';
 
@@ -47,7 +48,12 @@ unsafe def main (args : List String) : IO Unit := do
 
   /// Compiles module [name] with [text] into [folder], and runs the script on
   /// it, asking for [names].
-  Future<ProcessResult> runOn(String name, String text, List<String> names) {
+  Future<ProcessResult> runOn(
+    String name,
+    String text,
+    List<String> names, {
+    CompiledScripts? scripts,
+  }) {
     File(p.join(folder.path, '$name.lean')).writeAsStringSync(text);
     final compiled = Process.runSync('lean', [
       '-o',
@@ -64,8 +70,63 @@ unsafe def main (args : List String) : IO Unit := do
       mainArguments: [output.path, name, ...names],
       leanPath: folder.path,
       workingDirectory: folder.path,
+      compiled: scripts,
     );
   }
+
+  group('a script kept compiled (0.161.0)', () {
+    late CompiledScripts scripts;
+    late String script;
+
+    setUp(() {
+      scripts = CompiledScripts(p.join(folder.path, 'kept', 'scripts'));
+      script = p.join(folder.path, 'Script.lean');
+    });
+
+    List<String> kept() => [
+      for (final d in Directory(scripts.root).listSync()) p.basename(d.path),
+    ];
+
+    test('is compiled once, and compiled again when it changes', () async {
+      final first = await runOn('A', 'def a := 1', ['a'], scripts: scripts);
+      expect(first.exitCode, 0, reason: '${first.stdout}${first.stderr}');
+      expect(output.readAsStringSync(), 'call [a:true]');
+      expect(kept(), hasLength(1));
+      final olean = File(
+        CompiledScripts.oleanIn(scripts.find(script, folder.path)!, script),
+      );
+      final written = olean.lastModifiedSync();
+
+      await runOn('B', 'def b := 1', ['a', 'b'], scripts: scripts);
+      expect(output.readAsStringSync(), 'call [a:false, b:true]');
+      expect(olean.lastModifiedSync(), written);
+      expect(kept(), hasLength(1));
+
+      final text = File(script).readAsStringSync();
+      File(script).writeAsStringSync(text.replaceAll('{how}', 'new {how}'));
+      await runOn('B', 'def b := 1', ['b'], scripts: scripts);
+      expect(output.readAsStringSync(), 'new call [b:true]');
+      expect(kept(), hasLength(2));
+    });
+
+    test('is compiled anew where Lean cannot read the one kept', () async {
+      await runOn('A', 'def a := 1', ['a'], scripts: scripts);
+      final found = scripts.find(script, folder.path)!;
+      File(CompiledScripts.oleanIn(found, script)).writeAsStringSync('no');
+      output.deleteSync();
+      final r = await runOn('A', 'def a := 1', ['a'], scripts: scripts);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      expect(output.readAsStringSync(), 'call [a:true]');
+    });
+
+    test('is used in a folder that cannot be written', () async {
+      // A file is where the folder would be.
+      File(p.join(folder.path, 'kept')).writeAsStringSync('');
+      final r = await runOn('A', 'def a := 1', ['a'], scripts: scripts);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      expect(output.readAsStringSync(), 'call [a:true]');
+    });
+  });
 
   test('the call reads the module from its own environment', () async {
     final r = await runOn('Plain', 'def plainOne := 1', ['plainOne', 'nope']);

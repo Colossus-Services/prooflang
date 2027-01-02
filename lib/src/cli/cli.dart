@@ -21,7 +21,7 @@ import '../syntax/parser.dart';
 import '../version.dart';
 import 'agent_commands.dart';
 import 'certificate_command.dart';
-import 'import_command.dart';
+import 'import_lean_command.dart';
 import 'inspect_formats.dart';
 import 'lean_commands.dart';
 import 'setup_mathlib_command.dart';

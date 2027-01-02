@@ -87,10 +87,24 @@ final class MathlibLocator {
   });
 
   /// The automatic candidates, in search order, as workspace folders.
-  List<String> automaticCandidates() {
-    final name = mathlibCacheFolderName;
+  List<String> automaticCandidates() => [
+    for (final folder in _cacheFolders())
+      p.join(folder, mathlibCacheFolderName),
+  ];
+
+  /// Where ProofLang keeps its own Lean programs compiled (since 0.161.0,
+  /// `CompiledScripts`): in the first of its cache folders, or null where the
+  /// machine names none.
+  String? get compiledScriptsFolder => switch (_cacheFolders()) {
+    [final first, ...] => p.join(first, 'scripts'),
+    _ => null,
+  };
+
+  /// ProofLang's folders in the platform's caches, in search order. For
+  /// [automaticCandidates] and [compiledScriptsFolder].
+  List<String> _cacheFolders() {
     String? under(String? base) =>
-        base == null || base.isEmpty ? null : p.join(base, 'prooflang', name);
+        base == null || base.isEmpty ? null : p.join(base, 'prooflang');
     final xdg = under(environment['XDG_CACHE_HOME']);
     final dotCache = home == null ? null : under(p.join(home!, '.cache'));
     final candidates = switch (platform) {

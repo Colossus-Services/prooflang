@@ -1635,37 +1635,25 @@ final class Unifier {
     );
   }
 
-  /// The set an open set is, when [t] is one of the two ways Mathlib writes that
-  /// and it can be told, else null (since 0.158.0): `s` for `↑⟨s, h⟩`, and `↑U`
-  /// for `U.carrier`, which is the coercion by definition
-  /// (`Opens.carrier_eq_coe`, `rfl`). For [_projectionReduct].
+  /// The set an open set written out is, `s` for `↑⟨s, h⟩` ([t]), else null
+  /// (since 0.158.0). Only at the coercion the type declares, which no equation
+  /// of [definitionEquations] can ask. For [_projectionReduct].
   IrTerm? _openSetAsSet(IrTerm t) {
     final lean = leanNameOf;
     if (lean == null || t is! IrApp) return null;
-    final (head, args) = appSpine(t);
-    if (head is! IrConst) return null;
-    switch ((lean(head.ref), args.length)) {
-      // {α} [TopologicalSpace α] (self): of `⟨s, h⟩` it is projected already.
-      case ('$_opens.carrier', 3):
-        final coe = siblingNamed?.call(head.ref, 'SetLike.coe');
-        final opens = siblingNamed?.call(head.ref, _opens);
-        return coe == null || opens == null
-            ? null
-            : mkApps(IrConst(coe), [
-                mkApps(IrConst(opens), [args[0], args[1]]),
-                args[0],
-                const IrHole(),
-                args[2],
-              ]);
-      // {A} {B} [SetLike A B] (a)
-      case ('SetLike.coe', 4) when _isOwnSetLike(args[2], args[0]):
-        final (mk, own) = appSpine(whnf(args[3]));
-        return mk is IrConst && own.length == 4 && lean(mk.ref) == '$_opens.mk'
-            ? own[2]
-            : null;
-      default:
-        return null;
+    // {A} {B} [SetLike A B] (a)
+    final (coe, args) = appSpine(t);
+    if (coe is! IrConst ||
+        args.length != 4 ||
+        lean(coe.ref) != 'SetLike.coe' ||
+        !_isOwnSetLike(args[2], args[0])) {
+      return null;
     }
+    // {α} [TopologicalSpace α] (carrier) (is_open')
+    final (mk, own) = appSpine(whnf(args[3]));
+    return mk is IrConst && own.length == 4 && lean(mk.ref) == '$_opens.mk'
+        ? own[2]
+        : null;
   }
 
   /// Whether [instance], a `SetLike A B`, is left to search, or (since 0.158.0)
@@ -2879,11 +2867,9 @@ final class Unifier {
         _pairProjectionReduct(t) ??
         _equationsResolved?.reduct(t) ??
         _functorObjReduct(t) ??
-        _functorMapReduct(t) ??
         _tensorReduct(t) ??
         _tensorPartReduct(t) ??
         _selfActionReduct(t) ??
-        _mappedHomologyReduct(t) ??
         _moduleKernelReduct(t) ??
         _simplexAsCategory(t) ??
         _openSetAsSet(t) ??
@@ -3027,64 +3013,6 @@ final class Unifier {
             _instanceRoot(args[1]).root is! IrFVar
         ? const IrBoolProp(true)
         : null;
-  }
-
-  /// The parts of the homology data of a short complex, by Lean name: of each
-  /// kind, its objects and its arrows. For [_mappedHomologyReduct].
-  static const _homologyParts = {
-    'CategoryTheory.ShortComplex.LeftHomologyData': (
-      objects: {'K', 'H'},
-      arrows: {'i', 'π'},
-    ),
-    'CategoryTheory.ShortComplex.RightHomologyData': (
-      objects: {'Q', 'H'},
-      arrows: {'p', 'ι'},
-    ),
-  };
-
-  /// A part of homology data carried along a functor ([t]), which is the functor
-  /// applied to that part (since 0.158.0): `(h.map F).K` is `F.obj h.K`, and
-  /// `(h.map F).i` is `F.map h.i`. Null for any other term. `rfl` in Mathlib
-  /// (`LeftHomologyData.map_K`); the importer gives `LeftHomologyData.map` no
-  /// unfolding, as its value is under the `have`s of a tactic block. For
-  /// [_projectionReduct].
-  IrTerm? _mappedHomologyReduct(IrTerm t) {
-    final lean = leanNameOf;
-    if (lean == null || t is! IrApp) return null;
-    // {C} [Category C] [HasZeroMorphisms C] {S} (self)
-    final (part, args) = appSpine(t);
-    if (part is! IrConst || args.length != 5) return null;
-    final name = lean(part.ref);
-    if (name == null) return null;
-    final dot = name.lastIndexOf('.');
-    if (dot < 0) return null;
-    final kind = name.substring(0, dot);
-    final parts = _homologyParts[kind];
-    final field = name.substring(dot + 1);
-    final isArrow = parts != null && parts.arrows.contains(field);
-    if (parts == null || !isArrow && !parts.objects.contains(field)) {
-      return null;
-    }
-    // {C} {D} [Category C] [Category D] [HasZeroMorphisms C]
-    // [HasZeroMorphisms D] {S} (h) (F) [_] [_]
-    final (map, own) = appSpine(whnf(args[4]));
-    if (map is! IrConst || own.length != 11 || lean(map.ref) != '$kind.map') {
-      return null;
-    }
-    final applied = siblingNamed?.call(
-      part.ref,
-      isArrow ? _functorMap : _functorObj,
-    );
-    if (applied == null) return null;
-    final functor = [own[0], own[2], own[1], own[3], own[8]];
-    final original = mkApps(part, [own[0], own[2], own[4], own[6], own[7]]);
-    if (!isArrow) return mkApps(IrConst(applied), [...functor, original]);
-    // The arrow's ends are the objects `F` is given.
-    final type = typeOfTerm?.call(meta.instantiate(original));
-    if (type == null) return null;
-    final (hom, ends) = appSpine(whnf(type));
-    if (hom is! IrConst || ends.length != 4) return null;
-    return mkApps(IrConst(applied), [...functor, ...ends.sublist(2), original]);
   }
 
   /// What the coercion of a composition of maps ([mapCompositions]) does (since
@@ -4195,11 +4123,11 @@ final class Unifier {
 
   /// `F.obj X` ([t]) at a functor Mathlib defines by what it does to objects
   /// (since 0.144.0), where that takes more than an equation tells
-  /// ([definitionEquations] has the others): which side of a join `X` is on, or
-  /// what an arrow of schemes does to points. Null at any other. Each is a
-  /// structure instance whose `obj` field Lean projects by `rfl`; the importer
-  /// keeps the functors themselves folded, as Mathlib states them. All are told
-  /// by Lean name ([leanNameOf]). For [_projectionReduct].
+  /// ([definitionEquations] has the others), as what an arrow of schemes does to
+  /// points. Null at any other. Each is a structure instance whose `obj` field
+  /// Lean projects by `rfl`; the importer keeps the functors themselves folded, as
+  /// Mathlib states them. All are told by Lean name ([leanNameOf]). For
+  /// [_projectionReduct].
   IrTerm? _functorObjReduct(IrTerm t) {
     final lean = leanNameOf;
     if (lean == null) return null;
@@ -4271,25 +4199,8 @@ final class Unifier {
           ]),
           _ => null,
         };
-      // {C} [Category C] {D} [Category D] {E} [Category E] {E'} [Category E']
-      // (F) (G): of two joined categories (since 0.158.0), side by side.
-      case 'CategoryTheory.Join.mapPair' when own.length == 10:
-        final side = _sideOf(args[5]);
-        if (side == null) return null;
-        final (:constructor, :isLeft, :value) = side;
-        final image = mkApps(obj, [
-          ...isLeft
-              ? [own[0], own[1], own[4], own[5], own[8]]
-              : [own[2], own[3], own[6], own[7], own[9]],
-          value,
-        ]);
-        return mkApps(constructor, [...own.sublist(4, 8), image]);
       default:
-        final parts = _functorFromSides(functor, own);
-        final side = parts == null ? null : _sideOf(args[5]);
-        return side == null
-            ? null
-            : mkApps(obj, [...parts!(isLeft: side.isLeft), side.value]);
+        return null;
     }
   }
 
@@ -4429,82 +4340,6 @@ final class Unifier {
     }
   }
 
-  /// Which side of a sum or of a join of two categories the object [x] is of,
-  /// its [constructor] (`Sum.inl`, `Join.right`) and what that is given; null
-  /// when it is not known (since 0.158.0). For [_functorObjReduct] and
-  /// [_functorMapReduct].
-  ({IrConst constructor, bool isLeft, IrTerm value})? _sideOf(IrTerm x) {
-    // {α} {β} (a), and {C} [Category C] {D} [Category D] (a)
-    final (head, own) = appSpine(whnf(x));
-    if (head is! IrConst) return null;
-    final isLeft = switch ((leanNameOf?.call(head.ref), own.length)) {
-      ('Sum.inl', 3) || ('CategoryTheory.Join.left', 5) => true,
-      ('Sum.inr', 3) || ('CategoryTheory.Join.right', 5) => false,
-      _ => null,
-    };
-    return isLeft == null
-        ? null
-        : (constructor: head, isLeft: isLeft, value: own.last);
-  }
-
-  /// The functor out of a sum or a join of two categories that [functor],
-  /// applied to [own], is on each side: {C} [Category C] {D} [Category D] (F),
-  /// as `F.obj` takes them; null for any other functor (since 0.158.0).
-  /// `(F.sum' G).obj (inl X)` is `F.obj X`, and `(Join.mkFunctor F G α).obj
-  /// (right Y)` is `G.obj Y`, both `rfl`; the importer gives the two no
-  /// unfolding, as they tell the sides apart by a `match`. For
-  /// [_functorObjReduct] and [_functorMapReduct].
-  List<IrTerm> Function({required bool isLeft})? _functorFromSides(
-    IrConst functor,
-    List<IrTerm> own,
-  ) {
-    // {A} [Category A] {B} [Category B] {C} [Category C] (F) (G), and a join's
-    // arrow between the two.
-    final isKnown = switch (leanNameOf?.call(functor.ref)) {
-      "CategoryTheory.Functor.sum'" => own.length == 8,
-      'CategoryTheory.Join.mkFunctor' => own.length == 9,
-      _ => false,
-    };
-    if (!isKnown) return null;
-    return ({required isLeft}) => [
-      ...isLeft ? own.sublist(0, 2) : own.sublist(2, 4),
-      own[4],
-      own[5],
-      isLeft ? own[6] : own[7],
-    ];
-  }
-
-  /// `F.map f` ([t]) at a functor from a sum or a join of two categories, at an
-  /// arrow of one of them (since 0.158.0): what [_functorObjReduct] is for
-  /// objects. Null at any other; [definitionEquations] has those an equation
-  /// tells. For [_projectionReduct].
-  IrTerm? _functorMapReduct(IrTerm t) {
-    final lean = leanNameOf;
-    if (lean == null) return null;
-    // {C} [Category C] {D} [Category D] (F) {X} {Y} (f)
-    final (map, args) = appSpine(t);
-    if (map is! IrConst || args.length != 8 || lean(map.ref) != _functorMap) {
-      return null;
-    }
-    final (functor, own) = appSpine(whnf(args[4]));
-    if (functor is! IrConst) return null;
-    // An arrow of one side is `ULift.up f`: {α} (f).
-    final parts = _functorFromSides(functor, own);
-    if (parts == null) return null;
-    final (up, lifted) = appSpine(whnf(args[7]));
-    if (up is! IrConst || lifted.length != 2 || lean(up.ref) != 'ULift.up') {
-      return null;
-    }
-    final from = _sideOf(args[5]), to = _sideOf(args[6]);
-    if (from == null || to == null || from.isLeft != to.isLeft) return null;
-    return mkApps(map, [
-      ...parts(isLeft: from.isLeft),
-      from.value,
-      to.value,
-      lifted[1],
-    ]);
-  }
-
   /// Whether [x] and [y] are one composition of functors (since 0.150.0),
   /// however it is bracketed and whatever identity functors are in it: `(F ⋙
   /// G) ⋙ H` is `F ⋙ (G ⋙ H)`, and `F ⋙ 𝟭 D` is `F` (`Functor.assoc`,
@@ -4630,8 +4465,8 @@ final class Unifier {
   }
 
   /// Lean's names of a functor's action on objects and on arrows, of the
-  /// identity functor and of the composition of two. For [_functorObjReduct],
-  /// [_functorMapReduct] and [_compositionsMeet].
+  /// identity functor and of the composition of two. For [_functorObjReduct] and
+  /// [_compositionsMeet], among others.
   static const _functorObj = 'CategoryTheory.Functor.obj';
   static const _functorMap = 'CategoryTheory.Functor.map';
   static const _functorId = 'CategoryTheory.Functor.id';

@@ -157,8 +157,10 @@ in order:
 - The programs that read compiled modules, `ProofLangExport.lean` (`import-lean`,
   in the shared Mathlib workspace) and `ProofLangCertify.lean` (certificates), run
   through `lib/src/process/lean_script.dart` (since 0.150.1): the program is
-  compiled into a temporary folder, and a Lean file that imports it and the
-  modules calls it. A module and the program share `Lean`, which is so loaded
+  compiled, and a Lean file that imports it and the modules calls it. What is
+  compiled is kept in `prooflang/scripts` in the user's folder for caches (since
+  0.161.0), named by the program's text and the version of Lean, and compiled
+  anew where Lean cannot read it. The folder may be deleted at any time. A module and the program share `Lean`, which is so loaded
   once: 0.3 to 0.9 GB, where a `lean --run` that loads the modules itself takes
   1.7 GB and more. That one is still used where a module declares a name `Lean`
   has too, since one environment cannot hold both.
@@ -355,6 +357,10 @@ Instead:
 
 `prooflang import-lean <Module> (--decl <name>... | --all) [-o file] [--module Name]`.
 `--all` imports every theorem and definition the module itself declares.
+Since 0.161.0 `prooflang import-lean <Module>... --all --output-dir <folder>
+[-j <count>]` imports many, `-j` at a time: `Mathlib.A.B` is written to
+`<folder>/Imported/Mathlib/A/B.prooflang`. Each has a Lean process of its own, as
+alone, and one that fails is reported and stops no other.
 The exporter skips generated declarations (equation lemmas, `match_`
 auxiliaries, functional-induction principles, instances, notation; since
 0.73.0 `noConfusion`, `ctorIdx` and derived congruence lemmas, since 0.76.0

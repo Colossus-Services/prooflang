@@ -8,6 +8,7 @@ import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 
+import '../process/compiled_scripts.dart';
 import '../process/lean_launcher.dart';
 import '../process/lean_script.dart';
 import 'lean_export.dart';
@@ -25,13 +26,17 @@ final class LeanExportError implements Exception {
 
 /// Runs `ProofLangExport.lean` (shipped next to this file) inside a Lake
 /// [workspace] that can import [module] — for Mathlib modules, the shared
-/// Mathlib workspace — and parses its output.
+/// Mathlib workspace — and parses its output. The exporter compiled is one of
+/// [compiled], when given. [leanPath] is [leanPathOfWorkspace]'s, asked when not
+/// given: an isolate has no other's [_leanPathCache].
 Future<LeanExport> runLeanExporter({
   required String workspace,
   required String module,
   required List<String> declarations,
   bool values = false,
   LeanLauncher launcher = const LeanLauncher(),
+  CompiledScripts? compiled,
+  String? leanPath,
 }) async {
   final script = await Isolate.resolvePackageUri(
     Uri.parse('package:prooflang/src/importer/ProofLangExport.lean'),
@@ -44,16 +49,7 @@ Future<LeanExport> runLeanExporter({
   try {
     final output = File(p.join(folder.path, 'export.json'));
     final arguments = [if (values) '--values', module, ...declarations];
-    // Run *inside* the workspace: elan picks the Lean version from the
-    // `lean-toolchain` file in the working directory, so running from
-    // anywhere else would depend on (or fail without) a default toolchain.
-    final path = _succeeded(
-      await launcher.run('lake', [
-        'env',
-        'printenv',
-        'LEAN_PATH',
-      ], workingDirectory: workspace),
-    );
+    final path = leanPath ?? await leanPathOfWorkspace(workspace, launcher);
     _succeeded(
       await runLeanScript(
         script: script.toFilePath(),
@@ -62,9 +58,10 @@ Future<LeanExport> runLeanExporter({
             'ProofLangExport.exportTo (← Lean.getEnv) '
             '${jsonEncode(output.path)} ${leanStrings(arguments)}',
         mainArguments: [output.path, ...arguments],
-        leanPath: path.trim(),
+        leanPath: path,
         workingDirectory: workspace,
         launcher: launcher,
+        compiled: compiled,
       ),
     );
     if (!output.existsSync()) {
@@ -74,14 +71,49 @@ Future<LeanExport> runLeanExporter({
       jsonDecode(output.readAsStringSync()) as Map<String, Object?>,
     );
   } on ProcessException catch (e) {
-    throw LeanExportError(
-      "'${e.executable}' was not found on PATH; install Lean with elan "
-      '(https://lean-lang.org/install)',
-    );
+    throw _notFound(e);
   } finally {
     folder.deleteSync(recursive: true);
   }
 }
+
+/// The `LEAN_PATH` of each workspace asked about, by its path (since 0.161.0):
+/// Lake takes as long to tell it as Lean to export a small module, and it does
+/// not change while one command runs. For [leanPathOfWorkspace].
+final _leanPathCache = <String, Future<String>>{};
+
+/// The `LEAN_PATH` that Lake gives [workspace], asked once, or a
+/// [LeanExportError].
+Future<String> leanPathOfWorkspace(String workspace, LeanLauncher launcher) =>
+    _leanPathCache[workspace] ??= _askLeanPath(workspace, launcher);
+
+/// Asks Lake for the `LEAN_PATH` of [workspace]. Lake runs *inside* it: elan
+/// picks the Lean version from the `lean-toolchain` file in the working
+/// directory, so running from anywhere else would depend on (or fail without) a
+/// default toolchain. A failure is not kept in [_leanPathCache]. For
+/// [leanPathOfWorkspace].
+Future<String> _askLeanPath(String workspace, LeanLauncher launcher) async {
+  try {
+    final result = await launcher.run('lake', [
+      'env',
+      'printenv',
+      'LEAN_PATH',
+    ], workingDirectory: workspace);
+    return _succeeded(result).trim();
+  } on ProcessException catch (e) {
+    _leanPathCache.remove(workspace)?.ignore();
+    throw _notFound(e);
+  } on LeanExportError {
+    _leanPathCache.remove(workspace)?.ignore();
+    rethrow;
+  }
+}
+
+/// What [e] says of a program that could not be started.
+LeanExportError _notFound(ProcessException e) => LeanExportError(
+  "'${e.executable}' was not found on PATH; install Lean with elan "
+  '(https://lean-lang.org/install)',
+);
 
 /// What the process of [r] printed, or a [LeanExportError] when it failed. For
 /// each of [runLeanExporter]'s processes.

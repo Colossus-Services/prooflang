@@ -423,6 +423,7 @@ final class FindCommand extends SourceCommand {
         declarations: const ['--all'],
         values: true,
         launcher: leanLauncherFor(this),
+        compiled: hostCompiledScripts(),
       );
       final outcome = checkedImport(
         LeanToIr(export, module: 'Imported').convert(),

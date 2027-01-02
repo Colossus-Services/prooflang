@@ -9,6 +9,7 @@ import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../process/compiled_scripts.dart';
 import '../process/lean_launcher.dart';
 import '../process/lean_script.dart';
 import 'lean_codegen.dart';
@@ -135,6 +136,7 @@ Future<int> exportCertificate({
   required Map<String, String> scriptsUsed,
   List<String> alsoExport = const [],
   LeanLauncher launcher = const LeanLauncher(),
+  CompiledScripts? compiled,
 }) async {
   final verified = [
     for (final r in records)
@@ -179,6 +181,7 @@ Future<int> exportCertificate({
     leanPath: leanPath,
     workingDirectory: projectDir,
     launcher: launcher,
+    compiled: compiled,
   );
   if (r.exitCode != 0) {
     throw CertificateExportError(

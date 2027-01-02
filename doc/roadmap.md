@@ -1531,19 +1531,30 @@ Supporting language additions: `extern`, relation binders and `import lean`.
   theory, probability and topology: 180858 theorems across 2522 modules, 2729 more,
   and 6163 definitions, 153 more.
 
+**Done in 0.161.0:**
+- `import-lean` takes many modules, `-j` at a time, in one run. ProofLang's Lean
+  programs are kept compiled, in the user's folder for caches, and Lake is asked for a
+  workspace's `LEAN_PATH` once in a run.
+- 19 more equations (141), in place of three of the unifier's functions and of parts of
+  two more: homology data carried along a functor, functors out of a sum or a join of
+  categories, and the points of an open set. Four more theorems (`Join.Basic`):
+  180862 across 2522 modules.
+
 **Remaining:**
-- nine of the unifier's rules are still functions, which no test has Lean check
-  (`_moduleKernelReduct`, `_mappedHomologyReduct`, `_tensorPartReduct`), and some of
-  these the table could state
-- each import starts Dart and Lean anew, about 5 s, most of the time a small module
-  takes: many modules are not imported in one run
+- what an equation cannot state is still a function of the unifier, which no test has
+  Lean check: one that builds a function (`_moduleKernelReduct`) or a numeral
+  (`_simplexAsCategory`), or asks what instance a type declares (`_tensorPartReduct`,
+  `_selfActionReduct`, `_openSetAsSet`)
+- each module imported has a Lean process of its own, which loads what the module
+  imports, half a second and more: several could share one, if what Lean says of a
+  module is shown not to depend on the others
 - `--nice` does nothing on Windows, which has no `nice` program: its priority
   classes would have to be set another way
 - an extern whose body takes an abstracted proof (`._proof_1`) as a whole
   instance stays opaque: the import cannot tell one that search finds
   (`Submodule.module`, by `IsScalarTower.left`) from one it does not
   (`SMulMemClass.toModule'`, by `SMulMemClass.ofIsScalarTower`)
-- 785 declarations of the 167 category theory modules are refused, most of them
+- 781 declarations of the 167 category theory modules are refused, most of them
   as they do not read back with the same meaning. The most are in
   `ComposableArrows.Basic` (77, many of which cite private proofs of the module,
   which have no ProofLang spelling), `Bicategory.Functor.Pseudofunctor` (44),
